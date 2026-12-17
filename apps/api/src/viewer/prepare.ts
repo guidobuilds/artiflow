@@ -72,7 +72,7 @@ export type ViewerPreparation = {
 const DENIED: ViewerActions = { comment: false, resolve: false, deleteOwn: false, deleteAny: false };
 
 const chromeOf = (request: ViewerRequest, embed: boolean): ViewerChrome =>
-  embed || request.kind !== "public" ? "none" : "anonymous";
+  embed ? "embed" : request.kind !== "public" ? "none" : "anonymous";
 
 const audienceOf = (request: ViewerRequest, access: string | null): ViewerAudience =>
   request.kind === "public"
@@ -247,7 +247,7 @@ const refreshOf = (input: ViewerPreparation, commentsShown: boolean): ViewerRefr
 
 const designRequestOf = (input: ViewerPreparation, canComment: boolean): DesignRequestShellConfig | undefined => {
   const { artifact, request, embed } = input;
-  if (embed || input.pinned === true || request.kind === "public" || artifact.kind !== "canvas") return undefined;
+  if (embed || input.pinned === true || request.kind !== "session" || artifact.kind !== "canvas") return undefined;
   if (artifact.revisionId === null || artifact.revisionId === "") return undefined;
   return {
     nonce: designRequestNonce(artifact.id, artifact.sha256),
@@ -272,6 +272,7 @@ const modelOf = (
   return {
     id: artifact.id,
     kind: artifact.kind,
+    title: artifact.title === null || artifact.title === "" ? "Artifact" : artifact.title,
     revision: {
       id: request.kind === "public" ? null : artifact.revisionId,
       number: artifact.revisionNumber,
@@ -279,7 +280,7 @@ const modelOf = (
     },
     audience: audienceOf(request, access),
     chrome,
-    embed: chrome === "none",
+    embed: input.embed,
     actions,
     comments,
     refresh: refreshOf(input, commentsShown),
@@ -289,10 +290,15 @@ const modelOf = (
 };
 
 async function prepareSession(input: ViewerPreparation, request: SessionRequest): Promise<ViewerModel> {
-  const session = await sessionLoad(input.db, request.viewerId, input.artifact, !input.embed);
+  const session = await sessionLoad(
+    input.db,
+    request.viewerId,
+    input.artifact,
+    !input.embed && request.kind !== "bearer",
+  );
   const access = input.artifact.ownerId === request.viewerId ? "owner" : session.access;
   const comments =
-    input.embed || input.pinned === true
+    input.embed || input.pinned === true || request.kind === "bearer"
       ? { kind: "none" as const }
       : await sessionCommentsPlan(input, request, session.loaded);
   return modelOf(input, access, actionsOf(session.loaded), comments, designRequestOf(input, session.loaded.canComment));

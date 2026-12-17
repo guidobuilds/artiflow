@@ -107,6 +107,11 @@ export const artboardExportRootStyleOf = (styles: Readonly<Record<string, string
   return ["margin:0", ...background, ...picked].join(";");
 };
 
+const xmlTextOf = (value: string): string =>
+  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("]]>", "]]&gt;");
+
+const xmlAttributeOf = (value: string): string => xmlTextOf(value).replaceAll('"', "&quot;");
+
 export const artboardExportSvgOf = (input: {
   readonly region: ArtboardExportRegion;
   readonly css: string;
@@ -118,8 +123,8 @@ export const artboardExportSvgOf = (input: {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${region.pixelWidth}" height="${region.pixelHeight}" viewBox="${region.x} ${region.y} ${region.width} ${region.height}">`,
     `<foreignObject x="0" y="0" width="${region.document.width}" height="${region.document.height}">`,
-    `<div xmlns="http://www.w3.org/1999/xhtml" style="${size}">`,
-    `<style>${input.css}</style>`,
+    `<div xmlns="http://www.w3.org/1999/xhtml" style="${xmlAttributeOf(size)}">`,
+    `<style>${xmlTextOf(input.css)}</style>`,
     input.body,
     `</div></foreignObject></svg>`,
   ].join("");

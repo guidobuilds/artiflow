@@ -8,7 +8,7 @@ import { BRIDGE_CHANNEL, BRIDGE_VERSION, createMessageBudget } from "../packages
 import { htmlFrameProps, parseHtmlDocument } from "../apps/dashboard/src/html-document-api.ts";
 import { acceptFrameMessage } from "../apps/dashboard/src/html-frame-bridge.ts";
 import { htmlFollowStamp, htmlRefreshDecision } from "../apps/dashboard/src/html-refresh.ts";
-import { focusKeyOf, viewHandoffOf } from "../apps/dashboard/src/html-surface.ts";
+import { viewHandoffOf } from "../apps/dashboard/src/html-surface.ts";
 import { openSurfaceHref, openSurfaceOf, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
 import { parseViewSearch, viewSearch } from "../apps/dashboard/src/route-search.ts";
 import { renameMessage, renameNotice, renameState } from "../apps/dashboard/src/artifact-api.ts";
@@ -59,16 +59,15 @@ test("a frame message with the wrong nonce or from another source is dropped", (
   assert.match(bridge, /commandCarriesCommentText\(command\)/);
 });
 
-test("view search keeps a revision pin and focus, and drops anything else", () => {
+test("view search keeps a revision pin and still reads the legacy focus view without writing it", () => {
   assert.deepEqual(parseViewSearch({ revision: "rev-1", view: "focus" }), { revision: "rev-1", view: "focus" });
   assert.deepEqual(parseViewSearch({ revision: "  rev-2  ", view: "play" }), { revision: "rev-2" });
   assert.deepEqual(parseViewSearch({ revision: "   ", view: "focus" }), { view: "focus" });
   assert.deepEqual(parseViewSearch({ revision: 4, view: 1 }), {});
-  assert.deepEqual(parseViewSearch(viewSearch({ revision: "rev-1", view: "focus" })), {
-    revision: "rev-1",
-    view: "focus",
-  });
-  assert.deepEqual(viewSearch({ revision: null, view: null }), {});
+  const written = viewSearch({ revision: "rev-1" });
+  assert.deepEqual(written, { revision: "rev-1" });
+  assert.equal("view" in written, false, "nothing writes the legacy focus view");
+  assert.deepEqual(viewSearch({ revision: null }), {});
 });
 
 test("a page opens at /view and another kind leaves that route for its own surface", () => {
@@ -80,28 +79,6 @@ test("a page opens at /view and another kind leaves that route for its own surfa
   assert.equal(viewHandoffOf("deck", null)?.to, "/deck/$artifactId");
   assert.equal(viewHandoffOf("markdown", "rev-1")?.to, "/edit/$artifactId");
   assert.deepEqual(viewHandoffOf("canvas", "rev-1")?.search, { revision: "rev-1" });
-  assert.equal(
-    focusKeyOf({ key: "f", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, false),
-    "enter",
-  );
-  assert.equal(
-    focusKeyOf(
-      {
-        key: "F",
-        altKey: false,
-        ctrlKey: false,
-        metaKey: false,
-        shiftKey: false,
-        target: { tagName: "INPUT" } as unknown as EventTarget,
-      },
-      false,
-    ),
-    "ignore",
-  );
-  assert.equal(
-    focusKeyOf({ key: "Escape", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, target: null }, true),
-    "exit",
-  );
 });
 
 test("a live page reloads on a new revision, waits while a draft has text, and a pin never reloads", () => {
@@ -164,11 +141,14 @@ test("the page renames through one metadata patch and its refusals tell the read
   );
   assert.equal(renameMessage("network"), undefined, "a transport failure keeps the client's own message");
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  assert.match(page, /onRenamed=\{setTitleOverride\}/, "the page delegates rename to the shared bar");
   assert.match(
-    page,
+    bar,
     /import \{ ArtifactRenameDialog \} from "@\/components\/artifact-rename-dialog\.tsx";/,
-    "the page renders the shared rename dialog",
+    "the shared bar renders the shared rename dialog",
   );
+  assert.equal(page.includes("<ArtifactRenameDialog"), false, "the page keeps no dialog of its own");
   const dialog = read("../apps/dashboard/src/components/artifact-rename-dialog.tsx");
   assert.match(
     dialog,
@@ -178,26 +158,30 @@ test("the page renames through one metadata patch and its refusals tell the read
   assert.equal(/200/.test(page), false, "and keeps no cap of its own");
 });
 
-test("Share lives only in the viewer's document menu", () => {
+test("Share leaves the menu and lives on the shared bar", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  const menu = read("../apps/dashboard/src/components/chrome/artifact-menu.tsx");
+  assert.match(bar, /controls\.share\.kind === "absent"/, "the Share button is gated by the control table");
   assert.match(
-    page,
-    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setPanel\("share"\)\}>/,
-    "the menu item is the one entry gated by the capability",
+    bar,
+    /<ShareWindow[\s\S]*?artifactId=\{artifactId\}[\s\S]*?kind=\{kind\}/,
+    "Share opens the shared share window",
   );
+  assert.equal(menu.includes("Share"), false, "Share no longer lives in the menu");
+  assert.equal(page.includes("ShareModal"), false, "the page keeps no modal copy");
   assert.equal(
     /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
     false,
     "no loose Share button sits in the viewer header",
   );
-  assert.match(page, /<ShareModal artifactId=\{artifactId\}/, "the menu item opens the same modal");
 });
 
 const topBarOf = (page: string): string => {
   const start = page.indexOf("<ArtifactTopBar");
   assert.notEqual(start, -1, "the viewer renders the shared artifact top bar");
-  const end = page.indexOf("<RevisionChrome", start);
-  assert.ok(end > start, "the top bar closes before the revision chrome");
+  const end = page.indexOf("\n  );", start);
+  assert.ok(end > start, "the top bar closes over its props");
   return page.slice(start, end);
 };
 
@@ -205,75 +189,63 @@ test("the viewer renders the shared artifact top bar with the editor title and p
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   assert.match(page, /import \{ ArtifactTopBar \} from "@\/components\/chrome\/artifact-top-bar\.tsx";/);
   const bar = topBarOf(page);
+  assert.match(bar, /kind="html"/);
   assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
-  assert.match(bar, /actionsLabel="Page actions"/, "the actions nav keeps its label");
-  assert.match(page, /aria-labelledby="editor-title"/, "the section labels itself with the bar title");
+  assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
+  assert.match(page, /labelledBy="editor-title"/, "the frame labels itself with the bar title");
+  assert.match(page, /<VersionHistoryPanel/, "the page draws the shared history panel");
+  assert.equal(page.includes("RevisionChrome"), false, "the old revision strip is gone");
   assert.equal(page.includes("editor-topbar"), false, "no hand-written top bar remains");
   assert.equal(page.includes("html-view-doc"), false, "the old title trigger class is gone");
 });
 
-test("the viewer menu keeps the version head and the same conditional items", () => {
-  const bar = topBarOf(read("../apps/dashboard/src/view/HtmlViewPage.tsx"));
-  assert.match(bar, /head: `Version \$\{value\.revisionNumber\}`/, "the head is the revision version");
-  assert.match(bar, /\{canShare \? \(\s*<MenuItem icon="link"[\s\S]*?>\s*Share…/);
-  assert.match(bar, /\{canRename \? \(\s*<MenuItem icon="pencil"[\s\S]*?>\s*Rename/);
-  assert.match(
-    bar,
-    /\{canDelete \? \(\s*<>\s*<MenuSeparator \/>\s*<MenuItem icon="trash" danger[\s\S]*?>\s*Delete…/,
-    "the separator and the danger item stay behind the delete capability",
-  );
+test("the viewer uses the shared role-driven menu and version action", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  const bar = topBarOf(page);
+  const menu = read("../apps/dashboard/src/components/chrome/artifact-menu.tsx");
+  assert.match(bar, /controls=\{controls\}/, "the shared menu reads the control table");
+  assert.match(page, /artifactControlsOf\(\{/, "the viewer derives the controls from its role");
+  assert.match(page, /access: role,/);
+  assert.match(page, /artifact: "html"/);
+  assert.match(page, /canDelete=\{embed \? false : capabilities\?\.delete === true\}/);
+  assert.match(bar, /number: value\.revisionNumber > 0 \? value\.revisionNumber : null/);
+  assert.match(bar, /old: revision !== null/);
+  assert.match(menu, /controls\.rename/, "Rename follows the control table");
+  assert.match(menu, /canDelete && remove\.kind !== "absent"/, "Delete is gated by the capability");
+  assert.match(menu, /controls\.reload/);
+  assert.match(menu, /controls\.shortcuts/);
 });
 
 test("the viewer header has no loose Share control", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
-  const bar = topBarOf(page);
-  assert.equal(bar.includes("artifact-action-button"), false, "no action button rides in the header");
   assert.equal(page.includes("canvas-present-button"), false, "both present buttons are gone");
-  assert.equal((page.match(/Share…/g) ?? []).length, 1, "only the menu item says Share");
+  assert.equal((page.match(/Share…/g) ?? []).length, 0, "the menu no longer says Share");
   assert.equal((page.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
   assert.equal((page.match(/>Share</g) ?? []).length, 0, "no Share button text");
+  assert.equal(topBarOf(page).includes("artifact-action-button"), false);
 });
 
-test("the viewer actions order focus then comment and hand the comments to the shared bar", () => {
+test("the viewer header keeps comment mode and reads the shared panel preference", () => {
   const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
-  const bar = topBarOf(page);
-  const focus = bar.indexOf('label="Focus mode (F)"');
-  const comment = bar.indexOf('label="Comment on an element (C)"');
-  assert.notEqual(focus, -1, "focus mode stays in the actions");
-  assert.notEqual(comment, -1, "comment mode stays in the actions");
-  assert.ok(focus < comment, "focus mode comes before comment mode");
-  assert.match(bar, /\{canComment \? \(\s*<IconAction[\s\S]*?data-control="comment"/, "comment is gated");
-  assert.match(bar.slice(comment), /data-comment-mode="true"/);
-  assert.match(bar.slice(comment), /aria-pressed=\{commenting\}/);
-  assert.match(bar.slice(focus), /aria-pressed=\{focus\}/);
-  assert.match(bar, /comments=\{\{/, "the comments slot keeps the control props");
-  assert.match(bar, /openCount: openThreadCount\(threads\)/);
-  assert.match(bar, /controls: "document-comments"/);
-  assert.equal(page.includes("<CommentTopbarControl"), false, "the shared bar draws the comments control");
-});
-
-test("the viewer header keeps comment mode and starts the comments closed", () => {
-  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
-  const bar = topBarOf(page);
-  assert.match(bar, /data-control="comment"/, "the comment action keeps its control hook");
+  const hook = read("../apps/dashboard/src/components/chrome/use-artifact-panel.ts");
+  assert.match(page, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/);
   assert.match(
-    page,
-    /readCommentsVisible\(commentStorage\.current, false\)/,
-    "the viewer reads the shared preference with a closed fallback",
+    hook,
+    /readCommentsVisible\(commentStorage, false\)/,
+    "the viewer reads the preference with a closed fallback",
   );
 });
 
-test("focus mode hides the shared bar and keeps the revision bar rule", () => {
+test("the old focus exit is gone from the page viewer", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
-  assert.match(
-    styles,
-    /\.html-view-focus \.artifact-topbar,\s*\.html-view-focus \.canvas-revision-bar \{\s*display: none;\s*\}/,
-  );
-  assert.equal(styles.includes(".html-view-focus .editor-topbar"), false, "the old bar selector is gone");
+  assert.equal(page.includes("Exit focus"), false, "the old focus exit is gone");
+  assert.equal(page.includes("html-view-exit"), false, "the old exit button is gone");
+  assert.equal(page.includes("focusKeyOf"), false, "the old focus key reader is gone");
+  assert.equal(styles.includes(".html-view-exit"), false, "the old exit style is gone");
 });
 
 test("the html viewer reads and writes threads in a popover over the page stage", () => {
-  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
   assert.match(frame, /<CommentThreadCard/);
@@ -282,22 +254,33 @@ test("the html viewer reads and writes threads in a popover over the page stage"
   assert.doesNotMatch(frame, /emptyHint=/, "the empty margin says nothing");
   assert.match(styles, /\.html-view-stage \{[^}]*position: relative;/);
   assert.match(styles, /\.html-comment-popover \{[^}]*position: absolute;/);
-  assert.match(topBarOf(page), /data-control="comment"/, "the comment action keeps its control hook");
 });
 
-test("the html viewer gives the comments rail a real column while it is open", () => {
+test("the page draws the shared comments panel and the new comment box beside its pin", () => {
+  const page = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
   const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
-  assert.match(frame, /className="html-frame-comments"/);
-  assert.match(frame, /data-open=\{visible \? "true" : undefined\}/);
-  assert.match(styles, /\.html-view \.html-frame-comments \{[^}]*flex: 0 0 0;[^}]*width: 0;/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 340px;/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*border-left: 1px solid var\(--line\);/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*overflow-y: auto;/);
-  assert.match(styles, /\.html-view \.html-frame-comments\[data-open\] \{[^}]*padding: 20px 16px;/);
+  assert.match(page, /<ArtifactFrame\b/);
+  assert.match(page, /<CommentsPanel\b/);
+  assert.match(page, /<PageDraftBox\b/);
+  assert.match(read("../apps/dashboard/src/view/page-draft-box.tsx"), /<CommentField\b/);
+  assert.match(page, /<CommentPopover\b/);
+  assert.match(page, /className="comment-new-box comment-new-box-page"/);
+  assert.equal((page.match(/<CommentPopover\b/g) ?? []).length, 1, "one shared draft box");
+  assert.match(page, /useHtmlFrameComments\(/);
+  assert.equal(page.includes("function PageCommentBox"), false, "the page shares the one placement component");
+  assert.match(frame, /<CommentPopover\b/, "the public viewer uses the same placement component");
+  assert.match(frame, /className="html-comment-popover"/, "the public class is passed as a prop");
+  const popover = read("../apps/dashboard/src/components/comments/comment-popover.tsx");
+  assert.match(popover, /visibility: position\.hidden \? "hidden" : undefined/);
+  assert.match(popover, /querySelector<HTMLElement>\("textarea, input"\)/);
+  assert.match(popover, /field\.focus\(\)/);
+  assert.match(styles, /\.comment-new-box \{[^}]*width: 270px;/);
+  assert.equal(styles.includes(".html-view .html-frame-comments"), false, "the old page rail column is gone");
   assert.match(
-    styles,
-    /@media \(max-width: 800px\) \{\s*\.html-view \.html-frame-comments\[data-open\] \{[^}]*flex: 0 0 0;/,
+    frame,
+    /className="html-frame-comments"/,
+    "the public viewer keeps its own drawing over the shared logic",
   );
 });
 
@@ -307,7 +290,7 @@ test("the framed viewer pins only the threads it shows", () => {
   assert.match(frame, /\[showResolved, visible\]/);
   assert.match(
     frame,
-    /const pins = useCallback\(\(\) => pinsFor\(threads\)/,
+    /const pins = useCallback\(\(\) => \{\s*const saved = pinsFor\(threads\);/,
     "the pins are derived from the query the page was given, never from a copy of it",
   );
   assert.doesNotMatch(frame, /useState<readonly HtmlFrameThread\[\]>/, "no state mirrors the thread query");
@@ -325,3 +308,86 @@ function walk(directory: string): string[] {
 }
 
 void root;
+
+test("the four surfaces render viewer chrome under embed and normal routes keep their own bar", () => {
+  const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  assert.match(bar, /embed\?: boolean;/, "the bar gains an embed prop");
+  assert.match(bar, /embed = false,/, "embed is off by default, so normal routes keep their chrome");
+  assert.match(
+    bar,
+    /import \{[^}]*\breaderStatus\b[^}]*\} from "@\/artifact-status.ts";/,
+    "embed reuses the reader status instead of a second copy",
+  );
+  assert.match(bar, /const barStatus = embed \? readerStatus\(\) : status;/, "and only under embed");
+  assert.doesNotMatch(bar, /EMBED_STATUS/, "the bar keeps no duplicate of the reader status to drift");
+  assert.match(
+    read("../apps/dashboard/src/artifact-status.ts"),
+    /export const readerStatus = \(\): ArtifactStatus => \(\{[\s\S]*?title: "You can view"/,
+    "artifact-status exports the reader status embed forces",
+  );
+  assert.match(bar, /embed \? \(\s*<TopBarWordmark \/>/, "embed swaps Back to library for the wordmark");
+  assert.match(bar, /function TopBarWordmark\(\)[\s\S]*?artiflow/, "the wordmark reads artiflow");
+  assert.match(
+    bar,
+    /function TopBarOpenInArtiflow[\s\S]*?href=\{`\/artifact\/\$\{encodeURIComponent\(artifactId\)\}`\}/,
+    "Open in Artiflow links at the artifact",
+  );
+  assert.match(bar, /aria-label="Open in Artiflow"/, "the link carries its accessible name");
+  assert.match(bar, /controls\.people\.kind === "absent" \|\| embed/, "embed hides the people avatars");
+  assert.match(
+    bar,
+    /embed \? \(\s*<TopBarOpenInArtiflow artifactId=\{artifactId\} \/>/,
+    "embed swaps Share for the link",
+  );
+  assert.match(bar, /embed \? undefined : extraMenu/, "embed hides the canvas app-only menu item");
+  assert.match(
+    bar,
+    /controls\.back\.kind === "absent" \? null : \(\s*<TopBarBack/,
+    "without embed Back to library stays",
+  );
+
+  const html = read("../apps/dashboard/src/view/HtmlViewPage.tsx");
+  assert.match(html, /const role = embed \|\| detailValue === null \? "reader" : artifactRoleOf\(detailValue\);/);
+  assert.match(html, /const canComment = embed \? false : pageCanComment;/);
+  assert.match(html, /embed=\{embed\}/);
+  assert.match(html, /viewSearch\(\{ revision: next, embed: embed \? "1" : null \}\)/);
+
+  const editor = read("../apps/dashboard/src/EditorPage.tsx");
+  assert.match(editor, /const canEdit = embed \? false : detail\?\.canEdit === true;/);
+  assert.match(
+    editor,
+    /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
+  );
+  assert.match(editor, /embed=\{embed\}/);
+  assert.match(editor, /canDelete=\{embed \? false : detail\.capabilities\?\.delete === true\}/);
+
+  const deck = read("../apps/dashboard/src/deck/DeckPage.tsx");
+  assert.match(deck, /const role = embed \? "reader" : artifactRoleOf\(detailValue\);/);
+  assert.match(deck, /const canDelete = embed \? false : detailValue\.capabilities\?\.delete === true;/);
+  assert.match(deck, /embed=\{embed\}/);
+
+  const canvas = read("../apps/dashboard/src/canvas/CanvasEditorPage.tsx");
+  assert.match(
+    canvas,
+    /const shownOpening = embed \? embeddedOpening\(opening, published\.data\) : opening;/,
+    "without embed the opening table decides unchanged",
+  );
+  assert.match(
+    canvas,
+    /const embeddedOpening = \([\s\S]*?if \(opening\.kind !== "edit"\) return opening;[\s\S]*?return \{ kind: "read", access: "view", published: answer\.value \};/,
+    "an embedded owner opens the published scene read-only",
+  );
+  assert.match(
+    canvas,
+    /const detailRole: ArtifactAccess = embed \|\| detailValue === null \? "reader" : artifactRoleOf\(detailValue\);/,
+  );
+  assert.match(canvas, /capabilities = embed \? \{ share: false, delete: false \} :/);
+  assert.match(canvas, /access=\{embed \? "view" : access\}/);
+  assert.match(canvas, /embed=\{embed\}/);
+  const reading = read("../apps/dashboard/src/canvas/canvas-reading.tsx");
+  assert.match(reading, /route\.embed === "1"\s*\?\s*"reader"/, "the embedded canvas computes the viewer role");
+  const workspace = read("../apps/dashboard/src/canvas/canvas-workspace.tsx");
+  assert.match(workspace, /embed=\{route\.embed === "1"\}/, "the canvas bar receives embed");
+  const topBar = read("../apps/dashboard/src/canvas/chrome/TopBar.tsx");
+  assert.match(topBar, /embed=\{embed\}/, "the canvas bar forwards embed to the shared bar");
+});

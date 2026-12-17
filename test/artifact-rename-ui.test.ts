@@ -8,8 +8,9 @@ const DIALOG = "../apps/dashboard/src/components/artifact-rename-dialog.tsx";
 const HTML_VIEW = "../apps/dashboard/src/view/HtmlViewPage.tsx";
 const EDITOR = "../apps/dashboard/src/EditorPage.tsx";
 const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";
-const CANVAS_VIEW = "../apps/dashboard/src/canvas/hooks/useCanvasView.ts";
 const CANVAS_WORKSPACE = "../apps/dashboard/src/canvas/canvas-workspace.tsx";
+const SHARED_BAR = "../apps/dashboard/src/components/chrome/artifact-top-bar.tsx";
+const ARTIFACT_MENU = "../apps/dashboard/src/components/chrome/artifact-menu.tsx";
 const ARTIFACT_API = "../apps/dashboard/src/artifact-api.ts";
 
 const block = (source: string, from: string, to: string): string => {
@@ -42,48 +43,49 @@ test("the rename dialog is a shared component that patches artifact metadata onl
   );
 });
 
-test("HtmlViewPage imports the shared dialog instead of defining its own", () => {
-  const source = read(HTML_VIEW);
-  assert.match(source, /import \{ ArtifactRenameDialog \} from "@\/components\/artifact-rename-dialog\.tsx";/);
-  assert.match(source, /<ArtifactRenameDialog/);
-  assert.equal(source.includes("function RenameDialog({"), false, "the local dialog is gone");
-  assert.equal(source.includes("<RenameDialog"), false);
-});
-
-test("the HTML viewer keeps its rename behaviour on the shared dialog", () => {
-  const source = read(HTML_VIEW);
-  const usage = block(source, "<ArtifactRenameDialog", "/>");
+test("ArtifactTopBar owns the shared rename dialog and the views keep none", () => {
+  const bar = read(SHARED_BAR);
+  assert.match(bar, /import \{ ArtifactRenameDialog \} from "@\/components\/artifact-rename-dialog\.tsx";/);
+  assert.match(bar, /<ArtifactRenameDialog/);
+  const usage = block(bar, "<ArtifactRenameDialog", "/>");
   assert.match(usage, /id=\{artifactId\}/);
   assert.match(usage, /title=\{title\}/);
-  assert.match(usage, /onClose=\{\(\) => setPanel\("none"\)\}/);
-  assert.match(usage, /setTitleOverride\(next\);/);
-  assert.match(usage, /queryKey: queryKeys\.artifact\.detail\(artifactId\)/);
+  for (const page of [HTML_VIEW, EDITOR, TOP_BAR, CANVAS_WORKSPACE]) {
+    assert.equal(read(page).includes("<ArtifactRenameDialog"), false, `${page} keeps no dialog of its own`);
+  }
 });
 
-test("the document editor offers Rename… in its top bar menu", () => {
-  const source = read(EDITOR);
-  const menu = block(source, "menu={{", "status={");
-  assert.match(menu, /<MenuItem icon="pencil" onClick=\{\(\) => setRenameOpen\(true\)\}>\s*Rename…\s*<\/MenuItem>/);
-  assert.match(source, /const \[renameOpen, setRenameOpen\] = useState\(false\);/);
-  assert.match(source, /const \[title, setTitle\] = useState\(initial\.title\);/);
-  assert.match(source, /<ArtifactTopBar\s+title=\{title\}/);
+test("the HTML viewer delegates rename to the shared menu and keeps its title override", () => {
+  const source = read(HTML_VIEW);
+  assert.match(source, /const \[titleOverride, setTitleOverride\] = useState<string \| null>\(null\);/);
+  assert.match(source, /const title = titleOverride \?\? detailValue\.title \?\? "Untitled page";/);
+  assert.match(source, /onRenamed=\{setTitleOverride\}/);
+  assert.equal(source.includes('panel === "rename"'), false, "the local rename panel is gone");
 });
 
-test("the document editor renders the shared dialog and refreshes the artifact detail", () => {
-  const source = read(EDITOR);
-  const usage = block(source, "{renameOpen ? (", "onSaved={(next) => {");
-  assert.match(usage, /<ArtifactRenameDialog/);
-  assert.match(usage, /id=\{initial\.artifactId\}/);
-  assert.match(usage, /title=\{title\}/);
-  const saved = block(source, "onSaved={(next) => {", ")}");
-  assert.match(saved, /setTitle\(next\);/);
+test("the document editor offers Rename through the shared menu and tracks the renamed title", () => {
+  const editor = read(EDITOR);
+  const menu = read(ARTIFACT_MENU);
+  const bar = read(SHARED_BAR);
+  assert.match(menu, />\s*Rename\s*</);
+  assert.match(menu, /controls\.rename/);
+  assert.match(bar, /onRename=\{\(\) => \{\s*setOpenWindow\(null\);\s*setRenameOpen\(true\);/);
+  assert.match(editor, /const \[title, setTitle\] = useState\(initial\.title\);/);
+  assert.match(editor, /<ArtifactTopBar\s+artifactId=\{initial\.artifactId\}\s+kind="markdown"\s+title=\{title\}/);
+  assert.match(editor, /onRenamed=\{setTitle\}/);
+});
+
+test("the rename handler updates the title and refreshes the artifact detail", () => {
+  const bar = read(SHARED_BAR);
+  const saved = block(bar, "onSaved={(next) => {", "        />");
   assert.match(saved, /setRenameOpen\(false\);/);
-  assert.match(saved, /queryKeys\.artifact\.detail\(initial\.artifactId\)/);
+  assert.match(saved, /onRenamed\(next\);/);
+  assert.match(saved, /queryKeys\.artifact\.detail\(artifactId\)/);
 });
 
-test("the document rename path stays metadata only", () => {
-  const source = read(EDITOR);
-  const saved = block(source, "onSaved={(next) => {", ")}");
+test("the rename path stays metadata only", () => {
+  const bar = read(SHARED_BAR);
+  const saved = block(bar, "onSaved={(next) => {", "        />");
   for (const mutation of ["Autosave", "saveDocument", "documentView(", "setBlock", "updateBlock", "insertBlocks"]) {
     assert.equal(saved.includes(mutation), false, `the rename handler does not call ${mutation}`);
   }
@@ -95,26 +97,21 @@ test("the document rename path stays metadata only", () => {
   );
 });
 
-test("the design top bar offers Rename… and routes it through the panel state", () => {
-  const source = read(TOP_BAR);
-  assert.match(source, /<MenuItem icon="pencil" onClick=\{\(\) => setPanel\("rename"\)\}>\s*Rename…\s*<\/MenuItem>/);
-  assert.match(source, /setPanel: \(panel: "share" \| "rename" \| "delete"\) => void;/);
+test("the design top bar uses the shared rename menu and title state", () => {
+  const topbar = read(TOP_BAR);
+  const menu = read(ARTIFACT_MENU);
+  assert.match(menu, />\s*Rename\s*</, "the shared menu offers Rename");
+  assert.match(menu, /onSelect=\{onRename\}/);
+  assert.match(topbar, /<ArtifactTopBar\b/);
+  assert.match(topbar, /onRenamed=\{onRenamed\}/);
+  assert.doesNotMatch(topbar, /Share…|Rename…|Delete…/, "the view keeps no copies of the menu items");
 });
 
-test("the canvas view keeps a rename panel next to share and delete", () => {
-  const source = read(CANVAS_VIEW);
-  assert.match(source, /readonly panel: "share" \| "rename" \| "delete" \| null;/);
-  assert.match(source, /readonly setPanel: Dispatch<SetStateAction<"share" \| "rename" \| "delete" \| null>>;/);
-  assert.match(source, /useState<"share" \| "rename" \| "delete" \| null>\(null\)/);
-});
-
-test("the canvas workspace renders the shared dialog and refreshes the artifact detail", () => {
+test("the canvas workspace delegates rename and share and delete to the shared bar", () => {
   const source = read(CANVAS_WORKSPACE);
-  assert.match(source, /import \{ ArtifactRenameDialog \} from "\.\.\/components\/artifact-rename-dialog\.tsx";/);
-  const usage = block(source, '{panel === "rename" ? (', "/>");
-  assert.match(usage, /<ArtifactRenameDialog/);
-  assert.match(usage, /id=\{artifactId\}/);
-  assert.match(usage, /title=\{documentTitle\}/);
-  assert.match(usage, /onClose=\{\(\) => setPanel\(null\)\}/);
-  assert.match(usage, /void client\.invalidateQueries\(\{ queryKey: queryKeys\.artifact\.detail\(artifactId\) \}\);/);
+  assert.match(source, /onRenamed=\{setTitleOverride\}/);
+  assert.equal(source.includes("ArtifactRenameDialog"), false);
+  assert.equal(source.includes("ShareModal"), false);
+  assert.equal(source.includes("DeleteModal"), false);
+  assert.doesNotMatch(source, /planned rename|panel === "rename"|panel === "share"|panel === "delete"/);
 });

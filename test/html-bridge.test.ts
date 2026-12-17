@@ -347,7 +347,8 @@ test("the page injects the bridge inside the frame and keeps the margin outside 
   assert.match(panel, /<div id="viewer-comments" class="viewer-comments"><\/div>/);
   assert.match(panel, /mounted \? " comments-available" : ""/);
   assert.match(artifact, /type="application\/json" id="viewer-comments-data"/);
-  assert.match(artifact, /docshell\$\{shellCommentsClass\(comments !== undefined\)\}/);
+  const bar = readFileSync(new URL("../apps/api/src/viewer/chrome/bar.ts", import.meta.url), "utf8");
+  assert.match(bar, /shellCommentsClass\(comments\)/, "the shell root carries the comments class");
 });
 
 test("both HTML viewers pass the bridge the preparation built, the public one only with showComments", () => {
@@ -380,7 +381,7 @@ test("both HTML viewers pass the bridge the preparation built, the public one on
   }
   assert.match(
     artifact,
-    /comments: bridgeComments\(model\.comments\)/,
+    /const comments = bridgeComments\(model\.comments\)/,
     "the artifact document reads the prepared bridge from the model it is given",
   );
 });

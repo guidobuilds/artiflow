@@ -1,6 +1,6 @@
 import { designComponentsOf, designTokensOf, type DesignSystem } from "@artiflow/domain/design-system";
 import { contentHash } from "@artiflow/domain/document-operations";
-import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
+import { frameHtmlOf, frameSourceOf, type SceneFrame } from "@artiflow/domain/scene";
 
 import { fetchArtboardPick, type ArtboardPick } from "./artboard-source.ts";
 import { artboardHtmlDigestOf } from "./interior-queue.ts";
@@ -55,6 +55,32 @@ const PREVIEW_RETRY_DELAYS = [1000, 2000, 4000, 8000] as const;
 
 export const previewRetryDelayOf = (attempt: number): number | null => PREVIEW_RETRY_DELAYS[attempt] ?? null;
 
+export type ArtboardPreviewExpectation = {
+  readonly htmlSha256: string | null;
+  readonly revisionId: string | null;
+};
+
+export const artboardPreviewExpectationOf = (
+  frame: SceneFrame,
+  liveDigest?: string | null,
+): ArtboardPreviewExpectation | null => {
+  const source = frameSourceOf(frame);
+  if (source !== null) return { htmlSha256: null, revisionId: source.revisionId };
+  const digest = liveDigest ?? artboardHtmlDigestOf(frame);
+  return digest === undefined || digest === null || digest === "" ? null : { htmlSha256: digest, revisionId: null };
+};
+
+export const artboardPreviewIdentityMatchesOf = (
+  actual: { readonly htmlSha256: string | null; readonly revisionId: string | null },
+  expected: ArtboardPreviewExpectation,
+): boolean => {
+  if (expected.revisionId !== null) return actual.revisionId === expected.revisionId;
+  return expected.htmlSha256 !== null && actual.htmlSha256 === expected.htmlSha256;
+};
+
+export const artboardPreviewMatchesOf = (preview: ArtboardPreview, expected: ArtboardPreviewExpectation): boolean =>
+  artboardPreviewIdentityMatchesOf(preview, expected);
+
 export const artboardPreviewOf = (pick: ArtboardPick | null): ArtboardPreviewState =>
   pick === null
     ? ARTBOARD_PREVIEW_UNAVAILABLE
@@ -81,6 +107,7 @@ export type ArtboardPreviewCache = {
     designId: string,
     frameId: string,
     revisionId?: string | null,
+    expected?: ArtboardPreviewExpectation | null,
   ) => Promise<ArtboardPreviewState>;
   readonly retained: () => number;
 };
@@ -99,19 +126,35 @@ export const createArtboardPreviewCache = (
       settled.delete(oldest);
     }
   };
+  const verified = (
+    key: string,
+    state: ArtboardPreviewState,
+    expected: ArtboardPreviewExpectation | null | undefined,
+  ): ArtboardPreviewState => {
+    if (expected === undefined) return state;
+    if (expected !== null && state.status === "ready" && artboardPreviewMatchesOf(state.preview, expected))
+      return state;
+    settled.delete(key);
+    return ARTBOARD_PREVIEW_UNAVAILABLE;
+  };
   const request = (
     key: string,
     designId: string,
     frameId: string,
     revisionId?: string | null,
+    expected?: ArtboardPreviewExpectation | null,
   ): Promise<ArtboardPreviewState> => {
     const known = settled.get(key);
     if (known !== undefined) {
-      retain(key, known);
-      return Promise.resolve(known);
+      const checked = verified(key, known, expected);
+      if (checked !== ARTBOARD_PREVIEW_UNAVAILABLE) {
+        retain(key, known);
+        return Promise.resolve(known);
+      }
+      if (expected === undefined) return Promise.resolve(known);
     }
     const running = inFlight.get(key);
-    if (running !== undefined) return running;
+    if (running !== undefined) return running.then((state) => verified(key, state, expected));
     const next = requester(designId, frameId, revisionId).then(
       (state) => {
         inFlight.delete(key);
@@ -124,7 +167,7 @@ export const createArtboardPreviewCache = (
       },
     );
     inFlight.set(key, next);
-    return next;
+    return next.then((state) => verified(key, state, expected));
   };
   return { request, retained: () => settled.size };
 };

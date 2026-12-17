@@ -20,7 +20,6 @@ import AdminUsersPage from "./AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
 import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./ConsentPage.tsx";
-import { getDocument } from "./editor-api.ts";
 import EditorPage from "./EditorPage.tsx";
 import LibraryPage from "./LibraryPage.tsx";
 import HtmlViewPage from "./view/HtmlViewPage.tsx";
@@ -29,19 +28,15 @@ import NotFoundPage from "./NotFoundPage.tsx";
 import RegisterPage from "./RegisterPage.tsx";
 import ResetPage from "./ResetPage.tsx";
 import { queryClient } from "./query/client.ts";
-import { queryKeys } from "./query/keys.ts";
 import { signedOutRedirect } from "./route-guards.ts";
 import {
   canvasRouteOf,
-  canvasSearch,
-  deckSearch,
   parseAdminUsersSearch,
   parseCanvasSearch,
   parseDeckSearch,
   parseEditorSearch,
   parseLibrarySearch,
   parseViewSearch,
-  presentMigrationOf,
   type AdminUsersSearchParams,
   type CanvasSearchParams,
   type DeckSearchParams,
@@ -49,11 +44,8 @@ import {
   type LibrarySearchParams,
   type ViewSearchParams,
 } from "./route-search.ts";
-import { canvasOpeningOf } from "./canvas/canvas-opening.ts";
-import { deckFrameFallsBack, deckSlideOf } from "./deck/deck-slides.ts";
-import { getPublishedScene, getScene } from "./canvas/scene-api.ts";
-
-const ARTIFACT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+import { ArtifactAccessGate } from "./access/access-gate.tsx";
+import { prefetchDeck, prefetchDocument, prefetchScene } from "./access/artifact-loaders.ts";
 
 const validateLibrarySearch = (search: LibrarySearchParams & SearchSchemaInput) => parseLibrarySearch(search);
 const validateAdminUsersSearch = (search: AdminUsersSearchParams & SearchSchemaInput) => parseAdminUsersSearch(search);
@@ -141,97 +133,50 @@ function ResetRoute() {
 
 function EditorRoute() {
   const { artifactId } = editorRoute.useParams();
-  return <EditorPage artifactId={artifactId} />;
+  return (
+    <ArtifactAccessGate key={artifactId} artifactId={artifactId}>
+      <EditorPage artifactId={artifactId} />
+    </ArtifactAccessGate>
+  );
 }
 
 function CanvasRoute() {
   const { artifactId } = canvasRoute.useParams();
   const search = canvasRoute.useSearch();
-  return <CanvasEditorPage artifactId={artifactId} route={canvasRouteOf(search)} />;
+  return (
+    <ArtifactAccessGate key={artifactId} artifactId={artifactId}>
+      <CanvasEditorPage artifactId={artifactId} route={canvasRouteOf(search)} />
+    </ArtifactAccessGate>
+  );
 }
 
 function DeckRoute() {
   const { artifactId } = deckRoute.useParams();
   const search = deckRoute.useSearch();
-  return <DeckPage artifactId={artifactId} frame={search.frame ?? null} revision={search.revision ?? null} />;
+  return (
+    <ArtifactAccessGate key={artifactId} artifactId={artifactId}>
+      <DeckPage
+        artifactId={artifactId}
+        frame={search.frame ?? null}
+        revision={search.revision ?? null}
+        compare={search.compare ?? null}
+      />
+    </ArtifactAccessGate>
+  );
 }
 
 function ViewRoute() {
   const { artifactId } = viewRoute.useParams();
   const search = viewRoute.useSearch();
-  return <HtmlViewPage artifactId={artifactId} revision={search.revision ?? null} focus={search.view === "focus"} />;
-}
-
-async function prefetchDocument({
-  context,
-  params,
-}: {
-  context: { queryClient: QueryClient };
-  params: { artifactId: string };
-}) {
-  await context.queryClient.prefetchQuery({
-    queryKey: queryKeys.artifact.document(params.artifactId),
-    queryFn: () => getDocument(params.artifactId),
-  });
-}
-
-async function prefetchDeck({
-  context,
-  params,
-  location,
-}: {
-  context: { queryClient: QueryClient };
-  params: { artifactId: string };
-  location: { search: Record<string, unknown> };
-}) {
-  const published = await context.queryClient.fetchQuery({
-    queryKey: queryKeys.artifact.published(params.artifactId),
-    queryFn: () => getPublishedScene(params.artifactId),
-  });
-  if (!published.ok) return;
-  const search = parseDeckSearch(location.search);
-  const frame = search.frame ?? null;
-  const slides = published.value.scene.frames;
-  if (!deckFrameFallsBack(slides, frame)) return;
-  const slide = deckSlideOf(slides, frame);
-  if (slide === null) return;
-  throw redirect({
-    to: "/deck/$artifactId",
-    params,
-    search: deckSearch({ frame: slide.id, revision: search.revision ?? null }),
-    replace: true,
-    resetScroll: false,
-  });
-}
-
-async function prefetchScene({
-  context,
-  location,
-  params,
-}: {
-  context: { queryClient: QueryClient };
-  location: { searchStr: string };
-  params: { artifactId: string };
-}) {
-  const migrated = presentMigrationOf(Object.fromEntries(new URLSearchParams(location.searchStr)));
-  if (migrated !== null) {
-    throw redirect({
-      to: "/canvas/$artifactId",
-      params,
-      search: canvasSearch(migrated),
-      replace: true,
-      resetScroll: false,
-    });
-  }
-  const published = await context.queryClient.fetchQuery({
-    queryKey: queryKeys.artifact.published(params.artifactId),
-    queryFn: () => getPublishedScene(params.artifactId),
-  });
-  if (canvasOpeningOf(published).kind !== "edit") return;
-  await context.queryClient.prefetchQuery({
-    queryKey: queryKeys.artifact.scene(params.artifactId),
-    queryFn: () => getScene(params.artifactId),
-  });
+  return (
+    <ArtifactAccessGate key={artifactId} artifactId={artifactId}>
+      <HtmlViewPage
+        artifactId={artifactId}
+        revision={search.revision ?? null}
+        initialPlaying={search.view === "focus"}
+      />
+    </ArtifactAccessGate>
+  );
 }
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -332,12 +277,8 @@ const adminInvitationsRoute = createRoute({
 const editorRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/edit/$artifactId",
-  beforeLoad: requireSession,
   loader: prefetchDocument,
   validateSearch: validateEditorSearch,
-  params: {
-    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
-  },
   component: EditorRoute,
 });
 
@@ -345,11 +286,7 @@ const canvasRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/canvas/$artifactId",
   validateSearch: validateCanvasSearch,
-  beforeLoad: requireSession,
   loader: prefetchScene,
-  params: {
-    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
-  },
   component: CanvasRoute,
 });
 
@@ -357,11 +294,7 @@ const deckRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/deck/$artifactId",
   validateSearch: validateDeckSearch,
-  beforeLoad: requireSession,
   loader: prefetchDeck,
-  params: {
-    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
-  },
   component: DeckRoute,
 });
 
@@ -369,10 +302,6 @@ const viewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/view/$artifactId",
   validateSearch: validateViewSearch,
-  beforeLoad: requireSession,
-  params: {
-    parse: (params) => (ARTIFACT_ID.test(params.artifactId) ? params : false),
-  },
   component: ViewRoute,
 });
 

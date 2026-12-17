@@ -55,12 +55,21 @@ export function frameThread(thread: CommentThread): HtmlFrameThread {
   };
 }
 
+export class HtmlViewCommentError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(commentErrorMessage(code));
+    this.name = "HtmlViewCommentError";
+    this.code = code;
+  }
+}
+
 async function confirmed(result: ManageResult<string>): Promise<void> {
-  if (!result.ok) throw new Error(commentErrorMessage(result.code));
+  if (!result.ok) throw new HtmlViewCommentError(result.code);
 }
 
 async function confirmedId(result: ManageResult<string>): Promise<string> {
-  if (!result.ok) throw new Error(commentErrorMessage(result.code));
+  if (!result.ok) throw new HtmlViewCommentError(result.code);
   return result.value;
 }
 

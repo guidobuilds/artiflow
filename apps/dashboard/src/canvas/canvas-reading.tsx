@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
-import type { Scene } from "@artiflow/domain/scene";
+import { frameArtboardModeOf, type Scene } from "@artiflow/domain/scene";
+
+import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
+import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
+import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
+import { isPhaseLive } from "../generation-presence.ts";
+import { queryKeys } from "../query/keys.ts";
+import { useOnline } from "../lib/use-online.ts";
 
 import type { CanvasRoute } from "../route-search.ts";
+import { compareActive } from "../revisions/version-compare-model.ts";
+import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
-import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
-import { readerSceneOf } from "./canvas-live.ts";
+import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
+import { canvasControlsOf, canvasTopControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { presentPageFramesOf } from "./canvas-present.ts";
+import { readerSceneSourceOf } from "./canvas-live.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { useCanvasNavigationShortcuts } from "./hooks/useCanvasNavigationShortcuts.ts";
@@ -14,8 +26,8 @@ import { canvasSceneViewOf, useCanvasView } from "./hooks/useCanvasView.ts";
 import { useInteriorSession } from "./hooks/useInteriorSession.ts";
 import { useSceneActions } from "./hooks/useSceneActions.ts";
 import { useStageGestures } from "./hooks/useStageGestures.ts";
+import { useArtboardSelection } from "./hooks/useArtboardSelection.ts";
 import { useViewport } from "./hooks/useViewport.ts";
-import { interiorKeyOf } from "./interior-queue.ts";
 
 const noSession = { current: null };
 
@@ -34,6 +46,7 @@ export function ReadingCanvas({
   capabilities,
   access = "view",
   route,
+  panel,
 }: {
   artifactId: string;
   scene: Scene;
@@ -45,8 +58,14 @@ export function ReadingCanvas({
   capabilities: Parameters<typeof canvasActionsOf>[0];
   access?: Exclude<CanvasAccess, "edit">;
   route: CanvasRoute;
+  panel: ArtifactPanelController;
 }) {
   const canvas = useCanvasView({ firstFrame: publishedScene.frames[0]?.id ?? null });
+  const detail = useQuery({
+    queryKey: queryKeys.artifact.detail(artifactId),
+    queryFn: () => getArtifactDetail(artifactId),
+  });
+  const browserOnline = useOnline();
   const stage = useRef<HTMLDivElement>(null);
   const stageBusy = useStageBusy(stage);
   const beforeArrival = useRef<() => void>(() => {});
@@ -67,17 +86,28 @@ export function ReadingCanvas({
     if (!watch.active && watch.endedAt > 0) refresh.current();
   }, [watch]);
   const publishedIsNewer = publishedAt > watch.endedAt;
-  const scene = useMemo(
-    () => readerSceneOf({ published: publishedScene, snapshot, publishedIsNewer }),
+  const readerScene = useMemo(
+    () => readerSceneSourceOf({ published: publishedScene, snapshot, publishedIsNewer }),
     [publishedIsNewer, publishedScene, snapshot],
   );
+  const scene = readerScene.scene;
+  const liveShareable = readerScene.liveShareable && route.revision === null;
+  const pickRevision = liveShareable ? null : revisionId;
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
+  const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
+  const interiorKey = frame === null ? null : artboardPreviewKeyOf(artifactId, frame, systemSignature, pickRevision);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null });
+  const statusPhase = useAgentStatusPhase(agent.phase);
   const layoutNotes = useMemo(
     () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
     [agent.areas, visibleNotes],
   );
-  const viewport = useViewport({ stage, frames, visibleNotes: layoutNotes });
+  const viewport = useViewport({
+    stage,
+    frames,
+    visibleNotes: layoutNotes,
+    stageActive: route.view !== "play" && !compareActive(route.revision, route.compare),
+  });
   beforeArrival.current = () => {
     if (viewport.fitted && viewport.hasSurface && viewport.viewport.w > 0) viewport.freezeView();
   };
@@ -91,8 +121,37 @@ export function ReadingCanvas({
   const { scale, placementOf, view: stageView } = viewport;
   const controls = canvasControlsOf({ access, readOnly: true });
   const actions = canvasActionsOf(capabilities);
+  const role =
+    route.embed === "1"
+      ? "reader"
+      : detail.data?.ok === true
+        ? artifactRoleOf(detail.data.value)
+        : artifactRoleOf({ id: artifactId, revision: null, capabilities, canEdit: false });
+  const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
+  const playing = route.view === "play";
+  const presentedFrame = playing ? (scene.frames.find((entry) => entry.id === route.frame) ?? null) : null;
+  const presentedFrames = playing ? presentPageFramesOf(scene.frames, route.frame, pages[0]?.id ?? null) : [];
+  const presentedIndex =
+    presentedFrame === null ? -1 : presentedFrames.findIndex((entry) => entry.id === presentedFrame.id);
+  const topControls = canvasTopControlsOf({
+    role,
+    agentWorking: isPhaseLive(agent.phase),
+    comparing: compareActive(route.revision, route.compare),
+    oldVersion: route.revision !== null,
+    frames: scene.frames.length,
+    looseNodes: scene.nodes?.length ?? 0,
+    playable,
+    anchorable: scene.frames.length > 0,
+    playing,
+    step:
+      playing && presentedFrame !== null && presentedIndex >= 0
+        ? { index: presentedIndex, total: presentedFrames.length }
+        : null,
+    fixedWidth: playing && presentedFrame !== null && frameArtboardModeOf(presentedFrame) !== "fluid",
+  });
+  const sceneWrites = topControls.edit.kind === "enabled" && !controls.editLocked;
   const interior = useInteriorSession({
-    interiorKey: interiorKeyOf(frame),
+    interiorKey,
     frame,
     artboardView: { frameId: frame?.id ?? null, pageId: page?.id ?? null },
     interaction: canvas.interaction,
@@ -109,12 +168,27 @@ export function ReadingCanvas({
     frame,
     selected: canvas.selected,
     readOnly: true,
+    sceneWrites,
     session: noSession,
     endTextEdit: noSelection,
     frames,
     activeFrame: canvas.activeFrame,
   });
-  useCanvasNavigationShortcuts({ stepFrame: navigation.stepFrame, setUtility: canvas.setUtility });
+  useCanvasNavigationShortcuts({
+    enabled: route.view === "canvas" && !compareActive(route.revision, route.compare) && canvas.interaction === null,
+    stepFrame: navigation.stepFrame,
+  });
+  const selectArtboard = useArtboardSelection({
+    scene,
+    showFrame: navigation.showFrame,
+    clearInteriorSelection: interior.clearInteriorSelection,
+    stopInteriorText: interior.stopInteriorText,
+    setArtboardSelected: canvas.setArtboardSelected,
+    setInspectorClosedFor: canvas.setInspectorClosedFor,
+    setInteraction: canvas.setInteraction,
+    freezeView: viewport.freezeView,
+    openInspector: () => panel.open("inspector"),
+  });
   const gestures = useStageGestures({
     stage,
     scale,
@@ -125,6 +199,7 @@ export function ReadingCanvas({
     frame,
     readOnly: true,
     allowEdits: false,
+    sceneWrites,
     endTextEdit: noSelection,
     isSelected: (id) => canvas.selected.includes(id),
     selected: canvas.selected,
@@ -140,23 +215,61 @@ export function ReadingCanvas({
     endPan: viewport.endPan,
     setMarquee: canvas.setMarquee,
     setArtboardSelected: canvas.setArtboardSelected,
+    artboardSelected: canvas.artboardSelected,
+    selectArtboard,
     interaction: canvas.interaction,
     setInteraction: canvas.setInteraction,
     showFrame: navigation.showFrame,
     freezeView: viewport.freezeView,
     interior,
   });
+  const status = designStatus({
+    role,
+    loading: false,
+    withdrawn: false,
+    unsavedEdits: false,
+    conflict: false,
+    artboardConflict: false,
+    failure: null,
+    artboardFailure: null,
+    offline: !browserOnline,
+    offlineRetry: true,
+    liveEditingOff: null,
+    saving: false,
+    oldVersion: route.revision !== null ? revisionNumber : null,
+    agent:
+      statusPhase.kind === "none"
+        ? null
+        : {
+            phase: statusPhase,
+            following: follow.following,
+            canFollow: agent.targetId !== null,
+            medium: "canvas" as const,
+          },
+    decide: false,
+    paused: false,
+    publishFailed: false,
+    publishPending: false,
+  });
+  const statusActions: Partial<Record<ArtifactStatusAction, () => void>> = {
+    retry: refreshPublished,
+    reload: refreshPublished,
+    follow: follow.resume,
+  };
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
         <CanvasWorkspace
           route={route}
+          panel={panel}
           controls={controls}
+          topControls={topControls}
+          sceneWrites={sceneWrites}
+          status={status}
+          statusActions={statusActions}
           documentTitle={documentTitle}
           revisionNumber={revisionNumber}
-          canShare={actions.share}
           canDelete={actions.delete}
-          published
           artifactId={artifactId}
           revisionId={revisionId}
           scene={scene}
@@ -166,13 +279,15 @@ export function ReadingCanvas({
           navigation={navigation}
           interior={interior}
           gestures={gestures}
-          editScene={noScene}
+          selectArtboard={selectArtboard}
           session={noSession}
           update={noScene}
           trackTextEdit={noSelection}
           endTextEdit={noSelection}
           commitOverrides={noScene}
           publishedArtboards
+          liveShareable={liveShareable}
+          liveFrameDigests={liveShareable ? readerScene.frameDigests : undefined}
           agent={{
             reservations: agent.reservations,
             phase: agent.phase,

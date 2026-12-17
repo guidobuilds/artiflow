@@ -11,7 +11,14 @@ export const deckControllerScript = (): string => `(() => {
   const MIN_SCALE = 0.02;
   const MAX_SCALE = 12;
   const FIT_RATIO = 0.86;
+  const NARROW_FIT_RATIO = 0.92;
+  const NARROW_WIDTH = 680;
   let active = null;
+  let viewerZoom = 1;
+  const VIEWER_CHANNEL = "artiflow-viewer";
+  const VIEWER_VERSION = 1;
+  const VIEWER_ZOOM_MIN = 0.5;
+  const VIEWER_ZOOM_MAX = 1.5;
 
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
   const idOf = (frame) => frame.getAttribute("data-frame-id");
@@ -26,7 +33,8 @@ export const deckControllerScript = (): string => `(() => {
     const size = sizeOf(frame);
     const width = stage.clientWidth || 1;
     const height = stage.clientHeight || 1;
-    const scale = clamp(Math.min(width / size.w, height / size.h) * FIT_RATIO, MIN_SCALE, MAX_SCALE);
+    const ratio = width <= NARROW_WIDTH ? NARROW_FIT_RATIO : FIT_RATIO;
+    const scale = clamp(Math.min(width / size.w, height / size.h) * ratio * viewerZoom, MIN_SCALE, MAX_SCALE);
     frame.style.transform =
       "translate(" + (width - size.w * scale) / 2 + "px," + (height - size.h * scale) / 2 + "px) scale(" + scale + ")";
   };
@@ -128,6 +136,18 @@ export const deckControllerScript = (): string => `(() => {
   window.addEventListener("resize", () => {
     const frame = frames.find((candidate) => idOf(candidate) === active);
     if (frame !== undefined) fit(frame);
+  });
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (data === null || typeof data !== "object" || Array.isArray(data)) return;
+    if (data.channel !== VIEWER_CHANNEL || data.version !== VIEWER_VERSION) return;
+    if (data.kind !== "zoom") return;
+    if (typeof data.zoom !== "number" || !Number.isFinite(data.zoom)) return;
+    if (data.zoom < VIEWER_ZOOM_MIN || data.zoom > VIEWER_ZOOM_MAX) return;
+    viewerZoom = data.zoom;
+    const current = frames.find((candidate) => idOf(candidate) === active);
+    if (current !== undefined) fit(current);
   });
 
   if (frames.length > 0) {

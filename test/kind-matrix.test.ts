@@ -8,6 +8,7 @@ import { ANCHOR_KINDS_BY_DOCUMENT } from "@artiflow/domain/comment-anchors";
 import { mcpAppsViewerHtml } from "@artiflow/mcp-apps/viewer";
 import { displayName } from "@artiflow/plugin-core/associations";
 import { fileKind } from "@artiflow/plugin-core/write-kind";
+import { scriptTags } from "./helpers/html-scan.ts";
 import {
   ARTIFACT_KINDS,
   KIND_CAPABILITIES,
@@ -98,7 +99,7 @@ const EXPECTED: Record<ArtifactKind, KindCapabilities> = {
     plural: "Decks",
     icon: "slides",
     viewer: "scene",
-    anchors: ["slide-point"],
+    anchors: ["slide-point", "artboard-point"],
     comments: true,
     agentWrite: "replace-document",
     titleSource: "frame-name",
@@ -446,8 +447,9 @@ test("the registry survives a row that lost a capability without throwing", () =
 test("the viewer generator emits one parseable script holding today's registry map", () => {
   const html = mcpAppsViewerHtml();
   assert.match(html, /^<!DOCTYPE html>/, "the viewer stays a complete HTML5 document");
-  assert.equal([...html.matchAll(/<script\b/g)].length, 1, "the viewer ships exactly one inline script");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+  const scripts = scriptTags(html);
+  assert.equal(scripts.length, 1, "the viewer ships exactly one inline script");
+  const script = scripts[0]?.body ?? "";
   assert.ok(script.length > 0, "the inline script is extractable");
   assert.doesNotThrow(() => new Script(script), "the script stays syntactically parseable");
   const map = JSON.stringify(Object.fromEntries(ARTIFACT_KINDS.map((kind) => [kind, viewerFor(kind)])));
@@ -533,8 +535,12 @@ test("the shipped matrix is green with four kinds and refuses a deck without its
   assert.deepEqual(auditKindMatrix(KIND_CAPABILITIES), [], "the shipped matrix is green");
   assert.equal(ARTIFACT_KINDS.length, 4, "four kinds ship");
   assert.equal(acceptsComments("deck"), true);
-  assert.deepEqual(anchorKindsFor("deck"), ["slide-point"]);
+  assert.deepEqual(anchorKindsFor("deck"), ["slide-point", "artboard-point"]);
   assert.equal(anchorKindsFor("deck").includes("slide-point"), true, "slide-point is reachable now");
+  assert.equal(anchorKindsFor("deck").includes("artboard-point"), true, "artboard-point reaches HTML slides");
+  assert.equal(anchorKindsFor("deck").includes("board-point"), false, "a deck is not a board");
+  assert.equal(anchorKindsFor("deck").includes("interior-point"), false, "a deck keeps slides, not editable artboards");
+  assert.equal(anchorKindsFor("canvas").includes("slide-point"), false, "a canvas is not a deck");
 
   const removed = matrixGaps(withoutRow("deck"));
   assert.notEqual(removed.length, 0, "a deck with no row must be a gap");
@@ -550,7 +556,7 @@ test("the shipped matrix is green with four kinds and refuses a deck without its
   const anchorless = { ...KIND_CAPABILITIES, deck: { ...KIND_CAPABILITIES.deck, anchors: [] as never } };
   assert.ok(
     matrixGaps(anchorless).some((gap) => gap.startsWith("deck:") && gap.includes("anchor")),
-    "a deck that keeps comments but loses slide-point is a gap",
+    "a deck that keeps comments but loses its anchors is a gap",
   );
 });
 

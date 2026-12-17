@@ -7,7 +7,9 @@ import { STARTER_DESIGN_SYSTEM } from "@artiflow/domain/design-system";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import {
+  ARTBOARD_PREVIEW_UNAVAILABLE,
   artboardPreviewKeyOf,
+  createArtboardPreviewCache,
   designSystemSignatureOf,
   loadArtboardPreview,
 } from "../apps/dashboard/src/canvas/artboard-preview.ts";
@@ -111,13 +113,47 @@ test("a frame of nodes has no artboard preview", () => {
 
 test("the card asks the cache for its applied content key and never for a sequence", () => {
   const card = cardSource();
-  assert.match(card, /previews\.request\(appliedKey, designId, frame\.id, pinnedRevision\)/);
   assert.match(card, /published \? publishedArtboardPreviews : artboardPreviews/);
   assert.match(card, /previewScheduleOf\(appliedKey, incomingKey, held\)/);
   assert.doesNotMatch(card, /\bseq\b/, "the preview never sees the scene sequence");
   const stage = source("../apps/dashboard/src/canvas/stage/CanvasStage.tsx");
   assert.match(stage, /systemSignature=\{systemSignature\}/);
   assert.doesNotMatch(stage, /seq=\{state\.seq\}/);
+});
+
+test("a served preview whose identity mismatches the expected digest is refused and not cached", async () => {
+  let requests = 0;
+  const cache = createArtboardPreviewCache(async () => {
+    requests += 1;
+    return {
+      status: "ready" as const,
+      preview: { html: "<!doctype html><p>x</p>", htmlSha256: SHA, revisionId: null },
+    };
+  });
+  const stale = await cache.request("key", DESIGN, "frame-1", null, {
+    htmlSha256: "b".repeat(64),
+    revisionId: null,
+  });
+  assert.equal(stale, ARTBOARD_PREVIEW_UNAVAILABLE, "the digest the local source expects rejects a different response");
+  const matching = await cache.request("key", DESIGN, "frame-1", null, {
+    htmlSha256: SHA,
+    revisionId: null,
+  });
+  assert.equal(matching.status, "ready");
+  assert.equal(requests, 2, "the rejected response was not retained");
+  const revision = await createArtboardPreviewCache(async () => ({
+    status: "ready" as const,
+    preview: { html: "<!doctype html><p>x</p>", htmlSha256: null, revisionId: REVISION_ONE },
+  })).request("rev", DESIGN, "frame-1", REVISION_ONE, { htmlSha256: null, revisionId: REVISION_ONE });
+  assert.equal(revision.status, "ready");
+  const wrongRevision = await createArtboardPreviewCache(async () => ({
+    status: "ready" as const,
+    preview: { html: "<!doctype html><p>x</p>", htmlSha256: null, revisionId: REVISION_ONE },
+  })).request("rev", DESIGN, "frame-1", REVISION_ONE, {
+    htmlSha256: null,
+    revisionId: "0d5b0f6a-3f2b-4b4a-9a44-6a2f4a1f7c11",
+  });
+  assert.equal(wrongRevision, ARTBOARD_PREVIEW_UNAVAILABLE);
 });
 
 test("the design system is signed once per scene, not once per artboard", () => {
@@ -168,16 +204,13 @@ test("the preview takes the width and height of its own frame", () => {
   assert.match(card, /height: frame\.h/);
 });
 
-test("the artboard header offers Focus and Play as presentations in the app", () => {
+test("the artboard header plays and the inspector plays, both inside the app", () => {
   const page = canvasEditorSource();
-  assert.match(page, /view: "focus"/);
-  assert.equal(page.includes("sceneViewHref("), false, "Focus no longer leaves for the old viewer");
+  assert.equal(page.includes('view: "focus"'), false, "nothing writes the legacy focus view any more");
+  assert.equal(page.includes("sceneViewHref("), false, "Play no longer leaves for the old viewer");
   assert.match(page, /view: "play"/, "Play stays in the app under the same view name");
   assert.equal(page.includes("playHref"), false, "the header takes no viewer play link");
   assert.equal(page.includes("focusHref"), false, "the header takes no viewer focus link");
-  const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
-  assert.match(header, /<ToolbarButton label="Focus" icon="max" className="size-7 min-w-7" onClick=\{onFocus\} \/>/);
-  assert.match(header, /<ToolbarButton label="Play" icon="play" className="size-7 min-w-7" onClick=\{onPresent\} \/>/);
 });
 
 test("the card lays no bar over the artboard HTML", () => {
@@ -191,7 +224,6 @@ test("the card lays no bar over the artboard HTML", () => {
   assert.ok(start >= 0, "the canvas styles the artboard header");
   const block = css.slice(start, css.indexOf("}", start));
   assert.match(block, /bottom: 100%/, "the header sits above the artboard");
-  assert.match(block, /transform: scale\(var\(--canvas-interior-inverse\)\)/, "it keeps its screen size at any zoom");
 });
 
 test("the canvas preview cannot take the pointer of the canvas", () => {

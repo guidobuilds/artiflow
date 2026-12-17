@@ -18,6 +18,8 @@ import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/s
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -98,7 +100,7 @@ const seedUser = async (label: string): Promise<User> => {
   );
   return { cookie: user.cookie, userId: user.userId, email: user.email };
 };
-const seed = async (text: string, kind?: "markdown") => {
+const seed = async (text: string, kind?: "markdown" | "canvas" | "deck") => {
   const bytes = Buffer.from(text);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const uploadId = randomUUID();
@@ -130,6 +132,41 @@ const seed = async (text: string, kind?: "markdown") => {
   assert.ok(result.ok);
   usedKeys.add(result.value.storageKey);
   return result.value.artifactId;
+};
+const publishTextRevision = async (artifactId: string, expectedRevisionId: string, text: string): Promise<string> => {
+  const bytes = Buffer.from(text);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const uploadId = randomUUID();
+  assert.equal(
+    (
+      await createUpload(database.db, {
+        ownerId: owner.userId,
+        uploadId,
+        declaredSizeBytes: bytes.length,
+        declaredSha256: sha256,
+      })
+    ).ok,
+    true,
+  );
+  assert.equal(
+    (await putChunk(database.db, { ownerId: owner.userId, uploadId, chunkIndex: 0, sizeBytes: bytes.length, sha256 }))
+      .ok,
+    true,
+  );
+  const result = await commitUpload({
+    database,
+    artifactStore: store,
+    ownerId: owner.userId,
+    uploadId,
+    bytes,
+    title: "Comments test",
+    kind: "markdown",
+    artifactId,
+    expectedRevisionId,
+  });
+  assert.ok(result.ok, result.ok ? "" : result.reason);
+  usedKeys.add(result.value.storageKey);
+  return result.value.revisionId;
 };
 const path = () => `/api/artifacts/${doc}/comments`;
 const anchor = { kind: "text-range", startLine: 1, startCol: 3, endLine: 1, endCol: 8, quotedText: "Hello" };
@@ -461,3 +498,312 @@ test(
     assert.equal(root.body, payload.body);
   },
 );
+
+const SCENE_ART_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const designScene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "home",
+        name: "Home",
+        x: 0,
+        y: 0,
+        w: 400,
+        h: 300,
+        page: "page-1",
+        nodes: [{ id: "live", type: "rect", x: 40, y: 20, w: 100, h: 60, fill: "#ffffff" }],
+      },
+      {
+        id: "art",
+        name: "Artboard",
+        x: 400,
+        y: 0,
+        w: 390,
+        h: 640,
+        page: "page-1",
+        html: SCENE_ART_HTML,
+        mode: "fixed",
+      },
+    ],
+  }) as unknown as Scene;
+const deckScene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-1",
+        name: "Slide 1",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        nodes: [{ id: "slide-node", type: "text", x: 40, y: 40, w: 320, h: 60, text: "Hello" }],
+      },
+    ],
+  }) as unknown as Scene;
+const boardAnchor = { kind: "board-point", boardId: "home", nodeId: "live", x: 0.25, y: 0.5 };
+const artboardAnchor = {
+  kind: "artboard-point",
+  boardId: "art",
+  htmlDigest: sceneArtboardDigest(SCENE_ART_HTML),
+  selector: 'button[data-testid="cta"]',
+  textHint: "Start free",
+  x: 0.4,
+  y: 0.6,
+  viewportWidth: 1280,
+};
+const interiorAnchor = {
+  kind: "interior-point",
+  frameId: "art",
+  nodeId: "0/1/0",
+  tag: "button",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
+const slideAnchor = { kind: "slide-point", slideId: "slide-1", nodeId: "slide-node", x: 0.25, y: 0.5 };
+
+const DECK_SLIDE_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const deckHtmlScene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-html",
+        name: "HTML slide",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        html: DECK_SLIDE_HTML,
+        mode: "fixed",
+      },
+      {
+        id: "slide-plain",
+        name: "Plain slide",
+        x: 1280,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        nodes: [{ id: "plain-node", type: "text", x: 40, y: 40, w: 320, h: 60, text: "Hello" }],
+      },
+    ],
+  }) as unknown as Scene;
+const deckArtboardAnchor = {
+  kind: "artboard-point",
+  boardId: "slide-html",
+  htmlDigest: sceneArtboardDigest(DECK_SLIDE_HTML),
+  selector: 'button[data-testid="cta"]',
+  textHint: "Start free",
+  x: 0.4,
+  y: 0.6,
+  viewportWidth: 1280,
+};
+const deckBoardAnchor = { kind: "board-point", boardId: "slide-plain", nodeId: "plain-node", x: 0.25, y: 0.5 };
+const deckInteriorAnchor = {
+  kind: "interior-point",
+  frameId: "slide-html",
+  nodeId: "0/1/0",
+  tag: "button",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
+const draftStateOf = async (artifactId: string): Promise<{ tabs: number; drafts: number }> => {
+  const rows = await pool.query<{ tabs: number; drafts: number }>(
+    `select (select count(*)::int from "documentTabs" where "artifactId" = $1) as tabs, (select count(*)::int from "documentDrafts" where "artifactId" = $1) as drafts`,
+    [artifactId],
+  );
+  return rows.rows[0]!;
+};
+
+test("commenting on a never-opened design and presentation saves every anchor kind", { skip: SKIP }, async () => {
+  const design = await seed(canonicalScene(designScene()), "canvas");
+  const deck = await seed(canonicalScene(deckScene()), "deck");
+  assert.deepEqual(await draftStateOf(design), { tabs: 0, drafts: 0 });
+  assert.deepEqual(await draftStateOf(deck), { tabs: 0, drafts: 0 });
+  const designRevision = await currentRevisionOf(design);
+  const deckRevision = await currentRevisionOf(deck);
+  for (const anchor of [boardAnchor, artboardAnchor, interiorAnchor]) {
+    const created = await request(`/api/artifacts/${design}/comments`, owner, "POST", {
+      anchor,
+      body: "Design note",
+      expectedRevisionId: designRevision,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created));
+  }
+  assert.deepEqual(await draftStateOf(deck), { tabs: 0, drafts: 0 });
+  const deckCreated = await request(`/api/artifacts/${deck}/comments`, owner, "POST", {
+    anchor: slideAnchor,
+    body: "Slide note",
+    expectedRevisionId: deckRevision,
+  });
+  assert.equal(deckCreated.status, 201, JSON.stringify(deckCreated));
+  const designThreads = await request(`/api/artifacts/${design}/comments`, owner);
+  assert.equal(designThreads.status, 200);
+  assert.equal(designThreads.json.comments!.length, 3);
+  const deckThreads = await request(`/api/artifacts/${deck}/comments`, owner);
+  assert.equal(deckThreads.status, 200);
+  assert.equal(deckThreads.json.comments!.length, 1);
+});
+
+test(
+  "a deck accepts an artboard-point on its HTML slide with replies, resolve and refusals",
+  { skip: SKIP },
+  async () => {
+    const deck = await seed(canonicalScene(deckHtmlScene()), "deck");
+    const revision = await currentRevisionOf(deck);
+    const deckPath = `/api/artifacts/${deck}/comments`;
+    const created = await request(deckPath, owner, "POST", {
+      anchor: deckArtboardAnchor,
+      body: "HTML slide note",
+      expectedRevisionId: revision,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created));
+    const id = created.json.id!;
+    const listed = await request(deckPath, owner);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.json.comments!.length, 1);
+    assert.deepEqual(listed.json.comments![0]!.anchor, deckArtboardAnchor);
+    const reply = await request(deckPath, owner, "POST", { parentId: id, body: "Slide reply" });
+    assert.equal(reply.status, 201, JSON.stringify(reply));
+    const replied = await request(deckPath, owner);
+    assert.deepEqual(
+      replied.json.comments![0]!.replies.map((row) => row.id),
+      [reply.json.id],
+    );
+    const resolved = await request(`${deckPath}/${id}/resolve`, owner, "POST", {});
+    assert.equal(resolved.status, 200);
+    assert.ok((await request(deckPath, owner)).json.comments![0]!.resolvedAt);
+    const unresolved = await request(`${deckPath}/${id}/unresolve`, owner, "POST", {});
+    assert.equal(unresolved.status, 200);
+    assert.equal((await request(deckPath, owner)).json.comments![0]!.resolvedAt, null);
+    for (const [anchor, error] of [
+      [{ ...deckArtboardAnchor, boardId: "gone" }, "unknown_frame"],
+      [{ ...deckArtboardAnchor, boardId: "slide-plain" }, "unknown_source"],
+      [{ ...deckArtboardAnchor, htmlDigest: "a".repeat(64) }, "revision_mismatch"],
+      [deckBoardAnchor, "unsupported_anchor_kind"],
+      [deckInteriorAnchor, "unsupported_anchor_kind"],
+    ] as const) {
+      const refused = await request(deckPath, owner, "POST", { anchor, body: "Refused", expectedRevisionId: revision });
+      assert.deepEqual(refused, { status: 400, json: { error } });
+    }
+    assert.equal((await request(deckPath, owner)).json.comments!.length, 1, "refusals add no thread");
+    const deleted = await request(`${deckPath}/${id}`, owner, "DELETE");
+    assert.equal(deleted.status, 200);
+    assert.deepEqual((await request(deckPath, owner)).json.comments, []);
+  },
+);
+
+test("a user without access to a never-opened design is refused and creates no draft", { skip: SKIP }, async () => {
+  const design = await seed(canonicalScene(designScene()), "canvas");
+  const revision = await currentRevisionOf(design);
+  assert.deepEqual(await draftStateOf(design), { tabs: 0, drafts: 0 });
+  const strangerResult = await request(`/api/artifacts/${design}/comments`, stranger, "POST", {
+    anchor: boardAnchor,
+    body: "No access",
+    expectedRevisionId: revision,
+  });
+  assert.deepEqual(strangerResult, { status: 404, json: { error: "not_found" } });
+  assert.deepEqual(await draftStateOf(design), { tabs: 0, drafts: 0 });
+  assert.equal((await request(`/api/artifacts/${design}/shares`, owner, "POST", { email: reader.email })).status, 201);
+  await pool.query(`update "artifactShares" set role = 'reader' where "artifactId" = $1 and "sharedWithUserId" = $2`, [
+    design,
+    reader.userId,
+  ]);
+  const readerResult = await request(`/api/artifacts/${design}/comments`, reader, "POST", {
+    anchor: boardAnchor,
+    body: "Reader note",
+    expectedRevisionId: revision,
+  });
+  assert.deepEqual(readerResult, { status: 403, json: { error: "forbidden" } });
+  assert.deepEqual(await draftStateOf(design), { tabs: 0, drafts: 0 });
+});
+
+test(
+  "eight concurrent comments on a never-opened design all succeed and a plain request answers",
+  { skip: SKIP },
+  async () => {
+    const design = await seed(canonicalScene(designScene()), "canvas");
+    const revision = await currentRevisionOf(design);
+    assert.deepEqual(await draftStateOf(design), { tabs: 0, drafts: 0 });
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_value, index) =>
+        request(`/api/artifacts/${design}/comments`, owner, "POST", {
+          anchor: boardAnchor,
+          body: `Concurrent ${index}`,
+          expectedRevisionId: revision,
+        }),
+      ),
+    );
+    assert.deepEqual(
+      results.map((result) => result.status),
+      Array.from({ length: 8 }, () => 201),
+      JSON.stringify(results),
+    );
+    const plain = await request(`/api/artifacts/${design}/comments`, owner);
+    assert.equal(plain.status, 200, JSON.stringify(plain));
+    assert.equal(plain.json.comments!.length, 8);
+  },
+);
+
+test("eight concurrent resolves on one document all succeed and a plain request answers", { skip: SKIP }, async () => {
+  const artifact = await seed("# Hello\n", "markdown");
+  const revision = await currentRevisionOf(artifact);
+  const ids: string[] = [];
+  for (let index = 0; index < 8; index += 1) {
+    const created = await request(`/api/artifacts/${artifact}/comments`, owner, "POST", {
+      anchor,
+      body: `Resolve ${index}`,
+      expectedRevisionId: revision,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created));
+    ids.push(created.json.id!);
+  }
+  const results = await Promise.all(
+    ids.map((id) => request(`/api/artifacts/${artifact}/comments/${id}/resolve`, owner, "POST", {})),
+  );
+  assert.deepEqual(
+    results.map((result) => result.status),
+    Array.from({ length: 8 }, () => 200),
+    JSON.stringify(results),
+  );
+  const plain = await request(`/api/artifacts/${artifact}/comments`, owner);
+  assert.equal(plain.status, 200, JSON.stringify(plain));
+  assert.equal(plain.json.comments!.filter((row) => row.resolvedAt !== null).length, 8);
+});
+
+test("a publication while a text-range loads conflicts instead of storing a stale anchor", { skip: SKIP }, async () => {
+  const artifact = await seed("# Old\n\nold\n", "markdown");
+  const oldRevision = await currentRevisionOf(artifact);
+  const oldKey = await revisionKeyOf(oldRevision);
+  const originalGetRevision = store.getRevision;
+  let published = false;
+  store.getRevision = async (storageKey, sha256, maxBytes) => {
+    const result = await originalGetRevision.call(store, storageKey, sha256, maxBytes);
+    if (!published && storageKey === oldKey) {
+      published = true;
+      await publishTextRevision(artifact, oldRevision, "# New\n\nnew\n");
+    }
+    return result;
+  };
+  try {
+    const response = await request(`/api/artifacts/${artifact}/comments`, owner, "POST", {
+      anchor: { kind: "text-range", startLine: 3, startCol: 1, endLine: 3, endCol: 4, quotedText: "old" },
+      body: "Stale anchor",
+      expectedRevisionId: oldRevision,
+    });
+    assert.deepEqual(response, { status: 409, json: { error: "revision_conflict" } });
+  } finally {
+    store.getRevision = originalGetRevision;
+  }
+  assert.equal(published, true, "the publication landed while the anchor loaded");
+  const listed = await request(`/api/artifacts/${artifact}/comments`, owner);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.json.comments, []);
+});

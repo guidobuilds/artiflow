@@ -499,9 +499,10 @@ document revision, and the writing tools refuse with `wrong_kind` on HTML artifa
 For Markdown an anchor is `{ startLine, startCol, endLine, endCol }`: 1-indexed lines and UTF-16
 code-unit columns, end-exclusive. `quotedText` must equal that slice of the current source exactly,
 which is why a stale selection is refused rather than silently re-anchored. An HTML page accepts
-`element` and `page-point` anchors, and a canvas accepts `board-point`, `artboard-point` and
-`interior-point`; an `interior-point` names the frame, the element path, its tag, its content digest
-and a point inside the element box. The tag and digest are the identity: a unique digest elsewhere is
+`element` and `page-point` anchors, a canvas accepts `board-point`, `artboard-point` and
+`interior-point`, and a deck accepts `slide-point` and `artboard-point` for an HTML slide; an
+`interior-point` names the frame, the element path, its tag, its content digest and a point inside the
+element box. The tag and digest are the identity: a unique digest elsewhere is
 a move, the same tag on the path with another digest marks the thread as changed, and a different tag
 on the path with no matching digest resolves the thread as disappeared.
 
@@ -1445,7 +1446,7 @@ reach the prototype:
 - A canvas-level node takes an optional `page` and an optional `annotation`: `kind` is `title` or
   `note`, and `targets` lists the frame ids the annotation explains. A `title` always targets at
   least two artboards; a `note` may target any number, including none. Annotations are hidden in
-  Focus and Play, and they are never allowed inside a frame. Removing a frame a title explains
+  Play, and they are never allowed inside a frame. Removing a frame a title explains
   refuses with `invalid_annotation` until the title is retargeted, so the batch never prunes targets
   silently.
 - An **artboard** frame takes an optional `isInteractive` boolean that declares the artboard meant to
@@ -1473,7 +1474,7 @@ reach the prototype:
   `?format=html` downloads the sealed copy, both refusing a reader with `forbidden`.
 - The scene takes an optional `guides` spec: `kind` (`columns`, `rows` or `grid`), `count` (1–24),
   optional `gutter`, `margin` and `color`. Guides are an overlay for the viewer only; they never
-  change node geometry and never appear in Focus, Play or an export.
+  change node geometry and never appear in Play or an export.
 - The Design carries an optional **design system**: `tokens` (at most 60) and `components` (at most
   24). A token is `{ id, kind, name, value }` with `kind` `color`, `font-size` or `spacing`, a slug id
   and a value inside the range element overrides already allow, so no arbitrary CSS and no URL ever

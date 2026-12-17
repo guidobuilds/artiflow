@@ -300,6 +300,7 @@ const viewerApp = (world: World, userId: string | null = OWNER) => {
       database: dbOf(world),
       auth: sessionFor(userId),
       store: world.store,
+      bearerVerifier: async (request, handler) => handler(request, { userId: OWNER, scopes: ["artifacts:read"] }),
     } satisfies LibraryOptions),
   );
   return app;
@@ -307,6 +308,9 @@ const viewerApp = (world: World, userId: string | null = OWNER) => {
 
 const view = async (world: World, path: string, userId: string | null = OWNER): Promise<Reply> =>
   replyOf(await viewerApp(world, userId).request(path, { headers: { cookie: "session=one" } }));
+
+const bearerView = async (world: World, path: string): Promise<Reply> =>
+  replyOf(await viewerApp(world).request(path, { headers: { authorization: "Bearer one" } }));
 
 const shareView = async (world: World, path: string): Promise<Reply> =>
   replyOf(
@@ -352,21 +356,16 @@ test("a requested revision is served only when it belongs to this design", async
   );
 
   const missing = await view(world, `/artifact/${ARTIFACT}?revision=${MISSING_REVISION}`);
-  assert.deepEqual(
-    [missing.status, missing.location],
-    [302, `/canvas/${ARTIFACT}?revision=${MISSING_REVISION}`],
-    "an unknown revision is forwarded so the app can say it is missing",
-  );
+  assert.equal(missing.status, 404, "an unknown revision is refused before the app opens");
+  assert.match(missing.body, /That version doesn’t exist/);
 
   const foreign = await view(world, `/artifact/${ARTIFACT}?revision=${FOREIGN_REVISION}`);
-  assert.deepEqual(
-    [foreign.status, foreign.location],
-    [302, `/canvas/${ARTIFACT}?revision=${FOREIGN_REVISION}`],
-    "a foreign revision id is forwarded, not rendered here",
-  );
+  assert.equal(foreign.status, 404, "a foreign revision id is refused, not rendered here");
+  assert.match(foreign.body, /That version doesn’t exist/);
 
   const malformed = await view(world, `/artifact/${ARTIFACT}?revision=not-a-revision`);
   assert.equal(malformed.status, 404);
+  assert.match(malformed.body, /That version doesn’t exist/);
 
   const stranger = await view(world, `/artifact/${ARTIFACT}?revision=${OLD_REVISION}`, null);
   assert.equal(stranger.status, 401, "the artifact's own permissions gate every revision");
@@ -413,7 +412,10 @@ test("the design lists its versions so an older one can be reopened", async () =
   const world = worldOf({ kind: "html", bytes: new TextEncoder().encode("<p>Notes</p>") });
   const page = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(page.location, `/view/${ARTIFACT}?view=canvas`, "a signed-in page opens in the app");
-  const embedded = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  const embeddedSession = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  assert.equal(embeddedSession.status, 302, "a signed-in embed read reaches the app");
+  assert.equal(embeddedSession.location, `/view/${ARTIFACT}?embed=1`, "and keeps embed=1");
+  const embedded = await bearerView(world, `/artifact/${ARTIFACT}?embed=1`);
   assert.equal(embedded.status, 200);
   assert.equal(
     embedded.body.includes("data-versions-open"),
@@ -435,21 +437,22 @@ test("the design lists its versions so an older one can be reopened", async () =
   assert.equal(canvas.location, `/canvas/${ARTIFACT}?view=canvas`, "a canvas history link now opens in the app");
 });
 
-test("comparing two revisions shows the same artboard in A and B, each labelled", async () => {
+test("the compare route redirects to the in-app comparison and keeps its refusals", async () => {
   const world = worldOf();
   const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=home`);
-  assert.equal(page.status, 200);
-  assert.equal(page.csp?.includes("frame-src 'self';"), true, "a comparison of node scenes frames nothing new");
-  assert.equal(page.csp?.includes("data:"), false, "so its policy names no data: source");
-  assert.ok(page.body.includes('data-compare-side="A"'), "side A is labelled");
-  assert.ok(page.body.includes('data-compare-side="B"'), "side B is labelled");
-  assert.ok(page.body.includes("Version 1"), "side A names its revision");
-  assert.ok(page.body.includes("Version 2"), "side B names its revision");
-  assert.ok(page.body.includes("2026-01-01"), "side A carries its date");
-  assert.ok(page.body.includes("2026-01-02"), "side B carries its date");
-  assert.ok(page.body.includes("Checkout A"), "the older artboard is rendered");
-  assert.ok(page.body.includes("Checkout B"), "the newer artboard is rendered");
-  assert.equal(page.body.includes("2026-01-01T00:00:00.000Z"), true, "the date is a real timestamp");
+  assert.equal(page.status, 302);
+  assert.equal(
+    page.location,
+    `/canvas/${ARTIFACT}?revision=${OLD_REVISION}&compare=${NEW_REVISION}&frame=home`,
+    "from becomes revision, to becomes compare, and the frame is kept",
+  );
+  const noFrame = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
+  assert.equal(noFrame.location, `/canvas/${ARTIFACT}?revision=${OLD_REVISION}&compare=${NEW_REVISION}`);
+
+  const deckWorld = worldOf({ kind: "deck" });
+  const deck = await view(deckWorld, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
+  assert.equal(deck.status, 302);
+  assert.equal(deck.location, `/deck/${ARTIFACT}?revision=${OLD_REVISION}&compare=${NEW_REVISION}`);
 
   const missing = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${MISSING_REVISION}`);
   assert.equal(missing.status, 404, "a revision that does not exist cannot be compared");
@@ -465,72 +468,13 @@ test("comparing two revisions shows the same artboard in A and B, each labelled"
 
   const documentPage = worldOf({ kind: "markdown", bytes: new TextEncoder().encode("# Notes\n") });
   const refused = await view(documentPage, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
-  assert.equal(refused.status, 409);
-  assert.ok(refused.body.includes("Comparison is available for a Design"));
-});
+  assert.equal(refused.status, 302, "a kind without scenes goes to its normal view");
+  assert.equal(refused.location, `/edit/${ARTIFACT}`);
 
-test("the comparison page is one bar, two panes and a way back into the app, and nothing else", async () => {
-  const world = worldOf();
-  const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
-  assert.equal(page.status, 200);
-  const bar = /<header class="vbar">([\s\S]*?)<\/header>/.exec(page.body)?.[1];
-  assert.ok(bar !== undefined, "the page still has a bar");
-  assert.ok(bar.includes("<span>artiflow</span>"), "the bar keeps the brand cell");
-  assert.ok(bar.includes("<b>Checkout redesign</b>"), "and names the artifact it compares");
-  assert.ok(bar.includes('<span class="vbar-version">A v1</span>'), "side A is labelled in the bar");
-  assert.ok(bar.includes('<span class="vbar-version">B v2</span>'), "side B is labelled in the bar");
-  const back = /<a class="vbar-cell cmp-back" href="([^"]*)">Back to the app<\/a>/.exec(bar);
-  assert.equal(
-    back?.[1],
-    `/canvas/${ARTIFACT}?revision=${NEW_REVISION}`,
-    "the one link leaves for the canvas at the revision B shows",
-  );
-  assert.equal((bar.match(/<a /g) ?? []).length, 1, "the bar holds that link and no other");
-  for (const retired of [
-    'data-island="actions"',
-    "viewer-management-data",
-    "viewer-actions",
-    "data-versions-open",
-    "viewer-comments",
-  ])
-    assert.equal(page.body.includes(retired), false, `the comparison ships no ${retired}`);
-  assert.equal((page.body.match(/<script type="module"/g) ?? []).length, 0, "and loads no bundle of its own");
-});
-
-test("a comparison whose panes serve data: artboards allows them in the policy the panes inherit", async () => {
-  const artboardBytes = new TextEncoder().encode(
-    canonicalScene({
-      formatVersion: 2,
-      pages: [{ id: "page-1", name: "Page 1" }],
-      frames: [
-        {
-          id: "home",
-          name: "Home",
-          x: 0,
-          y: 0,
-          w: 400,
-          h: 300,
-          page: "page-1",
-          mode: "fluid",
-          html: "<!doctype html>\n<html><body><h1>Checkout B</h1></body></html>",
-        },
-      ],
-    } as unknown as Scene),
-  );
-  const world = worldOf({ bytes: artboardBytes });
-  const page = await view(world, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}&frame=home`);
-  assert.equal(page.status, 200);
-  assert.equal(
-    (page.body.match(/data:text\/html;charset=utf-8;base64,/g) ?? []).length,
-    1,
-    "the publication that carries its artboard inline frames it from data:",
-  );
-  assert.equal(
-    page.csp,
-    "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-src 'self' data:; img-src 'self' http://localhost; base-uri 'none'; form-action 'none'; connect-src 'self'",
-    "both panes are srcdoc frames, so the response they inherit allows the data: frames one of them needs",
-  );
-  assert.equal(page.body.includes("allow-same-origin"), false, "no pane gains a real origin");
+  const htmlPage = worldOf({ kind: "html", bytes: new TextEncoder().encode("<p>Notes</p>") });
+  const html = await view(htmlPage, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
+  assert.equal(html.status, 302);
+  assert.equal(html.location, `/view/${ARTIFACT}`);
 });
 
 test("a pinned link keeps its revision after a newer publication, a latest link follows it", async () => {
@@ -732,7 +676,10 @@ test("an artifact without history or a link keeps exactly the behaviour it had",
   const signedIn = await view(world, `/artifact/${ARTIFACT}?view=canvas`);
   assert.equal(signedIn.status, 302, "the signed-in document page opens its editor instead");
 
-  const page = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  const session = await view(world, `/artifact/${ARTIFACT}?embed=1`);
+  assert.equal(session.status, 302, "the signed-in document embed reopens the reading view");
+  assert.equal(session.location, `/edit/${ARTIFACT}?view=read&embed=1`);
+  const page = await bearerView(world, `/artifact/${ARTIFACT}?embed=1`);
   assert.equal(page.status, 200);
   assert.ok(page.body.includes("One paragraph."), "the document still renders where it is still served");
   assert.equal(page.body.includes("vnotice"), false, "no revision notice is invented");

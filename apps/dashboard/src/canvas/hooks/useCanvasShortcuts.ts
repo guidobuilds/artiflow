@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
@@ -8,44 +8,60 @@ import type { InteriorStructureOp } from "@artiflow/domain/interior-insert";
 import { interiorSiblingMoveOf, type InteriorMoveRequest } from "@artiflow/domain/interior-move";
 import type { Scene } from "@artiflow/domain/scene";
 
-import type { CanvasUtility } from "../chrome/UtilityDock.tsx";
-import { toolShortcut, type CanvasTool } from "../canvas-tools.ts";
+import { canvasKeyActionOf, type CanvasBarItem, type CanvasTool } from "../canvas-tools.ts";
 import { interiorMoveRefusalOf, type InteriorSelection } from "../interior-selection.ts";
 import type { SceneAutosave } from "../scene-autosave.ts";
 import { nudgeSelection, removeNode } from "../scene-api.ts";
+import { chromeTarget, shortcutBlocked } from "./useCanvasNavigationShortcuts.ts";
 
 export const withoutNodes = (scene: Scene, ids: string[]): Scene =>
   ids.reduce((next, id) => removeNode(next, id), scene);
 
 export function useCanvasToolShortcuts({
   enabled,
+  items,
+  playEnabled,
   tool,
-  setTool,
+  onTool,
+  add,
+  toggleComment,
+  play,
   textEditing,
 }: {
   enabled: boolean;
+  items: readonly CanvasBarItem[];
+  playEnabled: boolean;
   tool: CanvasTool;
-  setTool: (tool: CanvasTool) => void;
+  onTool: (tool: CanvasTool) => void;
+  add: (node: "text" | "rect") => void;
+  toggleComment: () => void;
+  play: () => void;
   textEditing: boolean;
 }) {
-  useDismissLayer(enabled && tool !== "select", () => setTool("select"), DISMISS_LEVEL.panel);
+  useDismissLayer(enabled && tool !== "select", () => onTool("select"), DISMISS_LEVEL.tool);
   useEffect(() => {
     if (!enabled) return;
     const onToolKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || textEditing) return;
-      const next = toolShortcut(event);
-      if (next === null) return;
+      if (textEditing) return;
+      if (shortcutBlocked(event.target)) return;
+      const action = canvasKeyActionOf(event, items, playEnabled);
+      if (action === null) return;
       event.preventDefault();
-      setTool(next);
+      if (action.kind === "tool") onTool(action.tool);
+      else if (action.kind === "add") add(action.node);
+      else if (action.kind === "comment") toggleComment();
+      else play();
     };
     window.addEventListener("keydown", onToolKey);
     return () => window.removeEventListener("keydown", onToolKey);
-  }, [enabled, setTool, textEditing]);
+  }, [enabled, items, playEnabled, onTool, add, toggleComment, play, textEditing]);
 }
 
 export function useCanvasShortcuts({
+  enabled = true,
   selected,
   readOnly,
+  sceneWrites,
   scene,
   session,
   interiorSelection,
@@ -60,10 +76,11 @@ export function useCanvasShortcuts({
   requestInteriorSnapshot,
   setInteriorMoveRefusal,
   setSelected,
-  setUtility,
 }: {
+  enabled?: boolean;
   selected: string[];
   readOnly: boolean;
+  sceneWrites: boolean;
   scene: Scene;
   session: { readonly current: SceneAutosave | null };
   interiorSelection: InteriorSelection | null;
@@ -78,13 +95,14 @@ export function useCanvasShortcuts({
   requestInteriorSnapshot: () => void;
   setInteriorMoveRefusal: (reason: string | null) => void;
   setSelected: (ids: string[]) => void;
-  setUtility: Dispatch<SetStateAction<CanvasUtility | null>>;
 }) {
   useEffect(() => {
+    if (!enabled) return;
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      if (shortcutBlocked(event.target)) return;
       if (event.metaKey || event.ctrlKey) {
-        if ((event.key === "z" || event.key === "Z") && !event.altKey && !readOnly) {
+        if ((event.key === "z" || event.key === "Z") && !event.altKey && !readOnly && sceneWrites) {
           event.preventDefault();
           if (event.shiftKey) redo();
           else undo();
@@ -94,18 +112,16 @@ export function useCanvasShortcuts({
           !event.shiftKey &&
           interiorSelection !== null &&
           !readOnly &&
-          !(event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]"))
+          sceneWrites
         ) {
           event.preventDefault();
           interiorStructureRef.current("duplicate");
         }
         return;
       }
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
       if (event.altKey) {
         const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-        if (direction !== 0 && interiorSelection !== null && !readOnly) {
+        if (direction !== 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
           const snapshot = interiorSnapshotRef.current;
           if (snapshot === null) {
@@ -118,26 +134,21 @@ export function useCanvasShortcuts({
           return;
         }
         const step = event.key === "ArrowUp" ? 1 : event.key === "ArrowDown" ? -1 : 0;
-        if (step === 0 || selected.length === 0 || readOnly) return;
+        if (step === 0 || selected.length === 0 || readOnly || !sceneWrites) return;
         event.preventDefault();
         editScene(nudgeSelection(session.current?.state.scene ?? scene, selected, step));
         return;
       }
       if (event.key === "Delete" || event.key === "Backspace") {
-        if (selected.length === 0 && interiorSelection !== null && !readOnly) {
+        if (selected.length === 0 && interiorSelection !== null && !readOnly && sceneWrites) {
           event.preventDefault();
           interiorStructureRef.current("remove");
           return;
         }
-        if (selected.length === 0 || readOnly) return;
+        if (selected.length === 0 || readOnly || !sceneWrites) return;
         event.preventDefault();
         editScene(withoutNodes(session.current?.state.scene ?? scene, selected));
         setSelected([]);
-        return;
-      }
-      if (event.key === "?") {
-        event.preventDefault();
-        setUtility((open) => (open === "shortcuts" ? null : "shortcuts"));
         return;
       }
       const delta =
@@ -147,14 +158,17 @@ export function useCanvasShortcuts({
             ? -1
             : 0;
       if (delta === 0) return;
+      if (chromeTarget(event.target)) return;
       event.preventDefault();
       stepFrame(delta);
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, [
+    enabled,
     selected,
     readOnly,
+    sceneWrites,
     scene,
     stepFrame,
     editScene,
@@ -164,5 +178,7 @@ export function useCanvasShortcuts({
     interiorSelection,
     requestInteriorMove,
     requestInteriorSnapshot,
+    setInteriorMoveRefusal,
+    setSelected,
   ]);
 }

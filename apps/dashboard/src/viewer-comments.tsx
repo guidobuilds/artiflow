@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { HtmlFrameComments, type HtmlFrameThread } from "@/html-frame-comments.tsx";
@@ -6,14 +7,7 @@ import "@/styles/globals.css";
 
 import CommentThreadMargin, { type CommentThread } from "@/components/comments/comment-thread-margin.tsx";
 import { anchorOffsets } from "@/comment-thread-layout.ts";
-import {
-  browserCommentStorage,
-  openThreadCount,
-  readCommentsVisible,
-  writeCommentsVisible,
-} from "@/comment-visibility.ts";
-import CommentMarginRail from "@/components/comments/comment-margin-rail.tsx";
-import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 
 type ViewerThread = CommentThread & { occurrence: number; anchor?: unknown };
 
@@ -101,17 +95,23 @@ const markThread = (root: HTMLElement, thread: ViewerThread, active: boolean): H
 
 const reducedMotion = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
-const viewerToggleHost = (shell: HTMLElement): HTMLElement => {
-  const existing = shell.querySelector<HTMLElement>("[data-comments-toggle]");
-  if (existing !== null) return existing;
-  const node = document.createElement("div");
-  node.dataset.commentsToggle = "";
-  node.style.cssText =
-    "position:fixed;left:16px;bottom:16px;z-index:20;display:none;padding:2px;border-radius:10px;" +
-    "border:1px solid var(--line-strong,#d4d4d8);background:var(--bg,#fff)";
-  shell.append(node);
-  return node;
-};
+function ViewerResolvedControl({
+  showResolved,
+  onShowResolvedChange,
+}: {
+  showResolved: boolean;
+  onShowResolvedChange: (show: boolean) => void;
+}) {
+  return (
+    <label className="editor-comments-resolved">
+      <Switch checked={showResolved} aria-label="Show resolved comments" onCheckedChange={onShowResolvedChange} />
+      <span>Show resolved</span>
+    </label>
+  );
+}
+
+const shellVisible = (shell: HTMLElement | null): boolean =>
+  shell !== null && shell.classList.contains("comments-visible");
 
 export function mountViewerComments(): void {
   const config = readConfig();
@@ -120,10 +120,9 @@ export function mountViewerComments(): void {
   const shell = document.getElementById("docshell");
   if (config === null || host === null || documentRoot === null || shell === null) return;
   const root = createRoot(host);
-  const storage = browserCommentStorage();
   const state = {
     activeId: null as string | null,
-    visible: readCommentsVisible(storage),
+    visible: shellVisible(shell),
     showResolved: false,
     geometry: {} as Record<string, number>,
   };
@@ -183,9 +182,9 @@ export function mountViewerComments(): void {
     render();
   };
   const setVisible = (next: boolean): void => {
+    if (state.visible === next) return;
     state.visible = next;
     if (!next) state.activeId = null;
-    writeCommentsVisible(storage, next);
     repaintMarks();
     render();
   };
@@ -194,33 +193,26 @@ export function mountViewerComments(): void {
     host.style.display = "block";
     shell.classList.toggle("comments-visible", state.visible);
     root.render(
-      <CommentMarginRail visible={state.visible} onVisibleChange={setVisible}>
-        <div className="comment-thread-bar comment-thread-viewer-bar">
-          <CommentTopbarControl
-            openCount={openThreadCount(config.threads)}
-            visible={state.visible}
-            onVisibleChange={setVisible}
+      <CommentThreadMargin
+        threads={threadsWithStaleMarks()}
+        anchors={state.geometry}
+        activeId={state.activeId}
+        onActivate={activate}
+        status={config.threads.length === 0 ? "empty" : "ready"}
+        canComment={false}
+        visible={state.visible}
+        showResolved={state.showResolved}
+        topControls={
+          <ViewerResolvedControl
             showResolved={state.showResolved}
             onShowResolvedChange={(next) => {
               state.showResolved = next;
               repaintMarks();
               measure();
             }}
-            controls="document-comments"
           />
-        </div>
-        <CommentThreadMargin
-          threads={threadsWithStaleMarks()}
-          anchors={state.geometry}
-          activeId={state.activeId}
-          onActivate={activate}
-          status={config.threads.length === 0 ? "empty" : "ready"}
-          canComment={false}
-          visible={state.visible}
-          onVisibleChange={setVisible}
-          showResolved={state.showResolved}
-        />
-      </CommentMarginRail>,
+        }
+      />,
     );
   };
   repaintMarks();
@@ -229,10 +221,68 @@ export function mountViewerComments(): void {
   window.addEventListener("resize", frame);
   shell.addEventListener("scroll", frame);
   void document.fonts?.ready.then(frame);
+  document.addEventListener("artiflow-comments", (event) => {
+    const detail = (event as CustomEvent<{ visible?: boolean }>).detail;
+    setVisible(detail?.visible === true);
+  });
+  if (typeof MutationObserver === "function") {
+    new MutationObserver(() => setVisible(shellVisible(shell))).observe(shell, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
   documentRoot.addEventListener("click", (event) => {
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(`mark.${MARK}`);
     if (target?.dataset.threadId) activate(target.dataset.threadId);
   });
+}
+
+function ViewerFrameComments({
+  frame,
+  nonce,
+  revisionId,
+  threads,
+  shell,
+  host,
+}: {
+  frame: HTMLIFrameElement;
+  nonce: string;
+  revisionId: string;
+  threads: HtmlFrameThread[];
+  shell: HTMLElement;
+  host: HTMLElement;
+}) {
+  const [visible, setVisible] = useState(() => shellVisible(shell));
+  const [showResolved, setShowResolved] = useState(false);
+  useEffect(() => {
+    const onComments = (event: Event) => {
+      const detail = (event as CustomEvent<{ visible?: boolean }>).detail;
+      setVisible(detail?.visible === true);
+    };
+    document.addEventListener("artiflow-comments", onComments);
+    return () => document.removeEventListener("artiflow-comments", onComments);
+  }, []);
+  return (
+    <>
+      <div className="comment-thread-bar comment-thread-viewer-bar">
+        <ViewerResolvedControl showResolved={showResolved} onShowResolvedChange={setShowResolved} />
+      </div>
+      <HtmlFrameComments
+        frame={frame}
+        nonce={nonce}
+        revisionId={revisionId}
+        canComment={false}
+        threads={threads}
+        transport={{ reload: () => Promise.resolve({ canComment: false, threads }) }}
+        shell={shell}
+        host={host}
+        visible={visible}
+        onVisibleChange={setVisible}
+        showResolved={showResolved}
+        onShowResolvedChange={setShowResolved}
+      />
+    </>
+  );
 }
 
 export function mountViewerCommentsInFrame(): void {
@@ -244,16 +294,13 @@ export function mountViewerCommentsInFrame(): void {
   if (config === null || host === null || frame === null || shell === null || nonce === "") return;
   const threads = config.threads as HtmlFrameThread[];
   createRoot(host).render(
-    <HtmlFrameComments
+    <ViewerFrameComments
       frame={frame}
       nonce={nonce}
       revisionId={config.revisionId ?? ""}
-      canComment={false}
       threads={threads}
-      transport={{ reload: () => Promise.resolve({ canComment: false, threads }) }}
       shell={shell}
       host={host}
-      toggleHost={viewerToggleHost(shell)}
     />,
   );
 }

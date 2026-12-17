@@ -19,6 +19,7 @@ export function useInteriorPointer({
   frameDragged,
   nodeDragged,
   readOnly,
+  sceneWrites,
   scale,
   interior,
 }: {
@@ -29,6 +30,7 @@ export function useInteriorPointer({
   frameDragged: React.RefObject<boolean>;
   nodeDragged: React.RefObject<boolean>;
   readOnly: boolean;
+  sceneWrites: boolean;
   scale: number;
   interior: InteriorSession;
 }) {
@@ -97,6 +99,7 @@ export function useInteriorPointer({
     requestInteriorHit("select", point);
   };
   const startTextEditAt = (event: ReactMouseEvent<HTMLDivElement>, entry: SceneFrame) => {
+    if (!sceneWrites) return;
     const target = artboardFrame;
     const channel = interiorChannel.current;
     if (!interiorEditing || target === null || channel === null || entry.id !== target.id) return;

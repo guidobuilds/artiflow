@@ -11,8 +11,16 @@ import { useNodeRenderers } from "../canvas/stage/useNodeRenderers.tsx";
 
 const quiet = (): void => {};
 
-function quietGestures(dragged: RefObject<boolean>): StageGestures {
-  const idle = {
+export function quietGestures(dragged: RefObject<boolean>): StageGestures {
+  return {
+    tool: "select",
+    setTool: quiet,
+    noteEdit: null,
+    beginNoteEdit: quiet,
+    endNoteEdit: quiet,
+    artboardBox: null,
+    strokePreview: null,
+    claimPage: quiet,
     marqueeStart: { current: null },
     marqueeDragged: dragged,
     nodeDragged: dragged,
@@ -36,8 +44,8 @@ function quietGestures(dragged: RefObject<boolean>): StageGestures {
     onFramePointerMove: quiet,
     onFramePointerUp: quiet,
     onFramePointerCancel: quiet,
+    claimTool: quiet,
   };
-  return idle as unknown as StageGestures;
 }
 
 export function DeckSlide({
@@ -54,7 +62,7 @@ export function DeckSlide({
   publishedRevision?: string | null;
 }) {
   const dragged = useRef(false);
-  const gestures = useMemo(() => quietGestures(dragged), []);
+  const gestures = useMemo(() => quietGestures(dragged), [dragged]);
   const controls = canvasControlsOf({ access: "view", readOnly: true });
   const { nodeMarkup } = useNodeRenderers({
     scene,

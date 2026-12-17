@@ -37,9 +37,9 @@ test("the margin fills the column and one positioned slot per thread carries the
     true,
     "the dock keeps head, body and foot",
   );
-  assert.match(styles, /\.comment-thread-dock-slot \{[^}]*position: absolute;/);
+  assert.equal(styles.includes(".comment-thread-dock-slot"), false, "the document draft slot style is gone");
   assert.doesNotMatch(dock, /sticky/);
-  assert.match(component, /<DockSlot top=\{draftTop \+ layerOffset\}>/);
+  assert.equal(component.includes("DockSlot"), false, "the document draft dock left the shared margin");
   assert.match(styles, /\.comment-thread-dock-body \{[^}]*overflow: auto;/);
 });
 
@@ -52,7 +52,7 @@ test("opening a thread never moves the document", () => {
 test("pill heights are measured and threads without a location form their own group", () => {
   assert.match(component, /typeof ResizeObserver === "undefined"/);
   assert.match(component, /new ResizeObserver/);
-  assert.match(component, /heights\[thread\.id\] \?\? measured\[thread\.id\]/);
+  assert.match(component, /measured\[thread\.id\] \?\? collapsed/);
   assert.match(component, /partitionPlaced\(shown, anchors\)/);
   assert.match(component, /role="group"\s+aria-label="No location"/);
   assert.match(component, /<h3 className="comment-thread-unplaced-title">No location<\/h3>/);
@@ -60,9 +60,13 @@ test("pill heights are measured and threads without a location form their own gr
   assert.match(styles, /\.comment-thread-unplaced \{[^}]*overflow: auto;/);
 });
 
-test("the top bar owns the toggle and the resolved switch; the rail only reads both", () => {
+test("the top bar owns the toggle and the panel owns the resolved switch", () => {
   const control = readFileSync(
     new URL("../apps/dashboard/src/components/comments/comment-topbar-control.tsx", import.meta.url),
+    "utf8",
+  );
+  const panel = readFileSync(
+    new URL("../apps/dashboard/src/components/comments/comments-panel.tsx", import.meta.url),
     "utf8",
   );
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
@@ -76,17 +80,19 @@ test("the top bar owns the toggle and the resolved switch; the rail only reads b
   assert.match(control, /onCheckedChange=\{onShowResolvedChange\}/);
   assert.match(
     page,
-    /comments=\{\{\s+openCount: reported\?\.openThreads \?\? 0,\s+visible: commentsVisible,\s+onVisibleChange: revealComments,/,
-    "the editor top bar renders the shared control",
+    /comments=\{\{\s+open: panel\.panel === "comments",\s+count: reported\?\.openThreads \?\? 0,\s+controls: "document-comments",/,
+    "the editor top bar renders the shared comments button",
   );
   assert.match(
     page,
     /openThreads: openThreadCount\(comments\.list\.comments\)/,
     "the tab editor reports its open count to the shell",
   );
-  assert.match(page, /showResolved,\s+onShowResolvedChange: setShowResolved,/);
+  assert.match(panel, /label="Show resolved comments"/, "the resolved action moved to the panel head");
+  assert.match(panel, /pressed=\{showResolved\}/);
+  assert.equal(page.includes("Show resolved comments"), false, "the resolved switch left the title menu");
   assert.match(component, /showBar = compact \|\| topControls !== undefined \|\|/);
-  assert.equal(component.includes("Show resolved"), false, "the switch moved to the top bar");
+  assert.equal(component.includes("Show resolved comments"), false, "the margin owns no resolved switch");
   assert.equal(component.includes("openThreadCount"), false, "the count moved to the top bar");
   assert.equal(component.includes("readCommentsVisible(store)"), true);
   assert.equal(component.includes("writeCommentsVisible(store, next)"), true);
@@ -98,7 +104,6 @@ test("every pill state has a surface and the dock has header, body and footer", 
     "comment-thread-pill-active",
     "comment-thread-pill-resolved",
     "comment-thread-pill-stale",
-    "comment-thread-pill-draft",
     "comment-thread-pill-check",
   ])
     assert.equal(styles.includes(marker), true, `${marker} is styled`);
@@ -129,8 +134,12 @@ test("every pill state has a surface and the dock has header, body and footer", 
   assert.match(card, /<p className="comment-thread-flag">Resolved<\/p>/);
   assert.match(card, /label=\{`Delete reply by/);
   assert.match(component, /threadOrder\(shown, anchors\)/);
-  assert.match(component, /<CommentComposer/);
-  assert.match(component, /comment-thread-pill comment-thread-pill-solo comment-thread-pill-draft/);
+  assert.match(component, /<CommentThreadCard/);
+  assert.equal(
+    component.includes("CommentComposer"),
+    false,
+    "the shared margin no longer mounts the document composer",
+  );
   assert.equal(
     /Texto cambiado|Resuelto|Abrir|Cerrar/.test(component + card + composer),
     false,
@@ -161,7 +170,6 @@ test("narrow screens hide the pills and open the dock content in a bottom sheet"
   assert.match(styles, /\.comment-thread-dock-sheet button \{[\s\S]*min-height: 44px;/);
   assert.match(component.replace(/\s+/g, " "), /role="dialog" aria-modal="true"/);
   assert.match(component, /<CommentThreadCard\s+sheet/);
-  assert.match(component, /<CommentComposer\s+sheet/);
   assert.match(component, /Open threads/);
   assert.match(surfaces, /Previous thread/);
   assert.match(surfaces, /Next thread/);
@@ -188,7 +196,7 @@ test("the dock surfaces close through the shared dismiss stack at panel level", 
     assert.match(surface, /DISMISS_LEVEL\.panel/);
     assert.match(surface, /from "@\/components\/ui\/dismiss-stack\.ts"/);
   }
-  assert.match(component, /import \{ CommentComposer \} from "\.\/comment-composer\.tsx"/);
+  assert.equal(component.includes("comment-composer.tsx"), false, "the shared margin keeps no document composer");
   assert.match(component, /import \{ CommentThreadCard, authorName \} from "\.\/comment-thread-card\.tsx"/);
   assert.match(
     component.replace(/\s+/g, " "),
@@ -224,14 +232,10 @@ test("an empty draft is dismissed by a pointer press outside its form and a type
   assert.match(composer, /document\.addEventListener\("pointerdown", dismiss\)/);
 });
 
-test("with history and comments both open, narrow screens stack them in one column", () => {
-  const narrow = styles.slice(
-    styles.lastIndexOf("@media (max-width: 800px)", styles.lastIndexOf(".editor-docs-rail {")),
-  );
-  assert.match(
-    narrow,
-    /\.editor-workspace\.editor-margin-open \.editor-canvas,\s*\.editor-workspace\.editor-panel-open\.editor-margin-open \.editor-canvas \{[^}]*grid-template-columns: minmax\(0, 1fr\);/,
-  );
-  assert.match(narrow, /\.editor-docs-rail \{\s*grid-column: 1;/);
-  assert.match(narrow, /\.editor-comments-column \{[^}]*padding: 4px 12px;/);
+test("the old document margin swallows and its narrow stacking rules are gone", () => {
+  assert.equal(styles.includes(".editor-margin-open"), false);
+  assert.equal(styles.includes(".editor-panel-open"), false);
+  assert.equal(styles.includes(".editor-docs-rail"), false);
+  assert.equal(styles.includes(".editor-comments-column"), false);
+  assert.match(styles, /\.editor-workspace \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
 });

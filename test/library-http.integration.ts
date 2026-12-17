@@ -16,12 +16,13 @@ import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
-import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
+import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { FAVICON_LINK, NOT_FOUND_CSP, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
+import { hasHtmlTag, scriptTags } from "./helpers/html-scan.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -108,6 +109,20 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
   return { id: committed.value.artifactId, revisionId: committed.value.revisionId, sha256 };
 };
 
+const createLink = async (owner: Owner, artifactId: string): Promise<string> => {
+  const created = await read(
+    `/api/artifacts/${artifactId}/links`,
+    {
+      method: "POST",
+      headers: { origin: publicOrigin, "content-type": "application/json" },
+      body: "{}",
+    },
+    owner,
+  );
+  assert.deepEqual([created.status, typeof created.json?.token], [201, "string"], "the public link is minted");
+  return created.json?.token as string;
+};
+
 before(async () => {
   if (!config) return;
   const url = new URL(DATABASE_URL);
@@ -145,6 +160,7 @@ before(async () => {
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
   app.route("/", createSharingApp({ database, auth, publicOrigin }));
+  app.route("/", createShareViewerApp({ database, store }));
   app.route("/", createLibraryApp({ database, auth, store }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
@@ -214,18 +230,23 @@ test(
     const foreignView = await read(`/artifact/${hostile.id}`, {}, b);
     const missingView = await read(`/artifact/${randomUUID()}`, {}, a);
     assert.deepEqual(
+      [foreign.status, missing.status, foreign.text === missing.text],
+      [404, 404, true],
+      "the JSON details keep foreign and missing artifacts indistinguishable",
+    );
+    assert.deepEqual(
       [
-        foreign.status,
-        missing.status,
-        foreign.text === missing.text,
         foreignView.status,
+        missingView.status,
         foreignView.text === missingView.text,
         foreignView.headers.get("content-type"),
         foreignView.headers.get("content-security-policy"),
       ],
-      [404, 404, true, 404, true, "text/html; charset=UTF-8", NOT_FOUND_CSP],
-      "foreign and missing artifacts answer identically, as the branded HTML page",
+      [403, 404, false, "text/html; charset=UTF-8", NOT_FOUND_CSP],
+      "the signed-in browser pages tell denied access apart from a missing artifact",
     );
+    assert.match(foreignView.text, /You don’t have access/);
+    assert.match(missingView.text, /This artifact doesn’t exist/);
     const anonymous = await read(`/artifact/${hostile.id}`);
     assert.deepEqual([anonymous.status, anonymous.json], [401, { error: "unauthorized" }]);
     assert.equal((await markArtifactDeleted(database.db, doomed.id, a.userId)).ok, true);
@@ -259,26 +280,34 @@ test("a markdown artifact renders formatted and escapes raw HTML", { skip: SKIP,
     [302, `/edit/${doc.id}`],
     "a viewer parameter is no exemption: a signed-in markdown read always opens the editor",
   );
-  const reply = await read(`/artifact/${doc.id}?embed=1`, {}, a);
+  const embedded = await read(`/artifact/${doc.id}?embed=1`, { redirect: "manual" }, a);
+  assert.deepEqual(
+    [embedded.status, embedded.headers.get("location")],
+    [302, `/edit/${doc.id}?view=read&embed=1`],
+    "a signed-in markdown embed lands in the app reading view",
+  );
+  const token = await createLink(a, doc.id);
+  const reply = await read(`/share/${token}`);
   assert.equal(reply.status, 200);
-  assert.equal(/allow-scripts/.test(reply.text), false, "rendered markdown needs no script");
+  assert.equal(/allow-scripts/.test(reply.text), false, "rendered markdown needs no script sandbox");
   assert.equal(reply.text.includes("<iframe"), false, "the document is the page, not a nested frame");
   assert.equal(
-    reply.text.match(/<script>/gi)?.length,
-    1,
-    "the page around the document ships only the freshness poller",
+    scriptTags(reply.text).some((script) => script.body.includes("alert(1)")),
+    false,
+    "the raw document script never becomes executable script of the page",
   );
   assert.ok(reply.text.includes("<h1>Notas</h1>"), "markdown headings are rendered");
   assert.ok(reply.text.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "raw HTML in the document is escaped");
   assert.ok(reply.text.includes("mdpage"), "the markdown viewer stylesheet");
-  assert.equal(reply.text.includes('href="/"'), false, "the document page carries no bar, so no back link");
+  assert.equal(reply.text.includes('href="/"'), false, "the document page carries no back link");
 });
 
 test(
   "the viewer delivers bytes only inside an escaped opaque-origin srcdoc wrapper",
   { skip: SKIP, timeout: 60_000 },
   async () => {
-    const reply = await read(`/artifact/${hostile.id}?embed=1`, {}, a);
+    const token = await createLink(a, hostile.id);
+    const reply = await read(`/share/${token}`);
     assert.deepEqual(
       [
         reply.status,
@@ -322,7 +351,8 @@ test(
     assert.equal(decoded.includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
     assert.equal(reply.text.includes(FAVICON_LINK), true, "the wrapper links the same-origin icon");
     assert.equal(
-      /<(link|img)\b/.test(reply.text.replace(FAVICON_LINK, "")),
+      hasHtmlTag(reply.text.replace(FAVICON_LINK, ""), "link") ||
+        hasHtmlTag(reply.text.replace(FAVICON_LINK, ""), "img"),
       false,
       "the wrapper loads no external asset",
     );
@@ -394,6 +424,7 @@ const detailBaseline = async (
   artifactId: string,
   capabilities: { share: boolean; delete: boolean },
   canEdit = false,
+  access: "owner" | "editor" | "commenter" | "reader" = "reader",
 ): Promise<string> => {
   const row = (
     await pool.query<{
@@ -422,7 +453,7 @@ const detailBaseline = async (
     row.updatedAt.toISOString(),
   )},"observedSizeBytes":${row.observedSizeBytes},"revision":{"id":${JSON.stringify(
     row.revisionId,
-  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"canEdit":${canEdit},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}}}`;
+  )},"revisionNumber":${row.revision},"sha256":${JSON.stringify(row.sha256)},"sizeBytes":${row.sizeBytes}},"canEdit":${canEdit},"capabilities":{"share":${capabilities.share},"delete":${capabilities.delete}},"access":${JSON.stringify(access)}}`;
 };
 
 test(
@@ -444,8 +475,8 @@ test(
     const owned = await read(`/api/artifacts/${hostile.id}`, {}, a);
     assert.deepEqual(
       [owned.status, owned.text],
-      [200, await detailBaseline(hostile.id, { share: true, delete: false }, true)],
-      "the owner's detail reports an edit seat and Share, and no Delete because this mount has no delete route",
+      [200, await detailBaseline(hostile.id, { share: true, delete: false }, true, "owner")],
+      "the owner's detail reports an owner seat and Share, and no Delete because this mount has no delete route",
     );
     const missing = await read(`/api/artifacts/${randomUUID()}`, {}, a);
     assert.deepEqual([missing.status, missing.text], [404, `{"error":"not_found"}`]);
@@ -454,27 +485,34 @@ test(
     assert.deepEqual([strangerRead.status, strangerRead.text], [404, refused], "no grant, no detail");
 
     assert.equal((await grant(hostile.id)).status, 201, "the grant is stored");
-    const grantee = await read(`/api/artifacts/${hostile.id}`, {}, b);
-    assert.deepEqual(
-      [grantee.status, grantee.text],
-      [200, await detailBaseline(hostile.id, { share: false, delete: false })],
-      "the grantee reads the same metadata with no action of its own",
-    );
-    assert.equal(
-      owned.text.replace(
-        '"canEdit":true,"capabilities":{"share":true,"delete":false}',
-        '"canEdit":false,"capabilities":{"share":false,"delete":false}',
-      ),
-      grantee.text,
-      "the edit seat and the capabilities are the only bytes the owner's answer and the grantee's differ in",
-    );
-
     const grantId = (
       await pool.query<{ id: string }>(
         `select "id" from "artifactShares" where "artifactId" = $1 and "sharedWithUserId" = $2`,
         [hostile.id, b.userId],
       )
     ).rows[0]?.id;
+    assert.ok(grantId, "the grant row exists");
+    for (const [role, canEdit] of [
+      ["reader", false],
+      ["commenter", false],
+      ["editor", true],
+    ] as const) {
+      await pool.query(`update "artifactShares" set "role" = $1 where "id" = $2`, [role, grantId]);
+      const grantee = await read(`/api/artifacts/${hostile.id}`, {}, b);
+      assert.deepEqual(
+        [grantee.status, grantee.text],
+        [200, await detailBaseline(hostile.id, { share: false, delete: false }, canEdit, role)],
+        `the ${role} grant reads the same metadata with its own role and no action of its own`,
+      );
+      assert.equal(
+        owned.text.replace(
+          '"canEdit":true,"capabilities":{"share":true,"delete":false},"access":"owner"',
+          `"canEdit":${canEdit},"capabilities":{"share":false,"delete":false},"access":"${role}"`,
+        ),
+        grantee.text,
+        `the edit seat, capabilities and role are the only bytes the owner and the ${role} grant differ in`,
+      );
+    }
     assert.deepEqual(
       [
         (

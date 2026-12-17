@@ -1,30 +1,90 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect } from "react";
+
+import { dismissStack } from "@/components/ui/dismiss-stack.ts";
 
 import { navigationShortcutOf } from "../canvas-navigation.ts";
-import type { CanvasUtility } from "../chrome/UtilityDock.tsx";
+import { canvasPlayKeyActionOf } from "../canvas-tools.ts";
 
 export const editableTarget = (target: EventTarget | null): boolean =>
   typeof HTMLElement !== "undefined" &&
   target instanceof HTMLElement &&
-  target.closest("input, textarea, select, [contenteditable]") !== null;
+  (target.isContentEditable || target.closest("input, textarea, select") !== null);
 
-export function useCanvasNavigationShortcuts({
-  stepFrame,
-  setUtility,
+export const chromeTarget = (target: EventTarget | null): boolean =>
+  typeof HTMLElement !== "undefined" &&
+  target instanceof HTMLElement &&
+  target.closest('[role="toolbar"], [role="listbox"], [role="menu"], [role="dialog"]') !== null;
+
+export const shortcutBlocked = (target: EventTarget | null): boolean => {
+  if (editableTarget(target)) return true;
+  if (dismissStack.blocked()) return true;
+  if (
+    typeof HTMLElement !== "undefined" &&
+    target instanceof HTMLElement &&
+    target.closest('iframe, [role="dialog"], [role="alertdialog"], [role="menu"]') !== null
+  )
+    return true;
+  return (
+    typeof HTMLIFrameElement !== "undefined" &&
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLIFrameElement
+  );
+};
+
+export function useCanvasPlayShortcuts({
+  enabled,
+  previous,
+  next,
+  full,
+  comment,
+  onStep,
+  onFullToggle,
+  onComment,
 }: {
-  stepFrame: (delta: number) => void;
-  setUtility: Dispatch<SetStateAction<CanvasUtility | null>>;
+  enabled: boolean;
+  previous: boolean;
+  next: boolean;
+  full: boolean;
+  comment: boolean;
+  onStep: (delta: -1 | 1) => void;
+  onFullToggle: () => void;
+  onComment: () => void;
 }) {
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
-      if (editableTarget(event.target)) return;
-      const intent = navigationShortcutOf(event);
-      if (intent === null || intent.kind === "zoom") return;
+      if (shortcutBlocked(event.target)) return;
+      const action = canvasPlayKeyActionOf(event, { previous, next, full, comment });
+      if (action === null) return;
+      if (action.kind === "step" && chromeTarget(event.target)) return;
       event.preventDefault();
-      if (intent.kind === "help") setUtility((open) => (open === "shortcuts" ? null : "shortcuts"));
-      else stepFrame(intent.delta);
+      if (action.kind === "step") onStep(action.delta);
+      else if (action.kind === "full") onFullToggle();
+      else onComment();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stepFrame, setUtility]);
+  }, [comment, enabled, full, next, onComment, onFullToggle, onStep, previous]);
+}
+
+export function useCanvasNavigationShortcuts({
+  enabled = true,
+  stepFrame,
+}: {
+  enabled?: boolean;
+  stepFrame: (delta: number) => void;
+}) {
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (shortcutBlocked(event.target)) return;
+      const intent = navigationShortcutOf(event);
+      if (intent === null || intent.kind !== "step") return;
+      if (chromeTarget(event.target)) return;
+      event.preventDefault();
+      stepFrame(intent.delta);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, stepFrame]);
 }

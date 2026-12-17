@@ -25,6 +25,12 @@ export const canvasControllerScript = (live = ""): string => `(() => {
   let space = false;
   let sceneMode = "canvas";
   let savedView = null;
+  let viewerZoom = 1;
+  let tool = "select";
+  const VIEWER_CHANNEL = "artiflow-viewer";
+  const VIEWER_VERSION = 1;
+  const VIEWER_ZOOM_MIN = 0.5;
+  const VIEWER_ZOOM_MAX = 1.5;
 
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
   const idOf = (frame) => frame.getAttribute("data-frame-id");
@@ -120,7 +126,11 @@ export const canvasControllerScript = (live = ""): string => `(() => {
   const fit = () => {
     const bounds = boundsOf();
     const available = stageSize();
-    view.scale = clamp(Math.min(available.w / bounds.w, available.h / bounds.h) * FIT_RATIO, MIN_SCALE, MAX_SCALE);
+    view.scale = clamp(
+      Math.min(available.w / bounds.w, available.h / bounds.h) * FIT_RATIO * viewerZoom,
+      MIN_SCALE,
+      MAX_SCALE,
+    );
     view.x = (available.w - bounds.w * view.scale) / 2;
     view.y = (available.h - bounds.h * view.scale) / 2;
     apply();
@@ -132,7 +142,7 @@ export const canvasControllerScript = (live = ""): string => `(() => {
     const at = atOf(frame);
     const available = stageSize();
     view.scale = clamp(
-      Math.min(1, (available.w - VIEW_PAD) / width, (available.h - VIEW_PAD) / height),
+      Math.min(1, (available.w - VIEW_PAD) / width, (available.h - VIEW_PAD) / height) * viewerZoom,
       MIN_SCALE,
       MAX_SCALE,
     );
@@ -353,7 +363,7 @@ export const canvasControllerScript = (live = ""): string => `(() => {
   );
 
   stage.addEventListener("pointerdown", (event) => {
-    if (!(event.button === 1 || (event.button === 0 && space))) return;
+    if (!(event.button === 1 || (event.button === 0 && (space || tool === "pan")))) return;
     event.preventDefault();
     drag = { x: event.clientX, y: event.clientY };
     if (typeof stage.setPointerCapture === "function") stage.setPointerCapture(event.pointerId);
@@ -437,4 +447,30 @@ export const canvasControllerScript = (live = ""): string => `(() => {
       }
     }
   }
+  const refitZoom = () => {
+    if (sceneMode === "canvas") {
+      fit();
+      return;
+    }
+    const focused = activeFrameOf();
+    if (focused !== null) fitFrame(focused);
+  };
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (data === null || typeof data !== "object" || Array.isArray(data)) return;
+    if (data.channel !== VIEWER_CHANNEL || data.version !== VIEWER_VERSION) return;
+    if (data.kind === "zoom") {
+      if (typeof data.zoom !== "number" || !Number.isFinite(data.zoom)) return;
+      if (data.zoom < VIEWER_ZOOM_MIN || data.zoom > VIEWER_ZOOM_MAX) return;
+      viewerZoom = data.zoom;
+      refitZoom();
+      return;
+    }
+    if (data.kind === "mode") {
+      if (data.mode !== "select" && data.mode !== "pan") return;
+      tool = data.mode;
+      if (stage !== null) stage.setAttribute("data-tool", tool);
+    }
+  });
 ${live}})();`;

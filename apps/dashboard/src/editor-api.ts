@@ -2,6 +2,8 @@ import { editsDocumentInApp, isArtifactKind, type ArtifactKind } from "@artiflow
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
 import { openSurfaceHref, openSurfaceOf } from "./library-access.ts";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
+
 import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
 
 export type Document = {
@@ -14,7 +16,6 @@ export type Document = {
   seq?: number;
   publishedSeq?: number;
 };
-export type Revision = { id: string; revisionNumber: number; sizeBytes: number; createdAt: string };
 export type SavedRevision = { revisionId: string; revisionNumber: number; seq?: number };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -51,6 +52,16 @@ const capabilitiesOf = (value: unknown): ArtifactCapabilities | null =>
     ? { share: value.share, delete: value.delete }
     : null;
 
+const roleOf = (value: unknown): ArtifactAccess | null =>
+  value === "owner" || value === "editor" || value === "commenter" || value === "reader" ? value : null;
+
+export function artifactRoleOf(detail: DetailWire): ArtifactAccess {
+  if (detail.access !== undefined) return detail.access;
+  if (detail.capabilities?.share === true) return "owner";
+  if (detail.canEdit === true) return "editor";
+  return "reader";
+}
+
 export const getDocument = (id: string, tabId?: string) =>
   manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     const revision = documentRevisionOf(body);
@@ -77,20 +88,6 @@ export const getDocument = (id: string, tabId?: string) =>
         }
       : null;
   });
-export const listRevisions = (id: string) =>
-  manageRequest<Revision[]>(`${path(id)}/revisions`, "GET", (body) => {
-    if (!record(body) || !Array.isArray(body.revisions)) return null;
-    const rows = body.revisions.map((row): Revision | null =>
-      record(row) &&
-      typeof row.id === "string" &&
-      positive(row.revisionNumber) &&
-      typeof row.sizeBytes === "number" &&
-      typeof row.createdAt === "string"
-        ? { id: row.id, revisionNumber: row.revisionNumber, sizeBytes: row.sizeBytes, createdAt: row.createdAt }
-        : null,
-    );
-    return rows.every((row) => row !== null) ? rows : null;
-  });
 export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
@@ -98,8 +95,17 @@ export const getArtifactDetail = (id: string) =>
     const kind = typeof body.kind === "string" && body.kind !== "" ? body.kind : undefined;
     const capabilities = capabilitiesOf(body.capabilities);
     const canEdit = body.canEdit !== false;
+    const access = roleOf(body.access);
     if (body.revision === null)
-      return { id: body.id, title, ...(kind === undefined ? {} : { kind }), revision: null, canEdit, capabilities };
+      return {
+        id: body.id,
+        title,
+        ...(kind === undefined ? {} : { kind }),
+        revision: null,
+        canEdit,
+        capabilities,
+        ...(access === null ? {} : { access }),
+      };
     const revision = record(body.revision) ? body.revision : null;
     return revision &&
       typeof revision.id === "string" &&
@@ -120,6 +126,7 @@ export const getArtifactDetail = (id: string) =>
           },
           canEdit,
           capabilities,
+          ...(access === null ? {} : { access }),
         }
       : null;
   });
@@ -138,11 +145,6 @@ export const saveDocument = (
       ? { text, ...revisionGuard(expectedRevisionId), ...tabBody(tabId) }
       : { text, expectedSeq, ...tabBody(tabId) },
   );
-export const restoreRevision = (id: string, revisionId: string, expectedRevisionId: string | null, tabId?: string) =>
-  manageRequest(`${path(id)}/revisions/${encodeURIComponent(revisionId)}/restore`, "POST", saved, {
-    ...revisionGuard(expectedRevisionId),
-    ...tabBody(tabId),
-  });
 
 export async function openArtifact(
   artifact: { id: string; viewerHref: string; kind: string },

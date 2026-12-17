@@ -18,7 +18,8 @@ time. The difference is the kind, not a second format.
 
 `KIND_CAPABILITIES.deck` in `packages/domain/src/kinds.ts` sets `viewer: "scene"`, `agentWrite:
 "replace-document"`, `titleSource: "frame-name"` and `appEdit: false`. `presentsSlides(kind)` is true
-only when the kind declares the `slide-point` anchor, which is the deck row.
+only when the kind declares the `slide-point` anchor, which is the deck row, beside `artboard-point`
+for the HTML slides it holds.
 
 A deck is created with `artifact_write` and `kind: "deck"`, or through the HTTP `POST /api/v1/artifacts`
 with the same kind. The bytes are a scene document, so the validation in `writeArtifact` runs
@@ -60,23 +61,28 @@ The slide helpers in `apps/dashboard/src/deck/deck-slides.ts` keep the URL and t
 returns it, and `deckStepOf` finds the previous or next slide. A frame id that does not exist falls
 back to the first slide.
 
-The controls are **Previous**, **Next** and **Present**. The left and right arrow keys do the same as
-**Previous** and **Next**. Presentation uses the Fullscreen API on the stage and **Exit presentation**
-leaves it. The counter reads `3 / 12` for the current index and the total.
+The controls are **Previous slide**, **Next slide**, **Play**, **Full screen** and **Add comment**.
+The left and right arrow keys move between slides, `P` opens Play, `F` toggles full screen inside Play
+and `C` starts a comment. Play fills the window with the slide; **Full screen** uses the Fullscreen
+API on the stage and the X **Exit** or `Esc` leaves Play. The counter reads `3 / 12` for the current
+index and the total.
 
-`RevisionChrome` lists published revisions. A pinned revision is loaded with
+`VersionHistoryPanel`, fed by `useVersionHistory`, lists published revisions. A pinned revision is loaded with
 `getPublishedScene(artifactId, revision)`, shown read-only, and a restore from the owner appends a new
-revision. `SceneComments` adds slide comments; the anchor kind is `slide-point`.
+revision. `SceneComments` adds slide comments; the anchor kind is `slide-point`, and an HTML slide also accepts
+`artboard-point`.
 
 ## The public link
 
 A public link always goes to the server-rendered `/share/<token>` route, not to the deck screen. The
 route in `apps/api/src/routes/sharing.ts` reads the pinned revision if the link has one, otherwise the
 current revision, and calls `sceneView`. Because `presentsSlides(kind)` is true, `sceneView` renders
-the scene as slides with the deck controller: **Back**, **Forward**, a **Slides** list and the counter.
+the scene as slides with the deck controller inside the public shell: the left dock lists the
+**Slides** and the bottom bar renders **Previous slide**, the counter and **Next slide** as plain
+links.
 
 The link is read-only. A public link never shows comment actions on a scene, and
-`publicCommentsPlan` does not expose comments for a scene, whatever the **Show comments** option says.
+`publicCommentsPlan` does not expose comments for a scene, whatever the **Show comments to visitors** option says.
 The same metadata poll as every viewer applies: the server-rendered page polls
 `/share/<token>?meta=1` every 8 seconds and reloads when the revision number or SHA-256 changes. A
 pinned link does not poll.

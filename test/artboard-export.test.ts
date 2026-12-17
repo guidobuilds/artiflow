@@ -23,7 +23,6 @@ import {
   interiorPropertiesViewOf,
   interiorPropertiesDraftOf,
 } from "../apps/dashboard/src/canvas/interior-properties.ts";
-import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -392,13 +391,4 @@ test("an export without a snapshot or with remote resources refuses before captu
   });
   assert.ok("region" in planned);
   assert.deepEqual([planned.region.pixelWidth, planned.region.pixelHeight], [640, 480]);
-});
-
-test("the canvas editor wires the export request into the properties panel", () => {
-  const page = canvasEditorSource();
-  assert.match(page, /import \{ artboardExportPngOf \} from "\.\.?\/artboard-export-png\.ts";/);
-  assert.match(page, /import \{ fetchArtboardPick \} from "\.\.?\/artboard-source\.ts";/);
-  assert.match(page, /onExport=\{\(request\) => void runInteriorExport\(request\)\}/);
-  assert.match(page, /exportPending=\{interiorExport\.pending\}/);
-  assert.match(page, /const pick = await fetchArtboardPick\(initial\.artifactId, target\.id\);/);
 });

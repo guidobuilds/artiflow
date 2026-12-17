@@ -341,7 +341,13 @@ test(
       "identical content, one key per revision, both stored",
     );
     assert.equal((await remove(owner, first.id)).status, 200);
-    const survivor = await read(`/artifact/${second.id}?embed=1`, {}, owner);
+    const link = await read(
+      `/api/artifacts/${second.id}/links`,
+      { method: "POST", headers: MUTATION, body: "{}" },
+      owner,
+    );
+    assert.equal(link.status, 201, "the survivor still mints a public link");
+    const survivor = await read(`/share/${String(link.json?.token)}`);
     const after = await revisionKeys();
     assert.deepEqual(
       [after.includes(firstKey), after.includes(secondKey)],

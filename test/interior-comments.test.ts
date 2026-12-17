@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { InteriorPointAnchor } from "@artiflow/domain/comment-anchors";
 import { interiorNodeDigestOf, interiorNodesOf } from "@artiflow/domain/interior-anchors";
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import {
-  COMMENT_DOCK_HEIGHT,
-  COMMENT_DOCK_MARGIN,
-  COMMENT_DOCK_WIDTH,
-  commentDockAtOf,
+  canvasCommentBoxPlacement,
+  interiorCommentAutoResolveOf,
   interiorCommentPickingOf,
   interiorCommentResolveOf,
   interiorSnapshotTrustedOf,
@@ -257,6 +256,42 @@ test("a saved external change registers the first settled snapshot and resolves 
   );
 });
 
+test("automatic resolution only runs on a live, editable design with permission", () => {
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: true, editable: true, canResolve: true }),
+    true,
+    "a live and editable design with permission resolves automatically",
+  );
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: false, editable: true, canResolve: true }),
+    false,
+    "an old version or a comparison never resolves by itself",
+  );
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: true, editable: false, canResolve: true }),
+    false,
+    "a locked design never resolves by itself",
+  );
+  assert.equal(
+    interiorCommentAutoResolveOf({ live: true, editable: true, canResolve: false }),
+    false,
+    "someone without permission never resolves by itself",
+  );
+  assert.equal(interiorCommentAutoResolveOf({ live: false, editable: false, canResolve: false }), false);
+  const workspace = readFileSync(new URL("../apps/dashboard/src/canvas/canvas-workspace.tsx", import.meta.url), "utf8");
+  assert.match(
+    workspace,
+    /autoResolve: interiorCommentAutoResolveOf\(\{\s*live: route\.revision === null && route\.compare === null,\s*editable: !controls\.editLocked,\s*canResolve: topControls\.resolve\.kind === "enabled",\s*\}\)/,
+  );
+  const scene = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
+  assert.match(scene, /autoResolve = false/);
+  assert.match(scene, /if \(!autoResolve \|\| !permission\.resolve \|\| interiorFrameId === null\) return;/);
+  const layer = readFileSync(new URL("../apps/dashboard/src/canvas/interior-comments.tsx", import.meta.url), "utf8");
+  assert.equal(layer.includes("savedDigest"), false, "the interior layer no longer takes its old data props");
+  assert.equal(layer.includes("artifactId"), false);
+  assert.equal(layer.includes("revisionId"), false);
+});
+
 test("only the shared comment mode opens interior picking, and only where the comment is allowed", () => {
   assert.equal(
     interiorCommentPickingOf({ selecting: true, canComment: true }),
@@ -275,32 +310,66 @@ test("only the shared comment mode opens interior picking, and only where the co
   );
 });
 
-test("the comment dock clamps inside the artboard at any zoom", () => {
-  const frameW = 400;
-  const frameH = 300;
+test("the shared stage placement clamps comment boxes and keeps the bars clear", () => {
   assert.deepEqual(
-    commentDockAtOf({ at: { x: 200, y: 200 }, frameW, frameH, inverse: 1 }),
-    { x: frameW - COMMENT_DOCK_WIDTH - COMMENT_DOCK_MARGIN, y: frameH - COMMENT_DOCK_HEIGHT - COMMENT_DOCK_MARGIN },
-    "a dock asked past the bottom right corner stops inside the artboard",
+    canvasCommentBoxPlacement({
+      anchorX: 200,
+      anchorY: 200,
+      stageWidth: 400,
+      stageHeight: 300,
+      width: 270,
+      height: 64,
+    }),
+    { left: 122, top: 156 },
+    "a box past the bottom right corner stays inside the stage and reserves the bottom bars",
   );
   assert.deepEqual(
-    commentDockAtOf({ at: { x: -40, y: -40 }, frameW, frameH, inverse: 1 }),
-    { x: COMMENT_DOCK_MARGIN, y: COMMENT_DOCK_MARGIN },
-    "and past the top left corner it stops at the margin",
+    canvasCommentBoxPlacement({
+      anchorX: -40,
+      anchorY: -40,
+      stageWidth: 400,
+      stageHeight: 300,
+      width: 270,
+      height: 64,
+    }),
+    { left: 8, top: 8 },
+    "a box past the top left corner stops at the side and top clearance",
   );
   assert.deepEqual(
-    commentDockAtOf({ at: { x: 100, y: 40 }, frameW, frameH, inverse: 1 }),
-    { x: 100, y: 40 },
-    "a dock with room around it stays where the element is",
+    canvasCommentBoxPlacement({
+      anchorX: 100,
+      anchorY: 40,
+      stageWidth: 400,
+      stageHeight: 300,
+      width: 270,
+      height: 64,
+    }),
+    { left: 100, top: 48 },
+    "a box with room around it stays eight pixels below the point",
   );
   assert.deepEqual(
-    commentDockAtOf({ at: { x: 1000, y: 1000 }, frameW, frameH, inverse: 0.5 }),
-    { x: frameW - COMMENT_DOCK_WIDTH / 2 - 4, y: frameH - COMMENT_DOCK_HEIGHT / 2 - 4 },
-    "zooming in halves the frame space the screen-sized dock reserves",
+    canvasCommentBoxPlacement({
+      anchorX: 30,
+      anchorY: 20,
+      stageWidth: 180,
+      stageHeight: 200,
+      width: 270,
+      height: 64,
+    }),
+    { left: 8, top: 28 },
+    "a box wider than the stage pins to the side clearance instead of going negative",
   );
   assert.deepEqual(
-    commentDockAtOf({ at: { x: 10, y: 10 }, frameW: 100, frameH: 100, inverse: 1 }),
-    { x: COMMENT_DOCK_MARGIN, y: COMMENT_DOCK_MARGIN },
-    "a dock wider than the artboard pins to the margin instead of going negative",
+    canvasCommentBoxPlacement({
+      anchorX: 100,
+      anchorY: 100,
+      stageWidth: 400,
+      stageHeight: 300,
+      width: 270,
+      height: 64,
+      reserveBottom: 0,
+    }),
+    { left: 100, top: 108 },
+    "a caller without bottom bars can drop the bottom reservation",
   );
 });

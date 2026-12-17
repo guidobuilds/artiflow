@@ -15,33 +15,38 @@ const documentTabs = () => source("apps/dashboard/src/components/editor/document
 const editorPage = () => source("apps/dashboard/src/EditorPage.tsx");
 const css = () => source("apps/dashboard/src/styles/globals.css");
 
-test("the document tabs are the shared switcher, pinned the same way inside the canvas", () => {
+test("the document tabs are the shared dock, opened the same way inside the frame", () => {
   const page = documentTabs();
   const editor = editorPage();
   assert.doesNotMatch(editor, /editor-tabbar|DocumentTabs\b/, "the horizontal tab bar is gone");
   assert.doesNotMatch(editor, /className="editor-tablist"/);
-  assert.match(page, /import \{ PageSwitcher, type PageSwitcherItem \}/);
+  assert.match(
+    page,
+    /import \{ NavDock, type NavFocusRequest, type NavFocusTarget, type NavRowItem \} from "@\/components\/chrome\/nav-dock\.tsx";/,
+  );
+  assert.doesNotMatch(page, /PageSwitcher/, "the document panel no longer draws its own rows");
   assert.match(page, /export function DocumentTabSwitcher\(/);
   assert.match(page, /label="Document tabs"/);
-  assert.match(page, /createLabel="New tab"/);
-  assert.match(page, /const PINNED_KEY = "artiflow:doc-tabs-pinned";/, "the pinned choice survives the session");
-  assert.match(page, /window\.localStorage\.setItem\(PINNED_KEY, String\(pinned\)\)/);
+  assert.match(page, /buttonLabel="Tabs"/);
+  assert.match(page, /buttonIcon="doc"/);
+  assert.match(page, /createLabel="Add tab"/);
+  assert.match(page, /const PINNED_KEY = "artiflow:doc-tabs-pinned";/, "the open choice survives the session");
+  assert.match(page, /window\.localStorage\.setItem\(PINNED_KEY, String\(open\)\)/);
+  assert.match(page, /icon: "doc"/, "every tab row carries the doc icon");
   assert.equal((editor.match(/<DocumentTabSwitcher\b/g) ?? []).length, 1, "one switcher serves the document");
-  const shell = between(editor, "function DocumentShell", "function DocumentEditor");
+  const body = editor.slice(editor.indexOf("function DocumentEditor"));
   assert.ok(
-    shell.indexOf("<DocumentTabSwitcher") < shell.indexOf("{ready ? ("),
-    "the tab list renders above the per-tab branch, so loading never removes it",
+    body.indexOf("<DocumentTabSwitcher") < body.indexOf("editor-workspace"),
+    "the tab list renders as the left dock of the frame",
   );
+  assert.match(body, /dockLeft=\{tabsDock\}/, "tabs live in the frame dock");
+  assert.match(body, /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/);
   assert.match(
-    shell,
-    /<DocumentTabSwitcher\s+artifactId=\{initial\.artifactId\}/,
-    "tabs sit on the page, not in a bar",
-  );
-  assert.match(
-    shell,
-    /readOnly=\{!canEdit \|\| live\.readOnly\}/,
+    body,
+    /readOnly=\{!canEdit \|\| readOnly\}/,
     "a read-only document keeps the switcher but loses its actions",
   );
+  assert.match(body, /canAddTab=\{controls\.addPage\.kind === "enabled"\}/, "Add tab follows addPage");
   const canvas = between(editor, '<div className="editor-canvas" ref={canvasRef}>', "{editor ? (");
   assert.doesNotMatch(canvas, /DocumentTabSwitcher/, "the keyed canvas no longer owns the tab list");
 });
@@ -51,21 +56,15 @@ test("export moves to the document actions while the tab rules stay with the tab
   const page = documentTabs();
   const shell = between(editor, "function DocumentShell", "function DocumentEditor");
   assert.match(
-    editor,
-    /actionsLabel="Document actions"/,
-    "the actions nav keeps its accessible name through the shared bar",
-  );
-  assert.match(
     shell,
-    /actions=\{\s*<>[\s\S]*?<ExportMenu artifactId=\{initial\.artifactId\} tabId=\{tabId\} \/>/,
-    "export is a document action",
+    /<ArtifactTopBar\s+artifactId=\{initial\.artifactId\}/,
+    "the shared bar owns the document chrome",
   );
-  assert.doesNotMatch(
-    between(editor, '<div className="editor-canvas" ref={canvasRef}>', "<BubbleMenu"),
-    /ExportMenu/,
-    "the page carries no export control",
-  );
-  assert.match(page, /export function ExportMenu\(/);
+  assert.match(shell, /exportTab=\{tabId\}/, "export works on the current tab");
+  assert.doesNotMatch(editor, /ExportMenu/, "the editor keeps no export menu of its own");
+  assert.doesNotMatch(page, /export function ExportMenu/, "the tab module no longer owns export");
+  const menu = source("apps/dashboard/src/components/chrome/artifact-menu.tsx");
+  assert.match(menu, /EXPORT_OFFERINGS\.map/, "the shared menu lists the export formats");
   assert.match(
     page,
     /tab\.tabId === DEFAULT_TAB_ID \? "The main tab cannot be deleted\." : "A document keeps at least one tab\."/,
@@ -73,10 +72,11 @@ test("export moves to the document actions while the tab rules stay with the tab
   );
   assert.match(page, /if \(canDeleteTab\(tab, count\)\) return null;/);
   assert.match(page, /<TabDeleteDialog\b/, "deleting a tab still confirms first");
-  assert.match(page, /exportUrl\(artifactId, offering\.format, tabId\)/, "export keeps the offering URLs");
+  const shared = source("apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
+  assert.match(shared, /exportUrl\(artifactId, format, exportTab\)/, "export keeps the offering URLs");
 });
 
-test("the stylesheet drops the old tab bar and canvas page rows for the shared switcher", () => {
+test("the stylesheet drops the old tab bar and page corner for the dock", () => {
   const styles = css();
   for (const dead of [
     ".editor-tabbar {",
@@ -85,42 +85,45 @@ test("the stylesheet drops the old tab bar and canvas page rows for the shared s
     ".canvas-page-row {",
     ".canvas-page-line {",
     ".canvas-pages-head {",
+    ".editor-page-switcher {",
+    ".editor-chrome-page {",
+    ".editor-formatting {",
+    ".editor-zoom {",
+    ".editor-block-type {",
+    ".selection-bubble {",
+    ".page-switcher-error {",
+    ".page-switcher {",
+    ".page-switcher-panel {",
+    ".canvas-pages-panel {",
+    ".canvas-pill {",
+    ".canvas-zoom {",
+    ".canvas-dock {",
   ])
     assert.equal(styles.includes(dead), false, `the stylesheet no longer draws ${dead}`);
+  for (const deadVariable of [
+    "--doc-page-gutter",
+    "--doc-page-min",
+    "--doc-page-max",
+    "--doc-page-base",
+    "--doc-page-fit",
+    "--doc-page-width",
+    "--doc-page-font",
+  ])
+    assert.equal(styles.includes(deadVariable), false, `the stylesheet no longer defines ${deadVariable}`);
   assert.match(
     styles,
-    /\.editor-page-switcher \{[^}]*position: absolute;[^}]*top: 12px;[^}]*left: 12px;/,
-    "the document switcher floats in the page corner",
+    /\.editor-canvas \{[^}]*width: min\(calc\(660px \* var\(--doc-page-zoom\)\), calc\(100% - 48px\)\);[^}]*margin-inline: auto;[^}]*padding: 52px 0 120px;/,
+    "the column is centred with the design measures",
   );
   assert.match(
     styles,
-    /\.editor-chrome-page \{[^}]*position: relative;[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 28px;[^}]*padding: clamp\(44px, 7vh, 88px\) var\(--doc-page-gutter\) 0;/,
-    "the shell row reuses the canvas columns and keeps the original top gap",
+    /@container \(max-width: 680px\) \{\s*\.editor-canvas \{\s*width: min\(calc\(660px \* var\(--doc-page-zoom\)\), calc\(100% - 40px\)\);\s*padding-top: 32px;/,
+    "a narrow frame keeps 20 px at each side and the shorter top gap",
   );
   assert.match(
-    styles,
-    /\.editor-chrome\.editor-margin-open \.editor-chrome-page \{[^}]*grid-template-columns: minmax\(0, var\(--doc-page-width\)\) 300px;\s*column-gap: 24px;/,
-    "the shell row follows the open comment rail",
-  );
-  assert.match(
-    styles,
-    /\.document-editor:has\(\.editor-panel-open\) \{[^}]*--doc-page-panel: 320px;/,
-    "and the open side panel narrows the page measure instead of the columns",
-  );
-  assert.match(
-    styles,
-    /\.editor-canvas \{[^}]*padding: 0 var\(--doc-page-gutter\) 120px;/,
-    "the shell row owns the top gap once, so the text column does not move",
-  );
-  assert.match(
-    styles,
-    /@media \(max-width: 800px\) \{\s*\.document-editor \{\s*--doc-page-gutter: 24px;[\s\S]{0,900}?\.editor-page-switcher \{\s*position: static;/,
-    "a narrow screen puts the switcher back in the flow above the text",
-  );
-  assert.match(
-    styles,
-    /\.canvas-pages-panel \{[^}]*top: 12px;[^}]*left: 12px;[^}]*max-height:/,
-    "the canvas keeps its floating corner",
+    source("apps/dashboard/src/components/chrome/nav-dock.tsx"),
+    /absolute bottom-\[74px\] left-4 z-\[25\] flex max-h-\[calc\(100dvh-134px\)\] w-\[230px\] flex-col rounded-\[13px\] border border-line-strong bg-bg-raised p-\[6px\] shadow-bar @max-\[681px\]:bottom-\[82px\] @max-\[681px\]:left-3/,
+    "the shared dock sits in the left corner over the stage",
   );
 });
 
@@ -135,6 +138,9 @@ test("switching tabs navigates the router instead of reloading the page", () => 
   );
   assert.equal((page.match(/openTab\(/g) ?? []).length, 3, "creating, selecting and deleting-to-main all route");
   assert.match(page, /await refresh\(\);\s*openTab\(draft\.tabId\);/, "a new tab is listed before it opens");
-  assert.equal((page.match(/window\.location\.assign\(/g) ?? []).length, 1, "only the export download leaves the app");
-  assert.match(page, /window\.location\.assign\(exportUrl\(artifactId, offering\.format, tabId\)\)/);
+  assert.equal(page.includes("window.location.assign"), false, "the tab module never leaves the app");
+  assert.match(
+    source("apps/dashboard/src/components/chrome/artifact-top-bar.tsx"),
+    /window\.location\.assign\(exportUrl\(artifactId, format, exportTab\)\)/,
+  );
 });

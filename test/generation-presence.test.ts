@@ -139,6 +139,26 @@ test("the phase distinguishes preparing, writing, working without a target, wait
     assert.doesNotMatch(generationPhaseLabel(generationPhaseOf(snapshot)), /%|\d/, "no invented percentages");
 });
 
+test("the phase wording matches the old pill for every state", () => {
+  assert.equal(generationPhaseLabel({ kind: "none" }), "");
+  assert.equal(generationPhaseLabel({ kind: "preparing" }), "Agent is preparing…");
+  assert.equal(
+    generationPhaseLabel({ kind: "writing", reservationId: "r", label: "Introduction" }),
+    "Agent is writing Introduction",
+  );
+  assert.equal(generationPhaseLabel({ kind: "writing", reservationId: "r", label: "" }), "Agent is writing");
+  assert.equal(
+    generationPhaseLabel({ kind: "writing", reservationId: "r", label: "Introduction" }, "canvas"),
+    "Agent is designing Introduction",
+  );
+  assert.equal(generationPhaseLabel({ kind: "working", label: null }), "Agent is working");
+  assert.equal(generationPhaseLabel({ kind: "working", label: "Intro" }), "Agent is working: Intro");
+  assert.equal(generationPhaseLabel({ kind: "waiting" }), "Agent is waiting");
+  assert.equal(generationPhaseLabel({ kind: "completed" }), "Agent finished");
+  assert.equal(generationPhaseLabel({ kind: "cancelled" }), "Agent stopped");
+  assert.equal(generationPhaseLabel({ kind: "failed" }), "Agent could not finish");
+});
+
 test("follow pauses on manual interaction in this view and only an explicit resume brings it back", () => {
   let state = initialFollow();
   let decision = followTarget(state, "b_a");
@@ -446,19 +466,17 @@ test("while following, new content above the target brings it back into view, an
   assert.equal(followKeep(followTarget(following, null).state).scrollTo, null, "no target, no scroll");
 });
 
-test("the Doc presence pill stays on screen once the page scrolls", () => {
+test("the old presence pill rules and component are gone in favour of the status window", () => {
   const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
-  const px = (block: string, property: string): number =>
-    Number(new RegExp(`\\b${property}: (-?\\d+)px`).exec(block)?.[1] ?? Number.NaN);
-  const rule = (source: string, selector: string): string =>
-    new RegExp(`\\n\\s*${selector.replaceAll(".", "\\.")} \\{([^}]*)\\}`).exec(source)?.[1] ?? "";
-  const narrowAt = css.indexOf(
-    "@media (max-width: 800px) {\n  .document-editor:has(.editor-margin-open) .agent-status-row",
+  const presence = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/agent-presence.tsx", import.meta.url),
+    "utf8",
   );
-  assert.notEqual(narrowAt, -1);
-  for (const source of [css, css.slice(narrowAt)])
-    assert.equal(
-      px(rule(source, ".agent-status-row"), "top") + px(rule(source, ".agent-status"), "margin-top") >= 8,
-      true,
-    );
+  const status = readFileSync(new URL("../apps/dashboard/src/artifact-status.ts", import.meta.url), "utf8");
+  assert.equal(css.includes(".agent-status-row"), false);
+  assert.equal(css.includes(".agent-status {"), false);
+  assert.equal(presence.includes("function AgentStatus"), false);
+  assert.equal(presence.includes('className="agent-status"'), false);
+  assert.match(status, /title: "An agent is working"/);
+  assert.match(status, /id: "follow", label: "Follow"/);
 });

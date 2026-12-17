@@ -2,18 +2,21 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { bridgePins, createMessageBudget, type ParentCommand } from "@artiflow/domain/html-bridge";
 import type { ElementAnchor } from "@artiflow/domain/comment-anchors";
 import { openThreadCount } from "@/comment-visibility.ts";
 import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { CommentComposer } from "@/components/comments/comment-composer.tsx";
+import { CommentPopover } from "@/components/comments/comment-popover.tsx";
 import { CommentThreadCard } from "@/components/comments/comment-thread-card.tsx";
 import type { CommentThread, ThreadReply } from "@/components/comments/comment-types.ts";
 import CommentThreadMargin, { commentsVisibilityChrome } from "@/components/comments/comment-thread-margin.tsx";
@@ -21,39 +24,24 @@ import { attemptMutation } from "@/viewer-mutations.ts";
 import { draftFlagOf, republishedSince, viewportAnchor } from "@/viewer-thread-sync.ts";
 
 import { acceptFrameMessage, encodeFrameCommand } from "./html-frame-bridge.ts";
-import { openPins } from "./html-frame-pins.ts";
-import { editingTarget } from "./html-surface.ts";
+import { DRAFT_PIN_ID, draftPinOf, openPins } from "./html-frame-pins.ts";
 import type { HtmlFrameThread, HtmlFrameTransport, HtmlFrameWriter } from "./html-frame-transport.ts";
 
 export type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
+
+const revisionConflictOf = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && (error as { code?: unknown }).code === "revision_conflict";
 
 type Draft = { anchor: ElementAnchor; x: number; y: number };
 type PinGeometry = { x: number; y: number; visible: boolean };
 type FrameScroll = { x: number; y: number };
 
-export function HtmlFrameComments({
-  frame,
-  nonce,
-  revisionId,
-  canComment,
-  threads,
-  transport,
-  shell = null,
-  host = null,
-  toggleHost = null,
-  visible: visibleProp,
-  onVisibleChange,
-  showResolved: showResolvedProp,
-  onShowResolvedChange,
-  commenting,
-  onCommentingChange,
-  republished = false,
-  onDraftTyped,
-}: {
+export type HtmlFrameCommentsArgs = {
   frame: HTMLIFrameElement | null;
   nonce: string;
   revisionId: string;
   canComment: boolean;
+  canCreate?: boolean;
   threads: readonly HtmlFrameThread[];
   transport: HtmlFrameTransport;
   shell?: HTMLElement | null;
@@ -67,8 +55,69 @@ export function HtmlFrameComments({
   onCommentingChange?: (on: boolean) => void;
   republished?: boolean;
   onDraftTyped?: (typed: boolean) => void;
-}) {
-  const marginRef = useRef<HTMLDivElement>(null);
+  onDraftConflict?: () => void;
+  onDraftCreated?: () => void;
+  currentDraftText?: () => string;
+  onThreadOpened?: (id: string) => void;
+};
+
+export type HtmlFrameCommentsController = {
+  rootRef: RefObject<HTMLDivElement | null>;
+  activeId: string | null;
+  activate: (id: string | null) => void;
+  closeActive: () => void;
+  visible: boolean;
+  setVisible: (next: boolean) => void;
+  showResolved: boolean;
+  setShowResolved: (next: boolean) => void;
+  commentMode: boolean;
+  geometry: Record<string, PinGeometry>;
+  staleIds: string[];
+  scroll: FrameScroll;
+  draft: Draft | null;
+  busy: boolean;
+  error: string | null;
+  retry: (() => void) | null;
+  retryLoad: () => void;
+  republished: boolean;
+  shown: HtmlFrameThread[];
+  anchors: Record<string, number>;
+  writer: HtmlFrameWriter | null;
+  pins: () => ReturnType<typeof openPins>;
+  resolveThread: ((thread: CommentThread, resolved: boolean) => Promise<string | null>) | undefined;
+  replyToThread: ((thread: CommentThread, body: string) => Promise<string | null>) | undefined;
+  deleteThread: ((thread: CommentThread, reply?: ThreadReply) => Promise<string | null>) | undefined;
+  onSubmitDraft: (body: string) => Promise<string | null>;
+  onCancelDraft: () => void;
+  restoreDraft: (draft: { anchor: ElementAnchor; x: number; y: number }) => void;
+  chrome: ReturnType<typeof commentsVisibilityChrome>;
+};
+
+export function useHtmlFrameComments({
+  frame,
+  nonce,
+  revisionId,
+  canComment,
+  canCreate,
+  threads,
+  transport,
+  shell = null,
+  host = null,
+  toggleHost = null,
+  visible: visibleProp,
+  onVisibleChange,
+  showResolved: showResolvedProp,
+  onShowResolvedChange,
+  commenting,
+  onCommentingChange,
+  republished = false,
+  onDraftTyped,
+  onDraftConflict,
+  onDraftCreated,
+  currentDraftText,
+  onThreadOpened,
+}: HtmlFrameCommentsArgs): HtmlFrameCommentsController {
+  const rootRef = useRef<HTMLDivElement>(null);
   const budget = useRef(createMessageBudget());
   const frameRef = useRef(frame);
   const nonceRef = useRef(nonce);
@@ -87,8 +136,20 @@ export function HtmlFrameComments({
   const [retry, setRetry] = useState<(() => void) | null>(null);
   const [shellRepublished, setShellRepublished] = useState(false);
   const scrollRef = useRef<FrameScroll>({ x: 0, y: 0 });
+  const draftGenerationRef = useRef(0);
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  const draftRef = useRef<Draft | null>(null);
+  const visibleRef = useRef(true);
+  const showResolvedRef = useRef(false);
+  const revisionIdRef = useRef(revisionId);
   const visible = visibleProp ?? visibleState;
+  const canCreateNow = canCreate ?? canComment;
   const showResolved = showResolvedProp ?? showResolvedState;
+  draftRef.current = draft;
+  visibleRef.current = visible;
+  showResolvedRef.current = showResolved;
+  revisionIdRef.current = revisionId;
   const visibilityControlled = onVisibleChange !== undefined;
   const controlled = onCommentingChange !== undefined;
   const commentMode = controlled ? commenting === true : ownedCommenting;
@@ -99,6 +160,26 @@ export function HtmlFrameComments({
     },
     [controlled, onCommentingChange],
   );
+  const clearDraftGeometry = useCallback(() => {
+    setGeometry((current) => {
+      if (!(DRAFT_PIN_ID in current)) return current;
+      const next = { ...current };
+      delete next[DRAFT_PIN_ID];
+      return next;
+    });
+  }, []);
+  const resetScroll = useCallback(() => {
+    scrollRef.current = { x: 0, y: 0 };
+    setScroll({ x: 0, y: 0 });
+  }, []);
+  const setDraftNext = useCallback(
+    (next: Draft | null) => {
+      draftGenerationRef.current += 1;
+      setDraft(next);
+      clearDraftGeometry();
+    },
+    [clearDraftGeometry],
+  );
   const setVisible = useCallback(
     (next: boolean) => {
       if (!visibilityControlled) setVisibleState(next);
@@ -106,10 +187,10 @@ export function HtmlFrameComments({
       if (!next) {
         setCommentMode(false);
         setActiveId(null);
-        setDraft(null);
+        setDraftNext(null);
       }
     },
-    [onVisibleChange, setCommentMode, visibilityControlled],
+    [onVisibleChange, setCommentMode, setDraftNext, visibilityControlled],
   );
   const setShowResolved = useCallback(
     (next: boolean) => {
@@ -134,7 +215,17 @@ export function HtmlFrameComments({
     (rows: readonly HtmlFrameThread[]) => (visible ? openPins(bridgePins(rows), rows, showResolved) : []),
     [showResolved, visible],
   );
-  const pins = useCallback(() => pinsFor(threads), [pinsFor, threads]);
+  const pinsWith = useCallback((rows: readonly HtmlFrameThread[]) => {
+    if (!visibleRef.current) return [];
+    const saved = openPins(bridgePins(rows), rows, showResolvedRef.current);
+    const draftPin = draftPinOf(draftRef.current, rows.length + 1);
+    return draftPin === null ? saved : [...saved, draftPin];
+  }, []);
+  const pins = useCallback(() => {
+    const saved = pinsFor(threads);
+    const draftPin = draftPinOf(draft, threads.length + 1);
+    return draftPin === null ? saved : [...saved, draftPin];
+  }, [draft, pinsFor, threads]);
 
   const writer = useMemo<HtmlFrameWriter | null>(() => {
     const { create, reply, resolve, remove } = transport;
@@ -142,36 +233,58 @@ export function HtmlFrameComments({
     return { create, reply, resolve, remove };
   }, [transport]);
 
-  const reload = useCallback(async () => {
-    const next = await transport.reload();
-    const known = new Set(next.threads.map((thread) => thread.id));
-    setActiveId((current) => (current !== null && known.has(current) ? current : null));
-    setStaleIds((current) => current.filter((id) => known.has(id)));
-    setGeometry((current) => Object.fromEntries(Object.entries(current).filter(([id]) => known.has(id))));
-    setError(null);
-    setRetry(null);
-    return next.threads;
-  }, [transport]);
+  const reload = useCallback(
+    async (accept?: () => boolean): Promise<HtmlFrameThread[] | null> => {
+      const next = await transport.reload();
+      if (accept !== undefined && !accept()) return null;
+      const known = new Set(next.threads.map((thread) => thread.id));
+      setActiveId((current) => (current !== null && known.has(current) ? current : null));
+      setStaleIds((current) => current.filter((id) => known.has(id)));
+      setGeometry((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([id]) => known.has(id) || (draftRef.current !== null && id === DRAFT_PIN_ID)),
+        ),
+      );
+      setError(null);
+      setRetry(null);
+      return next.threads;
+    },
+    [transport],
+  );
 
   const mutate = useCallback(
-    (run: () => Promise<unknown>, after: () => void = () => {}) => {
+    async (
+      run: () => Promise<unknown>,
+      after: () => void = () => {},
+      stillCurrent?: () => boolean,
+    ): Promise<string | null> => {
+      const current = () => stillCurrent === undefined || stillCurrent();
+      const writeFrame = frameRef.current;
+      const writeRevision = revisionIdRef.current;
+      const accept = () => frameRef.current === writeFrame && revisionIdRef.current === writeRevision;
       setBusy(true);
-      setError(null);
-      void attemptMutation(run).then((outcome) => {
-        setBusy(false);
-        if (outcome.ok) {
+      if (current()) setError(null);
+      const outcome = await attemptMutation(run);
+      setBusy(false);
+      if (outcome.ok) {
+        if (current()) {
           setRetry(null);
           after();
-          void reload().then((next) => {
-            send({ type: "pins", pins: pinsFor(next) });
-          });
-          return;
         }
-        setError(outcome.message);
-        setRetry(() => () => mutate(run, after));
+        void reload(accept).then((next) => {
+          if (next === null || !accept()) return;
+          send({ type: "pins", pins: pinsWith(next) });
+        });
+        return null;
+      }
+      if (!current()) return outcome.message;
+      setError(outcome.message);
+      setRetry(() => () => {
+        void mutate(run, after, stillCurrent);
       });
+      return outcome.message;
     },
-    [pinsFor, reload, send],
+    [pinsWith, reload, send],
   );
 
   useEffect(() => {
@@ -181,15 +294,19 @@ export function HtmlFrameComments({
   }, [pins, send, threads, nonce, frame]);
 
   const onFrameLoad = useEffectEvent(() => {
+    clearDraftGeometry();
+    resetScroll();
     send({ type: "pins", pins: pins() });
   });
   useEffect(() => {
+    clearDraftGeometry();
+    resetScroll();
     const node = frameRef.current;
     if (node === null) return;
     const sync = () => onFrameLoad();
     node.addEventListener("load", sync);
     return () => node.removeEventListener("load", sync);
-  }, [frame]);
+  }, [clearDraftGeometry, frame, nonce, resetScroll]);
 
   const onFrameMessage = useEffectEvent((event: MessageEvent) => {
     const message = acceptFrameMessage(event, {
@@ -199,6 +316,7 @@ export function HtmlFrameComments({
     });
     if (message === null) return;
     if (message.type === "ready") {
+      clearDraftGeometry();
       send({ type: "pins", pins: pins() });
       if (activeRef.current !== null) send({ type: "focus", id: activeRef.current });
       if (commentingRef.current) send({ type: "mode", on: true });
@@ -209,34 +327,42 @@ export function HtmlFrameComments({
         ...current,
         [message.id]: { x: message.x, y: message.y, visible: message.visible },
       }));
-      setStaleIds((current) => {
-        const stale = current.includes(message.id);
-        if (!message.visible && !stale) return [...current, message.id];
-        if (message.visible && stale) return current.filter((id) => id !== message.id);
-        return current;
-      });
+      if (message.id !== DRAFT_PIN_ID) {
+        setStaleIds((current) => {
+          const stale = current.includes(message.id);
+          if (!message.visible && !stale) return [...current, message.id];
+          if (message.visible && stale) return current.filter((id) => id !== message.id);
+          return current;
+        });
+      }
       return;
     }
     if (message.type === "scroll") {
-      setScroll((current) => ({ x: message.x ?? current.x, y: message.y }));
+      const nextScroll = { x: message.x ?? 0, y: message.y };
+      scrollRef.current = nextScroll;
+      setScroll(nextScroll);
       return;
     }
     if (message.type === "dismiss") {
       setActiveId(null);
-      setDraft(null);
+      const root = rootRef.current;
+      if (root === null || draftFlagOf(root) === null) setDraftNext(null);
       return;
     }
     if (message.type === "pin-click") {
+      if (message.id === DRAFT_PIN_ID) return;
+      if (!threadsRef.current.some((thread) => thread.id === message.id)) return;
       setActiveId(message.id);
       send({ type: "focus", id: message.id });
+      onThreadOpened?.(message.id);
       return;
     }
     if (message.type === "pick") {
-      if (!canComment) return;
+      if (!commentingRef.current || !canCreateNow) return;
       setCommentMode(false);
       setActiveId(null);
       send({ type: "focus", id: null });
-      setDraft({
+      setDraftNext({
         anchor: {
           kind: "element",
           selector: message.selector,
@@ -261,44 +387,22 @@ export function HtmlFrameComments({
   }, []);
 
   useEffect(() => {
-    if (!canComment) return;
-    const button = document.querySelector<HTMLButtonElement>('[data-control="comment"]');
-    if (button === null) return;
-    button.setAttribute("aria-pressed", String(commentMode));
-    if (controlled) return;
-    const toggle = () => setCommentMode(!commentingRef.current);
-    button.addEventListener("click", toggle);
-    return () => button.removeEventListener("click", toggle);
-  }, [canComment, commentMode, controlled, setCommentMode]);
-
-  useEffect(() => {
-    if (!canComment) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && commentMode && draft === null && activeId === null) {
-        setCommentMode(false);
-        send({ type: "mode", on: false });
-        return;
-      }
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.key !== "c" && event.key !== "C") return;
-      if (editingTarget(event.target)) return;
-      if (event.target !== document.body && event.target !== document.documentElement) return;
-      event.preventDefault();
-      const next = !commentingRef.current;
-      if (next && !visible) setVisible(true);
-      setCommentMode(next);
-      send({ type: "mode", on: next });
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [activeId, canComment, commentMode, draft, send, setCommentMode, setVisible, visible]);
-
-  useEffect(() => {
     send({ type: "mode", on: commentMode && visible });
   }, [commentMode, send, visible]);
 
+  const closePick = useCallback(() => {
+    setCommentMode(false);
+    send({ type: "mode", on: false });
+  }, [send, setCommentMode]);
   useEffect(() => {
-    const root = marginRef.current;
+    if (!commentMode || activeId === null) return;
+    setActiveId(null);
+    send({ type: "focus", id: null });
+  }, [activeId, commentMode, send]);
+  useDismissLayer(commentMode && visible && draft === null, closePick, DISMISS_LEVEL.commentPick);
+
+  useEffect(() => {
+    const root = rootRef.current;
     if (root === null) return;
     const publish = () => {
       const typed = draftFlagOf(root) !== null;
@@ -330,7 +434,7 @@ export function HtmlFrameComments({
   }, [onDraftTyped, shell]);
 
   const offset = (): number => {
-    const shelf = marginRef.current?.querySelector<HTMLElement>(".comment-thread-margin");
+    const shelf = rootRef.current?.querySelector<HTMLElement>(".comment-thread-margin");
     if (frame === null) return 0;
     return Math.round(frame.getBoundingClientRect().top - (shelf?.getBoundingClientRect().top ?? 0));
   };
@@ -348,64 +452,103 @@ export function HtmlFrameComments({
   const shown: HtmlFrameThread[] = threads.map((thread) =>
     staleIds.includes(thread.id) ? { ...thread, stale: true, staleLabel: "Element changed" } : thread,
   );
-  const activeThread =
-    activeId === null
-      ? null
-      : (shown.find((thread) => thread.id === activeId && (showResolved || thread.resolvedAt === null)) ?? null);
-  const activeGeometry = activeThread === null ? undefined : geometry[activeThread.id];
   const resolveThread =
     canComment && writer !== null
-      ? (thread: CommentThread, resolved: boolean) => {
+      ? (thread: CommentThread, resolved: boolean): Promise<string | null> =>
           mutate(
             () => writer.resolve(thread.id, resolved),
             () => {
               if (resolved && !showResolved) setActiveId(null);
             },
-          );
-        }
+          )
       : undefined;
   const replyToThread =
     canComment && writer !== null
-      ? (thread: CommentThread, body: string) => {
-          mutate(() => writer.reply(thread.id, body));
-        }
+      ? (thread: CommentThread, body: string): Promise<string | null> => mutate(() => writer.reply(thread.id, body))
       : undefined;
   const deleteThread =
     canComment && writer !== null
-      ? (thread: CommentThread, reply?: ThreadReply) => {
+      ? (thread: CommentThread, reply?: ThreadReply): Promise<string | null> =>
           mutate(
             () => writer.remove((reply ?? thread).id),
             () => {
               if (reply === undefined) setActiveId(null);
             },
-          );
-        }
+          )
       : undefined;
   const onSubmitDraft = useCallback(
-    (body: string) => {
-      if (draft === null || writer === null) return;
+    async (body: string): Promise<string | null> => {
+      if (draft === null || writer === null) return null;
       const anchor = draft.anchor;
+      const submittedGeneration = draftGenerationRef.current;
+      const submittedRevision = revisionIdRef.current;
+      const submittedFrame = frameRef.current;
+      const stillCurrent = () =>
+        draftGenerationRef.current === submittedGeneration &&
+        frameRef.current === submittedFrame &&
+        revisionIdRef.current === submittedRevision;
       let createdId = "";
-      mutate(
+      let conflict = false;
+      const failure = await mutate(
         () =>
-          writer.create({ anchor, body, expectedRevisionId: revisionId }).then((id) => {
-            createdId = id;
-          }),
+          writer.create({ anchor, body, expectedRevisionId: submittedRevision }).then(
+            (id) => {
+              createdId = id;
+            },
+            (error: unknown) => {
+              if (revisionConflictOf(error)) conflict = true;
+              throw error;
+            },
+          ),
         () => {
-          setDraft(null);
+          if (currentDraftText !== undefined && currentDraftText() !== body) return;
+          setDraftNext(null);
           setCommentMode(false);
           send({ type: "mode", on: false });
-          if (createdId !== "") setActiveId(createdId);
+          if (createdId !== "") {
+            setActiveId(createdId);
+            onThreadOpened?.(createdId);
+          }
+          onDraftCreated?.();
         },
+        stillCurrent,
       );
+      if (conflict && onDraftConflict !== undefined && stillCurrent()) {
+        setError(null);
+        setRetry(null);
+        setActiveId(null);
+        setDraftNext(null);
+        setCommentMode(false);
+        send({ type: "mode", on: false });
+        send({ type: "focus", id: null });
+        onDraftConflict();
+        return null;
+      }
+      return failure;
     },
-    [draft, mutate, revisionId, send, setCommentMode],
+    [
+      currentDraftText,
+      draft,
+      mutate,
+      onDraftConflict,
+      onDraftCreated,
+      onThreadOpened,
+      send,
+      setCommentMode,
+      setDraftNext,
+    ],
   );
   const onCancelDraft = useCallback(() => {
-    setDraft(null);
+    setDraftNext(null);
     setCommentMode(false);
     send({ type: "mode", on: false });
-  }, [send, setCommentMode]);
+  }, [send, setCommentMode, setDraftNext]);
+  const restoreDraft = useCallback(
+    (next: Draft) => {
+      setDraftNext(next);
+    },
+    [setDraftNext],
+  );
   const closeActive = useCallback(() => setActiveId(null), []);
   const activate = useCallback(
     (id: string | null) => {
@@ -422,13 +565,117 @@ export function HtmlFrameComments({
     void reload();
   }, [reload, retry]);
 
+  return {
+    rootRef,
+    activeId,
+    activate,
+    closeActive,
+    visible,
+    setVisible,
+    showResolved,
+    setShowResolved,
+    commentMode,
+    geometry,
+    staleIds,
+    scroll,
+    draft,
+    busy,
+    error,
+    retry,
+    retryLoad,
+    republished: republished || shellRepublished,
+    shown,
+    anchors,
+    writer,
+    pins,
+    resolveThread,
+    replyToThread,
+    deleteThread,
+    onSubmitDraft,
+    onCancelDraft,
+    restoreDraft,
+    chrome,
+  };
+}
+
+export function HtmlFrameComments({
+  frame,
+  nonce,
+  revisionId,
+  canComment,
+  canCreate,
+  threads,
+  transport,
+  shell = null,
+  host = null,
+  toggleHost = null,
+  visible: visibleProp,
+  onVisibleChange,
+  showResolved: showResolvedProp,
+  onShowResolvedChange,
+  commenting,
+  onCommentingChange,
+  republished = false,
+  onDraftTyped,
+  onDraftConflict,
+  onDraftCreated,
+  currentDraftText,
+}: HtmlFrameCommentsArgs) {
+  const controller = useHtmlFrameComments({
+    frame,
+    nonce,
+    revisionId,
+    canComment,
+    canCreate,
+    threads,
+    transport,
+    shell,
+    host,
+    toggleHost,
+    visible: visibleProp,
+    onVisibleChange,
+    showResolved: showResolvedProp,
+    onShowResolvedChange,
+    commenting,
+    onCommentingChange,
+    republished,
+    onDraftTyped,
+    onDraftConflict,
+    onDraftCreated,
+    currentDraftText,
+  });
+  const {
+    rootRef,
+    activeId,
+    activate,
+    closeActive,
+    visible,
+    setVisible,
+    showResolved,
+    setShowResolved,
+    geometry,
+    scroll,
+    draft,
+    busy,
+    error,
+    retryLoad,
+    republished: shownAsRepublished,
+    shown,
+    anchors,
+    resolveThread,
+    replyToThread,
+    deleteThread,
+    onSubmitDraft,
+    onCancelDraft,
+  } = controller;
+  const activeThread =
+    activeId === null
+      ? null
+      : (shown.find((thread) => thread.id === activeId && (showResolved || thread.resolvedAt === null)) ?? null);
+  const activeGeometry = activeThread === null ? undefined : geometry[activeThread.id];
+
   return (
-    <div
-      ref={marginRef}
-      id="document-comments"
-      className="html-frame-comments"
-      data-open={visible ? "true" : undefined}
-    >
+    <div ref={rootRef} id="document-comments" className="html-frame-comments" data-open={visible ? "true" : undefined}>
       <CommentThreadMargin
         threads={shown}
         anchors={anchors}
@@ -447,7 +694,6 @@ export function HtmlFrameComments({
         visible={visible}
         onVisibleChange={setVisible}
         toggleHost={toggleHost}
-        republished={republished || shellRepublished}
         showResolved={showResolved}
         topControls={
           onVisibleChange === undefined ? (
@@ -482,9 +728,17 @@ export function HtmlFrameComments({
         </HtmlCommentPopover>
       ) : null}
       {visible && draft !== null ? (
-        <HtmlCommentPopover frame={frame} scrollX={scroll.x} scrollY={scroll.y} anchorX={draft.x} anchorY={draft.y}>
+        <HtmlCommentPopover
+          autoFocus
+          frame={frame}
+          scrollX={scroll.x}
+          scrollY={scroll.y}
+          anchorX={draft.x}
+          anchorY={draft.y}
+        >
           <CommentComposer
             autoFocus
+            republished={shownAsRepublished}
             draft={{
               quotedText: draft.anchor.range?.quotedText || draft.anchor.textHint || draft.anchor.selector,
               body: "",
@@ -506,6 +760,7 @@ function HtmlCommentPopover({
   scrollY,
   anchorX,
   anchorY,
+  autoFocus = false,
   children,
 }: {
   frame: HTMLIFrameElement | null;
@@ -513,62 +768,20 @@ function HtmlCommentPopover({
   scrollY: number;
   anchorX: number;
   anchorY: number;
+  autoFocus?: boolean;
   children: ReactNode;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ left: number; top: number; hidden: boolean }>({
-    left: 0,
-    top: 0,
-    hidden: true,
-  });
-  useLayoutEffect(() => {
-    const popover = rootRef.current;
-    const stage = frame?.parentElement ?? null;
-    if (popover === null || stage === null) return;
-    const place = () => {
-      const frameRect = frame?.getBoundingClientRect();
-      const stageRect = stage.getBoundingClientRect();
-      if (frameRect === undefined) return;
-      const pinLeft = anchorX - scrollX + (frameRect.left - stageRect.left);
-      const pinTop = anchorY - scrollY + (frameRect.top - stageRect.top);
-      const width = popover.offsetWidth;
-      const height = popover.offsetHeight;
-      const stageWidth = stage.clientWidth;
-      const stageHeight = stage.clientHeight;
-      const hidden = pinTop < 0 || pinTop > (frame?.clientHeight ?? 0);
-      if (hidden) {
-        setPosition((current) => (current.hidden ? current : { left: current.left, top: current.top, hidden: true }));
-        return;
-      }
-      let left = pinLeft + 12;
-      let top = pinTop + 12;
-      if (left + width > stageWidth) left = pinLeft - width - 12;
-      if (top + height > stageHeight) top = pinTop - height - 12;
-      left = Math.max(8, Math.min(left, Math.max(8, stageWidth - width - 8)));
-      top = Math.max(8, Math.min(top, Math.max(8, stageHeight - height - 8)));
-      setPosition((current) =>
-        current.left === Math.round(left) && current.top === Math.round(top) && current.hidden === false
-          ? current
-          : { left: Math.round(left), top: Math.round(top), hidden: false },
-      );
-    };
-    place();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
-    observer?.observe(stage);
-    observer?.observe(popover);
-    window.addEventListener("resize", place);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", place);
-    };
-  }, [anchorX, anchorY, frame, scrollX, scrollY]);
   return (
-    <div
-      ref={rootRef}
+    <CommentPopover
+      frame={frame}
+      scrollX={scrollX}
+      scrollY={scrollY}
+      anchorX={anchorX}
+      anchorY={anchorY}
+      autoFocus={autoFocus}
       className="html-comment-popover"
-      style={{ left: position.left, top: position.top, display: position.hidden ? "none" : undefined }}
     >
       {children}
-    </div>
+    </CommentPopover>
   );
 }

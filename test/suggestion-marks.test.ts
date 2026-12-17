@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { markdown, markdownSchema } from "@artiflow/domain/markdown-doc";
@@ -149,4 +150,36 @@ test("the decoration set is empty before anything is suggested", () => {
   const state = stateOf([]);
   assert.deepEqual(marksOf(state), []);
   assert.equal(DecorationSet.create(state.doc, []).find().length, 0);
+});
+
+const cssRule = (styles: string, selector: string): string => {
+  const start = styles.indexOf(`${selector} {`);
+  assert.notEqual(start, -1, `the stylesheet draws ${selector}`);
+  return styles.slice(start, styles.indexOf("}", start) + 1);
+};
+
+test("the mark draws no box, no label and no wash inside the page", () => {
+  const styles = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const tokens = readFileSync(new URL("../apps/dashboard/src/styles/tokens.css", import.meta.url), "utf8");
+  const deleted = cssRule(styles, ".markdown-editor .af-suggest-del");
+  assert.match(deleted, /text-decoration: line-through;/);
+  assert.match(deleted, /color: var\(--fg-muted\);/);
+  assert.equal(deleted.includes("background"), false, "deleted text has no background");
+  assert.equal(deleted.includes("text-decoration-color"), false, "no custom decoration color");
+  assert.equal(deleted.includes("text-decoration-thickness"), false, "no custom decoration thickness");
+  const proposed = cssRule(styles, ".markdown-editor .af-suggest-ins");
+  assert.match(proposed, /display: block;/);
+  assert.match(proposed, /margin: 0 0 calc\(10px \* var\(--doc-page-zoom\)\);/);
+  assert.match(proposed, /padding: 0;/);
+  assert.match(proposed, /border: 0;/);
+  assert.match(proposed, /background: none;/);
+  assert.match(proposed, /color: var\(--ins-text\);/);
+  assert.match(proposed, /font: inherit;/);
+  assert.match(proposed, /text-decoration: none;/);
+  assert.match(proposed, /white-space: pre-wrap;/);
+  assert.equal(styles.includes(".af-suggest-label"), false, "the label style is gone");
+  assert.equal(styles.includes(".af-suggest-body"), false, "the body wrapper style is gone");
+  assert.equal(tokens.includes("--ins-line"), false, "the unused line token is gone");
+  assert.equal(tokens.includes("--ins-wash"), false, "the unused wash token is gone");
+  assert.equal(tokens.includes("--ins-text"), true, "the proposed text still has its color token");
 });

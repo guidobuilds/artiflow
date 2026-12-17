@@ -1,38 +1,60 @@
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+import { createContext, useContext, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
-import { Kbd } from "@/components/ui/kbd.tsx";
+import { withoutActivationHandlers } from "@/components/ui/toolbar-activation.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
-export type ToolbarButtonSize = "md" | "lg";
+export type ToolbarButtonSize = "sm" | "md";
+export type ToolbarButtonTone = "default" | "danger" | "hot" | "exit";
+export type ToolbarTooltipSideValue = "top" | "bottom";
+export type ToolbarTooltipAlign = "start" | "center" | "end";
+
+export const ToolbarTooltipSide = createContext<ToolbarTooltipSideValue | undefined>(undefined);
 
 const SIZE: Record<ToolbarButtonSize, string> = {
-  md: "h-8 min-w-8 rounded-[7px] px-1.5",
-  lg: "h-9 min-w-9 rounded-[9px] px-2",
+  sm: "h-8 min-w-8 rounded-md px-1.5",
+  md: "h-9 min-w-9 rounded-md px-2",
 };
 
-export const toolbarButtonClass = (size: ToolbarButtonSize = "md", tone: "default" | "danger" = "default") =>
+const TONE: Record<ToolbarButtonTone, string> = {
+  default: "",
+  danger: "hover:text-danger-text",
+  hot: "bg-accent-wash text-accent-text hover:bg-accent-wash hover:text-accent-text",
+  exit: "bg-fg text-bg hover:bg-fg hover:text-bg hover:opacity-[0.85]",
+};
+
+export const toolbarButtonClass = (size: ToolbarButtonSize = "md", tone: ToolbarButtonTone = "default") =>
   cn(
-    "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 text-[12.5px] font-medium whitespace-nowrap text-fg-muted transition-colors duration-120",
-    "hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg-muted",
-    "aria-pressed:bg-selected aria-pressed:text-fg data-[state=open]:bg-selected data-[state=open]:text-fg",
-    "aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-fg-muted",
-    tone === "danger" && "hover:text-danger-text",
+    "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 border-0 text-[14px] font-normal whitespace-nowrap text-fg transition-[background-color] duration-120 motion-reduce:transition-none",
+    "hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+    "aria-pressed:bg-fg aria-pressed:text-bg aria-pressed:hover:bg-fg aria-pressed:hover:text-bg",
+    "data-[state=open]:bg-fg data-[state=open]:text-bg data-[state=open]:hover:bg-fg data-[state=open]:hover:text-bg",
+    TONE[tone],
     SIZE[size],
   );
 
-export type ToolbarButtonProps = Omit<ComponentProps<"button">, "children"> & {
+export type ToolbarButtonProps = Omit<ComponentProps<"button">, "children" | "disabled" | "aria-disabled"> & {
   label: string;
   icon?: IconName;
   shortcut?: string;
   size?: ToolbarButtonSize;
-  tone?: "default" | "danger";
+  tone?: ToolbarButtonTone;
   pressed?: boolean;
   disabledReason?: string;
   showLabel?: boolean;
   trailing?: ReactNode;
+  chevron?: boolean;
+  text?: ReactNode;
+  tooltipSide?: ToolbarTooltipSideValue;
+  tooltipAlign?: ToolbarTooltipAlign;
+  tooltip?: string;
+  iconClassName?: string;
+  ref?: Ref<HTMLButtonElement>;
 };
+
+const BLOCKED_CLASS =
+  "aria-disabled:bg-transparent aria-disabled:text-fg-disabled aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-fg-disabled";
 
 export function ToolbarButton({
   label,
@@ -44,44 +66,73 @@ export function ToolbarButton({
   disabledReason,
   showLabel = false,
   trailing,
+  chevron = false,
+  text,
+  tooltipSide,
+  tooltipAlign,
+  tooltip: tooltipOverride,
+  iconClassName,
+  ref: elementRef,
   className,
   onClick,
   ...props
 }: ToolbarButtonProps) {
   const blocked = disabledReason !== undefined;
+  const contextSide = useContext(ToolbarTooltipSide);
+  const side = tooltipSide ?? contextSide ?? "bottom";
+  const align = tooltipAlign ?? "center";
+  const tooltip =
+    tooltipOverride !== undefined
+      ? blocked
+        ? [tooltipOverride, disabledReason].join("\n")
+        : tooltipOverride
+      : blocked
+        ? [label, disabledReason].join("\n")
+        : shortcut === undefined
+          ? label
+          : `${label}\u2003${shortcut}`;
+  const forwardedProps = blocked ? withoutActivationHandlers({ ...props, onClick }) : props;
+  const assignRef = (node: HTMLButtonElement | null) => {
+    if (elementRef === null || elementRef === undefined) return;
+    if (typeof elementRef === "function") elementRef(node);
+    else (elementRef as { current: HTMLButtonElement | null }).current = node;
+  };
   return (
     <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
         <button
+          {...forwardedProps}
+          ref={assignRef}
           type="button"
-          aria-label={showLabel ? undefined : label}
+          disabled={undefined}
+          aria-label={label}
           aria-pressed={pressed}
-          aria-disabled={blocked || undefined}
-          className={cn(toolbarButtonClass(size, tone), className)}
+          aria-disabled={blocked ? true : undefined}
+          className={cn(toolbarButtonClass(size, tone), blocked && BLOCKED_CLASS, className)}
           onClick={(event) => {
             if (blocked) {
               event.preventDefault();
+              event.stopPropagation();
               return;
             }
             onClick?.(event);
           }}
-          {...props}
         >
-          {icon === undefined ? null : <Icon name={icon} className="size-[18px]" />}
+          {icon === undefined ? null : <Icon name={icon} className={cn("size-[18px]", iconClassName)} />}
           {showLabel ? <span>{label}</span> : null}
+          {text === undefined ? null : <span>{text}</span>}
           {trailing}
+          {chevron ? <Icon name="chev" className="size-[13px] -ml-0.5" /> : null}
         </button>
       </TooltipTrigger>
-      <TooltipContent className="flex items-center gap-2">
-        <span>{label}</span>
-        {blocked ? <span className="text-fg-subtle">· {disabledReason}</span> : null}
-        {shortcut === undefined ? null : <Kbd>{shortcut}</Kbd>}
+      <TooltipContent side={side} align={align}>
+        {tooltip}
       </TooltipContent>
     </Tooltip>
   );
 }
 
-const FOCUSABLE = "button:not([aria-disabled='true']):not(:disabled), select:not(:disabled), input:not(:disabled)";
+const FOCUSABLE = "button:not(:disabled), select:not(:disabled), input:not(:disabled)";
 
 const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
   const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -98,25 +149,37 @@ const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
 export function Toolbar({
   label,
   floating = false,
+  tooltipSide,
   className,
   onKeyDown,
+  children,
   ...props
-}: ComponentProps<"div"> & { label: string; floating?: boolean }) {
+}: ComponentProps<"div"> & {
+  label: string;
+  floating?: boolean;
+  tooltipSide?: ToolbarTooltipSideValue;
+}) {
+  const parentSide = useContext(ToolbarTooltipSide);
+  const side = tooltipSide ?? parentSide;
   return (
-    <div
-      role="toolbar"
-      aria-label={label}
-      className={cn(
-        "flex items-center gap-0.5",
-        floating && "rounded-[11px] border border-line-strong bg-bg-raised p-[3px] shadow-floating",
-        className,
-      )}
-      onKeyDown={(event) => {
-        onKeyDown?.(event);
-        if (!event.defaultPrevented) moveFocus(event);
-      }}
-      {...props}
-    />
+    <ToolbarTooltipSide.Provider value={side}>
+      <div
+        {...props}
+        role="toolbar"
+        aria-label={label}
+        className={cn(
+          "flex items-center gap-0.5",
+          floating && "rounded-[11px] border border-line-strong bg-bg-raised p-[3px] shadow-floating",
+          className,
+        )}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          if (!event.defaultPrevented) moveFocus(event);
+        }}
+      >
+        {children}
+      </div>
+    </ToolbarTooltipSide.Provider>
   );
 }
 

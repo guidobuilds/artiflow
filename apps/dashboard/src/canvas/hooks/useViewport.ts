@@ -50,10 +50,12 @@ export function useViewport({
   stage,
   frames,
   visibleNotes,
+  stageActive = true,
 }: {
   stage: RefObject<HTMLDivElement | null>;
   frames: SceneFrame[];
   visibleNotes: SceneNode[];
+  stageActive?: boolean;
 }) {
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const [fitted, setFitted] = useState(true);
@@ -65,6 +67,7 @@ export function useViewport({
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
+    if (!stageActive) return;
     const element = stage.current;
     if (element === null) return;
     const measure = () => setViewport({ w: element.clientWidth, h: element.clientHeight });
@@ -72,7 +75,7 @@ export function useViewport({
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [stageActive]);
 
   useEffect(() => () => clearTimeout(settleTimer.current), []);
 
@@ -165,11 +168,11 @@ export function useViewport({
   );
 
   useEffect(() => {
+    if (!stageActive) return;
     const element = stage.current;
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
       if (!hasSurface) return;
-      if (event.target instanceof Element && event.target.closest(".canvas-pages-panel, .canvas-dock")) return;
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         const bounds = element.getBoundingClientRect();
@@ -196,7 +199,7 @@ export function useViewport({
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [hasSurface, scale, view.x, view.y]);
+  }, [hasSurface, scale, view.x, view.y, stageActive]);
 
   useEffect(() => {
     const typing = (target: EventTarget | null) =>

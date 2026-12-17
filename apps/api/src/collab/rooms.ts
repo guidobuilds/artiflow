@@ -234,6 +234,13 @@ export type Rooms = {
 
 const roomKey = (artifactId: string, tabId: string): string => `${artifactId}:${tabId}`;
 
+const isRoomConnection = (origin: unknown): origin is RoomConnection =>
+  typeof origin === "object" &&
+  origin !== null &&
+  typeof (origin as { userId?: unknown }).userId === "string" &&
+  typeof (origin as { sendUpdate?: unknown }).sendUpdate === "function" &&
+  typeof (origin as { sendAwareness?: unknown }).sendAwareness === "function";
+
 export type RoomsInput = {
   store: DocumentStore;
   artifactStore: ArtifactStore;
@@ -323,15 +330,10 @@ export function createRooms(input: RoomsInput): Rooms {
           for (const connection of room.clients) connection.sendUpdate(update);
           return;
         }
-        if (typeof origin === "object" && origin !== null && room.clients.has(origin as RoomConnection)) {
-          room.authorId = (origin as RoomConnection).userId;
-          for (const connection of room.clients) {
-            if (connection !== origin) connection.sendUpdate(update);
-          }
-          schedule(room);
-          return;
+        if (isRoomConnection(origin)) room.authorId = origin.userId;
+        for (const connection of room.clients) {
+          if (connection !== origin) connection.sendUpdate(update);
         }
-        room.clients.forEach((connection) => connection.sendUpdate(update));
         schedule(room);
       });
       room.awareness.on(

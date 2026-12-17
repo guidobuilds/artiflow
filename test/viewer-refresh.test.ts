@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { seededStore } from "./helpers/storage-fakes.ts";
+import { plainScriptBodies } from "./helpers/html-scan.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 
 import {
@@ -48,8 +49,7 @@ const srcdocOf = (page: string): string => {
   return unescapeAttribute(attribute);
 };
 
-const scriptBodies = (page: string): string[] =>
-  [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? "");
+const scriptBodies = (page: string): string[] => plainScriptBodies(page);
 
 const refreshScriptOf = (page: string): string => {
   const body = scriptBodies(page).at(-1);
@@ -150,7 +150,7 @@ test("the HTML wrapper keeps one opaque-origin frame and hands it the stored byt
   );
 });
 
-test("the markdown wrapper keeps its scriptless sandbox and one policy of its own", () => {
+test("the markdown page keeps one policy of its own and draws the shell around the document", () => {
   const rendered = markdownViewerPage(renderMarkdownFragment("# Notas"), "anonymous", {
     plan: { kind: "reload", metaUrl: OWNER_META },
     revisionNumber: 1,
@@ -159,8 +159,8 @@ test("the markdown wrapper keeps its scriptless sandbox and one policy of its ow
   const page = rendered.html;
   assert.equal(/<iframe/.test(page), false, "the document renders in the page, so there is no second frame");
   assert.equal(/allow-scripts/.test(page), false, "and no script sandbox is granted anywhere");
-  assert.equal(page.includes(THEME_BOOTSTRAP), false, "the markdown viewer ships no theme bootstrap");
-  assert.equal(scriptBodies(page).length, 1, "exactly the one refresh script");
+  assert.ok(page.includes(THEME_BOOTSTRAP), "the document page shares the shell theme bootstrap");
+  assert.equal(scriptBodies(page).length, 3, "the theme bootstrap, the shell script and the refresh script");
   assert.equal(/http-equiv="content-security-policy"/i.test(page), false, "and no meta policy at all");
   assert.equal(
     rendered.headers["content-security-policy"],
@@ -199,7 +199,11 @@ test("the additional gate: the artifact inherits the wrapper list and stays opaq
   const documentMarkup = /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(markdown)?.[1];
   assert.notEqual(documentMarkup, undefined, "the document region is addressable");
   assert.equal(/<script/i.test(documentMarkup ?? ""), false, "the fragment adds no script");
-  assert.equal(scriptBodies(markdown).length, 1, "the page ships exactly its refresh script");
+  assert.equal(
+    scriptBodies(markdown).length,
+    3,
+    "the page ships the bootstrap, the shell script and its refresh script",
+  );
   const hostile = markdownViewerPage(renderMarkdownFragment("# x\n\n<script>alert(1)</script>\n"), "anonymous", {
     plan: { kind: "reload", metaUrl: OWNER_META },
     revisionNumber: 1,
@@ -243,7 +247,8 @@ test("a plan of none ships no poller at all", () => {
     assert.equal(page.includes("fetch("), false, "no plan, no request");
     assert.equal(page.includes("setInterval"), false, "no plan, no timer");
     assert.equal(page.includes("const refresh"), false, "no plan, no poller config");
-    assert.equal(page.includes("location.reload"), false, "and nothing that could navigate on its own");
+    assert.equal(page.includes("metaUrl"), false, "and no metadata route to read");
+    assert.equal(scriptBodies(page).length, 2, "only the bootstrap and the shell script remain");
   }
 });
 
@@ -437,7 +442,7 @@ const sharePage = (): string => wrapperPage(escapeAttribute(BYTES), "anonymous",
 
 test("a newer revision reloads the page once and never touches the frame document", async () => {
   const environment = makeEnvironment({
-    selectors: ['[data-control="focus"]', ".vbar-exit", ".vbar-version", "iframe"],
+    selectors: ["[data-version]", "iframe"],
     respond: (url) => (url === OWNER_META ? json({ revision: { revisionNumber: 4, sha256: "def" } }) : json({})),
   });
   const frame = environment.element("iframe");
@@ -457,7 +462,7 @@ test("a newer revision reloads the page once and never touches the frame documen
 
 test("an unchanged revision touches neither the document nor the page", async () => {
   const environment = makeEnvironment({
-    selectors: ['[data-control="focus"]', ".vbar-exit", ".vbar-version", "iframe"],
+    selectors: ["[data-version]", "iframe"],
     respond: (url) => (url === OWNER_META ? json({ revision: { revisionNumber: 3, sha256: "aaa" } }) : refused),
   });
   const frame = environment.element("iframe");
@@ -467,7 +472,7 @@ test("an unchanged revision touches neither the document nor the page", async ()
 
   assert.deepEqual(environment.fetches, [OWNER_META], "one read on an unchanged revision");
   assert.equal(frame.getAttribute("srcdoc"), BYTES);
-  assert.equal(environment.element(".vbar-version").textContent, null);
+  assert.equal(environment.element("[data-version]").textContent, null);
   assert.equal(environment.reloads(), 0);
 });
 
@@ -496,32 +501,32 @@ test("the deferred reload is the one for the revision that was deferred", () => 
 
 test("a 500 whose body is JSON is still a failure, never a revision", async () => {
   const environment = makeEnvironment({
-    selectors: [".vbar-version", "#docshell"],
+    selectors: ["[data-version]", "#docshell"],
     respond: () => ({ ok: false, status: 500, json: async () => ({ revision: { revisionNumber: 9, sha256: "zzz" } }) }),
   });
   environment.run(refreshScriptOf(ownerPage()));
   await environment.tick();
 
   assert.equal(environment.reloads(), 0, "a 5xx reloads nothing, whatever its body claims");
-  assert.equal(environment.element(".vbar-version").textContent, null, "and the badge keeps the served revision");
+  assert.equal(environment.element("[data-version]").textContent, null, "and the badge keeps the served revision");
   assert.equal(environment.element("#docshell").getAttribute("data-revision-stale"), null);
   assert.equal(environment.intervals(), 1, "and polling continues");
 });
 
 test("a failed or refused metadata read changes nothing and keeps polling", async () => {
-  const environment = makeEnvironment({ selectors: ["iframe", ".vbar-version"], respond: () => refused });
+  const environment = makeEnvironment({ selectors: ["iframe", "[data-version]"], respond: () => refused });
   environment.run(refreshScriptOf(ownerPage()));
   await environment.tick();
   assert.deepEqual(environment.fetches, [OWNER_META]);
   assert.equal(environment.element("iframe").getAttribute("srcdoc"), null);
   assert.equal(environment.reloads(), 0, "a 500 is not a revocation");
-  assert.equal(environment.element(".vbar-version").textContent, null, "the badge keeps the served revision");
+  assert.equal(environment.element("[data-version]").textContent, null, "the badge keeps the served revision");
   assert.equal(environment.intervals(), 1, "the timer survives a refusal");
 });
 
 test("an unreachable origin is not a revocation either", async () => {
   const environment = makeEnvironment({
-    selectors: ["iframe", ".vbar-version", "#docshell"],
+    selectors: ["iframe", "[data-version]", "#docshell"],
     respond: () => {
       throw new Error("offline");
     },
@@ -530,22 +535,22 @@ test("an unreachable origin is not a revocation either", async () => {
   await environment.tick();
 
   assert.equal(environment.reloads(), 0, "offline never reloads");
-  assert.equal(environment.element(".vbar-version").textContent, null, "offline never changes the badge");
+  assert.equal(environment.element("[data-version]").textContent, null, "offline never changes the badge");
   assert.equal(environment.element("#docshell").getAttribute("data-revision-stale"), null, "offline retracts nothing");
   assert.equal(environment.intervals(), 1, "polling continues");
 });
 
 test("a revocation never invents a revision in the badge", async () => {
-  const environment = makeEnvironment({ selectors: ["iframe", ".vbar-version"], respond: () => gone });
+  const environment = makeEnvironment({ selectors: ["iframe", "[data-version]"], respond: () => gone });
   environment.run(refreshScriptOf(ownerPage()));
   await environment.tick();
 
-  assert.equal(environment.element(".vbar-version").textContent, null, "a 404 has no revision to advertise");
+  assert.equal(environment.element("[data-version]").textContent, null, "a 404 has no revision to advertise");
 });
 
 test("a deferred revision marks the open draft stale, and only when the revision moved", async () => {
   const moved = makeEnvironment({
-    selectors: [".vbar-version", "#docshell"],
+    selectors: ["[data-version]", "#docshell"],
     respond: () => json({ revision: { revisionNumber: 4, sha256: "def" } }),
   });
   const movedShell = moved.element("#docshell");
@@ -560,7 +565,7 @@ test("a deferred revision marks the open draft stale, and only when the revision
   assert.equal(moved.reloads(), 0, "and the mark does not throw the draft away");
 
   const still = makeEnvironment({
-    selectors: [".vbar-version", "#docshell"],
+    selectors: ["[data-version]", "#docshell"],
     respond: () => json({ revision: { revisionNumber: 3, sha256: "aaa" } }),
   });
   const stillShell = still.element("#docshell");
@@ -574,7 +579,7 @@ test("a deferred revision marks the open draft stale, and only when the revision
 test("the badge and the deferred reload act on the revision the poll actually observed", async () => {
   let observed = 4;
   const environment = makeEnvironment({
-    selectors: [".vbar-version", "#docshell"],
+    selectors: ["[data-version]", "#docshell"],
     respond: () => json({ revision: { revisionNumber: observed, sha256: `sha-${observed}` } }),
   });
   const shell = environment.element("#docshell");
@@ -585,7 +590,7 @@ test("the badge and the deferred reload act on the revision the poll actually ob
   observed = 5;
   await environment.tick();
 
-  assert.equal(environment.element(".vbar-version").textContent, "v5", "the badge follows the last observation");
+  assert.equal(environment.element("[data-version]").textContent, "v5", "the badge follows the last observation");
   assert.equal(shell.getAttribute("data-revision-stale"), "5", "so does the stale mark");
 
   shell.removeAttribute("data-comment-draft");
@@ -645,40 +650,14 @@ test("an embed=1 page runs the same poller without a bar to attach to", async ()
   assert.doesNotThrow(() => environment.fireDocument("keydown", { key: "Escape" }));
 });
 
-test("the focus control is found by its attribute, never by a class", () => {
+test("the shell controls are found by data-control, never by a class", () => {
   const page = ownerPage();
-  assert.match(page, /document\.querySelector\('\[data-control="focus"\]'\)/, "the script asks for the attribute");
+  assert.equal(/data-control="focus"/.test(page), false, "the link gives the old focus control away");
   assert.equal(page.includes(".vbar-focus"), false, "no script or stylesheet names a control class");
-  assert.equal(/<button[^>]*data-control="focus"/.test(page), true, "the control it finds carries that attribute");
-});
-
-test("the owner bar still handles focus and the F shortcut", () => {
-  const environment = makeEnvironment({
-    selectors: ['[data-control="focus"]', ".vbar-exit", "iframe"],
-    respond: () => refused,
-  });
-  environment.run(refreshScriptOf(ownerPage()));
-  environment.element('[data-control="focus"]').dispatch("click");
-  assert.equal(environment.element(".vbar-exit").focused, true, "focus mode moves keyboard focus to the exit control");
-  environment.element(".vbar-exit").dispatch("click");
-  assert.equal(environment.element(".vbar-exit").focused, true);
-});
-
-test("the F shortcut stays native inside a form control", () => {
-  const environment = makeEnvironment({
-    selectors: ['[data-control="focus"]', ".vbar-exit", "iframe"],
-    respond: () => refused,
-  });
-  environment.run(refreshScriptOf(ownerPage()));
-  const input = {
-    tagName: "INPUT",
-    isContentEditable: false,
-    closest: (s: string) => (s.includes("input") ? {} : null),
-  };
-  environment.fireDocument("keydown", { key: "f", target: input });
-  assert.equal(environment.element(".vbar-exit").focused, false, "F in a form control never enters focus mode");
-  environment.fireDocument("keydown", { key: "f" });
-  assert.equal(environment.element(".vbar-exit").focused, true, "F outside a control still enters focus mode");
+  assert.match(page, /data-control="menu"/, "the shell controls carry their attribute");
+  const shell = scriptBodies(page).find((body) => body.includes("data-kind")) ?? "";
+  assert.match(shell, /\[data-control="/, "the shell script asks for the attribute");
+  assert.equal(/\.vbar-/.test(shell), false, "and never for a class");
 });
 
 test("the markdown page declares no policy of its own and the response grants same-origin images only", () => {
@@ -740,7 +719,7 @@ const markdownPage = (): string =>
 
 test("the Markdown viewer defers the reload while a comment draft holds text", async () => {
   const environment = makeEnvironment({
-    selectors: ["#docshell", ".vbar-version"],
+    selectors: ["#docshell", "[data-version]"],
     respond: () => json({ revisionNumber: 2, sha256: "changed" }),
   });
   environment.element("#docshell").setAttribute("data-comment-draft", "typed");

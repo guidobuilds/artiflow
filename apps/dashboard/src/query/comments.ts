@@ -23,6 +23,14 @@ export function commentStatus(result: ManageResult<CommentList> | undefined): Co
   return result.value.comments.length === 0 ? "empty" : "ready";
 }
 
+export function commentPanelStatus(result: {
+  data: ManageResult<CommentList> | undefined;
+  isError: boolean;
+}): CommentStatus {
+  if (result.isError) return "error";
+  return commentStatus(result.data);
+}
+
 export function commentQueryStatus({
   enabled,
   revisionId,

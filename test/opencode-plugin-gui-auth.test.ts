@@ -308,3 +308,37 @@ test("a failed artifact reload keeps the authenticated state", async () => {
   await flow.signIn();
   assert.deepEqual(flow.snapshot(), { status: "authenticated", message: "" });
 });
+
+test("after sign-in the app surface redirect is accepted as the artifact itself with no reload loop", () => {
+  for (const surface of [
+    "https://a.example/edit/a?view=read&embed=1",
+    "https://a.example/canvas/a?embed=1",
+    "https://a.example/deck/a?embed=1",
+    "https://a.example/view/a?embed=1",
+  ]) {
+    const auth = new ViewerAuth("https://a.example", "a");
+    assert.equal(auth.navigate(auth.artifactUrl, 401), undefined);
+    assert.equal(auth.signIn(), "https://a.example/login?return=%2Fartifact%2Fa%3Fembed%3D1");
+    assert.equal(auth.navigate("https://a.example/login?return=%2Fartifact%2Fa%3Fembed%3D1", 200), undefined);
+    assert.equal(auth.navigate(surface, 200), undefined, `${surface} needs no reload`);
+    const snapshot = auth.snapshot("embed");
+    assert.equal(snapshot.viewing, true, `${surface} is the artifact itself`);
+    assert.equal(snapshot.ready, true, `${surface} becomes ready`);
+    assert.equal(snapshot.authRequired, false, `${surface} needs no further sign-in`);
+  }
+  const other = new ViewerAuth("https://a.example", "a");
+  other.navigate(other.artifactUrl, 401);
+  other.signIn();
+  other.navigate("https://a.example/login?return=%2Fartifact%2Fa%3Fembed%3D1", 200);
+  assert.equal(
+    other.navigate("https://a.example/edit/other?embed=1", 200),
+    other.artifactUrl,
+    "another artifact's surface is not this artifact",
+  );
+  const signed = new ViewerAuth("https://a.example", "a");
+  assert.equal(signed.navigate(signed.artifactUrl, 200), undefined);
+  assert.equal(signed.navigate("https://a.example/canvas/a?embed=1", 200), undefined);
+  assert.equal(signed.snapshot("embed").viewing, true, "a session surface navigation keeps viewing true");
+  assert.equal(signed.navigate("https://a.example/canvas/other", 200), undefined);
+  assert.equal(signed.snapshot("embed").viewing, false, "a surface for another artifact is a user navigation");
+});

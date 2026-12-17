@@ -1,9 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button.tsx";
-import { IconAction } from "@/components/ui/icon.tsx";
+import type { ArtifactControls, ControlState } from "@artiflow/domain/artifact-controls";
+
+import { ArtifactPanel } from "@/components/chrome/artifact-panel.tsx";
+import { PanelSkeletonCards } from "@/components/comments/panel-skeleton.tsx";
+import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { useSessionUser } from "@/query/session.ts";
+import { versionFullTimeLabel, versionTimeLabel } from "@/revisions/version-groups.ts";
 import { queryKeys } from "../../query/keys.ts";
 import { canWithdrawSuggestion, suggestionRows, type SuggestionEntry } from "../../viewer-blocks.ts";
 import {
@@ -14,8 +18,9 @@ import {
   type Suggestion,
   type SuggestionVerdict,
 } from "../../suggestions-api.ts";
+import { ONE_MOMENT_REASON } from "./document-bar-items.ts";
 
-const openSuggestions = (artifactId: string, tabId: string) =>
+export const useOpenSuggestions = (artifactId: string, tabId: string) =>
   useQuery({
     queryKey: queryKeys.artifact.suggestions(artifactId, tabId),
     queryFn: () => listSuggestions(artifactId, tabId, "open"),
@@ -34,31 +39,6 @@ const loadMessage = (code: string): string =>
       ? "This tab is gone, so its suggestions cannot be reviewed."
       : "The suggestions for this document could not be loaded.";
 
-export function SuggestionToggle({
-  artifactId,
-  tabId,
-  open,
-  onOpenChange,
-}: {
-  artifactId: string;
-  tabId: string;
-  open: boolean;
-  onOpenChange: (next: boolean) => void;
-}) {
-  const query = openSuggestions(artifactId, tabId);
-  const count = query.data?.ok ? query.data.value.suggestions.length : 0;
-  if (count === 0) return null;
-  return (
-    <IconAction
-      icon="pencil"
-      label={count === 1 ? "1 open suggestion" : `${count} open suggestions`}
-      aria-expanded={open}
-      aria-controls="document-suggestions"
-      onClick={() => onOpenChange(!open)}
-    />
-  );
-}
-
 const groupsOf = (rows: readonly SuggestionEntry[]): Map<string, SuggestionEntry[]> => {
   const groups = new Map<string, SuggestionEntry[]>();
   for (const row of rows) {
@@ -69,19 +49,98 @@ const groupsOf = (rows: readonly SuggestionEntry[]): Map<string, SuggestionEntry
   return groups;
 };
 
+const CARD_BUTTON = "@max-[681px]:h-11 @max-[681px]:min-w-11";
+
+export type SuggestionCardProps = {
+  entries: readonly SuggestionEntry[];
+  decide: ControlState;
+  withdrawable: boolean;
+  reason?: string;
+  onDecide: (verdict: SuggestionVerdict) => void;
+};
+
+export function SuggestionCard({ entries, decide, withdrawable, reason, onDecide }: SuggestionCardProps) {
+  const header = entries[0];
+  if (header === undefined) return null;
+  const canDecide = decide.kind !== "absent";
+  const blockedReason = reason ?? (decide.kind === "blocked" ? decide.reason : undefined);
+  return (
+    <li className="mt-2 rounded-[10px] border border-line-strong bg-surface px-3 py-[11px]">
+      <div className="flex h-8 items-center gap-2">
+        <b className="min-w-0 truncate text-[14px] font-bold">{header.authorLabel}</b>
+        <time
+          dateTime={header.createdAt}
+          title={versionFullTimeLabel(header.createdAt)}
+          className="shrink-0 text-[13px] text-fg-muted"
+        >
+          {versionTimeLabel(header.createdAt)}
+        </time>
+        <span className="flex-1" />
+        {canDecide ? (
+          <span className="flex shrink-0 items-center gap-0.5">
+            {withdrawable ? (
+              <ToolbarButton
+                label="Withdraw suggestion"
+                icon="undo"
+                size="sm"
+                className={CARD_BUTTON}
+                disabledReason={blockedReason}
+                onClick={() => onDecide("withdraw")}
+              />
+            ) : null}
+            <ToolbarButton
+              label="Reject suggestion"
+              icon="x"
+              size="sm"
+              className={CARD_BUTTON}
+              disabledReason={blockedReason}
+              onClick={() => onDecide("reject")}
+            />
+            <ToolbarButton
+              label="Accept suggestion"
+              icon="check"
+              size="sm"
+              className={CARD_BUTTON}
+              disabledReason={blockedReason}
+              onClick={() => onDecide("accept")}
+            />
+          </span>
+        ) : null}
+      </div>
+      <ul className="mt-1.5 grid gap-2 text-[14px]">
+        {entries.map((entry) => (
+          <li key={`${entry.suggestionId}-${entry.blockId}`}>
+            <p className="m-0 text-fg-muted">
+              {entry.opLabel}
+              {entry.line === null ? "" : ` · line ${entry.line}`}
+            </p>
+            {entry.markdown === null ? null : (
+              <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-[6px] border border-line bg-bg px-2.5 py-2 font-mono text-[13px] text-fg-muted">
+                {entry.markdown}
+              </pre>
+            )}
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
 export default function DocumentSuggestions({
   artifactId,
   tabId,
-  readOnly,
+  controls,
+  editRefused,
   onClose,
 }: {
   artifactId: string;
   tabId: string;
-  readOnly: boolean;
+  controls: ArtifactControls;
+  editRefused: boolean;
   onClose: () => void;
 }) {
   const client = useQueryClient();
-  const suggestions = openSuggestions(artifactId, tabId);
+  const suggestions = useOpenSuggestions(artifactId, tabId);
   const view = documentBlocks(artifactId, tabId);
   const user = useSessionUser();
   const [busy, setBusy] = useState<string | null>(null);
@@ -117,84 +176,54 @@ export default function DocumentSuggestions({
   );
   const groups = groupsOf(rows);
   const failed = suggestions.data?.ok === false ? suggestions.data : null;
-  const blocked = readOnly || busy !== null;
+  const busyReason = busy !== null ? ONE_MOMENT_REASON : editRefused ? ONE_MOMENT_REASON : undefined;
   return (
-    <aside id="document-suggestions" aria-label="Open suggestions" className="editor-side-panel">
-      <div className="editor-panel-head">
-        <h2 className="caps">Open suggestions</h2>
-        <div className="editor-panel-actions">
-          <IconAction icon="refresh" label="Refresh suggestions" onClick={refresh} />
-          <IconAction icon="right" label="Hide suggestions" onClick={onClose} />
-        </div>
-      </div>
-      <p className="mb-4 text-xs text-fg-muted">
-        Accepting applies the suggestion to this tab. Rejecting keeps the document as it is. Withdrawing removes a
-        proposal you wrote.
-      </p>
+    <ArtifactPanel
+      id="document-suggestions"
+      title="Suggestions"
+      busy={suggestions.isFetching}
+      onClose={onClose}
+      actions={
+        <ToolbarButton
+          label="Refresh suggestions"
+          icon="refresh"
+          tooltipAlign="end"
+          onClick={refresh}
+          className="@max-[681px]:h-11 @max-[681px]:min-w-11 @max-[681px]:px-3"
+        />
+      }
+    >
       {error ? (
-        <div role="alert" className="suggestion-error">
+        <div
+          role="alert"
+          className="mb-3 border border-[color-mix(in_srgb,var(--danger)_45%,var(--line))] px-3 py-2.5 text-[12px] text-danger-text"
+        >
           <p>{error}</p>
         </div>
       ) : null}
       {failed ? <p role="alert">{loadMessage(failed.code)}</p> : null}
-      {suggestions.isFetching ? <p role="status">Loading suggestions…</p> : null}
+      {suggestions.isFetching ? <PanelSkeletonCards /> : null}
       {!suggestions.isFetching && groups.size === 0 && failed === null ? (
         <p className="text-xs text-fg-muted">No open suggestions on this tab.</p>
       ) : null}
-      <ol className="space-y-4">
+      <ol className="m-0 list-none p-0">
         {[...groups.entries()].map(([suggestionId, entries]) => {
           const header = entries[0];
           if (header === undefined) return null;
           const source = sources.get(suggestionId);
           const withdrawable = source !== undefined && canWithdrawSuggestion(source, user?.id ?? null);
           return (
-            <li key={suggestionId} className="suggestion-card">
-              <p className="suggestion-meta">
-                {header.authorLabel} · <time dateTime={header.createdAt}>{header.day}</time>
-              </p>
-              <ul className="suggestion-ops">
-                {entries.map((entry) => (
-                  <li key={`${entry.suggestionId}-${entry.blockId}`}>
-                    <p className="suggestion-op">
-                      {entry.opLabel}
-                      {entry.line === null ? "" : ` · line ${entry.line}`}
-                    </p>
-                    {entry.markdown === null ? null : <pre className="suggestion-markdown">{entry.markdown}</pre>}
-                  </li>
-                ))}
-              </ul>
-              <div className="suggestion-actions">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={blocked}
-                  onClick={() => void decide(suggestionId, header.asOf, "accept")}
-                >
-                  {busy === suggestionId ? "Working…" : "Accept"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={blocked}
-                  onClick={() => void decide(suggestionId, header.asOf, "reject")}
-                >
-                  Reject
-                </Button>
-                {withdrawable ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={blocked}
-                    onClick={() => void decide(suggestionId, header.asOf, "withdraw")}
-                  >
-                    Withdraw
-                  </Button>
-                ) : null}
-              </div>
-            </li>
+            <SuggestionCard
+              key={suggestionId}
+              entries={entries}
+              decide={controls.decideSuggestion}
+              withdrawable={withdrawable}
+              reason={busyReason}
+              onDecide={(verdict) => void decide(suggestionId, header.asOf, verdict)}
+            />
           );
         })}
       </ol>
-    </aside>
+    </ArtifactPanel>
   );
 }

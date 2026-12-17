@@ -1,3 +1,5 @@
+import type { ControlState } from "@artiflow/domain/artifact-controls";
+
 import { fitScale, zoomBy } from "./scene-api.ts";
 
 export type ZoomViewport = { w: number; h: number };
@@ -49,4 +51,94 @@ export function unionArea(areas: readonly SurfaceArea[]): SurfaceArea | null {
   const right = Math.max(...kept.map((area) => area.x + area.w));
   const bottom = Math.max(...kept.map((area) => area.y + area.h));
   return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+export type ZoomBarIcon = "minus" | "plus" | "min";
+
+export type ZoomBarAction = {
+  readonly label: string;
+  readonly icon?: ZoomBarIcon;
+  readonly shortcut?: string;
+  readonly text?: string;
+  readonly pressed?: boolean;
+};
+
+export type ZoomBarItem = {
+  readonly type: "action";
+  readonly id: string;
+  readonly control: ControlState;
+  readonly value: ZoomBarAction;
+};
+
+export function zoomBarItems({
+  zoomLevel,
+  fitted,
+  control,
+  onlyPercentage,
+}: {
+  readonly zoomLevel: number;
+  readonly fitted: boolean;
+  readonly control: ControlState;
+  readonly onlyPercentage: boolean;
+}): readonly ZoomBarItem[] {
+  if (control.kind === "absent") return [];
+  const level: ZoomBarItem = {
+    type: "action",
+    id: "zoom-level",
+    control,
+    value: { label: `Zoom level, ${zoomLevel}%`, text: `${zoomLevel}%` },
+  };
+  if (onlyPercentage) return [level];
+  return [
+    {
+      type: "action",
+      id: "zoom-out",
+      control,
+      value: { label: "Zoom out", icon: "minus", shortcut: "⌘−" },
+    },
+    level,
+    {
+      type: "action",
+      id: "zoom-in",
+      control,
+      value: { label: "Zoom in", icon: "plus", shortcut: "⌘+" },
+    },
+    {
+      type: "action",
+      id: "zoom-fit",
+      control,
+      value: { label: "Fit to screen", icon: "min", shortcut: "1", pressed: fitted },
+    },
+  ];
+}
+
+export type ZoomMenuKind = "preset" | "fit" | "selection";
+
+export type ZoomMenuItem = {
+  readonly kind: ZoomMenuKind;
+  readonly label: string;
+  readonly shortcut?: string;
+  readonly disabled: boolean;
+};
+
+export function zoomMenuItems({
+  selectionBox,
+}: {
+  readonly selectionBox: SurfaceArea | null;
+}): readonly ZoomMenuItem[] {
+  return [
+    ...ZOOM_PRESETS.map((preset) => ({
+      kind: "preset" as const,
+      label: `${Math.round(preset * 100)}%`,
+      shortcut: preset === 1 ? "⌘ 0" : undefined,
+      disabled: false,
+    })),
+    { kind: "fit" as const, label: "Fit to screen", shortcut: "1", disabled: false },
+    {
+      kind: "selection" as const,
+      label: "Zoom to selection",
+      shortcut: "⇧ 2",
+      disabled: selectionBox === null,
+    },
+  ];
 }

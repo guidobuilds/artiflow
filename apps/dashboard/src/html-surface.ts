@@ -29,21 +29,3 @@ export function editingTarget(target: EventTarget | null): boolean {
   const tag = typeof node.tagName === "string" ? node.tagName.toLowerCase() : "";
   return tag === "input" || tag === "textarea" || tag === "select";
 }
-
-export function focusKeyOf(
-  event: {
-    key: string;
-    altKey: boolean;
-    ctrlKey: boolean;
-    metaKey: boolean;
-    shiftKey: boolean;
-    target: EventTarget | null;
-  },
-  focused: boolean,
-): "enter" | "exit" | "ignore" {
-  if (event.key === "Escape") return focused ? "exit" : "ignore";
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return "ignore";
-  if (event.key !== "f" && event.key !== "F") return "ignore";
-  if (editingTarget(event.target)) return "ignore";
-  return focused ? "exit" : "enter";
-}

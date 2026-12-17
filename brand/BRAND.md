@@ -113,7 +113,44 @@ Two families, self-hosted: Geist and Geist Mono.
 - **Radius:** 8px for controls inside the app, 12px for cards, 14–16px for modals and large panels.
   Landing buttons are pills.
 - **App shell:** a 248px left sidebar on `--side-bg`, then the content on white.
-- **Viewer:** a single 48px bar, then the artifact edge to edge.
+- **Viewer:** a fixed 52px top bar, then the artifact edge to edge, with the controls floated over the
+  stage: tools centred, pages and layers, tabs or **Slides** at the left and zoom at the right, 16px
+  from the bottom edge. Bottom bars are 48px high with 5px padding, a 1px `--line-strong` border and a
+  13px radius. The design stage is `--surface` with 1px `--line-strong` dots on a 22px grid. With a
+  desktop panel open the tools centre shifts left by 160px and the right dock sits 336px from the edge;
+  the leftover zoom dock keeps only the percentage.
+- **Public link:** the same 52px bar, then the artifact edge to edge, carrying the `artiflow` wordmark,
+  the title menu, **You can view**, the version as a fact, **Sign in**, **Play** and, where the type
+  has them, the type's floating tools bar and docks at 16px from the bottom edge. There is no back
+  link and no editing control.
+- **Outside-app panels:** the OpenCode plugin panel and the MCP Apps viewer keep the 52px app top
+  bar with the `artiflow` wordmark, the artifact title, **You can view**, the version and **Open in
+  Artiflow** on the right, read-only.
+- **Decks:** the stage is `--surface`. The slide fits between the 52px bar and a 64px bottom reserve:
+  at fit its scale is `min(min(.84 * W, 980) / slide.w, .84 * (H - 64) / slide.h)`, enlargement
+  allowed, centred in the area above the reserve. A frame 680px wide or narrower uses `.92 * W` as
+  the width cap and keeps the height cap. The slide wrapper has clipped 5px corners and a
+  `0 20px 50px -30px` shadow. Explicit zoom (50–150% in 10-point steps) multiplies the fit, never the
+  frame size or pin positions. Empty is `--line-strong` dots on a 22px grid; loading is one blank
+  16:10 slide in `--surface-2` with no shadow.
+- **Deck measurements:** on desktop **Slides** is a 48 × 48px dock at x16, its list is 230px wide,
+  starts at bottom 74px with 6px padding and 13px radius, and its rows are 38px high with 18px icons
+  and 13.5px names. The tool counter uses tabular figures at 13px, min-width 44px and 6px side
+  padding. At 390px **Slides** is 56 × 56px at x12, the list starts at bottom 82px with 44px rows,
+  the tools bar starts at x76 with 56px height and at least 42 × 44px targets, and the panel is a
+  sheet from 45% down over the covered area.
+- **Design view (1280 × 800):** the stage sits below the 52px top bar. Every artboard header is 32px
+  high with 1px gaps and 13px type; its buttons are at least 30 × 30 with 5px horizontal padding and
+  16px icons, and the name takes the remaining width with 6px insets, an ellipsis and `--fg-muted`.
+  The selected or live artboard draws a 2px `--accent` outline with a 3px offset and 4px radius.
+  The single right panel is 320px wide with 8px × 14px padding, a left hairline, an inner scroll, a
+  44px heading and a 15px/600 title. Section titles are 13px/600 with 18px above and 8px below. W/H
+  fields are equal columns with an 8px gap, 34px high, 8px radius, 10px horizontal padding and 13px
+  type; the page field is 40px high with a 9px radius. Action rows use an 8px gap and 32px square
+  buttons. Comment pins are 28px squares with a 50% 50% 50% 4px radius and 12px/600 numbers; new
+  comment boxes are 270px wide, 4px padded and 12px radius, 8px below the anchor, kept within 8px of
+  the sides and 80px clear of the bottom bars. Comparison uses equal columns with a 24px gap, 26px
+  28px 90px padding, 14px/600 headings and 16:11 previews with a 4px radius.
 - **Landing:** a 1200px column whose side borders are visible hairlines (rails). Each section starts
   with a full-width line and an Ember `+` where it meets each rail.
 - **Shadows:** soft and only for what floats: menus, modals, toasts, and cards placed over an

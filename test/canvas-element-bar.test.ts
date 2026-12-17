@@ -29,7 +29,7 @@ test("the element bar starts as one icon on the selection anchor", () => {
   assert.equal((bar.match(/icon="more"/g) ?? []).length, 1, "the collapsed bar shows a single icon");
   assert.match(
     bar,
-    /trigger=\{<ToolbarButton label=\{label\} icon="more" pressed=\{open\} \/>\}/,
+    /trigger=\{<ToolbarButton label=\{label\} icon="more" pressed=\{open\} size="sm" \/>\}/,
     "the icon is the panel trigger and reports its own expanded state",
   );
   assert.doesNotMatch(bar, /title=/, "no native title tooltips");
@@ -48,11 +48,7 @@ test("the icon toggles the full action bar inside one floating panel", () => {
     assert.match(panel, new RegExp(`label="${label}"`), `${label} stays available in the panel`);
   }
   assert.match(panel, /INTERIOR_INSERT_ACTIONS\.map/, "the Insert menu offers every insert action");
-  assert.equal(
-    (panel.match(/<CommentActionButton\b/g) ?? []).length,
-    0,
-    "the comment action left the bar for the edit toolbar",
-  );
+  assert.equal(panel.includes('label="Comment"'), false, "the comment action left the bar for the edit toolbar");
   assert.match(
     bar,
     /<\/Popover>\s*<\/Toolbar>\s*\);/,
@@ -88,7 +84,7 @@ test("the panel closes on Escape and outside clicks and gives the focus back", (
   const popover = popoverSource();
   assert.match(popover, /useDismissLayer\(open, \(\) => setOpen\(false\), DISMISS_LEVEL\.popover\)/, "Escape closes");
   assert.match(popover, /PopoverPrimitive\.Trigger asChild/, "the trigger owns aria-expanded and aria-haspopup");
-  assert.match(popover, /sideOffset=\{6\}/, "the panel stays glued to its icon");
+  assert.match(popover, /sideOffset = 6/, "the panel stays glued to its icon");
 });
 
 test("a new selection collapses the bar again", () => {

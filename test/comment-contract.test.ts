@@ -234,8 +234,9 @@ test("the registry maps document kinds to accepted anchor kinds", () => {
   assert.equal(anchorKindAllowed("markdown", "block"), true);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.html, ["element", "page-point"]);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.canvas, ["board-point", "artboard-point", "interior-point"]);
+  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.deck, ["slide-point", "artboard-point"]);
   assert.equal(anchorKindAllowed("canvas", "interior-point"), true, "a canvas names elements inside a live artboard");
-  assert.equal(anchorKindAllowed("deck", "interior-point"), false, "a deck holds slides, not live artboards");
+  assert.equal(anchorKindAllowed("deck", "interior-point"), false, "a deck holds slides, not editable artboards");
   assert.equal(anchorKindAllowed("markdown", "text-range"), true);
   assert.equal(anchorKindAllowed("markdown", "element"), false);
   assert.equal(anchorKindAllowed("html", "page-point"), true);
@@ -243,7 +244,9 @@ test("the registry maps document kinds to accepted anchor kinds", () => {
   assert.equal(anchorKindAllowed("canvas", "board-point"), true);
   assert.equal(anchorKindAllowed("canvas", "slide-point"), false, "a canvas names a node, not a slide");
   assert.equal(anchorKindAllowed("canvas", "artboard-point"), true);
-  assert.equal(anchorKindAllowed("deck", "artboard-point"), false, "a deck holds slides, not live artboards");
+  assert.equal(anchorKindAllowed("deck", "slide-point"), true, "a deck names a slide");
+  assert.equal(anchorKindAllowed("deck", "artboard-point"), true, "a deck names an HTML slide artboard");
+  assert.equal(anchorKindAllowed("deck", "board-point"), false, "a deck holds slides, not canvas boards");
   assert.equal(anchorKindAllowed("html", "artboard-point"), false);
   assert.equal(anchorKindAllowed("pdf", "text-range"), false);
 });
@@ -264,6 +267,7 @@ test("a board-point is a normalized point inside the node it names", () => {
 
 test("a scene anchor resolves against the frame that holds its node", () => {
   assert.equal(acceptsSceneAnchors("canvas"), true);
+  assert.equal(acceptsSceneAnchors("deck"), true);
   assert.equal(acceptsSceneAnchors("markdown"), false);
   assert.equal(acceptsSceneAnchors("html"), false);
   assert.equal(acceptsSceneAnchors("pdf"), false);
@@ -291,6 +295,15 @@ test("every anchor kind a canvas accepts names a scene node or a live artboard",
       isSceneAnchor({ kind: anchor }) || isArtboardAnchor({ kind: anchor }) || isInteriorAnchor({ kind: anchor }),
       true,
       `${anchor} is a canvas anchor`,
+    );
+});
+
+test("every anchor kind a deck accepts names a slide node or an HTML slide artboard", () => {
+  for (const anchor of anchorKindsFor("deck"))
+    assert.equal(
+      isSceneAnchor({ kind: anchor }) || isArtboardAnchor({ kind: anchor }),
+      true,
+      `${anchor} is a deck anchor`,
     );
 });
 

@@ -20,6 +20,44 @@ const keyEvent = (key: string, isComposing = false) => {
   };
 };
 
+test("the old-version escape sits under every other layer", () => {
+  assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.selection);
+  assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.panel);
+  assert.ok(DISMISS_LEVEL.oldVersion < DISMISS_LEVEL.commentField);
+});
+
+test("escape closes a comment, window, panel, reading, old version and tab list in that order", () => {
+  assert.ok(DISMISS_LEVEL.commentField > DISMISS_LEVEL.popover);
+  assert.ok(DISMISS_LEVEL.popover > DISMISS_LEVEL.panel);
+  assert.ok(DISMISS_LEVEL.panel > DISMISS_LEVEL.play);
+  assert.ok(DISMISS_LEVEL.play > DISMISS_LEVEL.oldVersion);
+  assert.ok(DISMISS_LEVEL.oldVersion > DISMISS_LEVEL.tabList);
+  const stack = createDismissStack();
+  const closed: string[] = [];
+  for (const [name, level] of [
+    ["tabs", DISMISS_LEVEL.tabList],
+    ["old", DISMISS_LEVEL.oldVersion],
+    ["reading", DISMISS_LEVEL.play],
+    ["panel", DISMISS_LEVEL.panel],
+    ["window", DISMISS_LEVEL.popover],
+    ["comment", DISMISS_LEVEL.commentField],
+  ] as const) {
+    let release: () => void = () => {};
+    const unregister = stack.register(level, () => {
+      closed.push(name);
+      release();
+    });
+    release = unregister;
+  }
+  for (let index = 0; index < 6; index += 1) assert.equal(stack.handleKey(keyEvent("Escape").event), true);
+  assert.deepEqual(closed, ["comment", "window", "panel", "reading", "old", "tabs"]);
+});
+
+test("the confirmation sits above the dialog and below the comment layers", () => {
+  assert.ok(DISMISS_LEVEL.confirmation > DISMISS_LEVEL.dialog);
+  assert.ok(DISMISS_LEVEL.confirmation < DISMISS_LEVEL.commentPick);
+});
+
 test("escape closes only the highest layer and leaves the rest open", () => {
   const stack = createDismissStack();
   const closed: string[] = [];
@@ -95,4 +133,26 @@ test("an open modal dialog blocks the stack until it closes", () => {
   assert.equal(stack.blocked(), false, "releasing twice does not unbalance the count");
   stack.dismissTop();
   assert.deepEqual(closed, ["selection"]);
+});
+
+test("a confirmation above a blocked dialog takes the first escape and leaves the second to the dialog", () => {
+  const stack = createDismissStack();
+  const closed: string[] = [];
+  stack.register(DISMISS_LEVEL.popover, () => closed.push("window"));
+  const releaseBlock = stack.block();
+  const releaseConfirmation = stack.register(DISMISS_LEVEL.confirmation, () => closed.push("confirmation"));
+  const first = keyEvent("Escape");
+  assert.equal(stack.handleKey(first.event), true);
+  assert.deepEqual(closed, ["confirmation"], "only the confirmation closes first");
+  assert.equal(first.seen.prevented, true);
+  assert.equal(first.seen.stopped, true);
+  releaseConfirmation();
+  const second = keyEvent("Escape");
+  assert.equal(stack.handleKey(second.event), false, "the second escape reaches the dialog");
+  assert.equal(second.seen.prevented, false);
+  assert.deepEqual(closed, ["confirmation"]);
+  releaseBlock();
+  const third = keyEvent("Escape");
+  assert.equal(stack.handleKey(third.event), true);
+  assert.deepEqual(closed, ["confirmation", "window"]);
 });

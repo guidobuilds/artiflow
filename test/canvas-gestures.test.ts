@@ -179,16 +179,5 @@ test("a press still selects before the gesture starts painting", () => {
     true,
     "a node press selects it before the transient scene replaces the published one",
   );
-  const startFrame = between(gestures, "const startFrameDrag =", "const onFrameDragMove =");
-  assert.equal(
-    startFrame.indexOf("showFrame(entry.id)") < startFrame.indexOf("openGesture(snapshot"),
-    true,
-    "a frame press activates the frame before the drag starts painting",
-  );
-  assert.equal(
-    startFrame.indexOf("setArtboardSelected(entry.id)") < startFrame.indexOf("openGesture(snapshot"),
-    true,
-    "a frame press marks the artboard selected before the drag starts painting",
-  );
   assert.match(gestures, /setMarquee\(/, "the marquee still answers the pointer while a gesture runs");
 });

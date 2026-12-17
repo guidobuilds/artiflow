@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { FAVICON_LINK, NOT_FOUND_PAGE, SANDBOX, WRAPPER_CSP, wrapperPage } from "../apps/api/src/viewer/html.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import type { ViewerChrome } from "../apps/api/src/viewer/model.ts";
+import { hasHtmlTag, scriptTags } from "./helpers/html-scan.ts";
 
 const REFRESH = { plan: { kind: "reload" as const, metaUrl: "/api/artifacts/1111" }, revisionNumber: 4, sha256: "bbb" };
 const page = (fragment = "<p>x</p>", chrome: ViewerChrome = "none"): string =>
@@ -18,8 +20,8 @@ test("renderMarkdownFragment renders headings, emphasis and GFM tables", () => {
 
 test("raw HTML is escaped, never rendered, and script or event content cannot survive", () => {
   const fragment = renderMarkdownFragment("<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n");
-  assert.equal(/<script[ >]/i.test(fragment), false);
-  assert.equal(/<img/i.test(fragment), false);
+  assert.equal(hasHtmlTag(fragment, "script"), false);
+  assert.equal(hasHtmlTag(fragment, "img"), false);
   assert.ok(fragment.includes("&lt;script&gt;"), fragment);
   assert.ok(fragment.includes("&lt;img"), fragment);
 });
@@ -39,6 +41,24 @@ test("markdownViewerPage renders the fragment in the page itself, without a scri
   );
   assert.equal(/http-equiv="content-security-policy"/i.test(html), false, "the page declares no policy of its own");
   assert.equal(/srcdoc="/.test(html), false, "no srcdoc attribute survives");
+});
+
+test("a chromeless document keeps a scrollable, padded stage", () => {
+  const html = page("<p>x</p>", "none");
+  assert.ok(
+    html.includes(
+      '<div class="docshell solo" id="docshell"><div class="doc-stage"><main class="mdpage" id="document">',
+    ),
+    "the solo document sits inside its scroll stage",
+  );
+  assert.ok(
+    html.includes(".doc-stage{position:absolute;inset:0;overflow:auto;padding:52px 0 120px}"),
+    "the stage owns the document scroll",
+  );
+  assert.ok(
+    html.includes(".docshell.solo .doc-stage{position:absolute;inset:0;padding-top:32px}"),
+    "solo keeps its own padding instead of the bar's",
+  );
 });
 
 const parsedPolicy = (policy: string): Record<string, string[]> => {
@@ -116,9 +136,13 @@ test("the markdown page ships one policy: today's meta and header intersect to t
 test("raw HTML in the markdown stays escaped in the rendered page", () => {
   const fragment = renderMarkdownFragment("<script>alert(1)</script>\n\n<b onclick=x>bold</b>\n");
   const html = page(fragment);
-  assert.equal(/<script[ >]alert/i.test(html), false, "an injected script never reaches the page");
+  assert.equal(
+    scriptTags(html).some((tag) => tag.body.includes("alert(1)")),
+    false,
+    "an injected script never reaches the page",
+  );
   assert.ok(html.includes("&lt;script&gt;"), "it is rendered as text");
-  assert.equal(/<b onclick/i.test(html), false);
+  assert.equal(html.toLowerCase().includes("<b onclick"), false);
 });
 
 test("the document page never links back to a library it does not offer", () => {
@@ -199,83 +223,92 @@ const contrast = (a: string, b: string): number => {
 
 const docCss = (): string => page("<p>x</p>").match(/<style id="doc-styles">([^]*?)<\/style>/)?.[1] ?? "";
 
-const tokenValue = (block: string, name: string): string => block.match(new RegExp(`${name}:([^;}]*)`))?.[1] ?? "";
+const parseTokens = (body: string): Record<string, string> =>
+  Object.fromEntries(
+    [...body.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)].map(([, name, value]) => [name ?? "", (value ?? "").trim()]),
+  );
 
-test("the document canvas is neutral on both theme sides", () => {
+test("the document canvas wears the shell palette, never a palette of its own", () => {
   const css = docCss();
-  const dark = css.match(/:root\{([^}]*)\}/)?.[1] ?? "";
-  const light = css.match(/@media\(prefers-color-scheme:light\)\{:root\{([^}]*)\}/)?.[1] ?? "";
-  assert.ok(dark.includes("--doc-bg"), dark);
-  assert.ok(light.includes("--doc-bg"), light);
-  for (const [block, bg, fg, muted] of [
-    [dark, "#1c1c1c", "#f5f5f5", "#b3b3b3"],
-    [light, "#ffffff", "#111111", "#555555"],
-  ] as const) {
-    assert.equal(tokenValue(block, "--doc-bg"), bg);
-    assert.equal(tokenValue(block, "--doc-fg"), fg);
-    assert.equal(tokenValue(block, "--doc-fg-muted"), muted);
-  }
-  assert.equal(tokenValue(light, "--doc-surface"), "#f2f2f2");
-  assert.equal(tokenValue(dark, "--doc-link"), "#8ab4f8");
-});
-
-test("no document rule reads the palette tokens", () => {
-  const css = docCss();
-  assert.equal(/var\(--(bg|fg|surface|line|line-strong|accent-text)\)/.test(css), false, css);
+  assert.equal(/--doc-/.test(css), false, "no private document tokens");
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(css), false, "no raw hex in the document styles");
+  for (const token of ["--fg", "--fg-muted", "--surface", "--line", "--line-strong", "--accent-text"])
+    assert.ok(css.includes(`var(${token})`), `the document reads ${token}`);
+  assert.ok(css.includes("width:660px"), "the column is 660 wide");
+  assert.ok(css.includes("max-width:calc(100% - 48px)"), "and never wider than the stage");
 });
 
 test("document text contrast meets WCAG on both theme sides", () => {
-  const css = docCss();
-  const dark = css.match(/:root\{([^}]*)\}/)?.[1] ?? "";
-  const light = css.match(/@media\(prefers-color-scheme:light\)\{:root\{([^}]*)\}/)?.[1] ?? "";
+  const tokens = readFileSync(new URL("../apps/dashboard/src/styles/tokens.css", import.meta.url), "utf8");
+  const dark = parseTokens(tokens.slice(0, tokens.indexOf("@media")));
+  const light = parseTokens(tokens.slice(tokens.lastIndexOf(':root[data-theme="light"]')));
   for (const block of [dark, light]) {
-    const bg = tokenValue(block, "--doc-bg");
-    assert.ok(contrast(tokenValue(block, "--doc-fg"), bg) >= 7, "body text: AAA on both sides");
-    assert.ok(contrast(tokenValue(block, "--doc-fg-muted"), bg) >= 4.5, "muted text: AA");
-    assert.ok(contrast(tokenValue(block, "--doc-link"), bg) >= 4.5, "links: AA");
+    const bg = block["bg"] ?? "";
+    assert.ok(contrast(block["fg"] ?? "", bg) >= 7, "body text: AAA on both sides");
+    assert.ok(contrast(block["fg-muted"] ?? "", bg) >= 4.5, "muted text: AA");
+    assert.ok(contrast(block["accent-text"] ?? "", bg) >= 4.5, "links: AA");
   }
 });
 
 const barOf = (text: string): string => text.match(/<header class="vbar">([\s\S]*?)<\/header>/)?.[1] ?? "";
-const CONTROL_CELL = /<div class="vbar-cell vbar-actions" data-control="actions">[\s\S]*?<\/div>\n/;
 
-test("the document page draws no bar, and the anonymous one draws only the brand", () => {
-  assert.equal(/<header/.test(page()), false, "a document-only page has no chrome to draw");
+test("the document page draws the public shell, and the chrome alone decides whether it is drawn", () => {
+  assert.equal(/<header class="vbar">/.test(page()), false, "chrome none draws no bar");
   const anonymous = page("<p>x</p>", "anonymous");
   const bar = barOf(anonymous);
-  assert.ok(bar.includes("vbar-brand"), "the brand is the whole bar");
+  assert.ok(bar.includes("artiflow"), "the shell carries the brand");
+  assert.ok(bar.includes('data-control="menu"'), "the title menu is a control by attribute");
+  assert.ok(bar.includes('data-control="status"'), "the status cell");
+  assert.ok(bar.includes('data-control="signIn"'), "Sign in");
+  assert.ok(bar.includes('href="/login"'), "Sign in is a plain link");
+  assert.ok(bar.includes('data-control="play"'), "Read full screen");
+  assert.ok(bar.includes('data-version="4"'), "the version is a fact");
+  assert.equal(bar.includes("vbar-note"), false);
+  const framed = wrapperPage("x", "anonymous", REFRESH);
+  assert.equal(barOf(framed).includes('data-control="menu"'), true, "the wrapper draws the same shell");
+  assert.ok(page("<p>x</p>", "anonymous").includes('id="docshell"'), "the shell root is docshell");
   assert.equal(
-    bar.includes("vbar-title"),
+    page("<p>x</p>", "anonymous").includes("comments-available"),
     false,
-    "no title: the old viewer no longer names a signed-in reader's artifact",
+    "no comments class without comments",
   );
-  assert.equal(bar.includes("vbar-version"), false, "and no version badge");
-  assert.equal(bar.includes("vbar-back"), false, "no back cell either");
-  assert.equal(/data-control/.test(bar), false, "and no control slot");
 });
 
 test("one bar serves both pages, and the chrome alone decides whether it is drawn", () => {
   const framed: Record<ViewerChrome, string> = {
     none: wrapperPage("x", "none", REFRESH),
     anonymous: wrapperPage("x", "anonymous", REFRESH),
+    embed: wrapperPage("x", "embed", REFRESH),
   };
   assert.equal(/<header/.test(framed.none), false, "chrome none draws no bar on the framed page");
-  assert.equal(barOf(page("<p>x</p>", "anonymous")), barOf(framed.anonymous).replace(CONTROL_CELL, ""));
-  assert.equal(CONTROL_CELL.test(barOf(framed.anonymous)), true, "the framed bar holds the control slot by attribute");
+  assert.equal(barOf(framed.anonymous).includes('data-control="menu"'), true, "the framed page draws the shell bar");
+  assert.equal(framed.embed.startsWith("<!doctype html>"), true);
+  assert.match(framed.embed, /<header class="vembed-bar">/, "chrome embed draws the design bar on the framed page");
+  assert.equal(framed.embed.includes('class="vbar"'), false, "and never the anonymous bar");
+  const embeddedDocument = markdownViewerPage("<p>x</p>", "embed", REFRESH, undefined, undefined, {
+    artifactId: "a1",
+    kind: "markdown",
+    title: "Notes",
+    revisionNumber: 2,
+  }).html;
+  assert.match(embeddedDocument, /<header class="vembed-bar">/, "the embedded document carries the bar");
+  assert.ok(embeddedDocument.includes('class="vembed-title-text">Notes<'), "the bar names the document");
+  assert.ok(embeddedDocument.includes('vembed-version">v2<'), "and its version");
+  assert.ok(embeddedDocument.includes('href="/artifact/a1"'), "and links Open in Artiflow");
+  assert.equal(embeddedDocument.includes('id="viewer-comments"'), false, "and mounts no comments");
+  assert.equal(/<header class="vbar">/.test(embeddedDocument), false, "and no anonymous bar");
+  assert.ok(embeddedDocument.includes('class="docshell solo"'), "the embedded document keeps its solo stage");
 });
 
 test("neither page carries a sandbox note or a document label", () => {
   for (const viewer of [wrapperPage("x", "anonymous", REFRESH), page("<p>x</p>", "anonymous")]) {
     assert.equal(viewer.includes("vbar-note"), false);
     assert.doesNotMatch(viewer, /Sandboxed:|Rendered document:/);
+    assert.equal(viewer.includes("Focus mode"), false, "the link gives Focus away");
   }
-  assert.ok(
-    wrapperPage("x", "anonymous", REFRESH).includes('title="Focus mode (F)"'),
-    "the HTML bar keeps its Focus control",
-  );
 });
 
-test("the HTML viewer keeps the sandbox and its policy, and adds a Focus control", () => {
+test("the HTML viewer keeps the sandbox and its policy, and draws the public shell", () => {
   const html = wrapperPage("x", "anonymous", REFRESH);
   assert.ok(html.includes(`sandbox="${SANDBOX}"`));
   assert.equal(SANDBOX, "allow-scripts");
@@ -283,7 +316,17 @@ test("the HTML viewer keeps the sandbox and its policy, and adds a Focus control
     WRAPPER_CSP,
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'",
   );
-  assert.ok(html.includes('title="Focus mode (F)"'));
+  assert.equal(html.includes('data-control="comments"'), false, "no comments button without the option");
+  const withComments = wrapperPage("x", "anonymous", REFRESH, {
+    nonce: "n1",
+    bridge: "",
+    config: { threads: [] },
+    assets: { script: "", styles: [], dev: false },
+  });
+  assert.ok(withComments.includes('data-control="comments"'), "the page offers comments when the option is on");
+  assert.ok(withComments.includes('id="vcomments-panel"'), "inside the one right panel");
+  assert.ok(html.includes('data-control="reloadPage"'), "Reload page rides the floating tools");
+  assert.ok(html.includes('aria-label="Reload page"'));
   assert.equal(/@font-face|https?:\/\//.test(html), false, "no external request");
   assert.deepEqual(
     html.match(/<(?:link|img)\b[^>]*>/g) ?? [],
@@ -294,5 +337,5 @@ test("the HTML viewer keeps the sandbox and its policy, and adds a Focus control
 
 test("the server 404 is one static page with no script and no external request", () => {
   assert.equal(/<script|https?:\/\/|<iframe/.test(NOT_FOUND_PAGE), false);
-  assert.ok(NOT_FOUND_PAGE.includes('<a href="/">Back to your library</a>'));
+  assert.ok(NOT_FOUND_PAGE.includes('<a class="cta p" href="/library">Go to library</a>'));
 });

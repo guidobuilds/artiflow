@@ -3,7 +3,6 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import type { Scene, SceneCanvasNode, SceneFrame, ScenePage } from "@artiflow/domain/scene";
 
 import type { ArtboardInteraction } from "../artboard-interaction.ts";
-import type { CanvasUtility } from "../chrome/UtilityDock.tsx";
 import { scenePageContent, scenePageOf, scenePages } from "../scene-api.ts";
 import type { SelectionBox } from "../stage/canvas-model.ts";
 
@@ -24,8 +23,6 @@ export type CanvasView = {
   readonly setInteraction: Dispatch<SetStateAction<ArtboardInteraction | null>>;
   readonly guidesVisible: boolean;
   readonly setGuidesVisible: Dispatch<SetStateAction<boolean>>;
-  readonly utility: CanvasUtility | null;
-  readonly setUtility: Dispatch<SetStateAction<CanvasUtility | null>>;
   readonly panel: "share" | "rename" | "delete" | null;
   readonly setPanel: Dispatch<SetStateAction<"share" | "rename" | "delete" | null>>;
 };
@@ -62,7 +59,6 @@ export function useCanvasView({ firstFrame }: { firstFrame: string | null }): Ca
   const [marquee, setMarquee] = useState<SelectionBox | null>(null);
   const [interaction, setInteraction] = useState<ArtboardInteraction | null>(null);
   const [guidesVisible, setGuidesVisible] = useState(false);
-  const [utility, setUtility] = useState<CanvasUtility | null>(null);
   const [panel, setPanel] = useState<"share" | "rename" | "delete" | null>(null);
   return {
     activePage,
@@ -81,8 +77,6 @@ export function useCanvasView({ firstFrame }: { firstFrame: string | null }): Ca
     setInteraction,
     guidesVisible,
     setGuidesVisible,
-    utility,
-    setUtility,
     panel,
     setPanel,
   };

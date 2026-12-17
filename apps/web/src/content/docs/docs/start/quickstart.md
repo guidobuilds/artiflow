@@ -90,39 +90,43 @@ Larger pages go through the [staged upload tools](/docs/api/mcp-transfers/).
 ## 3. Open the page
 
 Open `<origin>/artifact/<artifactId>` while signed in, or choose **Open** in the library. The server
-sends you to the viewer at `/view/<artifactId>`.
+sends you to the viewer at `/view/<artifactId>`. When you are signed out, that address shows the
+**Sign in to open this** screen and returns you there after you sign in.
 
-The bar above the page shows **Pricing comparison**, `v1`, **Focus** and **Comment**, with **Revisions** below it. Click the title to open the
-page title menu with **Version 1**, **Share…**, **Rename** and **Delete…**. **Focus** (or `F`) hides
-the bar, and `Esc` brings it back. The logo on the left returns to the library; its label is **Back
-to library**.
+The bar above the page shows the back link, **Pricing comparison**, the status button and `v1` on the
+left, with **Comments**, **Share** and **Play** on the right. Click the title to open the page title
+menu with **Rename**, **Copy link to this artifact**, **Export**, **Reload**, **Shortcuts** and
+**Delete**; **Export** is greyed as **Not available for this type yet** for a Page. **Play** (or `P`)
+gives the page the whole window, `F` toggles full screen inside it, and `Esc` leaves full screen first
+and then Play; the X **Exit** in the bar leaves Play at once. The arrow on the left returns to the
+library; its label is **Back to library**.
 
 The library is at `<origin>/library`. Its heading is **Library**, the sidebar lists **Library**,
 **Owned by me** and **Shared with me**, and your page appears as **Pricing comparison** with kind
 Page. The row menu (**⋯**) offers **Open**, **Share…** and **Delete…**.
 
-![The Pricing comparison page in the viewer, with the title menu, v1, Focus and Comment in the bar and the Revisions selector below it.](../../../../assets/docs/page-viewer.png)
+![The Pricing comparison page in the viewer, with the title menu, v1 and the status button on the left, and Comments, Share and Play on the right.](../../../../assets/docs/page-viewer.png)
 
 ## 4. Share it with a person
 
 Open the row menu (**⋯**) on the row and choose **Share…**. The dialog is titled **Share “Pricing
 comparison”**.
 
-1. Under **Invite by email**, type the address of an existing account on this instance and press
-   **Share**. The hint reads: "They need an account on this server. They can read, not edit."
-2. The address appears under **People with access** with the role **Reader**. **Remove** takes the
-   access away again.
+1. Type the address of an existing account in the field labelled **Email**, choose **Can view**,
+   **Can comment** or **Can edit** under **Role for the invitation**, and choose **Invite**.
+2. The address appears in the people list with the chosen role. Change it with the select labelled
+   **Role for their-email**, or choose **Remove** there to take the access away again.
 
 Ask that person to open their library. The artifact is under **Shared with me**, with your email on
 the row, and their row menu offers **Open** only. The agent cannot share: access is always set in the
 dashboard.
 
-Optionally, under **Public link**, choose **Create public link** and then **Copy URL**. The status
-reads **Anyone with it can read**, and the URL opens without an account. **Revoke link** makes it stop
-resolving for everyone. The full URL is shown only when the link is created; **Rotate link** replaces
-it with a new one.
+Optionally, choose **Create public link**. The URL is copied and the toast reads **Link copied**, and
+it opens without an account. The row reads **Anyone with the link can view**. **Turn off this link**
+makes it stop resolving for everyone. The full URL is known only while the window stays open;
+**Renew link** in **Link options** replaces it with a new one.
 
-![The Share dialog after inviting tomas@example.com, who is listed as Reader under People with access.](../../../../assets/docs/share-dialog.png)
+![The Share window for Untitled document with e2e owner as Owner, the invited accounts editor, commenter and reader with their role selects, and the public link row reading Anyone with the link can view.](../../../../assets/docs/share-dialog.png)
 
 ## Check your work
 

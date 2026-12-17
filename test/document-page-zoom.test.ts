@@ -8,21 +8,26 @@ import {
   PAGE_ZOOM_MAX,
   PAGE_ZOOM_MIN,
   PAGE_ZOOM_STEP,
+  PAGE_VIEW_ZOOM_KEY,
   canZoomIn,
   canZoomOut,
   clampPageZoom,
+  fitPageZoom,
   nextPageZoom,
   pageZoomLabel,
   parsePageZoom,
   readPageZoom,
   writePageZoom,
+  zoomStepBlockedReason,
 } from "../apps/dashboard/src/document-page.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const page = read("../apps/dashboard/src/EditorPage.tsx");
-const toolbar = read("../apps/dashboard/src/components/editor/formatting-toolbar.tsx");
-const control = read("../apps/dashboard/src/components/editor/page-zoom-control.tsx");
+const bar = read("../apps/dashboard/src/components/editor/document-bar.tsx");
+const barItems = read("../apps/dashboard/src/components/editor/document-bar-items.ts");
+const zoomItems = read("../apps/dashboard/src/components/chrome/page-zoom-bar-items.ts");
+const zoomBar = read("../apps/dashboard/src/components/chrome/page-zoom-bar.tsx");
 const icons = read("../apps/dashboard/src/components/ui/icon.tsx");
 const styles = read("../apps/dashboard/src/styles/globals.css");
 
@@ -154,66 +159,130 @@ test("the shell reads the stored zoom, owns the write and scales the page throug
   assert.match(page, /<DocumentEditor[\s\S]*?pageZoom=\{pageZoom\}/);
   assert.match(
     page,
-    /\[measureAnchors, comments\.list, state\.text, commentsVisible, showResolved, pageZoom\]/,
+    /\[measureAnchors, comments\.list, state\.text, showResolved, pageZoom\]/,
     "the anchors re-measure when the page scales",
   );
   assert.equal(page.includes("localStorage"), false, "the shell only reaches storage through the module");
 });
 
-test("the toolbar carries the zoom control as its last child", () => {
-  assert.match(toolbar, /pageZoom: number/);
-  assert.match(toolbar, /onPageZoomChange: \(zoom: number\) => void/);
-  assert.match(toolbar, /<PageZoomControl zoom=\{pageZoom\} onChange=\{onPageZoomChange\} \/>\s*<\/div>\s*\);/);
+test("the page zoom fits the largest step whose column fits the stage with 24 px at each side", () => {
+  assert.equal(fitPageZoom(1280), PAGE_ZOOM_MAX);
+  assert.equal(fitPageZoom(1000), 1.4);
+  assert.equal(fitPageZoom(800), 1.1);
+  assert.equal(fitPageZoom(700), 0.9);
+  assert.equal(fitPageZoom(660), 0.9);
+  assert.equal(fitPageZoom(641), 0.8);
+  assert.equal(fitPageZoom(390), PAGE_ZOOM_MIN);
+  assert.equal(fitPageZoom(0), PAGE_ZOOM_MIN);
+  for (const width of [390, 500, 660, 700, 800, 1000, 1280, 1600]) {
+    const chosen = fitPageZoom(width);
+    assert.ok(PAGE_ZOOM_MIN <= chosen && chosen <= PAGE_ZOOM_MAX);
+    assert.equal(Math.round(chosen * 10), chosen * 10, `${width} lands on a step`);
+    if (chosen < PAGE_ZOOM_MAX) assert.ok(660 * (chosen + 0.1) > width - 48, `${width} cannot grow a step`);
+  }
 });
 
-test("the shared toolbar keeps every existing control and its grouped layout", () => {
-  assert.match(toolbar, /<div role="toolbar" aria-label="Document formatting" className="editor-formatting">/);
-  assert.match(toolbar, /toolbarGroups\.map/);
-  assert.match(toolbar, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
-  assert.match(toolbar, /aria-label="Block type"/);
-  assert.match(toolbar, /aria-label="Table actions"/);
-  assert.match(toolbar, /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/);
+test("the zoom steps are grey at their ends with their own reasons", () => {
+  assert.equal(zoomStepBlockedReason(1, -1), null);
+  assert.equal(zoomStepBlockedReason(1, 1), null);
+  assert.equal(zoomStepBlockedReason(PAGE_ZOOM_MIN, -1), "This is the smallest size");
+  assert.equal(zoomStepBlockedReason(PAGE_ZOOM_MAX, 1), "This is the largest size");
+  assert.equal(zoomStepBlockedReason(PAGE_ZOOM_MIN, 1), null);
+  assert.equal(zoomStepBlockedReason(PAGE_ZOOM_MAX, -1), null);
+});
+
+test("the bar carries the zoom dock and suggestions at the end", () => {
+  assert.match(bar, /<ActionBar label="Tools" items=\{items\} placement="float"/);
+  assert.match(zoomBar, /<ActionBar label="Page zoom" items=\{items\} placement="dock-right"/);
+  assert.match(barItems, /action\("suggestions"/);
+  assert.ok(
+    barItems.indexOf('action("suggestions"') < barItems.indexOf('action("comment"'),
+    "Add comment is the last item of the bar",
+  );
+  assert.match(page, /<PageZoomBar[\s\S]*?onlyPercentage=\{panel\.panel !== null\}/);
+  assert.match(page, /dockRight=\{zoomDock\}/);
+  assert.match(page, /tools=\{\s*<DocumentBar/);
+  assert.match(page, /controls\.zoom\.kind === "absent" \? null/);
+});
+
+test("the shared toolbar keeps every bar control through the shared pieces", () => {
+  const commands = read("../apps/dashboard/src/editor-markdown.ts");
+  assert.match(bar, /from "@\/components\/chrome\/action-bar\.tsx"/);
+  assert.match(bar, /from "@\/components\/ui\/dropdown-menu\.tsx"/);
+  assert.match(bar, /const keepSelection = \(event: MouseEvent<HTMLButtonElement>\) => event\.preventDefault\(\);/);
+  assert.match(bar, /side="top"/, "bar menus open upwards");
+  assert.match(bar, /render: \(button\) =>/, "the menu triggers reuse the action bar button");
+  assert.match(bar, /onMouseDown: keepSelection/);
+  for (const id of [
+    "undo",
+    "redo",
+    "text-style",
+    "bold",
+    "italic",
+    "strike",
+    "code",
+    "bullet-list",
+    "numbered-list",
+    "task-list",
+    "link",
+    "image",
+    "table",
+    "suggestions",
+    "comment",
+  ])
+    assert.ok(barItems.includes(`action("${id}"`) || barItems.includes(`"${id}"`), `the bar names ${id}`);
+  for (const label of ["Text style", "Suggestions", "Add comment"])
+    assert.ok(barItems.includes(`label: "${label}"`), `the bar labels ${label}`);
+  for (const shortcut of ['"⌘Z"', '"⇧⌘Z"', '"⌘B"', '"⌘I"', '"⌘K"'])
+    assert.ok(commands.includes(`shortcut: ${shortcut}`), `the command table lists the shortcut ${shortcut}`);
+  assert.match(barItems, /shortcut: "C"/);
   assert.match(icons, /plus: <path d="M12 4v16M4 12h16" \/>/);
   assert.match(
     icons,
     /aria-label=\{label\} \{\.\.\.props\} className=\{`editor-icon \$\{props\.className \?\? ""\}`\}/,
   );
-  assert.match(
-    styles,
-    /\.editor-formatting-group \+ \.editor-formatting-group \{[^}]*border-left: 1px solid var\(--line\);/,
-  );
+  assert.equal(styles.includes(".editor-formatting"), false, "the old formatting toolbar styles are gone");
+  assert.equal(styles.includes(".editor-block-type"), false);
 });
 
-test("the shell keeps one comment writer and the earlier anchor dependencies", () => {
-  assert.equal((page.match(/writeCommentsVisible\(commentStorage\.current, next\)/g) ?? []).length, 1);
-  assert.match(
-    page,
-    /revealCommentsForHash\(readCommentsVisible\(commentStorage\.current, false\), window\.location\.hash\)/,
+test("the shell keeps the shared panel preference and the earlier anchor dependencies", () => {
+  const hook = readFileSync(
+    new URL("../apps/dashboard/src/components/chrome/use-artifact-panel.ts", import.meta.url),
+    "utf8",
   );
-  assert.match(
-    page,
-    /<CommentMarginRail\s+visible=\{commentsVisible\}\s+onVisibleChange=\{revealComments\}/,
-    "the margin rail still takes its visibility from the shell",
-  );
+  assert.match(hook, /writeCommentsVisible\(storageRef\.current, next === "comments"\)/);
+  assert.match(hook, /initialArtifactPanel\(/);
+  assert.match(page, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/);
+  assert.match(page, /<ArtifactFrame\b/, "the document is drawn by the shared frame");
+  assert.match(page, /panel=\{panelNode\}/, "the shell hands the frame its one panel");
   assert.match(page, /const measureAnchors = useCallback\(\(\) => \{/);
   assert.match(page, /const next: Record<string, number> = \{\};/);
 });
 
-test("the control exposes a minus, a reset value and a plus", () => {
-  assert.match(control, /role="group" aria-label="Page zoom" className="editor-zoom"/);
-  assert.match(
-    control,
-    /icon="minus"\s+label="Zoom out"\s+disabled=\{!canZoomOut\(zoom\)\}\s+onClick=\{\(\) => onChange\(nextPageZoom\(zoom, -1\)\)\}/,
-  );
-  assert.match(
-    control,
-    /icon="plus"\s+label="Zoom in"\s+disabled=\{!canZoomIn\(zoom\)\}\s+onClick=\{\(\) => onChange\(nextPageZoom\(zoom, 1\)\)\}/,
-  );
-  assert.match(
-    control,
-    /<button\s+type="button"\s+className="editor-zoom-value"\s+title="Reset page zoom"\s+aria-label=\{`Reset page zoom \(\$\{pageZoomLabel\(zoom\)\}\)`\}\s+onClick=\{\(\) => onChange\(PAGE_ZOOM_DEFAULT\)\}\s*>\s*\{pageZoomLabel\(zoom\)\}\s*<\/button>/,
-  );
+test("the zoom dock exposes minus, the reset value, plus and fit", () => {
+  assert.match(zoomItems, /id: "zoom-out"/);
+  assert.match(zoomItems, /label: "Zoom out", icon: "minus", shortcut: "⌘−"/);
+  assert.match(zoomItems, /label: "Back to 100%", text: pageZoomLabel\(input\.zoom\)/);
+  assert.match(zoomItems, /label: "Zoom in", icon: "plus", shortcut: "⌘\+"/);
+  assert.match(zoomItems, /label: "Fit to screen", icon: "min", shortcut: "1"/);
+  assert.match(zoomBar, /min-w-11/);
+  assert.match(zoomBar, /w-\[47\.2px\]/);
+  assert.match(zoomBar, /min-w-\[47\.2px\]/);
+  assert.match(zoomBar, /if \(id === "zoom-fit"\) return onFit;/);
   assert.match(icons, /minus: <path d="M4 12h16" \/>/);
-  assert.match(styles, /\.editor-zoom \{[^}]*display: flex;[^}]*margin-left: auto;/);
-  assert.match(styles, /\.editor-zoom-value \{[^}]*font-variant-numeric: tabular-nums;/);
+  assert.equal(styles.includes(".editor-zoom"), false, "the old inline zoom styles are gone");
+});
+
+test("the shared zoom keeps the document and the page keys apart", () => {
+  assert.notEqual(PAGE_VIEW_ZOOM_KEY, PAGE_ZOOM_KEY);
+  const storage = store();
+  assert.equal(writePageZoom(storage, 1.3), true);
+  assert.equal(storage.entries.get(PAGE_ZOOM_KEY), "1.3");
+  assert.equal(writePageZoom(storage, 0.9, PAGE_VIEW_ZOOM_KEY), true);
+  assert.equal(storage.entries.get(PAGE_VIEW_ZOOM_KEY), "0.9");
+  assert.equal(readPageZoom(storage), 1.3);
+  assert.equal(readPageZoom(storage, PAGE_VIEW_ZOOM_KEY), 0.9);
+  writePageZoom(storage, 1.5, PAGE_VIEW_ZOOM_KEY);
+  assert.equal(readPageZoom(storage), 1.3, "writing the page zoom leaves the document zoom alone");
+  assert.equal(readPageZoom(storage, PAGE_VIEW_ZOOM_KEY), 1.5);
 });

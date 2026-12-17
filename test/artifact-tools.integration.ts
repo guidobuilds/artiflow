@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
+import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -13,6 +15,7 @@ import { escapeIdentifier, Pool } from "pg";
 import { ARTIFACT_VIEWER_RESOURCE_URI, createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
+import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
@@ -105,6 +108,7 @@ let publicOrigin = "";
 let writeToken = "";
 let readToken = "";
 let foreignToken = "";
+let foreignWriteToken = "";
 const usedKeys: string[] = [];
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
@@ -250,7 +254,9 @@ before(async () => {
   const cookie = await harness.credentialSessionCookie();
   writeToken = (await harness.authorizeToken(client, cookie, "artifacts:read artifacts:write")).access_token;
   readToken = (await harness.authorizeToken(client, cookie, "artifacts:read")).access_token;
-  foreignToken = (await harness.authorizeToken(client, await harness.credentialSessionCookie(), "artifacts:read"))
+  const foreignCookie = await harness.credentialSessionCookie();
+  foreignToken = (await harness.authorizeToken(client, foreignCookie, "artifacts:read")).access_token;
+  foreignWriteToken = (await harness.authorizeToken(client, foreignCookie, "artifacts:read artifacts:write"))
     .access_token;
   const claims = JSON.parse(Buffer.from(writeToken.split(".")[1] ?? "", "base64url").toString("utf8")) as {
     sub?: string;
@@ -505,7 +511,7 @@ toolTest("artifact_commit rejects an artifact id the dashboard cannot address", 
   assert.equal(committed.artifactId, given);
 });
 
-const commitBytes = async (bytes: Uint8Array, kind?: "markdown"): Promise<ToolPayload> => {
+const commitBytes = async (bytes: Uint8Array, kind?: "markdown" | "canvas" | "deck"): Promise<ToolPayload> => {
   const uploadId = `upload-${randomUUID()}`;
   assert.equal(expectOk(await startUpload(bytes, { uploadId })).uploadId, uploadId);
   await stageChunks(uploadId, bytes);
@@ -1216,4 +1222,291 @@ toolTest("a scene_apply batch publishes at once and the served revision holds it
     applied.revisionId,
     "the served revision is still the one the batch published",
   );
+});
+
+const MCP_SCENE_ART_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const mcpDesignScene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "home",
+        name: "Home",
+        x: 0,
+        y: 0,
+        w: 400,
+        h: 300,
+        page: "page-1",
+        nodes: [{ id: "live", type: "rect", x: 40, y: 20, w: 100, h: 60, fill: "#ffffff" }],
+      },
+      {
+        id: "art",
+        name: "Artboard",
+        x: 400,
+        y: 0,
+        w: 390,
+        h: 640,
+        page: "page-1",
+        html: MCP_SCENE_ART_HTML,
+        mode: "fixed",
+      },
+    ],
+  }) as unknown as Scene;
+const mcpDeckScene = (): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-1",
+        name: "Slide 1",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        nodes: [{ id: "slide-node", type: "text", x: 40, y: 40, w: 320, h: 60, text: "Hello" }],
+      },
+    ],
+  }) as unknown as Scene;
+const MCP_BOARD_ANCHOR = { kind: "board-point", boardId: "home", nodeId: "live", x: 0.25, y: 0.5 };
+const MCP_ARTBOARD_ANCHOR = {
+  kind: "artboard-point",
+  boardId: "art",
+  htmlDigest: sceneArtboardDigest(MCP_SCENE_ART_HTML),
+  selector: 'button[data-testid="cta"]',
+  textHint: "Start free",
+  x: 0.4,
+  y: 0.6,
+  viewportWidth: 1280,
+};
+const MCP_INTERIOR_ANCHOR = {
+  kind: "interior-point",
+  frameId: "art",
+  nodeId: "0/1/0",
+  tag: "button",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
+const MCP_SLIDE_ANCHOR = {
+  kind: "slide-point",
+  slideId: "slide-1",
+  nodeId: "slide-node",
+  x: 0.25,
+  y: 0.5,
+};
+
+const MCP_DECK_SLIDE_HTML = '<!doctype html><html><body><button data-testid="cta">Start free</button></body></html>';
+const mcpDeckHtmlScene = (slideHtml = MCP_DECK_SLIDE_HTML): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-html",
+        name: "HTML slide",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        html: slideHtml,
+        mode: "fixed",
+      },
+      {
+        id: "slide-plain",
+        name: "Plain slide",
+        x: 1280,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        nodes: [{ id: "plain-node", type: "text", x: 40, y: 40, w: 320, h: 60, text: "Hello" }],
+      },
+    ],
+  }) as unknown as Scene;
+const MCP_DECK_ARTBOARD_ANCHOR = {
+  kind: "artboard-point",
+  boardId: "slide-html",
+  htmlDigest: sceneArtboardDigest(MCP_DECK_SLIDE_HTML),
+  selector: 'button[data-testid="cta"]',
+  textHint: "Start free",
+  x: 0.4,
+  y: 0.6,
+  viewportWidth: 1280,
+};
+const MCP_DECK_BOARD_ANCHOR = { kind: "board-point", boardId: "slide-plain", nodeId: "plain-node", x: 0.25, y: 0.5 };
+const MCP_DECK_INTERIOR_ANCHOR = {
+  kind: "interior-point",
+  frameId: "slide-html",
+  nodeId: "0/1/0",
+  tag: "button",
+  digest: "0123456789abcdef",
+  point: { x: 0.4, y: 0.6 },
+};
+const draftStateOf = async (artifactId: string): Promise<{ tabs: number; drafts: number }> => {
+  const rows = await pool.query<{ tabs: number; drafts: number }>(
+    `select (select count(*)::int from "documentTabs" where "artifactId" = $1) as tabs, (select count(*)::int from "documentDrafts" where "artifactId" = $1) as drafts`,
+    [artifactId],
+  );
+  return rows.rows[0]!;
+};
+
+toolTest("MCP comments on a never-opened design and presentation save every anchor kind", async () => {
+  const design = await commitBytes(new TextEncoder().encode(canonicalScene(mcpDesignScene())), "canvas");
+  const deck = await commitBytes(new TextEncoder().encode(canonicalScene(mcpDeckScene())), "deck");
+  const designId = String(design.artifactId);
+  const deckId = String(deck.artifactId);
+  assert.deepEqual(await draftStateOf(designId), { tabs: 0, drafts: 0 });
+  assert.deepEqual(await draftStateOf(deckId), { tabs: 0, drafts: 0 });
+  for (const anchor of [MCP_BOARD_ANCHOR, MCP_ARTBOARD_ANCHOR, MCP_INTERIOR_ANCHOR]) {
+    const added = expectOk(
+      await callTool(writeToken, "artifact_add_comment", { artifactId: designId, anchor, body: "Design note" }),
+    );
+    assert.equal(typeof added.id, "string");
+  }
+  assert.deepEqual(await draftStateOf(deckId), { tabs: 0, drafts: 0 });
+  const slideAdded = expectOk(
+    await callTool(writeToken, "artifact_add_comment", {
+      artifactId: deckId,
+      anchor: MCP_SLIDE_ANCHOR,
+      body: "Slide note",
+    }),
+  );
+  assert.equal(typeof slideAdded.id, "string");
+  assert.equal((await commentsOf(designId)).length, 3);
+  assert.equal((await commentsOf(deckId)).length, 1);
+});
+
+toolTest("MCP comments on a deck HTML slide accept artboard-point with replies, resolve and refusals", async () => {
+  const deck = await commitBytes(new TextEncoder().encode(canonicalScene(mcpDeckHtmlScene())), "deck");
+  const artifactId = String(deck.artifactId);
+  const added = expectOk(
+    await callTool(writeToken, "artifact_add_comment", {
+      artifactId,
+      anchor: MCP_DECK_ARTBOARD_ANCHOR,
+      body: "HTML slide note",
+    }),
+  ).id;
+  const roots = await commentsOf(artifactId);
+  assert.equal(roots.length, 1);
+  assert.deepEqual(roots[0]!.anchor, MCP_DECK_ARTBOARD_ANCHOR);
+  const replyId = expectOk(
+    await callTool(writeToken, "artifact_reply_comment", { artifactId, commentId: added, body: "Slide reply" }),
+  ).id;
+  const replied = await commentsOf(artifactId);
+  assert.deepEqual(
+    replied[0]!.replies.map((row) => row.id),
+    [replyId],
+  );
+  expectOk(await callTool(writeToken, "artifact_resolve_comment", { artifactId, commentId: added }));
+  assert.ok(Number.isFinite(Date.parse((await commentsOf(artifactId))[0]!.resolvedAt!)));
+  expectOk(await callTool(writeToken, "artifact_unresolve_comment", { artifactId, commentId: added }));
+  assert.equal((await commentsOf(artifactId))[0]!.resolvedAt, null);
+  for (const [anchor, error] of [
+    [{ ...MCP_DECK_ARTBOARD_ANCHOR, boardId: "gone" }, "unknown_frame"],
+    [{ ...MCP_DECK_ARTBOARD_ANCHOR, boardId: "slide-plain" }, "unknown_source"],
+    [{ ...MCP_DECK_ARTBOARD_ANCHOR, htmlDigest: "a".repeat(64) }, "revision_mismatch"],
+    [MCP_DECK_BOARD_ANCHOR, "unsupported_anchor_kind"],
+    [MCP_DECK_INTERIOR_ANCHOR, "unsupported_anchor_kind"],
+  ] as const) {
+    expectError(await callTool(writeToken, "artifact_add_comment", { artifactId, anchor, body: "Refused" }), error);
+  }
+  assert.equal((await commentsOf(artifactId)).length, 1, "refusals add no thread");
+});
+
+toolTest("an MCP caller without access to a never-opened design is refused and creates no draft", async () => {
+  const design = await commitBytes(new TextEncoder().encode(canonicalScene(mcpDesignScene())), "canvas");
+  const artifactId = String(design.artifactId);
+  assert.deepEqual(await draftStateOf(artifactId), { tabs: 0, drafts: 0 });
+  expectError(
+    await callTool(foreignWriteToken, "artifact_add_comment", {
+      artifactId,
+      anchor: MCP_BOARD_ANCHOR,
+      body: "No access",
+    }),
+    "not_found",
+  );
+  assert.deepEqual(await draftStateOf(artifactId), { tabs: 0, drafts: 0 });
+  expectError(
+    await callTool(readToken, "artifact_add_comment", {
+      artifactId,
+      anchor: MCP_BOARD_ANCHOR,
+      body: "Read only",
+    }),
+    "insufficient_scope",
+  );
+  assert.deepEqual(await draftStateOf(artifactId), { tabs: 0, drafts: 0 });
+});
+
+toolTest("eight concurrent MCP comments on a never-opened design all succeed and a plain call answers", async () => {
+  const design = await commitBytes(new TextEncoder().encode(canonicalScene(mcpDesignScene())), "canvas");
+  const artifactId = String(design.artifactId);
+  assert.deepEqual(await draftStateOf(artifactId), { tabs: 0, drafts: 0 });
+  const results = await Promise.all(
+    Array.from({ length: 8 }, (_value, index) =>
+      callTool(writeToken, "artifact_add_comment", {
+        artifactId,
+        anchor: MCP_BOARD_ANCHOR,
+        body: `Concurrent ${index}`,
+      }),
+    ),
+  );
+  results.forEach((result, index) => {
+    assert.equal(result.isError ?? false, false, JSON.stringify(payloadOf(result)));
+    assert.equal(typeof payloadOf(result).id, "string", `comment ${index} returned an id`);
+  });
+  expectOk(await callTool(readToken, "artifact_get", { artifactId }));
+  assert.equal((await commentsOf(artifactId)).length, 8);
+});
+
+toolTest("an MCP comment reloads when publication lands while the anchor loads", async () => {
+  const created = await commitBytes(new TextEncoder().encode("# Old\n\nold\n"), "markdown");
+  const artifactId = String(created.artifactId);
+  const oldRevision = String(created.revisionId);
+  const oldKey = await revisionKeyOf(oldRevision);
+  const originalGetRevision = store.getRevision;
+  let published = false;
+  let publishedRevisionId = "";
+  store.getRevision = async (storageKey, sha256, maxBytes) => {
+    const result = await originalGetRevision.call(store, storageKey, sha256, maxBytes);
+    if (!published && storageKey === oldKey) {
+      published = true;
+      const next = await writeArtifact({
+        database,
+        artifactStore: store,
+        ownerId,
+        bytes: new TextEncoder().encode("# New\n\nnew\n"),
+        title: "Comments test",
+        kind: "markdown",
+        artifactId,
+        expectedRevisionId: oldRevision,
+      });
+      assert.ok(next.ok, next.ok ? "" : next.reason);
+      publishedRevisionId = next.value.revisionId;
+      usedKeys.push(next.value.storageKey);
+    }
+    return result;
+  };
+  let addedId = "";
+  try {
+    const added = expectOk(
+      await callTool(writeToken, "artifact_add_comment", {
+        artifactId,
+        anchor: { kind: "text-range", startLine: 3, startCol: 1, endLine: 3, endCol: 4, quotedText: "new" },
+        body: "Fresh anchor",
+      }),
+    );
+    addedId = String(added.id);
+  } finally {
+    store.getRevision = originalGetRevision;
+  }
+  assert.equal(published, true, "the publication landed while the anchor loaded");
+  assert.notEqual(publishedRevisionId, oldRevision);
+  const row = await pool.query<{ revisionId: string }>(`select "revisionId" from "artifactComments" where "id" = $1`, [
+    addedId,
+  ]);
+  assert.equal(row.rows[0]?.revisionId, publishedRevisionId, "the stored comment names the revision its text matched");
+  assert.equal((await commentsOf(artifactId)).length, 1);
 });

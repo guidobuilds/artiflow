@@ -14,6 +14,7 @@ import {
   type McpCommentRow,
 } from "@artiflow/mcp-server/ports";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -22,6 +23,7 @@ import {
   artifactRevisions,
   artifacts,
   artifactShares,
+  documentTabs,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
@@ -199,6 +201,7 @@ function commentsDatabase(world: CommentWorld): Database {
       const read = (): unknown[] => {
         if (table === artifacts && joins.has(artifactShares)) return [{ ...world.doc }];
         if (table === artifacts && joins.has(artifactRevisions)) return [{ ...world.revision }];
+        if (table === documentTabs) return [{ revisionId: world.revision.id }];
         if (table === artifactRevisions) return [{ ...world.revision }];
         if (table === artifactComments) return [...world.comments];
         return [];
@@ -746,6 +749,75 @@ const connect = async (backend: McpBackend) => {
 
 const payloadOf = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);
 
+test("the agent surface reloads an artboard anchor when the scene revision changes before insertion", async () => {
+  const oldHtml = '<!doctype html><button data-testid="cta">Start free</button>';
+  const newHtml = "<!doctype html><p>Replacement slide</p>";
+  const oldAnchor = {
+    kind: "artboard-point",
+    boardId: "slide-html",
+    htmlDigest: sceneArtboardDigest(oldHtml),
+    selector: 'button[data-testid="cta"]',
+    textHint: "",
+    x: 0.4,
+    y: 0.6,
+    viewportWidth: 1280,
+  };
+  const deckScene = (html: string) => ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [
+      {
+        id: "slide-html",
+        name: "HTML slide",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        page: "page-1",
+        html,
+        mode: "fixed",
+      },
+    ],
+  });
+  const world = workspace({
+    kind: "deck",
+    text: canonicalScene(deckScene(oldHtml) as unknown as Scene),
+  });
+  const deckId = "66666666-6666-4666-8666-666666666666";
+  const { backend, comments } = mcpComments(world, deckId, "deck");
+  let switched = false;
+  const record = backend as unknown as Record<string, unknown>;
+  record.selectReadRevision = async () => ({
+    id: switched ? "revision-2" : "revision-1",
+    revisionNumber: switched ? 2 : 1,
+    storageKey: "key",
+    sha256: "a".repeat(64),
+    sizeBytes: 10,
+    deletedAt: null,
+    kind: "deck",
+    title: null,
+  });
+  record.documentDraft = async () => {
+    const text = canonicalScene(deckScene(switched ? newHtml : oldHtml) as unknown as Scene);
+    switched = true;
+    return { ok: true, value: { artifactId: deckId, kind: "deck", seq: 1, text } };
+  };
+  record.currentRevision = async () => ({
+    id: switched ? "revision-2" : "revision-1",
+    storageKey: "key",
+    sha256: "a".repeat(64),
+  });
+  const callTool = await connect(backend);
+  const refused = await callTool("artifact_add_comment", {
+    artifactId: deckId,
+    anchor: oldAnchor,
+    body: "Stale slide anchor",
+  });
+  assert.equal(refused.isError, true, "the obsolete anchor is refused after reloading");
+  assert.equal(payloadOf(refused).error, "revision_mismatch");
+  assert.deepEqual(comments, [], "the refused anchor stores no root");
+});
+
 test("the agent surface refuses a board-point whose node the scene does not hold", async () => {
   const world = workspace({ kind: "canvas", text: canonicalScene(SCENE) });
   const { backend, comments } = mcpComments(world);
@@ -1209,4 +1281,20 @@ test("the published design draws an interior thread as a node pin and never draw
     ),
   );
   assert.equal(reader.includes('"nodeId":"0/1/0"'), false, "a reader without comment permission sees no pin");
+});
+
+test("the agent surface refuses a comment when the current revision is missing", async () => {
+  const world = workspace({ kind: "markdown", text: MARKDOWN });
+  const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
+  const withoutRevision: McpBackend = { ...backend, currentRevision: async () => undefined as never };
+  const callTool = await connect(withoutRevision);
+  const result = await callTool("artifact_add_comment", {
+    artifactId: MARKDOWN_ID,
+    anchor: { kind: "text-range", startLine: 3, startCol: 5, endLine: 3, endCol: 22, quotedText: "anchored sentence" },
+    body: "A note",
+  });
+  assert.equal(result.isError, true);
+  assert.equal(payloadOf(result).error, "not_found");
+  assert.equal(payloadOf(result).message, "revision_not_found");
+  assert.deepEqual(comments, []);
 });

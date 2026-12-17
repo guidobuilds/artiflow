@@ -76,9 +76,11 @@ document, a Design or a Deck, with the kind changing which validation and viewer
    `${publicOrigin}/artifact/<artifactId>`.
 8. **The viewer reads it back.** `GET /artifact/:id` in `apps/api/src/routes/library.ts` checks the
    session or bearer token, checks the access predicate, and sends a signed-in browser to the right
-   dashboard surface: `/view/<id>`, `/edit/<id>`, `/canvas/<id>` or `/deck/<id>`. A bearer request, or a
-   request with `?embed=1`, gets the server-rendered page instead. That page reads the bytes with
-   `store.getRevision` and renders through `htmlView`, `markdownView` or `sceneView`.
+   dashboard surface: `/view/<id>`, `/edit/<id>`, `/canvas/<id>` or `/deck/<id>`. Without a session, a
+   browser accepting HTML receives the sign-in screen with `401`; a signed-in refusal receives the
+   denied, missing, version or server screen. A bearer request, or a request with `?embed=1`, gets the
+   server-rendered page instead. That page reads the bytes with `store.getRevision` and renders
+   through `htmlView`, `markdownView` or `sceneView`.
 
 ## What the path guarantees
 

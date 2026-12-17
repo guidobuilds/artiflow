@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { bridgePins } from "@artiflow/domain/html-bridge";
-import { openPins, type FramePinRow } from "../apps/dashboard/src/html-frame-pins.ts";
+import { draftPinOf, DRAFT_PIN_ID, openPins, type FramePinRow } from "../apps/dashboard/src/html-frame-pins.ts";
+import { quoteDigest } from "@artiflow/domain/html-locator";
 
 const anchor = (selector: string) => ({
-  kind: "element",
+  kind: "element" as const,
   selector,
   textHint: "",
   point: { x: 0.5, y: 0.5 },
@@ -45,4 +46,33 @@ test("a hidden resolved pin never reaches the frame", () => {
   const pins = openPins(bridgePins(threads), rows, false);
   assert.equal(JSON.stringify(pins).includes("#resolved-middle"), false);
   assert.equal(pins.length, 2);
+});
+
+test("a draft pin is a numbered element pin built from the picked anchor", () => {
+  assert.equal(draftPinOf(null, 1), null);
+  const pin = draftPinOf({ anchor: anchor("#pricing-copy") }, 2);
+  assert.deepEqual(pin, {
+    id: DRAFT_PIN_ID,
+    number: 2,
+    selector: "#pricing-copy",
+    textHint: "",
+    x: 0.5,
+    y: 0.5,
+    stale: false,
+  });
+  assert.equal(pin?.id === "open-first", false, "the draft id cannot collide with a thread id");
+});
+
+test("a draft pin carries the range digest so the frame can draw the selection", () => {
+  const pin = draftPinOf(
+    {
+      anchor: {
+        ...anchor("#pricing-copy"),
+        range: { start: 2, end: 8, quotedText: "Prices" },
+      },
+    },
+    3,
+  );
+  assert.deepEqual(pin?.range, { start: 2, end: 8, digest: quoteDigest("Prices") });
+  assert.equal(pin?.number, 3);
 });

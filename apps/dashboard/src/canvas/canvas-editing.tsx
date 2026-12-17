@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getArtifactDetail } from "../editor-api.ts";
+import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
+
+import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
+import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
+import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
+import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";
-import { canvasControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { canvasControlsOf, canvasTopControlsOf, type CanvasAccess } from "./canvas-access.ts";
+import { presentPageFramesOf } from "./canvas-present.ts";
 import { CanvasWorkspace } from "./canvas-workspace.tsx";
 import { useCanvasShortcuts } from "./hooks/useCanvasShortcuts.ts";
 import { canvasSceneViewOf, useCanvasView } from "./hooks/useCanvasView.ts";
@@ -16,16 +22,20 @@ import { useSceneActions } from "./hooks/useSceneActions.ts";
 import { useSceneHistory } from "./hooks/useSceneHistory.ts";
 import { useSceneSession } from "./hooks/useSceneSession.ts";
 import { useStageGestures } from "./hooks/useStageGestures.ts";
+import { useArtboardSelection } from "./hooks/useArtboardSelection.ts";
 import { useViewport } from "./hooks/useViewport.ts";
 import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./hooks/useCanvasAgent.ts";
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
-import { interiorKeyOf } from "./interior-queue.ts";
+import { interiorWriteNoticeOf } from "./interior-write.ts";
+import { isPhaseLive } from "../generation-presence.ts";
+import { compareActive } from "../revisions/version-compare-model.ts";
 import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
-import { frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
+import { frameArtboardModeOf, frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
 import type { CanvasRoute } from "../route-search.ts";
+import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 
 const AGENT_ABSORB_RETRY_MS = 300;
 const AGENT_ABSORB_TRIES = 200;
@@ -42,12 +52,14 @@ export function EditingCanvas({
   answer,
   retryRemote,
   route,
+  panel,
 }: {
   access: CanvasAccess;
   initial: SceneDraft;
   answer: SceneRefetchAnswer;
   retryRemote: () => void;
   route: CanvasRoute;
+  panel: ArtifactPanelController;
 }) {
   const { session, state } = useSceneSession({ initial });
   const canvas = useCanvasView({ firstFrame: initial.scene.frames[0]?.id ?? null });
@@ -60,14 +72,24 @@ export function EditingCanvas({
     detail.data?.ok && detail.data.value.revision !== null ? detail.data.value.revision.revisionNumber : null;
   const documentTitle = (detail.data?.ok ? detail.data.value.title : null) ?? "Untitled design";
   const capabilities = detail.data?.ok === true ? (detail.data.value.capabilities ?? null) : null;
+  const role =
+    detail.data?.ok === true
+      ? artifactRoleOf(detail.data.value)
+      : artifactRoleOf({ id: initial.artifactId, revision: null, capabilities, canEdit: access === "edit" });
   const actions = canvasActionsOf(capabilities);
   const stage = useRef<HTMLDivElement>(null);
 
   const scene = state.scene;
   const { pages, page, frames, frame, visibleNotes } = canvasSceneViewOf(scene, canvas.activePage, canvas.activeFrame);
   const artboardView = { frameId: frame?.id ?? null, pageId: page?.id ?? null };
-  const interiorKey = interiorKeyOf(frame);
-  const writes = useInteriorWrites({ artifactId: initial.artifactId, frame, session });
+  const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
+  const interiorKey = frame === null ? null : artboardPreviewKeyOf(initial.artifactId, frame, systemSignature, null);
+  const writes = useInteriorWrites({
+    artifactId: initial.artifactId,
+    frame,
+    session,
+    frameOf: (frameId) => scene.frames.find((entry) => entry.id === frameId) ?? null,
+  });
   const bindPick = writes.bindPick;
   const pickFrameId = frame !== null && frameHtmlOf(frame) !== null ? frame.id : null;
   const pick = useQuery({
@@ -104,11 +126,17 @@ export function EditingCanvas({
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null, hidden: withdrawing, dismissed });
+  const statusPhase = useAgentStatusPhase(agent.phase);
   const layoutNotes = useMemo(
     () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
     [agent.areas, visibleNotes],
   );
-  const viewport = useViewport({ stage, frames, visibleNotes: layoutNotes });
+  const viewport = useViewport({
+    stage,
+    frames,
+    visibleNotes: layoutNotes,
+    stageActive: route.view !== "play" && !compareActive(route.revision, route.compare),
+  });
   beforeArrival.current = () => {
     if (viewport.fitted && viewport.hasSurface && viewport.viewport.w > 0) viewport.freezeView();
   };
@@ -126,6 +154,29 @@ export function EditingCanvas({
     state.status === "restoring" ||
     state.code === "reload_required";
   const controls = canvasControlsOf({ access, readOnly });
+  const playable = scene.frames.some((entry) => frameArtboardModeOf(entry) !== null);
+  const playing = route.view === "play";
+  const presentedFrame = playing ? (scene.frames.find((entry) => entry.id === route.frame) ?? null) : null;
+  const presentedFrames = playing ? presentPageFramesOf(scene.frames, route.frame, pages[0]?.id ?? null) : [];
+  const presentedIndex =
+    presentedFrame === null ? -1 : presentedFrames.findIndex((entry) => entry.id === presentedFrame.id);
+  const topControls: ArtifactControls = canvasTopControlsOf({
+    role,
+    agentWorking: isPhaseLive(agent.phase),
+    comparing: compareActive(route.revision, route.compare),
+    oldVersion: route.revision !== null,
+    frames: scene.frames.length,
+    looseNodes: scene.nodes?.length ?? 0,
+    playable,
+    anchorable: scene.frames.length > 0,
+    playing,
+    step:
+      playing && presentedFrame !== null && presentedIndex >= 0
+        ? { index: presentedIndex, total: presentedFrames.length }
+        : null,
+    fixedWidth: playing && presentedFrame !== null && frameArtboardModeOf(presentedFrame) !== "fluid",
+  });
+  const sceneWrites = topControls.edit.kind === "enabled" && !controls.editLocked;
   const selectedNode: SceneNode | null =
     canvas.selected.length === 1 ? (locateNode(scene, canvas.selected[0] ?? "")?.node ?? null) : null;
   const busy = state.status === "saving" || state.status === "restoring";
@@ -146,7 +197,7 @@ export function EditingCanvas({
     rebaseHistory,
     canUndo,
     canRedo,
-  } = useSceneHistory({ session, scene, readOnly: controls.editLocked, selectedNode, update });
+  } = useSceneHistory({ session, scene, sceneWrites, selectedNode, update });
 
   const navigation = useSceneActions({
     setActivePage: canvas.setActivePage,
@@ -159,14 +210,17 @@ export function EditingCanvas({
     frame,
     selected: canvas.selected,
     readOnly: controls.editLocked,
+    sceneWrites,
     session,
     endTextEdit,
     frames,
     activeFrame: canvas.activeFrame,
   });
   useCanvasShortcuts({
+    enabled: route.view === "canvas" && !compareActive(route.revision, route.compare) && canvas.interaction === null,
     selected: canvas.selected,
     readOnly: controls.editLocked,
+    sceneWrites,
     scene,
     session,
     interiorSelection: interior.interiorSelection,
@@ -181,7 +235,17 @@ export function EditingCanvas({
     requestInteriorSnapshot: interior.requestInteriorSnapshot,
     setInteriorMoveRefusal: interior.setInteriorMoveRefusal,
     setSelected,
-    setUtility: canvas.setUtility,
+  });
+  const selectArtboard = useArtboardSelection({
+    scene,
+    showFrame: navigation.showFrame,
+    clearInteriorSelection: interior.clearInteriorSelection,
+    stopInteriorText: interior.stopInteriorText,
+    setArtboardSelected: canvas.setArtboardSelected,
+    setInspectorClosedFor: canvas.setInspectorClosedFor,
+    setInteraction: canvas.setInteraction,
+    freezeView: viewport.freezeView,
+    openInspector: () => panel.open("inspector"),
   });
   const gestures = useStageGestures({
     stage,
@@ -192,6 +256,7 @@ export function EditingCanvas({
     visibleNotes,
     frame,
     readOnly: controls.editLocked,
+    sceneWrites,
     endTextEdit,
     isSelected: (id) => canvas.selected.includes(id),
     selected: canvas.selected,
@@ -207,6 +272,8 @@ export function EditingCanvas({
     endPan: viewport.endPan,
     setMarquee: canvas.setMarquee,
     setArtboardSelected: canvas.setArtboardSelected,
+    artboardSelected: canvas.artboardSelected,
+    selectArtboard,
     interaction: canvas.interaction,
     setInteraction: canvas.setInteraction,
     showFrame: navigation.showFrame,
@@ -388,23 +455,67 @@ export function EditingCanvas({
     },
     [initial.artifactId],
   );
-  const edits = useInteriorEdits({
-    initial,
-    documentTitle,
-    placementOf,
-    scale,
-    readOnly: controls.editLocked,
-    interior,
+  const edits = useInteriorEdits({ placementOf, scale, sceneWrites, interior });
+  const interiorError =
+    writes.status === "error" || (writes.holdsEdits && writes.status !== "conflict" && writes.status !== "saving");
+  const status = designStatus({
+    role,
+    loading: state.status === "restoring",
+    withdrawn: state.status === "readonly" || remote?.kind === "readonly",
+    unsavedEdits: state.dirty,
+    conflict: state.status === "conflict" || state.status === "stale",
+    artboardConflict: writes.status === "conflict",
+    failure:
+      state.status === "error"
+        ? state.code === "too_large"
+          ? "too_large"
+          : state.code === "reload_required"
+            ? "reload_required"
+            : "default"
+        : null,
+    artboardFailure: interiorError
+      ? { notice: writes.notice ?? interiorWriteNoticeOf(writes.code), retry: !writes.paused }
+      : null,
+    offline: remote?.kind === "offline",
+    offlineRetry: true,
+    liveEditingOff: null,
+    saving: state.status === "saving" || state.status === "unsaved" || writes.status === "saving",
+    oldVersion: route.revision !== null ? revisionNumber : null,
+    agent:
+      statusPhase.kind === "none"
+        ? null
+        : {
+            phase: statusPhase,
+            following: follow.following,
+            canFollow: agent.targetId !== null,
+            medium: "canvas" as const,
+          },
+    decide: remote?.kind === "decide",
+    paused: remote?.kind === "paused",
+    publishFailed: state.publish === "failed" && state.status !== "stale",
+    publishPending: state.seq > state.publishedSeq && state.publish !== "failed" && state.status !== "stale",
   });
+  const statusActions: Partial<Record<ArtifactStatusAction, () => void>> = {
+    retry,
+    reload: () => {
+      void reload();
+    },
+    keep: keepLocal,
+    load: loadFromServer,
+    follow: follow.resume,
+  };
   return (
     <CanvasWorkspace
       route={route}
+      panel={panel}
       controls={controls}
+      topControls={topControls}
+      sceneWrites={sceneWrites}
+      status={status}
+      statusActions={statusActions}
       documentTitle={documentTitle}
       revisionNumber={revisionNumber}
-      canShare={actions.share}
       canDelete={actions.delete}
-      published={detail.data !== undefined}
       artifactId={initial.artifactId}
       revisionId={state.revisionId}
       scene={scene}
@@ -415,7 +526,7 @@ export function EditingCanvas({
       interior={interior}
       edits={edits}
       gestures={gestures}
-      editScene={editScene}
+      selectArtboard={selectArtboard}
       session={session}
       update={update}
       trackTextEdit={trackTextEdit}
@@ -435,46 +546,7 @@ export function EditingCanvas({
         withdraw: actions.delete && !controls.editLocked ? withdraw : null,
         notice: withdrawNotice,
       }}
-      editing={{
-        saveState: state,
-        busy,
-        interior: {
-          label:
-            writes.status === "saving"
-              ? "Saving"
-              : writes.status === "conflict"
-                ? "Conflict"
-                : writes.status === "error" || writes.holdsEdits
-                  ? "Not saved"
-                  : "Saved",
-          state:
-            writes.status === "saving"
-              ? "saving"
-              : writes.status === "conflict"
-                ? "conflict"
-                : writes.status === "error" || writes.holdsEdits
-                  ? "error"
-                  : "saved",
-          code: writes.code,
-          notice: writes.notice,
-          paused: writes.paused,
-          retry,
-        },
-        remote:
-          remote === null
-            ? null
-            : {
-                kind: remote.kind,
-                code: remote.kind === "offline" || remote.kind === "readonly" ? remote.code : null,
-                interiorPending: writes.holdsEdits,
-                retryRemote,
-                keep: keepLocal,
-                load: loadFromServer,
-              },
-        reload,
-        retry,
-        suppressedReload: writes.suppressed,
-      }}
+      editing={{ suppressedReload: writes.suppressed }}
     />
   );
 }

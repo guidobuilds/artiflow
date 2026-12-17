@@ -37,6 +37,11 @@ instance.
 | Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
+The panel opens the artifact read-only in the Artiflow frame: the 52px app top bar with the
+`artiflow` wordmark, the artifact title, **You can view**, the version and **Open in Artiflow**,
+with no Back to library, Share or editing tools. A Doc opens in its reading view; Designs, Decks and
+Pages render as the viewer shows them.
+
 ## Progressive writing
 
 The plugin serves the same progressive flow natively over the HTTP API, with no MCP connection in

@@ -12,8 +12,15 @@ import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { MCP_SERVER_INFO } from "../apps/api/src/mcp/mount.ts";
 import { WRAPPER_CSP } from "../apps/api/src/viewer/html.ts";
-import { mcpAppsViewerHtml, SCENE_DOCUMENT_CSP, viewerImageOrigin } from "@artiflow/mcp-apps/viewer";
+import {
+  mcpAppsViewerHtml,
+  SCENE_DOCUMENT_CSP,
+  VIEWER_DOCUMENT_CSP,
+  viewerImageOrigin,
+} from "@artiflow/mcp-apps/viewer";
+import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/views/markdown.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { plainScriptBodies, scriptTags } from "./helpers/html-scan.ts";
 
 const noopDb = {} as never;
 const noopDatabase = { db: noopDb } as unknown as Database;
@@ -153,10 +160,16 @@ type ViewerElement = {
   hidden: boolean;
   src?: string;
   onclick?: (() => void) | null;
+  innerHTML?: string;
 };
 type ViewerBlob = { type: string; body: string };
 type Viewer = {
   status: ViewerElement;
+  statusIcon: ViewerElement;
+  title: ViewerElement;
+  titleText: ViewerElement;
+  titleIcon: ViewerElement;
+  version: ViewerElement;
   open: ViewerElement;
   text: ViewerElement;
   frame: ViewerElement;
@@ -170,13 +183,28 @@ type Viewer = {
 };
 
 const openViewer = (html: string, options: { windowOpenResult?: unknown } = {}): Viewer => {
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = plainScriptBodies(html)[0];
   assert.ok(script, "the viewer ships its logic in one inline script");
   const status: ViewerElement = { textContent: "", className: "", hidden: false };
+  const statusIcon: ViewerElement = { textContent: "", className: "", hidden: true };
+  const title: ViewerElement = { textContent: "", className: "", hidden: true };
+  const titleText: ViewerElement = { textContent: "", className: "", hidden: true };
+  const titleIcon: ViewerElement = { textContent: "", className: "", hidden: true, innerHTML: "" };
+  const version: ViewerElement = { textContent: "", className: "", hidden: true };
   const open: ViewerElement = { textContent: "", className: "", hidden: true };
   const text: ViewerElement = { textContent: "", className: "", hidden: true };
   const frame: ViewerElement = { textContent: "", className: "", hidden: true, src: "" };
-  const elements: Record<string, ViewerElement> = { status, "open-link": open, text, frame };
+  const elements: Record<string, ViewerElement> = {
+    status,
+    "status-icon": statusIcon,
+    title,
+    "title-text": titleText,
+    "title-icon": titleIcon,
+    version,
+    "open-link": open,
+    text,
+    frame,
+  };
   const blobs: ViewerBlob[] = [];
   const revocations: string[] = [];
   const posted: { id?: number | string; method?: string; params?: Record<string, unknown> }[] = [];
@@ -256,7 +284,24 @@ const openViewer = (html: string, options: { windowOpenResult?: unknown } = {}):
     send({ jsonrpc: "2.0", id: call.id, result: { structuredContent: payload } });
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { status, open, text, frame, blobs, revocations, posted, windowOpens, tick, send, deliver };
+  return {
+    status,
+    statusIcon,
+    title,
+    titleText,
+    titleIcon,
+    version,
+    open,
+    text,
+    frame,
+    blobs,
+    revocations,
+    posted,
+    windowOpens,
+    tick,
+    send,
+    deliver,
+  };
 };
 
 test("a tool result with a canonical url asks the host to open it and keeps the preview", async () => {
@@ -466,7 +511,7 @@ test("the fallback button opens the browser directly, and asks the host when pop
 });
 
 test("the viewer script never touches shared or global storage", async () => {
-  const script = (await viewerHtml()).match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const script = plainScriptBodies(await viewerHtml())[0];
   assert.ok(script, "the viewer ships its logic in one inline script");
   for (const forbidden of [
     "localStorage",
@@ -670,7 +715,7 @@ test("a tool result with changed bytes reloads the new pinned revision", async (
     method: "ui/notifications/tool-result",
     params: { structuredContent: { artifactId: "artifact-1", revisionId: "rev-2", sha256: sha2 } },
   });
-  const calls = viewer.posted.filter((message) => message.method === "tools/call");
+  const calls = artifactReadCalls(viewer);
   assert.equal(calls.length, 2, "changed bytes trigger a reload");
   const second = calls[1] as unknown as { id?: number; params?: { arguments?: Record<string, unknown> } };
   assert.deepEqual(JSON.parse(JSON.stringify(second.params?.arguments)), {
@@ -739,6 +784,7 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
           sizeBytes: bytes.length,
           deletedAt: null,
           kind,
+          title: "Notes artifact",
         };
       },
       getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
@@ -761,12 +807,23 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
       sizeBytes: bytes.length,
       contentBase64: base64(kind === "markdown" ? "# Notes\n" : "<p>page</p>"),
     };
+    const documentHtml =
+      kind === "markdown"
+        ? markdownViewerPage(renderMarkdownFragment("# Notes\n"), "none", {
+            plan: { kind: "none" },
+            revisionNumber: 1,
+            sha256: digest(bytes),
+          }).html
+        : undefined;
     assert.deepEqual(
       payload,
       kind === "markdown"
         ? {
             ...envelope,
-            provenance: { external: ["contentBase64"] },
+            title: "Notes artifact",
+            revisionNumber: 1,
+            documentHtml,
+            provenance: { external: ["contentBase64", "documentHtml"] },
             versionState: {
               content: "published",
               draftSeq: 1,
@@ -777,9 +834,16 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
           }
         : envelope,
       kind === "markdown"
-        ? "a kind with a draft reports which version the bytes come from"
+        ? "a kind with a draft reports which version the bytes come from and renders the document"
         : "a kind with no draft keeps the legacy envelope byte for byte",
     );
+    if (kind === "markdown") {
+      const rendered = String((payload as Record<string, unknown>).documentHtml);
+      assert.ok(rendered.includes("<h1>Notes</h1>"), "documentHtml renders the same bytes the envelope carries");
+      assert.equal(rendered.includes("<header"), false, "the formatted document carries no bar");
+      assert.equal(rendered.includes('id="viewer-comments"'), false, "and mounts no comments");
+      assert.equal(rendered.includes("const refresh = {"), false, "and no refresh script");
+    }
     if (kind === "html") assert.equal(result.structuredContent, undefined, "and no structured copy of the bytes");
   }
 });
@@ -890,8 +954,8 @@ test("a hostile capability map cannot break out of the inline script", () => {
     "</script><script>alert(1)</script>": { viewer: "sandboxed-html" },
     "line\u2028separator\u2029and<b>&amp;": { viewer: "inline-markdown" },
   });
-  assert.equal([...html.matchAll(/<script\b/g)].length, 1, "a hostile key never adds a script tag");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+  assert.equal(scriptTags(html).length, 1, "a hostile key never adds a script tag");
+  const script = plainScriptBodies(html)[0] ?? "";
   assert.ok(script.length > 0, "the inline script is still extractable");
   assert.equal(script.includes("</script"), false, "no closing tag ever lands inside the script");
   assert.doesNotThrow(() => new Script(script), "the escaped map keeps the script parseable");
@@ -908,7 +972,7 @@ type PostedCall = {
 };
 
 const CANVAS_SCENE_DOCUMENT = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Home</title></head><body><div class="scene-stage" id="stage"><div class="scene-tools"><button type="button" id="fit" title="Fit the surface to the screen">Fit</button></div><div class="scene-surface" id="surface" data-surface-w="200" data-surface-h="100"><section class="scene-frame" data-frame-id="f1" style="left:0px;top:0px"><p class="scene-frame-name">Home</p></section></div></div><nav class="scene-index" id="frame-index" aria-label="Frames"></nav></body></html>`;
+<html lang="en"><head><meta charset="utf-8"><title>Home</title></head><body><div class="scene-stage" id="stage"><div class="scene-tools"><button type="button" id="fit" title="Fit the surface to the screen">Fit</button></div><div class="scene-surface" id="surface" data-surface-w="200" data-surface-h="100"><section class="scene-frame" data-frame-id="f1" style="left:0px;top:0px"><p class="scene-frame-name">Home</p><div class="scene-artboard" style="width:200px;height:100px"><iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Home" src="data:text/html;charset=utf-8;base64,PHNjcmlwdD50b3AucG9zdE1lc3NhZ2UoJycpPC9zY3JpcHQ+" style="width:200px;height:100%"></iframe></div></section></div></div><nav class="scene-index" id="frame-index" aria-label="Frames"></nav></body></html>`;
 
 const DECK_SCENE_DOCUMENT = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Pitch</title></head><body><div class="scene-stage scene-slides" id="stage"><div class="scene-tools"><button type="button" id="prev">Back</button><button type="button" id="next">Forward</button><p class="scene-counter" id="frame-counter">1 / 3</p></div><section class="scene-frame" data-frame-id="s1"><p class="scene-frame-name">Intro</p></section></div><nav class="scene-index" id="frame-index" aria-label="Slides" hidden></nav></body></html>`;
@@ -917,6 +981,12 @@ const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve
 
 const toolCalls = (viewer: Viewer): PostedCall[] =>
   (viewer.posted as PostedCall[]).filter((message) => message.method === "tools/call");
+
+const artifactReadCalls = (viewer: Viewer): PostedCall[] =>
+  toolCalls(viewer).filter((message) => message.params?.arguments?.metadataOnly !== true);
+
+const metadataCalls = (viewer: Viewer): PostedCall[] =>
+  toolCalls(viewer).filter((message) => message.params?.arguments?.metadataOnly === true);
 
 const answerScene = async (
   viewer: Viewer,
@@ -929,7 +999,7 @@ const answerScene = async (
     sha256: digest(new TextEncoder().encode(payload.kind)),
   });
   await flush();
-  const calls = toolCalls(viewer);
+  const calls = artifactReadCalls(viewer);
   const call = calls[calls.length - 1];
   viewer.send({
     jsonrpc: "2.0",
@@ -959,7 +1029,7 @@ test("a canvas artifact draws the scene document instead of its JSON", async () 
   const viewer = openViewer(await viewerHtml());
   const call = await answerScene(viewer, { kind: "canvas", documentHtml: CANVAS_SCENE_DOCUMENT });
   assert.deepEqual(
-    toolCalls(viewer).map((message) => message.params?.name),
+    artifactReadCalls(viewer).map((message) => message.params?.name),
     ["artifact_get", "artifact_get_scene"],
     "one read finds the kind, the second asks for the rendered scene",
   );
@@ -981,7 +1051,9 @@ test("a canvas artifact draws the scene document instead of its JSON", async () 
     "the scene document keeps its doctype first and its navigation intact",
   );
   assert.ok(viewer.blobs[0]?.body.includes('class="scene-surface"'), "the canvas surface is what the frame draws");
-  assert.equal(viewer.status.hidden, true);
+  assert.equal(viewer.status.hidden, false);
+  assert.equal(viewer.status.textContent, "You can view");
+  assert.equal(viewer.statusIcon.hidden, false);
 });
 
 test("a deck artifact arrives as a presentation, not as one canvas surface", async () => {
@@ -1055,4 +1127,204 @@ test("only a real http origin becomes the one image source the scene frame allow
   assert.equal(viewerImageOrigin("https://artifacts.example.com/p?q=1#f"), INSTANCE_ORIGIN);
   for (const value of ["garbage", "javascript:alert(1)", "file:///etc/passwd", 'https://evil.example"'])
     assert.equal(SCENE_DOCUMENT_CSP(value).includes("img-src 'none';"), true, `${String(value)} names no source`);
+});
+
+test("the scene policy allows data: artboard frames and nothing else widens", () => {
+  const withOrigin = SCENE_DOCUMENT_CSP(INSTANCE_ORIGIN);
+  const withoutOrigin = SCENE_DOCUMENT_CSP();
+  for (const policy of [withOrigin, withoutOrigin]) {
+    assert.match(policy, /; frame-src data:;/, "the scene frame allows the artboard data: frames");
+    assert.equal(policy.includes("connect-src"), false, "no connect-src enters the scene policy");
+    assert.equal(/frame-src [^;]*\*/.test(policy), false, "no wildcard frame source");
+  }
+  assert.equal(
+    withOrigin,
+    `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${INSTANCE_ORIGIN}; frame-src data:; base-uri 'none'; form-action 'none'`,
+    "the scene policy keeps its exact order and its one image origin",
+  );
+  assert.equal(
+    withoutOrigin,
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; frame-src data:; base-uri 'none'; form-action 'none'",
+    "without an origin the image source stays none",
+  );
+  assert.ok(
+    CANVAS_SCENE_DOCUMENT.includes(
+      '<iframe class="scene-artboard-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Home" src="data:text/html;charset=utf-8;base64,',
+    ),
+    "the canvas scene document carries an artboard data: frame the policy must allow",
+  );
+});
+
+test("a canvas scene document keeps its artboard frame inside the stamped policy", async () => {
+  const viewer = openViewer(await viewerHtml());
+  await answerScene(viewer, { kind: "canvas", documentHtml: CANVAS_SCENE_DOCUMENT });
+  const body = viewer.blobs[0]?.body ?? "";
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${SCENE_DOCUMENT_CSP(INSTANCE_ORIGIN)}">`;
+  assert.ok(body.startsWith("<!doctype html>" + meta), "the stamped policy precedes the scene elements");
+  assert.equal(body.includes("frame-src data:"), true, "the policy the frame applies admits the artboard frame");
+  assert.ok(body.includes('class="scene-artboard-frame"'), "the artboard frame is what the policy admits");
+});
+
+test("a markdown payload with documentHtml renders the formatted document in the frame", async () => {
+  const document = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Document</title></head><body><main class="mdpage" id="document"><h1>Notes</h1></main></body></html>`;
+  const viewer = openViewer(await viewerHtml());
+  await viewer.deliver({
+    artifactId: "artifact-1",
+    revisionId: "rev-1",
+    sha256: digest(new TextEncoder().encode("# Notes\n")),
+    sizeBytes: 8,
+    contentBase64: base64("# Notes\n"),
+    kind: "markdown",
+    documentHtml: document,
+  });
+  assert.equal(viewer.frame.hidden, false, "a formatted document reaches the frame");
+  assert.equal(viewer.text.hidden, true, "the inert text fallback stays hidden");
+  assert.equal(viewer.blobs.length, 1, "one blob document is created");
+  const doctype = "<!doctype html>";
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${VIEWER_DOCUMENT_CSP}">`;
+  assert.equal(
+    viewer.blobs[0]?.body,
+    doctype + meta + document.slice(doctype.length),
+    "the document keeps its doctype first and the viewer policy right after it",
+  );
+  assert.match(VIEWER_DOCUMENT_CSP, /^default-src 'none';/);
+  assert.equal(VIEWER_DOCUMENT_CSP.includes("frame-src data:"), false, "the document policy does not widen frames");
+});
+
+test("a markdown payload without documentHtml stays inert text", async () => {
+  const body = "<h1>Notes</h1>";
+  const viewer = openViewer(await viewerHtml());
+  await viewer.deliver({
+    artifactId: "artifact-1",
+    revisionId: "rev-1",
+    sha256: digest(new TextEncoder().encode(body)),
+    sizeBytes: body.length,
+    contentBase64: base64(body),
+    kind: "markdown",
+  });
+  assert.equal(viewer.frame.hidden, true, "no document means no frame");
+  assert.deepEqual(viewer.blobs, [], "no blob document is created");
+  assert.equal(viewer.text.hidden, false);
+  assert.equal(viewer.text.textContent, body);
+});
+
+test("connecting and loading show the transient statuses in the bar", async () => {
+  const html = await viewerHtml();
+  assert.ok(html.includes(">Connecting…<"), "the bar opens with the connecting status");
+  const viewer = openViewer(html);
+  viewer.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1" } },
+  });
+  assert.equal(viewer.status.textContent, "Loading artifact…");
+  assert.equal(viewer.statusIcon.hidden, true, "the eye belongs to the viewer status alone");
+  const call = artifactReadCalls(viewer)[0];
+  assert.ok(call?.id !== undefined);
+  viewer.send({
+    jsonrpc: "2.0",
+    id: call.id,
+    result: { structuredContent: { kind: "html", contentBase64: base64("<p>page</p>") } },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(viewer.status.textContent, "You can view");
+  assert.equal(viewer.statusIcon.hidden, false);
+});
+
+test("after a successful load the bar shows the title, version and viewer status from one metadata read", async () => {
+  const viewer = openViewer(await viewerHtml());
+  await viewer.deliver({ artifactId: "artifact-1", kind: "html", contentBase64: base64("<p>page</p>") });
+  const calls = metadataCalls(viewer);
+  assert.equal(calls.length, 1, "exactly one metadata read is issued");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(calls[0]?.params)),
+    { name: "artifact_get", arguments: { artifactId: "artifact-1", metadataOnly: true } },
+    "the metadata read names the artifact and asks for metadata only",
+  );
+  assert.equal(viewer.title.hidden, true, "the title stays hidden until the metadata answers");
+  assert.equal(viewer.version.hidden, true);
+  viewer.send({
+    jsonrpc: "2.0",
+    id: calls[0]?.id,
+    result: {
+      structuredContent: {
+        artifactId: "artifact-1",
+        revisionId: "rev-1",
+        revisionNumber: 2,
+        kind: "html",
+        sha256: "abc",
+        sizeBytes: 9,
+        title: "Pricing page",
+      },
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(viewer.title.hidden, false);
+  assert.equal(viewer.titleText.textContent, "Pricing page");
+  assert.ok(String(viewer.titleIcon.innerHTML).includes("<svg"), "the kind icon rides the title");
+  assert.equal(viewer.version.hidden, false);
+  assert.equal(viewer.version.textContent, "v2");
+  assert.equal(viewer.status.textContent, "You can view");
+  assert.equal(viewer.statusIcon.hidden, false);
+  assert.equal(viewer.frame.hidden, false, "the artifact keeps rendering beside the bar");
+  assert.equal(metadataCalls(viewer).length, 1, "a second load of the same artifact asks for no second read");
+});
+
+test("a re-delivery with new bytes repopulates the bar from one fresh metadata read", async () => {
+  const viewer = openViewer(await viewerHtml());
+  const page1 = "<p>one</p>";
+  const page2 = "<p>two</p>";
+  const sha1 = digest(new TextEncoder().encode(page1));
+  const sha2 = digest(new TextEncoder().encode(page2));
+  const answer = async (call: PostedCall | undefined, payload: Record<string, unknown>): Promise<void> => {
+    assert.ok(call?.id !== undefined);
+    viewer.send({ jsonrpc: "2.0", id: call.id, result: { structuredContent: payload } });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  viewer.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", revisionId: "rev-1", sha256: sha1 } },
+  });
+  await answer(artifactReadCalls(viewer)[0], { kind: "html", sha256: sha1, contentBase64: base64(page1) });
+  assert.equal(metadataCalls(viewer).length, 1, "the first successful load asks for metadata once");
+  await answer(metadataCalls(viewer)[0], { kind: "html", title: "Plan", revisionNumber: 1 });
+  assert.equal(viewer.titleText.textContent, "Plan");
+  assert.equal(viewer.version.textContent, "v1");
+  viewer.send({
+    jsonrpc: "2.0",
+    method: "ui/notifications/tool-result",
+    params: { structuredContent: { artifactId: "artifact-1", revisionId: "rev-2", sha256: sha2 } },
+  });
+  assert.equal(viewer.title.hidden, true, "the teardown wipe clears the old title");
+  assert.equal(viewer.version.hidden, true, "the teardown wipe clears the old version");
+  await answer(artifactReadCalls(viewer)[1], { kind: "html", sha256: sha2, contentBase64: base64(page2) });
+  assert.equal(metadataCalls(viewer).length, 2, "the fresh load asks for metadata again");
+  await answer(metadataCalls(viewer)[1], { kind: "html", title: "Plan v2", revisionNumber: 2 });
+  assert.equal(viewer.title.hidden, false, "the title comes back after re-delivery");
+  assert.equal(viewer.titleText.textContent, "Plan v2");
+  assert.equal(viewer.version.hidden, false, "the version comes back after re-delivery");
+  assert.equal(viewer.version.textContent, "v2");
+  assert.equal(viewer.frame.hidden, false, "the new bytes still render");
+  assert.equal(metadataCalls(viewer).length, 2, "exactly one metadata read per fresh load");
+});
+
+test("a failed metadata read still renders the artifact without title or version", async () => {
+  const viewer = openViewer(await viewerHtml());
+  await viewer.deliver({ artifactId: "artifact-1", kind: "html", contentBase64: base64("<p>page</p>") });
+  const call = metadataCalls(viewer)[0];
+  assert.ok(call?.id !== undefined);
+  viewer.send({
+    jsonrpc: "2.0",
+    id: call.id,
+    result: { isError: true, content: [{ type: "text", text: "denied" }] },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(viewer.frame.hidden, false, "the artifact still renders");
+  assert.equal(viewer.blobs.length, 1);
+  assert.equal(viewer.title.hidden, true);
+  assert.equal(viewer.version.hidden, true);
+  assert.equal(viewer.status.textContent, "You can view");
+  assert.equal(viewer.status.className, "", "a failed metadata read is not an artifact error");
 });

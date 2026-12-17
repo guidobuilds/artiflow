@@ -30,14 +30,31 @@ export type PresenceUser = { id: string; name: string; color: string };
 
 export type CollabFallback = { reason: "unavailable" | "refused"; message: string; code?: number };
 
+export type CollabConnection = {
+  online: () => boolean;
+  subscribe: (listener: (online: boolean) => void) => () => void;
+};
+
 export type CollabSession = {
   doc: Y.Doc;
   awareness: Awareness;
   user: PresenceUser;
   url: string;
   subscribe: (listener: (fallback: CollabFallback) => void) => () => void;
+  connection?: CollabConnection;
   destroy: () => void;
 };
+
+export function awarenessPeople(awareness: Awareness): { id: string; name: string }[] {
+  const people = new Map<string, string>();
+  for (const state of awareness.getStates().values()) {
+    const user = (state as { user?: { id?: unknown; name?: unknown } } | null)?.user;
+    if (user === null || user === undefined || typeof user.id !== "string" || user.id === "") continue;
+    const name = typeof user.name === "string" && user.name.trim() !== "" ? user.name : "Someone";
+    if (!people.has(user.id)) people.set(user.id, name);
+  }
+  return [...people.entries()].map(([id, name]) => ({ id, name }));
+}
 
 export type CollabOutcome = { ok: true; session: CollabSession } | { ok: false; fallback: CollabFallback };
 
@@ -181,6 +198,17 @@ export function openCollabSession(input: OpenCollabInput): Promise<CollabOutcome
       clearTimeout(timer);
       detach();
       provider.on("closed", onClosed);
+      let online = provider.wsconnected === true;
+      const connectionListeners = new Set<(online: boolean) => void>();
+      const setOnline = (next: boolean): void => {
+        if (online === next) return;
+        online = next;
+        for (const listener of Array.from(connectionListeners)) listener(next);
+      };
+      const onStatus = ({ status }: { status: string }): void => setOnline(status === "connected");
+      const onConnectionClose = (): void => setOnline(false);
+      provider.on("status", onStatus);
+      provider.on("connection-close", onConnectionClose);
       resolve({
         ok: true,
         session: {
@@ -192,9 +220,19 @@ export function openCollabSession(input: OpenCollabInput): Promise<CollabOutcome
             listeners.add(listener);
             return () => listeners.delete(listener);
           },
+          connection: {
+            online: () => online,
+            subscribe: (listener) => {
+              connectionListeners.add(listener);
+              return () => connectionListeners.delete(listener);
+            },
+          },
           destroy: () => {
             listeners.clear();
+            connectionListeners.clear();
             provider.off("closed", onClosed);
+            provider.off("status", onStatus);
+            provider.off("connection-close", onConnectionClose);
             provider.destroy();
             awareness.destroy();
             doc.destroy();

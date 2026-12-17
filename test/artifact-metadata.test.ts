@@ -272,7 +272,12 @@ test("the owner's rename changes the title and leaves the revision, the link and
   const linkAfter = await read(`/share/${TOKEN}?meta=1`);
   assert.deepEqual(linkAfter.json, linkBefore.json, "the share link still resolves to the same revision");
   const pageAfter = await read(`/share/${TOKEN}`);
-  assert.deepEqual([pageAfter.status, pageAfter.text], [200, pageBefore.text], "and still serves the same bytes");
+  assert.equal(pageAfter.status, 200);
+  assert.equal(
+    pageAfter.text,
+    pageBefore.text.replaceAll(TITLE, RENAMED),
+    "the shell bar names the new title and the page serves the same bytes otherwise",
+  );
 
   const threadsAfter = await read(`/artifact/${ARTIFACT}/comments`);
   assert.deepEqual(threadsAfter.json, threadsBefore.json, "the comment thread is still attached and readable");

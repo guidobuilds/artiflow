@@ -153,25 +153,20 @@ test("the stage paints the draft rectangle and offers the empty state button to 
   const stage = source("stage/CanvasStage.tsx");
   assert.match(stage, /className="canvas-artboard-draft"/, "the draft rectangle is painted in the stage");
   assert.match(stage, /data-testid="canvas-artboard-draft"/);
-  assert.match(
-    stage,
-    /<p className="canvas-empty" role="status">\s*This canvas has no frames yet\./,
-    "the empty state keeps its wording",
-  );
-  assert.match(
-    stage,
-    /controls\.toolActions \? \([\s\S]*?Add artboard[\s\S]*?\) : null\}/,
-    "only an editor is offered the add artboard button",
-  );
-  assert.match(stage, /onClick=\{\(\) => onTool\("artboard"\)\}/, "the button arms the artboard tool");
+  assert.match(stage, /Draw an artboard to start/, "the editable empty state names the action");
+  assert.match(stage, /Or ask your agent to make it\./);
+  assert.match(stage, /Nothing here yet/, "the read-only empty state keeps its wording");
+  assert.match(stage, /It shows up here as soon as someone adds it\./);
+  assert.match(stage, /<CanvasEmptyState readOnly=\{readOnly\} onAddArtboard=\{\(\) => onTool\("artboard"\)\} \/>/);
+  assert.match(stage, /onClick=\{onAddArtboard\}/, "the heading arms the artboard tool");
 });
 
 test("the empty state button answers clicks even though the empty state does not", () => {
   const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
   const empty = /\.canvas-empty \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
   assert.match(empty, /pointer-events: none;/, "the empty state still lets the stage own the press");
-  const button = /\.canvas-empty-add \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
-  assert.match(button, /pointer-events: auto;/, "the button takes the click back");
+  const button = /\.canvas-empty-action \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
+  assert.match(button, /pointer-events: auto;/, "the heading takes the click back");
   assert.match(css, /\.canvas-artboard-draft \{[\s\S]*?\n\}/, "the draft rectangle has its own look");
 });
 
@@ -183,5 +178,5 @@ test("the workspace takes the tool from the gestures and tells them the active p
     /useLayoutEffect\(\(\) => claimPage\(page\?\.id \?\? null\), \[claimPage, page\?\.id\]\);/,
     "the gestures know the page before the next press",
   );
-  assert.match(workspace, /onTool=\{setTool\}/, "the stage and the pill switch the same tool");
+  assert.match(workspace, /onTool=\{onTool\}/, "the stage and the tools bar switch the same tool");
 });

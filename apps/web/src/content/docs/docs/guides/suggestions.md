@@ -21,22 +21,24 @@ someone accepts the proposal. This guide reviews and decides open suggestions on
 
 ## Steps
 
-1. Open the Doc on the tab the suggestion targets. A pencil button appears in the top bar when that
-   tab has open suggestions, labelled **1 open suggestion** or **3 open suggestions**.
-2. Choose the pencil. The **Open suggestions** panel lists each proposal with its author, **Agent** or
-   **Person**, and the date.
+1. Open the Doc on the tab the suggestion targets. The **Suggestions** button sits at the end of the
+   floating tools bar and always shows; when that tab has open suggestions it carries their count.
+2. Choose **Suggestions**. The **Suggestions** panel lists each proposal as a card with its author,
+   **Agent** or **Person**, and the date.
 3. Read the card. It names the operation, **Replace**, **Insert**, **Delete** or **Move**, the line it
    targets and the proposed text.
-4. Choose **Accept** to apply the proposal to the current tab, or **Reject** to keep the document as
-   it is. Accepting reloads the document with the change applied.
-5. Choose **Withdraw** to remove a proposal you wrote. It is offered only on your own open proposals.
+4. Choose the check to accept the proposal and apply it to the current tab, or the cross to reject it
+   and keep the document as it is. Accepting reloads the document with the change applied. Only an
+   owner or editor sees these two actions.
+5. Choose the undo action to withdraw a proposal you wrote. It is offered only on your own open
+   proposals.
 6. Choose **Refresh suggestions** to check for a proposal that arrived while the panel was open.
 
 ## Verify it worked
 
-- [ ] Accepting changed the document and raised the version badge by one.
+- [ ] Accepting changed the document and raised the version button by one.
 - [ ] Rejecting left the text unchanged and removed the card.
-- [ ] The top-bar count went down, and **No open suggestions on this tab.** appears when none is left.
+- [ ] The **Suggestions** count went down, and **No open suggestions on this tab.** appears when none is left.
 - [ ] Reloading the Doc shows the same result.
 
 ## Troubleshooting
@@ -47,7 +49,7 @@ someone accepts the proposal. This guide reviews and decides open suggestions on
 | **The suggestion changed since this page loaded. Reload it and decide again.**                       | The proposal was decided or replaced elsewhere    | Reload the page and review the current list             |
 | **This suggestion was already decided. Reload the document to see its outcome.**                     | Someone accepted or rejected it first             | Reload the document                                     |
 | **You can read this document but not review its suggestions.**                                       | The account cannot edit this Doc                  | Ask the owner to decide, or to share edit access        |
-| The pencil does not appear                                                                           | The tab has no open suggestion                    | Switch tabs; a suggestion belongs to the tab it targets |
+| The count does not appear on **Suggestions**                                                         | The tab has no open suggestion                    | Switch tabs; a suggestion belongs to the tab it targets |
 
 ## Related
 

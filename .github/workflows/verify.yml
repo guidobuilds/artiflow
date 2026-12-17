@@ -52,6 +52,10 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+
       - name: OpenAPI drift
         run: |
           bun run openapi:generate

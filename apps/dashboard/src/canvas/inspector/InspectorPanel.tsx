@@ -1,26 +1,46 @@
 import type { ReactNode } from "react";
+import type { ControlState } from "@artiflow/domain/artifact-controls";
 
-import { ToolbarButton } from "@/components/ui/toolbar.tsx";
+import { ArtifactPanel } from "@/components/chrome/artifact-panel.tsx";
+import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
+
+const SECTION_TITLE = "mt-[18px] mb-2 text-[13px] font-semibold";
+
+export type InspectorArrange = {
+  readonly count: number;
+  readonly control: ControlState;
+  readonly onBringToFront: () => void;
+  readonly onSendToBack: () => void;
+  readonly onDelete: () => void;
+};
 
 export function InspectorPanel({
   label,
   title,
   detail,
+  flush = false,
   onClose,
   onBlurOutside,
+  arrange,
   children,
 }: {
   label: string;
   title: string;
   detail?: string;
+  flush?: boolean;
   onClose: () => void;
   onBlurOutside?: () => void;
-  children: ReactNode;
+  arrange?: InspectorArrange;
+  children?: ReactNode;
 }) {
+  const reason = arrange?.control.kind === "blocked" ? arrange.control.reason : undefined;
   return (
-    <aside
-      aria-label={label}
-      className="canvas-inspector flex flex-col p-0"
+    <ArtifactPanel
+      id="canvas-inspector"
+      title={title}
+      label={label}
+      detail={detail}
+      onClose={onClose}
       onBlur={(event) => {
         if (onBlurOutside === undefined) return;
         const next = event.relatedTarget;
@@ -28,14 +48,42 @@ export function InspectorPanel({
         onBlurOutside();
       }}
     >
-      <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-bg-raised pr-1.5 pl-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[13px] font-semibold text-fg">{title}</h2>
-          {detail === undefined ? null : <p className="truncate font-mono text-[11px] text-fg-subtle">{detail}</p>}
-        </div>
-        <ToolbarButton label="Close inspector" icon="x" shortcut="Esc" onClick={onClose} />
-      </header>
-      <div className="flex min-h-0 flex-col gap-4 px-4 py-4">{children}</div>
-    </aside>
+      <div className={flush ? "flex min-h-0 flex-col" : "flex min-h-0 flex-col gap-4 py-4"}>
+        {children}
+        {arrange === undefined || arrange.control.kind === "absent" ? null : (
+          <section className="flex flex-col" aria-label="Arrange">
+            <h3 className={SECTION_TITLE}>Arrange</h3>
+            <p aria-live="polite" className="mt-0 mb-2 text-[12px] text-fg-muted">
+              {arrange.count} selected
+            </p>
+            <Toolbar label="Arrange">
+              <ToolbarButton
+                label="Bring selection to front"
+                icon="front"
+                size="sm"
+                disabledReason={reason}
+                onClick={arrange.onBringToFront}
+              />
+              <ToolbarButton
+                label="Send selection to back"
+                icon="back"
+                size="sm"
+                disabledReason={reason}
+                onClick={arrange.onSendToBack}
+              />
+              <ToolbarButton
+                label="Delete selection"
+                icon="trash"
+                tone="danger"
+                shortcut="Del"
+                size="sm"
+                disabledReason={reason}
+                onClick={arrange.onDelete}
+              />
+            </Toolbar>
+          </section>
+        )}
+      </div>
+    </ArtifactPanel>
   );
 }

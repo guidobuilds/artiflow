@@ -14,9 +14,12 @@ test("the hidden comments container stays mounted and a display rule cannot revi
   assert.match(css, /@import "tailwindcss";/, "preflight supplies [hidden] { display: none !important }");
 });
 
-test("the floating toggle lives in #docshell, never inside the #viewer-comments host it hides", () => {
+test("the comments control rides the server bar, never inside the #viewer-comments host it hides", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
+  const panel = read("../apps/api/src/viewer/chrome/panel.ts");
+  const cells = read("../apps/api/src/viewer/chrome/shell-cells.ts");
   assert.match(viewer, /const shell = document\.getElementById\("docshell"\)/);
-  assert.match(viewer, /shell\.append\(node\)/);
-  assert.equal(/host\.append\(node\)/.test(viewer), false);
+  assert.match(cells, /id: "comments"/, "the comments cell lives in the top bar");
+  assert.match(panel, /id="vcomments-panel"/, "the panel holds the host");
+  assert.equal(/viewerToggleHost/.test(viewer), false, "no floating toggle is mounted beside the host");
 });

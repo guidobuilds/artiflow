@@ -260,7 +260,11 @@ test("a deck is the fourth kind with its own icon, plural and slide anchor", () 
   assert.equal(wireNameFor("deck"), "deck", "the wire value is the kind itself");
   assert.equal(viewerFor("deck"), "scene", "a deck is rendered by the scene renderer");
   assert.equal(capabilities.comments, true);
-  assert.deepEqual(capabilities.anchors, ["slide-point"], "a deck anchors a comment to a slide");
+  assert.deepEqual(
+    capabilities.anchors,
+    ["slide-point", "artboard-point"],
+    "a deck anchors a comment to a slide or its HTML slide artboard",
+  );
   assert.equal(capabilities.agentWrite, "replace-document");
   assert.equal(capabilities.appEdit, false, "the deck editor is a later slice");
   assert.deepEqual(extensionsFor("deck"), [".deck"]);
@@ -273,10 +277,12 @@ test("a deck is the fourth kind with its own icon, plural and slide anchor", () 
   assert.equal(new Set(icons).size, icons.length, "no kind borrows another kind's icon");
 });
 
-test("a deck accepts the slide anchor and refuses the canvas one", () => {
-  assert.deepEqual(anchorKindsFor("deck"), ["slide-point"]);
+test("a deck accepts slide and artboard anchors and refuses the canvas-only ones", () => {
+  assert.deepEqual(anchorKindsFor("deck"), ["slide-point", "artboard-point"]);
   assert.equal(anchorKindAllowed("deck", "slide-point"), true);
+  assert.equal(anchorKindAllowed("deck", "artboard-point"), true, "an HTML slide takes an artboard anchor");
   assert.equal(anchorKindAllowed("deck", "board-point"), false, "a deck is not a board");
+  assert.equal(anchorKindAllowed("deck", "interior-point"), false, "a deck keeps slides, not editable artboards");
   assert.equal(anchorKindAllowed("canvas", "slide-point"), false, "a canvas is not a deck");
   const anchor: SlidePointAnchor = { kind: "slide-point", slideId: "home", nodeId: "card", x: 0.25, y: 0.5 };
   assert.equal(anchorShapeIsValid(anchor), true);
@@ -496,10 +502,10 @@ test("a deck draws a slide-anchored pin and lists a thread with no node", () => 
 });
 
 const CANVAS_GOLDEN = {
-  first: "a069706942d7e8e33911031d49bc276dae0f43ba855fdad07f7c7d9946866c6c",
-  second: "0b6aad6aec39626c8f63d67021460b56cca8b388a28045081f096b89a19e1f05",
-  pinned: "1856136c40e006163bc0958a1aa38c5de325ba163d1b5ba7da017ea4b2dc71ed",
-  empty: "a9dc76b6d56a5d8bd2559bab546d63736827d5c386ab974a115ff5c7865bf679",
+  first: "2b2f6c64a9b63eac9a8dd87615dca2a8da8cec5921e1155d10ad1d8cca057ced",
+  second: "09ed7216358b86ab5964d4b335505d2b84e4bb2ac06da22ba3d059a803d7e564",
+  pinned: "c9c4a929216d603e646b225c407cbbc5272635d228af218910af83fbd79964f3",
+  empty: "ed1fba0b2ccc6a714a954c0394ceca8af4e71fae27497652201eeeff0723f026",
 };
 
 const canvasScene = scene(

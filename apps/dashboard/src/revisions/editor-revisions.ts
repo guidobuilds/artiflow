@@ -1,6 +1,6 @@
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
-
-import { compareRevisionsAllowed } from "./revision-access.ts";
 
 export type RevisionDocument = {
   artifactId: string;
@@ -16,9 +16,6 @@ export type EditorRevisionMode = {
   readOnly: boolean;
   autosave: boolean;
   collab: boolean;
-  comments: "editable" | "read-only";
-  compare: boolean;
-  restore: boolean;
 };
 
 export const REVISION_NOT_FOUND_CODE = "revision_not_found";
@@ -56,8 +53,80 @@ export function editorRevisionMode(input: {
     readOnly: !writable,
     autosave: writable,
     collab: writable,
-    comments: writable ? "editable" : "read-only",
-    compare: compareRevisionsAllowed(input.kind),
-    restore: input.canEdit && pinned,
   };
+}
+
+export type EditorWriteState = { readonly status: string; readonly code?: string };
+
+export const permissionRefusedOf = (state: EditorWriteState, notice: { readonly reason: string } | null): boolean =>
+  state.status === "readonly" || notice?.reason === "refused";
+
+export const editorRoleOffersEditing = (role: ArtifactAccess): boolean =>
+  artifactControlsOf({
+    access: role,
+    artifact: "markdown",
+    entry: "app",
+    phase: "ready",
+    playing: false,
+    agentWorking: false,
+    step: null,
+    fixedWidth: false,
+  }).edit.kind !== "absent";
+
+export const editRefusedOf = (state: EditorWriteState, role: ArtifactAccess): boolean =>
+  state.status === "conflict" ||
+  state.status === "restoring" ||
+  state.code === "reload_required" ||
+  (state.status === "readonly" && editorRoleOffersEditing(role));
+
+export const permissionRereadOnce = (read: () => void): (() => void) => {
+  let requested = false;
+  return () => {
+    if (requested) return;
+    requested = true;
+    read();
+  };
+};
+
+export function restoreExpectedRevisionOf(input: {
+  pinned: boolean;
+  collaborative: boolean;
+  hasLocalSession: boolean;
+  currentRevisionId: string | null;
+  knownRevisionId: string | null;
+}): string | null {
+  if (input.pinned) return input.currentRevisionId ?? input.knownRevisionId;
+  if (input.collaborative || input.hasLocalSession) return input.knownRevisionId;
+  return input.currentRevisionId ?? input.knownRevisionId;
+}
+
+export function activeDocumentCollab<T extends { tabId: string }>(input: {
+  collaborative: boolean;
+  collab: T | null;
+  tabId: string;
+}): T | null {
+  return input.collaborative && input.collab !== null && input.collab.tabId === input.tabId ? input.collab : null;
+}
+
+export function documentRestoreBlockedReason(input: { busy: boolean; reloadRequired: boolean }): string | null {
+  if (input.busy) return "One moment";
+  if (input.reloadRequired) return "Reload the page first";
+  return null;
+}
+
+export function restoredDocumentState<T extends { revisionId: string | null; revisionNumber: number }>(
+  state: T,
+  restored: { revisionId: string; revisionNumber: number },
+): T {
+  return { ...state, revisionId: restored.revisionId, revisionNumber: restored.revisionNumber };
+}
+
+export function documentRevisionNumberOf(input: {
+  pinned: boolean;
+  initial: number;
+  reported: number | null | undefined;
+  current: number | null | undefined;
+}): number {
+  if (input.pinned) return input.reported ?? input.initial;
+  return Math.max(input.initial, input.reported ?? 0, input.current ?? 0);
 }

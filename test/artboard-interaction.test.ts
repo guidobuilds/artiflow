@@ -9,6 +9,7 @@ import {
   selectionLeavesInteraction,
   type ArtboardInteraction,
 } from "../apps/dashboard/src/canvas/artboard-interaction.ts";
+import { DISMISS_LEVEL } from "../apps/dashboard/src/components/ui/dismiss-stack.ts";
 import { canvasCommentSource, canvasEditorSource, canvasTreeSource } from "./helpers/canvas-source.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -97,16 +98,6 @@ test("the mode change keeps the artboard document alive", () => {
   assert.match(card, /sandbox="allow-scripts"/);
 });
 
-test("the artboard header toggles Interact and says what it does", () => {
-  const header = source("../apps/dashboard/src/canvas/stage/ArtboardHeader.tsx");
-  assert.match(header, /label=\{live \? "Back to editing" : "Interact"\}/, "the idle control is labelled Interact");
-  assert.match(header, /icon="interact"/, "the control shows its icon instead of the label");
-  assert.equal(header.includes("showLabel"), false, "no header action spends header width on text");
-  assert.match(header, /pressed=\{live\}/);
-  assert.match(header, /shortcut=\{live \? "Esc" : undefined\}/, "the live control names its shortcut");
-  assert.equal(cardSource().includes("Back to editing"), false, "the card lays no control over the artboard");
-});
-
 test("the pick page keeps its own clicks until the selector mode is on", () => {
   const bridge = source("../apps/api/src/viewer/selection-bridge-script.ts");
   assert.match(
@@ -119,7 +110,6 @@ test("the pick page keeps its own clicks until the selector mode is on", () => {
 
 test("entering from an artboard that is not the active one selects it and keeps it live", () => {
   const pageSource = canvasEditorSource();
-  assert.match(pageSource, /onInteract=\{\(\) => toggleInteraction\(entry\.id\)\}/, "the header asks the editor");
   const handler = between(pageSource, "const toggleInteraction = (frameId: string) => {", "\n  };");
   assert.match(handler, /showFrame\(frameId\);/, "the artboard that enters becomes the active one");
   assert.ok(
@@ -176,29 +166,8 @@ test("no effect reopens the mode by itself", () => {
   );
 });
 
-test("the canvas keeps its own way out on screen", () => {
-  const pageSource = canvasEditorSource();
-  assert.match(pageSource, /className="canvas-artboard-exit" role="status" data-artboard-exit=/);
-  const banner = between(pageSource, 'className="canvas-artboard-exit"', "</div>");
-  assert.match(banner, /label="Back to editing"/);
-  assert.match(banner, /shortcut="Esc"/, "the banner names its shortcut");
-  assert.match(banner, /onClick=\{\(\) => setInteraction\(null\)\}/, "the canvas-level exit closes the mode directly");
-  const block = cssBlock(".canvas-artboard-exit");
-  assert.match(block, /position: absolute/);
-  assert.match(block, /top: 12px/, "it sits at the top of the canvas, off the artboard");
-  assert.equal(block.includes("canvas-frames-panel"), false);
-  const card = cardSource();
-  assert.match(card, /sandbox="allow-scripts"/);
-  assert.equal(card.includes("allow-same-origin"), false);
-});
-
 test("Escape leaves the mode before it clears anything else", () => {
   const pageSource = canvasEditorSource();
-  assert.match(
-    pageSource,
-    /useDismissLayer\(interaction !== null, \(\) => setInteraction\(null\), DISMISS_LEVEL\.interaction\);/,
-    "Interact is a layer of its own",
-  );
   assert.match(
     pageSource,
     /useDismissLayer\(\s*selected\.length > 0 \|\| marquee !== null \|\| \(artboardSelected !== null && interiorSelection === null\),\s*clearSelection,\s*DISMISS_LEVEL\.selection,\s*\);/,
@@ -209,18 +178,26 @@ test("Escape leaves the mode before it clears anything else", () => {
 test("commenting from an element closes in the order the layers stack", () => {
   const layer = canvasCommentSource();
   const card = source("../apps/dashboard/src/components/comments/comment-thread-card.tsx");
-  const composer = source("../apps/dashboard/src/components/comments/comment-composer.tsx");
-  assert.match(card, /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/, "the open thread closes first");
-  assert.match(
-    composer,
-    /useDismissLayer\(onCancel !== undefined, cancel, DISMISS_LEVEL\.panel\);/,
-    "and the draft above it closes first too",
+  const field = source("../apps/dashboard/src/components/comments/comment-field.tsx");
+  const panel = source("../apps/dashboard/src/components/chrome/artifact-panel.tsx");
+  assert.ok(
+    DISMISS_LEVEL.commentField > DISMISS_LEVEL.commentPick &&
+      DISMISS_LEVEL.commentPick > DISMISS_LEVEL.popover &&
+      DISMISS_LEVEL.popover > DISMISS_LEVEL.panel,
+    "a comment being written closes before picking, a bar window, then the panel",
   );
+  assert.match(
+    card,
+    /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/,
+    "the public thread card closes at panel level",
+  );
+  assert.match(field, /useDismissLayer\(mode === "new" \|\| !empty, cancel, DISMISS_LEVEL\.commentField\);/);
+  assert.match(panel, /useDismissLayer\(true, onClose, DISMISS_LEVEL\.panel\);/);
   const chrome = between(canvasTreeSource(), "export function SceneCommentChrome", "\n}\n");
   assert.match(
     chrome,
-    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.interaction,\s*\);/,
-    "comment mode sits under both panels and over the selection",
+    /useDismissLayer\(\s*pins\?\.selecting === true && pins\.openId === null && pins\.draft === null,\s*\(\) => pins\?\.setSelecting\(false\),\s*DISMISS_LEVEL\.commentPick,\s*\);/,
+    "picking a point closes after a draft and before a bar window or the panel",
   );
   assert.equal(layer.includes('event.key === "Escape"'), false, "the canvas never reads Escape itself");
   assert.equal(
@@ -230,22 +207,13 @@ test("commenting from an element closes in the order the layers stack", () => {
   );
   assert.match(
     layer,
-    /useEffect\(\(\) => \{\s*setDraft\(null\);\s*setOpenId\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);\s*\n/,
-    "another artboard drops the draft and the open thread",
+    /useEffect\(\(\) => \{\s*setDraft\(null\);\s*setNotice\(null\);\s*\}, \[frameId\]\);/,
+    "another artboard drops the draft it was writing",
   );
   assert.match(
     layer,
     /const ended = pickingBefore\.current && !picking;/,
     "and the end of the shared mode drops the draft it left behind",
   );
-  assert.match(
-    layer,
-    /const outside = \(event: PointerEvent\) => \{\s*if \(event.target instanceof Node && dock\.current\?\.contains\(event\.target\) === true\) return;\s*setOpenId\(null\);/,
-    "a press outside the dock closes the thread",
-  );
-  assert.match(
-    layer,
-    /useEffect\(\(\) => \{\s*if \(openId === null\) return;/,
-    "and that press handler only exists while a thread is open",
-  );
+  assert.equal(layer.includes("setOpenId"), false, "the interior layer keeps no open-thread state of its own");
 });

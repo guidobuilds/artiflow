@@ -1,4 +1,5 @@
 import { wireNameFor } from "@artiflow/domain/kinds";
+import { DEFAULT_SHARE_ROLE, isShareRole, type ShareRole } from "@artiflow/contracts/shares";
 
 export type AuthRole = "member" | "administrator";
 export type AuthUser = { id: string; name: string; email: string; image: string | null; role?: AuthRole };
@@ -424,7 +425,8 @@ export async function fetchSharedArtifacts(): Promise<SharedLibraryResult> {
   return rows ? { ok: true, value: rows } : { ok: false, error: LIBRARY_FAILED, signInRequired: false };
 }
 
-export type ShareGrant = { id: string; email: string; createdLabel: string };
+export type ShareGrant = { id: string; email: string; createdLabel: string; role: ShareRole };
+export type ShareRoleChange = { id: string; role: ShareRole };
 export type PublicLinkRow = {
   id: string;
   createdLabel: string;
@@ -449,13 +451,19 @@ const SHARE_MESSAGES: Record<string, string> = {
   invalid_email: "Enter one valid email address, then try again.",
   recipient_not_found: "No user with that email address has an account here.",
   invalid_recipient: "You cannot share an artifact with your own account.",
-  already_shared: "That account can already read this artifact.",
+  already_shared: "That account already has access. Change its role in the list.",
+  invalid_role: "That role is not available. Nothing was changed.",
   not_found: "This artifact is not yours, or it no longer exists.",
 };
 const DELETE_GONE = "This artifact was already deleted, or it is not yours. The list is reloaded instead of guessed.";
 
 export function shareMessage(code: string): string {
   return SHARE_MESSAGES[code] ?? MANAGE_FAILED;
+}
+
+export function shareEmailLooksValid(email: string): boolean {
+  const value = email.trim();
+  return value.length >= 3 && value.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(value);
 }
 
 const failure = (code: string, error: string, signInRequired = false): Failure => ({
@@ -506,7 +514,9 @@ function toShareGrant(value: unknown): ShareGrant | null {
   if (!isRecord(value)) return null;
   const email = isRecord(value.sharedWith) ? value.sharedWith.email : undefined;
   if (typeof value.id !== "string" || value.id === "" || typeof email !== "string" || email === "") return null;
-  return { id: value.id, email, createdLabel: dayLabel(value.createdAt) };
+  const role = value.role === undefined ? DEFAULT_SHARE_ROLE : isShareRole(value.role) ? value.role : null;
+  if (role === null) return null;
+  return { id: value.id, email, createdLabel: dayLabel(value.createdAt), role };
 }
 function toLinkRow(value: unknown): PublicLinkRow | null {
   if (!isRecord(value) || typeof value.id !== "string" || value.id === "") return null;
@@ -562,8 +572,32 @@ export const setLinkShowComments = (artifactId: string, linkId: string, showComm
 export const rotateLink = (artifactId: string, linkId: string) =>
   manageRequest(`${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}/rotate`, "POST", parseReveal);
 
-export async function createShare(artifactId: string, email: string): Promise<ManageResult<ShareGrant>> {
-  const result = await manageRequest(pathOf(artifactId, "/shares"), "POST", toShareGrant, { email });
+function toShareRoleChange(value: unknown): ShareRoleChange | null {
+  if (!isRecord(value) || typeof value.id !== "string" || value.id === "") return null;
+  return isShareRole(value.role) ? { id: value.id, role: value.role } : null;
+}
+
+export async function createShare(
+  artifactId: string,
+  email: string,
+  role: ShareRole = DEFAULT_SHARE_ROLE,
+): Promise<ManageResult<ShareGrant>> {
+  const result = await manageRequest(pathOf(artifactId, "/shares"), "POST", toShareGrant, { email, role });
+  const keep = result.ok || ["network", "unauthorized", "unreadable_answer"].includes(result.code);
+  return keep ? result : { ...result, error: shareMessage(result.code) };
+}
+
+export async function updateShareRole(
+  artifactId: string,
+  shareId: string,
+  role: ShareRole,
+): Promise<ManageResult<ShareRoleChange>> {
+  const result = await manageRequest(
+    `${pathOf(artifactId, "/shares")}/${encodeURIComponent(shareId)}`,
+    "PATCH",
+    toShareRoleChange,
+    { role },
+  );
   const keep = result.ok || ["network", "unauthorized", "unreadable_answer"].includes(result.code);
   return keep ? result : { ...result, error: shareMessage(result.code) };
 }
@@ -583,68 +617,6 @@ export async function pressDelete(
 ): Promise<{ state: DeleteConfirm; result: ManageResult<"deleted"> | null }> {
   if (state === "idle") return { state: "armed", result: null };
   return { state: "armed", result: await remove() };
-}
-
-export type TokenReveal = { kind: "hidden" } | { kind: "revealed"; url: string; token: string };
-export const HIDDEN_REVEAL: TokenReveal = { kind: "hidden" };
-export const revealToken = (link: RevealedLink): TokenReveal => ({
-  kind: "revealed",
-  url: link.url,
-  token: link.token,
-});
-export const dismissToken = (): TokenReveal => HIDDEN_REVEAL;
-export function tokenNotice(state: TokenReveal): { url: string; warning: string } | null {
-  return state.kind === "revealed"
-    ? {
-        url: state.url,
-        warning: "This URL is shown once and is never stored. After you dismiss it, rotate the link to get a new one.",
-      }
-    : null;
-}
-
-export type RevisionOption = { id: string; number: number; createdLabel: string };
-
-const toRevisionOption = (value: unknown): RevisionOption | null =>
-  isRecord(value) && typeof value.id === "string" && value.id !== "" && typeof value.revisionNumber === "number"
-    ? { id: value.id, number: value.revisionNumber, createdLabel: dayLabel(value.createdAt) }
-    : null;
-
-export function parseRevisionList(body: unknown): RevisionOption[] | null {
-  if (!isRecord(body) || !Array.isArray(body.revisions)) return null;
-  const rows = body.revisions.map(toRevisionOption);
-  return rows.every((row) => row !== null) ? rows : null;
-}
-
-export const listRevisions = (artifactId: string) =>
-  manageRequest(pathOf(artifactId, "/revisions"), "GET", parseRevisionList);
-
-export type RestoredRevision = { revisionId: string; revisionNumber: number };
-
-export const RESTORE_CONFLICT =
-  "Someone published while you were deciding, so this restore was refused. You are being taken to the version that is current now.";
-export const RESTORE_PENDING =
-  "This design has unpublished draft changes, so a restore would discard them. Publish or reset the draft first.";
-
-export async function restoreRevision(
-  artifactId: string,
-  revisionId: string,
-  expectedRevisionId: string,
-): Promise<ManageResult<RestoredRevision>> {
-  const result = await manageRequest(
-    `${pathOf(artifactId, "/revisions")}/${encodeURIComponent(revisionId)}/restore`,
-    "POST",
-    (body) =>
-      isRecord(body) && typeof body.revisionId === "string" && typeof body.revisionNumber === "number"
-        ? { revisionId: body.revisionId, revisionNumber: body.revisionNumber }
-        : null,
-    { expectedRevisionId },
-  );
-  if (result.ok) return result;
-  if (result.code === "restore_pending_changes") return { ...result, error: RESTORE_PENDING };
-  if (result.code === "concurrent_edit") return { ...result, error: RESTORE_CONFLICT };
-  if (result.code === "revision_not_found")
-    return { ...result, error: "That version is not in this artifact's history." };
-  return result;
 }
 
 export type InvitationPreview = { email: string };

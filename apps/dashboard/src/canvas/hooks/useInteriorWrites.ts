@@ -83,10 +83,12 @@ export function useInteriorWrites({
   artifactId,
   frame,
   session,
+  frameOf,
 }: {
   artifactId: string;
   frame: SceneFrame | null;
   session: { readonly current: SceneAutosave | null };
+  frameOf?: (frameId: string) => SceneFrame | null;
 }) {
   const channel = interiorChannel(artifactId);
   const [status, setStatus] = useState<InteriorWriteStatus>(channel.status);
@@ -94,6 +96,8 @@ export function useInteriorWrites({
   const [notice, setNotice] = useState<string | null>(channel.notice);
   const [written, setWritten] = useState<ReadonlyMap<string, InteriorWrittenFrame>>(() => new Map(channel.written));
   const frameRef = useRef<SceneFrame | null>(frame);
+  const frameOfRef = useRef(frameOf);
+  frameOfRef.current = frameOf;
   const transport = useRef<InteriorWriteTransport | null>(null);
   const boundDigests = useRef(new Map<string, string>());
   const picking = useRef<Promise<void>>(Promise.resolve());
@@ -245,13 +249,19 @@ export function useInteriorWrites({
     [channel],
   );
 
+  const frameFor = useCallback((frameId: string | undefined): SceneFrame | null => {
+    if (frameId === undefined) return frameRef.current;
+    const known = frameOfRef.current?.(frameId) ?? null;
+    if (known !== null) return known;
+    return frameRef.current?.id === frameId ? frameRef.current : null;
+  }, []);
   const enqueue = useCallback(
-    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null) => {
-      const target = frameRef.current;
+    (ops: readonly ArtboardOp[], fallback: readonly ArtboardOp[] | null = null, frameId?: string) => {
+      const target = frameFor(frameId);
       if (!interiorFrameWritable(target) || ops.length === 0) return;
       if (channel.failed === null && !channel.paused) publishStatus("saving", null);
       picking.current = picking.current.then(async () => {
-        const opened = frameRef.current;
+        const opened = frameFor(frameId);
         if (!interiorFrameWritable(opened) || opened.id !== target.id) return;
         const resolved = await resolveDigest(opened.id);
         const digest = interiorWriteDigestOf(channel.written.get(opened.id)?.to ?? null, resolved);
@@ -276,7 +286,7 @@ export function useInteriorWrites({
         void drain();
       });
     },
-    [channel, drain, publishStatus, resolveDigest, session],
+    [channel, drain, frameFor, publishStatus, resolveDigest, session],
   );
 
   const sendUnconfirmed = useCallback(

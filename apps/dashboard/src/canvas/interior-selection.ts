@@ -165,6 +165,9 @@ export type InteriorTextToolbarGeometry = {
 };
 
 export type InteriorBridgeChannel = {
+  readonly sourceKey?: string | null;
+  readonly nonce?: string;
+  readonly loaded?: () => boolean;
   readonly hitTest: (requestId: string, point: InteriorPoint) => void;
   readonly snapshot: (requestId: string) => void;
   readonly patch: (requestId: string, request: InteriorPatchRequest) => void;

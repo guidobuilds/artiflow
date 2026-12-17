@@ -18,7 +18,7 @@ export function ElementBar({
   anchor,
   inverse,
   busy,
-  readOnly,
+  writeReason,
   canSelectParent,
   canEditText,
   onSelectParent,
@@ -33,7 +33,7 @@ export function ElementBar({
   anchor: "above" | "below";
   inverse: number;
   busy: boolean;
-  readOnly: boolean;
+  writeReason: string | null;
   canSelectParent: boolean;
   canEditText: boolean;
   onSelectParent: () => void;
@@ -41,7 +41,7 @@ export function ElementBar({
   onInsert: (kind: InteriorInsertKind) => void;
   onStructure: (op: InteriorStructureOp) => void;
 }) {
-  const blocked = readOnly ? "This design is read only" : busy ? "Working…" : undefined;
+  const blocked = writeReason ?? (busy ? "Working…" : undefined);
   const label = `Element actions for ${tag}`;
   const identity = `${tag}|${left}|${top}`;
   const [open, setOpen] = useState(false);
@@ -71,11 +71,13 @@ export function ElementBar({
         onOpenChange={setOpen}
         side={anchor === "above" ? "top" : "bottom"}
         className="p-[3px]"
-        trigger={<ToolbarButton label={label} icon="more" pressed={open} />}
+        trigger={<ToolbarButton label={label} icon="more" pressed={open} size="sm" />}
       >
         <div ref={panelRef} tabIndex={-1} className="outline-none" onPointerDown={(event) => event.stopPropagation()}>
           <Toolbar label={label}>
-            {canSelectParent ? <ToolbarButton label="Select parent" icon="parent" onClick={onSelectParent} /> : null}
+            {canSelectParent ? (
+              <ToolbarButton label="Select parent" icon="parent" onClick={onSelectParent} size="sm" />
+            ) : null}
             {canEditText ? (
               <ToolbarButton
                 label="Edit text"
@@ -83,6 +85,7 @@ export function ElementBar({
                 shortcut="Enter"
                 disabledReason={blocked}
                 onClick={onEditText}
+                size="sm"
               />
             ) : null}
             <DropdownMenu
@@ -93,6 +96,7 @@ export function ElementBar({
                   icon="plus"
                   disabledReason={blocked}
                   trailing={<Icon name="chev" className="size-3" />}
+                  size="sm"
                 />
               }
             >
@@ -100,7 +104,7 @@ export function ElementBar({
                 <DropdownMenuItem
                   key={action.id}
                   icon={action.icon}
-                  disabled={blocked !== undefined}
+                  disabledReason={blocked}
                   onSelect={() => onInsert(action.id)}
                 >
                   {action.label}
@@ -114,6 +118,7 @@ export function ElementBar({
               shortcut="⌘D"
               disabledReason={blocked}
               onClick={() => onStructure("duplicate")}
+              size="sm"
             />
             <ToolbarButton
               label="Delete"
@@ -122,6 +127,7 @@ export function ElementBar({
               shortcut="Del"
               disabledReason={blocked}
               onClick={() => onStructure("remove")}
+              size="sm"
             />
           </Toolbar>
         </div>

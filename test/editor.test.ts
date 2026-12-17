@@ -40,125 +40,127 @@ test("editor selection block indexes map stored noncanonical markdown without ed
   }
 });
 
-test("fixed toolbar exposes the exact ordered groups and labeled commands", () => {
-  assert.ok("toolbarGroups" in insertMenu);
+test("the bar commands expose the exact ordered labels, icons and shortcuts", () => {
+  assert.ok("editorCommands" in insertMenu);
   assert.deepEqual(
-    insertMenu.toolbarGroups.map((g) => [g.label, g.entries.map((e) => [e.command, e.label])]),
+    insertMenu.editorCommands.map((entry) => [entry.id, entry.label, entry.icon, entry.shortcut ?? null]),
     [
-      [
-        "History",
-        [
-          ["undo", "Undo"],
-          ["redo", "Redo"],
-        ],
-      ],
-      ["Block type", [["blockType", "Block type"]]],
-      [
-        "Text formatting",
-        [
-          ["toggleBold", "Bold"],
-          ["toggleItalic", "Italic"],
-          ["toggleStrike", "Strikethrough"],
-          ["toggleCode", "Inline code"],
-        ],
-      ],
-      [
-        "Lists",
-        [
-          ["toggleBulletList", "Bulleted list"],
-          ["toggleOrderedList", "Numbered list"],
-          ["toggleTaskList", "Checklist"],
-        ],
-      ],
-      [
-        "Insert",
-        [
-          ["setLink", "Link"],
-          ["setImage", "Image"],
-          ["insertTable", "Table"],
-          ["setHorizontalRule", "Divider"],
-        ],
-      ],
+      ["undo", "Undo", "undo", "⌘Z"],
+      ["redo", "Redo", "redo", "⇧⌘Z"],
+      ["toggleBold", "Bold", "bold", "⌘B"],
+      ["toggleItalic", "Italic", "italic", "⌘I"],
+      ["toggleStrike", "Strikethrough", "strike", null],
+      ["toggleCode", "Code", "code", null],
+      ["toggleBulletList", "Bullet list", "list", null],
+      ["toggleOrderedList", "Numbered list", "numbers", null],
+      ["toggleTaskList", "Task list", "check", null],
+      ["setLink", "Link", "link", "⌘K"],
+      ["setImage", "Image", "image", null],
+      ["insertTable", "Table", "grid", null],
+      ["setHorizontalRule", "Divider", "divider", null],
     ],
   );
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  const toolbar = readFileSync(
-    new URL("../apps/dashboard/src/components/editor/formatting-toolbar.tsx", import.meta.url),
+  const bar = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/document-bar.tsx", import.meta.url),
     "utf8",
   );
-  assert.ok(page.indexOf("<DocumentFormattingToolbar") < page.indexOf("className={`editor-workspace"));
-  assert.match(toolbar, /<div role="toolbar" aria-label="Document formatting" className="editor-formatting">/);
-  assert.match(toolbar, /toolbarGroups\.map/);
-  assert.match(toolbar, /aria-pressed=\{entry\.active \? !!active\?\.\[entry\.command\] : undefined\}/);
-  assert.doesNotMatch(toolbar, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
+  const items = readFileSync(
+    new URL("../apps/dashboard/src/components/editor/document-bar-items.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(bar, /<ActionBar label="Tools" items=\{items\} placement="float"/);
+  assert.match(items, /export function documentBarItems/);
+  assert.doesNotMatch(bar, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
   assert.doesNotMatch(page, /insertOpen|pointerBlock|setGutter|insertMenuPosition|editor-insert/);
+  assert.match(page, /tools=\{\s*<DocumentBar/);
 });
 
-test("the formatting toolbar and the tab list outlive a tab switch because the shell owns them", () => {
+test("the tools bar, the tabs button and the zoom dock live in the shared frame", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const page = read("apps/dashboard/src/EditorPage.tsx");
-  const toolbar = read("apps/dashboard/src/components/editor/formatting-toolbar.tsx");
-  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
-  assert.ok(
-    shell.indexOf("<DocumentFormattingToolbar") < shell.indexOf("{ready ? ("),
-    "the toolbar renders above the per-tab branch, so loading never replaces it",
+  const states = read("apps/dashboard/src/components/editor/document-states.tsx");
+  const editor = page.slice(page.indexOf("function DocumentEditor"));
+  assert.match(editor, /tools=\{\s*<DocumentBar/);
+  assert.match(editor, /dockLeft=\{tabsDock\}/);
+  assert.match(editor, /dockRight=\{zoomDock\}/);
+  assert.match(editor, /notice=\{agentWorking \? <StagePill \/> : null\}/);
+  assert.match(
+    editor,
+    /const tabsDock =\s+pinnedRevision === null \? \(\s*<DocumentTabSwitcher/,
+    "a pinned version hides the tab list",
   );
   assert.match(
-    shell,
-    /<DocumentFormattingToolbar\s+editor=\{live\.editor\}\s+readOnly=\{!ready \|\| !canEdit \|\| live\.readOnly\}\s+pageZoom=\{pageZoom\}\s+onPageZoomChange=\{changePageZoom\}\s+\/>/,
+    editor,
+    /<DocumentTabSwitcher[\s\S]*?canAddTab=\{controls\.addPage\.kind === "enabled"\}/,
+    "Add tab follows the addPage control",
   );
-  const keyed = page.slice(page.indexOf("function DocumentEditor"));
-  assert.doesNotMatch(keyed, /role="toolbar"/, "the keyed editor no longer redraws the toolbar");
+  assert.equal(editor.includes("<DocumentFormattingToolbar"), false, "the old toolbar is gone");
+  assert.equal(editor.includes("editor-chrome-page"), false, "the tab switcher left the page");
+  assert.equal(page.includes("Loading document…"), false, "the loading copy lives in the loading column");
+  assert.match(states, /aria-busy="true"/);
+  assert.match(states, /<p role="status" className="sr-only">\s*Loading document…\s*<\/p>/);
+  assert.match(page, /<DocumentLoadingColumn \/>/);
+  assert.match(editor, /<DocumentEmptyPlaceholder \/>/);
   assert.match(
-    keyed,
-    /useEffect\(\(\) => \(\) => onLive\(NO_EDITOR\), \[onLive\]\)/,
-    "an unmounting editor reports no editor",
-  );
-  assert.match(keyed, /onLive\(\{ editor, readOnly \}\)/);
-  assert.match(
-    toolbar,
-    /\{\s*editor: Editor \| null;\s*readOnly: boolean;\s*pageZoom: number;\s*onPageZoomChange: \(zoom: number\) => void;\s*\}/,
-  );
-  assert.match(
-    toolbar,
-    /const blocked = readOnly \|\| !editor \|\| editor\.isDestroyed;/,
-    "no editor disables every control",
-  );
-  assert.match(
-    shell,
-    /\{ready \? \(\s*<DocumentEditor\s+key=\{`\$\{initial\.artifactId\}:\$\{tabId\}:\$\{pinnedRevision \?\? "live"\}`\}/,
-  );
-  assert.match(shell, /<p role="status">Loading document…<\/p>/);
-  assert.ok(
-    shell.indexOf('<p role="status">Loading document…</p>') > shell.indexOf("{ready ? ("),
-    "only the canvas area falls back to the loading status",
+    editor,
+    /<ArtifactEmpty title="Nothing here yet" text="It shows up here as soon as someone adds it\." \/>/,
   );
 });
 
-test("the document topbar stays quiet while live and carries no revision chip", () => {
+test("the editor shows the failure screen, then the inline error, then the loading frame", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const fallback = page.slice(
+    page.indexOf("export function EditorFallback("),
+    page.indexOf("function DocumentLoadingFrame("),
+  );
+  const failureAt = fallback.indexOf("failure !== null && !particular");
+  const errorAt = fallback.indexOf('error !== ""');
+  const loadingAt = fallback.indexOf("<DocumentLoadingFrame");
+  assert.ok(failureAt >= 0, "the shared failure screen handles the failures that are not particular");
+  assert.ok(errorAt > failureAt, "the inline error only shows when the failure is particular");
+  assert.ok(loadingAt > errorAt, "the loading frame is the last fallback");
+  assert.match(
+    fallback,
+    /<AccessFailureScreen code=\{failure\.code\} version=\{pinnedRevision !== null\} onRetry=\{onRetry\} \/>/,
+  );
+  assert.match(fallback, /<p role="alert" className="mt-6">\s*\{error\}\s*<\/p>/);
+  assert.match(fallback, />Back to library<\/TextLink>/);
+  assert.match(fallback, />Open viewer<\/TextLink>/);
+  assert.match(fallback, />Back to current<\/TextLink>/);
+  assert.equal(fallback.includes("Loading document…"), false, "the loading copy lives in the loading column");
+  assert.equal(fallback.includes("aria-busy"), false, "the error section is never busy, because it never loads");
+  assert.equal(fallback.includes('role={error ? "alert" : "status"}'), false, "the message is always an alert");
+  const call = page.slice(page.indexOf("<EditorFallback"), page.indexOf("<DocumentShell"));
+  assert.match(call, /failure=\{failure\}/);
+  assert.match(call, /particular=\{particular\}/);
+  assert.match(call, /error=\{error\}/);
+  assert.match(call, /onRetry=\{\(\) => \{\s*void documentQuery\.refetch\(\);\s*\}\}/);
+  assert.equal(page.includes("unknownRevision"), false, "the old inline unknown-revision flag is gone");
+  assert.equal(page.includes("UNKNOWN_REVISION_NOTICE"), false, "the old inline notice import is gone");
+});
+
+test("the document top bar reports its state through the shared status button", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const page = read("apps/dashboard/src/EditorPage.tsx");
   const styles = read("apps/dashboard/src/styles/globals.css");
   const viewer = read("apps/dashboard/src/view/HtmlViewPage.tsx");
-  assert.match(
-    page,
-    /<TopBarStatus state=\{status\} tone=\{status === "conflict" \|\| status === "error" \? "danger" : undefined\}>/,
-    "the save status keeps its live region through the shared chip",
-  );
-  assert.match(page, /\{labels\[status\]\}/, "the other statuses keep their text");
-  assert.match(
-    styles,
-    /\.artifact-topbar-status:has\(\.artifact-status\[data-state="live"\]\) \{\s*display: none;\s*\}/,
-    "a live session paints no status cell at all",
-  );
+  const status = read("apps/dashboard/src/artifact-status.ts");
+  assert.match(page, /documentStatus\(\{/, "the document derives its status from plain state");
+  assert.match(page, /withdrawn: rawStatus === "readonly"/, "the editing-withdrawn state reaches the status");
+  assert.match(page, /conflict: rawStatus === "conflict"/);
+  assert.match(status, /title: "Saved and published"/);
+  assert.match(status, /title: "Saving"/);
+  assert.equal(styles.includes(".artifact-status"), false, "the old status chip style is gone");
   assert.equal(page.includes("editor-topbar-version"), false, "the document topbar renders no revision chip");
   assert.equal(viewer.includes("editor-topbar-version"), false, "the html viewer follows the same header");
   assert.equal(styles.includes(".editor-topbar-version"), false, "the chip style is gone");
   assert.equal(page.includes("v{revisionNumber}"), false);
 });
 
-test("toolbar active predicates follow marks, lists, link and table selections", () => {
-  assert.ok("toolbarGroups" in insertMenu);
+test("command active predicates follow marks, lists, link and table selections", () => {
+  assert.ok("editorCommands" in insertMenu);
   const expected: Record<string, string> = {
     toggleBold: "bold",
     toggleItalic: "italic",
@@ -170,9 +172,9 @@ test("toolbar active predicates follow marks, lists, link and table selections",
     setLink: "link",
     insertTable: "table",
   };
-  const toggles = insertMenu.toolbarGroups.flatMap((g) => g.entries).filter((e) => e.active);
+  const toggles = insertMenu.editorCommands.filter((e) => e.active);
   assert.deepEqual(
-    toggles.map((e) => e.command),
+    toggles.map((e) => e.id),
     Object.keys(expected),
   );
   for (const entry of toggles) {
@@ -181,7 +183,7 @@ test("toolbar active predicates follow marks, lists, link and table selections",
       editor.commands.setTextSelection({ from: 1, to: 5 });
       assert.equal(entry.active!(editor), false);
       assert.equal(entry.run(editor.chain(), "https://example.test").run(), true);
-      assert.equal(editor.isActive(expected[entry.command]!), true);
+      assert.equal(editor.isActive(expected[entry.id]!), true);
       assert.equal(entry.active!(editor), true);
       editor.commands.setContent(markdown.parse("Plain"), { emitUpdate: false });
       editor.commands.setTextSelection({ from: 1, to: 6 });
@@ -194,13 +196,8 @@ test("toolbar active predicates follow marks, lists, link and table selections",
 import { Autosave, AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
 import * as insertMenu from "../apps/dashboard/src/editor-markdown.ts";
 import { markdown, markdownExtensions } from "../apps/dashboard/src/editor-markdown.ts";
-import {
-  getDocument,
-  listRevisions,
-  saveDocument,
-  restoreRevision,
-  openArtifact,
-} from "../apps/dashboard/src/editor-api.ts";
+import { getDocument, saveDocument, openArtifact } from "../apps/dashboard/src/editor-api.ts";
+import { listRevisions, restoreRevision } from "../apps/dashboard/src/revisions/revisions-api.ts";
 import { SELECTION_MENU_KEY } from "../apps/dashboard/src/components/editor/selection-menu-key.ts";
 import { EditorState, Plugin } from "@tiptap/pm/state";
 import { Schema } from "@tiptap/pm/model";
@@ -211,7 +208,7 @@ test("block dropdown options match the installed schema and current selection", 
   assert.deepEqual(
     entries.map(({ label, command, schema }) => [label, command, schema]),
     [
-      ["Paragraph", "setParagraph", "paragraph"],
+      ["Text", "setParagraph", "paragraph"],
       ["Heading 1", "setHeading", "heading"],
       ["Heading 2", "setHeading", "heading"],
       ["Heading 3", "setHeading", "heading"],
@@ -232,7 +229,7 @@ test("block dropdown options match the installed schema and current selection", 
       });
       try {
         fresh.commands.setTextSelection({ from: 1, to: 5 });
-        assert.equal(entry.run(fresh.chain(), "https://example.test/media").run(), true, entry.label);
+        assert.equal(entry.run(fresh.chain()).run(), true, entry.label);
         const json = JSON.stringify(fresh.getJSON());
         assert.ok(json.includes(`"type":"${entry.schema}"`), `${entry.label} inserts its declared schema type`);
         if (entry.attrs) assert.ok(json.includes(`"level":${entry.attrs.level}`));
@@ -250,8 +247,8 @@ test("block dropdown options match the installed schema and current selection", 
   }
 });
 
-test("toolbar preserves image, divider, table and history commands", () => {
-  const entries = insertMenu.toolbarGroups.flatMap((g) => g.entries);
+test("the command table preserves image, divider, table and history commands", () => {
+  const entries = insertMenu.editorCommands;
   for (const [command, schema] of [
     ["setImage", "image"],
     ["setHorizontalRule", "horizontalRule"],
@@ -263,7 +260,7 @@ test("toolbar preserves image, divider, table and history commands", () => {
       const before = editor.getJSON();
       assert.equal(
         entries
-          .find((e) => e.command === command)!
+          .find((e) => e.id === command)!
           .run(editor.chain(), "https://example.test/media")
           .run(),
         true,
@@ -272,7 +269,7 @@ test("toolbar preserves image, divider, table and history commands", () => {
       assert.ok(JSON.stringify(after).includes(`"type":"${schema}"`));
       assert.equal(
         entries
-          .find((e) => e.command === "undo")!
+          .find((e) => e.id === "undo")!
           .run(editor.chain(), "")
           .run(),
         true,
@@ -280,7 +277,7 @@ test("toolbar preserves image, divider, table and history commands", () => {
       assert.deepEqual(editor.getJSON(), before);
       assert.equal(
         entries
-          .find((e) => e.command === "redo")!
+          .find((e) => e.id === "redo")!
           .run(editor.chain(), "")
           .run(),
         true,
@@ -292,19 +289,26 @@ test("toolbar preserves image, divider, table and history commands", () => {
   }
 });
 
-test("toolbar wraps in flow on theme tokens; selection bubble remains independent", () => {
+test("the bar floats with the shared action bar and the selection bubble uses the shared toolbar", () => {
   const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
-  assert.match(css, /\.editor-formatting \{[^}]*flex-wrap: wrap;[^}]*var\(--bg-raised\)/);
-  assert.match(css, /\.editor-formatting-group \+ \.editor-formatting-group \{\s*border-left: 1px solid var\(--line\)/);
+  assert.equal(css.includes(".editor-formatting"), false, "the old flow toolbar styles are gone");
+  assert.equal(css.includes(".selection-bubble"), false, "the old bubble style is gone");
   assert.match(css, /\.editor-icon\[aria-pressed="true"\][^}]*background: var\(--selected\)/);
+  assert.match(
+    css,
+    /\.editor-canvas \{[^}]*width: min\(calc\(660px \* var\(--doc-page-zoom\)\), calc\(100% - 48px\)\);/,
+    "the column keeps the design width and scales with the zoom",
+  );
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /<BubbleMenu\s+editor=\{editor\}/);
-  assert.match(page, /<SelectionMenu[^]*?canComment=\{comments\.canComment\}/);
+  assert.match(page, /<SelectionMenu[^]*?canComment=\{menuCanComment\}/);
+  assert.match(page, /<SelectionMenu[^]*?canFormat=\{menuCanFormat\}/);
   const menu = readFileSync(
     new URL("../apps/dashboard/src/components/editor/selection-menu.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(menu, /<Toolbar label="Selection actions" className="selection-bubble"/);
+  assert.match(menu, /<Toolbar[^>]*label="Selection actions"/s);
+  assert.match(menu, /gap-px rounded-\[11px\] border border-line-strong bg-bg-raised p-1 shadow-bar/);
 });
 
 test("the selection menu hides through its own plugin key and closes on the dismiss stack", () => {
@@ -318,16 +322,19 @@ test("the selection menu hides through its own plugin key and closes on the dism
   assert.match(page, /onShow: \(\) => setMenuOpen\(true\)/);
   assert.match(page, /onHide: \(\) => setMenuOpen\(false\)/);
   assert.match(page, /selectionCommentShortcut\(\(\) => commentShortcut\.current\(\)\)/);
-  assert.match(menu, /<CommentActionButton showLabel onComment=\{onComment\}/);
-  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
-  assert.match(start, /if \(!editor \|\| readOnly \|\| !comments\.canComment\) return false/);
-  assert.match(start, /revealComments\(true\)/, "commenting reveals the shelf through the persisted preference");
-  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.match(menu, /label="Comment on this"/);
+  assert.match(menu, /shortcut="C"/);
+  assert.equal(menu.includes("showLabel"), false, "the bubble is icons only");
   assert.match(
-    shell,
-    /setCommentsVisible\(next\);\s*writeCommentsVisible\(commentStorage\.current, next\);/,
-    "revealing the shelf still records the preference",
+    page,
+    /if \(editor === null \|\| editing \|\| !canCreateComment \|\| editRefused\) return;/,
+    "a non-editable commenter gets the Mod-Alt-m shortcut from a window listener",
   );
+  const start = page.slice(page.indexOf("const startComment"), page.indexOf("commentShortcut.current = startComment"));
+  assert.match(start, /if \(!editor \|\| !canCreateComment \|\| !comments\.canComment \|\| editRefused\) return false/);
+  assert.match(start, /panel\.open\("comments"\)/, "commenting opens the comments panel");
+  const shell = page.slice(page.indexOf("function DocumentShell"), page.indexOf("function DocumentEditor"));
+  assert.match(shell, /useArtifactPanel\(\{ commentStorage: commentStorage\.current \}\)/, "the shell owns one panel");
   assert.match(start, /hideSelectionMenu\(\)/);
   assert.doesNotMatch(start, /commentsVisible|onData/, "commenting never waits for the panel to exist");
   assert.match(menu, /export const SELECTION_COMMENT_SHORTCUT = "Mod-Alt-m"/);
@@ -368,11 +375,10 @@ const flush = async () => {
 function editorWiring(session: Autosave | null, text: string, collab: object | null = null) {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   const update = page.match(/onUpdate:\s*(\([^\n]+\) => \{[^]*?\}),/)!;
-  const editable = page.match(
-    /useEffect\(\(\) => \{\s*(editor\?\.setEditable\([^;]+\));\s*\}, \[editor, readOnly\]\)/,
-  )!;
+  const editable = page.match(/useEffect\(\(\) => \{\s*(editor\?\.setEditable\([^;]+\));\s*\}, \[editor, editing\]\)/)!;
   assert.ok(update, "page update callback exists");
   assert.ok(editable, "page editable-state effect exists");
+  assert.equal((page.match(/\.setEditable\(/g) ?? []).length, 1, "one effect sets the effective editing state");
   const onUpdate = compileFunction(`return ${update[1]}`, ["session", "collab", "setState"])(
     { current: session },
     collab,
@@ -381,7 +387,7 @@ function editorWiring(session: Autosave | null, text: string, collab: object | n
   const editor = new Editor({ element: null, extensions: markdownExtensions, content: markdown.parse(text), onUpdate });
   return {
     editor,
-    setReadOnly: (readOnly: boolean) => compileFunction(editable[1]!, ["editor", "readOnly"])(editor, readOnly),
+    setEditing: (editing: boolean) => compileFunction(editable[1]!, ["editor", "editing"])(editor, editing),
   };
 }
 
@@ -487,16 +493,16 @@ for (const transition of ["mount", "restore", "reload"] as const) {
         committed++;
       },
     );
-    const { editor, setReadOnly } = editorWiring(session, text);
+    const { editor, setEditing } = editorWiring(session, text);
     try {
-      setReadOnly(false);
+      setEditing(true);
       if (transition !== "mount") {
         session.change("pending local edit");
         assert.equal(transition === "restore" ? session.beginRestore() : session.beginReload(), true);
-        setReadOnly(true);
+        setEditing(false);
         editor.commands.setContent(markdown.parse(text), { emitUpdate: false });
         session.replace({ ...initial, revisionId: "r2", revisionNumber: 2 });
-        setReadOnly(false);
+        setEditing(true);
       }
       t.mock.timers.tick(AUTOSAVE_MS + 500);
       await flush();
@@ -819,13 +825,12 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
   assert.match(page, /window\.confirm\("Reload from server and discard your unsaved local edits\?"\)/);
   assert.match(page, /window\.confirm\(\s*`Restore version/);
-  assert.match(page, /restoreRevision\(\s*initial\.artifactId,\s*revision\.id,\s*knownRevisionId,\s*tabId\)/);
-  assert.match(page, /editor\?\.setEditable\(!readOnly, false\)/);
+  assert.match(page, /restoreRevision\(\{/);
+  assert.match(page, /<VersionHistoryPanel/);
+  assert.match(page, /editor\?\.setEditable\(editing, false\)/);
   assert.match(page, /emitUpdate: false/);
   assert.match(page, /beforeunload/);
-  assert.match(page, /Version \{revision\.revisionNumber\}/);
-  assert.match(page, /dateTime=\{revision\.createdAt\}/);
-  assert.match(page, /disabled=\{\s*busy \|\| readOnly/);
+  assert.match(page, /restoringId=\{restoringId\}/);
   const router = readFileSync(new URL("../apps/dashboard/src/router.tsx", import.meta.url), "utf8");
   assert.match(router, /<EditorPage artifactId=/);
   for (const file of ["LibraryPage.tsx", "CommandPalette.tsx"]) {
@@ -838,13 +843,23 @@ test("editor wiring keeps explicit discard confirmations, history and reader con
 
 test("a caller who may only read keeps the document and the comments, and loses every edit action", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /const canEdit = detail\?\.canEdit === true;/, "the detail alone says who may edit");
-  assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
-  assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
-  assert.match(page, /<span className="artifact-status">View only<\/span>/, "the save state gives way to View only");
   assert.match(
     page,
-    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const controller = new Autosave\(/,
+    /const canEdit = embed \? false : detail\?\.canEdit === true;/,
+    "the detail alone says who may edit",
+  );
+  assert.match(page, /const readOnly = !canEdit \|\| editRefused;/, "a caller who may not edit is read-only");
+  assert.match(page, /commentLocked: editRefused/, "and reading alone does not lock the comments");
+  assert.match(
+    page,
+    /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
+    "one function gives the role",
+  );
+  assert.match(page, /artifactControlsOf\(\{/, "the controls follow the role");
+  assert.match(page, /documentStatus\(\{/, "the status comes from the shared table");
+  assert.match(
+    page,
+    /if \(!editor \|\| collab !== null \|\| !canEdit\) return;\n\s*const opening = initialRef\.current;\n\s*const controller = new Autosave\(\s*opening,/,
     "no autosave runs for a reader",
   );
   assert.match(
@@ -859,49 +874,61 @@ test("a caller who may only read keeps the document and the comments, and loses 
   );
   assert.match(
     page,
-    /readOnlyViewer \|\| \(collab !== null && collab\.tabId === tabId\)/,
-    "a reader renders without a session",
+    /readOnlyViewer \|\| liveCollab !== null/,
+    "a reader renders without a session and a live view only sees the matching session",
   );
   assert.match(
     page,
-    /\{readOnly \? null : \(\s*<IconAction\s+icon="history"\s+label=\{`Restore version/,
-    "restoring a version is not offered",
+    /<VersionHistoryPanel[\s\S]*?controls=\{controls\}/,
+    "restoring a version follows the shared control table",
   );
+  assert.doesNotMatch(page, /Restore version \$\{revision\./, "the old history list with its own restore rule is gone");
   assert.match(page, /const comments = useArtifactComments\(\{/, "the comment panel still mounts for a reader");
 });
 
-test("the editor offers sharing only to a caller who can share, through the library's modal", () => {
+test("the editor offers sharing only to a caller who can share, through the shared bar", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /canShare=\{detail\.capabilities\?\.share === true\}/, "the capability decides, not the seat");
+  const bar = readFileSync(
+    new URL("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx", import.meta.url),
+    "utf8",
+  );
   assert.match(
     page,
-    /\{canShare \? \(\s*<MenuItem icon="link" onClick=\{\(\) => setShareOpen\(true\)\}>\s*Share…\s*<\/MenuItem>\s*\) : null\}/,
-    "the title menu offers Share only to a caller who can share",
+    /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
+    "the role comes from the detail",
   );
+  assert.match(page, /access: role,/, "the control table reads that role");
+  assert.match(bar, /controls\.share\.kind === "absent"/, "Share is driven by the control table");
   assert.doesNotMatch(page, /<IconAction icon="users"/, "no loose Share action sits in the bar");
   assert.match(
-    page,
-    /<ShareModal\s+artifactId=\{initial\.artifactId\}\s+title=\{initial\.title\}\s+kind="markdown"/,
-    "and reuses the library modal, told which kind it describes",
+    bar,
+    /<ShareWindow[\s\S]*?artifactId=\{artifactId\}[\s\S]*?kind=\{kind\}/,
+    "the shared bar uses the shared share window",
   );
+  assert.equal(page.includes("<ShareModal"), false, "the document keeps no copy of the share surface");
 });
 
-test("the document chrome renders the shared artifact top bar with its version head", () => {
+test("the document chrome renders the shared artifact top bar with its version action", () => {
   const page = readFileSync(new URL("../apps/dashboard/src/EditorPage.tsx", import.meta.url), "utf8");
-  assert.match(page, /<ArtifactTopBar\s+title=\{title\}\s+titleId="editor-title"/);
-  assert.match(page, /actionsLabel="Document actions"/);
+  assert.match(
+    page,
+    /<ArtifactTopBar\s+artifactId=\{initial\.artifactId\}\s+kind="markdown"\s+title=\{title\}\s+titleId="editor-title"/,
+  );
   assert.equal(page.includes("editor-topbar"), false, "the handwritten topbar class is gone from the page");
   assert.equal((page.match(/<header\b/g) ?? []).length, 0, "the page never draws its own header");
-  assert.match(page, /aria-labelledby="editor-title"/);
+  assert.match(page, /labelledBy="editor-title"/);
   assert.match(page, /style=\{\{ "--doc-page-zoom": String\(pageZoom\) \} as CSSProperties\}/);
   assert.match(
     page,
-    /const versionLabel = revisionNumber > 0 \? `Version \$\{revisionNumber\}` : "Unpublished";/,
-    "the menu head names the current revision or the unpublished state",
+    /number: revisionNumber > 0 \? revisionNumber : null/,
+    "the version action names the current revision or nothing",
   );
-  assert.match(page, /head: versionLabel,/, "the version head is the menu's first row");
+  assert.match(page, /old: pinnedRevision !== null/);
+  assert.match(page, /onReturn: \(\) => onOpenRevision\(null\)/);
+  assert.match(page, /exportTab=\{tabId\}/);
+  assert.equal(page.includes("menu={{"), false, "the view no longer hand-builds the menu");
+  assert.equal(page.includes("actionsLabel="), false);
 });
-
 test("GFM markdown round-trips document structure, including tasks, tables, links, images and fenced code", () => {
   const text =
     "# Title\n\n## Subheading\n\n**bold** *emphasis* ~~gone~~ [link](https://example.com) `inline`\n\n- one\n  - nested\n\n1. first\n2. second\n\n- [x] done\n- [ ] pending\n\n> quotation\n\n```ts\nconst x = 1;\n```\n\n| Name | Value |\n| --- | --- |\n| a | b |\n\n![alt](https://example.com/image.png)\n\n---\n";
@@ -947,7 +974,7 @@ test("editing requests reuse same-origin JSON/Origin conventions and retain type
     assert.equal((await listRevisions("a")).ok, true);
     assert.equal((await saveDocument("a", "next", "r1", 4)).ok, true);
     assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
-    assert.equal((await restoreRevision("a", "r1", "r2")).ok, true);
+    assert.equal((await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: "r2" })).ok, true);
     assert.deepEqual(
       calls.map((c) => [c.url, c.init.method]),
       [
@@ -1179,7 +1206,10 @@ test("a tab-scoped read, save and restore name the tab while the main tab keeps 
   try {
     assert.equal((await getDocument("a", "notes")).ok, true);
     assert.equal((await saveDocument("a", "next", "r1", 4, "notes")).ok, true);
-    assert.equal((await restoreRevision("a", "r1", "r2", "notes")).ok, true);
+    assert.equal(
+      (await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: "r2", tabId: "notes" })).ok,
+      true,
+    );
     assert.equal((await getDocument("a")).ok, true);
     assert.equal((await saveDocument("a", "whole", "r1")).ok, true);
     assert.deepEqual(
@@ -1228,7 +1258,7 @@ test("an unpublished tab reads, saves and restores without a revision guard", as
       "a tab that was never published reads as an empty editable document",
     );
     assert.equal((await saveDocument("a", "first", null)).ok, true, "the first save publishes revision 1");
-    assert.equal((await restoreRevision("a", "r1", null)).ok, true);
+    assert.equal((await restoreRevision({ artifactId: "a", revisionId: "r1", expectedRevisionId: null })).ok, true);
     assert.deepEqual(
       JSON.parse(calls[1]!.init.body as string),
       { text: "first" },

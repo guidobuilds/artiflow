@@ -40,6 +40,20 @@ export const canvasHookRuntime = {
   invalidate() {
     canvasHookRuntime.render();
   },
+  unmount() {
+    for (const cell of canvasHookRuntime.cells) {
+      if (typeof cell?.cleanup === "function") {
+        const cleanup = cell.cleanup;
+        cell.cleanup = undefined;
+        cleanup();
+      }
+    }
+    canvasHookRuntime.cells = [];
+    canvasHookRuntime.index = 0;
+    canvasHookRuntime.component = null;
+    canvasHookRuntime.props = null;
+    canvasHookRuntime.value = undefined;
+  },
 };
 
 export function useState(initial) {
@@ -91,7 +105,17 @@ export function useEffect(effect, deps) {
   if (cell.ready && sameDeps(cell.deps, deps)) return;
   cell.deps = deps;
   cell.ready = true;
-  pending.push(effect);
+  pending.push(() => {
+    if (typeof cell.cleanup === "function") {
+      const cleanup = cell.cleanup;
+      cell.cleanup = undefined;
+      cleanup();
+    }
+    const next = effect();
+    cell.cleanup = typeof next === "function" ? next : undefined;
+  });
 }
 
-export default { useState, useRef, useCallback, useMemo, useEffect };
+export const createElement = () => null;
+
+export default { useState, useRef, useCallback, useMemo, useEffect, createElement };

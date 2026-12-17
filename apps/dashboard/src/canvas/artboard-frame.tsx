@@ -5,17 +5,14 @@ import { encodeInteriorAppearanceCommand, type InteriorStylePatch } from "@artif
 import { encodeInteriorCommand } from "@artiflow/domain/interior-protocol";
 import { encodeInteriorInsertCommand, encodeInteriorStructureCommand } from "@artiflow/domain/interior-insert";
 import { frameHtmlOf, type SceneFrame } from "@artiflow/domain/scene";
-import {
-  artboardPinsOf,
-  scenePinViewportOffset,
-  type ScenePinFrameIdentity,
-} from "@artiflow/domain/scene-thread-placement";
+import { scenePinViewportOffset, type ScenePinFrameIdentity } from "@artiflow/domain/scene-thread-placement";
 
 import { dismissTopLayer } from "@/components/ui/dismiss-stack.ts";
 
 import {
   ARTBOARD_PREVIEW_LOADING,
   ARTBOARD_PREVIEW_UNAVAILABLE,
+  artboardPreviewExpectationOf,
   artboardPreviewKeyOf,
   artboardPreviews,
   publishedArtboardPreviews,
@@ -29,6 +26,7 @@ import {
   type InteriorBridgeChannel,
   type InteriorBridgeReply,
 } from "./interior-selection.ts";
+import { CANVAS_PREVIEW_FAILED_REASON } from "./canvas-access.ts";
 import { artboardDraftAnchor, useScenePins } from "./scene-comments.tsx";
 import {
   iframePointOf,
@@ -36,6 +34,8 @@ import {
   SCENE_PIN_VERSION,
   scenePinBridgeScript,
   scenePinFrameEventOf,
+  scenePinThreadKeyOf,
+  scenePinWireOf,
   type ScenePinWire,
 } from "./scene-pin-bridge.ts";
 
@@ -51,12 +51,19 @@ export function ArtboardCard({
   textEditing,
   held = false,
   interiorChannel,
+  retainedChannel,
   onInteriorReply,
   suppressed = false,
   interiorPicking = false,
   viewportWidth,
   published = false,
   publishedRevision = null,
+  focusOnLive = false,
+  replaceWhileLoading = false,
+  verifyPreview = false,
+  liveDigest = null,
+  onReadyChange,
+  onPreviewStatusChange,
 }: {
   designId: string;
   frame: SceneFrame;
@@ -65,40 +72,66 @@ export function ArtboardCard({
   textEditing: boolean;
   held?: boolean;
   interiorChannel?: RefObject<InteriorBridgeChannel | null>;
+  retainedChannel?: RefObject<InteriorBridgeChannel | null>;
   onInteriorReply?: (reply: InteriorBridgeReply) => void;
   suppressed?: boolean;
   interiorPicking?: boolean;
   viewportWidth?: number;
   published?: boolean;
   publishedRevision?: string | null;
+  focusOnLive?: boolean;
+  replaceWhileLoading?: boolean;
+  verifyPreview?: boolean;
+  liveDigest?: string | null;
+  onReadyChange?: (ready: boolean, key: string | null) => void;
+  onPreviewStatusChange?: (status: ArtboardPreviewState["status"], key: string | null, html: string | null) => void;
 }) {
   const pinnedRevision = published ? publishedRevision : null;
   const key = artboardPreviewKeyOf(designId, frame, systemSignature, pinnedRevision);
   const incomingKey = suppressed ? null : key;
   const [appliedKey, setAppliedKey] = useState<string | null>(incomingKey);
+  const expected = verifyPreview ? artboardPreviewExpectationOf(frame, liveDigest) : undefined;
+  const expectedKey =
+    expected === undefined ? "" : expected === null ? "missing" : (expected.htmlSha256 ?? expected.revisionId ?? "");
   const previews = published ? publishedArtboardPreviews : artboardPreviews;
   const previewQuery = useQuery({
-    queryKey: ["canvas", "artboard-preview", appliedKey, designId, frame.id, pinnedRevision],
+    queryKey: ["canvas", "artboard-preview", appliedKey, designId, frame.id, pinnedRevision, expectedKey],
     queryFn: () => {
       if (appliedKey === null) return Promise.resolve(ARTBOARD_PREVIEW_LOADING);
-      return previews.request(appliedKey, designId, frame.id, pinnedRevision).then((next) => {
+      return previews.request(appliedKey, designId, frame.id, pinnedRevision, expected).then((next) => {
         if (next.status === "unavailable") throw PREVIEW_UNAVAILABLE;
         return next;
       });
     },
     enabled: appliedKey !== null,
-    placeholderData: keepPreviousData,
+    placeholderData: replaceWhileLoading ? undefined : keepPreviousData,
     retry: (failureCount) => previewRetryDelayOf(failureCount) !== null,
     retryDelay: (failureCount) => previewRetryDelayOf(failureCount) ?? 0,
   });
   const preview: ArtboardPreviewState = previewQuery.isError
     ? ARTBOARD_PREVIEW_UNAVAILABLE
     : (previewQuery.data ?? ARTBOARD_PREVIEW_LOADING);
+  const [loadedNonce, setLoadedNonce] = useState<string | null>(null);
+  const loadedNonceRef = useRef<string | null>(null);
+  const previewStatusRef = useRef(preview.status);
+  previewStatusRef.current = preview.status;
+  const readyRef = useRef(onReadyChange);
+  useEffect(() => {
+    readyRef.current = onReadyChange;
+  }, [onReadyChange]);
+  useEffect(() => () => readyRef.current?.(false, null), []);
+  const statusRef = useRef(onPreviewStatusChange);
+  useEffect(() => {
+    statusRef.current = onPreviewStatusChange;
+  }, [onPreviewStatusChange]);
+  useEffect(() => () => statusRef.current?.("loading", null, null), []);
   useEffect(() => {
     const next = previewScheduleOf(appliedKey, incomingKey, held);
     if (next.applied !== appliedKey) setAppliedKey(next.applied);
   }, [appliedKey, incomingKey, held]);
+  const activeChannel = interiorChannel ?? retainedChannel;
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const handlerRef = useRef<InteriorBridgeChannel | null>(null);
   const replyRef = useRef<((reply: InteriorBridgeReply) => void) | undefined>(onInteriorReply);
   useEffect(() => {
     replyRef.current = onInteriorReply;
@@ -109,6 +142,24 @@ export function ArtboardCard({
     const page = interiorDocumentOf(session.html, session.nonce);
     return page === "" ? "" : `${page}${scenePinBridgeScript(session.nonce)}`;
   }, [session]);
+  const ready = preview.status === "ready" && loadedNonce === session.nonce;
+  const reportedStatus: ArtboardPreviewState["status"] =
+    preview.status === "unavailable" ? "unavailable" : ready ? "ready" : "loading";
+  const appliedHtml = preview.status === "ready" ? preview.preview.html : null;
+  useEffect(() => {
+    statusRef.current?.(reportedStatus, appliedKey, reportedStatus === "ready" ? appliedHtml : null);
+  }, [appliedHtml, appliedKey, reportedStatus]);
+  useEffect(() => {
+    readyRef.current?.(ready, ready ? appliedKey : null);
+  }, [appliedKey, ready]);
+  useEffect(() => {
+    if (preview.status === "ready") return;
+    loadedNonceRef.current = null;
+    setLoadedNonce(null);
+  }, [preview.status]);
+  useEffect(() => {
+    loadedNonceRef.current = null;
+  }, [session.nonce]);
   const scenePins = useScenePins();
   const identity: ScenePinFrameIdentity | null =
     preview.status !== "ready"
@@ -133,24 +184,23 @@ export function ArtboardCard({
       : identity.kind === "inline"
         ? `inline:${identity.htmlDigest}`
         : `source:${identity.revisionId}`;
-  const threadKey =
-    scenePins === null
-      ? ""
-      : scenePins.threads.map((thread) => `${thread.id}:${JSON.stringify(thread.anchor)}`).join("\n");
+  const threadKey = scenePins === null ? "" : scenePinThreadKeyOf(scenePins.threads);
+  const showResolved = scenePins?.showResolved === true;
   const selecting = scenePins?.selecting === true && scenePins.permission.create;
+  const sceneComposingRef = useRef(false);
+  sceneComposingRef.current =
+    scenePins?.kind === "canvas" && (scenePins.draft !== null || scenePins.interiorComposing === true);
+  const selectingRef = useRef(selecting);
+  selectingRef.current = selecting;
+  const pickEpochRef = useRef(scenePins?.pickEpoch ?? 0);
+  pickEpochRef.current = scenePins?.pickEpoch ?? 0;
+  const hitEpochRef = useRef(0);
   const wire = useMemo((): ScenePinWire[] => {
-    if (scenePins === null || identity === null) return [];
-    return artboardPinsOf(scenePins.threads, frame.id, identity).map(({ id, number, selector, textHint, x, y }) => ({
-      id,
-      number,
-      selector,
-      textHint,
-      x,
-      y,
-    }));
-  }, [frame.id, identityKey, threadKey]);
+    if (scenePins === null) return [];
+    return scenePinWireOf(scenePins.threads, frame.id, identity, showResolved);
+  }, [frame.id, identityKey, showResolved, threadKey]);
   useEffect(() => {
-    const channel = interiorChannel;
+    const channel = activeChannel;
     if (channel === undefined) return;
     if (source === "") {
       channel.current = null;
@@ -161,6 +211,7 @@ export function ArtboardCard({
       frameRef.current?.contentWindow?.postMessage(encodeInteriorCommand(command, nonce), "*");
     };
     const onMessage = (event: MessageEvent) => {
+      if (loadedNonceRef.current !== nonce) return;
       const reply = interiorBridgeReplyOf(event.data, {
         nonce,
         source: event.source,
@@ -174,6 +225,9 @@ export function ArtboardCard({
       replyRef.current?.(reply);
     };
     const handler: InteriorBridgeChannel = {
+      sourceKey: appliedKey,
+      nonce,
+      loaded: () => loadedNonceRef.current === nonce && previewStatusRef.current === "ready",
       hitTest: (requestId, point) => {
         post({ type: "artboard:hit-test", requestId, x: point.x, y: point.y });
       },
@@ -243,13 +297,16 @@ export function ArtboardCard({
         frameRef.current?.focus();
       },
     };
+    handlerRef.current = handler;
     channel.current = handler;
     window.addEventListener("message", onMessage);
+    if (loadedNonceRef.current === nonce) replyRef.current?.({ kind: "ready" });
     return () => {
       window.removeEventListener("message", onMessage);
+      if (handlerRef.current === handler) handlerRef.current = null;
       if (channel.current === handler) channel.current = null;
     };
-  }, [interiorChannel, session, source]);
+  }, [activeChannel, appliedKey, session, source]);
   useEffect(() => {
     const target = frameRef.current?.contentWindow;
     if (target === null || target === undefined) {
@@ -278,6 +335,7 @@ export function ArtboardCard({
         reportPins.current?.(frame.id, visible);
         return;
       }
+      if (sceneComposingRef.current || !selectingRef.current || pickEpochRef.current !== hitEpochRef.current) return;
       const at = hitAt.current;
       beginDraft.current?.({
         frameId: frame.id,
@@ -293,8 +351,12 @@ export function ArtboardCard({
       if (sendPins.current === send) sendPins.current = () => {};
     };
   }, [frame, identityKey, pinHost, selecting, session.nonce, wire]);
-  if (frameHtmlOf(frame) === null) return null;
   const live = interactive && preview.status === "ready";
+  useEffect(() => {
+    if (!live || !focusOnLive) return;
+    frameRef.current?.focus({ preventScroll: true });
+  }, [focusOnLive, live]);
+  if (frameHtmlOf(frame) === null) return null;
   return (
     <div
       className="canvas-artboard"
@@ -317,7 +379,13 @@ export function ArtboardCard({
           tabIndex={live ? 0 : -1}
           style={{ width: viewportWidth ?? frame.w, height: frame.h }}
           srcDoc={srcDoc}
-          onLoad={() => setPinHost((count) => count + 1)}
+          onLoad={() => {
+            loadedNonceRef.current = session.nonce;
+            setLoadedNonce(session.nonce);
+            setPinHost((count) => count + 1);
+            if (activeChannel !== undefined && activeChannel.current === handlerRef.current)
+              replyRef.current?.({ kind: "ready" });
+          }}
         />
       ) : null}
       {selecting && !interiorPicking && preview.status === "ready" ? (
@@ -329,6 +397,8 @@ export function ArtboardCard({
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
+            if (sceneComposingRef.current || !selectingRef.current) return;
+            hitEpochRef.current = pickEpochRef.current;
             const iframe = frameRef.current;
             const host = event.currentTarget.getBoundingClientRect();
             if (iframe === null || !(host.width > 0) || !(host.height > 0)) return;
@@ -352,9 +422,7 @@ export function ArtboardCard({
       ) : null}
       {preview.status === "ready" ? null : (
         <p className="canvas-artboard-status" role="status">
-          {preview.status === "loading"
-            ? "Rendering this artboard…"
-            : "This artboard could not be rendered here; open it with Focus or Play."}
+          {preview.status === "loading" ? "Rendering this artboard…" : CANVAS_PREVIEW_FAILED_REASON}
         </p>
       )}
     </div>
