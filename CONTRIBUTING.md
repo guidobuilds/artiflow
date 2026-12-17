@@ -58,6 +58,15 @@ or `.env.local` and restart the dashboard dev server. The overlay is off by
 default and excluded from production builds. It marks typography overrides on
 the components listed in `apps/dashboard/retouche.config.ts`.
 
+### Development skills
+
+`bun run skills:dev` links the repository-only skills (`skills/verify-dashboard`,
+`skills/writing-product-docs`) into `.claude/skills/`, `.opencode/skills/`, `.pi/skills/` and
+`.agents/skills/` so the agent harness a contributor uses discovers them. Pass `--agents` with `all`,
+`claude`, `opencode`, `pi`, `agents` or a comma list to link only those. The links are git-ignored and
+relative: run it once per clone. `node scripts/dev-skills.mjs --check` reports missing links and
+`--remove` deletes them, both scoped by the same `--agents`.
+
 ## Branches
 
 Name every branch with one of these prefixes:

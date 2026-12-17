@@ -30,11 +30,35 @@ also served as `howto` topic `workflow`, for a host with no skill installed.
 | [`designing-artifacts/SKILL.md`](designing-artifacts/SKILL.md) | Design flow: Page versus Design, the numbered steps from the first scene to the delivered handoff (artboards, variants, element edits, design system, change requests, publishing, handoff), and the `howto` topic each step reads. Load before creating or changing a Design or a deck. |
 | [`using-artiflow/SKILL.md`](using-artiflow/SKILL.md)           | Platform capability map: what Artiflow can and cannot do (sharing, links, auth, scopes, library, deletion). Load when deciding how to fulfil a request that involves the platform.                                                                                                       |
 
-### Repository-only skill
+### Repository-only skills
 
 [`writing-product-docs/SKILL.md`](writing-product-docs/SKILL.md) teaches maintainers how to write
 and review the product documentation on the website. It is not packaged into a harness: it edits
 `apps/web/src/content/docs/docs/`, not an artifact through MCP.
+
+[`verify-dashboard/SKILL.md`](verify-dashboard/SKILL.md) teaches maintainers and their agents to prove
+behavior against the real app: launch it, drive the dashboard through
+`scripts/verify-dashboard.mjs`, call the MCP surface with the same CLI, and follow the feature map in
+[`verify-dashboard/features/README.md`](verify-dashboard/features/README.md). Neither file is packaged
+into a harness: they drive this repository's own surfaces.
+
+### Install the development skills in your harness
+
+`bun run skills:dev` (`scripts/dev-skills.mjs`) links every repository-only skill into the harness
+directories a checkout can carry: `.claude/skills/`, `.opencode/skills/`, `.pi/skills/` and
+`.agents/skills/`. The links point at `skills/<name>` and live in git-ignored directories, so each dev
+runs it once per clone, like `bun run hooks`.
+
+```sh
+bun run skills:dev                     # every harness
+bun run skills:dev --agents claude     # one harness
+bun run skills:dev --agents pi,opencode # a comma list
+```
+
+`--agents` takes `all`, `claude`, `opencode`, `pi` or `agents` (the shared `.agents/` directory), and
+can be repeated. `node scripts/dev-skills.mjs --check` reports missing links and `--remove` deletes
+them, both scoped by the same `--agents`. The packaged skills are not linked: a harness gets those
+from the plugin's generated copies.
 
 ## Harness copies are generated
 

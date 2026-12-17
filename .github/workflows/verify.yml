@@ -49,6 +49,9 @@ jobs:
       - name: Docs
         run: bun run check:docs
 
+      - name: Feature map
+        run: bun run check:feature-map
+
       - name: Install
         run: bun install --frozen-lockfile
 
