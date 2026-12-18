@@ -22,7 +22,7 @@ import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";
 import { createSceneV1App } from "../apps/api/src/routes/v1/scene.ts";
 import { MAIN_TAB_ID, applyOperations, ensureBlocks, openDraft } from "../apps/api/src/domain/documents/service.ts";
 import { deliverGenerationDocument, deliverGenerationScene } from "../apps/api/src/domain/generation/delivery.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
+import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
 import {
   readGeneration,
   startGeneration,
@@ -106,6 +106,15 @@ const requireBackend = () => {
   assert.ok(backend !== null, "MCP backend is ready");
   return backend;
 };
+
+const markdownLive = (snapshot: GenerationLiveSnapshot) => {
+  assert.ok(snapshot.generation !== null, "session snapshot carries a generation");
+  assert.ok(snapshot.shareable !== null, "session snapshot carries a shareable");
+  const shareable = snapshot.shareable;
+  if (shareable.kind !== "markdown") assert.fail("expected markdown shareable");
+  return { generation: snapshot.generation, shareable };
+};
+
 const requireDatabase = () => {
   assert.ok(database !== null, "database is ready");
   return database;
@@ -1581,22 +1590,21 @@ test(
       }),
       "live after append",
     );
-    assert.equal(live.shareable.kind, "markdown");
-    if (live.shareable.kind !== "markdown") return;
-    assert.equal(live.shareable.text.includes("Contenido A"), true);
-    assert.equal(live.shareable.text.includes("> [!pending] B"), true);
-    assert.equal(live.shareable.text.includes("PRIVADO APPEND REAL"), false);
+    const liveDoc = markdownLive(live);
+    assert.equal(liveDoc.shareable.text.includes("Contenido A"), true);
+    assert.equal(liveDoc.shareable.text.includes("> [!pending] B"), true);
+    assert.equal(liveDoc.shareable.text.includes("PRIVADO APPEND REAL"), false);
     assert.equal(live.progressSeq, 2);
     assert.equal(live.shareableSeq, 2);
     assert.equal(
-      live.shareable.blocks.some((row) => row.blockId === b.id && row.kind === "pending"),
+      liveDoc.shareable.blocks.some((row) => row.blockId === b.id && row.kind === "pending"),
       true,
     );
     const sessionRow = await rowsOf<{ shareable: { text: string } }>(
       `select shareable from "generationSessions" where id = $1`,
       [started.sessionId],
     );
-    assert.equal(sessionRow[0]?.shareable.text, live.shareable.text);
+    assert.equal(sessionRow[0]?.shareable.text, liveDoc.shareable.text);
     const deliveredB = requireOk(
       await deliverGenerationDocument(
         { store: platforms.store, documents: platforms.documents, artifactStore: platforms.artifactStore },
@@ -1625,12 +1633,11 @@ test(
       }),
       "live after delivery",
     );
-    assert.equal(finalLive.shareable.kind, "markdown");
-    if (finalLive.shareable.kind !== "markdown") return;
-    assert.equal(finalLive.shareable.text.includes("Contenido A"), true);
-    assert.equal(finalLive.shareable.text.includes("Contenido B"), true);
-    assert.equal(finalLive.shareable.text.includes("[!pending]"), false);
-    assert.equal(finalLive.shareable.text.includes("PRIVADO APPEND REAL"), false);
+    const finalDoc = markdownLive(finalLive);
+    assert.equal(finalDoc.shareable.text.includes("Contenido A"), true);
+    assert.equal(finalDoc.shareable.text.includes("Contenido B"), true);
+    assert.equal(finalDoc.shareable.text.includes("[!pending]"), false);
+    assert.equal(finalDoc.shareable.text.includes("PRIVADO APPEND REAL"), false);
     const ensured = await ensureBlocks({
       store: platforms.documents,
       artifactId: started.artifactId,
@@ -1639,7 +1646,7 @@ test(
     assert.equal(ensured.ok, true);
     if (!ensured.ok) return;
     const liveLedger = ensured.value.filter((row) => row.deletedAt === null);
-    for (const block of finalLive.shareable.blocks) {
+    for (const block of finalDoc.shareable.blocks) {
       const ledgerRow = liveLedger.find((row) => row.blockId === block.blockId);
       assert.ok(ledgerRow, `shareable block ${block.blockId} matches live ledger`);
       assert.equal(ledgerRow.hash, block.hash);
@@ -1699,11 +1706,10 @@ test(
       }),
       "live after withdraw",
     );
-    assert.equal(afterWithdraw.shareable.kind, "markdown");
-    if (afterWithdraw.shareable.kind !== "markdown") return;
-    assert.equal(afterWithdraw.shareable.text.includes("> [!pending] B"), false);
+    const afterWithdrawDoc = markdownLive(afterWithdraw);
+    assert.equal(afterWithdrawDoc.shareable.text.includes("> [!pending] B"), false);
     assert.equal(
-      afterWithdraw.shareable.blocks.some((row) => row.blockId === bRemoved.id),
+      afterWithdrawDoc.shareable.blocks.some((row) => row.blockId === bRemoved.id),
       false,
     );
     const removedDraft = await openDraft({

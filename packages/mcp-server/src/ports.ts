@@ -103,6 +103,30 @@ export type McpGenerationBatch = McpGenerationSnapshot & {
   remaining: readonly string[];
 };
 
+export type McpEditAnnouncementTarget =
+  | { kind: "insert-block"; afterBlockId?: string }
+  | { kind: "replace-block"; blockId: string }
+  | { kind: "add-frame"; pageId?: string; placement?: McpGenerationPlacement }
+  | { kind: "edit-frame"; frameId: string }
+  | { kind: "move-frame"; frameId: string };
+
+export type McpEditAnnounceInput = {
+  ownerId: string;
+  artifactId: string;
+  tabId?: string;
+  target: McpEditAnnouncementTarget;
+};
+
+export type McpEditAnnouncement = {
+  announcementId: string;
+  artifactId: string;
+  tabId: string;
+  kind: "markdown" | "canvas";
+  target: McpEditAnnouncementTarget;
+  createdAt: string;
+  expiresAt: string;
+};
+
 export type McpGenerationUpdateResult = McpGenerationSnapshot & {
   replayed: boolean;
   reservationsAdded: readonly McpGenerationReservation[];
@@ -423,6 +447,7 @@ export type McpSceneApplied = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames?: McpFrameHtmlChange[];
+  notices?: readonly McpNotice[];
   stored?: boolean;
   generation?: McpGenerationBatch;
 };
@@ -526,6 +551,7 @@ export type McpBackend = {
   generationStart?(input: McpGenerationStartInput): Promise<McpResult<McpGenerationSnapshot>>;
   generationGet?(input: McpGenerationGetInput): Promise<McpResult<McpGenerationSnapshot>>;
   generationUpdate?(input: McpGenerationUpdateCommand): Promise<McpResult<McpGenerationUpdateResult>>;
+  editAnnounce?(input: McpEditAnnounceInput): Promise<McpResult<McpEditAnnouncement>>;
   sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;
   artboardStates(requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]>;
   uploadAsset(input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>>;

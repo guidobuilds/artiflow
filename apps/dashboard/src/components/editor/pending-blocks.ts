@@ -32,11 +32,16 @@ const VIEW_MARKER = /^\s*>\s*(?:\\\[!pending\\\]|\[!pending\])/;
 
 export type PendingAgentPresence = { reservationId: string; label: string };
 
+export type PendingEditAnnouncement =
+  { kind: "insert-block"; afterBlockId?: string } | { kind: "replace-block"; blockId: string };
+
 export type PendingBlocksOptions = {
   blocks: () => readonly DocumentViewBlock[] | null;
   fragment?: () => Y.XmlFragment | null;
   onRemove?: (id: string | null) => void;
   agent?: () => PendingAgentPresence | null;
+  announcement?: () => PendingEditAnnouncement | null;
+  source?: () => string;
   readOnly?: () => boolean;
 };
 
@@ -695,6 +700,155 @@ const agentCaret = (label: string): HTMLElement => {
   return caret;
 };
 
+const agentPresenceCursor = (kind: PendingEditAnnouncement["kind"] | null, withGap: boolean): HTMLElement => {
+  const wrap = document.createElement("span");
+  wrap.className = kind === null ? "af-agent-presence-cursor" : "af-agent-announcement";
+  wrap.setAttribute("data-agent-cursor", "true");
+  if (kind !== null) wrap.setAttribute("data-agent-announcement", kind);
+  wrap.setAttribute("role", "status");
+  wrap.setAttribute("aria-live", "polite");
+  wrap.setAttribute("aria-label", "Agent");
+  wrap.setAttribute("contenteditable", "false");
+  if (withGap) {
+    const gap = document.createElement("span");
+    gap.className = "af-agent-blink-gap";
+    gap.setAttribute("aria-hidden", "true");
+    gap.setAttribute("data-agent-blink", "true");
+    wrap.appendChild(gap);
+  }
+  wrap.appendChild(agentCaret("Agent"));
+  return wrap;
+};
+
+const editAnnouncementCursor = (kind: PendingEditAnnouncement["kind"]): HTMLElement =>
+  agentPresenceCursor(kind, kind === "insert-block");
+
+type SourceRun = { from: number; start: number; end: number; text: string };
+
+const textRunsOf = (doc: ProseMirrorNode): { from: number; text: string }[] => {
+  const runs: { from: number; text: string }[] = [];
+  doc.descendants((node, from) => {
+    if (node.isText && node.text !== undefined && node.text.length > 0) runs.push({ from, text: node.text });
+  });
+  return runs;
+};
+
+const alignRuns = (doc: ProseMirrorNode, source: string): SourceRun[] => {
+  const mask = (text: string) => text.replace(/[^\n]/g, "\0");
+  const visible = source
+    .replace(/!\[[^\]\n]*\]\((?:\\.|[^)\\])*\)/g, mask)
+    .replace(/\]\((?:\\.|[^)\\])*\)/g, mask)
+    .replace(/^ {0,3}(?:`{3,}|~{3,})[^\n]*/gm, mask)
+    .replace(/^(\s*[-+*] )\[[ xX]\]/gm, (text, prefix: string) => prefix + mask(text.slice(prefix.length)));
+  let cursor = 0;
+  const runs: SourceRun[] = [];
+  for (const run of textRunsOf(doc)) {
+    const start = visible.indexOf(run.text, cursor);
+    if (start < 0) continue;
+    cursor = start + run.text.length;
+    runs.push({ from: run.from, start, end: cursor, text: run.text });
+  }
+  return runs;
+};
+
+const lineOffsetOf = (source: string, line: number): number => {
+  let current = 1;
+  for (let index = 0; index < source.length; index += 1) {
+    if (current === line) return index;
+    if (source[index] === "\n") current += 1;
+  }
+  return line >= current ? source.length : 0;
+};
+
+type DocRange = { from: number; to: number; top: { from: number; to: number } | null };
+
+const topRangesOf = (doc: ProseMirrorNode): { from: number; to: number }[] => {
+  const ranges: { from: number; to: number }[] = [];
+  doc.forEach((node, offset) => ranges.push({ from: offset, to: offset + node.nodeSize }));
+  return ranges;
+};
+
+const rangeOfBlock = (
+  doc: ProseMirrorNode,
+  source: string,
+  block: DocumentViewBlock,
+  runs: readonly SourceRun[],
+  fallbackIndex: number,
+): DocRange | null => {
+  const start = lineOffsetOf(source, block.line);
+  const endLineStart = lineOffsetOf(source, block.endLine + 1);
+  const end = endLineStart > start ? endLineStart : source.length;
+  const overlapping = runs.filter((run) => run.end > start && run.start < end);
+  if (overlapping.length > 0) {
+    const first = overlapping[0] as SourceRun;
+    const last = overlapping[overlapping.length - 1] as SourceRun;
+    const from = first.from + Math.max(start - first.start, 0);
+    const to = last.from + Math.min(end - last.start, last.text.length);
+    if (to > from) {
+      const top = topRangesOf(doc).find((range) => from >= range.from && from < range.to) ?? null;
+      return { from, to, top };
+    }
+  }
+  const ranges = topRangesOf(doc);
+  if (ranges.length === 0) return null;
+  const top = ranges[Math.min(Math.max(fallbackIndex, 0), ranges.length - 1)] as { from: number; to: number };
+  return { from: top.from, to: top.to, top };
+};
+
+const buildAnnouncementDecorations = (doc: ProseMirrorNode, options: PendingBlocksOptions): Decoration[] => {
+  const announcement = options.announcement?.() ?? null;
+  if (announcement === null) return [];
+  const blocks = options.blocks() ?? [];
+  const source = options.source?.() ?? "";
+  const runs = alignRuns(doc, source);
+  const targetId = announcement.kind === "replace-block" ? announcement.blockId : announcement.afterBlockId;
+  const target = targetId === undefined ? undefined : blocks.find((block) => block.id === targetId);
+  const decorations: Decoration[] = [];
+  if (target === undefined) {
+    if (announcement.kind === "replace-block") return [];
+    decorations.push(
+      Decoration.widget(doc.content.size, () => editAnnouncementCursor("insert-block"), {
+        key: `af-agent-announcement-${announcement.kind}`,
+        side: 1,
+        ignoreSelection: true,
+        stopEvent: () => true,
+      }),
+    );
+    return decorations;
+  }
+  const fallbackIndex = blocks.findIndex((block) => block.id === target.id);
+  const range = rangeOfBlock(doc, source, target, runs, fallbackIndex);
+  if (range === null) return [];
+  if (announcement.kind === "replace-block") {
+    if (range.top !== null)
+      decorations.push(
+        Decoration.node(range.top.from, range.top.to, {
+          class: "af-agent-blink",
+          "data-agent-announcement": "replace-block",
+        }),
+      );
+    decorations.push(
+      Decoration.widget(range.to, () => editAnnouncementCursor("replace-block"), {
+        key: `af-agent-announcement-${announcement.kind}-${target.id}`,
+        side: 1,
+        ignoreSelection: true,
+        stopEvent: () => true,
+      }),
+    );
+    return decorations;
+  }
+  const insertAt = range.top === null ? range.to : range.top.to;
+  decorations.push(
+    Decoration.widget(insertAt, () => editAnnouncementCursor("insert-block"), {
+      key: `af-agent-announcement-${announcement.kind}-${target.id}`,
+      side: 1,
+      ignoreSelection: true,
+      stopEvent: () => true,
+    }),
+  );
+  return decorations;
+};
+
 const intentEndOf = (range: PendingReservation): number | null => {
   let end: number | null = null;
   range.node.forEach((child, offset) => {
@@ -711,8 +865,9 @@ const buildPendingDecorations = (
   const decorations: Decoration[] = [];
   const readOnly = options.readOnly?.() === true;
   const agent = options.agent?.() ?? null;
+  const editAnnouncement = options.announcement?.() ?? null;
   for (const range of reservations) {
-    const active = agent !== null && range.id !== null && range.id === agent.reservationId;
+    const active = editAnnouncement === null && agent !== null && range.id !== null && range.id === agent.reservationId;
     decorations.push(
       Decoration.node(range.from, range.to, {
         class: active ? "af-pending af-pending-agent" : "af-pending",
@@ -727,7 +882,7 @@ const buildPendingDecorations = (
       const end = intentEndOf(range);
       if (end !== null)
         decorations.push(
-          Decoration.widget(end, () => agentCaret("Agent"), {
+          Decoration.widget(end, () => agentPresenceCursor(null, false), {
             key: `af-agent-caret-${range.id}`,
             side: 1,
             ignoreSelection: true,
@@ -756,6 +911,7 @@ const buildPendingDecorations = (
           stopEvent: () => true,
         }),
       );
+  decorations.push(...buildAnnouncementDecorations(doc, options));
   return DecorationSet.create(doc, decorations);
 };
 

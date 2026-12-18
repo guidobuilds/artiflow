@@ -42,6 +42,7 @@ const PRODUCT_TABLES = [
   "generationSessions",
   "generationRequestKeys",
   "generationBatches",
+  "artifactEditAnnouncements",
 ];
 
 test("the runtime aggregate exposes every auth, oauth and product table", () => {

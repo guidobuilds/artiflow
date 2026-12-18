@@ -74,6 +74,13 @@ import {
 } from "../domain/generation/delivery.ts";
 import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
 import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
+import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
+import {
+  announceArtifactEdit,
+  announcementViewOf,
+  EDIT_UNANNOUNCED_NOTICE,
+  readActiveEditAnnouncement,
+} from "../domain/generation/announcement.ts";
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
@@ -89,11 +96,13 @@ export function createMcpBackend(
   const db = database.db;
   const documents = drizzleDocumentStore(database);
   const generationStore = drizzleGenerationStore(database);
+  const announcementStore = drizzleEditAnnouncementStore(database);
   const generationPorts: GenerationPorts = {
     store: generationStore,
     documents,
     artifactStore,
     artifacts: drizzleGenerationArtifacts(database, artifactStore),
+    announcements: announcementStore,
   };
   const scene = sceneUseCaseOf(database, artifactStore);
   const readRevisionBytes = revisionBytesOf(database, artifactStore);
@@ -418,6 +427,9 @@ export function createMcpBackend(
       const described = await documentOf(input.ownerId, input.artifactId);
       if (!described.ok) return described;
       const tabId = input.tabId ?? MAIN_TAB_ID;
+      const clearAnnouncement = async (): Promise<void> => {
+        await announcementStore.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId });
+      };
       const generationSession = await generationStore.readSession({
         lookup: { artifactId: input.artifactId, tabId },
         ownerId: input.ownerId,
@@ -440,6 +452,7 @@ export function createMcpBackend(
         if (!("mode" in delivered)) {
           if (!delivered.ok) return deliveryFailureResult(delivered);
           const value = delivered.value;
+          if (!value.replayed) await clearAnnouncement();
           return {
             ok: true,
             value: {
@@ -462,6 +475,12 @@ export function createMcpBackend(
           };
         }
       }
+      const activeAnnouncement = await readActiveEditAnnouncement(announcementStore, {
+        ownerId: input.ownerId,
+        artifactId: input.artifactId,
+        tabId,
+        now: new Date(),
+      });
       const applied = await applyOperationsAndFreeze({
         store: documents,
         artifactStore,
@@ -485,6 +504,14 @@ export function createMcpBackend(
           currentRev: applied.currentRev,
           nearest: applied.nearest,
         };
+      const notices = [...applied.value.notices];
+      if (!applied.value.replayed && activeAnnouncement !== null) await clearAnnouncement();
+      if (
+        !applied.value.replayed &&
+        activeAnnouncement === null &&
+        !notices.some((entry) => entry.code === EDIT_UNANNOUNCED_NOTICE.code)
+      )
+        notices.push(EDIT_UNANNOUNCED_NOTICE);
       return {
         ok: true,
         value: {
@@ -499,7 +526,7 @@ export function createMcpBackend(
           publishFailure: applied.value.publishFailure,
           blocks: applied.value.blocks,
           deletedBlocks: applied.value.deletedBlocks,
-          notices: applied.value.notices,
+          notices,
         },
       };
     },
@@ -733,6 +760,22 @@ export function createMcpBackend(
           reservationsWithdrawn: [...updated.value.reservationsWithdrawn],
         },
       };
+    },
+    editAnnounce: async (input) => {
+      const state = await ownedState(input.ownerId, input.artifactId);
+      if (!state.ok) return { ok: false, kind: state.kind, reason: state.reason };
+      const announced = await announceArtifactEdit(
+        { announcements: announcementStore, documents, artifactStore },
+        {
+          ownerId: input.ownerId,
+          artifactId: input.artifactId,
+          kind: state.value.kind,
+          ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+          target: input.target,
+        },
+      );
+      if (!announced.ok) return generationFailureResult(announced);
+      return { ok: true, value: announcementViewOf(announced.value) };
     },
     sceneApply: (input) => scene.sceneApply(input),
     artboardStates: (requesterId, refs) => scene.artboardStates(requesterId, refs),

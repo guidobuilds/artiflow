@@ -117,14 +117,14 @@ test("readGenerationLiveSnapshot returns only confirmed shareable content and pu
   );
   assert.equal(live.progressSeq, 1);
   assert.equal(live.shareableSeq, 1);
-  assert.equal(live.generation.status, "active");
-  assert.equal(live.shareable.kind, "markdown");
-  if (live.shareable.kind !== "markdown") assert.fail("expected markdown shareable");
+  assert.equal(live.generation?.status, "active");
+  assert.equal(live.shareable?.kind, "markdown");
+  if (live.shareable === null || live.shareable.kind !== "markdown") assert.fail("expected markdown shareable");
   assert.equal(live.shareable.text.includes("Contenido B compartido"), true);
   assert.equal(live.shareable.text.includes("PRIVADO HUMANO A"), false);
   assert.equal(live.shareable.text.includes("> [!pending] A"), true);
-  assert.equal("draftSeq" in live.generation, false);
-  assert.equal("publishedSeq" in live.generation, false);
+  assert.equal(live.generation !== null && "draftSeq" in live.generation, false);
+  assert.equal(live.generation !== null && "publishedSeq" in live.generation, false);
   assert.equal(JSON.stringify(live).includes("PRIVADO HUMANO A"), false);
   const draft = await world.ports.documents.readDraft(started.artifactId, "main");
   assert.ok(draft);
@@ -136,7 +136,7 @@ test("parseGenerationLiveSnapshot validates markdown and canvas snapshots and re
   assert.equal(valid.ok, true);
   const canvas = markdownSnapshot({
     generation: {
-      ...markdownSnapshot().generation,
+      ...markdownSnapshot().generation!,
       kind: "canvas",
       title: "Canvas",
       reservations: [{ id: "frm_12345678", label: "Portada", state: "pending" }],
@@ -200,38 +200,38 @@ test("GenerationLiveTracker accepts late joins, deduplicates, ignores stale even
   const advanced = tracker.accept({
     ...first,
     progressSeq: 3,
-    generation: { ...first.generation, progressSeq: 3 },
+    generation: { ...first.generation!, progressSeq: 3 },
   });
   assert.deepEqual([advanced.accepted, advanced.gap, advanced.lastEventId], [true, false, "3"]);
   const jumped = tracker.accept({
     ...first,
     progressSeq: 6,
-    generation: { ...first.generation, progressSeq: 6 },
+    generation: { ...first.generation!, progressSeq: 6 },
   });
   assert.deepEqual([jumped.accepted, jumped.gap, jumped.lastEventId], [true, true, "6"]);
   const stale = tracker.accept({
     ...first,
     progressSeq: 5,
-    generation: { ...first.generation, progressSeq: 5 },
+    generation: { ...first.generation!, progressSeq: 5 },
   });
   assert.deepEqual([stale.accepted, stale.stale], [false, true]);
   const reconnect = new GenerationLiveTracker(3);
   const resync = reconnect.accept({
     ...first,
     progressSeq: 6,
-    generation: { ...first.generation, progressSeq: 6 },
+    generation: { ...first.generation!, progressSeq: 6 },
   });
   assert.deepEqual([resync.accepted, resync.gap, resync.lastEventId], [true, true, "6"]);
   const same = reconnect.accept({
     ...first,
     progressSeq: 6,
-    generation: { ...first.generation, progressSeq: 6 },
+    generation: { ...first.generation!, progressSeq: 6 },
   });
   assert.equal(same.duplicate, true);
   const afterSame = new GenerationLiveTracker("6").accept({
     ...first,
     progressSeq: 6,
-    generation: { ...first.generation, progressSeq: 6 },
+    generation: { ...first.generation!, progressSeq: 6 },
   });
   assert.deepEqual([afterSame.accepted, afterSame.gap], [true, false]);
 });
@@ -245,7 +245,7 @@ test("consumeGenerationLiveChunk notifies snapshot updates and parser errors", (
   const second = {
     ...first,
     progressSeq: 3,
-    generation: { ...first.generation, progressSeq: 3 },
+    generation: { ...first.generation!, progressSeq: 3 },
   };
   const result = consumeGenerationLiveChunk(tracker, parser, frame(first) + frame(first) + frame(second));
   assert.equal(result.updates.length, 3);
@@ -268,4 +268,102 @@ test("v1 scope rules cover generation live and events routes", () => {
   assert.equal(requiredScope("GET", `/api/artifacts/${artifactId}/generation/events`), "artifacts:read");
   assert.equal(requiredScope("POST", `/api/artifacts/${artifactId}/generation/live`), null);
   assert.equal(requiredScope("POST", `/api/artifacts/${artifactId}/generation/events`), null);
+});
+
+const announcementSnapshot = (overrides: Record<string, unknown> = {}): GenerationLiveSnapshot =>
+  ({
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: {
+      announcementId: "ann_1",
+      artifactId: "artifact-1",
+      tabId: "main",
+      kind: "canvas",
+      target: { kind: "add-frame", pageId: "page-1", placement: { x: 0, y: 0, w: 390, h: 844 } },
+      createdAt: NOW.toISOString(),
+      expiresAt: new Date(NOW.getTime() + 30_000).toISOString(),
+    },
+    ...overrides,
+  }) as unknown as GenerationLiveSnapshot;
+
+test("parseGenerationLiveSnapshot accepts an announcement-only snapshot and rejects malformed announcements", () => {
+  const parsed = parseGenerationLiveSnapshot(announcementSnapshot());
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(parsed.value.generation, null);
+    assert.equal(parsed.value.shareable, null);
+    assert.equal(parsed.value.announcement?.announcementId, "ann_1");
+    assert.deepEqual(parsed.value.announcement?.target, {
+      kind: "add-frame",
+      pageId: "page-1",
+      placement: { x: 0, y: 0, w: 390, h: 844 },
+    });
+  }
+  const idle = parseGenerationLiveSnapshot({
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: null,
+  });
+  assert.equal(idle.ok, true);
+  const badTarget = parseGenerationLiveSnapshot(
+    announcementSnapshot({
+      announcement: {
+        announcementId: "ann_1",
+        artifactId: "artifact-1",
+        tabId: "main",
+        kind: "canvas",
+        target: { kind: "add-frame", placement: { x: 0, y: 0, w: 0, h: 10 } },
+        createdAt: NOW.toISOString(),
+        expiresAt: NOW.toISOString(),
+      },
+    }),
+  );
+  assert.equal(badTarget.ok, false);
+  const idless = parseGenerationLiveSnapshot(
+    announcementSnapshot({
+      announcement: {
+        announcementId: "",
+        artifactId: "artifact-1",
+        tabId: "main",
+        kind: "canvas",
+        target: { kind: "edit-frame", frameId: "f1" },
+        createdAt: NOW.toISOString(),
+        expiresAt: NOW.toISOString(),
+      },
+    }),
+  );
+  assert.equal(idless.ok, false, "an announcement needs an id");
+  const shareableWithNoSession = parseGenerationLiveSnapshot({
+    ...announcementSnapshot(),
+    shareable: { kind: "markdown", formatVersion: 1, text: "# A", blocks: [] },
+  });
+  assert.equal(shareableWithNoSession.ok, false, "an announcement-only snapshot carries no shareable");
+  const sessionWithAnnouncement = parseGenerationLiveSnapshot({
+    ...markdownSnapshot(),
+    announcement: announcementSnapshot().announcement,
+  });
+  assert.equal(sessionWithAnnouncement.ok, true);
+});
+
+test("GenerationLiveTracker accepts an announcement appearing and clearing at the same progress sequence", () => {
+  const tracker = new GenerationLiveTracker();
+  const idle = {
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: null,
+  } satisfies GenerationLiveSnapshot;
+  const first = tracker.accept(idle);
+  assert.equal(first.initial, true);
+  const announced = tracker.accept(announcementSnapshot());
+  assert.deepEqual([announced.accepted, announced.duplicate, announced.gap], [true, false, false]);
+  const duplicate = tracker.accept(announcementSnapshot());
+  assert.equal(duplicate.duplicate, true);
+  const cleared = tracker.accept(idle);
+  assert.deepEqual([cleared.accepted, cleared.duplicate], [true, false]);
 });

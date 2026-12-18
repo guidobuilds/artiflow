@@ -829,8 +829,6 @@ export function CanvasWorkspace({
     <StagePill label="Click where you want to comment" />
   ) : interaction !== null ? (
     <StagePill label="You’re using this screen" />
-  ) : status.state === "agent" ? (
-    <StagePill label="Agent is working" />
   ) : null;
   const selectedArtboard = interior.artboardFrame;
   const selectedSourceKey =
@@ -855,8 +853,11 @@ export function CanvasWorkspace({
     snapshotReady,
   });
   const arrangeControl = canvasArrangeOf(topControls.arrange, controls.editLocked);
+  const statusReservations = (agent?.reservations ?? []).filter(
+    (reservation) => reservation.announcement === undefined,
+  );
   const statusContent =
-    agent === null || agent === undefined || agent.reservations.length === 0 ? undefined : (
+    agent === null || agent === undefined || statusReservations.length === 0 ? undefined : (
       <div className="mt-3 grid gap-1.5">
         {agent.notice === null ? null : (
           <p role="alert" className="m-0 text-[12px] text-danger-text">
@@ -864,7 +865,7 @@ export function CanvasWorkspace({
           </p>
         )}
         <ul className="m-0 grid list-none gap-1 p-0">
-          {agent.reservations.map((reservation) => {
+          {statusReservations.map((reservation) => {
             const withdraw = agent.withdraw;
             return (
               <li

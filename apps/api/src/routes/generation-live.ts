@@ -25,6 +25,9 @@ import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderShareMarkdown } from "../viewer/views/markdown.ts";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+export const announcementVisibleTo = (viewerId: string | null, ownerId: string | null): boolean =>
+  viewerId !== null && ownerId !== null && viewerId === ownerId;
 const DEFAULT_POLL_INTERVAL_MS = 500;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 
@@ -86,6 +89,27 @@ const parseTab = (c: Context): string | null => {
 const sseFrameOf = (snapshot: GenerationLiveSnapshot): string =>
   `id: ${snapshot.progressSeq}\ndata: ${JSON.stringify(snapshot)}\n\n`;
 
+const snapshotKey = (snapshot: GenerationLiveSnapshot): string =>
+  JSON.stringify({
+    progressSeq: snapshot.progressSeq,
+    shareableSeq: snapshot.shareableSeq,
+    generation:
+      snapshot.generation === null
+        ? null
+        : [
+            snapshot.generation.sessionId,
+            snapshot.generation.status,
+            snapshot.generation.activity,
+            snapshot.generation.progressSeq,
+            snapshot.generation.shareableSeq,
+            snapshot.generation.updatedAt,
+          ],
+    announcement:
+      snapshot.announcement === undefined || snapshot.announcement === null
+        ? null
+        : [snapshot.announcement.announcementId, snapshot.announcement.expiresAt, snapshot.announcement.target],
+  });
+
 const unrefTimer = <T extends { unref?: () => void }>(timer: T): T => {
   timer.unref?.();
   return timer;
@@ -104,8 +128,7 @@ function openEventStream(input: {
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
-  let lastProgress = input.initial.progressSeq;
-  let lastShareable = input.initial.shareableSeq;
+  let lastKey = snapshotKey(input.initial);
 
   const cleanup = (): void => {
     if (closed) return;
@@ -160,14 +183,9 @@ function openEventStream(input: {
       closeStream();
       return;
     }
-    if (
-      snapshot.progressSeq < lastProgress ||
-      (snapshot.progressSeq === lastProgress && snapshot.shareableSeq <= lastShareable)
-    )
-      return;
-    if (snapshot.progressSeq === lastProgress && snapshot.shareableSeq === lastShareable) return;
-    lastProgress = snapshot.progressSeq;
-    lastShareable = snapshot.shareableSeq;
+    const key = snapshotKey(snapshot);
+    if (key === lastKey) return;
+    lastKey = key;
     enqueue(sseFrameOf(snapshot));
   };
   const schedulePoll = (): void => {
@@ -304,14 +322,17 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       ownerId: string;
       artifactId: string;
       tabId: string;
+      includeAnnouncement: boolean;
       authorize: () => Promise<boolean>;
       headers?: Record<string, string>;
     },
   ): Promise<Response> => {
+    const includeAnnouncement = input.includeAnnouncement;
     const initial = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: input.ownerId,
       artifactId: input.artifactId,
       tabId: input.tabId,
+      includeAnnouncement,
     });
     if (!initial.ok) return failureResponse(c, initial, input.headers ?? liveJsonHeaders);
     return openEventStream({
@@ -322,6 +343,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
           artifactOwnerId: input.ownerId,
           artifactId: input.artifactId,
           tabId: input.tabId,
+          includeAnnouncement,
         }),
       signal: c.req.raw.signal,
       pollIntervalMs,
@@ -336,6 +358,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactOwnerId: ownerId,
       artifactId,
       tabId,
+      includeAnnouncement: announcementVisibleTo(userId, ownerId),
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
@@ -348,6 +371,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       ownerId,
       artifactId,
       tabId,
+      includeAnnouncement: announcementVisibleTo(userId, ownerId),
       authorize: async () => (await authenticatedOwner(artifactId, userId)) !== null,
     });
   });
@@ -388,7 +412,12 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       mutation: { kind: "withdraw", reservationIds: [reservationId] },
     });
     if (!updated.ok) return failureResponse(c, updated, liveJsonHeaders);
-    const snapshot = await readGenerationLiveSnapshot(ports, { artifactOwnerId: ownerId, artifactId, tabId });
+    const snapshot = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: ownerId,
+      artifactId,
+      tabId,
+      includeAnnouncement: announcementVisibleTo(userId, ownerId),
+    });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
   });
@@ -421,6 +450,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     const shareable = snapshot.value.shareable;
+    if (shareable === null) return c.json({ error: "generation_not_found" }, 404, liveJsonHeaders);
     const current = await shareableIsCurrent(db, access.artifactId, snapshot.value);
     if (shareable.kind === "canvas") {
       const scene = shareable.scene as SceneV2;
@@ -480,6 +510,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       ownerId: access.ownerId,
       artifactId: access.artifactId,
       tabId,
+      includeAnnouncement: announcementVisibleTo(null, access.ownerId),
       authorize: async () => (await publicOwner(token)) !== null,
     });
   });

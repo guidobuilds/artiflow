@@ -980,6 +980,32 @@ mark.viewer-comment-mark-flash {
 .canvas-reservation:focus-within {
   border-color: color-mix(in srgb, var(--fg) 18%, transparent);
 }
+.canvas-reservation-announcement {
+  z-index: 3;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+  animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+.canvas-reservation-announcement * {
+  pointer-events: none;
+}
+.canvas-frame-agent {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+  animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+.canvas-frame-agent :is(.canvas-artboard-header) {
+  animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+@keyframes canvas-agent-blink {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
 @keyframes canvas-reservation-breathe {
   0%,
   100% {
@@ -1056,8 +1082,12 @@ mark.viewer-comment-mark-flash {
 @media (prefers-reduced-motion: reduce) {
   .canvas-surface[data-following="true"],
   .canvas-agent-cursor[data-gliding="true"],
-  .canvas-reservation {
+  .canvas-reservation,
+  .canvas-reservation-announcement,
+  .canvas-frame-agent,
+  .canvas-frame-agent :is(.canvas-artboard-header) {
     transition: none;
+    animation: none;
   }
   .canvas-reservation::before {
     animation: none;
@@ -2536,6 +2566,55 @@ mark.viewer-comment-mark-resolved {
   }
 }
 
+.markdown-editor .af-agent-announcement {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.markdown-editor .af-agent-presence-cursor {
+  pointer-events: none;
+}
+
+.markdown-editor .af-agent-blink-gap {
+  position: absolute;
+  left: -2px;
+  bottom: -0.1em;
+  display: block;
+  width: 10px;
+  height: 1.05em;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  pointer-events: none;
+  animation: af-agent-gap-blink 1.4s ease-in-out infinite;
+}
+
+.markdown-editor .af-agent-blink {
+  animation: af-agent-block-blink 1.6s ease-in-out infinite;
+}
+
+@keyframes af-agent-gap-blink {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes af-agent-block-blink {
+  0%,
+  100% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
 .markdown-editor .af-reveal {
   -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent 60%);
   mask-image: linear-gradient(to bottom, #000 40%, transparent 60%);
@@ -2564,7 +2643,9 @@ mark.viewer-comment-mark-resolved {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .markdown-editor .af-agent-caret {
+  .markdown-editor .af-agent-caret,
+  .markdown-editor .af-agent-blink-gap,
+  .markdown-editor .af-agent-blink {
     animation: none;
   }
 

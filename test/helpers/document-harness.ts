@@ -365,7 +365,11 @@ const requireModule =
       return { useToast: () => stableToast, ToastProvider: placeholderComponent };
     if (specifier === "./lib/use-online.ts") return { useOnline: () => true };
     if (specifier === "./components/editor/agent-presence.tsx") {
-      return { useAgentStatusPhase: () => ({ kind: "none" }), useGenerationLive: () => null };
+      return {
+        useActiveAnnouncement: () => null,
+        useAgentStatusPhase: () => ({ kind: "none" }),
+        useGenerationLive: () => null,
+      };
     }
     if (specifier === "./components/editor/document-suggestions.tsx") {
       return { default: placeholderComponent, useOpenSuggestions: () => ({ data: undefined }) };

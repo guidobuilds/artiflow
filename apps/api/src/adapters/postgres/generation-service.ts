@@ -20,6 +20,7 @@ import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 import { artifacts } from "./db/artifact-schema.ts";
 import type { Database } from "./db/client.ts";
 import { drizzleGenerationStore } from "./generation-store.ts";
+import { drizzleEditAnnouncementStore } from "./announcement-store.ts";
 
 export function drizzleGenerationArtifacts(database: Database, artifactStore: ArtifactStore): GenerationArtifactPort {
   return {
@@ -64,6 +65,7 @@ export function postgresGenerationPorts(input: {
     documents: input.documents ?? drizzleDocumentStore(input.database),
     artifactStore: input.artifactStore,
     artifacts: drizzleGenerationArtifacts(input.database, input.artifactStore),
+    announcements: drizzleEditAnnouncementStore(input.database),
     ...(input.now === undefined ? {} : { now: input.now }),
     ...(input.newId === undefined ? {} : { newId: input.newId }),
   };

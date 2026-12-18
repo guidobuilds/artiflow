@@ -47,6 +47,7 @@ const CHUNK = 4096;
 const TOOL_NAMES = [
   "artifact_add_comment",
   "artifact_commit",
+  "artifact_edit_announce",
   "artifact_edit_lines",
   "artifact_generation_get",
   "artifact_generation_start",

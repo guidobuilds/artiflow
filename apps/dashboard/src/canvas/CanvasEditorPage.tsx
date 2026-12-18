@@ -32,6 +32,8 @@ import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 
 export { ReadingCanvas } from "./canvas-reading.tsx";
 
+const SCENE_POLL_MS = 2_500;
+
 const EMPTY_ROUTE: CanvasRoute = {
   view: "canvas",
   frame: null,
@@ -113,6 +115,8 @@ function OpenedCanvas({
     queryFn: () => getPublishedScene(artifactId, route.revision),
     refetchOnReconnect: !editorDecided,
     refetchOnWindowFocus: !editorDecided,
+    refetchInterval: route.revision === null && !editorDecided ? SCENE_POLL_MS : false,
+    refetchIntervalInBackground: false,
   });
   const retryPublished = useCallback(() => {
     void published.refetch();
@@ -203,6 +207,8 @@ function DraftCanvas({
     queryFn: () => getScene(artifactId),
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
+    refetchInterval: SCENE_POLL_MS,
+    refetchIntervalInBackground: false,
   });
   const [opened, setOpened] = useState<SceneDraft | null>(() => retainedDraftOf(artifactId));
   const loaded = scene.data?.ok === true ? scene.data.value : null;

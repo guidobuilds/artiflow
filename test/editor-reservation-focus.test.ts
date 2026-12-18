@@ -1802,3 +1802,23 @@ test("a read-only view shows the quiet placeholder and agent cursor but no remov
     harness.close();
   }
 });
+
+test("an explicit replace-block announcement on a pending block shows one cursor and no intent cursor", () => {
+  const harness = openEditor(SIBLING_SOURCE, SIBLING_BLOCKS, {
+    agent: () => ({ reservationId: "b_b", label: "Riesgos" }),
+    announcement: () => ({ kind: "replace-block", blockId: "b_b" }),
+    source: () => SIBLING_SOURCE,
+  });
+  try {
+    const dom = harness.editor.view.dom as unknown as FakeNode;
+    harness.editor.view.dispatch(
+      harness.editor.state.tr.setMeta(PENDING_PRESENCE_META, true).setMeta("addToHistory", false),
+    );
+    assert.equal(findByClass(dom, "af-agent-caret").length, 1, "only the explicit announcement owns the cursor");
+    assert.equal(findByClass(dom, "af-agent-announcement").length, 1);
+    assert.equal(findByClass(dom, "af-pending-agent").length, 0, "the generation intent yields to the announcement");
+    assert.equal(findByClass(dom, "af-agent-blink").length, 1);
+  } finally {
+    harness.close();
+  }
+});
