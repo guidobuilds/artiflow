@@ -53,7 +53,7 @@ Preconditions:
   `node scripts/verify-dashboard.mjs mcp call document_outline --args '{"artifactId":"<Scratch doc id>"}'`,
   and open `/edit/<Scratch doc id>`. Run
   `node scripts/verify-dashboard.mjs mcp call artifact_edit_announce --args '{"artifactId":"<Scratch doc id>","target":{"kind":"replace-block","blockId":"<block id>"}}'`.
-  `node scripts/verify-dashboard.mjs wait --selector "[data-agent-cursor]"` reports visible, the ARIA
+  `node scripts/verify-dashboard.mjs wait --selector ".af-agent-caret-label"` reports visible, the ARIA
   snapshot from `node scripts/verify-dashboard.mjs aria editor-agent-announcement` shows the status node
   named `Agent` and no extra visible prose (`Reserved`, `Próximo`, `Agent is editing`), and
   `node scripts/verify-dashboard.mjs shot editor-agent-announcement` captures the blinking block and the

@@ -56,7 +56,7 @@ Preconditions:
   `node scripts/verify-dashboard.mjs mcp call scene_outline --args '{"artifactId":"<Canvas boards id>"}'`
   for the `seq` and a `frameId`, and open `/canvas/<Canvas boards id>`. Run
   `node scripts/verify-dashboard.mjs mcp call artifact_edit_announce --args '{"artifactId":"<Canvas boards id>","target":{"kind":"edit-frame","frameId":"<frameId>"}}'`.
-  `node scripts/verify-dashboard.mjs wait --selector "[data-agent-cursor]"` reports visible, the ARIA
+  `node scripts/verify-dashboard.mjs wait --selector ".canvas-agent-cursor-label"` reports visible, the ARIA
   snapshot from `node scripts/verify-dashboard.mjs aria canvas-agent-announcement` shows the status node
   named `Agent` and the blinking frame, with no `Reserved screen` or `The agent is working here` prose,
   and `node scripts/verify-dashboard.mjs shot canvas-agent-announcement` captures the blinking border,
