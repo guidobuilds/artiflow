@@ -97,6 +97,14 @@ export function ReadingCanvas({
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const interiorKey = frame === null ? null : artboardPreviewKeyOf(artifactId, frame, systemSignature, pickRevision);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null });
+  const announcementActive = agent.announcement !== null;
+  const previousAnnouncementActive = useRef(announcementActive);
+  useEffect(() => {
+    const wasActive = previousAnnouncementActive.current;
+    previousAnnouncementActive.current = announcementActive;
+    if (!wasActive || announcementActive) return;
+    refresh.current();
+  }, [announcementActive]);
   const statusPhase = useAgentStatusPhase(agent.phase);
   const layoutNotes = useMemo(
     () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),

@@ -268,3 +268,82 @@ test("an explicit canvas announcement owns the single cursor while a progressive
   await expect(page.getByRole("status").filter({ hasText: "An agent is working" })).toHaveCount(1);
   await expect(page.locator("[data-artifact-bar]").getByRole("button", { name: "An agent is working" })).toBeVisible();
 });
+
+test("a clean canvas refetches and adopts the new frame when an edit announcement clears", async ({
+  ownerPage: page,
+}) => {
+  const id = artifactOf("Canvas boards");
+  const sceneResponse = await page.request.get(`/api/artifacts/${id}/scene`);
+  expect(sceneResponse.ok()).toBe(true);
+  const base = (await sceneResponse.json()) as {
+    artifactId: string;
+    revisionId: string;
+    seq: number;
+    publishedSeq: number;
+    kind: string;
+    scene: { pages: { id: string }[]; frames: Record<string, unknown>[] } & Record<string, unknown>;
+  };
+  const pageId = base.scene.pages[0]?.id;
+  const template = base.scene.frames[0];
+  if (pageId === undefined || template === undefined) throw new Error("the seeded canvas has no frames");
+  const appliedSeq = base.seq + 1;
+  const updated = {
+    ...base,
+    seq: appliedSeq,
+    publishedSeq: appliedSeq,
+    revisionId: "revision-e2e-announcement-apply",
+    scene: {
+      ...base.scene,
+      frames: [
+        ...base.scene.frames,
+        { ...template, id: "frm_e2e_announce", name: "Announced frame", x: 1400, y: 0, page: pageId },
+      ],
+    },
+  };
+  const snapshot = liveBody({
+    artifactId: id,
+    kind: "canvas",
+    announcementId: "ann_e2e_apply_refresh",
+    target: { kind: "add-frame", pageId, placement: { x: 0, y: 900, w: 400, h: 300 } },
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  let applied = false;
+  await page.route(`**/api/artifacts/${id}/scene**`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(applied ? updated : base),
+    });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+    if (applied) {
+      await route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "not_found", message: "generation_not_found" }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+  });
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator(".canvas-frame")).toHaveCount(base.scene.frames.length);
+  await expect(page.locator(".canvas-reservation-announcement")).toHaveCount(1);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(1);
+  await page.evaluate(() => {
+    (window as unknown as { __noReloadMarker?: boolean }).__noReloadMarker = true;
+  });
+  applied = true;
+  const newFrame = page.locator(`.canvas-frame[data-frame-id="frm_e2e_announce"]`);
+  await expect(newFrame).toHaveCount(1, { timeout: 8_000 });
+  await expect(page.locator(".canvas-frame")).toHaveCount(base.scene.frames.length + 1);
+  await expect(page.locator(".canvas-reservation-announcement")).toHaveCount(0);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(0);
+  const stillSameDocument = await page.evaluate(
+    () => (window as unknown as { __noReloadMarker?: boolean }).__noReloadMarker === true,
+  );
+  expect(stillSameDocument).toBe(true);
+});

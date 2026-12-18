@@ -440,6 +440,14 @@ export function EditingCanvas({
     if (missingAgentFrames === "") return;
     void client.invalidateQueries({ queryKey: queryKeys.artifact.scene(initial.artifactId) });
   }, [client, initial.artifactId, missingAgentFrames, agentShareableSeq]);
+  const announcementActive = agent.announcement !== null;
+  const previousAnnouncementActive = useRef(announcementActive);
+  useEffect(() => {
+    const wasActive = previousAnnouncementActive.current;
+    previousAnnouncementActive.current = announcementActive;
+    if (!wasActive || announcementActive) return;
+    void client.invalidateQueries({ queryKey: queryKeys.artifact.scene(initial.artifactId) });
+  }, [announcementActive, client, initial.artifactId]);
   const withdraw = useCallback(
     async (reservationId: string) => {
       setWithdrawNotice(null);
