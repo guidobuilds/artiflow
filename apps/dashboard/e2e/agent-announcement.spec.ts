@@ -347,3 +347,138 @@ test("a clean canvas refetches and adopts the new frame when an edit announcemen
   );
   expect(stillSameDocument).toBe(true);
 });
+
+const updatedSceneOf = (
+  base: {
+    artifactId: string;
+    revisionId: string;
+    seq: number;
+    publishedSeq: number;
+    kind: string;
+    scene: { pages: { id: string }[]; frames: Record<string, unknown>[] } & Record<string, unknown>;
+  },
+  input: { frameId: string; frameName: string; x: number },
+) => {
+  const pageId = base.scene.pages[0]?.id;
+  const template = base.scene.frames[0];
+  if (pageId === undefined || template === undefined) throw new Error("the seeded canvas has no frames");
+  const seq = base.seq + 1;
+  return {
+    updated: {
+      ...base,
+      seq,
+      publishedSeq: seq,
+      revisionId: `revision-e2e-${input.frameId}`,
+      scene: {
+        ...base.scene,
+        frames: [
+          ...base.scene.frames,
+          { ...template, id: input.frameId, name: input.frameName, x: input.x, y: 0, page: pageId },
+        ],
+      },
+    },
+    pageId,
+  };
+};
+
+test("a frame applied after the edit announcement expired appears without a page reload", async ({
+  ownerPage: page,
+}) => {
+  const id = artifactOf("Canvas boards");
+  const sceneResponse = await page.request.get(`/api/artifacts/${id}/scene`);
+  expect(sceneResponse.ok()).toBe(true);
+  const base = (await sceneResponse.json()) as {
+    artifactId: string;
+    revisionId: string;
+    seq: number;
+    publishedSeq: number;
+    kind: string;
+    scene: { pages: { id: string }[]; frames: Record<string, unknown>[] } & Record<string, unknown>;
+  };
+  const { updated, pageId } = updatedSceneOf(base, { frameId: "frm_e2e_late", frameName: "Late frame", x: 2900 });
+  const snapshot = liveBody({
+    artifactId: id,
+    kind: "canvas",
+    announcementId: "ann_e2e_expires_before_apply",
+    target: { kind: "add-frame", pageId, placement: { x: 0, y: 900, w: 400, h: 300 } },
+    expiresAt: new Date(Date.now() + 2_500).toISOString(),
+  });
+  let applied = false;
+  await page.route(`**/api/artifacts/${id}/scene**`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(applied ? updated : base),
+    });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+  });
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator(".canvas-frame").first()).toBeVisible();
+  await expect(page.locator(".canvas-reservation-announcement")).toHaveCount(1);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(1);
+  await expect(page.locator(".canvas-reservation-announcement")).toHaveCount(0, { timeout: 8_000 });
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { __noReloadLate?: boolean }).__noReloadLate = true;
+  });
+  applied = true;
+  const newFrame = page.locator(`.canvas-frame[data-frame-id="frm_e2e_late"]`);
+  await expect(newFrame).toHaveCount(1, { timeout: 9_000 });
+  await expect(page.locator(".canvas-frame")).toHaveCount(base.scene.frames.length + 1);
+  const stillSameDocument = await page.evaluate(
+    () => (window as unknown as { __noReloadLate?: boolean }).__noReloadLate === true,
+  );
+  expect(stillSameDocument).toBe(true);
+});
+
+test("an unannounced external frame appears on an open canvas without a page reload", async ({ ownerPage: page }) => {
+  const id = artifactOf("Canvas boards");
+  const sceneResponse = await page.request.get(`/api/artifacts/${id}/scene`);
+  expect(sceneResponse.ok()).toBe(true);
+  const base = (await sceneResponse.json()) as {
+    artifactId: string;
+    revisionId: string;
+    seq: number;
+    publishedSeq: number;
+    kind: string;
+    scene: { pages: { id: string }[]; frames: Record<string, unknown>[] } & Record<string, unknown>;
+  };
+  const { updated } = updatedSceneOf(base, {
+    frameId: "frm_e2e_unannounced",
+    frameName: "Unannounced frame",
+    x: 4300,
+  });
+  let applied = false;
+  await page.route(`**/api/artifacts/${id}/scene**`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(applied ? updated : base),
+    });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "not_found" }) });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "not_found" }) });
+  });
+  await page.goto(`/canvas/${id}`);
+  await expect(page.locator(".canvas-frame")).toHaveCount(base.scene.frames.length);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { __noReloadUnannounced?: boolean }).__noReloadUnannounced = true;
+  });
+  applied = true;
+  const newFrame = page.locator(`.canvas-frame[data-frame-id="frm_e2e_unannounced"]`);
+  await expect(newFrame).toHaveCount(1, { timeout: 9_000 });
+  await expect(page.locator(".canvas-frame")).toHaveCount(base.scene.frames.length + 1);
+  const stillSameDocument = await page.evaluate(
+    () => (window as unknown as { __noReloadUnannounced?: boolean }).__noReloadUnannounced === true,
+  );
+  expect(stillSameDocument).toBe(true);
+});
