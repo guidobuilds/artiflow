@@ -708,7 +708,13 @@ test.describe("canvas editor", () => {
     await page.goto(`/canvas/${id}`);
     const workingStatus = page.locator("[data-artifact-bar]").getByRole("button", { name: "An agent is working" });
     await expect(workingStatus).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "Agent is working" })).toHaveCount(0);
+    const accessibleStatus = page.locator("[data-artifact-bar]").getByRole("status");
+    await expect(accessibleStatus).toHaveText("An agent is working");
+    await expect(accessibleStatus).toHaveClass(/sr-only/);
+    await expect(page.getByRole("status").filter({ hasText: /^Agent is working$/ })).toHaveCount(0);
+    await expect(
+      page.getByText(/^(Agent is (working|preparing|designing|waiting)|Reserved screen:|The agent is working here)/),
+    ).toHaveCount(0);
     await expect(toolByName(page, "Artboard")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Rectangle")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Add comment")).not.toHaveAttribute("aria-disabled", "true");
