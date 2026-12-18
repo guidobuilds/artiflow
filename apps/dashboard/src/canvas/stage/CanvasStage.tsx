@@ -287,6 +287,16 @@ export function CanvasStage({
     targetPreviewKey,
   ]);
   useLayoutEffect(() => claimTool(tool), [claimTool, tool]);
+  const baseAgent =
+    agent === null
+      ? null
+      : { ...agent, reservations: agent.reservations.filter((entry) => entry.announcement === undefined) };
+  const announcementReservations =
+    agent === null ? [] : agent.reservations.filter((entry) => entry.announcement !== undefined);
+  const announcementAgent =
+    agent === null || announcementReservations.length === 0
+      ? null
+      : { ...agent, reservations: announcementReservations };
   return (
     <div
       ref={stageRef}
@@ -310,9 +320,9 @@ export function CanvasStage({
           data-following={agent?.moving === true ? "true" : undefined}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})` }}
         >
-          {agent === null || agent.reservations.length === 0 ? null : (
+          {baseAgent === null || baseAgent.reservations.length === 0 ? null : (
             <AgentReservations
-              agent={agent}
+              agent={baseAgent}
               origin={layout.origin}
               scale={scale}
               creating={CREATE_TOOLS.includes(tool)}
@@ -432,6 +442,14 @@ export function CanvasStage({
               outline={textOutline}
               onFormat={applyTextFormat}
               onStop={stopTextEdit}
+            />
+          )}
+          {announcementAgent === null ? null : (
+            <AgentReservations
+              agent={announcementAgent}
+              origin={layout.origin}
+              scale={scale}
+              creating={CREATE_TOOLS.includes(tool)}
             />
           )}
           {visibleNotes.map((node) => nodeMarkup(node, true, layout.origin))}

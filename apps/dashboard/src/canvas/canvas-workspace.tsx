@@ -829,8 +829,6 @@ export function CanvasWorkspace({
     <StagePill label="Click where you want to comment" />
   ) : interaction !== null ? (
     <StagePill label="You’re using this screen" />
-  ) : status.state === "agent" ? (
-    <StagePill label="Agent is working" />
   ) : null;
   const selectedArtboard = interior.artboardFrame;
   const selectedSourceKey =

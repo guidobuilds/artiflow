@@ -7,6 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { sceneBytes, validateSceneV2, type Scene } from "@artiflow/domain/scene";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { announcementVisibleTo } from "../apps/api/src/routes/generation-live.ts";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 import { openDraft, ensureBlocks } from "../apps/api/src/domain/documents/service.ts";
 import {
@@ -500,4 +501,11 @@ test("the artifact_edit_announce MCP tool refuses unavailable when the backend c
   });
   assert.equal(refused.isError, true);
   assert.equal(payloadOf(refused).error, "unavailable");
+});
+
+test("announcement visibility is owner-only, never for readers or anonymous public links", () => {
+  assert.equal(announcementVisibleTo(OWNER, OWNER), true);
+  assert.equal(announcementVisibleTo(OTHER, OWNER), false, "a shared reader is not the owner");
+  assert.equal(announcementVisibleTo(null, OWNER), false, "an anonymous public link never sees announcements");
+  assert.equal(announcementVisibleTo(null, null), false);
 });

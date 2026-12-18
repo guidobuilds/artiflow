@@ -865,8 +865,9 @@ const buildPendingDecorations = (
   const decorations: Decoration[] = [];
   const readOnly = options.readOnly?.() === true;
   const agent = options.agent?.() ?? null;
+  const editAnnouncement = options.announcement?.() ?? null;
   for (const range of reservations) {
-    const active = agent !== null && range.id !== null && range.id === agent.reservationId;
+    const active = editAnnouncement === null && agent !== null && range.id !== null && range.id === agent.reservationId;
     decorations.push(
       Decoration.node(range.from, range.to, {
         class: active ? "af-pending af-pending-agent" : "af-pending",

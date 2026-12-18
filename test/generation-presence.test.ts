@@ -565,3 +565,28 @@ test("an idle editor polls until an edit announcement appears, streams it, and r
   assert.equal(timers.at(-1)?.cleared, false);
   connection.stop();
 });
+
+test("a 404 after an announcement clears the stale snapshot and returns to polling", async () => {
+  const expiresAt = new Date(Date.now() + EDIT_ANNOUNCEMENT_TTL_MS).toISOString();
+  const announced = {
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: announcementOf({ expiresAt }),
+  } as unknown as GenerationLiveSnapshot;
+  const { connection, states, streams, timers } = harness([{ kind: "ok", snapshot: announced }, { kind: "none" }]);
+  connection.start();
+  await flush();
+  assert.equal(states.at(-1)?.snapshot?.announcement?.announcementId, "ann_1");
+  assert.equal(streams.length, 1);
+  streams[0]!.handlers.onError();
+  const retries = () =>
+    timers.filter((timer) => timer.ms !== LIVE_WATCH_MS && timer.ms !== IDLE_POLL_MS && !timer.cleared);
+  assert.equal(retries().length, 1);
+  retries()[0]!.callback();
+  await flush();
+  assert.equal(states.at(-1)?.snapshot, null, "a 404 clears the vanished announcement");
+  assert.equal(timers.at(-1)?.ms, IDLE_POLL_MS, "the page goes back to idle polling");
+  connection.stop();
+});

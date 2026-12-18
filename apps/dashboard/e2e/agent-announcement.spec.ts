@@ -28,7 +28,7 @@ const liveBody = (input: {
 const sseBody = (body: unknown) => `id: 0\ndata: ${JSON.stringify(body)}\n\n`;
 
 test("an edit announcement shows the Agent cursor and blinking block in a document and expires on its own", async ({
-  page,
+  ownerPage: page,
 }) => {
   const id = artifactOf("Release notes");
   const view = await page.request.get(`/api/artifacts/${id}/document-view`);
@@ -51,22 +51,33 @@ test("an edit announcement shows the Agent cursor and blinking block in a docume
   });
   await page.goto(`/edit/${id}`);
   const cursor = page.locator("[data-agent-cursor]");
-  await expect(cursor).toBeVisible();
+  await expect(cursor).toHaveCount(1);
   await expect(page.locator(".af-agent-blink")).toHaveCount(1);
   await expect(cursor).toHaveAttribute("role", "status");
   await expect(cursor).toHaveAttribute("aria-label", "Agent");
-  await expect(page.locator(".af-agent-caret-label")).toHaveText("Agent");
+  const editorLabel = page.locator(".af-agent-caret-label");
+  await expect(editorLabel).toBeVisible();
+  await expect(editorLabel).toHaveText("Agent");
+  const editorAnimation = await page.evaluate(
+    () => getComputedStyle(document.querySelector(".af-agent-caret")!).animationName,
+  );
+  expect(editorAnimation).toContain("af-agent-blink");
   await expect(page.locator(".markdown-editor")).not.toContainText("Reserved");
   await expect(page.locator(".markdown-editor")).not.toContainText("Próximo");
   await expect(page.locator(".markdown-editor")).not.toContainText("Agent is editing");
+  await expect(page.getByRole("status").filter({ hasText: "Agent is working" })).toHaveCount(0);
   await expect(cursor).toHaveCount(0, { timeout: TTL_MS + 4_000 });
+  await expect(page.locator(".af-agent-blink")).toHaveCount(0);
+  await expect(editorLabel).toHaveCount(0);
 });
 
 test("an edit announcement blinks the targeted canvas frame, shows the Agent cursor and offers no prose label", async ({
-  page,
+  ownerPage: page,
 }) => {
   const id = artifactOf("Canvas boards");
-  const scene = (await (await page.request.get(`/api/artifacts/${id}/scene`)).json()) as {
+  const sceneResponse = await page.request.get(`/api/artifacts/${id}/scene`);
+  expect(sceneResponse.ok()).toBe(true);
+  const scene = (await sceneResponse.json()) as {
     scene: { frames: { id: string }[] };
   };
   const frameId = scene.scene.frames[0]?.id;
@@ -76,7 +87,7 @@ test("an edit announcement blinks the targeted canvas frame, shows the Agent cur
     kind: "canvas",
     announcementId: "ann_e2e_canvas",
     target: { kind: "edit-frame", frameId },
-    expiresAt: new Date(Date.now() + 30_000).toISOString(),
+    expiresAt: new Date(Date.now() + TTL_MS).toISOString(),
   });
   await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
@@ -86,15 +97,174 @@ test("an edit announcement blinks the targeted canvas frame, shows the Agent cur
   });
   await page.goto(`/canvas/${id}`);
   const cursor = page.locator("[data-agent-cursor]");
-  await expect(cursor).toBeVisible();
+  await expect(cursor).toHaveCount(1);
   await expect(cursor).toHaveAttribute("role", "status");
   await expect(cursor).toHaveAttribute("aria-label", "Agent");
-  await expect(cursor).toContainText("Agent");
-  await expect(page.locator(`.canvas-frame[data-frame-id="${frameId}"]`)).toHaveAttribute(
-    "data-agent-announcement",
-    "edit-frame",
-  );
+  const cursorLabel = page.locator(".canvas-agent-cursor-label");
+  await expect(cursorLabel).toBeVisible();
+  await expect(cursorLabel).toHaveText("Agent");
+  const frameLocator = page.locator(`.canvas-frame[data-frame-id="${frameId}"]`);
+  await expect(frameLocator).toHaveAttribute("data-agent-announcement", "edit-frame");
+  await expect(frameLocator).toHaveClass(/canvas-frame-agent/);
   await expect(page.locator("[data-agent-blink='true']").first()).toBeVisible();
+  const canvasAnimation = await frameLocator.evaluate((node) => getComputedStyle(node).animationName);
+  expect(canvasAnimation).toContain("canvas-agent-blink");
   await expect(page.locator("body")).not.toContainText("Reserved screen");
   await expect(page.locator("body")).not.toContainText("The agent is working here");
+  await expect(page.getByRole("status").filter({ hasText: "Agent is working" })).toHaveCount(0);
+  await expect(cursor).toHaveCount(0, { timeout: TTL_MS + 4_000 });
+  await expect(frameLocator).not.toHaveClass(/canvas-frame-agent/);
+});
+
+test("an add-frame outline overlaps a frame above it and both outline and cursor expire together", async ({
+  ownerPage: page,
+}) => {
+  const id = artifactOf("Canvas boards");
+  const sceneResponse = await page.request.get(`/api/artifacts/${id}/scene`);
+  expect(sceneResponse.ok()).toBe(true);
+  const sceneBody = (await sceneResponse.json()) as {
+    scene: {
+      pages?: { id: string }[];
+      frames: { id: string; x: number; y: number; w: number; h: number; page?: string }[];
+    };
+  };
+  const frame = sceneBody.scene.frames[0];
+  if (frame === undefined) throw new Error("the seeded canvas has no frames");
+  const snapshot = liveBody({
+    artifactId: id,
+    kind: "canvas",
+    announcementId: "ann_e2e_canvas_expiry",
+    target: {
+      kind: "add-frame",
+      pageId: frame.page ?? sceneBody.scene.pages?.[0]?.id ?? "page-1",
+      placement: { x: frame.x, y: frame.y, w: frame.w, h: frame.h },
+    },
+    expiresAt: new Date(Date.now() + TTL_MS).toISOString(),
+  });
+  let active = true;
+  await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+    if (!active) {
+      await route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "not_found" }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+  });
+  await page.goto(`/canvas/${id}`);
+  const cursor = page.locator("[data-agent-cursor]");
+  const ghost = page.locator(".canvas-reservation-announcement");
+  await expect(cursor).toHaveCount(1);
+  await expect(page.locator(".canvas-agent-cursor-label")).toBeVisible();
+  await expect(ghost).toHaveCount(1);
+  await expect(ghost).toBeVisible();
+  const ghostAnimation = await ghost.evaluate((node) => getComputedStyle(node).animationName);
+  expect(ghostAnimation).toContain("canvas-agent-blink");
+  const layering = await page.evaluate((frameId) => {
+    const frameNode = document.querySelector(`.canvas-frame[data-frame-id="${frameId}"]`);
+    const ghostNode = document.querySelector(".canvas-reservation-announcement");
+    if (frameNode === null || ghostNode === null) return null;
+    const ghostStyle = getComputedStyle(ghostNode);
+    const frameStyle = getComputedStyle(frameNode);
+    const z = (value: string): number => (value === "auto" || value === "" ? 0 : Number(value));
+    return {
+      afterFrame: Boolean(frameNode.compareDocumentPosition(ghostNode) & Node.DOCUMENT_POSITION_FOLLOWING),
+      ghostPointerEvents: ghostStyle.pointerEvents,
+      ghostZ: z(ghostStyle.zIndex),
+      frameZ: z(frameStyle.zIndex),
+      ghostBox: ghostNode.getBoundingClientRect().toJSON() as { width: number; height: number },
+      frameBox: frameNode.getBoundingClientRect().toJSON() as { width: number; height: number },
+    };
+  }, frame.id);
+  expect(layering).not.toBeNull();
+  if (layering === null) return;
+  expect(layering.afterFrame).toBe(true);
+  expect(layering.ghostPointerEvents).toBe("none");
+  expect(layering.ghostZ).toBeGreaterThanOrEqual(layering.frameZ);
+  expect(layering.ghostBox.width).toBeGreaterThan(0);
+  expect(layering.ghostBox.height).toBeGreaterThan(0);
+  active = false;
+  await expect(cursor).toHaveCount(0, { timeout: TTL_MS + 5_000 });
+  await expect(ghost).toHaveCount(0);
+});
+
+test("an explicit canvas announcement owns the single cursor while a progressive intent is also active", async ({
+  ownerPage: page,
+}) => {
+  const id = artifactOf("Canvas boards");
+  const sceneResponse = await page.request.get(`/api/artifacts/${id}/scene`);
+  expect(sceneResponse.ok()).toBe(true);
+  const sceneBody = (await sceneResponse.json()) as {
+    scene: { pages?: { id: string }[]; frames?: { page?: string }[] } & Record<string, unknown>;
+  };
+  const pageId = sceneBody.scene.frames?.[0]?.page ?? sceneBody.scene.pages?.[0]?.id ?? "page-1";
+  const snapshot = {
+    progressSeq: 1,
+    shareableSeq: 0,
+    generation: {
+      sessionId: "session-1",
+      artifactId: id,
+      tabId: "main",
+      kind: "canvas",
+      title: "Canvas boards",
+      status: "active",
+      activity: "working",
+      currentIntent: { label: "Next", reservationId: "res-intent" },
+      progressSeq: 1,
+      shareableSeq: 0,
+      reservations: [
+        {
+          id: "res-intent",
+          label: "Next",
+          state: "pending",
+          placement: { pageId, x: 2400, y: 0, w: 400, h: 300 },
+        },
+      ],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+      closedAt: null,
+    },
+    shareable: {
+      kind: "canvas",
+      scene: sceneBody.scene,
+      frames: [],
+    },
+    announcement: {
+      announcementId: "ann_e2e_canvas_priority",
+      artifactId: id,
+      tabId: "main",
+      kind: "canvas",
+      target: { kind: "add-frame", pageId, placement: { x: 100, y: 880, w: 400, h: 200 } },
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 30_000).toISOString(),
+    },
+  };
+  await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+  });
+  await page.goto(`/canvas/${id}`);
+  const cursors = page.locator("[data-agent-cursor]");
+  await expect(cursors).toHaveCount(1);
+  const ghost = page.locator(".canvas-reservation-announcement");
+  await expect(ghost).toHaveCount(1);
+  await expect(ghost).toHaveAttribute("data-active", "true");
+  const target = await cursors.first().getAttribute("data-target");
+  const ghostId = await ghost.getAttribute("data-reservation-id");
+  expect(target).toBe(ghostId);
+  await expect(page.locator(".canvas-reservation[data-reservation-id='res-intent']")).toHaveAttribute(
+    "data-active",
+    "false",
+  );
+  await expect(page.getByRole("status").filter({ hasText: /^Agent is working$/ })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "An agent is working" })).toHaveCount(1);
+  await expect(page.locator("[data-artifact-bar]").getByRole("button", { name: "An agent is working" })).toBeVisible();
 });

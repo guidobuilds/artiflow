@@ -79,7 +79,7 @@ export function canvasReservationsOf(
   const generation = snapshot.generation;
   const announcement = canvasAnnouncementOf(snapshot, nowMs);
   const open = generation !== null && generation.kind === "canvas" && generation.status === "active";
-  const activeId = agentTargetOf(snapshot)?.reservationId ?? null;
+  const activeId = announcement === null ? (agentTargetOf(snapshot)?.reservationId ?? null) : null;
   const genReservations =
     generation !== null && generation.kind === "canvas"
       ? open

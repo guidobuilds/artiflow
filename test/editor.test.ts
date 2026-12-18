@@ -145,7 +145,8 @@ test("the tools bar, the tabs button and the zoom dock live in the shared frame"
   assert.match(editor, /tools=\{\s*<DocumentBar/);
   assert.match(editor, /dockLeft=\{tabsDock\}/);
   assert.match(editor, /dockRight=\{zoomDock\}/);
-  assert.match(editor, /notice=\{agentWorking \? <StagePill \/> : null\}/);
+  assert.equal(editor.includes("StagePill"), false, "the visible working pill is gone from the editor");
+  assert.match(editor, /notice=\{null\}/);
   assert.match(
     editor,
     /const tabsDock =\s+pinnedRevision === null \? \(\s*<DocumentTabSwitcher/,

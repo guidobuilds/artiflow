@@ -31,7 +31,6 @@ import {
   reservationIdsOf,
   targetPageOf,
   type ArrivalMemory,
-  type CanvasAnnouncement,
   type CanvasReservation,
 } from "../canvas-live.ts";
 import type { useViewport } from "./useViewport.ts";
@@ -140,15 +139,15 @@ export function useCanvasAgent(input: {
   const [arrivals, setArrivals] = useState<ArrivalMemory>(emptyArrivals);
   const remembered = nextArrivals(arrivals, snapshot, scene, dismissed);
   if (remembered !== arrivals) setArrivals(remembered);
-  const announcement = canvasAnnouncementOf(snapshot);
-  const activeAnnouncement = useActiveAnnouncement(snapshot, "canvas", "main") as CanvasAnnouncement | null;
+  const activeAnnouncement = useActiveAnnouncement(snapshot, "canvas", "main");
+  const announcement = activeAnnouncement === null ? null : canvasAnnouncementOf(snapshot, Date.now());
   const announcementId = activeAnnouncement === null ? null : `ann_${activeAnnouncement.announcementId}`;
   const reservations = useMemo(
     () =>
       canvasReservationsOf(snapshot, scene, pageId, remembered.waiting, Date.now()).filter(
         (entry) => !hidden.has(entry.id),
       ),
-    [hidden, pageId, remembered, scene, snapshot],
+    [activeAnnouncement, hidden, pageId, remembered, scene, snapshot],
   );
   const areas = useMemo(() => reservationAreasOf(reservations), [reservations]);
   const agentIds = useMemo(() => reservationIdsOf(snapshot), [snapshot]);
@@ -157,7 +156,7 @@ export function useCanvasAgent(input: {
   const intentTargetId = target === null || hidden.has(target.reservationId) ? null : target.reservationId;
   const announcementTargetId =
     announcement === null || announcementId === null || hidden.has(announcementId) ? null : announcementId;
-  const targetId = intentTargetId ?? announcementTargetId;
+  const targetId = announcementTargetId ?? intentTargetId;
   return {
     reservations,
     areas,
@@ -169,9 +168,9 @@ export function useCanvasAgent(input: {
     targetPage:
       targetId === null
         ? null
-        : intentTargetId !== null
-          ? targetPageOf(snapshot, scene)
-          : announcementPageOf(announcement, scene),
+        : announcementTargetId !== null
+          ? announcementPageOf(announcement, scene)
+          : targetPageOf(snapshot, scene),
     shareableSeq: snapshot?.shareableSeq ?? null,
     initial: live?.initial ?? true,
   };

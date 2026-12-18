@@ -163,7 +163,7 @@ export class GenerationLiveConnection {
       return;
     }
     if (read.kind === "none") {
-      if (snapshotIsLive(this.snapshot)) {
+      if (this.snapshot !== null) {
         this.snapshot = null;
         this.tracker = new GenerationLiveTracker();
         this.emit({ gone: false, initial: false, shareableChanged: true });
@@ -220,9 +220,18 @@ export class GenerationLiveConnection {
       onError: () => {
         if (this.stopped) return;
         const live = snapshotIsLive(this.snapshot);
+        const stale = this.snapshot !== null && (this.snapshot.announcement ?? null) !== null;
         this.closeStream();
-        if (live) this.scheduleRetry();
-        else this.scheduleIdlePoll();
+        if (live) {
+          this.scheduleRetry();
+          return;
+        }
+        if (stale && this.snapshot !== null) {
+          this.snapshot = null;
+          this.tracker = new GenerationLiveTracker();
+          this.emit({ gone: false, initial: false, shareableChanged: false });
+        }
+        this.scheduleIdlePoll();
       },
     });
   }

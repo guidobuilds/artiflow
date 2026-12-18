@@ -89,7 +89,6 @@ import {
 } from "./components/editor/document-reading.ts";
 import { DocumentEmptyPlaceholder, DocumentLoadingColumn } from "./components/editor/document-states.tsx";
 import { linkShortcut } from "./components/editor/editor-actions.ts";
-import { StagePill } from "./components/chrome/stage-pill.tsx";
 import {
   PENDING_PRESENCE_META,
   PendingBlocks,
@@ -739,7 +738,6 @@ function DocumentShell({
       panel={panel}
       bar={bar}
       role={role}
-      agentWorking={status.state === "agent"}
       showResolved={showResolved}
       onShowResolvedChange={setShowResolved}
       pageZoom={pageZoom}
@@ -786,7 +784,6 @@ function DocumentEditor({
   panel,
   bar,
   role,
-  agentWorking,
   showResolved,
   onShowResolvedChange,
   pageZoom,
@@ -811,7 +808,6 @@ function DocumentEditor({
   panel: ArtifactPanelController;
   bar: React.ReactNode;
   role: ArtifactAccess;
-  agentWorking: boolean;
   showResolved: boolean;
   onShowResolvedChange: (next: boolean) => void;
   pageZoom: number;
@@ -1879,7 +1875,7 @@ function DocumentEditor({
       }
       dockLeft={tabsDock}
       dockRight={zoomDock}
-      notice={agentWorking ? <StagePill /> : null}
+      notice={null}
       panel={panelNode}
     >
       <div

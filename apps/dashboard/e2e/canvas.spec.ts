@@ -706,7 +706,9 @@ test.describe("canvas editor", () => {
       await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
     });
     await page.goto(`/canvas/${id}`);
-    await expect(page.getByRole("status").filter({ hasText: "Agent is working" }).last()).toBeVisible();
+    const workingStatus = page.locator("[data-artifact-bar]").getByRole("button", { name: "An agent is working" });
+    await expect(workingStatus).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Agent is working" })).toHaveCount(0);
     await expect(toolByName(page, "Artboard")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Rectangle")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Add comment")).not.toHaveAttribute("aria-disabled", "true");

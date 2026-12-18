@@ -410,3 +410,41 @@ test("a canvas announcement for an unknown frame, another tab or another kind ad
     "no session still yields a stable plan key",
   );
 });
+
+test("an explicit canvas announcement takes the active highlight and cursor from the generation intent", () => {
+  const scene = sceneOf(frame("f1"));
+  const now = Date.parse(ANNOUNCED_AT);
+  const base = snapshotOf({ reservations: [reserve("res-1", "pending", 1200)] });
+  const both = {
+    ...base,
+    announcement: {
+      announcementId: "ann_1",
+      artifactId: "artifact-1",
+      tabId: "main",
+      kind: "canvas",
+      target: { kind: "add-frame", placement: { x: 100, y: 100, w: 200, h: 120 } },
+      createdAt: ANNOUNCED_AT,
+      expiresAt: new Date(now + EDIT_ANNOUNCEMENT_TTL_MS).toISOString(),
+    },
+  } as unknown as GenerationLiveSnapshot;
+  const reservations = canvasReservationsOf(both, scene, "page-1", new Set(), now);
+  const intent = reservations.find((entry) => entry.id === "res-1");
+  const ghost = reservations.find((entry) => entry.announcement === "add-frame");
+  assert.ok(intent);
+  assert.ok(ghost);
+  assert.equal(intent.active, false, "the generation intent yields the highlight to the explicit announcement");
+  assert.equal(ghost.active, true);
+});
+
+test("the canvas renders announcement outlines above frames and lets pointers through", () => {
+  const stage = readFileSync(new URL("../apps/dashboard/src/canvas/stage/CanvasStage.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const framesAt = stage.indexOf("frames.map(");
+  const announcementAt = stage.indexOf("agent={announcementAgent}");
+  assert.ok(framesAt >= 0 && announcementAt > framesAt, "the announcement layer renders after the frames");
+  const start = css.indexOf(".canvas-reservation-announcement {");
+  assert.ok(start >= 0);
+  const block = css.slice(start, css.indexOf("}", start));
+  assert.match(block, /pointer-events: none/);
+  assert.match(block, /z-index: 3/);
+});

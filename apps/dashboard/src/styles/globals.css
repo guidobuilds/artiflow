@@ -981,8 +981,13 @@ mark.viewer-comment-mark-flash {
   border-color: color-mix(in srgb, var(--fg) 18%, transparent);
 }
 .canvas-reservation-announcement {
+  z-index: 3;
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
   animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+.canvas-reservation-announcement * {
+  pointer-events: none;
 }
 .canvas-frame-agent {
   outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);

@@ -25,6 +25,9 @@ import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderShareMarkdown } from "../viewer/views/markdown.ts";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+
+export const announcementVisibleTo = (viewerId: string | null, ownerId: string | null): boolean =>
+  viewerId !== null && ownerId !== null && viewerId === ownerId;
 const DEFAULT_POLL_INTERVAL_MS = 500;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 
@@ -319,15 +322,17 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       ownerId: string;
       artifactId: string;
       tabId: string;
+      includeAnnouncement: boolean;
       authorize: () => Promise<boolean>;
       headers?: Record<string, string>;
     },
   ): Promise<Response> => {
+    const includeAnnouncement = input.includeAnnouncement;
     const initial = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: input.ownerId,
       artifactId: input.artifactId,
       tabId: input.tabId,
-      includeAnnouncement: true,
+      includeAnnouncement,
     });
     if (!initial.ok) return failureResponse(c, initial, input.headers ?? liveJsonHeaders);
     return openEventStream({
@@ -338,7 +343,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
           artifactOwnerId: input.ownerId,
           artifactId: input.artifactId,
           tabId: input.tabId,
-          includeAnnouncement: true,
+          includeAnnouncement,
         }),
       signal: c.req.raw.signal,
       pollIntervalMs,
@@ -353,7 +358,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactOwnerId: ownerId,
       artifactId,
       tabId,
-      includeAnnouncement: true,
+      includeAnnouncement: announcementVisibleTo(userId, ownerId),
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
@@ -366,6 +371,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       ownerId,
       artifactId,
       tabId,
+      includeAnnouncement: announcementVisibleTo(userId, ownerId),
       authorize: async () => (await authenticatedOwner(artifactId, userId)) !== null,
     });
   });
@@ -410,7 +416,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactOwnerId: ownerId,
       artifactId,
       tabId,
-      includeAnnouncement: true,
+      includeAnnouncement: announcementVisibleTo(userId, ownerId),
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
@@ -504,6 +510,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       ownerId: access.ownerId,
       artifactId: access.artifactId,
       tabId,
+      includeAnnouncement: announcementVisibleTo(null, access.ownerId),
       authorize: async () => (await publicOwner(token)) !== null,
     });
   });
