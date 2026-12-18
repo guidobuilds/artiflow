@@ -2574,6 +2574,10 @@ mark.viewer-comment-mark-resolved {
   user-select: none;
 }
 
+.markdown-editor .af-agent-presence-cursor {
+  pointer-events: none;
+}
+
 .markdown-editor .af-agent-blink-gap {
   position: absolute;
   left: -2px;

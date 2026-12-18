@@ -63,8 +63,9 @@ Preconditions:
   header and cursor. Run a `scene_apply` batch on that artifact (for example a harmless `update_frame`
   patch with its `baseSeq` and a fresh `idempotencyKey`): the answer applies and
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelectorAll('[data-agent-cursor]').length"`
-  answers `0`. For the insert case, announce `{"kind":"add-frame","pageId":"page-1","placement":{"x":0,"y":0,"w":1280,"h":800}}`:
-  the ghost outline blinks with the Agent cursor and no label text. For the expiry case, announce and
+  answers `0`. For the insert case, announce without a `pageId` (or pass the real `pages[].id` from `scene_outline`, since the seeded `Canvas boards` page id is a UUID):
+  `node scripts/verify-dashboard.mjs mcp call artifact_edit_announce --args '{"artifactId":"<Canvas boards id>","target":{"kind":"add-frame","placement":{"x":0,"y":0,"w":1280,"h":800}}}'`.
+  The ghost outline blinks with the Agent cursor and no label text. For the expiry case, announce and
   write nothing: after thirty seconds the cursor and blink disappear on their own.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria canvas-boards` and
   `node scripts/verify-dashboard.mjs shot canvas-boards`.

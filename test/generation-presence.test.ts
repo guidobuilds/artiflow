@@ -470,6 +470,16 @@ test("while following, new content above the target brings it back into view, an
   assert.equal(followKeep(followTarget(following, null).state).scrollTo, null, "no target, no scroll");
 });
 
+test("the progressive intent and announcement cursor wrappers never intercept pointers", () => {
+  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  for (const selector of [".markdown-editor .af-agent-announcement", ".markdown-editor .af-agent-presence-cursor"]) {
+    const start = css.indexOf(`${selector} {`);
+    assert.ok(start >= 0, `${selector} is styled`);
+    const block = css.slice(start, css.indexOf("}", start));
+    assert.match(block, /pointer-events:\s*none/, `${selector} lets pointers through`);
+  }
+});
+
 test("the old presence pill rules and component are gone in favour of the status window", () => {
   const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
   const presence = readFileSync(
