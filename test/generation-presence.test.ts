@@ -163,26 +163,35 @@ test("the phase wording matches the old pill for every state", () => {
   assert.equal(generationPhaseLabel({ kind: "failed" }), "Agent could not finish");
 });
 
-test("follow pauses on manual interaction in this view and only an explicit resume brings it back", () => {
+test("follow starts paused, stays put on new targets, and only an explicit resume moves to the target", () => {
   let state = initialFollow();
+  assert.equal(state.mode, "paused", "the default view never follows an agent on its own");
   let decision = followTarget(state, "b_a");
-  assert.equal(decision.scrollTo, "b_a");
-  state = decision.state;
-  decision = followTarget(state, "b_a");
-  assert.equal(decision.scrollTo, null, "the same section does not scroll again");
-  state = followManual(decision.state).state;
-  assert.equal(state.mode, "paused");
-  decision = followTarget(state, "b_b");
-  assert.equal(decision.scrollTo, null, "the next batch does not reactivate following");
-  state = decision.state;
-  decision = followTarget(state, null);
+  assert.equal(decision.scrollTo, null, "an agent target does not move a default paused view");
   state = decision.state;
   decision = followTarget(state, "b_b");
-  assert.equal(decision.scrollTo, null, "a pause between batches does not reactivate following either");
+  assert.equal(decision.scrollTo, null, "a later target does not reactivate following");
   state = decision.state;
+  decision = followKeep(state);
+  assert.equal(decision.scrollTo, null, "new live content keeps a paused view in place");
   decision = followResume(state);
   assert.equal(decision.state.mode, "following");
   assert.equal(decision.scrollTo, "b_b", "resume jumps to the current target");
+  state = decision.state;
+  decision = followTarget(state, "b_b");
+  assert.equal(decision.scrollTo, null, "the same section does not scroll again");
+  state = followManual(decision.state).state;
+  assert.equal(state.mode, "paused");
+  decision = followTarget(state, "b_c");
+  assert.equal(decision.scrollTo, null, "a manual pause survives the next batch");
+  state = decision.state;
+  decision = followTarget(state, null);
+  state = decision.state;
+  decision = followTarget(state, "b_c");
+  assert.equal(decision.scrollTo, null, "a pause between batches does not reactivate following either");
+  state = decision.state;
+  decision = followResume(state);
+  assert.equal(decision.scrollTo, "b_c", "a later resume returns to the current target");
   assert.equal(
     followResume(followManual(initialFollow()).state).scrollTo,
     null,
@@ -462,12 +471,14 @@ test("a scroll the page made itself never pauses following, while a later scroll
 });
 
 test("while following, new content above the target brings it back into view, and a paused view stays put", () => {
-  const following = followTarget(initialFollow(), "b_x").state;
+  const following = followTarget(followResume(initialFollow()).state, "b_x").state;
+  assert.equal(following.mode, "following");
   assert.deepEqual(followTarget(following, "b_x").scrollTo, null, "the same target is not a new jump");
   assert.equal(followKeep(following).scrollTo, "b_x", "a shareable change re-checks the comfort zone");
   const paused = followManual(following).state;
   assert.equal(followKeep(paused).scrollTo, null);
   assert.equal(followKeep(followTarget(following, null).state).scrollTo, null, "no target, no scroll");
+  assert.equal(followTarget(initialFollow(), "b_x").scrollTo, null, "the default paused view never scrolls");
 });
 
 test("the progressive intent and announcement cursor wrappers never intercept pointers", () => {

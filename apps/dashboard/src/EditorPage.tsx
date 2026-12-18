@@ -1216,7 +1216,7 @@ function DocumentEditor({
   }, [readerApplies, liveSettled]);
   const holdReader = readerApplies && !liveSettled && !holdExpired;
   const follow = useRef<FollowState>(initialFollow());
-  const [following, setFollowing] = useState(true);
+  const [following, setFollowing] = useState(false);
   const scrollToReservation = useCallback(
     (id: string): void => {
       const dom = editor?.view.dom;

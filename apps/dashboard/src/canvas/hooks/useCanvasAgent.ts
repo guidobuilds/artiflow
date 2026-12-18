@@ -190,7 +190,7 @@ export function useAgentFollow(input: {
   const { stage, viewport, agent, pageId, openPage } = input;
   const { targetId, targetPage } = agent;
   const follow = useRef<FollowState>(initialFollow());
-  const [mode, setMode] = useState<FollowMode>("following");
+  const [mode, setMode] = useState<FollowMode>("paused");
   const [moving, setMoving] = useState(false);
   const moveTimer = useRef<number | undefined>(undefined);
   const engaged = isPhaseLive(agent.phase) || agent.announcement != null;

@@ -127,14 +127,10 @@ export function EditingCanvas({
   const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null, hidden: withdrawing, dismissed });
   const statusPhase = useAgentStatusPhase(agent.phase);
-  const layoutNotes = useMemo(
-    () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
-    [agent.areas, visibleNotes],
-  );
   const viewport = useViewport({
     stage,
     frames,
-    visibleNotes: layoutNotes,
+    visibleNotes,
     stageActive: route.view !== "play" && !compareActive(route.revision, route.compare),
   });
   beforeArrival.current = () => {

@@ -95,7 +95,7 @@ export type FollowState = { mode: FollowMode; target: string | null; scrolledTo:
 
 export type FollowDecision = { state: FollowState; scrollTo: string | null };
 
-export const initialFollow = (): FollowState => ({ mode: "following", target: null, scrolledTo: null });
+export const initialFollow = (): FollowState => ({ mode: "paused", target: null, scrolledTo: null });
 
 export function followTarget(state: FollowState, target: string | null): FollowDecision {
   const next: FollowState = { ...state, target };
