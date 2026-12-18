@@ -28,7 +28,9 @@ export async function shareableIsCurrent(
   artifactId: string,
   snapshot: GenerationLiveSnapshot,
 ): Promise<boolean> {
-  const { status, closedAt, updatedAt } = snapshot.generation;
+  const generation = snapshot.generation;
+  if (generation === null) return false;
+  const { status, closedAt, updatedAt } = generation;
   return status === "active" || !(await publishedAfter(db, artifactId, closedAt ?? updatedAt));
 }
 
@@ -40,7 +42,7 @@ export async function readerLiveSceneOf(input: {
 }): Promise<ReaderLiveScene | null> {
   const { db, ports, artifactId, ownerId } = input;
   const live = await readGenerationLiveSnapshot(ports, { artifactOwnerId: ownerId, artifactId, tabId: MAIN_TAB_ID });
-  if (!live.ok || live.value.shareable.kind !== "canvas") return null;
+  if (!live.ok || live.value.shareable === null || live.value.shareable.kind !== "canvas") return null;
   if (!(await shareableIsCurrent(db, artifactId, live.value))) return null;
   return { scene: live.value.shareable.scene as SceneV2, snapshot: live.value };
 }
@@ -50,7 +52,7 @@ export function liveReservationsOf(
   scene: SceneV2,
   pageId: string | null,
 ): ReservationBox[] {
-  if (snapshot.generation.status !== "active") return [];
+  if (snapshot.generation === null || snapshot.generation.status !== "active") return [];
   const pageIds = scene.pages.map((page) => page.id);
   return reservationBoxesOf({
     reservations: snapshot.generation.reservations,

@@ -579,6 +579,33 @@ export const generationBatches = pgTable(
   ],
 );
 
+export const artifactEditAnnouncements = pgTable(
+  "artifactEditAnnouncements",
+  {
+    id: text("id").primaryKey(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    ownerId: ownerRef("ownerId"),
+    tabId: text("tabId").notNull().default("main"),
+    kind: text("kind").notNull(),
+    target: jsonb("target").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    expiresAt: date("expiresAt").notNull(),
+  },
+  (table) => [
+    uniqueIndex("artifactEditAnnouncements_artifactId_tabId_unique").on(table.artifactId, table.tabId),
+    index("artifactEditAnnouncements_ownerId_idx").on(table.ownerId),
+    index("artifactEditAnnouncements_artifactId_idx").on(table.artifactId),
+    check("artifactEditAnnouncements_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check(
+      "artifactEditAnnouncements_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(GENERATION_SESSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check("artifactEditAnnouncements_target_object_check", sql`jsonb_typeof(${sql.identifier("target")}) = 'object'`),
+  ],
+);
+
 export const artifactSchema = {
   artifacts,
   artifactRevisions,
@@ -598,4 +625,5 @@ export const artifactSchema = {
   generationSessions,
   generationRequestKeys,
   generationBatches,
+  artifactEditAnnouncements,
 };

@@ -47,6 +47,19 @@ const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const GARAGE_CONFIG = fileURLToPath(new URL("../docker/garage.toml", import.meta.url));
 const RESERVED_PORTS = new Set([5432, 3900, 3901, 3902, 3903, 9000, 9001, 54329]);
 
+const sessionLive = (snapshot: GenerationLiveSnapshot) => {
+  assert.ok(snapshot.generation !== null, "session snapshot carries a generation");
+  assert.ok(snapshot.shareable !== null, "session snapshot carries a shareable");
+  return { generation: snapshot.generation, shareable: snapshot.shareable };
+};
+
+const markdownLive = (snapshot: GenerationLiveSnapshot) => {
+  const live = sessionLive(snapshot);
+  const shareable = live.shareable;
+  if (shareable.kind !== "markdown") assert.fail("expected markdown shareable");
+  return { generation: live.generation, shareable };
+};
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const freePort = async (taken: Set<number>): Promise<number> => {
@@ -573,18 +586,18 @@ test(
     const ownerRead = await snapshotOf(app, `/api/artifacts/${started.artifactId}/generation/live`, {
       cookie: cookieOf(ownerId),
     });
+    const ownerLive = markdownLive(ownerRead.snapshot);
     assert.equal(ownerRead.snapshot.progressSeq, 1);
     assert.equal(ownerRead.snapshot.shareableSeq, 1);
-    assert.equal(ownerRead.snapshot.shareable.kind, "markdown");
-    if (ownerRead.snapshot.shareable.kind !== "markdown") assert.fail("expected markdown shareable");
-    assert.equal(ownerRead.snapshot.shareable.text.includes("Contenido B compartido"), true);
-    assert.equal(ownerRead.snapshot.shareable.text.includes("PRIVADO HUMANO A"), false);
-    assert.equal(ownerRead.snapshot.shareable.text.includes("> [!pending] A"), true);
-    assert.equal("draftSeq" in ownerRead.snapshot.generation, false);
-    assert.equal("publishedSeq" in ownerRead.snapshot.generation, false);
+    assert.equal(ownerLive.shareable.kind, "markdown");
+    assert.equal(ownerLive.shareable.text.includes("Contenido B compartido"), true);
+    assert.equal(ownerLive.shareable.text.includes("PRIVADO HUMANO A"), false);
+    assert.equal(ownerLive.shareable.text.includes("> [!pending] A"), true);
+    assert.equal("draftSeq" in ownerLive.generation, false);
+    assert.equal("publishedSeq" in ownerLive.generation, false);
     assert.equal(JSON.stringify(ownerRead.snapshot).includes("PRIVADO HUMANO A"), false);
     assert.deepEqual(
-      ownerRead.snapshot.generation.reservations.map((reservation) => [reservation.id, reservation.state]),
+      ownerLive.generation.reservations.map((reservation) => [reservation.id, reservation.state]),
       [
         [a.id, "pending"],
         [b.id, "completed"],
@@ -782,7 +795,7 @@ test(
     assert.equal(intentEvent1.id, "1");
     assert.equal(intentEvent1.snapshot.progressSeq, 1);
     assert.equal(intentEvent1.snapshot.shareableSeq, 0);
-    assert.deepEqual(intentEvent1.snapshot.generation.currentIntent, {
+    assert.deepEqual(intentEvent1.snapshot.generation?.currentIntent, {
       label: "Escribiendo A",
       reservationId: a.id,
     });
@@ -848,19 +861,18 @@ test(
     assert.equal(lastEvent1.id, "4");
     assert.equal(lastEvent1.snapshot.progressSeq, 4);
     assert.equal(lastEvent1.snapshot.shareableSeq, 3);
-    assert.equal(lastEvent1.snapshot.generation.status, "completed");
-    assert.equal(lastEvent1.snapshot.generation.activity, "idle");
+    const lastLive = markdownLive(lastEvent1.snapshot);
+    assert.equal(lastLive.generation.status, "completed");
+    assert.equal(lastLive.generation.activity, "idle");
     assert.equal(
-      lastEvent1.snapshot.generation.reservations.every((reservation) => reservation.state === "completed"),
+      lastLive.generation.reservations.every((reservation) => reservation.state === "completed"),
       true,
     );
-    if (lastEvent1.snapshot.shareable.kind === "markdown") {
-      for (const text of ["Contenido A", "Contenido B", "Contenido C", "Contenido D"]) {
-        assert.equal(lastEvent1.snapshot.shareable.text.includes(text), true, text);
-      }
-      assert.equal(lastEvent1.snapshot.shareable.text.includes("PRIVADO STREAM"), false);
-      assert.equal(lastEvent1.snapshot.shareable.text.includes("[!pending]"), false);
+    for (const text of ["Contenido A", "Contenido B", "Contenido C", "Contenido D"]) {
+      assert.equal(lastLive.shareable.text.includes(text), true, text);
     }
+    assert.equal(lastLive.shareable.text.includes("PRIVADO STREAM"), false);
+    assert.equal(lastLive.shareable.text.includes("[!pending]"), false);
     assert.deepEqual(lastEvent2.snapshot, lastEvent1.snapshot);
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
     await stream1.cancel();
@@ -961,12 +973,11 @@ test(
     assert.equal(resync.id, "4");
     assert.equal(resync.snapshot.progressSeq, 4);
     assert.equal(resync.snapshot.shareableSeq, 2);
-    assert.equal(resync.snapshot.generation.status, "completed");
-    if (resync.snapshot.shareable.kind === "markdown") {
-      assert.equal(resync.snapshot.shareable.text.includes("Contenido ra"), true);
-      assert.equal(resync.snapshot.shareable.text.includes("Contenido rb"), true);
-      assert.equal(resync.snapshot.shareable.text.includes("[!pending]"), false);
-    }
+    const resyncLive = markdownLive(resync.snapshot);
+    assert.equal(resyncLive.generation.status, "completed");
+    assert.equal(resyncLive.shareable.text.includes("Contenido ra"), true);
+    assert.equal(resyncLive.shareable.text.includes("Contenido rb"), true);
+    assert.equal(resyncLive.shareable.text.includes("[!pending]"), false);
     const tracker = new GenerationLiveTracker(1);
     const accepted = tracker.accept(resync.snapshot);
     assert.deepEqual(
@@ -1282,9 +1293,8 @@ test(
     const liveRead = await snapshotOf(liveApp, `/api/artifacts/${started.artifactId}/generation/live`, {
       cookie: cookieOf(reader.userId),
     });
-    assert.equal(liveRead.snapshot.shareable.kind, "markdown");
-    if (liveRead.snapshot.shareable.kind !== "markdown") return;
-    const shareableText = liveRead.snapshot.shareable.text;
+    const liveDoc = markdownLive(liveRead.snapshot);
+    const shareableText = liveDoc.shareable.text;
     assert.equal(shareableText.includes("Contenido B"), true);
     assert.equal(shareableText.includes("PRIVADO DOCUMENTO A"), false);
     for (const account of [commenter.userId, reader.userId]) {
@@ -1303,7 +1313,7 @@ test(
       assert.equal(body.kind, "markdown");
       assert.deepEqual(
         body.blocks.map((block) => block.id),
-        liveRead.snapshot.shareable.blocks.map((block) => block.blockId),
+        liveDoc.shareable.blocks.map((block) => block.blockId),
       );
       const viewText = body.blocks.map((block) => block.text).join("\n");
       assert.equal(viewText.includes("Contenido B"), true);
@@ -1561,14 +1571,13 @@ test(
     const activeLive = await snapshotOf(liveApp, `/api/artifacts/${activePublishedStart.artifactId}/generation/live`, {
       cookie: cookieOf(activeReader.userId),
     });
-    assert.equal(activeLive.snapshot.shareable.kind, "markdown");
-    if (activeLive.snapshot.shareable.kind !== "markdown") return;
+    const activeDocLive = markdownLive(activeLive.snapshot);
     const activeReaderDoc = await call(editing, `/api/artifacts/${activePublishedStart.artifactId}/document`, {
       cookie: cookieOf(activeReader.userId),
     });
     assert.equal(activeReaderDoc.status, 200);
     const activeReaderBody = (await activeReaderDoc.json()) as { text: string; readOnly?: boolean };
-    assert.equal(activeReaderBody.text, activeLive.snapshot.shareable.text);
+    assert.equal(activeReaderBody.text, activeDocLive.shareable.text);
     assert.equal(activeReaderBody.text.includes("PRIVADO ACTIVO PUBLICADO"), false);
     assert.equal(activeReaderBody.readOnly, true);
     requireOk(
@@ -1585,7 +1594,7 @@ test(
     });
     assert.equal(activeClosedDoc.status, 200);
     const activeClosedBody = (await activeClosedDoc.json()) as { text: string; readOnly?: boolean };
-    assert.equal(activeClosedBody.text, activeLive.snapshot.shareable.text);
+    assert.equal(activeClosedBody.text, activeDocLive.shareable.text);
     assert.equal(activeClosedBody.text.includes("PRIVADO ACTIVO PUBLICADO"), false);
     assert.equal(activeClosedBody.readOnly, true);
 

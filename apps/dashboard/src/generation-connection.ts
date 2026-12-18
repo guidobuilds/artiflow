@@ -1,3 +1,4 @@
+import { activeAnnouncementOf } from "./generation-presence.ts";
 import {
   GenerationLiveTracker,
   generationLiveReconnectDelay,
@@ -24,6 +25,7 @@ export type LiveConnectionDeps = {
 };
 
 export const LIVE_WATCH_MS = 15_000;
+export const IDLE_POLL_MS = 1_000;
 
 export type LiveConnectionState = {
   snapshot: GenerationLiveSnapshot | null;
@@ -33,11 +35,37 @@ export type LiveConnectionState = {
   shareableChanged: boolean;
 };
 
+const sessionIdOf = (snapshot: GenerationLiveSnapshot | null): string | null => snapshot?.generation?.sessionId ?? null;
+
+const announcementKeyOf = (snapshot: GenerationLiveSnapshot | null): string => {
+  const announcement = snapshot?.announcement ?? null;
+  if (announcement === null) return "";
+  return `${announcement.announcementId}|${announcement.expiresAt}|${JSON.stringify(announcement.target)}`;
+};
+
+const snapshotSignature = (snapshot: GenerationLiveSnapshot): string =>
+  [
+    snapshot.progressSeq,
+    snapshot.shareableSeq,
+    sessionIdOf(snapshot) ?? "",
+    snapshot.generation?.status ?? "",
+    snapshot.generation?.activity ?? "",
+    snapshot.generation?.updatedAt ?? "",
+    announcementKeyOf(snapshot),
+  ].join("|");
+
+const snapshotIsLive = (snapshot: GenerationLiveSnapshot | null): boolean => {
+  if (snapshot === null) return false;
+  if (snapshot.generation?.status === "active") return true;
+  return activeAnnouncementOf(snapshot) !== null;
+};
+
 export class GenerationLiveConnection {
   private tracker = new GenerationLiveTracker();
   private stream: StreamHandle | null = null;
   private timer: unknown = null;
   private watch: unknown = null;
+  private idleTimer: unknown = null;
   private attempt = 0;
   private stopped = false;
   private reading = false;
@@ -62,6 +90,7 @@ export class GenerationLiveConnection {
     this.stopped = true;
     this.closeStream();
     this.clearRetry();
+    this.clearIdlePoll();
   }
 
   async check(): Promise<void> {
@@ -82,22 +111,38 @@ export class GenerationLiveConnection {
       this.stop();
       return;
     }
-    const behind =
-      read.kind === "ok" &&
-      (this.snapshot === null ||
-        read.snapshot.generation.sessionId !== this.snapshot.generation.sessionId ||
-        read.snapshot.progressSeq > this.snapshot.progressSeq);
-    if (read.kind === "ok" && behind) {
-      this.closeStream();
-      this.accept(read.snapshot);
-      if (read.snapshot.generation.status === "active") this.openStream();
+    if (read.kind === "none") {
+      if (this.snapshot !== null) {
+        this.closeStream();
+        this.snapshot = null;
+        this.tracker = new GenerationLiveTracker();
+        this.emit({ gone: false, initial: false, shareableChanged: true });
+        this.scheduleIdlePoll();
+        return;
+      }
+      this.scheduleWatch();
       return;
+    }
+    if (read.kind === "ok") {
+      const behind =
+        this.snapshot === null ||
+        sessionIdOf(read.snapshot) !== sessionIdOf(this.snapshot) ||
+        read.snapshot.progressSeq > this.snapshot.progressSeq;
+      const changed = this.snapshot === null || snapshotSignature(read.snapshot) !== snapshotSignature(this.snapshot);
+      if (behind || changed) {
+        this.closeStream();
+        this.accept(read.snapshot);
+        if (snapshotIsLive(read.snapshot)) this.openStream();
+        else this.scheduleIdlePoll();
+        return;
+      }
     }
     this.scheduleWatch();
   }
 
   async probe(): Promise<void> {
     if (this.stopped || this.reading || this.stream !== null) return;
+    this.clearIdlePoll();
     this.reading = true;
     let read: SnapshotRead;
     try {
@@ -118,22 +163,24 @@ export class GenerationLiveConnection {
       return;
     }
     if (read.kind === "none") {
-      if (this.snapshot !== null && this.snapshot.generation.status === "active") {
+      if (snapshotIsLive(this.snapshot)) {
         this.snapshot = null;
         this.tracker = new GenerationLiveTracker();
         this.emit({ gone: false, initial: false, shareableChanged: true });
       } else if (!this.delivered) {
         this.emit({ gone: false, initial: true, shareableChanged: false });
       }
+      this.scheduleIdlePoll();
       return;
     }
     this.attempt = 0;
     this.accept(read.snapshot);
-    if (read.snapshot.generation.status === "active") this.openStream();
+    if (snapshotIsLive(read.snapshot)) this.openStream();
+    else this.scheduleIdlePoll();
   }
 
   private accept(snapshot: GenerationLiveSnapshot): void {
-    if (this.snapshot !== null && this.snapshot.generation.sessionId !== snapshot.generation.sessionId)
+    if (this.snapshot !== null && sessionIdOf(this.snapshot) !== sessionIdOf(snapshot))
       this.tracker = new GenerationLiveTracker();
     const update = this.tracker.accept(snapshot);
     if (!update.accepted) return;
@@ -156,6 +203,7 @@ export class GenerationLiveConnection {
 
   private openStream(): void {
     if (this.stopped || this.stream !== null) return;
+    this.clearIdlePoll();
     this.scheduleWatch();
     this.stream = this.deps.openStream(this.tracker.lastEventId, {
       onMessage: (data) => {
@@ -164,13 +212,17 @@ export class GenerationLiveConnection {
         if (!parsed.ok) return;
         this.attempt = 0;
         this.accept(parsed.value);
-        if (parsed.value.generation.status !== "active") this.closeStream();
+        if (!snapshotIsLive(parsed.value)) {
+          this.closeStream();
+          this.scheduleIdlePoll();
+        }
       },
       onError: () => {
         if (this.stopped) return;
+        const live = snapshotIsLive(this.snapshot);
         this.closeStream();
-        if (this.snapshot !== null && this.snapshot.generation.status !== "active") return;
-        this.scheduleRetry();
+        if (live) this.scheduleRetry();
+        else this.scheduleIdlePoll();
       },
     });
   }
@@ -188,6 +240,20 @@ export class GenerationLiveConnection {
     this.watch = this.deps.setTimer(() => {
       void this.check();
     }, LIVE_WATCH_MS);
+  }
+
+  private scheduleIdlePoll(): void {
+    if (this.stopped || this.idleTimer !== null) return;
+    this.idleTimer = this.deps.setTimer(() => {
+      this.idleTimer = null;
+      void this.probe();
+    }, IDLE_POLL_MS);
+  }
+
+  private clearIdlePoll(): void {
+    if (this.idleTimer === null) return;
+    this.deps.clearTimer(this.idleTimer);
+    this.idleTimer = null;
   }
 
   private scheduleRetry(): void {

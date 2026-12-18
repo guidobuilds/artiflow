@@ -77,7 +77,7 @@ export function ReadingCanvas({
     beforeArrival,
   });
   const snapshot = live?.snapshot ?? null;
-  const active = snapshot?.generation.status === "active";
+  const active = snapshot?.generation?.status === "active";
   const [watch, setWatch] = useState<{ active: boolean; endedAt: number }>({ active: false, endedAt: 0 });
   if (watch.active !== active) setWatch({ active, endedAt: active ? Number.POSITIVE_INFINITY : Date.now() });
   const refresh = useRef(refreshPublished);

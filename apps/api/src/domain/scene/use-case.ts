@@ -5,19 +5,22 @@ import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/dom
 import type { ArtifactStore } from "../storage/artifact-store.ts";
 import {
   applyOperationsAndFreeze,
+  MAIN_TAB_ID,
   openDraft,
   type DocumentAuthorKind,
+  type DocumentNotice,
   type DocumentStore,
   type FrameHtmlChange,
   type PublishState,
 } from "../documents/service.ts";
+import { EDIT_UNANNOUNCED_NOTICE, readActiveEditAnnouncement } from "../generation/announcement.ts";
 import {
   deliverGenerationScene,
   type GenerationDeliveryBlock,
   type GenerationDeliveryFailure,
   type GenerationDeliveryGeneration,
 } from "../generation/delivery.ts";
-import type { GenerationStore } from "../generation/store.ts";
+import type { EditAnnouncementStore, GenerationStore } from "../generation/store.ts";
 
 export type SceneFailure = {
   ok: false;
@@ -97,6 +100,7 @@ export type SceneApplied = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames: FrameHtmlChange[];
+  notices?: readonly DocumentNotice[];
   stored?: boolean;
   generation?: GenerationDeliveryGeneration;
 };
@@ -125,6 +129,7 @@ export type ScenePorts = {
   documents: DocumentStore;
   artifactStore: ArtifactStore;
   generation?: GenerationStore;
+  announcements?: EditAnnouncementStore;
 };
 
 export type SceneUseCase = {
@@ -209,6 +214,12 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
         if (!("mode" in delivered)) {
           if (!delivered.ok) return sceneFailureOfDelivery(delivered);
           const value = delivered.value;
+          if (!value.replayed && ports.announcements !== undefined)
+            await ports.announcements.clear({
+              ownerId: input.ownerId,
+              artifactId: input.artifactId,
+              tabId: MAIN_TAB_ID,
+            });
           return {
             ok: true,
             value: {
@@ -230,6 +241,15 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
           };
         }
       }
+      const activeAnnouncement =
+        ports.announcements === undefined
+          ? null
+          : await readActiveEditAnnouncement(ports.announcements, {
+              ownerId: input.ownerId,
+              artifactId: input.artifactId,
+              tabId: MAIN_TAB_ID,
+              now: new Date(),
+            });
       const applied = await applyOperationsAndFreeze({
         store: ports.documents,
         artifactStore: ports.artifactStore,
@@ -242,6 +262,17 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
         publishNow: true,
       });
       if (!applied.ok) return applied;
+      if (!applied.value.replayed && ports.announcements !== undefined) {
+        if (activeAnnouncement !== null)
+          await ports.announcements.clear({
+            ownerId: input.ownerId,
+            artifactId: input.artifactId,
+            tabId: MAIN_TAB_ID,
+          });
+      }
+      const notices: DocumentNotice[] = [];
+      if (!applied.value.replayed && ports.announcements !== undefined && activeAnnouncement === null)
+        notices.push(EDIT_UNANNOUNCED_NOTICE);
       return {
         ok: true,
         value: {
@@ -257,6 +288,7 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
           boxes: applied.value.boxes,
           violations: applied.value.violations,
           frames: applied.value.frames,
+          ...(notices.length === 0 ? {} : { notices }),
         },
       };
     },

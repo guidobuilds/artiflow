@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 
 import type { Scene, SceneNode } from "@artiflow/domain/scene";
 
-import { useGenerationLive } from "@/components/editor/agent-presence.tsx";
+import { useActiveAnnouncement, useGenerationLive } from "@/components/editor/agent-presence.tsx";
 import type { LiveConnectionState } from "../../generation-connection.ts";
 import {
   agentTargetOf,
@@ -18,8 +18,10 @@ import {
   type FollowState,
 } from "../../generation-presence.ts";
 import {
+  announcementPageOf,
   boxCenterPan,
   boxInView,
+  canvasAnnouncementOf,
   canvasReservationsOf,
   emptyArrivals,
   followScaleOf,
@@ -29,6 +31,7 @@ import {
   reservationIdsOf,
   targetPageOf,
   type ArrivalMemory,
+  type CanvasAnnouncement,
   type CanvasReservation,
 } from "../canvas-live.ts";
 import type { useViewport } from "./useViewport.ts";
@@ -137,23 +140,38 @@ export function useCanvasAgent(input: {
   const [arrivals, setArrivals] = useState<ArrivalMemory>(emptyArrivals);
   const remembered = nextArrivals(arrivals, snapshot, scene, dismissed);
   if (remembered !== arrivals) setArrivals(remembered);
+  const announcement = canvasAnnouncementOf(snapshot);
+  const activeAnnouncement = useActiveAnnouncement(snapshot, "canvas", "main") as CanvasAnnouncement | null;
+  const announcementId = activeAnnouncement === null ? null : `ann_${activeAnnouncement.announcementId}`;
   const reservations = useMemo(
-    () => canvasReservationsOf(snapshot, scene, pageId, remembered.waiting).filter((entry) => !hidden.has(entry.id)),
+    () =>
+      canvasReservationsOf(snapshot, scene, pageId, remembered.waiting, Date.now()).filter(
+        (entry) => !hidden.has(entry.id),
+      ),
     [hidden, pageId, remembered, scene, snapshot],
   );
   const areas = useMemo(() => reservationAreasOf(reservations), [reservations]);
   const agentIds = useMemo(() => reservationIdsOf(snapshot), [snapshot]);
   const missing = useMemo(() => missingAgentFramesOf(snapshot, scene).join(","), [snapshot, scene]);
   const target = agentTargetOf(snapshot);
-  const targetId = target === null || hidden.has(target.reservationId) ? null : target.reservationId;
+  const intentTargetId = target === null || hidden.has(target.reservationId) ? null : target.reservationId;
+  const announcementTargetId =
+    announcement === null || announcementId === null || hidden.has(announcementId) ? null : announcementId;
+  const targetId = intentTargetId ?? announcementTargetId;
   return {
     reservations,
     areas,
     agentIds,
     missing,
     phase: generationPhaseOf(snapshot),
+    announcement,
     targetId,
-    targetPage: targetId === null ? null : targetPageOf(snapshot, scene),
+    targetPage:
+      targetId === null
+        ? null
+        : intentTargetId !== null
+          ? targetPageOf(snapshot, scene)
+          : announcementPageOf(announcement, scene),
     shareableSeq: snapshot?.shareableSeq ?? null,
     initial: live?.initial ?? true,
   };
@@ -176,7 +194,7 @@ export function useAgentFollow(input: {
   const [mode, setMode] = useState<FollowMode>("following");
   const [moving, setMoving] = useState(false);
   const moveTimer = useRef<number | undefined>(undefined);
-  const engaged = isPhaseLive(agent.phase);
+  const engaged = isPhaseLive(agent.phase) || agent.announcement != null;
   const latest = useRef({ viewport, agent, engaged });
   latest.current = { viewport, agent, engaged };
 

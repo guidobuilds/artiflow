@@ -8,6 +8,8 @@ import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame } from "@artiflow/dom
 
 import {
   agentAbsorptionOf,
+  announcementPageOf,
+  canvasAnnouncementOf,
   canvasReservationsOf,
   emptyArrivals,
   followScaleOf,
@@ -21,7 +23,12 @@ import { nextCanvasOpening } from "../apps/dashboard/src/canvas/canvas-opening.t
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { moveFrame, surfaceLayout } from "../apps/dashboard/src/canvas/scene-api.ts";
 import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
-import { agentTargetOf, generationPhaseLabel, generationPhaseOf } from "../apps/dashboard/src/generation-presence.ts";
+import {
+  agentTargetOf,
+  EDIT_ANNOUNCEMENT_TTL_MS,
+  generationPhaseLabel,
+  generationPhaseOf,
+} from "../apps/dashboard/src/generation-presence.ts";
 import { SHARE_CANVAS_LIVE_SCRIPT } from "../apps/api/src/viewer/share-canvas-live-script.ts";
 import { canvasControllerScript } from "../apps/api/src/viewer/views/canvas-controller.ts";
 import { canvasLiveControllerScript } from "../apps/api/src/viewer/views/canvas-live-controller.ts";
@@ -35,7 +42,7 @@ const frame = (id: string, x = 0, y = 0, html = "<!doctype html><p>ok</p>"): Sce
 const sceneOf = (...frames: SceneFrame[]): Scene =>
   ({ formatVersion: SCENE_FORMAT_VERSION, pages: [{ id: "page-1", name: "Page 1" }], frames }) as unknown as Scene;
 
-type Reservation = GenerationLiveSnapshot["generation"]["reservations"][number];
+type Reservation = NonNullable<GenerationLiveSnapshot["generation"]>["reservations"][number];
 
 const reserve = (id: string, state: Reservation["state"] = "pending", x?: number): Reservation =>
   ({
@@ -48,8 +55,8 @@ const reserve = (id: string, state: Reservation["state"] = "pending", x?: number
 const snapshotOf = (input: {
   reservations: Reservation[];
   target?: string | null;
-  status?: GenerationLiveSnapshot["generation"]["status"];
-  activity?: GenerationLiveSnapshot["generation"]["activity"];
+  status?: NonNullable<GenerationLiveSnapshot["generation"]>["status"];
+  activity?: NonNullable<GenerationLiveSnapshot["generation"]>["activity"];
   shared?: Scene;
   shareableSeq?: number;
 }): GenerationLiveSnapshot =>
@@ -331,4 +338,75 @@ test("reduced motion stops every canvas presence animation", () => {
   assert.match(reduced, /\.canvas-reservation/);
   assert.match(reduced, /\.canvas-agent-cursor/);
   assert.match(renderLive({ reservations: [] }).html, /prefers-reduced-motion:reduce\)\{\.scene-reservation::before/);
+});
+
+const ANNOUNCED_AT = "2026-12-14T10:00:00.000Z";
+const canvasAnnouncementOfSnapshot = (
+  target: Record<string, unknown>,
+  overrides: { artifactId?: string; tabId?: string; kind?: "canvas" | "markdown"; expiresInMs?: number } = {},
+) =>
+  ({
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: {
+      announcementId: "ann_canvas",
+      artifactId: overrides.artifactId ?? "artifact-1",
+      tabId: overrides.tabId ?? "main",
+      kind: overrides.kind ?? "canvas",
+      target,
+      createdAt: ANNOUNCED_AT,
+      expiresAt: new Date(Date.parse(ANNOUNCED_AT) + (overrides.expiresInMs ?? EDIT_ANNOUNCEMENT_TTL_MS)).toISOString(),
+    },
+  }) as unknown as GenerationLiveSnapshot;
+
+test("a canvas announcement adds a blinking ghost for add-frame, a box for edit-frame and move-frame, and expires at thirty seconds", () => {
+  const scene = sceneOf(frame("f1"));
+  const now = Date.parse(ANNOUNCED_AT);
+  const add = canvasAnnouncementOfSnapshot({
+    kind: "add-frame",
+    pageId: "page-1",
+    placement: { x: 1400, y: 0, w: 390, h: 844 },
+  });
+  const ghost = canvasReservationsOf(add, scene, "page-1", new Set(), now);
+  assert.equal(ghost.length, 1);
+  assert.equal(ghost[0]?.announcement, "add-frame");
+  assert.equal(ghost[0]?.active, true);
+  assert.equal(ghost[0]?.label, "", "the ghost carries no visible prose label");
+  assert.equal(ghost[0]?.w, 390);
+  assert.equal(announcementPageOf(canvasAnnouncementOf(add, now), scene), "page-1");
+
+  const edit = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f1" });
+  const edited = canvasReservationsOf(edit, scene, "page-1", new Set(), now);
+  assert.equal(edited.length, 1);
+  assert.equal(edited[0]?.announcement, "edit-frame");
+  assert.equal(edited[0]?.frameId, "f1");
+  assert.equal(edited[0]?.x, 0);
+  assert.equal(edited[0]?.label, "");
+  assert.equal(announcementPageOf(canvasAnnouncementOf(edit, now), scene), "page-1");
+
+  const move = canvasAnnouncementOfSnapshot({ kind: "move-frame", frameId: "f1" });
+  assert.equal(canvasReservationsOf(move, scene, "page-1", new Set(), now)[0]?.announcement, "move-frame");
+
+  const expired = canvasReservationsOf(add, scene, "page-1", new Set(), now + EDIT_ANNOUNCEMENT_TTL_MS);
+  assert.deepEqual(expired, [], "the announcement disappears at thirty seconds");
+  assert.equal(canvasAnnouncementOf(add, now + EDIT_ANNOUNCEMENT_TTL_MS), null);
+});
+
+test("a canvas announcement for an unknown frame, another tab or another kind adds no presence", () => {
+  const scene = sceneOf(frame("f1"));
+  const now = Date.parse(ANNOUNCED_AT);
+  const unknown = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f-missing" });
+  assert.deepEqual(canvasReservationsOf(unknown, scene, "page-1", new Set(), now), []);
+  const otherTab = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f1" }, { tabId: "main-2" });
+  assert.deepEqual(canvasReservationsOf(otherTab, scene, "page-1", new Set(), now), []);
+  const markdown = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f1" }, { kind: "markdown" });
+  assert.equal(canvasAnnouncementOf(markdown, now), null);
+  assert.deepEqual(canvasReservationsOf(markdown, scene, "page-1", new Set(), now), []);
+  assert.equal(
+    planKeyOf(canvasAnnouncementOfSnapshot({ kind: "add-frame" })),
+    "  0",
+    "no session still yields a stable plan key",
+  );
 });

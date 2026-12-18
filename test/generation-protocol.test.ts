@@ -2049,8 +2049,8 @@ test("markdown append projects the new placeholder into the confirmed shareable 
     }),
     "live snapshot after append",
   );
-  assert.equal(live.shareable.kind, "markdown");
-  if (live.shareable.kind === "markdown") {
+  assert.equal(live.shareable?.kind, "markdown");
+  if (live.shareable !== null && live.shareable.kind === "markdown") {
     assert.equal(live.shareable.text, session.shareable.text);
     assert.equal(JSON.stringify(live.shareable).includes("PRIVADO APPEND"), false);
   }

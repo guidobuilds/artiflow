@@ -313,7 +313,12 @@ export function createEditingApp(options: EditingOptions) {
           artifactId: row.id,
           tabId,
         });
-        if (!live.ok || live.value.shareable.kind !== "markdown")
+        if (
+          !live.ok ||
+          live.value.shareable === null ||
+          live.value.shareable.kind !== "markdown" ||
+          live.value.generation === null
+        )
           return c.json({ error: "generation_shareable_unavailable" }, 409);
         const generation = live.value.generation;
         if (generation.status !== "active") {

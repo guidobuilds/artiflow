@@ -333,11 +333,16 @@ export function CanvasStage({
           {frames.map((entry) => {
             const at = placementOf(entry.id);
             const active = entry.id === frame?.id;
+            const announcement = agent?.reservations.find(
+              (reservation) => reservation.frameId === entry.id && reservation.announcement !== undefined,
+            )?.announcement;
             return (
               <div
                 key={entry.id}
-                className={`canvas-frame${active ? " canvas-frame-active" : ""}`}
+                className={`canvas-frame${active ? " canvas-frame-active" : ""}${announcement === undefined ? "" : " canvas-frame-agent"}`}
                 data-frame-id={entry.id}
+                data-agent-announcement={announcement}
+                data-agent-blink={announcement === undefined ? undefined : "true"}
                 data-artboard-selected={artboardSelected === entry.id ? "true" : undefined}
                 style={
                   {

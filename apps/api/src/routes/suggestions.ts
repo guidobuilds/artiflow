@@ -277,7 +277,12 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
         artifactId: row.id,
         tabId,
       });
-      if (!live.ok || live.value.shareable.kind !== "markdown")
+      if (
+        !live.ok ||
+        live.value.shareable === null ||
+        live.value.shareable.kind !== "markdown" ||
+        live.value.generation === null
+      )
         return c.json({ error: "generation_shareable_unavailable" }, 409);
       const generation = live.value.generation;
       if (generation.status !== "active") {
@@ -319,6 +324,8 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       if (!open.ok) return c.json({ error: open.reason }, 500);
       const byBlock = blockSuggestionOf(open.value);
       const shareable = live.value.shareable;
+      if (shareable === null || shareable.kind !== "markdown")
+        return c.json({ error: "generation_shareable_unavailable" }, 409);
       const lines = shareable.text.split("\n");
       return c.json({
         artifactId: row.id,

@@ -57,6 +57,7 @@ import {
 } from "./session-state.ts";
 import { buildInitialShareableDocument, buildInitialShareableScene, initialCanvasScene } from "./shareable.ts";
 import type {
+  EditAnnouncementStore,
   GenerationRequestClaim,
   GenerationRequestRef,
   GenerationStore,
@@ -89,6 +90,7 @@ export type GenerationPorts = {
   documents: DocumentStore;
   artifactStore: ArtifactStore;
   artifacts: GenerationArtifactPort;
+  announcements?: EditAnnouncementStore;
   now?: () => Date;
   newId?: () => string;
 };

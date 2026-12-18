@@ -5,13 +5,17 @@ import { test } from "node:test";
 import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
 import {
   GenerationLiveConnection,
+  IDLE_POLL_MS,
   LIVE_WATCH_MS,
   type LiveConnectionState,
   type SnapshotRead,
   type StreamHandlers,
 } from "../apps/dashboard/src/generation-connection.ts";
 import {
+  activeAnnouncementOf,
   agentTargetOf,
+  EDIT_ANNOUNCEMENT_TTL_MS,
+  editAnnouncementOf,
   followManual,
   followResume,
   followTarget,
@@ -36,12 +40,12 @@ import {
 type Overrides = {
   progressSeq?: number;
   shareableSeq?: number;
-  status?: GenerationLiveSnapshot["generation"]["status"];
-  activity?: GenerationLiveSnapshot["generation"]["activity"];
-  intent?: GenerationLiveSnapshot["generation"]["currentIntent"];
-  reservations?: GenerationLiveSnapshot["generation"]["reservations"];
+  status?: NonNullable<GenerationLiveSnapshot["generation"]>["status"];
+  activity?: NonNullable<GenerationLiveSnapshot["generation"]>["activity"];
+  intent?: NonNullable<GenerationLiveSnapshot["generation"]>["currentIntent"];
+  reservations?: NonNullable<GenerationLiveSnapshot["generation"]>["reservations"];
   text?: string;
-  blocks?: Extract<GenerationLiveSnapshot["shareable"], { kind: "markdown" }>["blocks"];
+  blocks?: Extract<NonNullable<GenerationLiveSnapshot["shareable"]>, { kind: "markdown" }>["blocks"];
   sessionId?: string;
 };
 
@@ -213,7 +217,7 @@ test("reveal is quick but perceptible, speeds up when batches pile up and is ski
 });
 
 test("readers see the shareable blocks with their ids and intents, and only new generation content is revealed", () => {
-  const before = readerBlocksOf(snapshotOf().shareable);
+  const before = readerBlocksOf(snapshotOf().shareable!);
   assert.deepEqual(
     before.map((block) => [block.id, block.kind, block.intent]),
     [
@@ -232,7 +236,7 @@ test("readers see the shareable blocks with their ids and intents, and only new 
       { blockId: "b_b", kind: "pending", ordinal: 2, line: 5, endLine: 5, hash: "pb", origin: "generation" },
     ],
   });
-  const after = readerBlocksOf(delivered.shareable);
+  const after = readerBlocksOf(delivered.shareable!);
   assert.equal(after[1]?.text, "Resumen entregado.");
   assert.deepEqual(
     revealBlocksOf(before, after).map((block) => [block.key, block.reveal]),
@@ -261,7 +265,7 @@ test("a delivered section keeps its reservation id, splits into list items and i
         { blockId: "b_o", kind: "pending", ordinal: 1, line: 3, endLine: 3, hash: "po", origin: "shared" },
         { blockId: "b_r", kind: "pending", ordinal: 2, line: 5, endLine: 5, hash: "pr", origin: "shared" },
       ],
-    }).shareable,
+    }).shareable!,
   );
   const after = readerBlocksOf(
     snapshotOf({
@@ -275,7 +279,7 @@ test("a delivered section keeps its reservation id, splits into list items and i
         { blockId: "b_p", kind: "paragraph", ordinal: 4, line: 8, endLine: 8, hash: "p", origin: "generation" },
         { blockId: "b_r", kind: "pending", ordinal: 5, line: 10, endLine: 10, hash: "pr", origin: "shared" },
       ],
-    }).shareable,
+    }).shareable!,
   );
   assert.deepEqual(topLevelGroupsOf(after), [0, 1, 2, 2, 3, 4]);
   assert.deepEqual(
@@ -360,7 +364,7 @@ test("the live connection dedupes, ignores stale events, resyncs after a gap or 
   assert.equal(states[2]?.shareableChanged, false, "an intent change alone does not rerender content");
   stream.handlers.onError();
   assert.equal(stream.closed, true);
-  const retries = () => timers.filter((timer) => timer.ms !== LIVE_WATCH_MS);
+  const retries = () => timers.filter((timer) => timer.ms !== LIVE_WATCH_MS && timer.ms !== IDLE_POLL_MS);
   assert.equal(retries().length, 1, "a drop schedules one reconnect");
   retries()[0]!.callback();
   await flush();
@@ -368,7 +372,7 @@ test("the live connection dedupes, ignores stale events, resyncs after a gap or 
   assert.equal(streams.length, 2);
   assert.equal(streams[1]?.lastEventId, "6");
   streams[1]!.handlers.onMessage(JSON.stringify(snapshotOf({ progressSeq: 7, shareableSeq: 4, status: "completed" })));
-  assert.equal(states.at(-1)?.snapshot?.generation.status, "completed");
+  assert.equal(states.at(-1)?.snapshot?.generation?.status, "completed");
   assert.equal(streams[1]?.closed, true, "a closed session closes the stream");
   streams[1]!.handlers.onError();
   assert.equal(retries().length, 1, "no reconnect loop after the session closed");
@@ -433,7 +437,7 @@ test("readers keep the shareable after the session closes until a newer revision
   assert.equal(shareableOwnsReader(null, []), false);
   assert.equal(shareableOwnsReader(snapshotOf(), [{ createdAt: "2030-01-01T00:00:00.000Z" }]), true);
   const closed = snapshotOf({ status: "completed" });
-  const closedAt = closed.generation.closedAt ?? closed.generation.updatedAt;
+  const closedAt = closed.generation!.closedAt ?? closed.generation!.updatedAt;
   const before = new Date(Date.parse(closedAt) - 1000).toISOString();
   const after = new Date(Date.parse(closedAt) + 1000).toISOString();
   assert.equal(shareableOwnsReader(closed, [{ createdAt: before }]), true, "the private draft never replaces it");
@@ -479,4 +483,85 @@ test("the old presence pill rules and component are gone in favour of the status
   assert.equal(presence.includes('className="agent-status"'), false);
   assert.match(status, /title: "An agent is working"/);
   assert.match(status, /id: "follow", label: "Follow"/);
+});
+
+const ANNOUNCED_AT = "2026-12-14T10:00:00.000Z";
+const announcementOf = (overrides: Record<string, unknown> = {}) => ({
+  announcementId: "ann_1",
+  artifactId: "a1",
+  tabId: "main",
+  kind: "markdown" as const,
+  target: { kind: "replace-block" as const, blockId: "b_a" },
+  createdAt: ANNOUNCED_AT,
+  expiresAt: new Date(Date.parse(ANNOUNCED_AT) + EDIT_ANNOUNCEMENT_TTL_MS).toISOString(),
+  ...overrides,
+});
+
+test("an edit announcement is active until its thirty second expiry and is filtered by kind and tab", () => {
+  const live = { ...snapshotOf(), announcement: announcementOf() };
+  const start = Date.parse(ANNOUNCED_AT);
+  assert.equal(activeAnnouncementOf(live, start)?.announcementId, "ann_1");
+  assert.equal(activeAnnouncementOf(live, start + EDIT_ANNOUNCEMENT_TTL_MS - 1)?.announcementId, "ann_1");
+  assert.equal(activeAnnouncementOf(live, start + EDIT_ANNOUNCEMENT_TTL_MS), null);
+  assert.equal(activeAnnouncementOf(live, start + EDIT_ANNOUNCEMENT_TTL_MS + 5_000), null);
+  assert.equal(activeAnnouncementOf(null, start), null);
+  assert.equal(editAnnouncementOf(live, { kind: "markdown", tabId: "main", nowMs: start })?.announcementId, "ann_1");
+  assert.equal(editAnnouncementOf(live, { kind: "canvas", tabId: "main", nowMs: start }), null);
+  assert.equal(editAnnouncementOf(live, { kind: "markdown", tabId: "other", nowMs: start }), null);
+});
+
+test("an announcement-only snapshot carries no progressive phase, no cursor target and no shareable ownership", () => {
+  const only = {
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: announcementOf(),
+  } satisfies GenerationLiveSnapshot;
+  assert.equal(
+    editAnnouncementOf(only, { kind: "markdown", nowMs: Date.parse(ANNOUNCED_AT) })?.announcementId,
+    "ann_1",
+  );
+  assert.equal(agentTargetOf(only), null);
+  assert.deepEqual(generationPhaseOf(only), { kind: "none" });
+  assert.equal(shareableOwnsReader(only, []), false);
+  assert.equal(
+    activeAnnouncementOf(snapshotOf(), Date.parse(ANNOUNCED_AT)),
+    null,
+    "a session without an announcement has none",
+  );
+});
+
+test("an idle editor polls until an edit announcement appears, streams it, and returns to polling when it clears", async () => {
+  const expiresAt = new Date(Date.now() + EDIT_ANNOUNCEMENT_TTL_MS).toISOString();
+  const announced = {
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: announcementOf({ expiresAt }),
+  } as unknown as GenerationLiveSnapshot;
+  const empty = {
+    progressSeq: 0,
+    shareableSeq: 0,
+    generation: null,
+    shareable: null,
+    announcement: null,
+  } as unknown as GenerationLiveSnapshot;
+  const { connection, states, streams, timers } = harness([{ kind: "none" }, { kind: "ok", snapshot: announced }]);
+  connection.start();
+  await flush();
+  assert.equal(states[0]?.snapshot, null);
+  const idlePolls = () => timers.filter((timer) => timer.ms === IDLE_POLL_MS && !timer.cleared);
+  assert.equal(idlePolls().length, 1, "an idle page polls for a coming announcement");
+  idlePolls().at(-1)!.callback();
+  await flush();
+  assert.equal(states.at(-1)?.snapshot?.announcement?.announcementId, "ann_1");
+  assert.equal(streams.length, 1, "an active announcement opens the live stream");
+  streams[0]!.handlers.onMessage(JSON.stringify(empty));
+  assert.equal(states.at(-1)?.snapshot?.announcement, null);
+  assert.equal(streams[0]?.closed, true, "the stream closes once the announcement is gone");
+  assert.equal(timers.at(-1)?.ms, IDLE_POLL_MS, "the page goes back to polling for the next announcement");
+  assert.equal(timers.at(-1)?.cleared, false);
+  connection.stop();
 });

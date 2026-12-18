@@ -505,6 +505,13 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     fix: "Copy the placement the session reported into the frame and resend the batch; the whole batch wrote nothing.",
   },
   {
+    code: "edit_not_announced",
+    meaning:
+      "A later phase will require announcing an edit before its batch lands, so the person sees the agent presence inside the artifact first.",
+    when: "Reserved for the phase that turns edit announcements into a requirement; in v1 a write without an announcement still applies and only answers the notice edit_unannounced.",
+    fix: "Call artifact_edit_announce with the target you are about to change, then resend the same batch while that announcement is active.",
+  },
+  {
     code: "unknown_topic",
     meaning: "howto does not document that topic id.",
     when: "topic is not one of the ids howto lists, and not a refusal.<code> a refusal named.",

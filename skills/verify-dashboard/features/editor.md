@@ -15,6 +15,7 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-pages` switches between the document's pages through the page switcher.
 - `editor-markdown-handoff` sends a Markdown artifact opened in the viewer to the editor.
 - `editor-share` reaches the share dialog from the title menu.
+- `editor-agent-announcement` shows the blinking Agent cursor on the block an agent announced it is about to write.
 
 ## How to get to it (user POV)
 
@@ -48,6 +49,20 @@ Preconditions:
 - **Markdown handoff.** Run `node scripts/verify-dashboard.mjs goto /view/<Status page id>`. The URL
   changes to `/edit/<Status page id>` and `.markdown-editor` contains
   `A markdown document the viewer e2e reads.`
+- **Agent edit announcement.** Resolve `Scratch doc`, read a live block id and its `seq` with
+  `node scripts/verify-dashboard.mjs mcp call document_outline --args '{"artifactId":"<Scratch doc id>"}'`,
+  and open `/edit/<Scratch doc id>`. Run
+  `node scripts/verify-dashboard.mjs mcp call artifact_edit_announce --args '{"artifactId":"<Scratch doc id>","target":{"kind":"replace-block","blockId":"<block id>"}}'`.
+  `node scripts/verify-dashboard.mjs wait --selector "[data-agent-cursor]"` reports visible, the ARIA
+  snapshot from `node scripts/verify-dashboard.mjs aria editor-agent-announcement` shows the status node
+  named `Agent` and no extra visible prose (`Reserved`, `Próximo`, `Agent is editing`), and
+  `node scripts/verify-dashboard.mjs shot editor-agent-announcement` captures the blinking block and the
+  cursor. Then run `node scripts/verify-dashboard.mjs mcp call document_apply --args '{"artifactId":"<Scratch doc id>","baseSeq":<seq>,"idempotencyKey":"<unique key>","ops":[{"op":"insert_blocks","afterBlockId":"<block id>","markdown":"Announcement proof."}]}'`
+  (or a guarded replace of that block): the answer applies, and
+  `node scripts/verify-dashboard.mjs eval --expr "document.querySelectorAll('[data-agent-cursor]').length"`
+  answers `0`. For the expiry case, announce again and write nothing: after thirty seconds the cursor and
+  blink disappear on their own and `eval` answers `0`. Restore `Scratch doc` by deleting the proof block
+  with a guarded `document_apply` `delete_block`.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 
@@ -63,3 +78,5 @@ Preconditions:
   the page would make the role locator ambiguous; keep the top bar in view.
 - A published change is a separate step from saving; `Saved` does not mean the viewer shows the new
   text until the artifact is published again.
+- The announcement cursor lives as long as the announcement stays active (thirty seconds); take the
+  `aria` and `shot` proof while `[data-agent-cursor]` is present and expect it to vanish on apply or expiry.

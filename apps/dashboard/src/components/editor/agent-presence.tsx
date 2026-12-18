@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { GenerationLiveConnection, type LiveConnectionState, type SnapshotRead } from "../../generation-connection.ts";
-import { generationLiveUrl, parseGenerationLiveSnapshot } from "../../generation-live.ts";
-import type { GenerationPhase } from "../../generation-presence.ts";
+import { generationLiveUrl, parseGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../../generation-live.ts";
+import { editAnnouncementOf, type GenerationPhase } from "../../generation-presence.ts";
 
 const livePath = (artifactId: string) => `/api/artifacts/${encodeURIComponent(artifactId)}/generation`;
 
@@ -49,7 +49,11 @@ export function useGenerationLive(input: {
       clearTimer: (handle) => window.clearTimeout(handle as number),
       onChange: (next) => {
         const snapshot = next.snapshot;
-        if (snapshot !== null && (snapshot.generation.tabId !== tabId || snapshot.generation.kind !== kind)) return;
+        if (snapshot !== null && snapshot.generation !== null) {
+          if (snapshot.generation.tabId !== tabId || snapshot.generation.kind !== kind) return;
+        } else if (snapshot !== null && snapshot.announcement != null) {
+          if (snapshot.announcement.tabId !== tabId || snapshot.announcement.kind !== kind) return;
+        }
         setState(next);
       },
     });
@@ -72,6 +76,28 @@ export function useGenerationLive(input: {
     void connection.current?.probe();
   }, [probe]);
   return state;
+}
+
+export function useActiveAnnouncement(
+  snapshot: GenerationLiveSnapshot | null,
+  kind: "markdown" | "canvas",
+  tabId?: string,
+) {
+  const announcement = snapshot?.announcement ?? null;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (announcement === null) return;
+    const expiresAt = Date.parse(announcement.expiresAt);
+    if (!Number.isFinite(expiresAt)) return;
+    const delay = Math.max(0, expiresAt - Date.now()) + 20;
+    const timer = window.setTimeout(() => setTick((value) => value + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [announcement?.announcementId, announcement?.expiresAt]);
+  return editAnnouncementOf(snapshot, {
+    kind,
+    ...(tabId === undefined ? {} : { tabId }),
+    nowMs: Date.now(),
+  });
 }
 
 export const AGENT_FINISHED_HOLD_MS = 6000;

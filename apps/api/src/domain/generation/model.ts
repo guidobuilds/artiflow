@@ -25,6 +25,35 @@ export const CANVAS_INITIAL_PAGE_ID = "page-1";
 export const CANVAS_INITIAL_PAGE_NAME = "Page 1";
 export const CANVAS_FRAME_ID_PATTERN = /^frm_[0-9a-f]{8}$/;
 export const GENERATION_DOCUMENT_AUTHOR_ID_PREFIX = "generation:";
+export const EDIT_ANNOUNCEMENT_TTL_MS = 30_000;
+export const EDIT_ANNOUNCEMENT_TARGET_KINDS = [
+  "insert-block",
+  "replace-block",
+  "add-frame",
+  "edit-frame",
+  "move-frame",
+] as const;
+export const DOCUMENT_BLOCK_ID_PATTERN = /^b_[0-9a-f]{8}$/;
+
+export type EditAnnouncementTargetKind = (typeof EDIT_ANNOUNCEMENT_TARGET_KINDS)[number];
+
+export type EditAnnouncementTarget =
+  | { kind: "insert-block"; afterBlockId?: string }
+  | { kind: "replace-block"; blockId: string }
+  | { kind: "add-frame"; pageId?: string; placement?: GenerationReservationPlacement }
+  | { kind: "edit-frame"; frameId: string }
+  | { kind: "move-frame"; frameId: string };
+
+export type EditAnnouncementRecord = {
+  announcementId: string;
+  artifactId: string;
+  ownerId: string;
+  tabId: string;
+  kind: GenerationKind;
+  target: EditAnnouncementTarget;
+  createdAt: Date;
+  expiresAt: Date;
+};
 
 export type GenerationKind = (typeof GENERATION_KINDS)[number];
 export type GenerationStatus = (typeof GENERATION_STATUSES)[number];
@@ -112,6 +141,7 @@ export type GenerationUnavailable = {
 export type GenerationErrorKind =
   | "validation"
   | "not_found"
+  | "wrong_kind"
   | "conflict"
   | "request_payload_mismatch"
   | "operation_rejected"
@@ -358,6 +388,70 @@ export function newCanvasReservationId(taken: ReadonlySet<string>): string {
   while (taken.has(id)) id = `frm_${randomBytes(4).toString("hex")}`;
   return id;
 }
+
+const targetIdOf = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed !== value || trimmed.length > 200 || hasLineBreak(trimmed)) return null;
+  return trimmed;
+};
+
+const parseAnnouncementPlacement = (value: unknown): GenerationResult<GenerationReservationPlacement | undefined> => {
+  if (value === undefined) return generationOk(undefined);
+  if (!isRecord(value)) return generationFailure("validation", "edit_announcement_placement_invalid");
+  if (Object.keys(value).some((key) => key !== "x" && key !== "y" && key !== "w" && key !== "h"))
+    return generationFailure("validation", "edit_announcement_placement_invalid");
+  const { x, y, w, h } = value;
+  const finite = (entry: unknown): entry is number => typeof entry === "number" && Number.isFinite(entry);
+  if (!finite(x) || !finite(y) || !finite(w) || !finite(h) || w <= 0 || h <= 0)
+    return generationFailure("validation", "edit_announcement_placement_invalid");
+  return generationOk({ x, y, w, h });
+};
+
+export function parseEditAnnouncementTarget(value: unknown): GenerationResult<EditAnnouncementTarget> {
+  if (!isRecord(value)) return generationFailure("validation", "edit_announcement_target_invalid");
+  const kind = value.kind;
+  if (typeof kind !== "string" || !(EDIT_ANNOUNCEMENT_TARGET_KINDS as readonly string[]).includes(kind))
+    return generationFailure("validation", "edit_announcement_target_invalid");
+  const keysOf = (allowed: readonly string[]): boolean => Object.keys(value).every((key) => allowed.includes(key));
+  if (kind === "insert-block") {
+    if (!keysOf(["kind", "afterBlockId"])) return generationFailure("validation", "edit_announcement_target_invalid");
+    if (value.afterBlockId === undefined) return generationOk({ kind: "insert-block" });
+    if (typeof value.afterBlockId !== "string" || !DOCUMENT_BLOCK_ID_PATTERN.test(value.afterBlockId))
+      return generationFailure("validation", "edit_announcement_block_id_invalid");
+    return generationOk({ kind: "insert-block", afterBlockId: value.afterBlockId });
+  }
+  if (kind === "replace-block") {
+    if (!keysOf(["kind", "blockId"])) return generationFailure("validation", "edit_announcement_target_invalid");
+    if (typeof value.blockId !== "string" || !DOCUMENT_BLOCK_ID_PATTERN.test(value.blockId))
+      return generationFailure("validation", "edit_announcement_block_id_invalid");
+    return generationOk({ kind: "replace-block", blockId: value.blockId });
+  }
+  if (kind === "add-frame") {
+    if (!keysOf(["kind", "pageId", "placement"]))
+      return generationFailure("validation", "edit_announcement_target_invalid");
+    const pageId = value.pageId === undefined ? undefined : targetIdOf(value.pageId);
+    if (value.pageId !== undefined && pageId === null)
+      return generationFailure("validation", "edit_announcement_page_id_invalid");
+    const placement = parseAnnouncementPlacement(value.placement);
+    if (!placement.ok) return placement;
+    return generationOk({
+      kind: "add-frame",
+      ...(pageId === undefined || pageId === null ? {} : { pageId }),
+      ...(placement.value === undefined ? {} : { placement: placement.value }),
+    });
+  }
+  if (kind === "edit-frame" || kind === "move-frame") {
+    if (!keysOf(["kind", "frameId"])) return generationFailure("validation", "edit_announcement_target_invalid");
+    const frameId = targetIdOf(value.frameId);
+    if (frameId === null) return generationFailure("validation", "edit_announcement_frame_id_invalid");
+    return generationOk({ kind, frameId });
+  }
+  return generationFailure("validation", "edit_announcement_target_invalid");
+}
+
+export const editAnnouncementTargetIsBlock = (target: EditAnnouncementTarget): boolean =>
+  target.kind === "insert-block" || target.kind === "replace-block";
 
 export type GenerationTargetDescriptor = { sessionId: string } | { artifactId: string; tabId: string };
 
