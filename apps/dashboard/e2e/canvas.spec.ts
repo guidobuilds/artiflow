@@ -1203,9 +1203,11 @@ test.describe("canvas editor", () => {
       const inspector = viewer.locator("aside[aria-label='Artboard inspector']");
       const download = inspector.getByRole("button", { name: "Download PNG" });
       await expect(download).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
-      const scale = inspector.getByRole("combobox", { name: "Export scale" });
+      const scale = inspector.getByRole("group", { name: "Export scale" });
       for (const value of ["1", "2"]) {
-        await scale.selectOption(value);
+        const choice = scale.getByRole("button", { name: `${value}x` });
+        await choice.click();
+        await expect(choice).toHaveAttribute("aria-pressed", "true");
         const [savedFile] = await Promise.all([viewer.waitForEvent("download"), download.click()]);
         expect(savedFile.suggestedFilename()).toMatch(/\.png$/);
         if (value === "2") expect(savedFile.suggestedFilename()).toContain("-2x.png");
@@ -1228,7 +1230,7 @@ test.describe("canvas editor", () => {
           body: JSON.stringify({ error: "artboard_unavailable" }),
         });
       });
-      await scale.selectOption("1");
+      await scale.getByRole("button", { name: "1x" }).click();
       await download.click();
       await expect(inspector.getByRole("alert")).toContainText("The PNG could not be captured from this artboard.");
     } finally {

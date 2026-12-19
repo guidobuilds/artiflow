@@ -22,7 +22,7 @@ shared with you.
 
 - **Owned by me** and **Shared with me** filter the list. A shared row carries the owner's email.
 - The type buttons **Pages**, **Docs**, **Designs** and **Decks** filter by artifact type.
-- The sort menu offers **Last updated**, **Created** and **Name**. The default groups rows under
+- The sort control offers **Last updated**, **Created** and **Name**. The default groups rows under
   **Today**, **Yesterday**, **Previous 7 days** and **Earlier**.
 
 Your agent publishes into this list. The library refreshes every 15 seconds, so a new artifact

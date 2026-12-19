@@ -84,7 +84,7 @@ const typingSurface = (target: unknown): boolean => {
   if (typeof target !== "object" || target === null) return false;
   const closest = (target as { closest?: unknown }).closest;
   if (typeof closest !== "function") return false;
-  return closest.call(target, "input, textarea, select, [contenteditable]") !== null;
+  return closest.call(target, 'input, textarea, select, [role="combobox"], [contenteditable]') !== null;
 };
 
 export const toolShortcut = (event: ToolShortcutEvent): CanvasTool | null => {

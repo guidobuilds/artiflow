@@ -613,6 +613,7 @@ test("comparison owns the arrows, closes the narrow panel and keeps its frame or
   const reading = read("../apps/dashboard/src/canvas/canvas-reading.tsx");
   const deck = read("../apps/dashboard/src/deck/DeckPage.tsx");
   const compare = read("../apps/dashboard/src/revisions/version-compare.tsx");
+  assert.match(compare, /input, textarea, select, \[role='combobox'\]/, "arrow keys stay out of select triggers");
   const deckStage = read("../apps/dashboard/src/deck/DeckStage.tsx");
   assert.match(workspace, /const designKeys = route\.view === "canvas" && !comparing && interaction === null;/);
   assert.match(

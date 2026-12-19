@@ -8,7 +8,7 @@ export const writingTarget = (target: unknown): boolean => {
   const element = target as WritingTarget;
   if (element.isContentEditable === true) return true;
   if (typeof element.closest !== "function") return false;
-  return element.closest("input, textarea, select, [contenteditable='true']") !== null;
+  return element.closest("input, textarea, select, [role=\"combobox\"], [contenteditable='true']") !== null;
 };
 
 export type ReadingKeyEvent = {

@@ -22,6 +22,8 @@ type PopoverBaseProps = {
   returnFocus?: RefObject<HTMLElement | null>;
   shouldReturnFocus?: () => boolean;
   contentId?: string;
+  role?: string;
+  onInteractOutside?: (event: Event) => void;
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
   className?: string;
@@ -46,6 +48,8 @@ export function Popover({
   returnFocus,
   shouldReturnFocus,
   contentId,
+  role = "dialog",
+  onInteractOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
   className,
@@ -72,7 +76,8 @@ export function Popover({
       <PopoverPrimitive.Portal container={portalContainer ?? undefined}>
         <PopoverPrimitive.Content
           id={contentId}
-          aria-label={label}
+          role={role}
+          aria-label={role === "presentation" ? undefined : label}
           side={side}
           align={align}
           sideOffset={sideOffset}
@@ -83,7 +88,11 @@ export function Popover({
           onEscapeKeyDown={(event) => event.preventDefault()}
           onOpenAutoFocus={onOpenAutoFocus}
           onInteractOutside={(event) => {
-            if (isIgnoredOutside(event.target)) event.preventDefault();
+            if (isIgnoredOutside(event.target)) {
+              event.preventDefault();
+              return;
+            }
+            onInteractOutside?.(event);
           }}
           onFocusOutside={(event) => {
             if (isIgnoredOutside(event.target)) event.preventDefault();

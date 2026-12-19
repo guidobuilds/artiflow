@@ -505,6 +505,23 @@ test("closing the library share window returns focus to the row's More actions b
   assert.match(share, /target\.focus\(\{ preventScroll: true \}\);/);
 });
 
+test("the sort control uses the shared Select in the quiet filter-bar style", () => {
+  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  assert.match(library, /label="Sort artifacts"/);
+  assert.match(library, /align="end"/);
+  assert.match(library, /icon="sort"/);
+  assert.match(library, /value=\{sort\}/);
+  assert.match(library, /options=\{SORTS\}/);
+  assert.match(library, /w-auto/);
+  assert.match(library, /border-0 bg-transparent/);
+  assert.match(library, /h-\[30px\]/);
+  assert.match(library, /max-\[681px\]:h-11/);
+  assert.match(library, /enabled:hover:bg-hover enabled:hover:text-fg/);
+  assert.match(library, /\[role="combobox"\]\[aria-expanded="true"\]/);
+  assert.match(library, /\[role="combobox"\], \[contenteditable\]/);
+  assert.doesNotMatch(library, /label="Sort artifacts"\s+trigger=/);
+});
+
 test("the library clears its selection on any view change, including back and forward", () => {
   const page = source("../apps/dashboard/src/LibraryPage.tsx");
   assert.match(page, /const viewKey = `\$\{filter\}\|\$\{kind\}\|\$\{sort\}\|\$\{layout\}`;/);

@@ -5,8 +5,13 @@ import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
 import { ActionBar, type BarAction } from "@/components/chrome/action-bar.tsx";
 import type { BarItem } from "@/components/chrome/action-bar-items.ts";
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
-import { Icon } from "@/components/ui/icon.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu.tsx";
 import { blockTypes, editorCommand, type EditorCommandId } from "@/editor-markdown.ts";
 
 import { documentBarItems, type DocumentBarAction, type DocumentBarInput } from "./document-bar-items.ts";
@@ -102,24 +107,21 @@ export function DocumentBar({
             button,
             "Text style",
             <>
-              {blockTypes.map((block) => {
-                const checked = blockLabel === block.label;
-                return (
-                  <DropdownMenuItem
+              <DropdownMenuRadioGroup value={blockLabel}>
+                {blockTypes.map((block) => (
+                  <DropdownMenuRadioItem
                     key={block.label}
+                    value={block.label}
                     icon={block.icon}
                     disabled={!usable}
                     onSelect={choose(() => {
                       if (usable) block.run(editor.chain().focus()).run();
                     })}
                   >
-                    <span className="flex items-center justify-between gap-2">
-                      {block.label}
-                      {checked ? <Icon name="check" className="size-3.5 text-accent-text" /> : null}
-                    </span>
-                  </DropdownMenuItem>
-                );
-              })}
+                    {block.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 icon="divider"

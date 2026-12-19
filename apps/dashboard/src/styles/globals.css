@@ -1601,8 +1601,7 @@ mark.viewer-comment-mark-flash {
   margin: 0;
 }
 .canvas-appearance-field-wide,
-.canvas-appearance-field:has(> select:only-child),
-.canvas-appearance-field:has(> input:only-child) {
+.canvas-appearance-field:has(> :only-child) {
   grid-column: 1 / -1;
 }
 .canvas-appearance-color {
@@ -2318,15 +2317,6 @@ mark.viewer-comment-mark-resolved {
   font-size: 11px;
 }
 
-.canvas-field select {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-  font-size: 12.5px;
-}
 .canvas-field-error {
   margin: 0;
   font-size: 11px;

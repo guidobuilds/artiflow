@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
 
 import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
 import {
@@ -310,6 +311,7 @@ test("the properties panel shows the export group with both scales and the actio
     onExportTarget: () => {},
     onExportScale: () => {},
     onExport: () => {},
+    renderSelect: () => createElement("div"),
   });
   const group = byGroup(markup, "export");
   assert.ok(group !== null, "the panel renders the export group");
@@ -351,6 +353,7 @@ test("a pending export disables the action and an error replaces the notice", ()
     onExportTarget: () => {},
     onExportScale: () => {},
     onExport: () => {},
+    renderSelect: () => createElement("div"),
   });
   const group = byGroup(markup, "export");
   assert.ok(group !== null);

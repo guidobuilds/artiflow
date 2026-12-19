@@ -81,8 +81,11 @@ test("tool shortcuts stay off under modifiers, while typing and during compositi
   assert.equal(toolShortcut({ key: "v", defaultPrevented: true }), null);
 
   const typing = { closest: (selector: string) => (selector.includes("input") ? {} : null) };
+  const combobox = { closest: (selector: string) => (selector.includes('role="combobox"') ? {} : null) };
   assert.equal(toolShortcut({ key: "v", target: typing }), null);
   assert.equal(toolShortcut({ key: "h", target: typing }), null);
+  assert.equal(toolShortcut({ key: "v", target: combobox }), null);
+  assert.equal(toolShortcut({ key: "h", target: combobox }), null);
 
   const body = { closest: () => null };
   assert.equal(toolShortcut({ key: "h", target: body }), "hand");
