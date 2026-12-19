@@ -424,18 +424,112 @@ test("a pure reordering diffs to one reorder operation, not a whole scene", () =
   if (replay.ok) assert.equal(canonicalScene(replay.value.scene), canonicalScene(after));
 });
 
-test("a frame reordering the operations cannot express still falls back whole", () => {
+test("a pure frame reordering diffs to reorder_frame and replays exactly", () => {
   const before = accepted(base());
   const after = accepted({
     formatVersion: SCENE_FORMAT_VERSION,
     pages: [FIXTURE_PAGE],
     frames: [before.frames[1], before.frames[0]],
   });
-  assert.deepEqual(
-    diffSceneOperations(before, after),
-    [{ op: "replace_scene", scene: after }],
-    "no operation reorders frames, so the escape hatch stays the only answer",
+  const operations = diffSceneOperations(before, after);
+  assert.deepEqual(operations, [{ op: "reorder_frame", id: "f2", index: 0 }]);
+  const replay = applySceneOperations(before, operations);
+  assert.equal(replay.ok, true);
+  if (replay.ok) assert.equal(canonicalScene(replay.value.scene), canonicalScene(after));
+});
+
+test("every ordering of frames diffs to reorder_frame operations that replay exactly", () => {
+  const frame = (id: string, x: number): Record<string, unknown> => ({
+    id,
+    name: id.toUpperCase(),
+    x,
+    y: 0,
+    w: 100,
+    h: 100,
+    nodes: [],
+  });
+  const frames = [frame("a", 0), frame("b", 200), frame("c", 400)];
+  const before = accepted({ formatVersion: SCENE_FORMAT_VERSION, pages: [FIXTURE_PAGE], frames });
+  const orders = [
+    ["a", "b", "c"],
+    ["a", "c", "b"],
+    ["b", "a", "c"],
+    ["b", "c", "a"],
+    ["c", "a", "b"],
+    ["c", "b", "a"],
+  ];
+  for (const order of orders) {
+    const after = accepted({
+      formatVersion: SCENE_FORMAT_VERSION,
+      pages: [FIXTURE_PAGE],
+      frames: order.map((id) => frames.find((entry) => entry.id === id)),
+    });
+    const operations = diffSceneOperations(before, after);
+    const label = order.join();
+    if (label === "a,b,c") {
+      assert.deepEqual(operations, [], "the identity order needs no operation");
+      continue;
+    }
+    assert.equal(
+      operations.every((operation) => operation.op === "reorder_frame"),
+      true,
+      `${label}: only reorders, never a whole replacement`,
+    );
+    const replay = applySceneOperations(before, operations);
+    assert.equal(replay.ok, true, label);
+    if (replay.ok) assert.equal(canonicalScene(replay.value.scene), canonicalScene(after), label);
+  }
+});
+
+test("a frame reorder mixed with an addition, a removal and an update replays without replace_scene", () => {
+  const before = accepted({
+    ...base(),
+    frames: [
+      ...(base().frames as Record<string, unknown>[]),
+      {
+        id: "f3",
+        page: FIXTURE_PAGE.id,
+        name: "Third",
+        x: 700,
+        y: 0,
+        w: 100,
+        h: 100,
+        nodes: [{ id: "n4", type: "rect", x: 1, y: 2, w: 3, h: 4, fill: "#fff" }],
+      },
+    ],
+  });
+  const after = accepted({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [FIXTURE_PAGE],
+    frames: [
+      before.frames[2],
+      {
+        id: "f4",
+        page: FIXTURE_PAGE.id,
+        name: "Fourth",
+        x: 900,
+        y: 0,
+        w: 100,
+        h: 100,
+        nodes: [{ id: "n5", type: "rect", x: 2, y: 3, w: 4, h: 5, fill: "#fff" }],
+      },
+      { ...before.frames[0], name: "Home v2" },
+    ],
+  });
+  const operations = diffSceneOperations(before, after);
+  assert.equal(
+    operations.some((operation) => operation.op === "replace_scene"),
+    false,
+    "a frame reorder mixed with structural changes is still expressible",
   );
+  for (const expected of ["remove_frame", "add_frame", "update_frame", "reorder_frame"])
+    assert.ok(
+      operations.some((operation) => operation.op === expected),
+      `the diff emits ${expected}`,
+    );
+  const replay = applySceneOperations(before, operations);
+  assert.equal(replay.ok, true);
+  if (replay.ok) assert.equal(canonicalScene(replay.value.scene), canonicalScene(after));
 });
 
 test("a reorder mixed with a removal, an add and a move replays exactly", () => {
@@ -511,6 +605,129 @@ test("every ordering of a frame's nodes diffs to reorders that replay exactly", 
     assert.equal(replay.ok, true, label);
     if (replay.ok) assert.equal(canonicalScene(replay.value.scene), canonicalScene(after), label);
   }
+});
+
+test("reorder_frame moves one frame to a final global index and reports no box", () => {
+  const before = accepted(base());
+  const snapshot = canonicalScene(before);
+  const value = outcomeOf(before, [{ op: "reorder_frame", id: "f1", index: 1 }]);
+  assert.equal(value.applied, 1);
+  assert.deepEqual(
+    value.scene.frames.map((frame) => frame.id),
+    ["f2", "f1"],
+  );
+  assert.deepEqual(value.boxes, [], "a frame reordering has no touched nodes");
+  assert.deepEqual(value.violations, []);
+  assert.equal(value.scene.frames[1]?.name, "Home");
+  assert.deepEqual(
+    value.scene.frames[1]?.nodes.map((node) => node.id),
+    ["n1", "n2"],
+    "the moved frame keeps its nodes and their order",
+  );
+  assert.equal(canonicalScene(before), snapshot, "the input keeps its bytes");
+  const same = outcomeOf(value.scene, [{ op: "reorder_frame", id: "f1", index: 1 }]);
+  assert.deepEqual(
+    same.scene.frames.map((frame) => frame.id),
+    ["f2", "f1"],
+    "the same index is a valid no-op",
+  );
+  const back = outcomeOf(value.scene, [{ op: "reorder_frame", id: "f1", index: 0 }]);
+  assert.deepEqual(
+    back.scene.frames.map((frame) => frame.id),
+    ["f1", "f2"],
+  );
+  const sequential = outcomeOf(value.scene, [
+    { op: "reorder_frame", id: "f1", index: 0 },
+    { op: "reorder_frame", id: "f1", index: 1 },
+  ]);
+  assert.deepEqual(
+    sequential.scene.frames.map((frame) => frame.id),
+    ["f2", "f1"],
+    "each index applies to the frame state at that step",
+  );
+});
+
+test("reorder_frame works on deck-style HTML artboards across pages and keeps lock protection", () => {
+  const html = (label: string): string =>
+    `<!doctype html><html><head><meta charset="utf-8"></head><body>${label}</body></html>`;
+  const deck = accepted({
+    formatVersion: 2,
+    pages: [
+      { id: "p1", name: "One" },
+      { id: "p2", name: "Two" },
+    ],
+    frames: [
+      { id: "a", name: "A", x: 0, y: 0, w: 390, h: 640, page: "p1", locked: true, html: html("A"), mode: "fixed" },
+      {
+        id: "b",
+        name: "B",
+        x: 500,
+        y: 0,
+        w: 390,
+        h: 640,
+        page: "p2",
+        nodes: [{ id: "b1", type: "rect", x: 1, y: 2, w: 3, h: 4, fill: "#fff" }],
+      },
+      { id: "c", name: "C", x: 1000, y: 0, w: 390, h: 640, page: "p1", html: html("C"), mode: "fluid" },
+    ],
+  });
+  const value = outcomeOf(deck, [{ op: "reorder_frame", id: "c", index: 0 }]);
+  assert.deepEqual(
+    value.scene.frames.map((frame) => frame.id),
+    ["c", "a", "b"],
+    "the final index is global across every page",
+  );
+  assert.deepEqual(value.boxes, []);
+  const movedC = value.scene.frames[0] as Record<string, unknown>;
+  assert.equal(movedC.html, html("C"));
+  assert.equal(movedC.mode, "fluid");
+  assert.equal(movedC.page, "p1");
+  const movedA = value.scene.frames[1] as Record<string, unknown>;
+  assert.equal(movedA.locked, true, "a locked artboard can be reordered without unlocking it");
+  assert.equal(movedA.html, html("A"));
+  const movedB = value.scene.frames[2];
+  assert.equal(movedB?.name, "B");
+  assert.equal(movedB?.nodes[0]?.id, "b1");
+  assert.equal(movedB?.page, "p2");
+  const lockedMove = refusalOf(value.scene, [{ op: "update_frame", id: "a", props: { x: 50 } }]);
+  assert.equal(lockedMove.reason, "frame_locked");
+  const lockedRemove = refusalOf(value.scene, [{ op: "remove_frame", id: "a" }]);
+  assert.equal(lockedRemove.reason, "frame_locked");
+  const lockedReorder = outcomeOf(value.scene, [{ op: "reorder_frame", id: "a", index: 2 }]);
+  assert.equal(lockedReorder.scene.frames[2]?.id, "a");
+  assert.equal(lockedReorder.scene.frames[2]?.locked, true);
+});
+
+test("reorder_frame refuses an unknown frame and an invalid index without touching the input", () => {
+  const input = accepted(base());
+  const snapshot = canonicalScene(input);
+  const unknown = refusalOf(input, [{ op: "reorder_frame", id: "ghost", index: 0 }]);
+  assert.equal(unknown.reason, "unknown_frame");
+  assert.equal(unknown.detail.id, "ghost");
+  assert.equal(unknown.opIndex, 0);
+  const unknownWins = refusalOf(input, [{ op: "reorder_frame", id: "ghost", index: 99 }]);
+  assert.equal(unknownWins.reason, "unknown_frame", "the id is checked before the index");
+  for (const index of [-1, 2, 3, 1.5, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const refused = refusalOf(input, [{ op: "reorder_frame", id: "f1", index }]);
+    assert.equal(refused.reason, "invalid_arguments", String(index));
+    assert.equal(refused.detail.property, "index", String(index));
+    assert.equal(refused.detail.id, "f1");
+    assert.equal(refused.opIndex, 0);
+  }
+  for (const operation of [
+    { op: "reorder_frame", id: "f1", index: "1" },
+    { op: "reorder_frame", id: "f1" },
+    { op: "reorder_frame", id: 7, index: 0 },
+    { op: "reorder_frame", id: "", index: 0 },
+  ])
+    assert.ok(!applySceneOperations(input, [operation as unknown as SceneOperation]).ok, JSON.stringify(operation));
+  const tail = applySceneOperations(input, [
+    { op: "reorder_frame", id: "f1", index: 1 },
+    { op: "reorder_frame", id: "f2", index: -1 },
+  ]);
+  assert.equal(tail.ok, false);
+  if (!tail.ok) assert.equal(tail.opIndex, 1);
+  assert.equal(canonicalScene(input), snapshot);
 });
 
 test("a scene that does not validate refuses the batch before any operation runs", () => {
