@@ -14,8 +14,15 @@ import {
   type OperationRecord,
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
-import { generationFailure, type GenerationSessionRecord } from "../apps/api/src/domain/generation/model.ts";
+import {
+  generationFailure,
+  type EditAnnouncementRecord,
+  type GenerationSessionRecord,
+} from "../apps/api/src/domain/generation/model.ts";
 import type {
+  EditAnnouncementLookup,
+  EditAnnouncementStore,
+  EditAnnouncementWriteInput,
   GenerationBatchClaim,
   GenerationBatchRecord,
   GenerationCreateSessionInput,
@@ -548,17 +555,41 @@ export class MemoryGenerationStore implements GenerationStore {
   }
 }
 
+export class MemoryAnnouncementStore implements EditAnnouncementStore {
+  readonly rows = new Map<string, EditAnnouncementRecord>();
+  private keyOf(input: { artifactId: string; tabId: string }): string {
+    return `${input.artifactId}\u0000${input.tabId}`;
+  }
+  async write(input: EditAnnouncementWriteInput): Promise<EditAnnouncementRecord> {
+    const record = structuredClone(input.record);
+    this.rows.set(this.keyOf(record), record);
+    return structuredClone(record);
+  }
+  async read(input: EditAnnouncementLookup): Promise<EditAnnouncementRecord | null> {
+    const row = this.rows.get(this.keyOf(input));
+    if (row === undefined || row.ownerId !== input.ownerId) return null;
+    return structuredClone(row);
+  }
+  async clear(input: EditAnnouncementLookup): Promise<void> {
+    const key = this.keyOf(input);
+    const row = this.rows.get(key);
+    if (row !== undefined && row.ownerId === input.ownerId) this.rows.delete(key);
+  }
+}
+
 export const createWorld = () => {
   let clock = NOW;
   const driver: MemoryDriver = memoryDriver();
   const artifactStore = new ArtifactStore(driver);
   const documents = new MemoryDocumentWorld(artifactStore, () => clock);
   const store = new MemoryGenerationStore();
+  const announcements = new MemoryAnnouncementStore();
   const ports: GenerationPorts = {
     store,
     documents: documents.documentStore(),
     artifactStore,
     artifacts: documents.artifactPort(),
+    announcements,
     now: () => clock,
     newId: () => randomUUID(),
   };
@@ -566,6 +597,7 @@ export const createWorld = () => {
     ports,
     documents,
     store,
+    announcements,
     driver,
     advance: (ms: number) => {
       clock = new Date(clock.getTime() + ms);

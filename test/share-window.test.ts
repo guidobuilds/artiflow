@@ -103,8 +103,24 @@ test("the share window with only the owner shows the invite controls and no link
   });
   assert.match(html, /aria-label="Email"/);
   assert.match(html, /placeholder="Email"/);
-  assert.match(html, /aria-label="Role for the invitation"/);
-  for (const label of ["Can view", "Can comment", "Can edit"]) assert.match(html, new RegExp(`>${label}<`));
+  assert.match(
+    html,
+    /<button[^>]*type="button"[^>]*role="combobox"[^>]*aria-label="Role for the invitation"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"/,
+  );
+  assert.match(html, /aria-label="Role for the invitation"[\s\S]*?<span[^>]*>Can view<\/span>/);
+  const inviteRole = /<button[^>]*aria-label="Role for the invitation"[^>]*>/.exec(html)?.[0] ?? "";
+  assert.match(inviteRole, /border-0/);
+  assert.match(inviteRole, /bg-transparent/);
+  assert.match(inviteRole, /ring-0/);
+  assert.match(inviteRole, /focus-visible:ring-0/);
+  assert.match(inviteRole, /focus:bg-surface-3/);
+  assert.match(inviteRole, /aria-expanded:bg-surface-3/);
+  assert.match(inviteRole, /ml-1\.5/);
+  assert.equal(inviteRole.includes("focus-visible:ring-[3px]"), false);
+  assert.match(inviteRole, /max-\[681px\]:h-8/);
+  assert.equal(inviteRole.includes("@max-[681px]:h-11"), false);
+  assert.equal(html.includes("<select"), false, "no native select is rendered in the share window");
+  assert.equal(html.includes("<option"), false, "role choices are rendered by the select component");
   assert.match(html, /aria-label="Invite"/);
   assert.match(html, /aria-label="Invite"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Invite"/);
   assert.match(html, /Olivia/);
@@ -135,7 +151,14 @@ test("the share window lists people with role selects and actions for an active 
   for (const email of ["emma@example.com", "carla@example.com", "rita@example.com"]) {
     assert.match(html, new RegExp(`aria-label="Role for ${email.replaceAll(".", "\\.")}"`));
   }
-  assert.match(html, />Remove</);
+  assert.equal((html.match(/role="combobox"/g) ?? []).length, 4, "the invitation and three people have selects");
+  assert.match(html, />Can comment</);
+  assert.match(html, />Can edit</);
+  assert.match(html, />Can view</);
+  const personRole = /<button[^>]*aria-label="Role for emma@example\.com"[^>]*>/.exec(html)?.[0] ?? "";
+  assert.match(personRole, /border-line-strong/);
+  assert.equal(personRole.includes("border-0"), false);
+  assert.match(source, /action=\{\{ label: "Remove", danger: true, onSelect: \(\) => removeGrant\(grant\) \}\}/);
   assert.match(html, /Anyone with the link can view/);
   assert.match(html, /aria-label="Copy public link"/);
   assert.match(
@@ -227,7 +250,11 @@ test("the library window takes its compact sizes from the viewport, not the dial
     shares: { ok: true, value: [share("share-1", "someone@example.com", "reader")] },
     links: { ok: true, value: [] },
   });
-  assert.equal(compact.includes("@max-[681px]"), false, "the library content never uses the container query");
+  assert.match(compact, /max-\[681px\]:min-h-11/, "the library rows use the viewport compact height");
+  assert.match(compact, /max-\[681px\]:w-11/, "the library buttons use the viewport compact size");
+  assert.match(compact, /max-\[681px\]:h-11/, "the library selects use the viewport compact height");
+  assert.equal(compact.includes("@max-[681px]:min-h-11"), false, "the library rows never use the container query");
+  assert.equal(compact.includes("@max-[681px]:w-11"), false, "the library buttons never use the container query");
   assert.match(compact, /min-h-\[34px\]/);
   assert.match(compact, /class="[^"]*h-8 w-8[^"]*"/, "the link button keeps its 32 px size");
   assert.match(compact, /class="[^"]*h-9 w-9[^"]*max-\[681px\]:h-11/, "the invite button keeps its 36 px size");
@@ -263,4 +290,11 @@ test("the email field opts out of password managers", () => {
   assert.match(field, /data-1p-ignore/);
   assert.match(field, /data-lpignore="true"/);
   assert.match(field, /data-form-type="other"/);
+});
+
+test("the version selector spans the row and searches only past eight versions", () => {
+  assert.match(source, /label="Version the link stays on"/);
+  assert.match(source, /className=\{cn\("w-full", sizes\.h\)\}/);
+  assert.match(source, /search=\{revisions\.length > 8 \? "Search versions" : undefined\}/);
+  assert.match(source, /Version \$\{revision\.number\} · \$\{dayOf\(revision\.createdAt\)\}/);
 });

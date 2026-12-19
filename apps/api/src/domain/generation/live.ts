@@ -6,10 +6,13 @@ import type {
 } from "@artiflow/domain/generation-projection";
 import type { SceneAnyDocument } from "@artiflow/domain/scene";
 
+import { readActiveEditAnnouncement } from "./announcement.ts";
 import {
   generationFailure,
   generationOk,
   normalizeGenerationTabId,
+  type EditAnnouncementRecord,
+  type EditAnnouncementTarget,
   type GenerationActivity,
   type GenerationCurrentIntent,
   type GenerationKind,
@@ -39,15 +42,44 @@ export type GenerationLiveGeneration = {
   closedAt: string | null;
 };
 
+export type GenerationLiveAnnouncement = {
+  announcementId: string;
+  artifactId: string;
+  tabId: string;
+  kind: GenerationKind;
+  target: EditAnnouncementTarget;
+  createdAt: string;
+  expiresAt: string;
+};
+
 export type GenerationLiveShareable =
   ({ kind: "markdown" } & ShareableDocument) | ({ kind: "canvas" } & ShareableScene);
 
 export type GenerationLiveSnapshot = {
   progressSeq: number;
   shareableSeq: number;
-  generation: GenerationLiveGeneration;
-  shareable: GenerationLiveShareable;
+  generation: GenerationLiveGeneration | null;
+  shareable: GenerationLiveShareable | null;
+  announcement?: GenerationLiveAnnouncement | null;
 };
+
+export const liveAnnouncementOf = (record: EditAnnouncementRecord): GenerationLiveAnnouncement => ({
+  announcementId: record.announcementId,
+  artifactId: record.artifactId,
+  tabId: record.tabId,
+  kind: record.kind,
+  target: record.target,
+  createdAt: record.createdAt.toISOString(),
+  expiresAt: record.expiresAt.toISOString(),
+});
+
+export const emptyGenerationLiveSnapshot = (): GenerationLiveSnapshot => ({
+  progressSeq: 0,
+  shareableSeq: 0,
+  generation: null,
+  shareable: null,
+  announcement: null,
+});
 
 const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable => {
   if (session.kind === "markdown") {
@@ -67,7 +99,10 @@ const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable 
   };
 };
 
-export const buildGenerationLiveSnapshot = (session: GenerationSessionRecord): GenerationLiveSnapshot => {
+export const buildGenerationLiveSnapshot = (
+  session: GenerationSessionRecord,
+  announcement: EditAnnouncementRecord | null = null,
+): GenerationLiveSnapshot => {
   const snap = snapshotOf(session);
   return {
     progressSeq: snap.progressSeq,
@@ -90,25 +125,56 @@ export const buildGenerationLiveSnapshot = (session: GenerationSessionRecord): G
       closedAt: snap.closedAt,
     },
     shareable: shareableOf(session),
+    announcement: announcement === null ? null : liveAnnouncementOf(announcement),
   };
 };
 
 export async function readGenerationLiveSnapshot(
   ports: GenerationPorts,
-  input: { artifactOwnerId: string; artifactId: string; tabId?: string },
+  input: { artifactOwnerId: string; artifactId: string; tabId?: string; includeAnnouncement?: boolean },
 ): Promise<GenerationResult<GenerationLiveSnapshot>> {
   const tabId = normalizeGenerationTabId(input.tabId);
   if (!tabId.ok) return tabId;
+  const now = ports.now?.() ?? new Date();
+  const announcement =
+    input.includeAnnouncement === true && ports.announcements !== undefined
+      ? await readActiveEditAnnouncement(ports.announcements, {
+          ownerId: input.artifactOwnerId,
+          artifactId: input.artifactId,
+          tabId: tabId.value,
+          now,
+        })
+      : null;
   const read = await readGeneration(ports, {
     ownerId: input.artifactOwnerId,
     target: { artifactId: input.artifactId, tabId: tabId.value },
   });
-  if (!read.ok) return read;
+  if (!read.ok) {
+    if (read.kind === "not_found" && announcement !== null)
+      return generationOk({
+        progressSeq: 0,
+        shareableSeq: 0,
+        generation: null,
+        shareable: null,
+        announcement: liveAnnouncementOf(announcement),
+      });
+    return read;
+  }
   const session = await ports.store.readSession({
     lookup: { artifactId: input.artifactId, tabId: tabId.value },
     ownerId: input.artifactOwnerId,
   });
-  if (session === null) return generationFailure("not_found", "generation_not_found");
+  if (session === null) {
+    if (announcement !== null)
+      return generationOk({
+        progressSeq: 0,
+        shareableSeq: 0,
+        generation: null,
+        shareable: null,
+        announcement: liveAnnouncementOf(announcement),
+      });
+    return generationFailure("not_found", "generation_not_found");
+  }
   if (session.kind === "markdown") {
     if (!("text" in session.shareable) || !Array.isArray(session.shareable.blocks))
       return generationFailure("error", "generation_shareable_unavailable");
@@ -122,5 +188,5 @@ export async function readGenerationLiveSnapshot(
     if (typeof view.scene !== "object" || view.scene === null)
       return generationFailure("error", "generation_shareable_unavailable");
   }
-  return generationOk(buildGenerationLiveSnapshot(session));
+  return generationOk(buildGenerationLiveSnapshot(session, announcement));
 }

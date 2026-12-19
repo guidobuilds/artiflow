@@ -89,9 +89,13 @@ import {
 } from "./components/editor/document-reading.ts";
 import { DocumentEmptyPlaceholder, DocumentLoadingColumn } from "./components/editor/document-states.tsx";
 import { linkShortcut } from "./components/editor/editor-actions.ts";
-import { StagePill } from "./components/chrome/stage-pill.tsx";
-import { PENDING_PRESENCE_META, PendingBlocks, type PendingAgentPresence } from "./components/editor/pending-blocks.ts";
-import { useAgentStatusPhase, useGenerationLive } from "./components/editor/agent-presence.tsx";
+import {
+  PENDING_PRESENCE_META,
+  PendingBlocks,
+  type PendingAgentPresence,
+  type PendingEditAnnouncement,
+} from "./components/editor/pending-blocks.ts";
+import { useActiveAnnouncement, useAgentStatusPhase, useGenerationLive } from "./components/editor/agent-presence.tsx";
 import { REVEAL_META, RevealBlocks, type RevealRequest } from "./components/editor/reveal-blocks.ts";
 import {
   agentTargetOf,
@@ -734,7 +738,6 @@ function DocumentShell({
       panel={panel}
       bar={bar}
       role={role}
-      agentWorking={status.state === "agent"}
       showResolved={showResolved}
       onShowResolvedChange={setShowResolved}
       pageZoom={pageZoom}
@@ -781,7 +784,6 @@ function DocumentEditor({
   panel,
   bar,
   role,
-  agentWorking,
   showResolved,
   onShowResolvedChange,
   pageZoom,
@@ -806,7 +808,6 @@ function DocumentEditor({
   panel: ArtifactPanelController;
   bar: React.ReactNode;
   role: ArtifactAccess;
-  agentWorking: boolean;
   showResolved: boolean;
   onShowResolvedChange: (next: boolean) => void;
   pageZoom: number;
@@ -873,6 +874,8 @@ function DocumentEditor({
     suggestionView.data?.ok ? suggestionBlocks : null,
   );
   pendingViewBlocks.current = readerBlocks.current ?? (suggestionView.data?.ok ? suggestionBlocks : null);
+  const sourceText = useRef(state.text);
+  sourceText.current = state.text;
   const liveState = useGenerationLive({
     artifactId: initial.artifactId,
     tabId,
@@ -886,6 +889,14 @@ function DocumentEditor({
   const agentTarget = agentTargetOf(liveSnapshot);
   const agentPresence = useRef<PendingAgentPresence | null>(agentTarget);
   agentPresence.current = agentTarget;
+  const liveAnnouncement = useActiveAnnouncement(liveSnapshot, "markdown", tabId);
+  const editAnnouncement: PendingEditAnnouncement | null =
+    liveAnnouncement !== null &&
+    (liveAnnouncement.target.kind === "insert-block" || liveAnnouncement.target.kind === "replace-block")
+      ? liveAnnouncement.target
+      : null;
+  const editAnnouncementRef = useRef<PendingEditAnnouncement | null>(editAnnouncement);
+  editAnnouncementRef.current = editAnnouncement;
   const liveOwnsContent = useRef(false);
   const heldRemote = useRef<string | null>(null);
   const [scrollGuard] = useState(() => createScrollGuard(() => performance.now()));
@@ -970,6 +981,8 @@ function DocumentEditor({
         fragment: () => collab?.doc.getXmlFragment(MARKDOWN_DOC_FIELD) ?? null,
         onRemove: () => refreshDocument(),
         agent: () => agentPresence.current,
+        announcement: () => editAnnouncementRef.current,
+        source: () => sourceText.current,
         readOnly: () => readOnlyRef.current,
       }),
       RevealBlocks,
@@ -1113,10 +1126,16 @@ function DocumentEditor({
     editor.view.dispatch(editor.state.tr.setMeta(SUGGESTION_META, true));
   }, [editor, suggestionBlocks]);
   const agentKey = agentTarget === null ? "" : `${agentTarget.reservationId}\u0000${agentTarget.label}`;
+  const announcementKey =
+    editAnnouncement === null
+      ? ""
+      : editAnnouncement.kind === "replace-block"
+        ? `replace:${editAnnouncement.blockId}`
+        : `insert:${editAnnouncement.afterBlockId ?? ""}`;
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     editor.view.dispatch(editor.state.tr.setMeta(PENDING_PRESENCE_META, true).setMeta("addToHistory", false));
-  }, [editor, agentKey, readOnly, reading]);
+  }, [editor, agentKey, announcementKey, readOnly, reading]);
   const revealTimer = useRef<number | null>(null);
   const revealQueue = useRef(0);
   const finishReveal = useCallback(() => {
@@ -1134,11 +1153,11 @@ function DocumentEditor({
   );
   const readerApplies = readOnly && !permissionLost && collab === null && pinnedRevision === null;
   const liveShareableSeq = liveSnapshot?.shareableSeq ?? null;
-  const liveStatus = liveSnapshot?.generation.status ?? null;
+  const liveStatus = liveSnapshot?.generation?.status ?? null;
   useEffect(() => {
     if (!editor || editor.isDestroyed || !readerApplies || liveSnapshot === null) return;
     const shareable = liveSnapshot.shareable;
-    if (shareable.kind !== "markdown") return;
+    if (shareable === null || shareable.kind !== "markdown") return;
     const owns = shareableOwnsReader(liveSnapshot, history.versions);
     const released = liveOwnsContent.current && !owns;
     liveOwnsContent.current = owns;
@@ -1197,7 +1216,7 @@ function DocumentEditor({
   }, [readerApplies, liveSettled]);
   const holdReader = readerApplies && !liveSettled && !holdExpired;
   const follow = useRef<FollowState>(initialFollow());
-  const [following, setFollowing] = useState(true);
+  const [following, setFollowing] = useState(false);
   const scrollToReservation = useCallback(
     (id: string): void => {
       const dom = editor?.view.dom;
@@ -1856,7 +1875,7 @@ function DocumentEditor({
       }
       dockLeft={tabsDock}
       dockRight={zoomDock}
-      notice={agentWorking ? <StagePill /> : null}
+      notice={null}
       panel={panelNode}
     >
       <div

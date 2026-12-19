@@ -16,6 +16,7 @@ the top bar.
 - `canvas-undo` reverts the last edit from the Undo button or `Ctrl+Z`, and `Redo` reapplies it.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
 - `canvas-system` opens the Design system panel from the utilities toolbar.
+- `canvas-agent-announcement` blinks the frame an agent announced it is about to edit and shows the Agent cursor, with no prose label.
 
 ## How to get to it (user POV)
 
@@ -51,6 +52,21 @@ Preconditions:
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.
+- **Agent edit announcement.** Resolve `Canvas boards`, read its outline with
+  `node scripts/verify-dashboard.mjs mcp call scene_outline --args '{"artifactId":"<Canvas boards id>"}'`
+  for the `seq` and a `frameId`, and open `/canvas/<Canvas boards id>`. Run
+  `node scripts/verify-dashboard.mjs mcp call artifact_edit_announce --args '{"artifactId":"<Canvas boards id>","target":{"kind":"edit-frame","frameId":"<frameId>"}}'`.
+  `node scripts/verify-dashboard.mjs wait --selector ".canvas-agent-cursor-label"` reports visible, the ARIA
+  snapshot from `node scripts/verify-dashboard.mjs aria canvas-agent-announcement` shows the status node
+  named `Agent` and the blinking frame, with no `Reserved screen` or `The agent is working here` prose,
+  and `node scripts/verify-dashboard.mjs shot canvas-agent-announcement` captures the blinking border,
+  header and cursor. Run a `scene_apply` batch on that artifact (for example a harmless `update_frame`
+  patch with its `baseSeq` and a fresh `idempotencyKey`): the answer applies and
+  `node scripts/verify-dashboard.mjs eval --expr "document.querySelectorAll('[data-agent-cursor]').length"`
+  answers `0`. For the insert case, announce without a `pageId` (or pass the real `pages[].id` from `scene_outline`, since the seeded `Canvas boards` page id is a UUID):
+  `node scripts/verify-dashboard.mjs mcp call artifact_edit_announce --args '{"artifactId":"<Canvas boards id>","target":{"kind":"add-frame","placement":{"x":0,"y":0,"w":1280,"h":800}}}'`.
+  The ghost outline blinks with the Agent cursor and no label text. For the expiry case, announce and
+  write nothing: after thirty seconds the cursor and blink disappear on their own.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria canvas-boards` and
   `node scripts/verify-dashboard.mjs shot canvas-boards`.
 
@@ -65,4 +81,6 @@ Preconditions:
 - A move is an edit: leave the artboard where it started by undoing it, or the next run's baseline
   shifts.
 - Like the other artifact routes, the canvas emits an agent-presence request that can answer `404`
-  when no generation is running; that 404 is not a canvas failure.
+  when no generation is running and no edit announcement is active; that 404 is not a canvas failure.
+- The announcement ghost and cursor last thirty seconds unless a batch applies first; take the `aria`
+  and `shot` proof while `[data-agent-cursor]` is present.

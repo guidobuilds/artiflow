@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
 
 import { INTERIOR_APPEARANCE_DEFAULT, type InteriorAppearance } from "../packages/domain/src/interior-appearance.ts";
 import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
 import {
   interiorAppearancePanelMarkup,
   interiorColorHexOf,
+  type InteriorAppearanceMultiSelectInput,
+  type InteriorAppearanceSegmentedInput,
+  type InteriorAppearanceSelectInput,
 } from "../apps/dashboard/src/canvas/interior-appearance-markup.ts";
 import {
   INTERIOR_APPEARANCE_SECTION_IDS,
@@ -13,6 +17,7 @@ import {
   interiorAppearanceSectionsOf,
   interiorAppearanceUpdated,
   interiorSnapshotNodeOf,
+  type InteriorAppearanceValue,
 } from "../apps/dashboard/src/canvas/interior-appearance-panel.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
@@ -54,14 +59,57 @@ const appearance = (overrides: Partial<InteriorAppearance> = {}): InteriorAppear
   ...overrides,
 });
 
-const markup = (values: InteriorAppearance, onChange: (next: InteriorAppearance) => void = () => undefined) =>
-  interiorAppearancePanelMarkup({
+const markup = (values: InteriorAppearance, onChange: (next: InteriorAppearance) => void = () => undefined) => {
+  const rendered: {
+    selects: InteriorAppearanceSelectInput[];
+    multis: InteriorAppearanceMultiSelectInput[];
+    segmenteds: InteriorAppearanceSegmentedInput[];
+  } = { selects: [], multis: [], segmenteds: [] };
+  const view = interiorAppearancePanelMarkup({
     appearance: values,
     node: { id: "0/0/1", tag: "div" },
     focus: "fill",
     disabled: false,
     onChange,
+    renderSelect: (input) => {
+      rendered.selects.push(input);
+      return createElement("div", {
+        key: input.field.name,
+        "data-stub": "select",
+        name: input.field.name,
+        value: input.value,
+        disabled: input.disabled,
+        "aria-label": input.field.label,
+        onChange: input.onChange,
+      });
+    },
+    renderMultiSelect: (input) => {
+      rendered.multis.push(input);
+      return createElement("div", {
+        key: input.field.name,
+        "data-stub": "multi",
+        name: input.field.name,
+        values: input.values,
+        disabled: input.disabled,
+        "aria-label": input.field.label,
+        onChange: input.onChange,
+      });
+    },
+    renderSegmented: (input) => {
+      rendered.segmenteds.push(input);
+      return createElement("div", {
+        key: input.field.name,
+        "data-stub": "segmented",
+        name: input.field.name,
+        value: input.value,
+        disabled: input.disabled,
+        "aria-label": input.field.label,
+        onChange: input.onChange,
+      });
+    },
   });
+  return { view, rendered };
+};
 
 const fieldOf = (root: unknown, name: string): Element => {
   const found = collect(root, (element) => element.props["data-appearance-field"] === name);
@@ -78,7 +126,9 @@ const inputOf = (root: unknown, name: string): Element => {
 
 const valueOf = (root: unknown, name: string): unknown => {
   const control = inputOf(root, name);
-  return control.props.type === "checkbox" ? control.props.checked : control.props.value;
+  if (control.props.type === "checkbox") return control.props.checked;
+  if (control.props["data-stub"] === "multi") return control.props.values;
+  return control.props.value;
 };
 
 const sectionOf = (root: unknown, id: string): Element => {
@@ -88,7 +138,7 @@ const sectionOf = (root: unknown, id: string): Element => {
 };
 
 test("the inspector offers fill, opacity, radius, border and effects for the element", () => {
-  const view = markup(appearance());
+  const { view } = markup(appearance());
   assert.deepEqual([...INTERIOR_APPEARANCE_SECTION_IDS], ["fill", "opacity", "radius", "border", "effects"]);
   const titles = INTERIOR_APPEARANCE_SECTION_IDS.map((id) =>
     collect(sectionOf(view, id), (element) => element.type === "legend")
@@ -106,7 +156,7 @@ test("the inspector offers fill, opacity, radius, border and effects for the ele
 });
 
 test("the panel shows the values the snapshot reports", () => {
-  const view = markup(
+  const { view, rendered } = markup(
     appearance({
       fill: "#0f172a",
       opacity: 42,
@@ -120,14 +170,16 @@ test("the panel shows the values the snapshot reports", () => {
     assert.equal(sectionOf(view, id).props["data-appearance-present"], "true", `${id} is present`);
   }
   assert.equal(valueOf(view, "opacity"), 42);
+  assert.equal(valueOf(view, "radius.mode"), "uniform");
   assert.equal(valueOf(view, "radius"), 8);
-  assert.equal(valueOf(view, "border.mode"), "sides");
   assert.equal(valueOf(view, "border.width"), 2);
   assert.equal(valueOf(view, "border.style"), "dashed");
   assert.equal(valueOf(view, "border.color"), "#ff0000");
-  assert.equal(valueOf(view, "border.side.top"), true);
-  assert.equal(valueOf(view, "border.side.left"), true);
-  assert.equal(valueOf(view, "border.side.right"), false);
+  assert.deepEqual(valueOf(view, "border.sides"), ["top", "left"]);
+  assert.equal(rendered.multis[0]?.field.label, "Border sides");
+  assert.equal(rendered.multis[0]?.field.short, "Sides");
+  assert.equal(rendered.selects[0]?.field.label, "Border style");
+  assert.equal(rendered.segmenteds[0]?.field.label, "Radius");
   assert.equal(valueOf(view, "shadow.offsetX"), 1);
   assert.equal(valueOf(view, "shadow.offsetY"), 4);
   assert.equal(valueOf(view, "shadow.blur"), 12);
@@ -136,10 +188,10 @@ test("the panel shows the values the snapshot reports", () => {
 
 test("an element with nothing set shows only the headers it can add, and + adds them", () => {
   const changes: InteriorAppearance[] = [];
-  const view = markup(appearance(), (next) => changes.push(next));
+  const { view } = markup(appearance(), (next) => changes.push(next));
   assert.equal(valueOf(view, "opacity"), 100);
   assert.equal(valueOf(view, "radius"), 0);
-  for (const name of ["fill", "border.mode", "border.width", "shadow.color", "shadow.blur"]) {
+  for (const name of ["fill", "border.mode", "border.width", "border.sides", "shadow.color", "shadow.blur"]) {
     assert.deepEqual(
       collect(view, (element) => element.props["data-appearance-field"] === name),
       [],
@@ -156,36 +208,113 @@ test("an element with nothing set shows only the headers it can add, and + adds 
   assert.equal(changes[1]?.border.mode, "uniform", "adding a border makes it uniform");
   assert.notEqual(changes[2]?.shadow, null, "adding a shadow sets the default one");
   assert.deepEqual(
-    collect(view, (element) => element.props["data-appearance-field"] === "border.side.top"),
+    collect(view, (element) => element.props["data-appearance-field"] === "border.sides"),
     [],
-    "per-side toggles only appear when the border is per side",
+    "the border sides field only appears once a border is present",
   );
+});
+
+test("radius mode is segmented and the border style keeps its style options", () => {
+  const { rendered } = markup(
+    appearance({
+      radius: { uniform: false, topLeft: 2, topRight: 4, bottomRight: 6, bottomLeft: 8 },
+      border: { mode: "uniform", width: 1, style: "dotted", color: "#111111", sides: [] },
+    }),
+  );
+  assert.deepEqual(
+    rendered.segmenteds.map((input) => ({
+      name: input.field.name,
+      label: input.field.label,
+      value: input.value,
+      options: input.field.options?.map((option) => [option.value, option.label]),
+    })),
+    [
+      {
+        name: "radius.mode",
+        label: "Radius",
+        value: "each",
+        options: [
+          ["uniform", "All corners"],
+          ["each", "Per corner"],
+        ],
+      },
+    ],
+  );
+  assert.deepEqual(
+    rendered.selects.map((input) => ({
+      name: input.field.name,
+      label: input.field.label,
+      value: input.value,
+      options: input.field.options?.map((option) => [option.value, option.label]),
+    })),
+    [
+      {
+        name: "border.style",
+        label: "Border style",
+        value: "dotted",
+        options: [
+          ["solid", "Solid"],
+          ["dashed", "Dashed"],
+          ["dotted", "Dotted"],
+          ["double", "Double"],
+        ],
+      },
+    ],
+  );
+  const sides = rendered.multis[0];
+  assert.ok(sides, "the border sides multi-select is rendered");
+  assert.equal(sides.field.name, "border.sides");
+  assert.equal(sides.field.short, "Sides");
+  assert.equal(sides.field.minSelected, 1);
+  assert.equal(sides.field.allLabel, "All sides");
+  assert.equal(sides.field.emptyLabel, "No sides");
+  assert.deepEqual(
+    sides.field.options?.map((option) => [option.value, option.label]),
+    [
+      ["top", "Top"],
+      ["right", "Right"],
+      ["bottom", "Bottom"],
+      ["left", "Left"],
+    ],
+  );
+});
+
+test("uniform border sides show all four chosen while an empty stored list shows no sides", () => {
+  const uniform = markup(
+    appearance({ border: { mode: "uniform", width: 1, style: "solid", color: "#111111", sides: [] } }),
+  );
+  assert.deepEqual(valueOf(uniform.view, "border.sides"), ["top", "right", "bottom", "left"]);
+  const empty = markup(
+    appearance({ border: { mode: "sides", width: 1, style: "solid", color: "#111111", sides: [] } }),
+  );
+  assert.deepEqual(valueOf(empty.view, "border.sides"), []);
+  assert.equal(empty.rendered.multis[0]?.field.emptyLabel, "No sides");
 });
 
 test("four corner radii replace the single radius field", () => {
   const uniform = markup(
     appearance({ radius: { uniform: true, topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6 } }),
   );
-  assert.equal(valueOf(uniform, "radius"), 6);
+  assert.equal(valueOf(uniform.view, "radius"), 6);
   assert.deepEqual(
-    collect(uniform, (element) => element.props["data-appearance-field"] === "radius.topLeft"),
+    collect(uniform.view, (element) => element.props["data-appearance-field"] === "radius.topLeft"),
     [],
   );
   const each = markup(
     appearance({ radius: { uniform: false, topLeft: 2, topRight: 4, bottomRight: 6, bottomLeft: 8 } }),
   );
-  assert.equal(valueOf(each, "radius.mode"), "each");
-  assert.equal(valueOf(each, "radius.topLeft"), 2);
-  assert.equal(valueOf(each, "radius.bottomLeft"), 8);
+  assert.equal(valueOf(each.view, "radius.mode"), "each");
+  assert.equal(valueOf(each.view, "radius.topLeft"), 2);
+  assert.equal(valueOf(each.view, "radius.bottomLeft"), 8);
   assert.deepEqual(
-    collect(each, (element) => element.props["data-appearance-field"] === "radius"),
+    collect(each.view, (element) => element.props["data-appearance-field"] === "radius"),
     [],
   );
 });
 
 test("every field feeds the appearance back through the pure reducer", () => {
   const start = appearance();
-  const change = (name: string, value: string | number | boolean): InteriorAppearance =>
+  const change = (name: string, value: InteriorAppearanceValue): InteriorAppearance =>
     interiorAppearanceUpdated(start, name, value);
   assert.equal(change("fill", "#0f172a").fill, "#0f172a");
   assert.equal(change("fill", "not-a-colour").fill, null);
@@ -196,16 +325,46 @@ test("every field feeds the appearance back through the pure reducer", () => {
   assert.equal(change("border.mode", "uniform").border.mode, "uniform");
   assert.equal(change("border.mode", "uniform").border.width, 1, "turning a border on starts from one pixel");
   assert.equal(change("border.mode", "sides").border.sides.length, 4, "per side starts with every side painted");
-  assert.equal(
-    interiorAppearanceUpdated(change("border.mode", "sides"), "border.side.top", false).border.sides.length,
-    3,
-  );
   assert.equal(change("border.style", "dotted").border.style, "dotted");
   assert.equal(change("border.style", "groove").border.style, "solid", "an unknown style is refused");
   assert.deepEqual(change("effects.enabled", true).shadow, { offsetX: 0, offsetY: 4, blur: 12, color: "#000000" });
   assert.equal(interiorAppearanceUpdated(change("effects.enabled", true), "effects.enabled", false).shadow, null);
   assert.equal(interiorAppearanceUpdated(change("effects.enabled", true), "shadow.blur", 30).shadow?.blur, 30);
   assert.equal(interiorAppearanceUpdated(start, "unknown.field", 1), start, "an unknown field changes nothing");
+});
+
+test("border sides map between four uniform sides and one to three per-side choices, keeping the rest", () => {
+  const uniform = appearance({
+    border: { mode: "uniform", width: 3, style: "dashed", color: "#ff0000", sides: ["top", "right", "bottom", "left"] },
+  });
+  const three = interiorAppearanceUpdated(uniform, "border.sides", ["top", "right", "bottom"]);
+  assert.equal(three.border.mode, "sides");
+  assert.deepEqual(three.border.sides, ["top", "right", "bottom"]);
+  assert.equal(three.border.width, 3);
+  assert.equal(three.border.style, "dashed");
+  assert.equal(three.border.color, "#ff0000");
+  const fourFromThree = interiorAppearanceUpdated(three, "border.sides", ["top", "right", "bottom", "left"]);
+  assert.equal(fourFromThree.border.mode, "uniform");
+  assert.deepEqual(fourFromThree.border.sides, ["top", "right", "bottom", "left"]);
+  assert.equal(fourFromThree.border.width, 3);
+  assert.equal(fourFromThree.border.style, "dashed");
+  assert.equal(fourFromThree.border.color, "#ff0000");
+  const two = interiorAppearanceUpdated(uniform, "border.sides", ["left", "top"]);
+  assert.equal(two.border.mode, "sides");
+  assert.deepEqual(two.border.sides, ["top", "left"], "sides are stored in side order");
+  const four = interiorAppearanceUpdated(two, "border.sides", ["top", "right", "bottom", "left"]);
+  assert.equal(four.border.mode, "uniform");
+  assert.deepEqual(four.border.sides, ["top", "right", "bottom", "left"]);
+  const last = interiorAppearanceUpdated(two, "border.sides", ["top"]);
+  assert.equal(last.border.mode, "sides");
+  assert.deepEqual(last.border.sides, ["top"]);
+  const none = interiorAppearanceUpdated(last, "border.sides", []);
+  assert.equal(none.border.mode, "sides", "the section remove button, not the multi-select, removes the border");
+  assert.deepEqual(none.border.sides, []);
+  assert.equal(none.border.width, 3);
+  assert.equal(none.border.style, "dashed");
+  assert.equal(none.border.color, "#ff0000");
+  assert.equal(interiorAppearanceUpdated(uniform, "border.sides", "top").border.mode, "uniform");
 });
 
 test("values outside the limits are clamped instead of stored", () => {

@@ -25,7 +25,10 @@ export function editingTarget(target: EventTarget | null): boolean {
   };
   if (node.isContentEditable === true) return true;
   if (typeof node.closest === "function")
-    return node.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']") !== null;
+    return (
+      node.closest("input, textarea, select, [role='combobox'], [contenteditable=''], [contenteditable='true']") !==
+      null
+    );
   const tag = typeof node.tagName === "string" ? node.tagName.toLowerCase() : "";
   return tag === "input" || tag === "textarea" || tag === "select";
 }

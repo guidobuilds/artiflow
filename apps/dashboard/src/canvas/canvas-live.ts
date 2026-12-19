@@ -1,45 +1,150 @@
 import { canonicalScene, frameHtmlOf, validateScene, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 import { reservationBoxesOf, reservationPageOf, type ReservationBox } from "@artiflow/domain/generation-layout";
 
-import type { GenerationLiveSnapshot } from "../generation-live.ts";
-import { agentTargetOf } from "../generation-presence.ts";
+import type {
+  GenerationLiveAnnouncement,
+  GenerationLiveAnnouncementTarget,
+  GenerationLiveSnapshot,
+} from "../generation-live.ts";
+import { agentTargetOf, editAnnouncementOf } from "../generation-presence.ts";
 
-export type CanvasReservation = ReservationBox & { readonly active: boolean };
+export type CanvasAnnouncementKind = "add-frame" | "edit-frame" | "move-frame";
+
+export type CanvasReservation = ReservationBox & {
+  readonly active: boolean;
+  readonly announcement?: CanvasAnnouncementKind;
+  readonly frameId?: string;
+};
+
+export type CanvasAnnouncement = GenerationLiveAnnouncement & {
+  readonly target: Extract<GenerationLiveAnnouncementTarget, { kind: CanvasAnnouncementKind }>;
+};
+
+export const canvasAnnouncementOf = (
+  snapshot: GenerationLiveSnapshot | null,
+  nowMs?: number,
+): CanvasAnnouncement | null => {
+  const announcement = editAnnouncementOf(snapshot, {
+    kind: "canvas",
+    tabId: "main",
+    ...(nowMs === undefined ? {} : { nowMs }),
+  });
+  if (announcement === null) return null;
+  if (
+    announcement.target.kind !== "add-frame" &&
+    announcement.target.kind !== "edit-frame" &&
+    announcement.target.kind !== "move-frame"
+  )
+    return null;
+  return announcement as CanvasAnnouncement;
+};
+
+const announcementBoxesOf = (
+  announcement: CanvasAnnouncement,
+  scene: Scene,
+  pageId: string | null,
+): CanvasReservation[] => {
+  const pageIds = (scene.pages ?? []).map((page) => page.id);
+  const firstPage = pageIds[0] ?? null;
+  const onPage = (page: string | null): boolean => pageId === null || page === null || page === pageId;
+  const target = announcement.target;
+  if (target.kind === "add-frame") return [];
+  const frame = scene.frames.find((entry) => entry.id === target.frameId);
+  if (frame === undefined) return [];
+  if (!onPage(frame.page ?? firstPage)) return [];
+  return [
+    {
+      id: `ann_${announcement.announcementId}`,
+      label: "",
+      x: frame.x,
+      y: frame.y,
+      w: frame.w,
+      h: frame.h,
+      placed: true,
+      active: true,
+      announcement: target.kind,
+      frameId: frame.id,
+    },
+  ];
+};
 
 export function canvasReservationsOf(
   snapshot: GenerationLiveSnapshot | null,
   scene: Scene,
   pageId: string | null,
   arriving: ReadonlySet<string> = new Set(),
+  nowMs?: number,
 ): CanvasReservation[] {
-  if (snapshot === null || snapshot.generation.kind !== "canvas") return [];
+  if (snapshot === null) return [];
   const generation = snapshot.generation;
-  const open = generation.status === "active";
-  const activeId = agentTargetOf(snapshot)?.reservationId ?? null;
-  return reservationBoxesOf({
-    reservations: open
-      ? generation.reservations
-      : generation.reservations.map((entry) => (entry.state === "pending" ? { ...entry, state: "withdrawn" } : entry)),
+  const announcement = canvasAnnouncementOf(snapshot, nowMs);
+  const open = generation !== null && generation.kind === "canvas" && generation.status === "active";
+  const activeId = announcement === null ? (agentTargetOf(snapshot)?.reservationId ?? null) : null;
+  const genReservations =
+    generation !== null && generation.kind === "canvas"
+      ? open
+        ? generation.reservations
+        : generation.reservations.map((entry) => (entry.state === "pending" ? { ...entry, state: "withdrawn" } : entry))
+      : [];
+  const ghostTarget = announcement !== null && announcement.target.kind === "add-frame" ? announcement.target : null;
+  const ghostId = announcement !== null && ghostTarget !== null ? `ann_${announcement.announcementId}` : null;
+  const ghostPlacement =
+    ghostTarget === null
+      ? undefined
+      : ghostTarget.placement === undefined
+        ? undefined
+        : { ...ghostTarget.placement, ...(ghostTarget.pageId === undefined ? {} : { pageId: ghostTarget.pageId }) };
+  const all =
+    ghostId === null
+      ? genReservations
+      : [
+          ...genReservations,
+          {
+            id: ghostId,
+            label: "",
+            state: "pending",
+            ...(ghostPlacement === undefined ? {} : { placement: ghostPlacement }),
+          },
+        ];
+  const boxes = reservationBoxesOf({
+    reservations: all,
     frames: scene.frames,
     pageIds: (scene.pages ?? []).map((page) => page.id),
     pageId,
     arriving,
-  }).map((box) => ({ ...box, active: box.id === activeId }));
+  }).map((box) => ({
+    ...box,
+    active: box.id === activeId || (ghostId !== null && box.id === ghostId),
+    ...(ghostId !== null && box.id === ghostId ? { announcement: "add-frame" as const, label: "" } : {}),
+  }));
+  return [...boxes, ...(announcement === null ? [] : announcementBoxesOf(announcement, scene, pageId))];
 }
 
-export const planKeyOf = (snapshot: GenerationLiveSnapshot | null): string =>
-  snapshot === null
-    ? ""
-    : [
-        snapshot.generation.sessionId,
-        snapshot.generation.status,
-        snapshot.shareableSeq,
-        ...snapshot.generation.reservations.map((entry) => `${entry.id}:${entry.state}`),
-      ].join(" ");
+export const planKeyOf = (snapshot: GenerationLiveSnapshot | null): string => {
+  if (snapshot === null) return "";
+  const generation = snapshot.generation;
+  return [
+    generation?.sessionId ?? "",
+    generation?.status ?? "",
+    snapshot.shareableSeq,
+    ...(generation?.reservations ?? []).map((entry) => `${entry.id}:${entry.state}`),
+  ].join(" ");
+};
+
+export function announcementPageOf(announcement: CanvasAnnouncement | null, scene: Scene): string | null {
+  if (announcement === null) return null;
+  const target = announcement.target;
+  if (target.kind === "add-frame") return target.pageId ?? target.placement?.pageId ?? null;
+  const frame = scene.frames.find((entry) => entry.id === target.frameId);
+  if (frame === undefined) return null;
+  return frame.page ?? (scene.pages ?? [])[0]?.id ?? null;
+}
 
 export function targetPageOf(snapshot: GenerationLiveSnapshot | null, scene: Scene): string | null {
+  const generation = snapshot?.generation ?? null;
+  if (generation === null) return null;
   const target = agentTargetOf(snapshot);
-  const reservation = snapshot?.generation.reservations.find((entry) => entry.id === target?.reservationId);
+  const reservation = generation.reservations.find((entry) => entry.id === target?.reservationId);
   if (reservation === undefined) return null;
   return reservationPageOf(
     reservation,
@@ -59,7 +164,7 @@ export function nextArrivals(
 ): ArrivalMemory {
   const settled = new Set([...memory.settled, ...dismissed, ...scene.frames.map((frame) => frame.id)]);
   const waiting = new Set(memory.waiting);
-  for (const reservation of snapshot?.generation.reservations ?? []) {
+  for (const reservation of snapshot?.generation?.reservations ?? []) {
     if (reservation.state === "pending") waiting.add(reservation.id);
     if (reservation.state === "withdrawn") waiting.delete(reservation.id);
   }
@@ -82,7 +187,8 @@ export function readerSceneSourceOf(input: {
 }): ReaderSceneSource {
   const { published, snapshot, publishedIsNewer } = input;
   const publishedSource: ReaderSceneSource = { scene: published, liveShareable: false, frameDigests: {} };
-  if (snapshot === null || snapshot.shareable.kind !== "canvas") return publishedSource;
+  if (snapshot === null || snapshot.generation === null || snapshot.shareable === null) return publishedSource;
+  if (snapshot.shareable.kind !== "canvas") return publishedSource;
   if (snapshot.generation.status !== "active" && publishedIsNewer) return publishedSource;
   const checked = validateScene(snapshot.shareable.scene);
   if (!checked.ok) return publishedSource;
@@ -99,22 +205,24 @@ export function readerSceneOf(input: {
   return readerSceneSourceOf(input).scene;
 }
 
+const canvasReservationsOfGeneration = (snapshot: GenerationLiveSnapshot | null) => {
+  const generation = snapshot?.generation ?? null;
+  if (generation === null || generation.kind !== "canvas") return [];
+  return generation.reservations;
+};
+
 export const completedReservationIdsOf = (snapshot: GenerationLiveSnapshot | null): ReadonlySet<string> =>
   new Set(
-    snapshot === null || snapshot.generation.kind !== "canvas"
-      ? []
-      : snapshot.generation.reservations
-          .filter((reservation) => reservation.state === "completed")
-          .map((reservation) => reservation.id),
+    canvasReservationsOfGeneration(snapshot)
+      .filter((reservation) => reservation.state === "completed")
+      .map((reservation) => reservation.id),
   );
 
 export const reservationIdsOf = (snapshot: GenerationLiveSnapshot | null): ReadonlySet<string> =>
   new Set(
-    snapshot === null || snapshot.generation.kind !== "canvas"
-      ? []
-      : snapshot.generation.reservations
-          .filter((reservation) => reservation.state !== "withdrawn")
-          .map((reservation) => reservation.id),
+    canvasReservationsOfGeneration(snapshot)
+      .filter((reservation) => reservation.state !== "withdrawn")
+      .map((reservation) => reservation.id),
   );
 
 export const missingAgentFramesOf = (snapshot: GenerationLiveSnapshot | null, scene: Scene): string[] => {

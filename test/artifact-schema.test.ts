@@ -45,6 +45,7 @@ const TABLES = [
   "generationSessions",
   "generationRequestKeys",
   "generationBatches",
+  "artifactEditAnnouncements",
 ];
 const tables = artifactSchema as unknown as Record<string, PgTable>;
 const drizzleDir = new URL("../drizzle/", import.meta.url);
@@ -267,6 +268,16 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["failure", false],
       ["createdAt", true],
       ["updatedAt", true],
+    ],
+    artifactEditAnnouncements: [
+      ["id", true],
+      ["artifactId", true],
+      ["ownerId", true],
+      ["tabId", true],
+      ["kind", true],
+      ["target", true],
+      ["createdAt", true],
+      ["expiresAt", true],
     ],
   };
   const primaryKeys: Record<string, string | null> = {
@@ -762,7 +773,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 33, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 34, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -770,7 +781,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [32, "0032_thankful_tarantula"],
+    [33, "0033_slimy_the_santerians"],
     "the new migration is the last entry",
   );
   assert.deepEqual(

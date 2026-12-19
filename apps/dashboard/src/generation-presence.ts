@@ -1,5 +1,28 @@
-import type { GenerationLiveShareable, GenerationLiveSnapshot } from "./generation-live.ts";
+import type { GenerationLiveAnnouncement, GenerationLiveShareable, GenerationLiveSnapshot } from "./generation-live.ts";
 import type { DocumentViewBlock } from "./suggestions-api.ts";
+
+export const EDIT_ANNOUNCEMENT_TTL_MS = 30_000;
+
+export function activeAnnouncementOf(
+  snapshot: GenerationLiveSnapshot | null,
+  nowMs: number = Date.now(),
+): GenerationLiveAnnouncement | null {
+  const announcement = snapshot?.announcement ?? null;
+  if (announcement === null) return null;
+  const expiresAt = Date.parse(announcement.expiresAt);
+  if (Number.isFinite(expiresAt) && expiresAt <= nowMs) return null;
+  return announcement;
+}
+
+export function editAnnouncementOf(
+  snapshot: GenerationLiveSnapshot | null,
+  input: { readonly kind: "markdown" | "canvas"; readonly tabId?: string; readonly nowMs?: number },
+): GenerationLiveAnnouncement | null {
+  const announcement = activeAnnouncementOf(snapshot, input.nowMs);
+  if (announcement === null || announcement.kind !== input.kind) return null;
+  if (input.tabId !== undefined && announcement.tabId !== input.tabId) return null;
+  return announcement;
+}
 
 export type GenerationPhase =
   | { kind: "none" }
@@ -16,7 +39,7 @@ export type AgentPresence = { reservationId: string; label: string };
 export function agentTargetOf(snapshot: GenerationLiveSnapshot | null): AgentPresence | null {
   if (snapshot === null) return null;
   const generation = snapshot.generation;
-  if (generation.status !== "active") return null;
+  if (generation === null || generation.status !== "active") return null;
   const intent = generation.currentIntent;
   if (intent === null || intent.reservationId === undefined || intent.reservationId === "") return null;
   const reservation = generation.reservations.find((entry) => entry.id === intent.reservationId);
@@ -27,6 +50,7 @@ export function agentTargetOf(snapshot: GenerationLiveSnapshot | null): AgentPre
 export function generationPhaseOf(snapshot: GenerationLiveSnapshot | null): GenerationPhase {
   if (snapshot === null) return { kind: "none" };
   const generation = snapshot.generation;
+  if (generation === null) return { kind: "none" };
   if (generation.status === "completed") return { kind: "completed" };
   if (generation.status === "cancelled") return { kind: "cancelled" };
   if (generation.status === "failed") return { kind: "failed" };
@@ -71,7 +95,7 @@ export type FollowState = { mode: FollowMode; target: string | null; scrolledTo:
 
 export type FollowDecision = { state: FollowState; scrollTo: string | null };
 
-export const initialFollow = (): FollowState => ({ mode: "following", target: null, scrolledTo: null });
+export const initialFollow = (): FollowState => ({ mode: "paused", target: null, scrolledTo: null });
 
 export function followTarget(state: FollowState, target: string | null): FollowDecision {
   const next: FollowState = { ...state, target };
@@ -225,7 +249,8 @@ export function shareableOwnsReader(
   snapshot: GenerationLiveSnapshot | null,
   revisions: readonly { createdAt: string }[],
 ): boolean {
-  if (snapshot === null || snapshot.shareable.kind !== "markdown") return false;
+  if (snapshot === null || snapshot.generation === null || snapshot.shareable === null) return false;
+  if (snapshot.shareable.kind !== "markdown") return false;
   if (snapshot.generation.status === "active") return true;
   const closed = Date.parse(snapshot.generation.closedAt ?? snapshot.generation.updatedAt);
   if (Number.isNaN(closed)) return true;

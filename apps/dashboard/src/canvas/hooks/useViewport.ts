@@ -203,7 +203,8 @@ export function useViewport({
 
   useEffect(() => {
     const typing = (target: EventTarget | null) =>
-      target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
+      target instanceof HTMLElement &&
+      target.closest('input, textarea, select, [role="combobox"], [contenteditable]') !== null;
     const down = (event: KeyboardEvent) => {
       if (event.code === "Space" && !typing(event.target)) spaceHeld.current = true;
     };

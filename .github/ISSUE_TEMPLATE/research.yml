@@ -1,0 +1,105 @@
+name: Research
+description: Investigate a question that informs a product or technical decision.
+title: "[Research]: "
+type: Task
+labels: ["research", "status: idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for investigation work that informs a decision. New issues start at `status: idea`.
+        The Specification section must be completed before a maintainer moves the issue
+        to `status: specified`. No work starts before the issue is specified.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Question to answer
+      description: State the specific question this research must answer.
+    validations:
+      required: true
+
+  - type: textarea
+    id: decision
+    attributes:
+      label: Which decision this informs
+      description: What decision is blocked until this research is answered?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Artiflow does this research concern?
+      options:
+        - API
+        - MCP
+        - Dashboard
+        - Viewer / rendering
+        - Auth / OAuth
+        - SDK / CLI
+        - Plugins / integrations
+        - Self-hosting
+        - Documentation
+        - Design
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and constraints
+      description: Background, prior attempts, constraints and links to related work.
+    validations:
+      required: false
+
+  - type: input
+    id: timebox
+    attributes:
+      label: Timebox / expected effort
+      description: How much time or effort should this research take?
+      placeholder: A few hours, a day, a week
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification — complete before status: specified
+
+        Optional at creation. Complete these fields before the issue moves to
+        `status: specified`; no work starts before that.
+
+  - type: textarea
+    id: specification-method
+    attributes:
+      label: Research plan / method
+      description: How will the question be answered? Experiments, prototypes, comparisons or reading.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-sources
+    attributes:
+      label: Sources and evidence to collect
+      description: Documentation, benchmarks, interviews, logs or upstream issues to consult.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-deliverable
+    attributes:
+      label: Expected deliverable and location
+      description: What is produced (findings, decision record, prototype, follow-up issues) and where it lives.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-unknowns
+    attributes:
+      label: Unknowns / risks
+      description: Open questions, assumptions and what happens if the answer is inconclusive.
+    validations:
+      required: false

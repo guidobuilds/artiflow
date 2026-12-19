@@ -232,6 +232,13 @@
       "when": 1797283152762,
       "tag": "0032_thankful_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797550995687,
+      "tag": "0033_slimy_the_santerians",
+      "breakpoints": true
     }
   ]
 }

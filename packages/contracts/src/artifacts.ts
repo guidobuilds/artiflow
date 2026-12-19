@@ -155,6 +155,7 @@ export const ARTIFACT_TOOL_NAMES = [
   "artifact_generation_start",
   "artifact_generation_get",
   "artifact_generation_update",
+  "artifact_edit_announce",
   "artifact_edit_lines",
   "artifact_list_comments",
   "artifact_add_comment",

@@ -309,3 +309,22 @@ test("the platform skill points at the contract instead of restating it", () => 
     "the artifacts topic carries the MCP Apps preview contract",
   );
 });
+
+test("the contract teaches announcing an edit visually before writing, and that the chat line accompanies it", () => {
+  for (const id of ["workflow", "documents", "scenes", "artboard-editing", "progressive"]) {
+    const topic = HOWTO_TOPICS.find((entry) => entry.id === id);
+    assert.ok(topic, `the ${id} topic exists`);
+    assert.ok(topic.body.includes("artifact_edit_announce"), `${id} names the edit announcement call`);
+    assert.match(topic.body, /never replaces/i, `${id} says the chat line accompanies the visual announcement`);
+    assert.doesNotMatch(topic.body, /Agent is editing|Próximo|Reservado/i, `${id} adds no prose presence labels`);
+  }
+  const creating = skillText("creating-artifacts");
+  assert.ok(creating.includes("artifact_edit_announce"), "the creation skill names the announce call");
+  assert.match(creating, /never replaces/i, "the creation skill says the chat line accompanies the announcement");
+  assert.match(creating, /thirty seconds/, "the creation skill states the announcement expiry");
+  const designing = skillText("designing-artifacts");
+  assert.ok(designing.includes("artifact_edit_announce"), "the design skill names the announce call");
+  assert.match(designing, /add-frame[\s\S]*edit-frame[\s\S]*move-frame/, "the design skill lists the canvas targets");
+  assert.match(designing, /never replaces/i, "the design skill says the chat line accompanies the announcement");
+  assert.match(designing, /Agent cursor/, "the design skill names the visual presence");
+});

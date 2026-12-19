@@ -77,7 +77,7 @@ export function ReadingCanvas({
     beforeArrival,
   });
   const snapshot = live?.snapshot ?? null;
-  const active = snapshot?.generation.status === "active";
+  const active = snapshot?.generation?.status === "active";
   const [watch, setWatch] = useState<{ active: boolean; endedAt: number }>({ active: false, endedAt: 0 });
   if (watch.active !== active) setWatch({ active, endedAt: active ? Number.POSITIVE_INFINITY : Date.now() });
   const refresh = useRef(refreshPublished);
@@ -97,15 +97,19 @@ export function ReadingCanvas({
   const systemSignature = useMemo(() => designSystemSignatureOf(scene.system), [scene.system]);
   const interiorKey = frame === null ? null : artboardPreviewKeyOf(artifactId, frame, systemSignature, pickRevision);
   const agent = useCanvasAgent({ live, scene, pageId: page?.id ?? null });
+  const announcementActive = agent.announcement !== null;
+  const previousAnnouncementActive = useRef(announcementActive);
+  useEffect(() => {
+    const wasActive = previousAnnouncementActive.current;
+    previousAnnouncementActive.current = announcementActive;
+    if (!wasActive || announcementActive) return;
+    refresh.current();
+  }, [announcementActive]);
   const statusPhase = useAgentStatusPhase(agent.phase);
-  const layoutNotes = useMemo(
-    () => (agent.areas.length === 0 ? visibleNotes : [...visibleNotes, ...agent.areas]),
-    [agent.areas, visibleNotes],
-  );
   const viewport = useViewport({
     stage,
     frames,
-    visibleNotes: layoutNotes,
+    visibleNotes,
     stageActive: route.view !== "play" && !compareActive(route.revision, route.compare),
   });
   beforeArrival.current = () => {

@@ -706,7 +706,15 @@ test.describe("canvas editor", () => {
       await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
     });
     await page.goto(`/canvas/${id}`);
-    await expect(page.getByRole("status").filter({ hasText: "Agent is working" }).last()).toBeVisible();
+    const workingStatus = page.locator("[data-artifact-bar]").getByRole("button", { name: "An agent is working" });
+    await expect(workingStatus).toBeVisible();
+    const accessibleStatus = page.locator("[data-artifact-bar]").getByRole("status");
+    await expect(accessibleStatus).toHaveText("An agent is working");
+    await expect(accessibleStatus).toHaveClass(/sr-only/);
+    await expect(page.getByRole("status").filter({ hasText: /^Agent is working$/ })).toHaveCount(0);
+    await expect(
+      page.getByText(/^(Agent is (working|preparing|designing|waiting)|Reserved screen:|The agent is working here)/),
+    ).toHaveCount(0);
     await expect(toolByName(page, "Artboard")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Rectangle")).not.toHaveAttribute("aria-disabled", "true");
     await expect(buttonByName(page, "Add comment")).not.toHaveAttribute("aria-disabled", "true");
@@ -1195,9 +1203,11 @@ test.describe("canvas editor", () => {
       const inspector = viewer.locator("aside[aria-label='Artboard inspector']");
       const download = inspector.getByRole("button", { name: "Download PNG" });
       await expect(download).not.toHaveAttribute("aria-disabled", "true", { timeout: 10_000 });
-      const scale = inspector.getByRole("combobox", { name: "Export scale" });
+      const scale = inspector.getByRole("group", { name: "Export scale" });
       for (const value of ["1", "2"]) {
-        await scale.selectOption(value);
+        const choice = scale.getByRole("button", { name: `${value}x` });
+        await choice.click();
+        await expect(choice).toHaveAttribute("aria-pressed", "true");
         const [savedFile] = await Promise.all([viewer.waitForEvent("download"), download.click()]);
         expect(savedFile.suggestedFilename()).toMatch(/\.png$/);
         if (value === "2") expect(savedFile.suggestedFilename()).toContain("-2x.png");
@@ -1220,7 +1230,7 @@ test.describe("canvas editor", () => {
           body: JSON.stringify({ error: "artboard_unavailable" }),
         });
       });
-      await scale.selectOption("1");
+      await scale.getByRole("button", { name: "1x" }).click();
       await download.click();
       await expect(inspector.getByRole("alert")).toContainText("The PNG could not be captured from this artboard.");
     } finally {

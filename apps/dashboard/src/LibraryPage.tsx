@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/collection.tsx";
 import { Card, CardGrid, FileTile } from "@/components/ui/card.tsx";
 import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/utils.ts";
 import { iconFor, labelFor, pluralFor, type KindIcon } from "@artiflow/domain/kinds";
 import { openArtifact } from "./editor-api.ts";
@@ -185,25 +186,36 @@ export default function LibraryPage({
     collection.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"]')) return;
-    const target = event.target;
     if (
-      target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+      event.defaultPrevented ||
+      event.isComposing ||
+      document.querySelector('[role="dialog"], [role="combobox"][aria-expanded="true"]')
     )
       return;
+    const target = event.target;
+    const typingTarget =
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null);
     if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      if (typingTarget) return;
       event.preventDefault();
       setPaletteOpen(true);
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "/") {
+      if (typingTarget) return;
       event.preventDefault();
       setPaletteOpen(true);
       return;
     }
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest('input, textarea, select, [role="combobox"], [contenteditable]:not([contenteditable="false"])'))
+    )
+      return;
     if (target instanceof Element && target.closest('button, a, [role="menu"]')) return;
     if (event.key === "Escape") {
       setSelectedHref(null);
@@ -351,7 +363,7 @@ export default function LibraryPage({
                   aria-pressed={kind === option.value}
                   onClick={() => selectKind(option.value)}
                   className={cn(
-                    "h-8 cursor-pointer rounded-full border px-3 text-[13.5px] transition-colors duration-120",
+                    "h-8 cursor-pointer rounded-full border px-3 text-[13.5px] transition-colors duration-120 max-[681px]:h-11",
                     kind === option.value
                       ? "border-fg bg-fg text-bg"
                       : "border-line text-fg-muted hover:border-line-strong hover:text-fg",
@@ -362,33 +374,22 @@ export default function LibraryPage({
               ))}
             </div>
             <span className="grow" />
-            <Menu
-              align="end"
+            <Select
               label="Sort artifacts"
-              trigger={
-                <Button variant="ghost" size="sm">
-                  <Icon name="sort" className="size-3.5" />
-                  {SORTS.find((item) => item.value === sort)?.label}
-                </Button>
-              }
-            >
-              {SORTS.map((item) => (
-                <MenuItem
-                  key={item.value}
-                  checked={sort === item.value}
-                  onClick={() => {
-                    setSelectedHref(null);
-                    setSort(item.value);
-                  }}
-                >
-                  {item.label}
-                </MenuItem>
-              ))}
-            </Menu>
-            <Segmented label="Layout">
+              align="end"
+              icon="sort"
+              className="h-[30px] w-auto shrink-0 rounded-md border-0 bg-transparent px-[11px] text-[12.5px] font-medium text-fg-muted enabled:hover:bg-hover enabled:hover:text-fg max-[681px]:h-11"
+              value={sort}
+              options={SORTS}
+              onChange={(next) => {
+                setSelectedHref(null);
+                setSort(next);
+              }}
+            />
+            <Segmented label="Layout" className="max-[681px]:h-11">
               <SegmentedItem
                 aria-label="Grid layout"
-                className="px-2"
+                className="px-2 max-[681px]:h-full"
                 pressed={layout === "grid"}
                 onClick={() => {
                   setSelectedHref(null);
@@ -399,7 +400,7 @@ export default function LibraryPage({
               </SegmentedItem>
               <SegmentedItem
                 aria-label="List layout"
-                className="px-2"
+                className="px-2 max-[681px]:h-full"
                 pressed={layout === "list"}
                 onClick={() => {
                   setSelectedHref(null);

@@ -14,6 +14,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { drizzleGenerationStore } from "../apps/api/src/adapters/postgres/generation-store.ts";
 import { drizzleGenerationArtifacts } from "../apps/api/src/adapters/postgres/generation-service.ts";
+import { drizzleEditAnnouncementStore } from "../apps/api/src/adapters/postgres/announcement-store.ts";
 import { createStorageBackend, type StorageBackend } from "../apps/api/src/adapters/storage/select.ts";
 import type { S3StorageConfig } from "../apps/api/src/config.ts";
 import { encodePrincipal, PRINCIPAL_HEADER } from "../apps/api/src/http/principal.ts";
@@ -32,8 +33,15 @@ import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { createArtifactWithRevision } from "../apps/api/src/domain/commits.ts";
 import { canonicalScene } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import { MAIN_TAB_ID, applyOperations, openDraft, publish } from "../apps/api/src/domain/documents/service.ts";
+import {
+  MAIN_TAB_ID,
+  applyOperations,
+  ensureBlocks,
+  openDraft,
+  publish,
+} from "../apps/api/src/domain/documents/service.ts";
 import { deliverGenerationDocument } from "../apps/api/src/domain/generation/delivery.ts";
+import { announceArtifactEdit } from "../apps/api/src/domain/generation/announcement.ts";
 import { startGeneration, updateGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
 import {
   GenerationLiveSseParser,
@@ -46,6 +54,19 @@ import { seedTrustedAccount } from "./helpers/trusted-accounts.ts";
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const GARAGE_CONFIG = fileURLToPath(new URL("../docker/garage.toml", import.meta.url));
 const RESERVED_PORTS = new Set([5432, 3900, 3901, 3902, 3903, 9000, 9001, 54329]);
+
+const sessionLive = (snapshot: GenerationLiveSnapshot) => {
+  assert.ok(snapshot.generation !== null, "session snapshot carries a generation");
+  assert.ok(snapshot.shareable !== null, "session snapshot carries a shareable");
+  return { generation: snapshot.generation, shareable: snapshot.shareable };
+};
+
+const markdownLive = (snapshot: GenerationLiveSnapshot) => {
+  const live = sessionLive(snapshot);
+  const shareable = live.shareable;
+  if (shareable.kind !== "markdown") assert.fail("expected markdown shareable");
+  return { generation: live.generation, shareable };
+};
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -326,6 +347,7 @@ const realGenerationPorts = (): GenerationPorts => {
     documents: drizzleDocumentStore(db),
     artifactStore: storage.store,
     artifacts: drizzleGenerationArtifacts(db, storage.store),
+    announcements: drizzleEditAnnouncementStore(db),
     now: () => new Date(),
     newId: () => randomUUID(),
   };
@@ -573,18 +595,18 @@ test(
     const ownerRead = await snapshotOf(app, `/api/artifacts/${started.artifactId}/generation/live`, {
       cookie: cookieOf(ownerId),
     });
+    const ownerLive = markdownLive(ownerRead.snapshot);
     assert.equal(ownerRead.snapshot.progressSeq, 1);
     assert.equal(ownerRead.snapshot.shareableSeq, 1);
-    assert.equal(ownerRead.snapshot.shareable.kind, "markdown");
-    if (ownerRead.snapshot.shareable.kind !== "markdown") assert.fail("expected markdown shareable");
-    assert.equal(ownerRead.snapshot.shareable.text.includes("Contenido B compartido"), true);
-    assert.equal(ownerRead.snapshot.shareable.text.includes("PRIVADO HUMANO A"), false);
-    assert.equal(ownerRead.snapshot.shareable.text.includes("> [!pending] A"), true);
-    assert.equal("draftSeq" in ownerRead.snapshot.generation, false);
-    assert.equal("publishedSeq" in ownerRead.snapshot.generation, false);
+    assert.equal(ownerLive.shareable.kind, "markdown");
+    assert.equal(ownerLive.shareable.text.includes("Contenido B compartido"), true);
+    assert.equal(ownerLive.shareable.text.includes("PRIVADO HUMANO A"), false);
+    assert.equal(ownerLive.shareable.text.includes("> [!pending] A"), true);
+    assert.equal("draftSeq" in ownerLive.generation, false);
+    assert.equal("publishedSeq" in ownerLive.generation, false);
     assert.equal(JSON.stringify(ownerRead.snapshot).includes("PRIVADO HUMANO A"), false);
     assert.deepEqual(
-      ownerRead.snapshot.generation.reservations.map((reservation) => [reservation.id, reservation.state]),
+      ownerLive.generation.reservations.map((reservation) => [reservation.id, reservation.state]),
       [
         [a.id, "pending"],
         [b.id, "completed"],
@@ -782,7 +804,7 @@ test(
     assert.equal(intentEvent1.id, "1");
     assert.equal(intentEvent1.snapshot.progressSeq, 1);
     assert.equal(intentEvent1.snapshot.shareableSeq, 0);
-    assert.deepEqual(intentEvent1.snapshot.generation.currentIntent, {
+    assert.deepEqual(intentEvent1.snapshot.generation?.currentIntent, {
       label: "Escribiendo A",
       reservationId: a.id,
     });
@@ -848,19 +870,18 @@ test(
     assert.equal(lastEvent1.id, "4");
     assert.equal(lastEvent1.snapshot.progressSeq, 4);
     assert.equal(lastEvent1.snapshot.shareableSeq, 3);
-    assert.equal(lastEvent1.snapshot.generation.status, "completed");
-    assert.equal(lastEvent1.snapshot.generation.activity, "idle");
+    const lastLive = markdownLive(lastEvent1.snapshot);
+    assert.equal(lastLive.generation.status, "completed");
+    assert.equal(lastLive.generation.activity, "idle");
     assert.equal(
-      lastEvent1.snapshot.generation.reservations.every((reservation) => reservation.state === "completed"),
+      lastLive.generation.reservations.every((reservation) => reservation.state === "completed"),
       true,
     );
-    if (lastEvent1.snapshot.shareable.kind === "markdown") {
-      for (const text of ["Contenido A", "Contenido B", "Contenido C", "Contenido D"]) {
-        assert.equal(lastEvent1.snapshot.shareable.text.includes(text), true, text);
-      }
-      assert.equal(lastEvent1.snapshot.shareable.text.includes("PRIVADO STREAM"), false);
-      assert.equal(lastEvent1.snapshot.shareable.text.includes("[!pending]"), false);
+    for (const text of ["Contenido A", "Contenido B", "Contenido C", "Contenido D"]) {
+      assert.equal(lastLive.shareable.text.includes(text), true, text);
     }
+    assert.equal(lastLive.shareable.text.includes("PRIVADO STREAM"), false);
+    assert.equal(lastLive.shareable.text.includes("[!pending]"), false);
     assert.deepEqual(lastEvent2.snapshot, lastEvent1.snapshot);
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
     await stream1.cancel();
@@ -961,12 +982,11 @@ test(
     assert.equal(resync.id, "4");
     assert.equal(resync.snapshot.progressSeq, 4);
     assert.equal(resync.snapshot.shareableSeq, 2);
-    assert.equal(resync.snapshot.generation.status, "completed");
-    if (resync.snapshot.shareable.kind === "markdown") {
-      assert.equal(resync.snapshot.shareable.text.includes("Contenido ra"), true);
-      assert.equal(resync.snapshot.shareable.text.includes("Contenido rb"), true);
-      assert.equal(resync.snapshot.shareable.text.includes("[!pending]"), false);
-    }
+    const resyncLive = markdownLive(resync.snapshot);
+    assert.equal(resyncLive.generation.status, "completed");
+    assert.equal(resyncLive.shareable.text.includes("Contenido ra"), true);
+    assert.equal(resyncLive.shareable.text.includes("Contenido rb"), true);
+    assert.equal(resyncLive.shareable.text.includes("[!pending]"), false);
     const tracker = new GenerationLiveTracker(1);
     const accepted = tracker.accept(resync.snapshot);
     assert.deepEqual(
@@ -1282,9 +1302,8 @@ test(
     const liveRead = await snapshotOf(liveApp, `/api/artifacts/${started.artifactId}/generation/live`, {
       cookie: cookieOf(reader.userId),
     });
-    assert.equal(liveRead.snapshot.shareable.kind, "markdown");
-    if (liveRead.snapshot.shareable.kind !== "markdown") return;
-    const shareableText = liveRead.snapshot.shareable.text;
+    const liveDoc = markdownLive(liveRead.snapshot);
+    const shareableText = liveDoc.shareable.text;
     assert.equal(shareableText.includes("Contenido B"), true);
     assert.equal(shareableText.includes("PRIVADO DOCUMENTO A"), false);
     for (const account of [commenter.userId, reader.userId]) {
@@ -1303,7 +1322,7 @@ test(
       assert.equal(body.kind, "markdown");
       assert.deepEqual(
         body.blocks.map((block) => block.id),
-        liveRead.snapshot.shareable.blocks.map((block) => block.blockId),
+        liveDoc.shareable.blocks.map((block) => block.blockId),
       );
       const viewText = body.blocks.map((block) => block.text).join("\n");
       assert.equal(viewText.includes("Contenido B"), true);
@@ -1561,14 +1580,13 @@ test(
     const activeLive = await snapshotOf(liveApp, `/api/artifacts/${activePublishedStart.artifactId}/generation/live`, {
       cookie: cookieOf(activeReader.userId),
     });
-    assert.equal(activeLive.snapshot.shareable.kind, "markdown");
-    if (activeLive.snapshot.shareable.kind !== "markdown") return;
+    const activeDocLive = markdownLive(activeLive.snapshot);
     const activeReaderDoc = await call(editing, `/api/artifacts/${activePublishedStart.artifactId}/document`, {
       cookie: cookieOf(activeReader.userId),
     });
     assert.equal(activeReaderDoc.status, 200);
     const activeReaderBody = (await activeReaderDoc.json()) as { text: string; readOnly?: boolean };
-    assert.equal(activeReaderBody.text, activeLive.snapshot.shareable.text);
+    assert.equal(activeReaderBody.text, activeDocLive.shareable.text);
     assert.equal(activeReaderBody.text.includes("PRIVADO ACTIVO PUBLICADO"), false);
     assert.equal(activeReaderBody.readOnly, true);
     requireOk(
@@ -1585,7 +1603,7 @@ test(
     });
     assert.equal(activeClosedDoc.status, 200);
     const activeClosedBody = (await activeClosedDoc.json()) as { text: string; readOnly?: boolean };
-    assert.equal(activeClosedBody.text, activeLive.snapshot.shareable.text);
+    assert.equal(activeClosedBody.text, activeDocLive.shareable.text);
     assert.equal(activeClosedBody.text.includes("PRIVADO ACTIVO PUBLICADO"), false);
     assert.equal(activeClosedBody.readOnly, true);
 
@@ -1948,5 +1966,230 @@ test(
     assert.equal(reread.status, 200);
     const rereadBody = (await reread.json()) as { scene: { frames: { id: string; html?: string }[] } };
     assert.equal(rereadBody.scene.frames.find((frame) => frame.id === "legacy")?.html, editedHtml);
+  },
+);
+
+test(
+  "edit announcements stay owner-only over live and stream routes while shared generation data still flows",
+  { timeout: 120_000 },
+  async () => {
+    const platforms = realGenerationPorts();
+    const announcementStore = drizzleEditAnnouncementStore(requireDatabase());
+    const announcePorts = {
+      announcements: announcementStore,
+      documents: platforms.documents,
+      artifactStore: platforms.artifactStore,
+      now: () => new Date(),
+      newId: () => randomUUID(),
+    };
+    const app = mountLive({ pollIntervalMs: 15, heartbeatIntervalMs: 25 });
+    const sharing = new Hono();
+    sharing.route(
+      "/",
+      createSharingApp({
+        database: requireDatabase(),
+        auth: authOfSessions(),
+        publicOrigin: "http://127.0.0.1:5173",
+        principal: true,
+      }),
+    );
+    const createLink = async (artifactId: string) => {
+      const response = await call(sharing, `/api/artifacts/${artifactId}/links`, {
+        method: "POST",
+        principal: { userId: ownerId, scopes: ["shares:manage"] },
+        body: {},
+      });
+      assert.equal(response.status, 201);
+      return (await response.json()) as { token: string };
+    };
+    const reader = await seedAccount("announcement-reader");
+
+    const written = await writeArtifact({
+      database: requireDatabase(),
+      artifactStore: requireStorage().store,
+      ownerId,
+      bytes: new TextEncoder().encode("# Existing\n\nParagraph one.\n\nParagraph two.\n"),
+      title: "Existing announcements",
+      kind: "markdown",
+    });
+    assert.equal(written.ok, true);
+    if (!written.ok) return;
+    const existingId = written.value.artifactId;
+    await shareTo(existingId, reader.userId, "reader");
+    const existingLink = await createLink(existingId);
+    const opened = await openDraft({
+      store: platforms.documents,
+      artifactStore: platforms.artifactStore,
+      artifactId: existingId,
+      now: new Date(),
+    });
+    assert.equal(opened.ok, true);
+    const ledger = await ensureBlocks({ store: platforms.documents, artifactId: existingId, tabId: MAIN_TAB_ID });
+    assert.equal(ledger.ok, true);
+    if (!ledger.ok) return;
+    const block = ledger.value.find((row) => row.deletedAt === null);
+    assert.ok(block);
+    const existingAnnouncement = requireOk(
+      await announceArtifactEdit(announcePorts, {
+        ownerId,
+        artifactId: existingId,
+        kind: "markdown",
+        target: { kind: "replace-block", blockId: block.blockId },
+      }),
+      "existing artifact announcement",
+    );
+    const ownerExistingLive = await snapshotOf(app, `/api/artifacts/${existingId}/generation/live`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(ownerExistingLive.snapshot.announcement?.announcementId, existingAnnouncement.announcementId);
+    assert.equal(
+      (await call(app, `/api/artifacts/${existingId}/generation/live`, { cookie: cookieOf(reader.userId) })).status,
+      404,
+      "a reader gets no announcement-only snapshot",
+    );
+    assert.equal(
+      (await call(app, `/api/artifacts/${existingId}/generation/events`, { cookie: cookieOf(reader.userId) })).status,
+      404,
+      "a reader gets no announcement-only stream",
+    );
+    assert.equal(
+      (await call(app, `/api/share/${existingLink.token}/generation`)).status,
+      404,
+      "the public link gets no announcement-only snapshot",
+    );
+    assert.equal(
+      (await call(app, `/api/share/${existingLink.token}/generation/events`)).status,
+      404,
+      "the public stream gets no announcement-only event",
+    );
+    const ownerExistingStream = await openSse(
+      await call(app, `/api/artifacts/${existingId}/generation/events`, { cookie: cookieOf(ownerId) }),
+    );
+    assert.equal(
+      (await ownerExistingStream.next()).snapshot.announcement?.announcementId,
+      existingAnnouncement.announcementId,
+    );
+    const renewedExisting = requireOk(
+      await announceArtifactEdit(announcePorts, {
+        ownerId,
+        artifactId: existingId,
+        kind: "markdown",
+        target: { kind: "insert-block", afterBlockId: block.blockId },
+      }),
+      "renew existing artifact announcement",
+    );
+    assert.equal(
+      (await ownerExistingStream.next()).snapshot.announcement?.announcementId,
+      renewedExisting.announcementId,
+      "the owner stream receives a new announcement while open",
+    );
+    await ownerExistingStream.cancel();
+
+    const started = requireOk(
+      await startGeneration(platforms, {
+        ownerId,
+        idempotencyKey: "announcement-privacy-session",
+        kind: "markdown",
+        title: "Shared session announcements",
+        outline: [{ label: "A" }],
+      }),
+      "privacy session start",
+    );
+    await shareTo(started.artifactId, reader.userId, "reader");
+    const sessionLink = await createLink(started.artifactId);
+    const reservation = started.reservations[0];
+    assert.ok(reservation);
+    const sessionAnnouncement = requireOk(
+      await announceArtifactEdit(announcePorts, {
+        ownerId,
+        artifactId: started.artifactId,
+        kind: "markdown",
+        target: { kind: "replace-block", blockId: reservation.id },
+      }),
+      "session announcement",
+    );
+    const ownerSessionLive = await snapshotOf(app, `/api/artifacts/${started.artifactId}/generation/live`, {
+      cookie: cookieOf(ownerId),
+    });
+    assert.equal(ownerSessionLive.snapshot.announcement?.announcementId, sessionAnnouncement.announcementId);
+    assert.equal(ownerSessionLive.snapshot.generation?.sessionId, started.sessionId);
+    const readerSessionLive = await snapshotOf(app, `/api/artifacts/${started.artifactId}/generation/live`, {
+      cookie: cookieOf(reader.userId),
+    });
+    assert.equal(readerSessionLive.snapshot.generation?.sessionId, started.sessionId);
+    assert.equal(
+      readerSessionLive.snapshot.announcement,
+      null,
+      "a reader sees the shared session but not the announcement",
+    );
+    const publicSession = await snapshotOf(app, `/api/share/${sessionLink.token}/generation`);
+    assert.equal(publicSession.snapshot.generation?.sessionId, started.sessionId);
+    assert.equal(
+      publicSession.snapshot.announcement,
+      null,
+      "the public link sees the shared session but not the announcement",
+    );
+
+    const publicSessionStream = await openSse(await call(app, `/api/share/${sessionLink.token}/generation/events`));
+    const publicInitial = await publicSessionStream.next();
+    assert.equal(publicInitial.snapshot.generation?.sessionId, started.sessionId);
+    assert.equal(publicInitial.snapshot.announcement, null);
+    const readerSessionStream = await openSse(
+      await call(app, `/api/artifacts/${started.artifactId}/generation/events`, { cookie: cookieOf(reader.userId) }),
+    );
+    const readerInitial = await readerSessionStream.next();
+    assert.equal(readerInitial.snapshot.generation?.sessionId, started.sessionId);
+    assert.equal(readerInitial.snapshot.announcement, null);
+
+    const renewedSession = requireOk(
+      await announceArtifactEdit(announcePorts, {
+        ownerId,
+        artifactId: started.artifactId,
+        kind: "markdown",
+        target: { kind: "insert-block", afterBlockId: reservation.id },
+      }),
+      "renew session announcement",
+    );
+    assert.notEqual(renewedSession.announcementId, sessionAnnouncement.announcementId);
+    await assert.rejects(
+      () => publicSessionStream.next(160),
+      /sse_read_timeout/,
+      "public stream ignores announcement updates",
+    );
+    await assert.rejects(
+      () => readerSessionStream.next(160),
+      /sse_read_timeout/,
+      "reader stream ignores announcement updates",
+    );
+
+    const delivered = requireOk(
+      await deliverGenerationDocument(
+        { store: platforms.store, documents: platforms.documents, artifactStore: platforms.artifactStore },
+        {
+          artifactId: started.artifactId,
+          tabId: MAIN_TAB_ID,
+          ownerId,
+          authorKind: "agent",
+          authorId: ownerId,
+          baseSeq: 0,
+          idempotencyKey: "announcement-privacy-deliver",
+          ops: [{ op: "replace_block", blockId: reservation.id, markdown: "Contenido compartido" }],
+          generation: { sessionId: started.sessionId },
+        },
+      ),
+      "privacy session deliver",
+    );
+    assert.equal(delivered.generation.progressSeq, 1);
+    const publicAfter = await publicSessionStream.next();
+    assert.equal(publicAfter.snapshot.progressSeq, 1);
+    assert.equal(publicAfter.snapshot.announcement, null);
+    assert.equal(publicAfter.snapshot.shareable?.kind, "markdown");
+    if (publicAfter.snapshot.shareable?.kind === "markdown")
+      assert.equal(publicAfter.snapshot.shareable.text.includes("Contenido compartido"), true);
+    const readerAfter = await readerSessionStream.next();
+    assert.equal(readerAfter.snapshot.progressSeq, 1);
+    assert.equal(readerAfter.snapshot.announcement, null);
+    await publicSessionStream.cancel();
+    await readerSessionStream.cancel();
   },
 );

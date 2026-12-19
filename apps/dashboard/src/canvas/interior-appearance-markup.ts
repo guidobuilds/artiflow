@@ -4,6 +4,8 @@ import {
   type InteriorAppearanceField,
   type InteriorAppearanceSection,
   type InteriorAppearanceSectionId,
+  type InteriorAppearanceValue,
+  asList,
   asNumber,
   asText,
   interiorAppearanceSectionsOf,
@@ -19,6 +21,27 @@ export type InteriorAppearanceColorInput = {
   readonly onChange: (value: string) => void;
 };
 
+export type InteriorAppearanceSelectInput = {
+  readonly field: InteriorAppearanceField;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+};
+
+export type InteriorAppearanceMultiSelectInput = {
+  readonly field: InteriorAppearanceField;
+  readonly values: readonly string[];
+  readonly disabled: boolean;
+  readonly onChange: (values: readonly string[]) => void;
+};
+
+export type InteriorAppearanceSegmentedInput = {
+  readonly field: InteriorAppearanceField;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+};
+
 export type InteriorAppearancePanelProps = {
   readonly appearance: InteriorAppearance;
   readonly node: InteriorAppearanceNode;
@@ -26,6 +49,9 @@ export type InteriorAppearancePanelProps = {
   readonly disabled: boolean;
   readonly onChange: (next: InteriorAppearance) => void;
   readonly renderColor?: (input: InteriorAppearanceColorInput) => ReactElement;
+  readonly renderSelect: (input: InteriorAppearanceSelectInput) => ReactElement;
+  readonly renderMultiSelect: (input: InteriorAppearanceMultiSelectInput) => ReactElement;
+  readonly renderSegmented: (input: InteriorAppearanceSegmentedInput) => ReactElement;
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -82,7 +108,7 @@ const caption = (field: InteriorAppearanceField): ReactElement | null =>
   field.short === "" ? null : createElement("span", null, field.short);
 
 const fieldElement = (field: InteriorAppearanceField, props: InteriorAppearancePanelProps): ReactElement => {
-  const emit = (value: string | number | boolean): void => {
+  const emit = (value: InteriorAppearanceValue): void => {
     props.onChange(interiorAppearanceUpdated(props.appearance, field.name, value));
   };
   const common = {
@@ -108,22 +134,41 @@ const fieldElement = (field: InteriorAppearanceField, props: InteriorAppearanceP
   }
   if (field.kind === "select") {
     return createElement(
-      "label",
+      "div",
       common,
       caption(field),
-      createElement(
-        "select",
-        {
-          "aria-label": field.label,
-          name: field.name,
-          value: asText(field.value),
-          disabled: props.disabled,
-          onChange: (event: { target: { value: string } }) => emit(event.target.value),
-        },
-        (field.options ?? []).map((option) =>
-          createElement("option", { key: option.value, value: option.value }, option.label),
-        ),
-      ),
+      props.renderSelect({
+        field,
+        value: asText(field.value),
+        disabled: props.disabled,
+        onChange: (value) => emit(value),
+      }),
+    );
+  }
+  if (field.kind === "multi") {
+    return createElement(
+      "div",
+      common,
+      caption(field),
+      props.renderMultiSelect({
+        field,
+        values: asList(field.value),
+        disabled: props.disabled,
+        onChange: (values) => emit(values),
+      }),
+    );
+  }
+  if (field.kind === "segmented") {
+    return createElement(
+      "div",
+      common,
+      caption(field),
+      props.renderSegmented({
+        field,
+        value: asText(field.value),
+        disabled: props.disabled,
+        onChange: (value) => emit(value),
+      }),
     );
   }
   if (field.kind === "color") {

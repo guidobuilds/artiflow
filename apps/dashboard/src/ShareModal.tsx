@@ -24,7 +24,7 @@ import { Avatar, UserAvatar } from "./components/ui/avatar.tsx";
 import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
 import { Dialog, DialogContent, DialogHead, DialogSection, DialogTitle } from "./components/ui/dialog.tsx";
 import { Icon } from "./components/ui/icon.tsx";
-import { Select } from "./components/ui/select.tsx";
+import { Select, type SelectOption } from "./components/ui/select.tsx";
 import { ToolbarButton } from "./components/ui/toolbar.tsx";
 import { useToast } from "./components/ui/toast.tsx";
 import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
@@ -41,7 +41,7 @@ const ROLE_LABEL: Record<ShareRole, string> = {
   editor: "Can edit",
 };
 const ROLE_ENTRIES = Object.entries(ROLE_LABEL) as [ShareRole, string][];
-const REMOVE_OPTION = "remove";
+const ROLE_OPTIONS: SelectOption<ShareRole>[] = ROLE_ENTRIES.map(([value, label]) => ({ value, label }));
 const LINK_COPY_REASON = "Renew the link to copy it: the address is only shown once";
 
 export type ShareFrame = "container" | "viewport";
@@ -83,6 +83,7 @@ function InviteRow({
   error,
   invite,
   frame,
+  portalContainer,
 }: {
   email: string;
   setEmail: (value: string) => void;
@@ -93,6 +94,7 @@ function InviteRow({
   error: string | null;
   invite: (event: FormEvent) => void;
   frame: ShareFrame;
+  portalContainer?: HTMLElement | null;
 }) {
   const sizes = frameSizes(frame);
   const emailReady = shareEmailLooksValid(email);
@@ -124,20 +126,16 @@ function InviteRow({
           }}
         />
         <Select
-          aria-label="Role for the invitation"
-          className={cn("w-[111px] shrink-0", sizes.h)}
+          label="Role for the invitation"
+          className="ml-1.5 h-8 w-[132px] shrink-0 border-0 bg-transparent ring-0 focus:bg-surface-3 focus-visible:bg-surface-3 focus-visible:ring-0 aria-expanded:bg-surface-3 enabled:hover:bg-surface-3 @max-[681px]:h-8 max-[681px]:h-8"
           value={role}
-          onChange={(event) => {
-            const next = event.target.value;
+          options={ROLE_OPTIONS}
+          busy={busy === "invite"}
+          portalContainer={portalContainer}
+          onChange={(next) => {
             if (isShareRole(next)) setRole(next);
           }}
-        >
-          {ROLE_ENTRIES.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </Select>
+        />
         <ToolbarButton
           label="Invite"
           icon="plus"
@@ -162,10 +160,12 @@ export function ShareContent({
   artifactId,
   kind,
   frame = "container",
+  portalContainer,
 }: {
   artifactId: string;
   kind?: string;
   frame?: ShareFrame;
+  portalContainer?: HTMLElement | null;
 }) {
   const sizes = frameSizes(frame);
   const commentsOffered = kind === undefined || !rendersScene(kind);
@@ -203,7 +203,7 @@ export function ShareContent({
   const renewLinkRef = useRef<HTMLButtonElement>(null);
   const keepItRef = useRef<HTMLButtonElement>(null);
   const cancelRenewRef = useRef<HTMLButtonElement>(null);
-  const roleSelects = useRef(new Map<string, HTMLSelectElement>());
+  const roleSelects = useRef(new Map<string, HTMLButtonElement>());
 
   const activeLink: PublicLinkRow | undefined =
     links.kind === "ready" ? links.rows.find((link) => link.revokedLabel === null) : undefined;
@@ -431,6 +431,7 @@ export function ShareContent({
         error={error}
         invite={invite}
         frame={frame}
+        portalContainer={portalContainer}
       />
 
       {shares.kind === "loading" ? (
@@ -439,7 +440,7 @@ export function ShareContent({
             <div key={index} className="flex h-7 min-w-0 items-center gap-2" data-share-skeleton="">
               <span className="size-7 flex-none rounded-full bg-surface-3" />
               <span className="h-3.5 min-w-0 flex-1 rounded-md bg-surface-3" />
-              <span className="h-[34px] w-[111px] flex-none rounded-[7px] bg-surface-2" />
+              <span className="h-[34px] w-[132px] flex-none rounded-[7px] bg-surface-2" />
             </div>
           ))}
         </div>
@@ -474,26 +475,18 @@ export function ShareContent({
                   if (node === null) roleSelects.current.delete(grant.id);
                   else roleSelects.current.set(grant.id, node);
                 }}
-                aria-label={`Role for ${grant.email}`}
-                className={cn("w-[111px] shrink-0", sizes.h)}
+                label={`Role for ${grant.email}`}
+                className={cn("w-[132px] shrink-0", sizes.h)}
                 value={grant.role}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === REMOVE_OPTION) {
-                    removeGrant(grant);
-                    return;
-                  }
-                  if (!isShareRole(value) || value === grant.role) return;
-                  changeRole(grant, value);
+                options={ROLE_OPTIONS}
+                busy={busy === grant.id}
+                portalContainer={portalContainer}
+                action={{ label: "Remove", danger: true, onSelect: () => removeGrant(grant) }}
+                onChange={(next) => {
+                  if (!isShareRole(next) || next === grant.role) return;
+                  changeRole(grant, next);
                 }}
-              >
-                {ROLE_ENTRIES.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-                <option value={REMOVE_OPTION}>Remove</option>
-              </Select>
+              />
             </div>
           ))}
         </div>
@@ -695,17 +688,17 @@ export function ShareContent({
               </label>
               {pin !== null ? (
                 <Select
-                  aria-label="Version the link stays on"
-                  className={cn("w-full border border-line bg-surface", sizes.h)}
+                  label="Version the link stays on"
+                  className={cn("w-full", sizes.h)}
                   value={pin}
-                  onChange={(event) => setPin(event.target.value)}
-                >
-                  {revisions.map((revision) => (
-                    <option key={revision.id} value={revision.id}>
-                      Version {revision.number} · {dayOf(revision.createdAt)}
-                    </option>
-                  ))}
-                </Select>
+                  options={revisions.map((revision) => ({
+                    value: revision.id,
+                    label: `Version ${revision.number} · ${dayOf(revision.createdAt)}`,
+                  }))}
+                  search={revisions.length > 8 ? "Search versions" : undefined}
+                  portalContainer={portalContainer}
+                  onChange={(next) => setPin(next)}
+                />
               ) : null}
             </fieldset>
           )}
@@ -746,7 +739,7 @@ export function ShareWindow({
       shouldReturnFocus={shouldReturnFocus}
       outsideIgnoreRef={outsideIgnoreRef}
     >
-      <ShareContent artifactId={artifactId} kind={kind} />
+      <ShareContent artifactId={artifactId} kind={kind} portalContainer={portalContainer} />
     </ArtifactPopover>
   );
 }

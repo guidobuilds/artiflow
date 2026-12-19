@@ -268,6 +268,82 @@ export function DropdownMenuCheckboxItem({
   );
 }
 
+export function DropdownMenuRadioGroup({
+  value,
+  onValueChange,
+  children,
+}: {
+  value: string;
+  onValueChange?: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <MenuPrimitive.RadioGroup value={value} onValueChange={onValueChange}>
+      {children}
+    </MenuPrimitive.RadioGroup>
+  );
+}
+
+export function DropdownMenuRadioItem({
+  value,
+  icon,
+  disabled,
+  disabledReason,
+  onSelect,
+  children,
+}: {
+  value: string;
+  icon?: IconName;
+  disabled?: boolean;
+  disabledReason?: string;
+  onSelect?: () => void;
+  children: ReactNode;
+}) {
+  const { size } = useContext(MenuConfigContext);
+  const blocked = disabled === true || disabledReason !== undefined;
+  const item = (
+    <MenuPrimitive.RadioItem
+      value={value}
+      className={itemClass(false, size)}
+      {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
+      disabled={disabled === true}
+      onSelect={(event) => {
+        if (blocked) {
+          event.preventDefault();
+          return;
+        }
+        onSelect?.();
+      }}
+    >
+      {size === "lg" ? (
+        <span className="grid size-[18px] shrink-0 place-items-center">
+          <MenuPrimitive.ItemIndicator>
+            <Icon name="check" className="size-[18px]" />
+          </MenuPrimitive.ItemIndicator>
+        </span>
+      ) : null}
+      {icon === undefined ? null : (
+        <Icon name={icon} className={cn(size === "lg" ? "size-[18px] text-current" : "size-4 text-fg-subtle")} />
+      )}
+      <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
+        {children}
+      </span>
+      {size === "lg" ? null : (
+        <MenuPrimitive.ItemIndicator>
+          <Icon name="check" className="size-3.5" />
+        </MenuPrimitive.ItemIndicator>
+      )}
+    </MenuPrimitive.RadioItem>
+  );
+  if (disabledReason === undefined) return item;
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>{item}</TooltipTrigger>
+      <TooltipContent side="right">{disabledReason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function DropdownMenuSub({ children }: { children: ReactNode }) {
   const { submenuOpen, setSubmenuOpen } = useContext(MenuConfigContext);
   return (

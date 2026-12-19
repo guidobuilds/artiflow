@@ -59,6 +59,7 @@ for the change instead of starting over.
 4. Add the artboards with `scene_apply` batches: `add_frame` brings an artboard with its HTML and its
    `mode`, `update_frame` changes one, and a variant is one more artboard on the same page. Geometry is
    absolute and there is no auto layout, so lay the artboards out yourself in a grid the person can read.
+   Before changing an existing Design, announce the spot you are about to touch so the person sees the frame blink and the Agent cursor inside the canvas; the one-line chat message accompanies that visual announcement and never replaces it.<!-- harness:mcp-only --> Call `artifact_edit_announce` first with `add-frame` for a new screen (page and placement optional), `edit-frame` for an existing one, or `move-frame` when you are about to move it; the announcement expires after thirty seconds and clears when the batch applies.<!-- /harness -->
 5. A live artboard of an existing Page is not a link: read the revision the person wants with
    `artifact_get` and write that HTML into the frame. The Design keeps that copy, so publishing a newer
    revision of the Page changes nothing until you read it and write it into the frame again. Say that

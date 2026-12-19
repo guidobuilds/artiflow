@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { test } from "node:test";
 
@@ -61,6 +62,11 @@ const transformOf = (value: string): { x: number; y: number; scale: number } => 
   if (match === null) throw new Error(`unexpected transform ${value}`);
   return { x: Number(match[1]), y: Number(match[2]), scale: Number(match[3]) };
 };
+
+test("space pan ignores a select trigger", () => {
+  const source = readFileSync(new URL("../apps/dashboard/src/canvas/hooks/useViewport.ts", import.meta.url), "utf8");
+  assert.match(source, /input, textarea, select, \[role="combobox"\], \[contenteditable\]/);
+});
 
 test("a burst of wheel and pan events mutates the surface without rendering until it settles once", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

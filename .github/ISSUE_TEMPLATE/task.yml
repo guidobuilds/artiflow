@@ -1,0 +1,112 @@
+name: Task
+description: Track tech debt, chores, testing, performance and integration work.
+title: "[Task]: "
+type: Task
+labels: ["status: idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for tech debt, chores, testing, performance and integration work.
+        New issues start at `status: idea`.
+        The Specification section must be completed before a maintainer moves the issue
+        to `status: specified`. No work starts before the issue is specified.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / current pain
+      description: What is wrong today, and what is the evidence? Include metrics, failing checks or logs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: desired-outcome
+    attributes:
+      label: Desired outcome
+      description: What should be true when this task is done?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: work-category
+    attributes:
+      label: Work category
+      description: The matching subtype label is applied during triage.
+      options:
+        - Tech debt
+        - Chore / maintenance
+        - Testing
+        - Performance
+        - Integration
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Artiflow does this affect?
+      options:
+        - API
+        - MCP
+        - Dashboard
+        - Viewer / rendering
+        - Auth / OAuth
+        - SDK / CLI
+        - Plugins / integrations
+        - Self-hosting
+        - Documentation
+        - Design
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope / affected areas
+      description: Files, packages, services or user flows affected, and anything out of scope.
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification — complete before status: specified
+
+        Optional at creation. Complete these fields before the issue moves to
+        `status: specified`; no work starts before that.
+
+  - type: textarea
+    id: specification-approach
+    attributes:
+      label: Approach / refactor plan
+      description: The concrete plan, including alternatives considered and rejected.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-risks
+    attributes:
+      label: Risks and regression surface
+      description: What could break, which behavior must stay unchanged, and what constraints apply?
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-verification
+    attributes:
+      label: Verification / tests
+      description: Commands, test coverage and manual checks that prove the task is complete.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-rollout
+    attributes:
+      label: Rollout / cleanup plan
+      description: Order of work, follow-up cleanups and anything that must be removed or migrated.
+    validations:
+      required: false

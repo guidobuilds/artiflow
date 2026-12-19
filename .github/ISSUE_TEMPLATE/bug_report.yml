@@ -1,24 +1,33 @@
 name: Bug report
 description: Report a reproducible defect in Artiflow.
 title: "[Bug]: "
+type: Bug
+labels: ["bug", "status: idea"]
 body:
   - type: markdown
     attributes:
       value: |
-        Security problems must be reported privately. Use the **Report a security vulnerability** link on the new-issue page instead of opening a public issue.
+        New issues start at `status: idea`. Fill in what you know at creation; you can
+        leave the Specification section empty for now.
+        The Specification section must be completed before a maintainer moves the issue
+        to `status: specified`. No work starts before the issue is specified.
+        Security problems must be reported privately. Use the **Report a security vulnerability**
+        link on the new-issue page instead of opening a public issue.
 
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
       description: A clear and concise description of the defect.
+      placeholder: Describe what went wrong and what you observed.
     validations:
       required: true
 
   - type: textarea
     id: expected-behavior
     attributes:
-      label: What did you expect?
+      label: Expected behavior
+      description: What should have happened instead?
     validations:
       required: true
 
@@ -26,6 +35,7 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
+      description: List the smallest steps that reliably show the problem. Fenced code blocks are supported.
       placeholder: |
         1. ...
         2. ...
@@ -37,12 +47,18 @@ body:
     id: area
     attributes:
       label: Area
+      description: Which part of Artiflow is affected?
       options:
-        - API / MCP
-        - Web app / dashboard
+        - API
+        - MCP
+        - Dashboard
         - Viewer / rendering
         - Auth / OAuth
+        - SDK / CLI
+        - Plugins / integrations
+        - Self-hosting
         - Documentation
+        - Design
         - Other
     validations:
       required: true
@@ -50,7 +66,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Version or commit
+      label: Version / commit
+      description: Release version or commit SHA where you saw the defect.
       placeholder: v0.1.0-alpha.1 or commit SHA
     validations:
       required: true
@@ -58,16 +75,75 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Environment
-      description: Node version, PostgreSQL version, S3 provider and browser.
-      placeholder: Node 24, PostgreSQL 16, R2, Firefox 140
+      label: Environment / browser / OS
+      description: Node or Bun version, PostgreSQL version, S3 provider, browser and operating system.
+      placeholder: Node 24, PostgreSQL 16, R2, Firefox 140, macOS 15
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: logs
     attributes:
-      label: Relevant logs or screenshots
+      label: Logs or screenshots
+      description: Paste relevant logs, stack traces or attach screenshots.
       render: shell
     validations:
       required: false
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact / workaround
+      description: How often does this happen, what does it block, and is there a workaround?
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification — complete before status: specified
+
+        Optional at creation. Complete these fields before the issue moves to
+        `status: specified`; no work starts before that.
+
+  - type: textarea
+    id: specification-root-cause
+    attributes:
+      label: Root cause
+      description: What causes the defect? Reference files or code paths when known.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-proposed-fix
+    attributes:
+      label: Proposed fix
+      description: What change should fix the defect, and what alternatives were rejected?
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-risks
+    attributes:
+      label: Technical risks / edge cases
+      description: What could break, what edge cases matter, and what compatibility constraints apply?
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-regression-test
+    attributes:
+      label: Regression test plan
+      description: Which automated or manual checks prove the bug stays fixed?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: before-submitting
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I can open a pull request for this.
+          required: false

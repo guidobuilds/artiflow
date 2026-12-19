@@ -11,7 +11,7 @@ import {
 } from "@artiflow/domain/interior-text";
 
 import { Button } from "@/components/ui/button.tsx";
-import { DropdownMenu, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu.tsx";
+import { DropdownMenu, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
@@ -106,7 +106,7 @@ export function InteriorTextToolbar({
   const styleLabel = style?.options?.find((option) => option.value === styleValue)?.label ?? state.tag;
   const colour = hexOf(state.color);
   const linked = interiorTextControlStateOf("link", state).pressed;
-  const align = ALIGN.find((entry) => interiorTextControlStateOf(entry.id, state).pressed) ?? ALIGN[0];
+  const align = ALIGN.find((entry) => interiorTextControlStateOf(entry.id, state).pressed) ?? ALIGN[0]!;
   const list = LISTS.find((entry) => interiorTextControlStateOf(entry.id, state).pressed);
   return (
     <Toolbar
@@ -134,15 +134,17 @@ export function InteriorTextToolbar({
           />
         }
       >
-        {(style?.options ?? []).map((option) => (
-          <DropdownMenuCheckboxItem
-            key={option.value}
-            checked={option.value === styleValue}
-            onSelect={() => apply("style", option.value)}
-          >
-            {option.label}
-          </DropdownMenuCheckboxItem>
-        ))}
+        <DropdownMenuRadioGroup value={styleValue}>
+          {(style?.options ?? []).map((option) => (
+            <DropdownMenuRadioItem
+              key={option.value}
+              value={option.value}
+              onSelect={() => apply("style", option.value)}
+            >
+              {option.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenu>
       <ToolbarSeparator />
       {MARKS.map((mark) => (
@@ -257,21 +259,19 @@ export function InteriorTextToolbar({
         trigger={
           <ToolbarButton
             label="Alignment"
-            icon={align?.icon ?? "align-left"}
+            icon={align.icon}
             trailing={<Icon name="chev" className="size-3" />}
             size="sm"
           />
         }
       >
-        {ALIGN.map((entry) => (
-          <DropdownMenuCheckboxItem
-            key={entry.id}
-            checked={interiorTextControlStateOf(entry.id, state).pressed}
-            onSelect={() => apply(entry.id, "")}
-          >
-            {labelOf(entry.id)}
-          </DropdownMenuCheckboxItem>
-        ))}
+        <DropdownMenuRadioGroup value={align.id}>
+          {ALIGN.map((entry) => (
+            <DropdownMenuRadioItem key={entry.id} value={entry.id} onSelect={() => apply(entry.id, "")}>
+              {labelOf(entry.id)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenu>
       <DropdownMenu
         label="Lists"
@@ -285,15 +285,13 @@ export function InteriorTextToolbar({
           />
         }
       >
-        {LISTS.map((entry) => (
-          <DropdownMenuCheckboxItem
-            key={entry.id}
-            checked={interiorTextControlStateOf(entry.id, state).pressed}
-            onSelect={() => apply(entry.id, "")}
-          >
-            {labelOf(entry.id)}
-          </DropdownMenuCheckboxItem>
-        ))}
+        <DropdownMenuRadioGroup value={list?.id ?? ""}>
+          {LISTS.map((entry) => (
+            <DropdownMenuRadioItem key={entry.id} value={entry.id} onSelect={() => apply(entry.id, "")}>
+              {labelOf(entry.id)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenu>
       <ToolbarSeparator />
       <ToolbarButton label="Done" icon="check" shortcut="Esc" showLabel onClick={onStop} size="sm" />

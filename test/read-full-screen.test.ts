@@ -342,9 +342,14 @@ test("writing targets and the F decision handle fields, text, modifiers, IME and
     isContentEditable: false,
     closest: (selector: string) => (selector.includes("input") ? {} : null),
   };
+  const comboboxTarget = {
+    isContentEditable: false,
+    closest: (selector: string) => (selector.includes("combobox") ? {} : null),
+  };
   const plain = { isContentEditable: false, closest: () => null };
   assert.equal(writingTarget(textTarget), true);
   assert.equal(writingTarget(fieldTarget), true);
+  assert.equal(writingTarget(comboboxTarget), true);
   assert.equal(writingTarget(plain), false);
   assert.equal(writingTarget(null), false);
   for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"]) {

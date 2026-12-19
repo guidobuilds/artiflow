@@ -523,7 +523,9 @@ test("keyboard dispatch uses the same enabled actions: P prefers Pencil, then Pl
   assert.equal(canvasKeyActionOf({ key: "v", isComposing: true }, editable, true), null);
   assert.equal(canvasKeyActionOf({ key: "v", defaultPrevented: true }, editable, true), null);
   const typing = { closest: (selector: string) => (selector.includes("input") ? {} : null) };
+  const combobox = { closest: (selector: string) => (selector.includes('role="combobox"') ? {} : null) };
   assert.equal(canvasKeyActionOf({ key: "v", target: typing }, editable, true), null);
+  assert.equal(canvasKeyActionOf({ key: "v", target: combobox }, editable, true), null);
   assert.equal(canvasKeyActionOf({ key: "z", metaKey: true }, editable, true), null, "history keys are not tool keys");
 });
 
@@ -1098,9 +1100,10 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   assert.equal(waiting.includes("Not ready yet"), true);
 
   const old = inspectorOf(BLOCKED_OLD, ENABLED);
-  const page = tagBefore(old, ">Page<", "label");
-  assert.equal(page.includes("for="), true);
-  const pageSelect = tagBefore(old, 'aria-label="Page"', "select");
+  const page = tagBefore(old, ">Page<", "span");
+  assert.match(page, /text-fg-muted/);
+  const pageSelect = tagBefore(old, 'aria-label="Page"', "button");
+  assert.match(pageSelect, /role="combobox"/);
   assert.match(pageSelect, /\sdisabled(?:\s|=|>)/, "the page field is disabled for an old version");
   const lock = tagBefore(old, "Lock position", "button");
   assert.match(lock, /aria-disabled="true"/, "Lock position is announced blocked");
@@ -1113,8 +1116,13 @@ test("the header keeps Play and Interact enabled when ready and blocks them whil
   const editable = inspectorOf(ENABLED, ENABLED);
   const freeLock = tagBefore(editable, "Lock position", "button");
   assert.equal(freeLock.includes("aria-disabled"), false, "an editable version leaves Lock free");
-  const freePage = tagBefore(editable, 'aria-label="Page"', "select");
+  const freePage = tagBefore(editable, 'aria-label="Page"', "button");
+  assert.match(freePage, /role="combobox"/);
   assert.equal(/\sdisabled(?:\s|=|>)/.test(freePage), false);
+  assert.equal(editable.includes("<select"), false, "the inspector keeps no native select");
+  assert.match(editable, /role="group" aria-label="Export scale"/);
+  assert.match(editable, /aria-pressed="false"[^>]*>1x</);
+  assert.match(editable, /aria-pressed="true"[^>]*>2x</);
 
   const bar = elementBarMarkup(OLD_VERSION_REASON);
   for (const label of ["Edit text", "Insert", "Duplicate", "Delete"]) {
@@ -1176,7 +1184,8 @@ test("the rendered header and inspector expose their control states and reasons"
   assert.equal(failed.includes(CANVAS_PREVIEW_FAILED_REASON), true);
   assert.notEqual(CANVAS_STILL_LOADING_REASON, CANVAS_PREVIEW_FAILED_REASON);
   const locked = inspectorOf({ kind: "blocked", reason: CANVAS_LOCKED_REASON }, ENABLED);
-  const pageSelect = tagBefore(locked, 'aria-label="Page"', "select");
+  const pageSelect = tagBefore(locked, 'aria-label="Page"', "button");
+  assert.match(pageSelect, /role="combobox"/);
   assert.match(pageSelect, /\sdisabled(?:\s|=|>)/);
   assert.equal(locked.includes(`Page: ${CANVAS_LOCKED_REASON}`), true);
   assert.equal(locked.includes(CANVAS_LOCKED_REASON), true);
@@ -1995,7 +2004,7 @@ type HarnessPage = {
   readonly getByText: (text: string) => HarnessLocator;
   readonly evaluate: <T, A = undefined>(fn: (arg: A) => T | Promise<T>, arg?: A) => Promise<T>;
   readonly mouse: { readonly click: (x: number, y: number) => Promise<void> };
-  readonly keyboard: { readonly press: (key: string) => Promise<void> };
+  readonly keyboard: { readonly press: (key: string) => Promise<void>; readonly type: (text: string) => Promise<void> };
 };
 type HarnessBrowser = { readonly newPage: () => Promise<HarnessPage>; readonly close: () => Promise<void> };
 
@@ -2010,18 +2019,54 @@ import { createRoot } from "react-dom/client";
 import "/src/styles/tokens.css";
 import "/src/styles/globals.css";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
+import { Select } from "/src/components/ui/select.tsx";
 import { ArtboardHeader } from "/src/canvas/stage/ArtboardHeader.tsx";
 const enabled = { kind: "enabled" };
 const params = new URL(location.href).searchParams;
+const justifyOptions = [
+  { value: "", label: "From artboard", separated: true, muted: true },
+  { value: "flex-start", label: "flex-start" },
+  { value: "center", label: "center" },
+  { value: "flex-end", label: "flex-end" },
+  { value: "space-between", label: "space-between" },
+  { value: "space-around", label: "space-around" },
+  { value: "space-evenly", label: "space-evenly" },
+];
+const selectCalls = { keys: [], shortcuts: [], changes: [] };
 function App() {
   const [theme, setTheme] = useState(params.get("theme") ?? "dark");
+  const [justify, setJustify] = useState(params.get("value") ?? "space-between");
   globalThis.__styleApi = { setTheme: (next) => setTheme(next) };
+  globalThis.__selectApi = {
+    state: () => ({ justify, keys: selectCalls.keys, shortcuts: selectCalls.shortcuts, changes: selectCalls.changes }),
+  };
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => {
+    const onKey = (event) => {
+      selectCalls.keys.push({ key: event.key, prevented: event.defaultPrevented });
+      if (!event.defaultPrevented && (event.key === "/" || event.key === "?")) selectCalls.shortcuts.push(event.key);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return createElement(
     TooltipProvider,
     null,
+    createElement(
+      "div",
+      { id: "select-host", style: { position: "fixed", right: "20px", top: "20px", width: "220px", zIndex: 20 } },
+      createElement(Select, {
+        label: "Justify content",
+        value: justify,
+        options: justifyOptions,
+        onChange: (next) => {
+          selectCalls.changes.push(next);
+          setJustify(next);
+        },
+      }),
+    ),
     createElement("div", { id: "stage-box", className: "canvas-stage", style: { position: "absolute", left: "0px", top: "0px", width: "1280px", height: "800px" } },
       createElement("div", { className: "canvas-surface", style: { position: "absolute", left: "0px", top: "0px", transformOrigin: "0 0", transform: "scale(2)" } },
         createElement("div", { id: "zoomed-frame", className: "canvas-frame", style: { left: "20px", top: "80px", width: "400px", height: "300px", "--canvas-interior-inverse": "0.5" } },
@@ -4528,6 +4573,46 @@ testBrowser("the interior shortcut draft survives a body press on another board 
     });
     assert.equal(playedState.state.activeFrame, "board-2", "Play from another board never selects it");
     assert.deepEqual(playedState.calls.present, ["board-1"]);
+  });
+});
+
+testBrowser("Justify content typeahead keeps hyphens and prevents unmatched printable keys while open", async () => {
+  await openStyleHarness(async (page) => {
+    type SelectState = {
+      justify: string;
+      keys: { key: string; prevented: boolean }[];
+      shortcuts: string[];
+      changes: string[];
+    };
+    const stateOf = () =>
+      page.evaluate(
+        () =>
+          (globalThis as unknown as { __selectApi: { state: () => SelectState } }).__selectApi.state() as SelectState,
+      );
+    await page.getByRole("combobox", { name: "Justify content" }).click();
+    await page.getByRole("listbox", { name: "Justify content" }).waitFor();
+    await page.keyboard.type("space-e");
+    await page.keyboard.press("Enter");
+    await until(
+      () => stateOf(),
+      (state) => state.justify === "space-evenly",
+      "typing space-e chooses space-evenly",
+    );
+    await page.getByRole("combobox", { name: "Justify content" }).click();
+    await page.getByRole("listbox", { name: "Justify content" }).waitFor();
+    const before = await stateOf();
+    await page.keyboard.type("/?");
+    const after = await stateOf();
+    assert.equal(after.justify, before.justify, "unmatched printable keys never change the chosen value");
+    assert.deepEqual(after.shortcuts, [], "unmatched printable keys never reach page shortcuts");
+    assert.deepEqual(
+      after.keys.slice(before.keys.length).map((entry) => entry.key),
+      ["/", "?"],
+    );
+    assert.deepEqual(
+      after.keys.slice(before.keys.length).map((entry) => entry.prevented),
+      [true, true],
+    );
   });
 });
 

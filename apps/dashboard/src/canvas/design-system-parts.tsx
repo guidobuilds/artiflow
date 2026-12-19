@@ -22,6 +22,7 @@ import {
 
 import { Button } from "@/components/ui/button.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
+import { Select, type SelectOption } from "@/components/ui/select.tsx";
 
 export const KIND_LABEL: Record<DesignToken["kind"], string> = {
   color: "Colour",
@@ -89,6 +90,29 @@ export function PresetStyleFields({
   const colorRef = isTokenRef(style.color) ? style.color.token : "";
   const sizeRef = isTokenRef(style.fontSize) ? style.fontSize.token : "";
   const spacingRef = isTokenRef(style.spacing) ? style.spacing.token : "";
+  const noToken: SelectOption<string> = { value: "", label: "No token", separated: true, muted: true };
+  const colorOptions: SelectOption<string>[] = [
+    noToken,
+    ...colorTokens.map((token) => ({
+      value: token.id,
+      label: token.name,
+      lead: (
+        <span
+          className="block size-4 rounded-[4px] border border-line-strong"
+          style={{ background: String(token.value) }}
+        />
+      ),
+      meta: String(token.value),
+    })),
+  ];
+  const sizeOptions: SelectOption<string>[] = [
+    noToken,
+    ...sizeTokens.map((token) => ({ value: token.id, label: token.name, meta: String(token.value) })),
+  ];
+  const spacingOptions: SelectOption<string>[] = [
+    noToken,
+    ...spacingTokens.map((token) => ({ value: token.id, label: token.name, meta: String(token.value) })),
+  ];
   return (
     <div className="canvas-system-style">
       <label className="canvas-field">
@@ -105,27 +129,17 @@ export function PresetStyleFields({
         />
       </label>
       {colorTokens.length === 0 ? null : (
-        <label className="canvas-field">
+        <div className="canvas-field">
           <span>Colour token</span>
-          <select
-            aria-label="Preset colour token"
+          <Select
+            label="Preset colour token"
             disabled={disabled}
             value={colorRef}
-            onChange={(event) =>
-              onChange({
-                ...style,
-                color: event.target.value === "" ? hexOf(style.color) : { token: event.target.value },
-              })
-            }
-          >
-            <option value="">No token</option>
-            {colorTokens.map((token) => (
-              <option key={token.id} value={token.id}>
-                {token.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={colorOptions}
+            search={colorTokens.length > 8 ? "Search tokens" : undefined}
+            onChange={(next) => onChange({ ...style, color: next === "" ? hexOf(style.color) : { token: next } })}
+          />
+        </div>
       )}
       <label className="canvas-field">
         <span>Size</span>
@@ -144,32 +158,22 @@ export function PresetStyleFields({
         />
       </label>
       {sizeTokens.length === 0 ? null : (
-        <label className="canvas-field">
+        <div className="canvas-field">
           <span>Size token</span>
-          <select
-            aria-label="Preset size token"
+          <Select
+            label="Preset size token"
             disabled={disabled}
             value={sizeRef}
-            onChange={(event) =>
+            options={sizeOptions}
+            search={sizeTokens.length > 8 ? "Search tokens" : undefined}
+            onChange={(next) =>
               onChange({
                 ...style,
-                fontSize:
-                  event.target.value === ""
-                    ? typeof style.fontSize === "number"
-                      ? style.fontSize
-                      : 16
-                    : { token: event.target.value },
+                fontSize: next === "" ? (typeof style.fontSize === "number" ? style.fontSize : 16) : { token: next },
               })
             }
-          >
-            <option value="">No token</option>
-            {sizeTokens.map((token) => (
-              <option key={token.id} value={token.id}>
-                {token.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
       )}
       <label className="canvas-field">
         <span>Spacing</span>
@@ -188,32 +192,22 @@ export function PresetStyleFields({
         />
       </label>
       {spacingTokens.length === 0 ? null : (
-        <label className="canvas-field">
+        <div className="canvas-field">
           <span>Spacing token</span>
-          <select
-            aria-label="Preset spacing token"
+          <Select
+            label="Preset spacing token"
             disabled={disabled}
             value={spacingRef}
-            onChange={(event) =>
+            options={spacingOptions}
+            search={spacingTokens.length > 8 ? "Search tokens" : undefined}
+            onChange={(next) =>
               onChange({
                 ...style,
-                spacing:
-                  event.target.value === ""
-                    ? typeof style.spacing === "number"
-                      ? style.spacing
-                      : 0
-                    : { token: event.target.value },
+                spacing: next === "" ? (typeof style.spacing === "number" ? style.spacing : 0) : { token: next },
               })
             }
-          >
-            <option value="">No token</option>
-            {spacingTokens.map((token) => (
-              <option key={token.id} value={token.id}>
-                {token.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
       )}
     </div>
   );

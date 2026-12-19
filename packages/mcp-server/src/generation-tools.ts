@@ -75,6 +75,63 @@ export const generationUpdateInputSchema = z.object({
   mutation: generationMutationSchema,
 });
 
+export const editAnnouncementTargetSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("insert-block"),
+      afterBlockId: z.string().min(1).max(100).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("replace-block"),
+      blockId: z.string().min(1).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("add-frame"),
+      pageId: z.string().min(1).max(200).optional(),
+      placement: generationPlacementSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("edit-frame"),
+      frameId: z.string().min(1).max(200),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("move-frame"),
+      frameId: z.string().min(1).max(200),
+    })
+    .strict(),
+]);
+
+export const editAnnounceInputSchema = z.object({
+  artifactId: z.string().min(1).max(100),
+  tabId: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,31}$/)
+    .optional(),
+  target: editAnnouncementTargetSchema,
+});
+
+export const editAnnounceOutputSchema = z.object({
+  announcementId: z.string(),
+  artifactId: z.string(),
+  tabId: z.string(),
+  kind: z.enum(["markdown", "canvas"]),
+  target: editAnnouncementTargetSchema,
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+
+export type EditAnnouncementTargetInput = z.infer<typeof editAnnouncementTargetSchema>;
+export type EditAnnounceInput = z.infer<typeof editAnnounceInputSchema>;
+export type EditAnnounceOutput = z.infer<typeof editAnnounceOutputSchema>;
+
 export const documentOpSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("replace_text"),
