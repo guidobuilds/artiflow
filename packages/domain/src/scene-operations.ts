@@ -128,6 +128,7 @@ export type SceneOperation =
   | { op: "update_frame"; id: string; props: SceneFramePatch }
   | { op: "edit_artboard"; frameId: string; htmlDigest: string; ops: readonly ArtboardOp[] }
   | { op: "remove_frame"; id: string }
+  | { op: "reorder_frame"; id: string; index: number }
   | { op: "add_node"; frameId: string; node: SceneNode }
   | { op: "update_node"; id: string; props: SceneNodePatch }
   | { op: "move_node"; id: string; x: number; y: number; w?: number; h?: number }
@@ -473,6 +474,19 @@ function removeFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Ste
   return { ok: true, touched: [] };
 }
 
+function reorderFrame(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
+  const frames = draft.frames;
+  const position = frames.findIndex((frame) => frame.id === raw.id);
+  if (position < 0) return stepRefusal("unknown_frame", { id: identifier(raw.id) });
+  const index = raw.index;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > frames.length - 1)
+    return stepRefusal("invalid_arguments", { property: "index", id: frames[position]?.id });
+  const [moved] = frames.splice(position, 1);
+  if (moved === undefined) return stepRefusal("unknown_frame", { id: identifier(raw.id) });
+  frames.splice(index, 0, moved);
+  return { ok: true, touched: [] };
+}
+
 function addNode(draft: SceneAnyDocument, raw: Record<string, unknown>): Step {
   const frame = frameOf(draft, raw.frameId);
   if (!frame) return stepRefusal("unknown_frame", { frameId: identifier(raw.frameId) });
@@ -786,6 +800,8 @@ function applyStep(draft: SceneAnyDocument, operation: unknown, options: SceneOp
       return editArtboard(draft, operation, options);
     case "remove_frame":
       return removeFrame(draft, operation);
+    case "reorder_frame":
+      return reorderFrame(draft, operation);
     case "add_node":
       return addNode(draft, operation);
     case "update_node":
@@ -944,6 +960,20 @@ const placedNodes = (scene: SceneAnyDocument): Map<string, PlacedNode> => {
   return placed;
 };
 
+function frameOrderingOperations(before: SceneAnyDocument, after: SceneAnyDocument): SceneOperation[] {
+  const ids = before.frames.map((frame) => frame.id);
+  const operations: SceneOperation[] = [];
+  for (const [index, id] of after.frames.map((frame) => frame.id).entries()) {
+    if (ids[index] === id) continue;
+    const from = ids.indexOf(id);
+    if (from < 0) continue;
+    ids.splice(from, 1);
+    ids.splice(index, 0, id);
+    operations.push({ op: "reorder_frame", id, index });
+  }
+  return operations;
+}
+
 function orderingOperations(before: SceneAnyDocument, after: SceneAnyDocument): SceneOperation[] {
   const frames = new Map(before.frames.map((frame) => [frame.id, frame]));
   const operations: SceneOperation[] = [];
@@ -1095,6 +1125,7 @@ export function diffSceneOperations(
   ];
   const interim = base.length === 0 ? null : applySceneOperations(previous, base, options);
   const ordering = (scene: SceneAnyDocument): SceneOperation[] => [
+    ...frameOrderingOperations(scene, next),
     ...orderingOperations(scene, next),
     ...canvasOrderingOperations(scene, next),
     ...pageOperations(scene, next).ordered,

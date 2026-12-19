@@ -11,7 +11,7 @@ import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/doma
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { v2Scene } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
-import { sceneApplyOf, type SceneToolPorts } from "@artiflow/mcp-server/scene-tools";
+import { sceneApplyInput, sceneApplyOf, type SceneToolPorts } from "@artiflow/mcp-server/scene-tools";
 import type {
   McpBackend,
   McpDocumentDraft,
@@ -450,6 +450,28 @@ test("sceneApplyOf passes the frames a backend reports and omits the field when 
   assert.equal("frames" in (empty.ok ? empty.value : {}), false, "an empty list is never answered as a field");
 });
 
+test("scene_apply schema accepts reorder_frame and refuses a missing id or a bad index", () => {
+  const base = { artifactId: ARTIFACT, baseSeq: 0, idempotencyKey: "schema-reorder" };
+  const valid = sceneApplyInput.safeParse({
+    ...base,
+    ops: [{ op: "reorder_frame", id: "f1", index: 0 }],
+  });
+  assert.equal(valid.success, true);
+  if (valid.success) assert.deepEqual(valid.data.ops, [{ op: "reorder_frame", id: "f1", index: 0 }]);
+  for (const op of [
+    { op: "reorder_frame", id: "f1" },
+    { op: "reorder_frame", id: "", index: 0 },
+    { op: "reorder_frame", id: "f1", index: -1 },
+    { op: "reorder_frame", id: "f1", index: 1.5 },
+    { op: "reorder_frame", id: "f1", index: "0" },
+  ])
+    assert.equal(
+      sceneApplyInput.safeParse({ ...base, ops: [op] }).success,
+      false,
+      `${JSON.stringify(op)} is refused by the schema`,
+    );
+});
+
 test("scene_outline answers one entry per frame and never a node body", async () => {
   const frames = Array.from({ length: 12 }, (_, index) =>
     frameOf(`frame-${index + 1}`, `Screen ${index + 1}`, [
@@ -708,6 +730,267 @@ test("a deck accepts the replace_scene escape hatch the canvas accepts", async (
     ["slide-2", "slide-1"],
     "the deck keeps the order the replacement named",
   );
+});
+
+test("scene_apply reorders frames globally, including locked and HTML frames, and the outline shows it", async () => {
+  const initial = {
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [
+      { id: "page-one", name: "One" },
+      { id: "page-two", name: "Two" },
+    ],
+    frames: [
+      { ...frameOf("home", "Home", [rectNode("n1")], 100), page: "page-one" },
+      {
+        id: "board",
+        name: "Board",
+        x: 0,
+        y: 0,
+        w: 390,
+        h: 640,
+        html: SOURCE_PAGE_HTML,
+        mode: "fluid",
+        page: "page-two",
+        locked: true,
+        delivery: "approved",
+        isInteractive: true,
+      },
+      { ...frameOf("locked", "Locked", [textNode("t1", "Approved")], 500), page: "page-two", locked: true },
+    ],
+    nodes: [{ ...looseNodeOf("note", 20, 700), page: "page-one", annotation: { kind: "note" } }],
+  } as unknown as Scene;
+  const snapshot = JSON.parse(JSON.stringify(initial)) as unknown as Scene;
+  const workspace = canvasWorkspace({ text: canonicalScene(initial) });
+  const { callTool } = await connect(workspace.backend);
+  const applied = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "frames-reorder",
+      ops: [
+        { op: "add_frame", frame: { ...frameOf("tail", "Tail", [rectNode("n9")], 900), page: "page-one" } },
+        { op: "reorder_frame", id: "board", index: 0 },
+        { op: "reorder_frame", id: "locked", index: 1 },
+        { op: "reorder_frame", id: "home", index: 3 },
+      ],
+    }),
+  );
+  assert.equal(applied.applied, 4, "the frame count includes the frame added earlier in the batch");
+  assert.deepEqual(
+    applied.boxes,
+    [{ id: "n9", frameId: "tail", x: 900, y: 0, w: 10, h: 10 }],
+    "only the added frame's node reports a box, never the reordering itself",
+  );
+  const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (outline.frames as ToolPayload[]).map((entry) => entry.id),
+    ["board", "locked", "tail", "home"],
+    "each index is the final global position in scene_outline.frames",
+  );
+  assert.deepEqual(outline.pages, [
+    { id: "page-one", name: "One", frameCount: 2, noteCount: 1 },
+    { id: "page-two", name: "Two", frameCount: 2, noteCount: 0 },
+  ]);
+  const readBoard = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board", includeHtml: true }));
+  const boardFrame = readBoard.frame as ToolPayload;
+  assert.equal(boardFrame.html, SOURCE_PAGE_HTML);
+  assert.equal(boardFrame.mode, "fluid");
+  assert.equal(boardFrame.page, "page-two");
+  assert.equal(boardFrame.locked, true);
+  assert.equal(boardFrame.delivery, "approved");
+  const readLocked = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "locked" }));
+  assert.equal((readLocked.frame as ToolPayload).page, "page-two");
+  assert.deepEqual(
+    ((readLocked.frame as ToolPayload).nodes as ToolPayload[]).map((node) => node.id),
+    ["t1"],
+  );
+  const stored = workspace.sceneOfDraft();
+  for (const id of ["home", "board", "locked"])
+    assert.deepEqual(
+      stored.frames.find((frame) => frame.id === id),
+      snapshot.frames.find((frame) => frame.id === id),
+      `frame ${id} keeps its geometry, metadata and page`,
+    );
+  assert.deepEqual(stored.pages, snapshot.pages, "the pages are untouched");
+  assert.deepEqual(stored.nodes, snapshot.nodes, "the canvas level is untouched");
+});
+
+test("reorder_frame refuses an unknown frame or an index past the frame count without writing", async () => {
+  const workspace = canvasWorkspace({
+    text: canvasText([frameOf("a", "A", [rectNode("a1")]), frameOf("b", "B", [])]),
+  });
+  const { callTool } = await connect(workspace.backend);
+  ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  const sceneBefore = canonicalScene(workspace.sceneOfDraft());
+  const unknown = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "reorder-unknown",
+      ops: [{ op: "reorder_frame", id: "ghost", index: 0 }],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(unknown.message, "unknown_frame");
+  assert.equal(unknown.opIndex, 0);
+  const outOfRange = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "reorder-index",
+      ops: [{ op: "reorder_frame", id: "a", index: 2 }],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(outOfRange.message, "invalid_arguments");
+  assert.equal(outOfRange.opIndex, 0);
+  assert.equal(canonicalScene(workspace.sceneOfDraft()), sceneBefore, "both refusals leave the scene untouched");
+  const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (outline.frames as ToolPayload[]).map((entry) => entry.id),
+    ["a", "b"],
+  );
+  assert.equal(outline.seq, 0);
+  assert.equal(
+    workspace.operations.filter((row) => row.result === "applied").length,
+    0,
+    "the refusals append no applied row",
+  );
+});
+
+test("a batch whose later reorder fails leaves the earlier reorder unapplied", async () => {
+  const workspace = canvasWorkspace({
+    text: canvasText([frameOf("a", "A", []), frameOf("b", "B", []), frameOf("c", "C", [])]),
+  });
+  const { callTool } = await connect(workspace.backend);
+  ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  const sceneBefore = canonicalScene(workspace.sceneOfDraft());
+  const rejected = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "reorder-atomic",
+      ops: [
+        { op: "reorder_frame", id: "a", index: 2 },
+        { op: "reorder_frame", id: "ghost", index: 0 },
+      ],
+    }),
+    "invalid_operation",
+  );
+  assert.equal(rejected.message, "unknown_frame");
+  assert.equal(rejected.opIndex, 1);
+  assert.equal(rejected.currentSeq, 0);
+  assert.equal(canonicalScene(workspace.sceneOfDraft()), sceneBefore, "the first reorder was rolled back");
+  assert.equal(
+    workspace.operations.filter((row) => row.result === "applied").length,
+    0,
+    "the refused batch applied no operation",
+  );
+  assert.equal(workspace.revisions.length, 1);
+  const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (outline.frames as ToolPayload[]).map((entry) => entry.id),
+    ["a", "b", "c"],
+  );
+  assert.equal(outline.seq, 0);
+});
+
+test("reorder_frame refuses a stale baseSeq and keeps the applied frame order", async () => {
+  const workspace = canvasWorkspace({
+    text: canvasText([frameOf("a", "A", []), frameOf("b", "B", []), frameOf("c", "C", [])]),
+  });
+  const { callTool } = await connect(workspace.backend);
+  const first = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "reorder-fresh",
+      ops: [{ op: "reorder_frame", id: "b", index: 0 }],
+    }),
+  );
+  const stale = refused(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: 0,
+      idempotencyKey: "reorder-stale",
+      ops: [{ op: "reorder_frame", id: "c", index: 0 }],
+    }),
+    "concurrent_edit",
+  );
+  assert.equal(stale.message, "base_sequence_is_stale");
+  assert.equal(stale.currentSeq, first.seq);
+  const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (outline.frames as ToolPayload[]).map((entry) => entry.id),
+    ["b", "a", "c"],
+  );
+  assert.equal(outline.seq, 1);
+  assert.equal(workspace.operations.length, 1);
+  assert.equal(workspace.revisions.length, 2);
+});
+
+test("a replayed reorder_frame batch applies the frame order once", async () => {
+  const workspace = canvasWorkspace({
+    text: canvasText([frameOf("a", "A", []), frameOf("b", "B", []), frameOf("c", "C", [])]),
+  });
+  const { callTool } = await connect(workspace.backend);
+  const batch = {
+    artifactId: ARTIFACT,
+    baseSeq: 0,
+    idempotencyKey: "reorder-replay",
+    ops: [
+      { op: "reorder_frame", id: "a", index: 1 },
+      { op: "reorder_frame", id: "c", index: 0 },
+    ],
+  };
+  const first = ok(await callTool("scene_apply", batch));
+  const replay = ok(await callTool("scene_apply", batch));
+  assert.deepEqual(
+    [replay.replayed, replay.seq, replay.applied, replay.revisionId],
+    [true, first.seq, first.applied, first.revisionId],
+    "the replay answers the stored batch without applying it again",
+  );
+  assert.deepEqual(replay.boxes, []);
+  const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (outline.frames as ToolPayload[]).map((entry) => entry.id),
+    ["c", "b", "a"],
+    "reapplying the batch would have changed the order again",
+  );
+  assert.equal(workspace.operations.length, 1, "the replay adds no row");
+  assert.equal(workspace.revisions.length, 2, "the replay publishes nothing new");
+});
+
+test("reorder_frame reorders a deck's slides and the outline reads the new order", async () => {
+  const frames = [
+    frameOf("slide-1", "One", [rectNode("s1")], 0),
+    frameOf("slide-2", "Two", [rectNode("s2")], 200),
+    frameOf("slide-3", "Three", [rectNode("s3")], 400),
+  ];
+  const workspace = canvasWorkspace({ kind: "deck", text: canvasText(frames) });
+  const { callTool } = await connect(workspace.backend);
+  const before = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (before.frames as ToolPayload[]).map((entry) => entry.id),
+    ["slide-1", "slide-2", "slide-3"],
+  );
+  const applied = ok(
+    await callTool("scene_apply", {
+      artifactId: ARTIFACT,
+      baseSeq: before.seq,
+      idempotencyKey: "deck-slide-order",
+      ops: [{ op: "reorder_frame", id: "slide-3", index: 0 }],
+    }),
+  );
+  assert.equal(applied.applied, 1);
+  const outline = ok(await callTool("scene_outline", { artifactId: ARTIFACT }));
+  assert.deepEqual(
+    (outline.frames as ToolPayload[]).map((entry) => entry.id),
+    ["slide-3", "slide-1", "slide-2"],
+    "the deck's slides follow the frame order",
+  );
+  const read = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "slide-3" }));
+  assert.equal((read.frame as ToolPayload).name, "Three");
 });
 
 test("the scene tools refuse an artifact the caller does not own", async () => {

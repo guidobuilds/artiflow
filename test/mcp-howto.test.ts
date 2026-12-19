@@ -160,6 +160,21 @@ test("the scenes topic says how a Design is born, with an example the validator 
   assert.equal(raw.frames[0]?.nodes?.[0]?.type, "text", "the example's node is the text one");
 });
 
+test("the scenes topic documents reorder_frame with its final global index and example", () => {
+  const scenes = HOWTO_TOPICS.find((topic) => topic.id === "scenes");
+  assert.ok(scenes, "the scenes topic exists");
+  assert.ok(scenes.body.includes("reorder_frame"), "the scene operations list includes reorder_frame");
+  assert.match(scenes.body, /scene_outline\.frames order at the moment the operation applies/);
+  assert.ok(
+    scenes.body.includes('`{"op":"reorder_frame","id":"checkout","index":0}`'),
+    "the topic carries a reorder_frame example",
+  );
+  assert.match(scenes.body, /HTML artboards alike/);
+  assert.match(scenes.body, /deck[^.]*slides/i);
+  assert.match(scenes.body, /geometry, metadata and page[^.]*locked/i);
+  assert.equal(scenes.body.includes("eight frame operations"), false, "the operation count is not stale");
+});
+
 test("the workflow topic teaches the flow of each kind and the rules that go with it", () => {
   const workflow = HOWTO_TOPICS.find((topic) => topic.id === "workflow");
   assert.ok(workflow, "the workflow topic exists, so a host with no skill installed learns the flow");

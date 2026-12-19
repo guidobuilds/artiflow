@@ -218,6 +218,7 @@ export const sceneOp = z.discriminatedUnion("op", [
     ops: z.array(artboardOp).min(1).max(ARTBOARD_OP_MAX_OPS),
   }),
   z.object({ op: z.literal("remove_frame"), id: sceneId }),
+  z.object({ op: z.literal("reorder_frame"), id: sceneId, index: z.number().int().min(0) }),
   z.object({ op: z.literal("add_node"), frameId: sceneId, node: sceneNode }),
   z.object({ op: z.literal("update_node"), id: sceneId, props: sceneNodePatch }),
   z.object({
