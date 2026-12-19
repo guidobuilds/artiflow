@@ -1,4 +1,6 @@
 import type {
+  EditAnnouncementRecord,
+  EditAnnouncementTarget,
   GenerationFailure,
   GenerationKind,
   GenerationRequestOperation,
@@ -79,6 +81,23 @@ export type GenerationCreateSessionInput = {
 export type GenerationCreateSessionOutcome =
   { outcome: "written"; session: GenerationSessionRecord } | { outcome: "refused"; failure: GenerationFailure };
 
+export type EditAnnouncementWriteInput = {
+  record: EditAnnouncementRecord;
+  now: Date;
+};
+
+export type EditAnnouncementLookup = {
+  artifactId: string;
+  tabId: string;
+  ownerId: string;
+};
+
+export type EditAnnouncementStore = {
+  write(input: EditAnnouncementWriteInput): Promise<EditAnnouncementRecord>;
+  read(input: EditAnnouncementLookup): Promise<EditAnnouncementRecord | null>;
+  clear(input: EditAnnouncementLookup): Promise<void>;
+};
+
 export type GenerationStore = {
   claimRequest(input: {
     ownerId: string;
@@ -114,3 +133,5 @@ export type GenerationStore = {
   ): Promise<boolean>;
   releaseBatch(input: GenerationBatchRef): Promise<void>;
 };
+
+export type { EditAnnouncementTarget };

@@ -2,9 +2,24 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { createServer } from "vite";
 
 import { navigationShortcutOf, type CanvasNavigationPress } from "../apps/dashboard/src/canvas/canvas-navigation.ts";
+
+const shortcutServer = await createServer({
+  configFile: fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url)),
+  appType: "custom",
+  server: { middlewareMode: true },
+  logLevel: "silent",
+});
+const shortcutModule = (await shortcutServer.ssrLoadModule("/src/canvas/hooks/useCanvasNavigationShortcuts.ts")) as {
+  editableTarget: (target: EventTarget | null) => boolean;
+  shortcutBlocked: (target: EventTarget | null) => boolean;
+};
+after(async () => {
+  await shortcutServer.close();
+});
 
 const CANVAS_DIR = fileURLToPath(new URL("../apps/dashboard/src/canvas/", import.meta.url));
 const read = (name: string): string => readFileSync(join(CANVAS_DIR, name), "utf8");
@@ -107,6 +122,40 @@ test("R3 the reader registers navigation shortcuts and nothing else", () => {
     /useCanvasNavigationShortcuts\(\{\s*enabled: route\.view === "canvas" && !compareActive\(route\.revision, route\.compare\) && canvas\.interaction === null,\s*stepFrame: navigation\.stepFrame,\s*\}\)/,
     "the reading shortcuts turn off while comparing, over Focus or Play and inside a live artboard",
   );
+});
+
+test("R3b a select combobox is editable while listbox roles alone do not block shortcuts", () => {
+  class FakeTarget {
+    readonly role: string;
+    readonly isContentEditable = false;
+    constructor(role: string) {
+      this.role = role;
+    }
+    closest(selector: string) {
+      const parts = selector.split(",").map((part) => part.trim());
+      if (this.role === "combobox" && parts.includes('[role="combobox"]')) return this;
+      if (this.role === "listbox" && parts.includes('[role="listbox"]')) return this;
+      if (this.role === "dialog" && parts.includes('[role="dialog"]')) return this;
+      if (this.role === "menu" && parts.includes('[role="menu"]')) return this;
+      return null;
+    }
+  }
+  const globals = globalThis as { HTMLElement?: unknown };
+  const original = globals.HTMLElement;
+  globals.HTMLElement = FakeTarget;
+  try {
+    const combobox = new FakeTarget("combobox") as unknown as EventTarget;
+    const listbox = new FakeTarget("listbox") as unknown as EventTarget;
+    const option = new FakeTarget("option") as unknown as EventTarget;
+    assert.equal(shortcutModule.editableTarget(combobox), true);
+    assert.equal(shortcutModule.shortcutBlocked(combobox), true);
+    assert.equal(shortcutModule.editableTarget(listbox), false);
+    assert.equal(shortcutModule.shortcutBlocked(listbox), false);
+    assert.equal(shortcutModule.editableTarget(option), false);
+    assert.equal(shortcutModule.shortcutBlocked(option), false);
+  } finally {
+    globals.HTMLElement = original;
+  }
 });
 
 test("R4 the reader shortcut map answers only navigation keys", () => {

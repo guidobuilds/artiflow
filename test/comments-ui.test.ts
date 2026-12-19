@@ -99,10 +99,26 @@ test("every editor chrome, selection and comment action uses the shared noninter
   );
   assert.match(toolbar, /blockTypes\.map/, "the text style menu lists the block types");
   assert.match(toolbar, /icon=\{block\.icon\}/, "dropdown options have visible names and icons");
+  assert.match(toolbar, /<DropdownMenuRadioGroup value=\{blockLabel\}>/);
+  assert.match(toolbar, /<DropdownMenuRadioItem[\s\S]*?value=\{block\.label\}[\s\S]*?icon=\{block\.icon\}/);
   assert.ok(
     toolbar.indexOf("<DropdownMenuSeparator") < toolbar.lastIndexOf(">\n                Divider\n"),
     "Divider sits at the end of the text style menu after a separator",
   );
+  const interiorToolbar = read("../apps/dashboard/src/canvas/interior-text-toolbar.tsx");
+  assert.match(interiorToolbar, /<DropdownMenuRadioGroup value=\{styleValue\}>/);
+  assert.match(
+    interiorToolbar,
+    /<DropdownMenuRadioGroup value=\{align\.id\}>/,
+    "alignment marks the current value as a radio item",
+  );
+  assert.doesNotMatch(interiorToolbar, /align\?\.id/);
+  assert.match(
+    interiorToolbar,
+    /<DropdownMenuRadioGroup value=\{list\?\.id \?\? ""\}>/,
+    "lists mark the current value as a radio item",
+  );
+  assert.equal(interiorToolbar.includes("DropdownMenuCheckboxItem"), false);
   const icon = read("../apps/dashboard/src/components/ui/icon.tsx");
   assert.match(
     icon,

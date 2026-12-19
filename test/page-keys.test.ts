@@ -58,8 +58,12 @@ test("no key acts while writing in a field", () => {
   const input = Object.assign(new EventTarget(), { tagName: "INPUT" });
   const textarea = Object.assign(new EventTarget(), { tagName: "TEXTAREA" });
   const select = Object.assign(new EventTarget(), { tagName: "SELECT" });
+  const combobox = Object.assign(new EventTarget(), {
+    tagName: "BUTTON",
+    closest: (selector: string) => (selector.includes("combobox") ? {} : null),
+  });
   const editable = Object.assign(new EventTarget(), { isContentEditable: true });
-  for (const target of [input, textarea, select, editable]) {
+  for (const target of [input, textarea, select, combobox, editable]) {
     for (const value of ["c", "r", "?", "1", "p", "f"]) {
       assert.equal(pageKeyAction(key(value, { target }), playingPage), "ignore", `${value} is ignored in a field`);
     }

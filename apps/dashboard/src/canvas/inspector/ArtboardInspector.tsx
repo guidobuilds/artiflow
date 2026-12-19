@@ -3,6 +3,8 @@ import { useRef, useState } from "react";
 import type { ControlState } from "@artiflow/domain/artifact-controls";
 import type { ScenePage } from "@artiflow/domain/scene";
 
+import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 
@@ -11,7 +13,6 @@ import { ARTBOARD_EXPORT_SCALES, type ArtboardExportScale } from "../artboard-ex
 import { canvasSearch } from "../../route-search.ts";
 
 const SECTION_TITLE = "mt-[18px] mb-2 text-[13px] font-semibold";
-const FIELD = "h-10 w-full rounded-[9px] border border-line-strong bg-bg px-3 text-[13px] text-fg disabled:opacity-50";
 const VALUE = "flex h-[34px] items-center gap-2 rounded-[8px] bg-surface px-2.5 text-[13px] font-mono text-fg";
 
 export function ArtboardInspector({
@@ -111,23 +112,17 @@ export function ArtboardInspector({
                 aria-label={arrangeBlocked === undefined ? undefined : `Page: ${arrangeBlocked}`}
                 className="flex h-10 items-center gap-2 rounded-[9px] border border-line-strong px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               >
-                <label className="flex-1 text-[13px] text-fg-muted" htmlFor="canvas-artboard-page">
-                  Page
-                </label>
-                <select
+                <span className="shrink-0 text-[13px] text-fg-muted">Page</span>
+                <Select
                   id="canvas-artboard-page"
-                  aria-label="Page"
-                  className="h-8 flex-none cursor-pointer rounded-[7px] bg-transparent px-1.5 text-[13px] text-fg disabled:cursor-not-allowed disabled:opacity-50"
+                  label="Page"
+                  className="h-8 w-auto min-w-0 flex-1 border-0 bg-transparent px-1.5 disabled:pointer-events-none"
                   value={pageId}
+                  options={pages.map((entry) => ({ value: entry.id, label: entry.name }))}
+                  search={pages.length > 8 ? "Search pages" : undefined}
                   disabled={arrangeBlocked !== undefined || pages.length < 2}
-                  onChange={(event) => onMoveToPage(event.target.value)}
-                >
-                  {pages.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => onMoveToPage(next)}
+                />
               </div>
             </TooltipTrigger>
             <TooltipContent side="bottom">{arrangeBlocked ?? "Page"}</TooltipContent>
@@ -149,18 +144,18 @@ export function ArtboardInspector({
         <section aria-label="Export">
           <h3 className={SECTION_TITLE}>Export</h3>
           <div className="flex items-center gap-2">
-            <select
-              aria-label="Export scale"
-              className={`${FIELD} w-[72px]`}
-              value={scale}
-              onChange={(event) => setScale(Number(event.target.value) as ArtboardExportScale)}
-            >
+            <Segmented label="Export scale" className="grid min-w-0 flex-1 grid-cols-2">
               {ARTBOARD_EXPORT_SCALES.map((entry) => (
-                <option key={entry} value={entry}>
+                <SegmentedItem
+                  key={entry}
+                  pressed={scale === entry}
+                  className="w-full justify-center @max-[681px]:h-11"
+                  onClick={() => setScale(entry)}
+                >
                   {entry}x
-                </option>
+                </SegmentedItem>
               ))}
-            </select>
+            </Segmented>
             <ToolbarButton
               label="Download PNG"
               icon="down"

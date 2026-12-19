@@ -114,7 +114,7 @@ test("a pinned revision turns every write surface off and keeps reading on", () 
 test("the editor keeps one version list and opens it in the shared panel", () => {
   const page = read(`${SRC}/EditorPage.tsx`);
   assert.doesNotMatch(page, /RevisionChrome|RevisionBanner/);
-  assert.doesNotMatch(page, /<select/, "the editor grows no second revision picker");
+  assert.doesNotMatch(page, /<select|<option/, "the editor grows no second revision picker or native options");
   assert.match(page, /import \{ VersionHistoryPanel \} from "@\/revisions\/version-history-panel\.tsx";/);
   assert.match(page, /<VersionHistoryPanel[\s\S]*?versions=\{history\.versions\}/);
   assert.match(page, /status=\{history\.status\}/);

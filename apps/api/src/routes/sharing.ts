@@ -706,7 +706,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       const encoded = encodeURIComponent(token);
       const pageId = plan.kind === "canvas" ? plan.page : null;
       const live =
-        generated === null || generated.snapshot.generation.status !== "active" || plan.kind !== "canvas"
+        generated === null || generated.snapshot.generation?.status !== "active" || plan.kind !== "canvas"
           ? undefined
           : {
               reservations: liveReservationsOf(generated.snapshot, generated.scene, pageId),

@@ -23,6 +23,7 @@ import { isResolvableLocator } from "@artiflow/domain/scene-overrides";
 
 import { Button } from "@/components/ui/button.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
+import { Select } from "@/components/ui/select.tsx";
 
 import {
   KIND_LABEL,
@@ -32,6 +33,11 @@ import {
   tokenValueInput,
   ComponentBlock,
 } from "./design-system-parts.tsx";
+
+const KIND_OPTIONS = Object.entries(KIND_LABEL).map(([value, label]) => ({
+  value: value as DesignToken["kind"],
+  label,
+}));
 
 export function DesignSystemPanel({
   scene,
@@ -178,21 +184,16 @@ export function DesignSystemPanel({
             </p>
           ) : (
             <div className="canvas-system-add" role="group" aria-label="Add a token">
-              <label className="canvas-field">
+              <div className="canvas-field">
                 <span>Kind</span>
-                <select
-                  aria-label="Token kind"
+                <Select
+                  label="Token kind"
                   disabled={disabled}
                   value={kind}
-                  onChange={(event) => setKind(event.target.value as DesignToken["kind"])}
-                >
-                  {Object.entries(KIND_LABEL).map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={KIND_OPTIONS}
+                  onChange={(next) => setKind(next)}
+                />
+              </div>
               <label className="canvas-field">
                 <span>Name</span>
                 <input

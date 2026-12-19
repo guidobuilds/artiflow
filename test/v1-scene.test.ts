@@ -513,6 +513,7 @@ test("apply answers the applied batch with the new sequence and the box it publi
     publishFailure: null,
     boxes: [{ id: NODE, frameId: FRAME, x: 10, y: 20, w: 100, h: 60 }],
     violations: [],
+    notices: [{ code: "edit_unannounced" }],
   });
   assert.equal(world.drafts.get(CANVAS)?.seq, 1, "the draft sequence advanced once");
   const revision = world.revisions.find((row) => row.id === revisionId);

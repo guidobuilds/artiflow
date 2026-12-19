@@ -128,20 +128,18 @@ test("only the seventeen read tools declare readOnlyHint", async () => {
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 23, "the registry holds forty tools: seventeen reads and twenty-three writers");
-  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-three");
-  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-three");
-  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-three");
-  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-three");
-  assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-three");
-  assert.ok(
-    others.includes("artifact_generation_start"),
-    "starting a session writes, so it is one of the twenty-three",
-  );
+  assert.equal(others.length, 24, "the registry holds forty-one tools: seventeen reads and twenty-four writers");
+  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-four");
+  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-four");
+  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-four");
+  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-four");
+  assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-four");
+  assert.ok(others.includes("artifact_generation_start"), "starting a session writes, so it is one of the twenty-four");
   assert.ok(
     others.includes("artifact_generation_update"),
-    "updating a session writes, so it is one of the twenty-three",
+    "updating a session writes, so it is one of the twenty-four",
   );
+  assert.ok(others.includes("artifact_edit_announce"), "announcing an edit writes, so it is one of the twenty-four");
   for (const name of others)
     assert.equal(
       (tools.find((tool) => tool.name === name) as { annotations?: Record<string, unknown> }).annotations,

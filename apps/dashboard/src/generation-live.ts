@@ -15,6 +15,31 @@ export type GenerationLiveReservation = {
 
 export type GenerationLiveIntent = { label: string; reservationId?: string } | null;
 
+export type GenerationLiveAnnouncementPlacement = {
+  pageId?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type GenerationLiveAnnouncementTarget =
+  | { kind: "insert-block"; afterBlockId?: string }
+  | { kind: "replace-block"; blockId: string }
+  | { kind: "add-frame"; pageId?: string; placement?: GenerationLiveAnnouncementPlacement }
+  | { kind: "edit-frame"; frameId: string }
+  | { kind: "move-frame"; frameId: string };
+
+export type GenerationLiveAnnouncement = {
+  announcementId: string;
+  artifactId: string;
+  tabId: string;
+  kind: "markdown" | "canvas";
+  target: GenerationLiveAnnouncementTarget;
+  createdAt: string;
+  expiresAt: string;
+};
+
 export type GenerationLiveGeneration = {
   sessionId: string;
   artifactId: string;
@@ -70,8 +95,9 @@ export type GenerationLiveShareable =
 export type GenerationLiveSnapshot = {
   progressSeq: number;
   shareableSeq: number;
-  generation: GenerationLiveGeneration;
-  shareable: GenerationLiveShareable;
+  generation: GenerationLiveGeneration | null;
+  shareable: GenerationLiveShareable | null;
+  announcement?: GenerationLiveAnnouncement | null;
 };
 
 export type GenerationLiveParseResult<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -166,6 +192,74 @@ const parseFrame = (value: unknown): GenerationLiveShareableFrame | null => {
   return { frameId, htmlDigest, origin };
 };
 
+const parseAnnouncementPlacement = (value: unknown): GenerationLiveAnnouncementPlacement | null | undefined => {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return null;
+  const { pageId, x, y, w, h } = value;
+  if (pageId !== undefined && !isString(pageId)) return null;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof w !== "number" ||
+    typeof h !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(w) ||
+    !Number.isFinite(h) ||
+    w <= 0 ||
+    h <= 0
+  )
+    return null;
+  return { ...(pageId === undefined ? {} : { pageId }), x, y, w, h };
+};
+
+const parseAnnouncementTarget = (value: unknown): GenerationLiveAnnouncementTarget | null => {
+  if (!isRecord(value) || !isString(value.kind)) return null;
+  if (value.kind === "insert-block") {
+    if (value.afterBlockId !== undefined && !isString(value.afterBlockId)) return null;
+    return { kind: "insert-block", ...(value.afterBlockId === undefined ? {} : { afterBlockId: value.afterBlockId }) };
+  }
+  if (value.kind === "replace-block") {
+    if (!isString(value.blockId)) return null;
+    return { kind: "replace-block", blockId: value.blockId };
+  }
+  if (value.kind === "add-frame") {
+    if (value.pageId !== undefined && !isString(value.pageId)) return null;
+    const placement = parseAnnouncementPlacement(value.placement);
+    if (placement === null) return null;
+    return {
+      kind: "add-frame",
+      ...(value.pageId === undefined ? {} : { pageId: value.pageId }),
+      ...(placement === undefined ? {} : { placement }),
+    };
+  }
+  if (value.kind === "edit-frame" || value.kind === "move-frame") {
+    if (!isString(value.frameId)) return null;
+    return { kind: value.kind, frameId: value.frameId };
+  }
+  return null;
+};
+
+const parseAnnouncement = (value: unknown): GenerationLiveAnnouncement | null | undefined => {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const { announcementId, artifactId, tabId, kind, target, createdAt, expiresAt } = value;
+  if (
+    !isString(announcementId) ||
+    announcementId.length === 0 ||
+    !isString(artifactId) ||
+    artifactId.length === 0 ||
+    !isString(tabId) ||
+    tabId.length === 0
+  )
+    return undefined;
+  if (kind !== "markdown" && kind !== "canvas") return undefined;
+  if (!isString(createdAt) || !isString(expiresAt)) return undefined;
+  const parsedTarget = parseAnnouncementTarget(target);
+  if (parsedTarget === null) return undefined;
+  return { announcementId, artifactId, tabId, kind, target: parsedTarget, createdAt, expiresAt };
+};
+
 const parseShareable = (kind: "markdown" | "canvas", value: unknown): GenerationLiveShareable | null => {
   if (!isRecord(value) || value.kind !== kind) return null;
   if (kind === "markdown") {
@@ -201,6 +295,22 @@ export function parseGenerationLiveSnapshot(value: unknown): GenerationLiveParse
   if (!isRecord(value)) return { ok: false, reason: "snapshot_not_object" };
   if (!isNonNegativeInt(value.progressSeq) || !isNonNegativeInt(value.shareableSeq))
     return { ok: false, reason: "snapshot_sequences_invalid" };
+  const announcement = parseAnnouncement(value.announcement);
+  if (announcement === undefined) return { ok: false, reason: "snapshot_announcement_invalid" };
+  if (value.generation === null) {
+    if (value.shareable !== null && value.shareable !== undefined)
+      return { ok: false, reason: "snapshot_shareable_invalid" };
+    return {
+      ok: true,
+      value: {
+        progressSeq: value.progressSeq,
+        shareableSeq: value.shareableSeq,
+        generation: null,
+        shareable: null,
+        announcement,
+      },
+    };
+  }
   if (!isRecord(value.generation)) return { ok: false, reason: "snapshot_generation_invalid" };
   const generationRecord = value.generation;
   const {
@@ -266,6 +376,7 @@ export function parseGenerationLiveSnapshot(value: unknown): GenerationLiveParse
         closedAt,
       },
       shareable,
+      announcement,
     },
   };
 }
@@ -334,9 +445,16 @@ export type GenerationLiveUpdate = {
   lastEventId: string | null;
 };
 
+const announcementKeyOf = (snapshot: GenerationLiveSnapshot): string => {
+  const announcement = snapshot.announcement;
+  if (announcement === undefined || announcement === null) return "";
+  return `${announcement.announcementId}|${announcement.expiresAt}|${JSON.stringify(announcement.target)}`;
+};
+
 export class GenerationLiveTracker {
   private lastProgress: number | null = null;
   private lastShareable: number | null = null;
+  private lastAnnouncement: string | null = null;
   private lastId: string | null = null;
 
   constructor(lastEventId?: string | number | null) {
@@ -356,9 +474,11 @@ export class GenerationLiveTracker {
   }
 
   accept(snapshot: GenerationLiveSnapshot): GenerationLiveUpdate {
+    const announcement = announcementKeyOf(snapshot);
     if (this.lastProgress === null) {
       this.lastProgress = snapshot.progressSeq;
       this.lastShareable = snapshot.shareableSeq;
+      this.lastAnnouncement = announcement;
       this.lastId = String(snapshot.progressSeq);
       return {
         accepted: true,
@@ -386,7 +506,12 @@ export class GenerationLiveTracker {
         lastEventId: this.lastId,
       };
     }
-    if (snapshot.progressSeq === priorProgress && priorShareable !== null && snapshot.shareableSeq === priorShareable) {
+    if (
+      snapshot.progressSeq === priorProgress &&
+      priorShareable !== null &&
+      snapshot.shareableSeq === priorShareable &&
+      announcement === this.lastAnnouncement
+    ) {
       return {
         accepted: false,
         duplicate: true,
@@ -400,6 +525,7 @@ export class GenerationLiveTracker {
     const gap = snapshot.progressSeq > priorProgress + 1;
     this.lastProgress = snapshot.progressSeq;
     this.lastShareable = snapshot.shareableSeq;
+    this.lastAnnouncement = announcement;
     this.lastId = String(snapshot.progressSeq);
     return {
       accepted: true,

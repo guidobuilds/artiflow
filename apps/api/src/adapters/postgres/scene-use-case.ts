@@ -7,6 +7,7 @@ import type { Database } from "./db/client.ts";
 import { drizzleDocumentStore } from "./documents-store.ts";
 import { selectReadRevision } from "./comments-repo.ts";
 import { drizzleGenerationStore } from "./generation-store.ts";
+import { drizzleEditAnnouncementStore } from "./announcement-store.ts";
 
 export function sceneUseCaseOf(database: Database, artifactStore: ArtifactStore): SceneUseCase {
   const db = database.db;
@@ -14,6 +15,7 @@ export function sceneUseCaseOf(database: Database, artifactStore: ArtifactStore)
     documents: drizzleDocumentStore(database),
     artifactStore,
     generation: drizzleGenerationStore(database),
+    announcements: drizzleEditAnnouncementStore(database),
     readRevision: async ({ ownerId, artifactId, revisionId }) =>
       (await selectReadRevision(db, ownerId, artifactId, revisionId)) ?? null,
     ownedArtifact: async ({ ownerId, artifactId }) => {

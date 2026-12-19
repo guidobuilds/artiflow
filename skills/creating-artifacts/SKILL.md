@@ -80,7 +80,7 @@ creating or changing a Design or a deck, and it carries the steps from the first
    outline when you need to find a block again.
 5. Change existing text by block or by line, never by re-uploading the whole document: guarded block
    operations for structure and content, or `artifact_get_markdown` and `artifact_edit_lines` for a
-   line patch.
+   line patch.<!-- harness:mcp-only --> Before changing an existing document, call `artifact_edit_announce` with the target you are about to touch: `insert-block` (with `afterBlockId` when known) or `replace-block` (with `blockId`). The person then sees the Agent cursor and the blinking spot inside the document before the batch lands; the announcement expires after thirty seconds and clears when the batch applies. The one-line chat message accompanies that visual announcement and never replaces it.<!-- /harness -->
 6. When the person did not ask you to change the text, propose the edit instead of applying it.
 
 ## A progressive Doc or Design
@@ -107,9 +107,11 @@ whole-document revisions. Read `howto` topic `progressive` before the first call
    retry only the pending ones; never recreate or rename it. Read `artifact_generation_get` only when
    a reply was lost or the plan needs reconciliation.
 
+Creating a new Doc or Design already shows the person the Agent cursor and a subtle blink inside the artifact: pending reservations, the active intent and each delivered section or screen carry that visual language without prose labels. Say in one line in the chat what you added; that line accompanies the visual signal and never replaces it.
+
 ## The rules that keep it honest
 
-1. A new Doc or Design is born early as its plan of pending sections or screens as soon as its title and kind are known, before drafting or research, and its link is available before the first section or screen is written; deliver each reservation once as soon as it is ready, alone or with other ready ones, and say in one line what you added between calls.
+1. A new Doc or Design is born early as its plan of pending sections or screens as soon as its title and kind are known, before drafting or research, and its link is available before the first section or screen is written; deliver each reservation once as soon as it is ready, alone or with other ready ones, and say in one line what you added between calls. Before you change an existing artifact, announce where you are about to write so the person sees the Agent cursor and a subtle blink inside it; a one-line chat message accompanies that visual announcement and never replaces it, and what the person reads never mentions ids, tools or mechanism.
 2. Tell the person what changed on the artifact and include its link, never the mechanism: no ids, no sequence numbers, no tool names.
 3. Read the comments a person left before you change what they point at, and answer them in their thread.
 4. When a write is refused because the artifact moved, the person's version wins: re-read it, rebuild only your own change on top of it, never force or overwrite theirs, and say in one line what you kept; the guide the refusal names says how.

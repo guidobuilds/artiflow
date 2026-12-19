@@ -59,6 +59,7 @@ import type {
   McpFrameHtmlChange,
   McpGenerationBatch,
   McpGenerationBlock,
+  McpNotice,
   McpPublishState,
 } from "./ports.ts";
 import { versionStateOf, type VersionState } from "./constants.ts";
@@ -754,6 +755,7 @@ export type SceneApplyValue = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames?: McpFrameHtmlChange[];
+  notices?: readonly McpNotice[];
   stored?: boolean;
   generation?: McpGenerationBatch;
 };
@@ -800,6 +802,9 @@ export async function sceneApplyOf(
       ...(applied.value.frames === undefined || applied.value.frames.length === 0
         ? {}
         : { frames: applied.value.frames }),
+      ...(applied.value.notices === undefined || applied.value.notices.length === 0
+        ? {}
+        : { notices: applied.value.notices }),
       ...(applied.value.stored === undefined ? {} : { stored: applied.value.stored }),
       ...(applied.value.generation === undefined ? {} : { generation: applied.value.generation }),
     },

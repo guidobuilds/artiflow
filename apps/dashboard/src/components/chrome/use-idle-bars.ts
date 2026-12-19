@@ -57,7 +57,9 @@ const domBlockers = (active: boolean): IdleBarsBlockers => {
   return {
     active,
     panel: doc?.querySelector("[data-artifact-frame] aside") !== null && doc !== undefined,
-    menu: doc?.querySelector('[role="menu"], [aria-label="Selection actions"]') !== null && doc !== undefined,
+    menu:
+      doc?.querySelector('[role="menu"], [role="combobox"][aria-expanded="true"], [aria-label="Selection actions"]') !==
+        null && doc !== undefined,
     window: doc?.querySelector('[role="dialog"]') !== null && doc !== undefined,
     composer: doc?.querySelector("[data-comment-draft]") !== null && doc !== undefined,
     focusInBars: focused !== null && focused.closest("[data-artifact-bar], [role='toolbar']") !== null,

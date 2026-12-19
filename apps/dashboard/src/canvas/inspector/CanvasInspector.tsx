@@ -1,7 +1,14 @@
 import type { ControlState } from "@artiflow/domain/artifact-controls";
+
+import { Select } from "@/components/ui/select.tsx";
+
 import type { InteriorEdits } from "../hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "../hooks/useInteriorSession.ts";
-import { InteriorProperties, type InteriorExportRequest } from "../interior-properties.ts";
+import {
+  InteriorProperties,
+  type InteriorExportRequest,
+  type InteriorPropertiesRenderSelect,
+} from "../interior-properties.ts";
 import type { ScenePage, Scene, SceneNode } from "@artiflow/domain/scene";
 import { ArtboardInspector } from "./ArtboardInspector.tsx";
 import { ElementInspector } from "./ElementInspector.tsx";
@@ -12,6 +19,56 @@ import { updateStrokeNode } from "../pencil.ts";
 import { SceneAutosave } from "../scene-autosave.ts";
 
 const noop = (): void => {};
+
+const DIRECTION_PATHS: Record<string, string> = {
+  row: "M5 12h14M13 6l6 6-6 6",
+  column: "M12 5v14M6 13l6 6 6-6",
+  "row-reverse": "M19 12H5M11 6l-6 6 6 6",
+  "column-reverse": "M12 19V5M6 11l6-6 6 6",
+};
+
+function DirectionLead({ value }: { value: string }) {
+  const path = DIRECTION_PATHS[value];
+  if (path === undefined) return null;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      className="size-4"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+const renderInteriorSelect: InteriorPropertiesRenderSelect = ({
+  name,
+  label,
+  value,
+  placeholder,
+  options,
+  disabled,
+  onChange,
+}) => (
+  <Select
+    label={label}
+    value={value}
+    placeholder={placeholder}
+    options={options.map((option) => ({
+      ...option,
+      ...(name === "direction" && DIRECTION_PATHS[option.value] !== undefined
+        ? { lead: <DirectionLead value={option.value} /> }
+        : {}),
+    }))}
+    disabled={disabled}
+    onChange={onChange}
+  />
+);
 
 export function CanvasInspector({
   inspectorShown,
@@ -118,6 +175,7 @@ export function CanvasInspector({
           exportError={interiorExport.error}
           onPatch={(ops) => requestInteriorPatch(interiorPanelNode.id, ops)}
           onExport={(request) => void runInteriorExport(request)}
+          renderSelect={renderInteriorSelect}
         />
       )}
     </ElementInspector>

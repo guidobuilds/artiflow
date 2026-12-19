@@ -24,7 +24,7 @@ export type DeckKeyOptions = {
 };
 
 const TYPING_OR_OVERLAY =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="dialog"], [role="alertdialog"]';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="menu"], [role="dialog"], [role="alertdialog"]';
 const ARROW_OWNER = '[role="toolbar"], [role="listbox"]';
 
 const closestOf = (target: EventTarget | null, selector: string): boolean => {

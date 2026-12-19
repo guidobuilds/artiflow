@@ -1,4 +1,4 @@
-import { createElement, useState, type ReactElement } from "react";
+import { createElement, useRef, useState, type ReactElement } from "react";
 import type { InteriorFailure, InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import {
   INTERIOR_EDIT_MAX_TEXT_BYTES,
@@ -192,6 +192,27 @@ export type InteriorExportRequest = {
   readonly scale: ArtboardExportScale;
 };
 
+export type InteriorPropertiesSelectName = "direction" | "align" | "justify";
+
+export type InteriorPropertiesSelectOption = {
+  readonly value: string;
+  readonly label: string;
+  readonly separated?: boolean;
+  readonly muted?: boolean;
+};
+
+export type InteriorPropertiesSelectInput = {
+  readonly name: InteriorPropertiesSelectName;
+  readonly label: string;
+  readonly value: string;
+  readonly placeholder?: string;
+  readonly options: readonly InteriorPropertiesSelectOption[];
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+};
+
+export type InteriorPropertiesRenderSelect = (input: InteriorPropertiesSelectInput) => ReactElement;
+
 export type InteriorPropertiesMarkupProps = {
   readonly view: InteriorPropertiesView;
   readonly exportView: InteriorExportView;
@@ -201,6 +222,7 @@ export type InteriorPropertiesMarkupProps = {
   readonly onExportTarget: (target: ArtboardExportTarget) => void;
   readonly onExportScale: (scale: ArtboardExportScale) => void;
   readonly onExport: () => void;
+  readonly renderSelect: InteriorPropertiesRenderSelect;
 };
 
 const commitOnEnter =
@@ -236,34 +258,38 @@ const fieldOf = (
 
 const selectOf = (
   props: InteriorPropertiesMarkupProps,
-  key: "direction" | "align" | "justify",
+  key: InteriorPropertiesSelectName,
   label: string,
   options: readonly string[],
-): ReactElement =>
-  createElement(
-    "label",
+): ReactElement => {
+  const selectOptions = options.map((option) => ({
+    value: option,
+    label: option === "" ? "From artboard" : option,
+    ...(option === "" ? { separated: true, muted: true } : {}),
+  }));
+  const raw = props.view.draft[key];
+  const hasEmpty = options.includes("");
+  const value = raw === "normal" && hasEmpty ? "" : raw;
+  const matched = selectOptions.some((option) => option.value === value);
+  const placeholder = matched ? undefined : hasEmpty && (raw === "" || raw === "normal") ? "From artboard" : raw;
+  return createElement(
+    "div",
     { className: "canvas-field", key },
     createElement("span", null, label),
-    createElement(
-      "select",
-      {
-        "aria-label": label,
-        disabled: props.view.disabled,
-        value: props.view.draft[key],
-        onChange: (event: { target: { value: string } }) => {
-          props.onDraft({ [key]: event.target.value });
-          props.onCommit();
-        },
+    props.renderSelect({
+      name: key,
+      label,
+      value,
+      ...(placeholder === undefined ? {} : { placeholder }),
+      options: selectOptions,
+      disabled: props.view.disabled,
+      onChange: (value: string) => {
+        props.onDraft({ [key]: value });
+        props.onCommit();
       },
-      options.map((option) =>
-        createElement(
-          "option",
-          { key: option === "" ? "none" : option, value: option },
-          option === "" ? "From artboard" : option,
-        ),
-      ),
-    ),
+    }),
   );
+};
 
 export const interiorPropertiesViewOf = (input: {
   readonly node: InteriorNode;
@@ -391,6 +417,7 @@ export type InteriorPropertiesProps = {
   readonly exportError: string | null;
   readonly onPatch: (ops: readonly InteriorPatchOp[]) => void;
   readonly onExport: (request: InteriorExportRequest) => void;
+  readonly renderSelect: InteriorPropertiesRenderSelect;
 };
 
 export function InteriorProperties({
@@ -405,24 +432,31 @@ export function InteriorProperties({
   exportError,
   onPatch,
   onExport,
+  renderSelect,
 }: InteriorPropertiesProps): ReactElement | null {
   const [draft, setDraft] = useState<InteriorPropertiesDraft | null>(() =>
     node === null ? null : interiorPropertiesDraftOf(node),
   );
+  const draftRef = useRef<InteriorPropertiesDraft | null>(draft);
+  draftRef.current = draft;
   const [exportTarget, setExportTarget] = useState<ArtboardExportTarget>("selection");
   const [exportScale, setExportScale] = useState<ArtboardExportScale>(1);
   const [error, setError] = useState<string | null>(null);
   const [derivedNodeId, setDerivedNodeId] = useState<string | null>(() => node?.id ?? null);
   const [derivedDigest, setDerivedDigest] = useState<string | null>(() => digest);
   if ((node?.id ?? null) !== derivedNodeId || digest !== derivedDigest) {
+    const nextDraft = node === null ? null : interiorPropertiesDraftOf(node);
+    draftRef.current = nextDraft;
     setDerivedNodeId(node?.id ?? null);
     setDerivedDigest(digest);
-    setDraft(node === null ? null : interiorPropertiesDraftOf(node));
+    setDraft(nextDraft);
     setError(null);
   }
   if (node === null || draft === null) return null;
   const commit = () => {
-    const result = interiorPropertiesCommitOf(node, draft);
+    const current = draftRef.current;
+    if (current === null) return;
+    const result = interiorPropertiesCommitOf(node, current);
     if (result.status === "invalid") {
       setError(result.message);
       return;
@@ -442,15 +476,22 @@ export function InteriorProperties({
     },
     onDraft: (patch) => {
       setError(null);
-      setDraft((current) => (current === null ? current : { ...current, ...patch }));
+      const current = draftRef.current;
+      if (current === null) return;
+      const next = { ...current, ...patch };
+      draftRef.current = next;
+      setDraft(next);
     },
     onCommit: commit,
     onDiscard: () => {
       setError(null);
-      setDraft(interiorPropertiesDraftOf(node));
+      const next = interiorPropertiesDraftOf(node);
+      draftRef.current = next;
+      setDraft(next);
     },
     onExportTarget: setExportTarget,
     onExportScale: setExportScale,
     onExport: () => onExport({ target: exportTarget, scale: exportScale }),
+    renderSelect,
   });
 }

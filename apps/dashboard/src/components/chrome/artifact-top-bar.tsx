@@ -237,7 +237,7 @@ export function ArtifactTopBar({
       const target = event.target;
       if (
         target instanceof HTMLElement &&
-        (target.isContentEditable || target.closest("input, textarea, select") !== null)
+        (target.isContentEditable || target.closest('input, textarea, select, [role="combobox"]') !== null)
       )
         return;
       event.preventDefault();

@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 40 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 41 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,13 +10,14 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **40** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **41** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
 Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
 place (the draft, its tabs, its stored edit proposals and its download), four on a canvas scene, three
 start, read and update a progressive generation session shared by documents and canvases, one
+announces where an agent is about to edit an existing artifact, one
 draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
 rules every other tool depends on, on demand.
 
@@ -181,7 +182,7 @@ over the live routes tell a person watching that the agent is working, and a gen
 publishes the historical revision, so `published` stays `false` and `publishedSeq` and
 `currentRevisionId` do not move.
 
-## The 40 tools
+## The 41 tools
 
 | Tool                         | Scope             | What it does                                                             |
 | ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -223,6 +224,7 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 | `artifact_generation_start`  | `artifacts:write` | Start a progressive document or canvas generation session                |
 | `artifact_generation_get`    | `artifacts:read`  | Read a reconciled generation session snapshot                            |
 | `artifact_generation_update` | `artifacts:write` | Update activity, intent, plan or lifecycle of a generation session       |
+| `artifact_edit_announce`     | `artifacts:write` | Announce where the agent is about to write inside an existing artifact   |
 | `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                       |
 | `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full       |
 

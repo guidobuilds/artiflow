@@ -3,7 +3,6 @@ import {
   INTERIOR_APPEARANCE_SIDES,
   INTERIOR_BORDER_STYLES,
   type InteriorAppearance,
-  type InteriorAppearanceSide,
   type InteriorBorderMode,
   type InteriorBorderStyle,
   type InteriorShadow,
@@ -41,7 +40,9 @@ export const interiorSnapshotNodeOf = (snapshot: InteriorSnapshot | null, id: st
   return walk(snapshot.root);
 };
 
-export type InteriorAppearanceFieldKind = "color" | "number" | "select" | "toggle";
+export type InteriorAppearanceFieldKind = "color" | "number" | "select" | "multi" | "segmented" | "toggle";
+
+export type InteriorAppearanceValue = string | number | boolean | readonly string[];
 
 export type InteriorAppearanceOption = { readonly value: string; readonly label: string };
 
@@ -50,11 +51,14 @@ export type InteriorAppearanceField = {
   readonly label: string;
   readonly short: string;
   readonly kind: InteriorAppearanceFieldKind;
-  readonly value: string | number | boolean;
+  readonly value: InteriorAppearanceValue;
   readonly min?: number;
   readonly max?: number;
   readonly step?: number;
   readonly options?: readonly InteriorAppearanceOption[];
+  readonly minSelected?: number;
+  readonly allLabel?: string;
+  readonly emptyLabel?: string;
 };
 
 export type InteriorAppearanceToggle = { readonly name: string; readonly value: string | boolean };
@@ -72,16 +76,16 @@ export type InteriorAppearanceSection = {
   readonly fields: readonly InteriorAppearanceField[];
 };
 
-const BORDER_MODE_OPTIONS: readonly InteriorAppearanceOption[] = [
-  { value: "uniform", label: "All sides" },
-  { value: "sides", label: "Per side" },
-];
-
 const upperFirst = (value: string): string => `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
 
 const BORDER_STYLE_OPTIONS: readonly InteriorAppearanceOption[] = INTERIOR_BORDER_STYLES.filter(
   (style) => style !== "none",
 ).map((style) => ({ value: style, label: upperFirst(style) }));
+
+const BORDER_SIDE_OPTIONS: readonly InteriorAppearanceOption[] = INTERIOR_APPEARANCE_SIDES.map((side) => ({
+  value: side,
+  label: upperFirst(side),
+}));
 
 const RADIUS_MODE_OPTIONS: readonly InteriorAppearanceOption[] = [
   { value: "uniform", label: "All corners" },
@@ -157,7 +161,7 @@ export const interiorAppearanceSectionsOf = (appearance: InteriorAppearance): re
           name: "radius.mode",
           label: "Radius",
           short: "",
-          kind: "select",
+          kind: "segmented",
           value: radius.uniform ? "uniform" : "each",
           options: RADIUS_MODE_OPTIONS,
         },
@@ -192,22 +196,16 @@ export const interiorAppearanceSectionsOf = (appearance: InteriorAppearance): re
               options: BORDER_STYLE_OPTIONS,
             },
             {
-              name: "border.mode",
-              label: "Border",
+              name: "border.sides",
+              label: "Border sides",
               short: "Sides",
-              kind: "select",
-              value: border.mode,
-              options: BORDER_MODE_OPTIONS,
+              kind: "multi",
+              value: border.mode === "uniform" ? [...INTERIOR_APPEARANCE_SIDES] : border.sides,
+              options: BORDER_SIDE_OPTIONS,
+              minSelected: 1,
+              allLabel: "All sides",
+              emptyLabel: "No sides",
             },
-            ...(border.mode === "sides"
-              ? INTERIOR_APPEARANCE_SIDES.map((side) => ({
-                  name: `border.side.${side}`,
-                  label: upperFirst(side),
-                  short: upperFirst(side),
-                  kind: "toggle" as const,
-                  value: border.sides.includes(side),
-                }))
-              : []),
           ]
         : [],
     },
@@ -251,26 +249,20 @@ const hexOrNull = (value: string): string | null => {
   return /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(candidate) ? candidate : null;
 };
 
-const toggleSide = (
-  sides: readonly InteriorAppearanceSide[],
-  side: InteriorAppearanceSide,
-  on: boolean,
-): readonly InteriorAppearanceSide[] => {
-  const next = on ? [...sides, side] : sides.filter((entry) => entry !== side);
-  return INTERIOR_APPEARANCE_SIDES.filter((entry) => next.includes(entry));
-};
-
-export const asNumber = (value: string | number | boolean): number =>
+export const asNumber = (value: InteriorAppearanceValue): number =>
   typeof value === "number" ? value : Number(String(value));
 
-export const asText = (value: string | number | boolean): string => String(value);
+export const asText = (value: InteriorAppearanceValue): string => String(value);
 
-const asBoolean = (value: string | number | boolean): boolean => value === true || value === "true";
+export const asList = (value: InteriorAppearanceValue): readonly string[] =>
+  Array.isArray(value) ? value.map((entry) => String(entry)) : [];
+
+const asBoolean = (value: InteriorAppearanceValue): boolean => value === true || value === "true";
 
 export const interiorAppearanceUpdated = (
   appearance: InteriorAppearance,
   name: string,
-  value: string | number | boolean,
+  value: InteriorAppearanceValue,
 ): InteriorAppearance => {
   if (name === "fill") return { ...appearance, fill: hexOrNull(asText(value)) };
   if (name === "fill.none")
@@ -313,13 +305,12 @@ export const interiorAppearanceUpdated = (
   }
   if (name === "border.color")
     return { ...appearance, border: { ...appearance.border, color: hexOrNull(asText(value)) } };
-  if (name.startsWith("border.side.")) {
-    const side = name.slice("border.side.".length) as InteriorAppearanceSide;
-    if (!INTERIOR_APPEARANCE_SIDES.includes(side)) return appearance;
-    return {
-      ...appearance,
-      border: { ...appearance.border, sides: toggleSide(appearance.border.sides, side, asBoolean(value)) },
-    };
+  if (name === "border.sides") {
+    if (!Array.isArray(value)) return appearance;
+    const selected = value.map((entry) => String(entry));
+    const sides = INTERIOR_APPEARANCE_SIDES.filter((side) => selected.includes(side));
+    const mode: InteriorBorderMode = sides.length === INTERIOR_APPEARANCE_SIDES.length ? "uniform" : "sides";
+    return { ...appearance, border: { ...appearance.border, mode, sides } };
   }
   if (name === "effects.enabled") {
     const enabled = asBoolean(value);
