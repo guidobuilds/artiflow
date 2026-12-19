@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, cp, mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { ensurePluginBundles } from "../scripts/ensure-plugin-bundles.ts";
 const run = promisify(execFile);
 const packageDirectory = fileURLToPath(new URL("../plugins/opencode", import.meta.url));
 const skillsDirectory = fileURLToPath(new URL("../skills", import.meta.url));
+const workspaceNodeModules = fileURLToPath(new URL("../node_modules", import.meta.url));
 
 interface PackageManifest {
   exports: Record<string, string>;
@@ -83,21 +84,37 @@ test("the tarball manifest ships the plugin-scoped skills", () => {
   assert.equal(existsSync(join(skillsDirectory, "using-artiflow", "SKILL.md")), true);
 });
 
-test("a packed install resolves the plugin-scoped skills and both export entries", async () => {
+test("a packed install resolves every public export and ships no source", async () => {
   const root = await realpath(await packLayout());
   const installed = join(root, "site/node_modules/artiflow-opencode-plugin");
   try {
     await installLayout(root);
-    for (const [name, target] of Object.entries(manifest.exports))
+    assert.equal(existsSync(join(installed, "src")), false, "the packed install must not ship the source directory");
+    const siteRequire = createRequire(join(root, "site", "index.js"));
+    for (const [name, target] of Object.entries(manifest.exports)) {
       assert.ok(existsSync(join(installed, target)), `export ${name} is missing from the packed files`);
+      assert.equal(
+        siteRequire.resolve(`artiflow-opencode-plugin/${name.slice(2)}`),
+        join(installed, target),
+        `export ${name} must resolve from an isolated install`,
+      );
+    }
+    assert.throws(
+      () => siteRequire.resolve("artiflow-opencode-plugin/server-source"),
+      (error: unknown) => {
+        assert.match(String(error), /ERR_PACKAGE_PATH_NOT_EXPORTED|not exported/);
+        return true;
+      },
+      "./server-source must not resolve from an isolated install",
+    );
     for (const name of ["./gui", "./gui-experimental"])
       assert.equal(
-        createRequire(join(root, "site", "index.js")).resolve(`artiflow-opencode-plugin/${name.slice(2)}`),
+        siteRequire.resolve(`artiflow-opencode-plugin/${name.slice(2)}`),
         join(installed, "dist/gui.cjs"),
         `export ${name} must resolve to the desktop panel bundle`,
       );
     for (const name of SKILLS) {
-      const path = skillFilePath(join(installed, "src/index.ts"), name);
+      const path = skillFilePath(join(installed, "dist/server.mjs"), name);
       assert.equal(path, join(installed, "skills", name, "SKILL.md"));
       assert.ok(
         readFileSync(path).equals(readFileSync(join(packageDirectory, "skills", name, "SKILL.md"))),
@@ -111,6 +128,30 @@ test("a packed install resolves the plugin-scoped skills and both export entries
         ),
         `${name} shipped the repository MCP skill instead of the plugin adaptation`,
       );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a packed install loads the server entry from outside the monorepo with host peers", async () => {
+  const root = await realpath(await packLayout());
+  const site = join(root, "site");
+  try {
+    await installLayout(root);
+    await mkdir(join(site, "node_modules", "@opencode"), { recursive: true });
+    await symlink(join(workspaceNodeModules, "@opencode/plugin"), join(site, "node_modules", "@opencode/plugin"));
+    await symlink(join(workspaceNodeModules, "effect"), join(site, "node_modules", "effect"));
+    const { stdout, stderr } = await run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'const loaded = await import("artiflow-opencode-plugin/server"); console.log(typeof loaded.default);',
+      ],
+      { cwd: site },
+    );
+    assert.equal(stdout.trim(), "object");
+    assert.equal(stderr.trim(), "");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -139,6 +180,45 @@ const acceptsGuard = async (root: string) => {
   assert.equal(stdout.trim(), "");
   assert.equal(stderr.trim(), "");
 };
+
+test("the prepack guard refuses an export that points at source", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteManifest(root, (staged) => {
+      staged.exports = { ...staged.exports, "./server-source": "./src/index.ts" };
+    });
+    await refusedByGuard(
+      root,
+      /export \.\/server-source points at \.\/src\/index\.ts, which is not a built bundle under dist\//,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses an export whose built bundle is missing", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteManifest(root, (staged) => {
+      staged.exports = { ...staged.exports, "./server-missing": "./dist/missing.mjs" };
+    });
+    await refusedByGuard(root, /export \.\/server-missing target is missing: \.\/dist\/missing\.mjs/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the prepack guard refuses a manifest that omits dist from the packaged files", async () => {
+  const root = await packLayout();
+  try {
+    await rewriteManifest(root, (staged) => {
+      staged.files = staged.files.filter((entry) => entry !== "dist");
+    });
+    await refusedByGuard(root, /the packaged files omit dist/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("the prepack guard accepts the plugin-scoped skills", async () => {
   const root = await packLayout();

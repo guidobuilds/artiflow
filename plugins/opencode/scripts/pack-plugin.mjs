@@ -91,6 +91,20 @@ const bundleExternals = (target) => {
 const runtimeBundles = (manifest) =>
   [...new Set(Object.values(manifest.exports ?? {}).filter((target) => /^\.\/dist\/.+\.(c|m)js$/.test(target)))].sort();
 
+const verifyExports = (manifest) => {
+  const exports = manifest.exports ?? {};
+  if (Object.keys(exports).length === 0) throw new Error("Artiflow packaging: the manifest declares no exports");
+  if (!(manifest.files ?? []).includes("dist")) throw new Error("Artiflow packaging: the packaged files omit dist");
+  for (const [name, target] of Object.entries(exports)) {
+    if (typeof target !== "string" || !/^\.\/dist\/.+\.(c|m)js$/.test(target))
+      throw new Error(
+        `Artiflow packaging: export ${name} points at ${String(target)}, which is not a built bundle under dist/`,
+      );
+    if (!existsSync(join(packageRoot, target)))
+      throw new Error(`Artiflow packaging: export ${name} target is missing: ${target}`);
+  }
+};
+
 const verifySkills = () => {
   for (const name of SKILLS) {
     const path = join(packageRoot, "skills", name, "SKILL.md");
@@ -151,7 +165,9 @@ const verifyPeers = (manifest) => {
 
 async function verify() {
   verifySkills();
-  verifyPeers(readManifest());
+  const manifest = readManifest();
+  verifyExports(manifest);
+  verifyPeers(manifest);
 }
 
 if (process.argv[2] !== "verify") throw new Error("Usage: pack-plugin.mjs verify");

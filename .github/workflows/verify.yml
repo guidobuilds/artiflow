@@ -159,13 +159,33 @@ jobs:
             plugins/opencode/skills/opencode-large-artifacts/SKILL.md
           test -f "$PACK_CHECK/package/dist/server.mjs"
           test -f "$PACK_CHECK/package/dist/gui.cjs"
+          test ! -d "$PACK_CHECK/package/src"
           node -e '
-            const targets = require(process.argv[1]).exports ?? {};
-            for (const name of ["./gui", "./gui-experimental"]) {
-              if (targets[name] !== "./dist/gui.cjs") {
-                console.error("export " + name + " does not resolve");
+            const { existsSync } = require("node:fs");
+            const { dirname, join } = require("node:path");
+            const manifestPath = process.argv[1];
+            const targets = require(manifestPath).exports ?? {};
+            const expected = {
+              "./server": "./dist/server.mjs",
+              "./server-standalone": "./dist/server.mjs",
+              "./gui": "./dist/gui.cjs",
+              "./gui-experimental": "./dist/gui.cjs",
+            };
+            for (const [name, target] of Object.entries(targets)) {
+              if (!/^\.\/dist\/.+\.(c|m)js$/.test(target) || !existsSync(join(dirname(manifestPath), target))) {
+                console.error("export " + name + " does not resolve to a built bundle");
                 process.exit(1);
               }
+            }
+            for (const [name, target] of Object.entries(expected)) {
+              if (targets[name] !== target) {
+                console.error("export " + name + " is missing or changed");
+                process.exit(1);
+              }
+            }
+            if (Object.keys(targets).length !== Object.keys(expected).length) {
+              console.error("unexpected exports: " + Object.keys(targets).join(", "));
+              process.exit(1);
             }
           ' "$PACK_CHECK/package/package.json"
 

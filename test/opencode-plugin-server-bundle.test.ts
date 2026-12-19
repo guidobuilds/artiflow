@@ -31,12 +31,16 @@ const specifiers = (source: string) => [
   ]),
 ];
 
-test("the server entry hosts load is the standalone bundle and the dev source keeps its own entry", () => {
+test("the published entries are the built bundles with no source export", () => {
   const { exports, files, scripts } = manifest();
   assert.equal(exports["./server"], "./dist/server.mjs");
-  assert.equal(exports["./server-source"], "./src/index.ts");
   assert.equal(exports["./server-standalone"], "./dist/server.mjs");
-  assert.deepEqual(files, ["src", "skills", "dist", "README.md"]);
+  assert.equal(exports["./gui"], "./dist/gui.cjs");
+  assert.equal(exports["./gui-experimental"], "./dist/gui.cjs");
+  assert.equal("./server-source" in exports, false, "no published export may point at source");
+  for (const [name, target] of Object.entries(exports))
+    assert.match(target, /^\.\/dist\/.+\.(c|m)js$/, `export ${name} must target a built bundle under dist/`);
+  assert.deepEqual(files, ["skills", "dist", "README.md"]);
   assert.ok(scripts["build:server"], "package.json must declare a build:server script");
   assert.ok(existsSync(bundle), "the server bundle build produced no dist/server.mjs");
 });

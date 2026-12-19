@@ -109,11 +109,13 @@ publishes with provenance.
 
 From the repository root: `bun install --frozen-lockfile`, then
 `npm run build:plugin`. `prepublishOnly` builds `dist/server.mjs` and the desktop
-panel bundle `dist/gui.cjs`; `dist/` is not tracked. `./gui` is the panel export;
-`./gui-experimental` stays as a deprecated alias to the same bundle and is removed
-in a future release. `prepack` runs `scripts/pack-plugin.mjs verify`, which checks
-the packaged skills and reads the built bundles to prove the manifest declares
-every module they leave to the host as a peer with a version range, so a bare
-`npm pack` needs those bundles built first. Plugin tests live under
+panel bundle `dist/gui.cjs`; `dist/` is not tracked. The public entries are
+`./server` (with `./server-standalone` as an alias) to the server bundle and `./gui`
+(with `./gui-experimental` as a deprecated alias that is removed in a future
+release) to the desktop panel; `src/` is not published. `prepack` runs
+`scripts/pack-plugin.mjs verify`, which checks the packaged skills, requires every
+export to be an existing built bundle under `dist/`, and reads the built bundles
+to prove the manifest declares every module they leave to the host as a peer with
+a version range, so a bare `npm pack` needs those bundles built first. Plugin tests live under
 `test/opencode-plugin*` and rebuild the bundles they need, so they pass from a
 clean checkout.
