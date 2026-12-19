@@ -1,17 +1,23 @@
 name: Documentation
 description: Report missing, wrong or outdated documentation.
 title: "[Docs]: "
+type: Task
+labels: ["documentation", "status: idea", "area: docs"]
 body:
   - type: markdown
     attributes:
       value: |
-        Documentation changes are welcome as pull requests. Use this form to report what is wrong or missing.
+        New issues start at `status: idea`. Describe what is wrong or missing at creation;
+        you can leave the Specification section empty for now.
+        The Specification section must be completed before a maintainer moves the issue
+        to `status: specified`. No work starts before the issue is specified.
 
   - type: input
     id: location
     attributes:
       label: Page or file
       description: URL or repository path, for example `apps/web/src/content/docs/docs/guides/sharing.md`.
+      placeholder: apps/web/src/content/docs/docs/guides/sharing.md
     validations:
       required: true
 
@@ -19,13 +25,54 @@ body:
     id: problem
     attributes:
       label: What is wrong or missing?
+      description: Describe the gap, error or outdated content.
     validations:
       required: true
 
   - type: textarea
-    id: suggestion
+    id: audience
+    attributes:
+      label: Audience / why it matters
+      description: Who reads this page, and what does the gap prevent them from doing?
+    validations:
+      required: false
+
+  - type: textarea
+    id: suggested-content
     attributes:
       label: Suggested content
       description: Optional wording, example or link.
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification — complete before status: specified
+
+        Optional at creation. Complete these fields before the issue moves to
+        `status: specified`; no work starts before that.
+
+  - type: textarea
+    id: specification-changes
+    attributes:
+      label: Exact changes / outline
+      description: Sections, pages or files to add, remove or rewrite.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-source-of-truth
+    attributes:
+      label: Source of truth to verify against
+      description: Code, tests, configuration or upstream docs that confirm the correct content.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-verification
+    attributes:
+      label: Verification
+      description: How to verify the docs, for example `bun run check:docs`, `bun run web:verify` or a local preview.
     validations:
       required: false

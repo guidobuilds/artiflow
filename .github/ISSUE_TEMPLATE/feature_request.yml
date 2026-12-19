@@ -1,51 +1,119 @@
 name: Feature request
 description: Propose a new capability or an improvement.
 title: "[Feature]: "
+type: Feature
+labels: ["enhancement", "status: idea"]
 body:
   - type: markdown
     attributes:
       value: |
-        Open a feature request before implementing new functionality and wait for design approval. See `CONTRIBUTING.md` for the pull request rules.
+        New issues start at `status: idea`. Describe the problem and desired outcome at
+        creation; you can leave the Specification section empty for now.
+        The Specification section must be completed before a maintainer moves the issue
+        to `status: specified`. No work starts before the issue is specified.
 
   - type: textarea
     id: problem
     attributes:
-      label: Problem
-      description: What problem does this solve, and who has it?
+      label: Problem / user need
+      description: Who has this problem, and why is the current behavior insufficient?
     validations:
       required: true
 
   - type: textarea
-    id: proposal
+    id: desired-outcome
     attributes:
-      label: Proposed approach
-      description: How would you solve it? Alternatives are welcome.
+      label: Desired outcome / success criteria
+      description: What must be true when this is done? Describe outcomes, not implementation.
     validations:
       required: true
-
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives considered
-    validations:
-      required: false
 
   - type: dropdown
     id: area
     attributes:
       label: Area
+      description: Which part of Artiflow does this affect?
       options:
-        - API / MCP
-        - Web app / dashboard
+        - API
+        - MCP
+        - Dashboard
         - Viewer / rendering
         - Auth / OAuth
+        - SDK / CLI
+        - Plugins / integrations
+        - Self-hosting
         - Documentation
+        - Design
         - Other
     validations:
       required: true
 
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and non-goals
+      description: What is included in this request, and what is explicitly out of scope?
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you considered.
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Specification — complete before status: specified
+
+        Optional at creation. Complete these fields before the issue moves to
+        `status: specified`; no work starts before that.
+
+  - type: textarea
+    id: specification-approach
+    attributes:
+      label: Proposed approach / design
+      description: How would you build it? Include the design choices and trade-offs you prefer.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-api-ui
+    attributes:
+      label: API / UI changes
+      description: Endpoints, MCP tools, CLI flags, components or user-facing flows affected.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-risks
+    attributes:
+      label: Technical risks and dependencies
+      description: Dependencies, compatibility constraints, security concerns and open questions.
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-verification
+    attributes:
+      label: Test / verification plan
+      description: How will the change be tested and verified, automatically and manually?
+    validations:
+      required: false
+
+  - type: textarea
+    id: specification-rollout
+    attributes:
+      label: Rollout / migration notes
+      description: Feature flags, data migrations, documentation updates or breaking changes.
+    validations:
+      required: false
+
   - type: checkboxes
-    id: checks
+    id: before-submitting
     attributes:
       label: Before submitting
       options:
