@@ -88,6 +88,14 @@ const renderBar = (patch: Record<string, unknown> = {}) => {
   );
 };
 
+test("the shortcuts key treats a select trigger as typing", () => {
+  const source = readFileSync(
+    new URL("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /input, textarea, select, \[role="combobox"\]/);
+});
+
 test("ArtifactTopBar renders on the server without a window", () => {
   assert.equal("window" in globalThis, false);
   const html = renderBar();

@@ -175,7 +175,10 @@ export function VersionCompareStage({
       const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (delta === 0) return;
       const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']") !== null)
+      if (
+        target instanceof HTMLElement &&
+        target.closest("input, textarea, select, [role='combobox'], [contenteditable='true']") !== null
+      )
         return;
       event.preventDefault();
       step(delta);

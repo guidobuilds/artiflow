@@ -230,8 +230,11 @@ test("the play keys keep the typing guards of the canvas tool keys", () => {
   assert.equal(canvasPlayKeyActionOf(press("ArrowRight", { altKey: true }), playOptions), null);
   assert.equal(canvasPlayKeyActionOf(press("ArrowRight", { shiftKey: true }), playOptions), null);
   const typing = { closest: (selector: string) => (selector.includes("input") ? {} : null) };
+  const combobox = { closest: (selector: string) => (selector.includes('role="combobox"') ? {} : null) };
   assert.equal(canvasPlayKeyActionOf(press("ArrowRight", { target: typing }), playOptions), null);
   assert.equal(canvasPlayKeyActionOf(press("f", { target: typing }), playOptions), null);
+  assert.equal(canvasPlayKeyActionOf(press("ArrowRight", { target: combobox }), playOptions), null);
+  assert.equal(canvasPlayKeyActionOf(press("f", { target: combobox }), playOptions), null);
   assert.equal(canvasPlayKeyActionOf(press("p"), playOptions), null);
   assert.equal(canvasPlayKeyActionOf(press("v"), playOptions), null);
   assert.equal(canvasPlayKeyActionOf(press("r"), playOptions), null);

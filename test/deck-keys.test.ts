@@ -86,7 +86,15 @@ test("unrelated modifiers, prevented, composing and unhandled keys stay ignored"
 });
 
 test("typing fields, menus and dialogs block every key while toolbars and lists only own arrows", () => {
-  for (const field of ["input", "textarea", "select", "contenteditable", 'role="menu"', 'role="dialog"']) {
+  for (const field of [
+    "input",
+    "textarea",
+    "select",
+    "contenteditable",
+    'role="combobox"',
+    'role="menu"',
+    'role="dialog"',
+  ]) {
     const target = targetClosest(field);
     assert.equal(deckKeyAction(press({ key: "ArrowRight", target }), options()), "ignore", `${field} arrow`);
     assert.equal(deckKeyAction(press({ key: "c", target }), options()), "ignore", `${field} C`);

@@ -8,7 +8,7 @@ import { canvasPlayKeyActionOf } from "../canvas-tools.ts";
 export const editableTarget = (target: EventTarget | null): boolean =>
   typeof HTMLElement !== "undefined" &&
   target instanceof HTMLElement &&
-  (target.isContentEditable || target.closest("input, textarea, select") !== null);
+  (target.isContentEditable || target.closest('input, textarea, select, [role="combobox"]') !== null);
 
 export const chromeTarget = (target: EventTarget | null): boolean =>
   typeof HTMLElement !== "undefined" &&
