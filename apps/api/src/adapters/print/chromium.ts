@@ -147,14 +147,16 @@ export function safeChromiumEnvironment(source: NodeJS.ProcessEnv = process.env)
 export function chromiumLaunchOptions(
   target: ChromiumTarget,
   timeoutMs: number,
-  chromiumSandbox: boolean,
 ): Parameters<typeof chromium.launch>[0] {
   return {
     headless: true,
     args: chromiumLaunchArgs(),
     env: safeChromiumEnvironment(),
     timeout: timeoutMs,
-    chromiumSandbox,
+    chromiumSandbox: true,
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
     ...(target.executablePath === undefined ? {} : { executablePath: target.executablePath }),
   };
 }

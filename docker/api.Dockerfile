@@ -33,22 +33,10 @@ LABEL org.opencontainers.image.title="Artiflow API" \
   org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production \
   ARTIFLOW_BUILD_VERSION="${ARTIFLOW_VERSION}" \
-  ARTIFLOW_BUILD_REVISION="${ARTIFLOW_GIT_SHA}" \
-  PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+  ARTIFLOW_BUILD_REVISION="${ARTIFLOW_GIT_SHA}"
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
-RUN export DEBIAN_FRONTEND=noninteractive \
-  && apt-get update \
-  && apt-get install -y --no-install-recommends nodejs ca-certificates \
-  && node node_modules/playwright-core/cli.js install --with-deps chromium \
-  && apt-get install -y --no-install-recommends fontconfig fonts-noto-core fonts-noto-cjk fonts-dejavu-core \
-  && apt-get purge -y --auto-remove nodejs \
-  && rm -rf /var/lib/apt/lists/* \
-  && chmod -R a+rX /ms-playwright
-# Default Docker seccomp blocks the Chromium namespace sandbox; the engine stays
-# isolated by its unprivileged user, request policy and the container boundary.
-ENV ARTIFLOW_PDF_CHROMIUM_SANDBOX=0
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY brand ./brand
@@ -56,7 +44,9 @@ COPY drizzle ./drizzle
 COPY --from=dashboard /app/apps/dashboard/dist/.vite/manifest.json ./apps/dashboard/dist/.vite/manifest.json
 # The local storage driver writes here; the prod compose file mounts a named
 # volume on this path, and Docker seeds a fresh volume with this owner.
-RUN mkdir -p /var/lib/artiflow/storage && chown -R bun:bun /var/lib/artiflow
+RUN mkdir -p /var/lib/artiflow/storage /run/artiflow-print \
+  && chown -R bun:bun /var/lib/artiflow /run/artiflow-print \
+  && chmod 700 /run/artiflow-print
 RUN printf '#!/bin/sh\nexec bun /app/apps/api/src/cli/main.ts "$@"\n' > /usr/local/bin/arti && chmod 755 /usr/local/bin/arti
 USER bun
 EXPOSE 8787

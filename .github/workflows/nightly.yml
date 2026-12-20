@@ -149,6 +149,16 @@ jobs:
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
+      - name: Build print image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/print.Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=print
+          cache-to: type=gha,mode=max,scope=print
+
       - name: Build web image
         uses: docker/build-push-action@v7
         with:

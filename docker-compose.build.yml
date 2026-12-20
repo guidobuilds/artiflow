@@ -9,6 +9,11 @@ services:
       context: .
       dockerfile: docker/api.Dockerfile
 
+  print:
+    build:
+      context: .
+      dockerfile: docker/print.Dockerfile
+
   web:
     build:
       context: .

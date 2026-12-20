@@ -19,13 +19,14 @@ own origin.
 
 ## What the stack runs
 
-`docker-compose.prod.yml` starts three services from published images:
+`docker-compose.prod.yml` starts four services from published images:
 
-| Service   | Role                                                                          |
-| --------- | ----------------------------------------------------------------------------- |
-| `web`     | Caddy 2 on ports 80 and 443: TLS, the static dashboard, and the reverse proxy |
-| `api`     | The Bun API and the `/mcp` endpoint, with no published port                   |
-| `migrate` | One-shot: applies the pending database migrations, then exits                 |
+| Service   | Role                                                                              |
+| --------- | --------------------------------------------------------------------------------- |
+| `web`     | Caddy 2 on ports 80 and 443: TLS, the static dashboard, and the reverse proxy     |
+| `api`     | The Bun API and the `/mcp` endpoint, with no published port                       |
+| `print`   | Minimal sandboxed Chromium service reached over a private Unix socket, no network |
+| `migrate` | One-shot: applies the pending database migrations, then exits                     |
 
 PostgreSQL and the artifact bytes are not part of the stack. With the `s3` driver the containers hold
 no state of their own; with the `local` driver a named volume holds every stored byte.

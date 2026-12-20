@@ -295,8 +295,23 @@ jobs:
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
+      - name: Build print image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/print.Dockerfile
+          load: true
+          tags: artiflow-print:ci
+          push: false
+          platforms: linux/amd64
+          cache-from: type=gha,scope=print
+          cache-to: type=gha,mode=max,scope=print
+
       - name: Verify print runtime
-        run: node scripts/verify-print-runtime.mjs --image artiflow-api:ci
+        run: >-
+          node scripts/verify-print-runtime.mjs
+          --api-image artiflow-api:ci
+          --print-image artiflow-print:ci
 
       - name: Build web image
         uses: docker/build-push-action@v7

@@ -1,20 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import http from "node:http";
-import { tmpdir } from "node:os";
-import { basename } from "node:path";
+import { existsSync, statSync } from "node:fs";
 import zlib from "node:zlib";
 
 import type { PDFDict, PDFDocument, PDFRawStream } from "pdf-lib";
 
 const root = process.env.ARTIFLOW_PRINT_ROOT ?? "/app";
 
-const htmlPdf = await import(`${root}/apps/api/src/adapters/print/html-pdf.ts`);
+const client = await import(`${root}/apps/api/src/adapters/print/client.ts`);
 const chromiumAdapter = await import(`${root}/apps/api/src/adapters/print/chromium.ts`);
+const contract = await import(`${root}/apps/api/src/adapters/print/contract.ts`);
 const pdfLib = await import("pdf-lib");
-const playwright = await import("playwright-core");
-const { chromium } = playwright;
 const {
   PDFArray: PDFArrayClass,
   PDFDict: PDFDictClass,
@@ -25,6 +20,7 @@ const {
   PDFRef: PDFRefClass,
   PDFString: PDFStringClass,
 } = pdfLib;
+const { createPrintClient, HtmlPdfError } = client;
 
 const startsWithPdfHeader = (bytes: Uint8Array): boolean =>
   Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "%PDF";
@@ -195,52 +191,15 @@ const inspectPdf = async (bytes: Uint8Array) => {
   return { pageCount: doc.getPageCount(), pages, annotations };
 };
 
-const isHtmlPdfError = (error: unknown, code: string): boolean => {
-  if (typeof error !== "object" || error === null) return false;
-  return error instanceof htmlPdf.HtmlPdfError && Reflect.get(error, "code") === code;
-};
+const errorCode = (error: unknown): unknown =>
+  typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
 
-const expectHtmlPdfError = async (promise: Promise<unknown>, code: string): Promise<void> => {
+const expectCode = async (promise: Promise<unknown>, code: string): Promise<void> => {
   await assert.rejects(promise, (error: unknown) => {
-    assert.ok(isHtmlPdfError(error, code), `expected HtmlPdfError ${code}, got ${String(error)}`);
+    assert.ok(error instanceof HtmlPdfError, `expected HtmlPdfError ${code}, got ${String(error)}`);
+    assert.equal(errorCode(error), code);
     return true;
   });
-};
-
-const chromiumProcessIds = (): number[] => {
-  const found: number[] = [];
-  for (const entry of readdirSync("/proc")) {
-    if (!/^\d+$/.test(entry)) continue;
-    let command = "";
-    try {
-      command = readFileSync(`/proc/${entry}/cmdline`, "utf8");
-    } catch {
-      continue;
-    }
-    if (command.includes("/ms-playwright/") || command.includes("chrome-headless-shell")) found.push(Number(entry));
-  }
-  return found;
-};
-
-const profileDirectories = (): Set<string> =>
-  new Set(readdirSync(tmpdir()).filter((name) => name.startsWith("playwright_chromiumdev_profile-")));
-
-const waitFor = async (condition: () => boolean, timeoutMs: number): Promise<boolean> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (condition()) return true;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return condition();
-};
-
-const fontsForChar = (codepoint: string): string[] => {
-  const result = spawnSync("fc-list", [`:charset=${codepoint}`, "-f", "%{file}\n"], { encoding: "utf8" });
-  assert.equal(result.status, 0, `fc-list failed for ${codepoint}: ${result.stderr}`);
-  return result.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
 };
 
 const startedAt = Date.now();
@@ -249,30 +208,24 @@ assert.ok(rawUid !== undefined, "expected a numeric uid");
 assert.notEqual(rawUid, 0, `expected an unprivileged uid, got ${String(rawUid)}`);
 const uid = rawUid;
 
+const socketPath = process.env.ARTIFLOW_PRINT_SOCKET ?? contract.PRINT_SOCKET_DEFAULT;
+assert.equal(socketPath, contract.PRINT_SOCKET_DEFAULT);
+assert.ok(existsSync(socketPath), `print socket missing at ${socketPath}`);
+assert.ok(statSync(socketPath).isSocket(), `print socket path is not a socket: ${socketPath}`);
+
+assert.equal(process.env.ARTIFLOW_PDF_CHROMIUM_SANDBOX, undefined);
+assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
+assert.equal(existsSync("/ms-playwright"), false, "the API image must not ship Chromium");
 const resolution = chromiumAdapter.resolveChromiumTarget();
-assert.ok(resolution.ok, resolution.ok ? "" : `chromium resolution failed: ${resolution.reason}`);
-assert.equal(resolution.target.source, "playwright");
-assert.equal(process.env.PLAYWRIGHT_BROWSERS_PATH, "/ms-playwright");
-assert.equal(process.env.ARTIFLOW_PDF_CHROMIUM_SANDBOX, "0");
-const executable = chromium.executablePath();
-assert.ok(executable.startsWith("/ms-playwright"), `unexpected chromium path: ${executable}`);
-
-const latinFonts = fontsForChar("00f1");
-assert.ok(latinFonts.length > 0, "no font covers ñ");
-const cjkFonts = fontsForChar("65e5");
+assert.equal(resolution.ok, false, "the API image must not resolve a Chromium executable");
 assert.ok(
-  cjkFonts.some((file) => /noto|cjk|wqy|ipa/i.test(file)),
-  `no CJK font covers 日: ${cjkFonts.join(",")}`,
+  chromiumAdapter.chromiumLaunchArgs().every((arg: string) => arg !== "--no-sandbox"),
+  "Chromium must never launch with --no-sandbox",
 );
-const greekFonts = fontsForChar("03b5");
-assert.ok(greekFonts.length > 0, "no font covers ε");
-const emojiFonts = fontsForChar("1f680");
-assert.ok(
-  emojiFonts.some((file) => /emoji/i.test(file)),
-  `no emoji font covers 🚀: ${emojiFonts.join(",")}`,
-);
+const launch = chromiumAdapter.chromiumLaunchOptions({ source: "playwright" }, 1_000);
+assert.equal(launch.chromiumSandbox, true);
 
-const printer = htmlPdf.createHtmlPdfPrinter({ timeoutMs: 30_000 });
+const printer = createPrintClient({ timeoutMs: 30_000 });
 let documentSummary: { pages: number; bytes: number; durationMs: number } | null = null;
 let documentAnnotations: string[] = [];
 try {
@@ -303,131 +256,91 @@ try {
   await printer.close();
 }
 
-const unsafePrinter = htmlPdf.createHtmlPdfPrinter({ timeoutMs: 5_000 });
+const unsafePrinter = createPrintClient({ timeoutMs: 10_000 });
 try {
-  await expectHtmlPdfError(unsafePrinter.print(`<p>ok</p><script>document.title = "x"</script>`), "unsafe_content");
-  await expectHtmlPdfError(unsafePrinter.print(`<img src="https://example.com/pixel.png">`), "unsafe_content");
-  await expectHtmlPdfError(unsafePrinter.print(`<a href="javascript:alert(1)">x</a>`), "unsafe_content");
+  await expectCode(unsafePrinter.print(""), "invalid_input");
+  await expectCode(unsafePrinter.print(`<p>ok</p><script>document.title = "x"</script>`), "unsafe_content");
+  await expectCode(unsafePrinter.print(`<img src="https://example.com/pixel.png">`), "unsafe_content");
+  await expectCode(unsafePrinter.print(`<a href="javascript:alert(1)">x</a>`), "unsafe_content");
   assert.deepEqual(unsafePrinter.stats(), { active: 0, queued: 0, closed: false });
   await unsafePrinter.close();
-  await expectHtmlPdfError(unsafePrinter.print(`<p>ok</p>`), "closed");
+  await expectCode(unsafePrinter.print(`<p>ok</p>`), "closed");
 } finally {
   await unsafePrinter.close();
 }
 
-const smallInputPrinter = htmlPdf.createHtmlPdfPrinter({ maxHtmlBytes: 200, timeoutMs: 5_000 });
+const smallClientPrinter = createPrintClient({ maxHtmlBytes: 200, timeoutMs: 10_000 });
 try {
-  await expectHtmlPdfError(smallInputPrinter.print(printableDocument()), "input_too_large");
+  await expectCode(smallClientPrinter.print(printableDocument()), "input_too_large");
 } finally {
-  await smallInputPrinter.close();
+  await smallClientPrinter.close();
 }
 
-const smallOutputPrinter = htmlPdf.createHtmlPdfPrinter({ maxPdfBytes: 128, timeoutMs: 30_000 });
+const protocolPrinter = createPrintClient({
+  maxHtmlBytes: contract.HTML_PDF_LIMIT_CEILINGS.maxHtmlBytes,
+  timeoutMs: 20_000,
+});
 try {
-  await expectHtmlPdfError(smallOutputPrinter.print(`<p>salida demasiado grande</p>`), "output_too_large");
-  assert.deepEqual(smallOutputPrinter.stats(), { active: 0, queued: 0, closed: false });
+  const oversized = `<p>${"x".repeat(contract.HTML_PDF_LIMITS.maxHtmlBytes)}</p>`;
+  await expectCode(protocolPrinter.print(oversized), "input_too_large");
+  assert.deepEqual(protocolPrinter.stats(), { active: 0, queued: 0, closed: false });
 } finally {
-  await smallOutputPrinter.close();
+  await protocolPrinter.close();
+}
+
+const responseLimitPrinter = createPrintClient({ maxResponseBytes: 512, timeoutMs: 20_000 });
+try {
+  await expectCode(responseLimitPrinter.print(`<p>salida demasiado grande</p>`), "output_too_large");
+  assert.deepEqual(responseLimitPrinter.stats(), { active: 0, queued: 0, closed: false });
+} finally {
+  await responseLimitPrinter.close();
 }
 
 assert.throws(
-  () => htmlPdf.createHtmlPdfPrinter({ maxConcurrent: 0 }),
-  (error: unknown) => isHtmlPdfError(error, "invalid_options"),
+  () => createPrintClient({ maxHtmlBytes: 0 }),
+  (error: unknown) => error instanceof HtmlPdfError && errorCode(error) === "invalid_options",
+);
+assert.throws(
+  () => createPrintClient({ socketPath: "  " }),
+  (error: unknown) => error instanceof HtmlPdfError && errorCode(error) === "invalid_options",
 );
 
-const unavailablePrinter = htmlPdf.createHtmlPdfPrinter({
-  executablePath: "/definitely/missing/chromium",
-  timeoutMs: 5_000,
-});
+const concurrencyPrinter = createPrintClient({ timeoutMs: 45_000 });
 try {
-  await expectHtmlPdfError(unavailablePrinter.print(`<p>ok</p>`), "unavailable");
-} finally {
-  await unavailablePrinter.close();
-}
-
-const concurrencyPrinter = htmlPdf.createHtmlPdfPrinter({ maxConcurrent: 1, maxQueue: 0, timeoutMs: 30_000 });
-try {
-  const first = concurrencyPrinter.print(printableDocument(10));
-  const second = concurrencyPrinter.print(printableDocument(10));
-  await expectHtmlPdfError(second, "busy");
-  const result = await first;
-  assert.ok(startsWithPdfHeader(result.pdf));
+  const requests = Array.from({ length: 7 }, () => concurrencyPrinter.print(printableDocument(600)));
+  const settled = await Promise.allSettled(requests);
+  const fulfilled = settled.filter((entry) => entry.status === "fulfilled");
+  const rejected = settled.filter((entry) => entry.status === "rejected");
+  assert.ok(rejected.length >= 1, "expected the print queue to reject overflow");
+  for (const entry of fulfilled) {
+    assert.ok(entry.status === "fulfilled" && startsWithPdfHeader(entry.value.pdf));
+  }
+  for (const entry of rejected) {
+    assert.equal(entry.status, "rejected");
+    const reason = (entry as PromiseRejectedResult).reason;
+    assert.ok(reason instanceof HtmlPdfError, `unexpected rejection: ${String(reason)}`);
+    assert.equal(errorCode(reason), "busy");
+  }
   assert.deepEqual(concurrencyPrinter.stats(), { active: 0, queued: 0, closed: false });
 } finally {
   await concurrencyPrinter.close();
 }
 
-let networkHits = 0;
-const server = http.createServer((_request, response) => {
-  networkHits += 1;
-  response.writeHead(200, { "content-type": "text/css" });
-  response.end("body{color:red}");
-});
-await new Promise<void>((resolve, reject) => {
-  server.once("error", reject);
-  server.listen(0, "127.0.0.1", () => resolve());
-});
+const timeoutPrinter = createPrintClient({ timeoutMs: 100 });
 try {
-  const address = server.address();
-  assert.ok(address !== null && typeof address === "object");
-  const url = `http://127.0.0.1:${address.port}/x.css`;
-  const isolatedPrinter = htmlPdf.createHtmlPdfPrinter({ timeoutMs: 30_000 });
-  try {
-    const result = await isolatedPrinter.print(`<style>@\\69 mport "${url}";</style><p>contenido local</p>`);
-    assert.ok(startsWithPdfHeader(result.pdf));
-    assert.equal(networkHits, 0);
-  } finally {
-    await isolatedPrinter.close();
-  }
-} finally {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-}
-
-const beforeProfiles = profileDirectories();
-const timeoutPrinter = htmlPdf.createHtmlPdfPrinter({ timeoutMs: 100 });
-try {
-  await expectHtmlPdfError(timeoutPrinter.print(printableDocument(8000)), "timeout");
+  await expectCode(timeoutPrinter.print(printableDocument(3000)), "timeout");
   assert.deepEqual(timeoutPrinter.stats(), { active: 0, queued: 0, closed: false });
 } finally {
   await timeoutPrinter.close();
 }
-const cleanedProcesses = await waitFor(() => chromiumProcessIds().length === 0, 8_000);
-const leftoverProcesses = chromiumProcessIds();
-assert.ok(
-  cleanedProcesses && leftoverProcesses.length === 0,
-  `leftover chromium processes: ${leftoverProcesses.join(",")}`,
-);
-const leftoverProfiles = [...profileDirectories()].filter((name) => !beforeProfiles.has(name));
-assert.deepEqual(leftoverProfiles, []);
 
-const recoveryPrinter = htmlPdf.createHtmlPdfPrinter({ timeoutMs: 30_000 });
+const recoveryPrinter = createPrintClient({ timeoutMs: 45_000 });
 try {
   const result = await recoveryPrinter.print(`<p>Recuperado tras timeout</p>`);
   assert.ok(startsWithPdfHeader(result.pdf));
 } finally {
   await recoveryPrinter.close();
 }
-
-const filteredEnvironment = chromiumAdapter.safeChromiumEnvironment({
-  PATH: "/usr/bin",
-  HOME: "/home/bun",
-  TMPDIR: "/tmp",
-  LANG: "es_AR.UTF-8",
-  DATABASE_URL: "postgres://user:secret@example.test/db",
-  ARTIFLOW_AUTH_SECRET: "secret",
-  AWS_SECRET_ACCESS_KEY: "secret",
-  NODE_OPTIONS: "--inspect",
-});
-assert.deepEqual(filteredEnvironment, {
-  PATH: "/usr/bin",
-  HOME: "/home/bun",
-  TMPDIR: "/tmp",
-  LANG: "es_AR.UTF-8",
-});
-
-assert.deepEqual(chromiumProcessIds(), []);
-const finalProfiles = [...profileDirectories()].filter((name) => !beforeProfiles.has(name));
-assert.deepEqual(finalProfiles, []);
 
 assert.ok(documentSummary !== null);
 console.log(
@@ -437,17 +350,15 @@ console.log(
     uid,
     platform: process.platform,
     arch: process.arch,
-    chromium: { source: resolution.target.source, executable: basename(executable), sandbox: false },
-    fonts: {
-      latin: basename(latinFonts[0] ?? ""),
-      cjk: basename(cjkFonts.find((file) => /noto/i.test(file)) ?? cjkFonts[0] ?? ""),
-      greek: basename(greekFonts[0] ?? ""),
-      emoji: basename(emojiFonts.find((file) => /emoji/i.test(file)) ?? emojiFonts[0] ?? ""),
+    apiImage: {
+      chromiumExecutableAbsent: true,
+      sandboxDisabledEnv: false,
+      playwrightPathAbsent: true,
     },
+    socketPath,
     document: documentSummary,
     annotations: documentAnnotations,
-    limits: htmlPdf.HTML_PDF_LIMITS,
-    cleanup: { chromiumProcesses: 0, leftoverProfiles: 0 },
+    limits: contract.HTML_PDF_LIMITS,
     totalMs: Date.now() - startedAt,
   }),
 );

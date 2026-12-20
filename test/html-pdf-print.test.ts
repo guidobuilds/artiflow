@@ -8,7 +8,12 @@ import zlib from "node:zlib";
 
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef, PDFString } from "pdf-lib";
 
-import { resolveChromiumTarget, safeChromiumEnvironment } from "../apps/api/src/adapters/print/chromium.ts";
+import {
+  chromiumLaunchArgs,
+  chromiumLaunchOptions,
+  resolveChromiumTarget,
+  safeChromiumEnvironment,
+} from "../apps/api/src/adapters/print/chromium.ts";
 import { createHtmlPdfPrinter, HtmlPdfError, type HtmlPdfErrorCode } from "../apps/api/src/adapters/print/html-pdf.ts";
 
 const browserUnavailable = (() => {
@@ -303,6 +308,16 @@ test("reports unavailable Chromium candidates safely", async () => {
       return error instanceof HtmlPdfError && error.code === "invalid_options";
     },
   );
+});
+
+test("requires the Chromium sandbox and leaves signal handling to the service", () => {
+  const options = chromiumLaunchOptions({ source: "playwright" }, 1_000);
+  assert.ok(options !== undefined);
+  assert.equal(options.chromiumSandbox, true);
+  assert.equal(options.handleSIGINT, false);
+  assert.equal(options.handleSIGTERM, false);
+  assert.equal(options.handleSIGHUP, false);
+  assert.ok(chromiumLaunchArgs().every((arg) => arg !== "--no-sandbox"));
 });
 
 test("keeps credentials out of the Chromium child environment", () => {
