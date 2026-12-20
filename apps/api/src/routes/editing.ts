@@ -390,7 +390,8 @@ export function createEditingApp(options: EditingOptions) {
         )
           return c.json({ error: "generation_shareable_unavailable" }, 409);
         const generation = live.value.generation;
-        if (generation.status !== "active") {
+        const draft = await documents.readDraft(row.id, tabId);
+        if (generation.status !== "active" && draft?.formatVersion !== 2) {
           const since = generation.closedAt ?? generation.updatedAt;
           if (await publishedSince(row.id, since)) {
             const publishedCurrent = await currentPublishedDocument(c, row, tabId, tab);
@@ -399,7 +400,6 @@ export function createEditingApp(options: EditingOptions) {
           }
         }
         const head = await tabHeadOf(row.id, row, tabId, tab);
-        const draft = await documents.readDraft(row.id, tabId);
         if (draft?.formatVersion === 2) {
           const validated = validateDocV2State(draft.state, { tabId });
           if (!validated.ok) return c.json({ error: "artifact_unavailable" }, 500);
