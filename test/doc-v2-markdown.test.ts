@@ -1056,3 +1056,206 @@ test("normalizes image alt escapes and keeps them stable across repeated cycles"
     assert.equal(literalTexts.join("").includes("\\"), true);
   }
 });
+
+type GfmNode = { type?: string; text?: string; content?: GfmNode[] };
+
+const normalizeDocNode = (node: unknown): unknown => {
+  if (typeof node !== "object" || node === null) return node;
+  const record = node as Record<string, unknown>;
+  const attrs = record.attrs;
+  const normalizedAttrs =
+    typeof attrs === "object" && attrs !== null
+      ? Object.fromEntries(Object.entries(attrs as Record<string, unknown>).filter(([key]) => key !== "nodeId"))
+      : attrs;
+  const content = Array.isArray(record.content) ? record.content.map((child) => normalizeDocNode(child)) : undefined;
+  return {
+    type: record.type,
+    ...(normalizedAttrs === undefined ? {} : { attrs: normalizedAttrs }),
+    ...(record.text === undefined ? {} : { text: record.text }),
+    ...(record.marks === undefined ? {} : { marks: record.marks }),
+    ...(content === undefined ? {} : { content }),
+  };
+};
+
+test("preserves leading paragraph spaces and tabs across projection and GFM reparse", () => {
+  const ids = deterministicMint(700);
+  const paragraph = (content: DocV2State["doc"]["content"][number]["type"] extends never ? never : unknown) => ({
+    type: "paragraph" as const,
+    attrs: { nodeId: ids() },
+    content: content as DocV2State["doc"]["content"][number] extends { content?: infer C } ? NonNullable<C> : never,
+  });
+  const text = (value: string, marks?: { type: "bold" } | { type: "italic" }) => ({
+    type: "text" as const,
+    text: value,
+    ...(marks === undefined ? {} : { marks: [marks] }),
+  });
+  const leading = [" a", "  a", "   a", "    a", "     a", "\ta", "\t\ta", " \t a", "  \t  a"];
+  const state: DocV2State = {
+    formatVersion: DOC_V2_FORMAT_VERSION,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        ...leading.map((value) => paragraph([text(value)])),
+        paragraph([text("  "), text("bold", { type: "bold" })]),
+        paragraph([text("  bold", { type: "bold" })]),
+        paragraph([text("    italic", { type: "italic" })]),
+        {
+          type: "paragraph",
+          attrs: { nodeId: ids() },
+          content: [text("head"), { type: "hardBreak" }, text("    after"), { type: "hardBreak" }, text("\t\ttab")],
+        },
+        paragraph([text("soft\n   next\n\tline")]),
+        {
+          type: "blockquote",
+          attrs: { nodeId: ids() },
+          content: [
+            paragraph([text("    quoted")]),
+            paragraph([text("q"), { type: "hardBreak" }, text("  after break")]),
+          ],
+        },
+        {
+          type: "codeBlock",
+          attrs: { nodeId: ids(), language: "ts" },
+          content: [{ type: "text", text: "    indented\n\ttabbed\nconst x = 1;" }],
+        },
+        {
+          type: "blockquote",
+          attrs: { nodeId: ids() },
+          content: [
+            {
+              type: "codeBlock",
+              attrs: { nodeId: ids(), language: null },
+              content: [{ type: "text", text: "  literal code" }],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const expected = normalizeDocNode(state.doc);
+  let current = state;
+  let markdownOutput = "";
+  for (let cycle = 0; cycle < 4; cycle += 1) {
+    const projection = projectMarkdown(current);
+    assert.deepEqual(projection.losses, []);
+    if (cycle === 0) markdownOutput = projection.markdown;
+    else assert.equal(projection.markdown, markdownOutput, `cycle ${cycle} markdown stable`);
+    assert.equal(projection.markdown.includes("&amp;"), false);
+    const gfm = markdown.parse(projection.markdown) as {
+      content?: Array<{ type?: string; content?: GfmNode[] }>;
+    };
+    assert.equal(gfm.content?.[0]?.type, "paragraph");
+    assert.equal(gfm.content?.[0]?.content?.[0]?.text, " a");
+    assert.equal(gfm.content?.[3]?.content?.[0]?.text, "    a");
+    assert.equal(gfm.content?.[4]?.content?.[0]?.text, "     a");
+    assert.equal(gfm.content?.[5]?.content?.[0]?.text, "\ta");
+    assert.equal(gfm.content?.[7]?.content?.[0]?.text, " \t a");
+    assert.equal(gfm.content?.[8]?.content?.[0]?.text, "  \t  a");
+    assert.equal(gfm.content?.[9]?.type, "paragraph");
+    assert.equal(gfm.content?.[10]?.type, "paragraph");
+    assert.equal(gfm.content?.[11]?.type, "paragraph");
+    const blockquote = gfm.content?.[leading.length + 5];
+    assert.equal(blockquote?.type, "blockquote");
+    assert.equal(blockquote?.content?.[0]?.type, "paragraph");
+    assert.equal(blockquote?.content?.[0]?.content?.[0]?.text, "    quoted");
+    assert.equal(blockquote?.content?.[1]?.content?.[2]?.text, "  after break");
+    const code = gfm.content?.[leading.length + 6];
+    assert.equal(code?.type, "codeBlock");
+    const parsed = convertText(projection.markdown);
+    assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+    if (!parsed.ok) return;
+    assert.deepEqual(normalizeDocNode(parsed.value.state.doc), expected, `cycle ${cycle} structure and text`);
+    current = parsed.value.state;
+  }
+  assert.equal(markdownOutput.includes("\n    a\n"), false);
+  assert.equal(markdownOutput.includes("&#32;"), true);
+  assert.equal(markdownOutput.includes("&#9;"), true);
+  assert.equal(markdownOutput.includes("```ts\n    indented\n\ttabbed\nconst x = 1;\n```"), true);
+  assert.equal(markdownOutput.includes("> ```\n>   literal code\n> ```"), true);
+});
+
+test("keeps accessible plain alt text, declares imported emphasis formatting loss and preserves literal asterisks", () => {
+  const imageSha = sha256(docsV2FixtureBytes("image.png"));
+  const assets = { "image.png": { sha256: imageSha } };
+  const emphasized = convertText("![*a*](image.png)\n", { assets });
+  assert.equal(emphasized.ok, true, emphasized.ok ? "" : JSON.stringify(emphasized.error));
+  if (!emphasized.ok) return;
+  const emphasizedImage = emphasized.value.state.doc.content[0];
+  assert.ok(emphasizedImage !== undefined && emphasizedImage.type === "image");
+  if (emphasizedImage?.type !== "image") return;
+  assert.equal(emphasizedImage.attrs.alt, "a");
+  assert.equal(
+    emphasized.value.losses.some(
+      (loss) =>
+        loss.nodeId === emphasizedImage.attrs.nodeId &&
+        loss.kind === "image_alt_formatting" &&
+        loss.reason === "alt_formatting_not_representable",
+    ),
+    true,
+  );
+  const emphasizedProjection = projectMarkdown(emphasized.value.state);
+  assert.equal(emphasizedProjection.markdown, `![a](artiflow-asset://${imageSha})\n`);
+  const combined = convertText("![**a** _b_ ~~c~~](image.png)\n", { assets });
+  assert.equal(combined.ok, true, combined.ok ? "" : JSON.stringify(combined.error));
+  if (combined.ok) {
+    const combinedImage = combined.value.state.doc.content[0];
+    assert.ok(combinedImage !== undefined && combinedImage.type === "image");
+    if (combinedImage?.type === "image") {
+      assert.equal(combinedImage.attrs.alt, "a b c");
+      assert.equal(
+        combined.value.losses.some((loss) => loss.kind === "image_alt_formatting"),
+        true,
+      );
+      assert.equal(projectMarkdown(combined.value.state).markdown.includes("![a b c](artiflow-asset://"), true);
+    }
+  }
+  for (const [source, alt] of [
+    ["![a\\*b](image.png)\n", "a*b"],
+    ["![a\\*b\\*c](image.png)\n", "a*b*c"],
+    ["![**x**](image.png)\n", "x"],
+  ] as const) {
+    const converted = convertText(source, { assets });
+    assert.equal(converted.ok, true, converted.ok ? "" : JSON.stringify(converted.error));
+    if (!converted.ok) continue;
+    const image = converted.value.state.doc.content[0];
+    assert.ok(image !== undefined && image.type === "image");
+    if (image?.type !== "image") continue;
+    assert.equal(image.attrs.alt, alt);
+    const hasFormattingLoss = converted.value.losses.some((loss) => loss.kind === "image_alt_formatting");
+    assert.equal(hasFormattingLoss, source.startsWith("![**"), `formatting loss for ${source}`);
+    let current = converted.value.state;
+    let currentMarkdown = projectMarkdown(current).markdown;
+    for (let cycle = 0; cycle < 4; cycle += 1) {
+      const reparsed = convertText(currentMarkdown);
+      assert.equal(reparsed.ok, true, reparsed.ok ? "" : JSON.stringify(reparsed.error));
+      if (!reparsed.ok) break;
+      const reparsedImage = reparsed.value.state.doc.content[0];
+      assert.ok(reparsedImage !== undefined && reparsedImage.type === "image");
+      if (reparsedImage?.type === "image") assert.equal(reparsedImage.attrs.alt, alt, `alt cycle ${cycle}`);
+      assert.equal(
+        reparsed.value.losses.some((loss) => loss.kind === "image_alt_formatting"),
+        false,
+        `no formatting loss after normalization for ${source}`,
+      );
+      const next = projectMarkdown(reparsed.value.state);
+      assert.equal(next.markdown, currentMarkdown, `projection cycle ${cycle} for ${source}`);
+      current = reparsed.value.state;
+      currentMarkdown = next.markdown;
+    }
+    const gfm = markdown.parse(currentMarkdown) as { content?: Array<{ type?: string }> };
+    assert.equal(gfm.content?.[0]?.type, "image");
+    const gfmLoss = convertText(currentMarkdown);
+    assert.equal(gfmLoss.ok, true);
+    if (gfmLoss.ok) {
+      const gfmLossImage = gfmLoss.value.state.doc.content[0];
+      assert.ok(gfmLossImage !== undefined && gfmLossImage.type === "image");
+      if (gfmLossImage?.type === "image") assert.equal(gfmLossImage.attrs.alt, alt);
+      assert.equal(
+        gfmLoss.value.losses.some((loss) => loss.kind === "image_alt_formatting"),
+        false,
+      );
+    }
+  }
+});
