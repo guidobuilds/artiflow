@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
@@ -23,8 +24,11 @@ import {
   editorJsonToDocV2State,
 } from "@artiflow/domain/doc-v2-editor";
 import { mergeDocV2States, type DocV2CollabConflict } from "@artiflow/domain/doc-v2-collab";
+import { ARTIFACT_TITLE_LIMIT } from "@artiflow/contracts/artifacts";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
+import { renameArtifact } from "../artifact-api.ts";
+import { queryKeys } from "@/query/keys.ts";
 import { createDocV2SyncClient, type DocV2SyncClient } from "../doc-v2-sync-client.ts";
 import type { DocumentV2 } from "../editor-api.ts";
 import { useSession } from "../query/session.ts";
@@ -65,7 +69,7 @@ import {
   STYLE_ITEMS,
   type InsertItemId,
 } from "./doc-v2-controls.ts";
-import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar } from "./doc-v2-editor-ui.tsx";
+import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar, useTouchInput } from "./doc-v2-editor-ui.tsx";
 import { DocV2LocalHistory } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
@@ -200,6 +204,12 @@ const conflictTitleOf = (conflict: DocV2CollabConflict): string =>
 const conflictDetailOf = (conflict: DocV2CollabConflict): string =>
   `Keep both to place the incoming version and your draft together at this ${conflict.blockType ?? "block"}.`;
 
+const firstHeadingTitle = (state: DocV2State): { nodeId: string; text: string } | null => {
+  const first = state.doc.content[0];
+  if (first?.type !== "heading" || first.attrs.level !== 1 || typeof first.attrs.nodeId !== "string") return null;
+  return { nodeId: first.attrs.nodeId, text: blockPlainText(state, [first.attrs.nodeId]) };
+};
+
 const defaultCoordinatorSnapshot = (state: DocV2State): DocV2CoordinatorSnapshot => ({
   connection: "connecting",
   conflicts: [],
@@ -239,8 +249,24 @@ export function DocV2EditorPage({
 }: DocV2EditorPageProps) {
   const session = useSession();
   const browserOnline = useOnline();
+  const touchInput = useTouchInput();
+  const queryClient = useQueryClient();
+  const [displayTitle, setDisplayTitle] = useState(title);
+  const displayTitleRef = useRef(title);
+  useEffect(() => {
+    displayTitleRef.current = title;
+    setDisplayTitle(title);
+  }, [title]);
+  const setDocTitle = useCallback((next: string): void => {
+    displayTitleRef.current = next;
+    setDisplayTitle(next);
+  }, []);
+  const titleRenameTimerRef = useRef<number | null>(null);
+  const titleRenamePendingRef = useRef<string | null>(null);
+  const titleRenameSeqRef = useRef(0);
   const [initialDocument] = useState<DocumentV2>(initial);
   const editorRef = useRef<Editor | null>(null);
+  const editorFocusRef = useRef<HTMLElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<DocV2SyncClient | null>(null);
@@ -291,6 +317,17 @@ export function DocV2EditorPage({
   });
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
+  const initialHeading = firstHeadingTitle(initialDocument.doc);
+  const titleLinkRef = useRef<{ linked: boolean; lastText: string }>({
+    linked: initialHeading !== null && initialHeading.text.trim() === title.trim(),
+    lastText: initialHeading?.text ?? "",
+  });
+  useEffect(
+    () => () => {
+      if (titleRenameTimerRef.current !== null) window.clearTimeout(titleRenameTimerRef.current);
+    },
+    [],
+  );
   const [protectedNodes, setProtectedNodesState] = useState<string[]>(initialDocument.protectedNodes);
   const [syncTick, setSyncTick] = useState(0);
   const [announcement, setAnnouncement] = useState("");
@@ -315,11 +352,20 @@ export function DocV2EditorPage({
   const [dragBlockId, setDragBlockId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{ top: number } | null>(null);
   const [handleMenuOpen, setHandleMenuOpenState] = useState(false);
+  const handleMenuWasOpenRef = useRef(false);
   const setHandleMenuOpen = useCallback((open: boolean): void => {
     if (open && dragRef.current !== null) return;
     handleMenuRef.current = open;
     setHandleMenuOpenState(open);
   }, []);
+  useLayoutEffect(() => {
+    const wasOpen = handleMenuWasOpenRef.current;
+    handleMenuWasOpenRef.current = handleMenuOpen;
+    if (!wasOpen || handleMenuOpen || !touchInput) return;
+    const current = editorRef.current;
+    if (current === null || current.isDestroyed) return;
+    if (document.activeElement !== current.view.dom) current.view.focus();
+  }, [handleMenuOpen, touchInput]);
   const sessionUser = session.data ?? null;
 
   const setProtectedNodes = useCallback((next: string[]): void => {
@@ -464,6 +510,7 @@ export function DocV2EditorPage({
 
   const editor = useEditor(editorOptions);
   editorRef.current = editor;
+  editorFocusRef.current = editor === null ? null : editor.view.dom;
 
   void syncTick;
   const coordinatorSnapshot = coordinatorRef.current?.snapshot() ?? defaultCoordinatorSnapshot(localState);
@@ -543,8 +590,20 @@ export function DocV2EditorPage({
   useEffect(() => {
     if (selectedBlocks.length === 0) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape") return;
       if (slashStateRef.current !== null) return;
+      if (event.defaultPrevented) {
+        const current = editorRef.current;
+        const target = event.target;
+        if (
+          current === null ||
+          current.isDestroyed ||
+          !(target instanceof Node) ||
+          !current.view.dom.contains(target)
+        ) {
+          return;
+        }
+      }
       setSelectedBlocks([]);
       setSelectionAnchor(null);
     };
@@ -612,6 +671,56 @@ export function DocV2EditorPage({
     },
     [commitLocalState],
   );
+
+  const scheduleTitleRename = useCallback(
+    (nextTitle: string): void => {
+      if (nextTitle === "" || nextTitle.length > ARTIFACT_TITLE_LIMIT) return;
+      if (nextTitle === displayTitleRef.current.trim()) return;
+      titleRenamePendingRef.current = nextTitle;
+      const seq = titleRenameSeqRef.current + 1;
+      titleRenameSeqRef.current = seq;
+      if (titleRenameTimerRef.current !== null) window.clearTimeout(titleRenameTimerRef.current);
+      titleRenameTimerRef.current = window.setTimeout(() => {
+        titleRenameTimerRef.current = null;
+        const pending = titleRenamePendingRef.current;
+        titleRenamePendingRef.current = null;
+        if (pending === null || seq !== titleRenameSeqRef.current) return;
+        if (pending === displayTitleRef.current.trim()) return;
+        const headingNow = firstHeadingTitle(localStateRef.current);
+        if (headingNow === null || headingNow.text.trim() !== pending) return;
+        void renameArtifact(artifactId, pending).then((result) => {
+          if (seq !== titleRenameSeqRef.current) return;
+          if (!result.ok) {
+            setNotice(result.error);
+            return;
+          }
+          setDocTitle(result.value.title);
+          titleLinkRef.current = { linked: true, lastText: headingNow.text };
+          void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+        });
+      }, 400);
+    },
+    [artifactId, queryClient, setDocTitle],
+  );
+
+  const focusEditorFromTitle = useCallback((): void => {
+    const current = editorRef.current;
+    if (current === null || current.isDestroyed) return;
+    const doc = current.state.doc;
+    const last = doc.lastChild;
+    const placeholderDoc =
+      (doc.childCount === 1 && last?.type.name === "paragraph" && last.content.size === 0) ||
+      (doc.childCount === 2 &&
+        doc.firstChild?.type.name === "heading" &&
+        doc.firstChild.attrs.level === 1 &&
+        last?.type.name === "paragraph" &&
+        last.content.size === 0);
+    if (placeholderDoc === true && last !== null) {
+      current.commands.setTextSelection(doc.content.size - last.nodeSize + 1);
+    }
+    current.view.focus();
+  }, []);
 
   const applyHistoryEntry = useCallback(
     (entry: { state: DocV2State; selection?: SavedSelection | null; forward?: DocV2State }): void => {
@@ -726,6 +835,31 @@ export function DocV2EditorPage({
         selectionBefore,
       });
       if (accepted) {
+        const previousHeading = firstHeadingTitle(previous);
+        const nextHeading = firstHeadingTitle(next);
+        if (previousHeading !== null && nextHeading !== null && previousHeading.nodeId === nextHeading.nodeId) {
+          const previousText = previousHeading.text;
+          const nextText = nextHeading.text;
+          const wasLinked = titleLinkRef.current.linked || previousText.trim() === displayTitleRef.current.trim();
+          if (nextText !== previousText && wasLinked) {
+            const candidate = nextText.trim();
+            if (
+              candidate !== "" &&
+              candidate !== displayTitleRef.current.trim() &&
+              candidate.length <= ARTIFACT_TITLE_LIMIT
+            ) {
+              scheduleTitleRename(candidate);
+            }
+          }
+          titleLinkRef.current = { linked: wasLinked, lastText: nextText };
+        } else if (nextHeading === null) {
+          titleLinkRef.current = { linked: false, lastText: "" };
+        } else {
+          titleLinkRef.current = {
+            linked: nextHeading.text.trim() === displayTitleRef.current.trim(),
+            lastText: nextHeading.text,
+          };
+        }
         let patched = 0;
         applyingEditorRef.current = true;
         try {
@@ -737,7 +871,7 @@ export function DocV2EditorPage({
       }
       syncActiveBlockFromEditor(updated, { followHover: true });
     },
-    [commitLocalState, editableNow, patchEditorToState, tabId, syncActiveBlockFromEditor],
+    [commitLocalState, editableNow, patchEditorToState, scheduleTitleRename, tabId, syncActiveBlockFromEditor],
   );
 
   callbacksRef.current.onUpdate = handleEditorUpdate;
@@ -794,7 +928,8 @@ export function DocV2EditorPage({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const gutterBlockId = hoverBlockId ?? activeBlockId;
+  const firstBlockId = localState.doc.content[0]?.attrs.nodeId ?? null;
+  const gutterBlockId = hoverBlockId ?? activeBlockId ?? (touchInput ? firstBlockId : null);
 
   const updateGutterPosition = useCallback(() => {
     const currentEditor = editorRef.current;
@@ -833,6 +968,7 @@ export function DocV2EditorPage({
   }, [updateGutterPosition]);
 
   const onEditorPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.pointerType === "touch") return;
     const currentEditor = editorRef.current;
     if (currentEditor === null || currentEditor.isDestroyed) return;
     const dom = currentEditor.view.dom;
@@ -1230,7 +1366,7 @@ export function DocV2EditorPage({
   const gutterProtected = gutterBlockId !== null && protectedNodes.includes(gutterBlockId);
   const onlyContent = initialDocument.doc.doc.content[0];
   const autoFocusTitle =
-    title === "Untitled document" ||
+    displayTitle === "Untitled document" ||
     (initialDocument.doc.doc.content.length === 1 &&
       onlyContent?.type === "paragraph" &&
       (onlyContent.content?.length ?? 0) === 0);
@@ -1345,7 +1481,7 @@ export function DocV2EditorPage({
     <div className="docv2-editor-shell flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg" data-doc-v2-editor="">
       <DocV2Header
         artifactId={artifactId}
-        title={title}
+        title={displayTitle}
         embed={embed}
         role={role}
         canEdit={canEdit}
@@ -1362,17 +1498,16 @@ export function DocV2EditorPage({
         onViewing={() => onReadingChange(true)}
         autoFocusTitle={autoFocusTitle}
         onNotice={setNotice}
+        onTitleEnter={focusEditorFromTitle}
         onTitleRenamed={(nextTitle) => {
-          const first = localStateRef.current.doc.content[0];
-          if (
-            first?.type === "heading" &&
-            first.attrs.level === 1 &&
-            typeof first.attrs.nodeId === "string" &&
-            blockPlainText(localStateRef.current, [first.attrs.nodeId]) === title
-          ) {
-            runAction((state) => setBlockPlainText(state, first.attrs.nodeId as string, nextTitle), {
+          const previousTitle = displayTitleRef.current;
+          setDocTitle(nextTitle);
+          const headingNow = firstHeadingTitle(localStateRef.current);
+          if (headingNow !== null && headingNow.text.trim() === previousTitle.trim()) {
+            runAction((state) => setBlockPlainText(state, headingNow.nodeId, nextTitle), {
               focusNew: false,
             });
+            titleLinkRef.current = { linked: true, lastText: nextTitle };
           }
         }}
       />
@@ -1392,6 +1527,7 @@ export function DocV2EditorPage({
             onLink={openLinkInEditorState}
             onIndent={indentList}
             onInsert={insertAfterActive}
+            returnFocus={editorFocusRef}
           />
         </div>
       )}
@@ -1462,6 +1598,7 @@ export function DocV2EditorPage({
             setSelectedBlocks([]);
             setSelectionAnchor(null);
           }}
+          returnFocus={editorFocusRef}
         />
       ) : null}
       {activeConflict !== null ? (
@@ -1547,6 +1684,8 @@ export function DocV2EditorPage({
                   label="Insert block below"
                   side="bottom"
                   align="start"
+                  className="docv2-scroll-menu"
+                  returnFocus={touchInput ? editorFocusRef : undefined}
                   trigger={
                     <button
                       type="button"
@@ -1576,6 +1715,8 @@ export function DocV2EditorPage({
                 label="Block actions"
                 side="bottom"
                 align="start"
+                className="docv2-scroll-menu"
+                returnFocus={touchInput ? editorFocusRef : undefined}
                 open={handleMenuOpen}
                 onOpenChange={setHandleMenuOpen}
                 trigger={
