@@ -382,8 +382,10 @@ test(
           noteVisible: expected.noteVisible,
           generationRedacted: true,
         });
-        assert.equal((snapshot.json?.generation as { currentIntent?: unknown }).currentIntent, null);
-        assert.deepEqual((snapshot.json?.generation as { reservations?: unknown }).reservations, []);
+        const snapshotGeneration = snapshot.json?.generation as
+          { currentIntent?: unknown; reservations?: unknown } | undefined;
+        assert.equal(snapshotGeneration?.currentIntent, null);
+        assert.deepEqual(snapshotGeneration?.reservations, []);
         const fragment = await read(`/api/share/${token}/generation/fragment`);
         assert.equal(fragment.status, 200, fragment.text);
         assertProjection(String(fragment.json?.html), `${label} fragment`, {
@@ -445,10 +447,9 @@ test(
 
     const ownerLive = await read(`/api/artifacts/${artifactId}/generation/live?tab=main`, {}, ownerId);
     assert.equal(ownerLive.status, 200);
+    const ownerGeneration = ownerLive.json?.generation as { reservations?: { label: string }[] } | undefined;
     assert.equal(
-      (ownerLive.json?.generation as { reservations: { label: string }[] }).reservations.some(
-        (entry) => entry.label === "SECRETO-PENDIENTE",
-      ),
+      ownerGeneration?.reservations?.some((entry) => entry.label === "SECRETO-PENDIENTE"),
       true,
     );
 
@@ -484,8 +485,6 @@ test(
       assert.equal((await read(`/api/share/${pinned.token}/${suffix}`)).status, 404, `pinned ${suffix}`);
     }
 
-    // Doc v2 has no explicit publish tool yet; simulate the authorized publication
-    // event (a newer current revision after the session closed) as the other E2 fixtures do.
     const publishedRevisionId = randomUUID();
     await database.pool.query(
       `insert into "artifactRevisions" ("id","artifactId","tabId","revision","formatVersion","seqFrom","seqTo","sizeBytes","sha256","storageKey","createdAt")
