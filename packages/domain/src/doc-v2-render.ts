@@ -10,6 +10,7 @@ import {
   type DocV2State,
   type DocV2ValidationError,
 } from "./doc-v2.ts";
+import { buildDocV2TableGrid } from "./doc-v2-table-grid.ts";
 
 export const DOC_V2_READING_KIND = "doc-v2-reading";
 export const DOC_V2_READING_CLASS = "docv2";
@@ -44,11 +45,15 @@ export type DocV2ReadingColumn = {
   type: DocV2Column["type"];
   alignment: DocV2ReadingAlignment | null;
   formula: string | null;
+  width: number | null;
 };
 
 export type DocV2ReadingTableCell = {
   kind: "tableHeader" | "tableCell";
   nodeId: string;
+  column: number;
+  rowSpan: number;
+  colSpan: number;
   alignment: DocV2ReadingAlignment | null;
   blocks: readonly DocV2ReadingBlock[];
 };
@@ -362,16 +367,24 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
         type: column.type,
         alignment: column.alignment ?? null,
         formula: column.formula,
+        width: column.width ?? null,
       }));
+      const grid = buildDocV2TableGrid(node);
       const rows: DocV2ReadingTableRow[] = node.content.map((row, rowIndex) => ({
         nodeId: register(row.attrs.nodeId),
         header: rowIndex === 0,
-        cells: row.content.map((cell, cellIndex) => ({
-          kind: cell.type,
-          nodeId: register(cell.attrs.nodeId),
-          alignment: columns[cellIndex]?.alignment ?? null,
-          blocks: cell.content.map(blockOf),
-        })),
+        cells: grid.cells
+          .filter((entry) => entry.rowIndex === rowIndex)
+          .sort((left, right) => left.columnIndex - right.columnIndex)
+          .map((entry) => ({
+            kind: entry.kind,
+            nodeId: register(entry.nodeId),
+            column: entry.columnIndex,
+            rowSpan: entry.rowSpan,
+            colSpan: entry.colSpan,
+            alignment: columns[entry.columnIndex]?.alignment ?? null,
+            blocks: entry.cell.content.map(blockOf),
+          })),
       }));
       return { kind: "table", nodeId, columns, rows };
     }
@@ -566,21 +579,29 @@ const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
     const bodyRows = block.rows.filter((row) => !row.header);
     const renderRow = (row: DocV2ReadingTableRow, header: boolean): string => {
       const cells = row.cells
-        .map((cell, index) => {
+        .map((cell) => {
           const tag = cell.kind === "tableHeader" || header ? "th" : "td";
           const scope = tag === "th" ? ' scope="col"' : "";
-          const meta = tag === "th" ? columnMeta(index) : alignAttr(cell.alignment);
-          return `<${tag}${nodeAttrs(cell.nodeId)}${scope}${meta}>${cell.blocks
+          const spans =
+            (cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : "") +
+            (cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : "");
+          const meta = tag === "th" ? columnMeta(cell.column) : alignAttr(cell.alignment);
+          return `<${tag}${nodeAttrs(cell.nodeId)}${spans}${scope}${meta}>${cell.blocks
             .map((child) => renderBlock(child, ctx))
             .join("")}</${tag}>`;
         })
         .join("");
       return `<tr${nodeAttrs(row.nodeId)}>${cells}</tr>`;
     };
+    const colgroup = block.columns.some((column) => column.width !== null)
+      ? `<colgroup>${block.columns
+          .map((column) => `<col${column.width === null ? "" : ` style="width:${column.width}px"`}></col>`)
+          .join("")}</colgroup>`
+      : "";
     const head =
       headerRows.length === 0 ? "" : `<thead>${headerRows.map((row) => renderRow(row, true)).join("")}</thead>`;
     const body = bodyRows.length === 0 ? "" : `<tbody>${bodyRows.map((row) => renderRow(row, false)).join("")}</tbody>`;
-    return `<div class="doc-table-wrap"><table${nodeAttrs(block.nodeId)} class="doc-table">${head}${body}</table></div>`;
+    return `<div class="doc-table-wrap"><table${nodeAttrs(block.nodeId)} class="doc-table">${colgroup}${head}${body}</table></div>`;
   }
   if (block.kind === "image") return renderImage(block, ctx);
   return `<hr${nodeAttrs(block.nodeId)}>`;

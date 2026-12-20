@@ -68,8 +68,8 @@ const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   horizontalRule: ["nodeId"],
   table: ["nodeId", "columns"],
   tableRow: ["nodeId"],
-  tableCell: ["nodeId"],
-  tableHeader: ["nodeId"],
+  tableCell: ["nodeId", "rowSpan", "colSpan"],
+  tableHeader: ["nodeId", "rowSpan", "colSpan"],
   image: ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment"],
   mathInline: ["nodeId", "source"],
   internalRef: ["nodeId", "targetNodeId", "label"],
@@ -424,6 +424,14 @@ export function editorJsonToDocV2State(
         if (isConversionFailure(content)) return content;
         return { type, attrs: { nodeId: attrs.nodeId, columns }, content };
       }
+      if (type === "tableCell" || type === "tableHeader") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const cellAttrs: Record<string, unknown> = { nodeId: attrs.nodeId };
+        if (typeof rawAttrs.rowSpan === "number" && rawAttrs.rowSpan > 1) cellAttrs.rowSpan = rawAttrs.rowSpan;
+        if (typeof rawAttrs.colSpan === "number" && rawAttrs.colSpan > 1) cellAttrs.colSpan = rawAttrs.colSpan;
+        return { type, attrs: cellAttrs, content };
+      }
       if (type === "orderedList" || type === "taskItem") {
         const content = convertBlocks(`${pointer}/content`);
         if (isConversionFailure(content)) return content;
@@ -526,6 +534,37 @@ const attrsWithoutNodeId = (attrs: unknown): Record<string, unknown> => {
     out[key] = cloneJson(value);
   }
   return out;
+};
+
+const cellSpanSignature = (cell: unknown): string => {
+  if (!isRecord(cell)) return "1x1";
+  const attrs = isRecord(cell.attrs) ? cell.attrs : {};
+  const rowSpan = typeof attrs.rowSpan === "number" ? attrs.rowSpan : 1;
+  const colSpan = typeof attrs.colSpan === "number" ? attrs.colSpan : 1;
+  return `${rowSpan}x${colSpan}`;
+};
+
+const tableSpansChanged = (current: LooseNode, target: LooseNode): boolean => {
+  const targetRows = new Map<string, LooseNode>();
+  for (const row of nodeContent(target)) {
+    if (!isRecord(row)) continue;
+    const id = nodeIdOf(row);
+    if (id !== undefined) targetRows.set(id, row as LooseNode);
+  }
+  for (const row of nodeContent(current)) {
+    if (!isRecord(row)) continue;
+    const id = nodeIdOf(row);
+    if (id === undefined) continue;
+    const targetRow = targetRows.get(id);
+    if (targetRow === undefined) continue;
+    const currentCells = nodeContent(row as LooseNode);
+    const targetCells = nodeContent(targetRow);
+    if (currentCells.length !== targetCells.length) return true;
+    for (let index = 0; index < currentCells.length; index += 1) {
+      if (cellSpanSignature(currentCells[index]) !== cellSpanSignature(targetCells[index])) return true;
+    }
+  }
+  return false;
 };
 
 type DiffError = { ok: false; reason: string; detail?: string };
@@ -733,6 +772,10 @@ export function diffDocV2States(
         canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
         canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
       ) {
+        apply({ op: "replace_node", node: { nodeId: targetId }, replacement: cloneJson(targetNode) as never });
+        return;
+      }
+      if (tableSpansChanged(current.node, targetNode)) {
         apply({ op: "replace_node", node: { nodeId: targetId }, replacement: cloneJson(targetNode) as never });
         return;
       }

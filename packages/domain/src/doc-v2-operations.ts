@@ -25,8 +25,10 @@ import {
   applyDeleteTableRow,
   applyInsertTableColumn,
   applyInsertTableRow,
+  applyMergeTableCells,
   applyMoveTableColumn,
   applyMoveTableRow,
+  applySplitTableCell,
 } from "./doc-v2-operations-table.ts";
 import { formatInlineRange, rewriteInlineRange, splitInlineBlock } from "./doc-v2-operations-text.ts";
 import {
@@ -73,6 +75,7 @@ import type {
   DocV2InsertableNode,
   DocV2LogEntry,
   DocV2MergeNodesOperation,
+  DocV2MergeTableCellsOperation,
   DocV2MoveBetweenTabsOperation,
   DocV2MoveNodeOperation,
   DocV2MoveTableColumnOperation,
@@ -84,6 +87,7 @@ import type {
   DocV2ReplaceRangeOperation,
   DocV2SetAttrsOperation,
   DocV2SplitNodeOperation,
+  DocV2SplitTableCellOperation,
   DocV2TabApplyOptions,
   DocV2TabApplyResult,
   DocV2TabApplyValue,
@@ -119,6 +123,7 @@ export type {
   DocV2LogEntry,
   DocV2LogEntryRole,
   DocV2MergeNodesOperation,
+  DocV2MergeTableCellsOperation,
   DocV2MoveBetweenTabsOperation,
   DocV2MoveNodeOperation,
   DocV2MoveTableColumnOperation,
@@ -132,6 +137,7 @@ export type {
   DocV2ReplaceRangeOperation,
   DocV2SetAttrsOperation,
   DocV2SplitNodeOperation,
+  DocV2SplitTableCellOperation,
   DocV2TabApplyOptions,
   DocV2TabApplyResult,
   DocV2TabApplyValue,
@@ -721,6 +727,14 @@ const executeTabOperation = (state: DocV2State, anchors: DocV2Anchor[], op: DocV
     }
     case "move_table_column": {
       const outcome = applyMoveTableColumn(state, op as DocV2MoveTableColumnOperation);
+      return { anchors, ...outcome };
+    }
+    case "merge_table_cells": {
+      const outcome = applyMergeTableCells(state, op as DocV2MergeTableCellsOperation);
+      return { anchors, ...outcome };
+    }
+    case "split_table_cell": {
+      const outcome = applySplitTableCell(state, op as DocV2SplitTableCellOperation);
       return { anchors, ...outcome };
     }
     default:
