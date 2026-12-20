@@ -207,10 +207,12 @@ test("effective pending reservations only revive a withdrawn placeholder while t
   const doc = docOf([
     heading("n_title", "Titulo"),
     paragraph("n_restored", "[!pending] Resumen"),
+    paragraph("n_explicit", "[!pending] Resumen"),
     paragraph("n_human", "[!pending] Otro"),
   ]);
   const reservations: DocV2ReservationInfo[] = [
     { id: "n_restored", label: "Resumen", state: "withdrawn" },
+    { id: "n_explicit", label: "Resumen", state: "withdrawn", withdrawnExplicitly: true },
     { id: "n_human", label: "Humano", state: "withdrawn" },
     { id: "n_done", label: "Resumen", state: "completed" },
   ];
@@ -292,4 +294,11 @@ test("undo target sanitization canonicalizes restored placeholders and keeps con
     lockedCompletedId: "n_res",
   });
   assert.deepEqual(unlockedUndo.doc.content[1], paragraph("n_res", "[!pending] Resumen"));
+  const explicitUndo = docV2SanitizeReservationUndoTarget({
+    current: humanCurrent,
+    target: splitTarget,
+    reservations: [{ id: "n_res", label: "Resumen", state: "withdrawn", withdrawnExplicitly: true }],
+    generationActive: true,
+  });
+  assert.deepEqual(explicitUndo.doc.content[1], paragraph("n_res", "Humano"));
 });

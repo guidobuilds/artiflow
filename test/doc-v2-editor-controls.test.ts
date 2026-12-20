@@ -14,7 +14,12 @@ import {
   STYLE_ITEMS,
 } from "../apps/dashboard/src/doc-v2/doc-v2-controls.ts";
 import { insertBlockAfter, setBlocksType } from "../apps/dashboard/src/doc-v2/doc-v2-actions.ts";
-import { DocV2LocalHistory, changeBetween } from "../apps/dashboard/src/doc-v2/doc-v2-history.ts";
+import {
+  DocV2LocalHistory,
+  changeBetween,
+  linkedHeadingTitle,
+  titleRenameBetween,
+} from "../apps/dashboard/src/doc-v2/doc-v2-history.ts";
 import { applyDocV2NodeIds } from "../apps/dashboard/src/doc-v2/doc-v2-editor-identities.ts";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -176,6 +181,73 @@ test("history cuts groups by paragraph, action kind and maximum duration and res
 
   const after = history.undo({ state: typedOne });
   assert.equal(after?.selection, selection, "undo restores the selection captured with the group");
+});
+
+test("history tracks linked heading renames through coalescing, undo and redo and ignores independent headings", () => {
+  const headingState = (text: string, linked: boolean): DocV2State => {
+    const converted = editorJsonToDocV2State(
+      {
+        type: "doc",
+        attrs: { schemaVersion: 1 },
+        content: [
+          {
+            type: "heading",
+            attrs: { nodeId: id(9), level: 1, ...(linked ? { titleLink: true } : {}) },
+            content: [{ type: "text", text }],
+          },
+        ],
+      },
+      { mintNodeId: () => id(100) },
+    );
+    assert.equal(converted.ok, true, converted.ok ? "" : converted.error.reason);
+    if (!converted.ok) throw new Error("unreachable");
+    return converted.value;
+  };
+  const titleA = headingState("Titulo A", true);
+  const titleB = headingState("Titulo B", true);
+  const titleC = headingState("Titulo C", true);
+  const independentA = headingState("Independiente", false);
+  const independentB = headingState("Independiente editado", false);
+
+  assert.deepEqual(linkedHeadingTitle(titleA), { nodeId: id(9), text: "Titulo A" });
+  assert.equal(linkedHeadingTitle(independentA), null);
+  assert.deepEqual(titleRenameBetween(titleA, titleB), {
+    nodeId: id(9),
+    beforeTitle: "Titulo A",
+    afterTitle: "Titulo B",
+  });
+  assert.equal(titleRenameBetween(titleA, independentB), null, "an independent heading never names the title");
+
+  const history = new DocV2LocalHistory({ maxGroupMs: 1000, pauseMs: 600 });
+  assert.equal(history.record({ state: titleA }, titleB, 100), true);
+  assert.equal(history.record({ state: titleB }, titleC, 250), false, "a heading typing burst coalesces");
+  const undone = history.undo({ state: titleC });
+  assert.equal(undone?.state, titleA);
+  assert.deepEqual(
+    undone?.titleRename,
+    { nodeId: id(9), beforeTitle: "Titulo A", afterTitle: "Titulo C" },
+    "undo of the coalesced group reverts the whole rename",
+  );
+  const redone = history.redo({ state: titleA });
+  assert.equal(redone?.state, titleC);
+  assert.deepEqual(redone?.titleRename, {
+    nodeId: id(9),
+    beforeTitle: "Titulo A",
+    afterTitle: "Titulo C",
+  });
+  const undoneAgain = history.undo({ state: titleC });
+  assert.equal(undoneAgain?.state, titleA);
+  assert.deepEqual(undoneAgain?.titleRename, {
+    nodeId: id(9),
+    beforeTitle: "Titulo A",
+    afterTitle: "Titulo C",
+  });
+
+  const independent = new DocV2LocalHistory({ maxGroupMs: 1000, pauseMs: 600 });
+  assert.equal(independent.record({ state: independentA }, independentB, 100), true);
+  const independentUndo = independent.undo({ state: independentB });
+  assert.equal(independentUndo?.state, independentA);
+  assert.equal(independentUndo?.titleRename, undefined, "independent headings carry no title coupling");
 });
 
 test("a reservation reveal stays atomic across pauses until another block cuts the group and redo carries its id", () => {

@@ -193,7 +193,8 @@ export function nextGenerationWithdraw(
     pendingIds.size === 0
       ? current.reservations
       : current.reservations.map((reservation) => {
-          if (pendingIds.has(reservation.id)) return { ...copyPlacement(reservation), state: "withdrawn" as const };
+          if (pendingIds.has(reservation.id))
+            return { ...copyPlacement(reservation), state: "withdrawn" as const, withdrawnExplicitly: true };
           return copyPlacement(reservation);
         });
   let intent = current.currentIntent;
@@ -230,7 +231,10 @@ export function reconcileGenerationSession(
     .filter((reservation) => reservation.state === "pending" && stale.has(reservation.id))
     .map((reservation) => reservation.id);
   const withdrawnRevived = current.reservations
-    .filter((reservation) => reservation.state === "withdrawn" && revivedSet.has(reservation.id))
+    .filter(
+      (reservation) =>
+        reservation.state === "withdrawn" && reservation.withdrawnExplicitly !== true && revivedSet.has(reservation.id),
+    )
     .map((reservation) => reservation.id);
   if (pendingStale.length === 0 && withdrawnRevived.length === 0) return noop();
   let shareable = current.shareable;
@@ -312,7 +316,7 @@ export function nextGenerationLifecycle(
       ...closed,
       reservations: closed.reservations.map((reservation) =>
         reservation.state === "pending"
-          ? { ...copyPlacement(reservation), state: "withdrawn" as const }
+          ? { ...copyPlacement(reservation), state: "withdrawn" as const, withdrawnExplicitly: true }
           : copyPlacement(reservation),
       ),
     });

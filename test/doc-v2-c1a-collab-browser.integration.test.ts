@@ -44,10 +44,13 @@ type BrowserElement = {
   clientHeight: number;
   parentElement: BrowserElement | null;
   firstChild: BrowserElement | null;
+  className?: unknown;
+  closest: (selector: string) => BrowserElement | null;
 };
 type BrowserDocument = {
   querySelector: (selector: string) => BrowserElement | null;
   querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
+  elementFromPoint: (x: number, y: number) => BrowserElement | null;
   body: BrowserElement;
   activeElement: BrowserElement | null;
   documentElement: { scrollWidth: number; clientWidth: number };
@@ -315,6 +318,7 @@ const openEditor = async (input: {
   viewport?: { width: number; height: number };
   touch?: boolean;
   readOnly?: boolean;
+  blockGenerationStream?: boolean;
 }): Promise<{ context: BrowserContext; page: Page }> => {
   const context = await input.browser.newContext({
     viewport: input.viewport ?? { width: 1440, height: 900 },
@@ -331,6 +335,16 @@ const openEditor = async (input: {
       sameSite: "Lax",
     },
   ]);
+  if (input.blockGenerationStream === true) {
+    await context.addInitScript(() => {
+      class SilentEventSource {
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        close(): void {}
+      }
+      Object.defineProperty(globalThis, "EventSource", { value: SilentEventSource, configurable: true });
+    });
+  }
   const page = await context.newPage();
   page.on("console", (message) => console.log("[browser console]", message.type(), message.text().slice(0, 400)));
   page.on("pageerror", (error) => console.log("[browser pageerror]", error.message));
@@ -4574,6 +4588,884 @@ test(
       assert.equal(reloadedInner.includes("Cierre consumido."), true);
       assert.equal(reloadedInner.includes("Alcance humano"), false);
       await owner.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+const openLibrarySession = async (input: {
+  browser: Browser;
+  origin: string;
+  cookie: string;
+  viewport?: { width: number; height: number };
+  touch?: boolean;
+  minimumRows: number;
+}): Promise<{ context: BrowserContext; page: Page }> => {
+  const context = await input.browser.newContext({
+    viewport: input.viewport ?? { width: 900, height: 700 },
+    ...(input.touch === true ? { hasTouch: true, isMobile: true } : {}),
+  });
+  const separator = input.cookie.indexOf("=");
+  await context.addCookies([
+    {
+      name: input.cookie.slice(0, separator),
+      value: input.cookie.slice(separator + 1),
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  const page = await context.newPage();
+  await page.goto(`${input.origin}/`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Library" }).waitFor({ timeout: 20_000 });
+  await page.waitForFunction(
+    (minimum) => document.querySelectorAll('[role="row"]').length >= minimum,
+    input.minimumRows,
+    { timeout: 20_000 },
+  );
+  return { context, page };
+};
+
+type LibraryMenuItemHit = { text: string; insideMenu: boolean; hitTag: string; hitClass: string };
+type LibraryMenuReport = { overlappingTiles: number; items: LibraryMenuItemHit[] };
+
+const libraryMenuHitReport = (page: Page): Promise<LibraryMenuReport | null> =>
+  page.evaluate(() => {
+    const menu = document.querySelector('[role="menu"]');
+    if (menu === null) return null;
+    const menuRect = menu.getBoundingClientRect();
+    const overlappingTiles = Array.from(document.querySelectorAll(".file-tile")).filter((tile) => {
+      const rect = tile.getBoundingClientRect();
+      return (
+        rect.right > menuRect.left &&
+        rect.left < menuRect.right &&
+        rect.bottom > menuRect.top &&
+        rect.top < menuRect.bottom
+      );
+    }).length;
+    const items = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => {
+      const rect = item.getBoundingClientRect();
+      const hit: BrowserElement | null = document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+      );
+      return {
+        text: (item.textContent ?? "").trim(),
+        insideMenu: hit !== null && hit.closest('[role="menu"]') === menu,
+        hitTag: hit?.tagName ?? "",
+        hitClass: typeof hit?.className === "string" ? hit.className : "",
+      };
+    });
+    return { overlappingTiles, items };
+  });
+
+const assertLibraryMenuReachable = (report: LibraryMenuReport | null, label: string): void => {
+  assert.ok(report !== null, `${label}: menu is open`);
+  assert.ok(report.overlappingTiles > 0, `${label}: fixture menu overlaps a neighboring preview tile`);
+  for (const name of ["Open", "Share…", "Delete…"]) {
+    const hit: LibraryMenuItemHit | undefined = report.items.find((item) => item.text === name);
+    assert.ok(hit !== undefined, `${label}: ${name} is offered`);
+    assert.equal(
+      hit.insideMenu,
+      true,
+      `${label}: ${name} receives pointer events instead of the preview tile (${JSON.stringify(report)})`,
+    );
+  }
+};
+
+test(
+  "C1d library card actions menu stays reachable over the preview tile with mouse, keyboard and touch",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1d] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1d Library Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const state = okState(
+        rawState([
+          heading(nodeIdOf(1201), "Doc v2 biblioteca", 1, { titleLink: true }),
+          paragraph(nodeIdOf(1202), "Cuerpo"),
+        ]),
+      );
+      const fillers: string[] = [];
+      for (const index of [1, 2, 3]) {
+        fillers.push(
+          await seedArtifact(database.pool, {
+            ownerId: ownerAccount.userId,
+            state,
+            title: `Filler doc ${index}`,
+          }),
+        );
+      }
+      const targetTitle = "Doc v2 biblioteca";
+      const targetId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        state,
+        title: targetTitle,
+      });
+      const base = Date.now() - 60_000;
+      const stamps = new Map<string, string>([
+        [targetId, new Date(base + 3000).toISOString()],
+        [fillers[0]!, new Date(base + 2000).toISOString()],
+        [fillers[1]!, new Date(base + 1000).toISOString()],
+        [fillers[2]!, new Date(base).toISOString()],
+      ]);
+      for (const [artifactId, stamp] of stamps) {
+        await database.pool.query(`update artifacts set "createdAt" = $2, "updatedAt" = $2 where id = $1`, [
+          artifactId,
+          stamp,
+        ]);
+      }
+
+      const desktop = await openLibrarySession({
+        browser,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        viewport: { width: 900, height: 700 },
+        minimumRows: 4,
+      });
+      try {
+        const page = desktop.page;
+        const trigger = page.getByRole("button", { name: `More actions for ${targetTitle}` });
+        await trigger.click();
+        await page.getByRole("menu").waitFor({ state: "visible", timeout: 5_000 });
+        assertLibraryMenuReachable(await libraryMenuHitReport(page), "mouse");
+        await page.getByRole("menuitem", { name: "Share…" }).click({ timeout: 5_000 });
+        const shareDialog = page.getByRole("dialog");
+        await shareDialog.waitFor({ state: "visible", timeout: 5_000 });
+        assert.match(await shareDialog.innerText(), /Share/);
+        await page.keyboard.press("Escape");
+        await shareDialog.waitFor({ state: "hidden", timeout: 5_000 });
+
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menu").waitFor({ state: "visible", timeout: 5_000 });
+        const keyboardReport = await libraryMenuHitReport(page);
+        assertLibraryMenuReachable(keyboardReport, "keyboard");
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Open", null, {
+          timeout: 5_000,
+        });
+        await page.keyboard.press("ArrowDown");
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Share…", null, {
+          timeout: 5_000,
+        });
+        await page.keyboard.press("Enter");
+        const keyboardDialog = page.getByRole("dialog");
+        await keyboardDialog.waitFor({ state: "visible", timeout: 5_000 });
+        assert.match(await keyboardDialog.innerText(), /Share/);
+        await page.keyboard.press("Escape");
+        await keyboardDialog.waitFor({ state: "hidden", timeout: 5_000 });
+      } finally {
+        await desktop.context.close();
+      }
+
+      const touch = await openLibrarySession({
+        browser,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        viewport: { width: 390, height: 844 },
+        touch: true,
+        minimumRows: 4,
+      });
+      try {
+        const page = touch.page;
+        const trigger = page.getByRole("button", { name: `More actions for ${targetTitle}` });
+        await trigger.tap();
+        await page.getByRole("menu").waitFor({ state: "visible", timeout: 5_000 });
+        assertLibraryMenuReachable(await libraryMenuHitReport(page), "touch");
+        await page.getByRole("menuitem", { name: "Share…" }).tap({ timeout: 5_000 });
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor({ state: "visible", timeout: 5_000 });
+        assert.match(await dialog.innerText(), /Share/);
+      } finally {
+        await touch.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1c undo and redo keep a settled linked rename in step across two sessions and reload without touching independent headings or other changes",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1c] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1c Rename Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1c Rename Editor" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+      const redoKey = process.platform === "darwin" ? "Shift+Meta+z" : "Shift+Control+z";
+      const storedTitleOf = async (artifactId: string): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+
+      const linkedTitleId = nodeIdOf(1301);
+      const linkedParagraphA = nodeIdOf(1302);
+      const linkedParagraphB = nodeIdOf(1303);
+      const linkedState = okState(
+        rawState([
+          heading(linkedTitleId, "Titulo A", 1, { titleLink: true }),
+          paragraph(linkedParagraphA, "Cuerpo uno"),
+          paragraph(linkedParagraphB, "Cuerpo dos"),
+        ]),
+      );
+      const linkedId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: linkedState,
+        title: "Titulo A",
+      });
+      const ownerWrites: string[] = [];
+      const editorWrites: string[] = [];
+      const watchWrites = (page: Page, sink: string[]): void => {
+        page.on("request", (request) => {
+          if (request.method() === "PATCH" && request.url().includes(`/api/artifacts/${linkedId}/metadata`)) {
+            sink.push(request.postData() ?? "");
+          }
+        });
+      };
+      const oa = await openEditor({ browser, origin: uiUrl, artifactId: linkedId, cookie: ownerCookie });
+      const ob = await openEditor({ browser, origin: uiUrl, artifactId: linkedId, cookie: editorCookie });
+      watchWrites(oa.page, ownerWrites);
+      watchWrites(ob.page, editorWrites);
+      try {
+        await placeCaretAtEnd(ob.page, linkedParagraphB);
+        await ob.page.keyboard.type(" editado por B");
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        await waitParagraphs(ob.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+
+        await oa.page.getByLabel("Document title").fill("Titulo B");
+        await oa.page.keyboard.press("Enter");
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo B");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo B");
+        await waitHeaderTitle(oa.page, "Titulo B");
+        await waitHeaderTitle(ob.page, "Titulo B");
+        await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo B");
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+        await oa.page.waitForTimeout(900);
+        assert.equal(ownerWrites.length, 1, `one settled rename write: ${JSON.stringify(ownerWrites)}`);
+        assert.equal(editorWrites.length, 0, "the remote session never writes the title");
+
+        await oa.page.keyboard.press(undoKey);
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo A");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo A");
+        await waitHeaderTitle(oa.page, "Titulo A");
+        await waitHeaderTitle(ob.page, "Titulo A");
+        await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo A");
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        await waitParagraphs(ob.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+
+        await oa.page.keyboard.press(redoKey);
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo B");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo B");
+        await waitHeaderTitle(oa.page, "Titulo B");
+        await waitHeaderTitle(ob.page, "Titulo B");
+        await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo B");
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+
+        await oa.page.reload({ waitUntil: "domcontentloaded" });
+        await ob.page.reload({ waitUntil: "domcontentloaded" });
+        await oa.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await ob.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await oa.page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo B");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo B");
+        await waitHeaderTitle(oa.page, "Titulo B");
+        await waitHeaderTitle(ob.page, "Titulo B");
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+
+        const secondOwner = await openEditor({ browser, origin: uiUrl, artifactId: linkedId, cookie: ownerCookie });
+        try {
+          await oa.page.getByLabel("Document title").fill("Titulo C");
+          await oa.page.keyboard.press("Enter");
+          await waitHeadingText(oa.page, linkedTitleId, "Titulo C");
+          await waitHeadingText(ob.page, linkedTitleId, "Titulo C");
+          await waitHeadingText(secondOwner.page, linkedTitleId, "Titulo C");
+          await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo C");
+          await waitSaved(oa.page, 20_000);
+
+          await secondOwner.page.getByLabel("Document title").fill("Titulo D");
+          await secondOwner.page.keyboard.press("Enter");
+          await waitHeadingText(secondOwner.page, linkedTitleId, "Titulo D");
+          await waitHeadingText(oa.page, linkedTitleId, "Titulo D");
+          await waitHeadingText(ob.page, linkedTitleId, "Titulo D");
+          await waitHeaderTitle(oa.page, "Titulo D");
+          await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo D");
+          await waitSaved(oa.page, 20_000);
+          await waitSaved(secondOwner.page, 20_000);
+          const writesBeforeUndo = ownerWrites.length;
+
+          await oa.page.keyboard.press(undoKey);
+          await oa.page.waitForTimeout(900);
+          assert.equal(
+            await oa.page.locator(`.docv2-editor-content [data-node-id="${linkedTitleId}"]`).textContent(),
+            "Titulo D",
+            "undo does not roll back another session's concurrent rename",
+          );
+          await waitHeaderTitle(oa.page, "Titulo D");
+          await waitHeaderTitle(secondOwner.page, "Titulo D");
+          await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo D");
+          assert.equal(
+            ownerWrites.length,
+            writesBeforeUndo,
+            `the skipped undo does not write metadata: ${JSON.stringify(ownerWrites)}`,
+          );
+          await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+          await waitParagraphs(ob.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        } finally {
+          await secondOwner.context.close();
+        }
+      } finally {
+        await oa.context.close();
+        await ob.context.close();
+      }
+
+      const h1TitleId = nodeIdOf(1311);
+      const h1BodyId = nodeIdOf(1312);
+      const h1State = okState(
+        rawState([heading(h1TitleId, "H1 A", 1, { titleLink: true }), paragraph(h1BodyId, "Cuerpo H1")]),
+      );
+      const h1Id = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: h1State,
+        title: "H1 A",
+      });
+      const h1Owner = await openEditor({ browser, origin: uiUrl, artifactId: h1Id, cookie: ownerCookie });
+      const h1Editor = await openEditor({ browser, origin: uiUrl, artifactId: h1Id, cookie: editorCookie });
+      try {
+        await h1Owner.page.locator(`.docv2-editor-content [data-node-id="${h1TitleId}"]`).click();
+        await h1Owner.page.keyboard.press("End");
+        await h1Owner.page.keyboard.type(" B");
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A B");
+        await waitHeadingText(h1Editor.page, h1TitleId, "H1 A B");
+        await waitHeaderTitle(h1Owner.page, "H1 A B");
+        await waitHeaderTitle(h1Editor.page, "H1 A B");
+        await waitStoredTitleValue(() => storedTitleOf(h1Id), "H1 A B");
+        await waitSaved(h1Owner.page, 20_000);
+        await h1Owner.page.waitForTimeout(900);
+
+        await h1Owner.page.keyboard.press(undoKey);
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A");
+        await waitHeadingText(h1Editor.page, h1TitleId, "H1 A");
+        await waitHeaderTitle(h1Owner.page, "H1 A");
+        await waitHeaderTitle(h1Editor.page, "H1 A");
+        await waitStoredTitleValue(() => storedTitleOf(h1Id), "H1 A");
+        await waitSaved(h1Owner.page, 20_000);
+
+        await h1Owner.page.keyboard.press(redoKey);
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A B");
+        await waitHeadingText(h1Editor.page, h1TitleId, "H1 A B");
+        await waitHeaderTitle(h1Owner.page, "H1 A B");
+        await waitHeaderTitle(h1Editor.page, "H1 A B");
+        await waitStoredTitleValue(() => storedTitleOf(h1Id), "H1 A B");
+        await h1Owner.page.reload({ waitUntil: "domcontentloaded" });
+        await h1Owner.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A B");
+        await waitHeaderTitle(h1Owner.page, "H1 A B");
+      } finally {
+        await h1Owner.context.close();
+        await h1Editor.context.close();
+      }
+
+      const independentTitleId = nodeIdOf(1321);
+      const independentBodyId = nodeIdOf(1322);
+      const independentState = okState(
+        rawState([
+          heading(independentTitleId, "Independiente", 1),
+          paragraph(independentBodyId, "Cuerpo independiente"),
+        ]),
+      );
+      const independentId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        state: independentState,
+        title: "Nombre propio",
+      });
+      const independent = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId: independentId,
+        cookie: ownerCookie,
+      });
+      try {
+        await independent.page.getByLabel("Document title").fill("Nombre nuevo");
+        await independent.page.keyboard.press("Enter");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitStoredTitleValue(() => storedTitleOf(independentId), "Nombre nuevo");
+        await waitHeadingText(independent.page, independentTitleId, "Independiente");
+        await independent.page.keyboard.press(undoKey);
+        await independent.page.waitForTimeout(300);
+        assert.equal(
+          await independent.page.locator(`.docv2-editor-content [data-node-id="${independentTitleId}"]`).textContent(),
+          "Independiente",
+          "undo never rewrites an independent heading",
+        );
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitHeadingText(independent.page, independentTitleId, "Independiente");
+        await independent.page.locator(`.docv2-editor-content [data-node-id="${independentTitleId}"]`).click();
+        await independent.page.keyboard.press("End");
+        await independent.page.keyboard.type(" propio");
+        await waitHeadingText(independent.page, independentTitleId, "Independiente propio");
+        await independent.page.waitForTimeout(900);
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitStoredTitleValue(() => storedTitleOf(independentId), "Nombre nuevo");
+        await independent.page.keyboard.press(undoKey);
+        await waitHeadingText(independent.page, independentTitleId, "Independiente");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await independent.page.keyboard.press(redoKey);
+        await waitHeadingText(independent.page, independentTitleId, "Independiente propio");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitStoredTitleValue(() => storedTitleOf(independentId), "Nombre nuevo");
+        await independent.page.reload({ waitUntil: "domcontentloaded" });
+        await independent.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await waitHeadingText(independent.page, independentTitleId, "Independiente propio");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+      } finally {
+        await independent.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "D2 immediate MCP delivery after undo, save and closed editor reconciles the reservation without a session read",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "D2 Immediate Owner" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Inmediata",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }],
+        idempotencyKey: `immediate-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string; guard?: string }[];
+      const resumen = reservations[0];
+      const alcance = reservations[1];
+      assert.ok(resumen !== undefined && alcance !== undefined);
+      const owner = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        blockGenerationStream: true,
+      });
+      const page = owner.page;
+      const generationRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes(`/api/artifacts/${artifactId}/generation`)) generationRequests.push(request.url());
+      });
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+      await page.mouse.click(resumenCenter.x, resumenCenter.y);
+      await page.keyboard.type("Humano");
+      await waitDraftBlockText(database, artifactId, resumen.id, "Humano");
+      await waitSaved(page, 20_000);
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "withdrawn");
+      const requestsBeforeUndo = generationRequests.length;
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const restored = await waitDraftBlockText(database, artifactId, resumen.id, "[!pending] Resumen");
+      await waitSaved(page, 20_000);
+      assert.equal(
+        generationRequests.length,
+        requestsBeforeUndo,
+        "no generation session read happens between undo save and delivery",
+      );
+      const baseSeq = restored.seq;
+      await owner.context.close();
+      const deliveryKey = `immediate-delivery-${randomUUID()}`;
+      const ops = [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Entrega inmediata MCP.\n" }];
+      const applied = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq,
+        idempotencyKey: deliveryKey,
+        ops,
+        generation: { sessionId },
+      });
+      assert.equal(applied.error, undefined, JSON.stringify(applied));
+      assert.equal(applied.replayed, false);
+      const appliedGeneration = applied.generation as {
+        progressSeq: number;
+        reservations: { id: string; label?: string; state: string; guard?: string }[];
+        remaining: string[];
+      };
+      const appliedRow = appliedGeneration.reservations.find((entry) => entry.id === resumen.id);
+      assert.equal(appliedRow?.state, "completed");
+      assert.equal(appliedRow?.label, "Resumen");
+      if (resumen.guard !== undefined) assert.equal(appliedRow?.guard, resumen.guard);
+      assert.deepEqual(appliedGeneration.remaining, [alcance.id]);
+      const draft = await waitDraftBlockText(database, artifactId, resumen.id, "Entrega inmediata MCP.");
+      assert.equal(draft.seq, baseSeq + 1);
+      assert.equal(draftBlockTextOf(draft.state, alcance.id), "[!pending] Alcance");
+      const replay = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq,
+        idempotencyKey: deliveryKey,
+        ops,
+        generation: { sessionId },
+      });
+      assert.equal(replay.error, undefined, JSON.stringify(replay));
+      assert.equal(replay.replayed, true);
+      assert.equal((replay.generation as { progressSeq: number }).progressSeq, appliedGeneration.progressSeq);
+      const afterReplay = await draftState(database, artifactId);
+      assert.equal(afterReplay.seq, draft.seq);
+      assert.equal(draftBlockTextOf(afterReplay.state, resumen.id), "Entrega inmediata MCP.");
+      const live = await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "completed");
+      assert.equal(live.reservations?.find((entry) => entry.id === resumen.id)?.state, "completed");
+      const repeated = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: draft.seq,
+        idempotencyKey: `immediate-repeated-${randomUUID()}`,
+        ops: [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Otra entrega.\n" }],
+        generation: { sessionId },
+      });
+      assert.notEqual(repeated.error, undefined);
+      assert.equal(JSON.stringify(repeated).includes("already_delivered"), true);
+      const finalDraft = await draftState(database, artifactId);
+      assert.equal(finalDraft.seq, draft.seq);
+      assert.equal(draftBlockTextOf(finalDraft.state, resumen.id), "Entrega inmediata MCP.");
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1e combined rename and reservation undo keeps remote MCP delivery, immediate post-close delivery and library reopen permission checks",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1e] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1e Combined Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1e Combined Editor" });
+      const readerAccount = await seedTrustedAccount(database, { name: "C1e Combined Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Propuesta inicial",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }, { label: "Cierre" }],
+        idempotencyKey: `combined-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string; guard?: string }[];
+      const resumen = reservations[0];
+      const alcance = reservations[1];
+      const cierre = reservations[2];
+      assert.ok(resumen !== undefined && alcance !== undefined && cierre !== undefined);
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'editor'), ($1, $4, $3, 'reader')`,
+        [artifactId, editorAccount.userId, ownerAccount.userId, readerAccount.userId],
+      );
+      const storedTitleOf = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+      const redoKey = process.platform === "darwin" ? "Shift+Meta+z" : "Shift+Control+z";
+      const owner = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        blockGenerationStream: true,
+      });
+      const page = owner.page;
+      const generationRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes(`/api/artifacts/${artifactId}/generation`)) generationRequests.push(request.url());
+      });
+      try {
+        await waitReservationPendingBadge(page, resumen.id, "Resumen");
+        await waitReservationPendingBadge(page, alcance.id, "Alcance");
+        await waitReservationPendingBadge(page, cierre.id, "Cierre");
+        const titleInput = page.locator('input[aria-label="Document title"]');
+        const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+        await page.mouse.click(resumenCenter.x, resumenCenter.y);
+        await page.keyboard.type("Edicion humana");
+        await waitDraftBlockText(database, artifactId, resumen.id, "Edicion humana");
+        await waitSaved(page, 20_000);
+        await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "withdrawn");
+
+        const h1Id = await page.locator(".docv2-editor-content h1").first().getAttribute("data-node-id");
+        assert.ok(h1Id !== null && h1Id.length > 0);
+        await titleInput.fill("Propuesta renombrada");
+        await page.keyboard.press("Enter");
+        await waitHeadingText(page, h1Id, "Propuesta renombrada");
+        await waitHeaderTitle(page, "Propuesta renombrada");
+        await waitStoredTitleValue(storedTitleOf, "Propuesta renombrada");
+        await waitSaved(page, 20_000);
+
+        const alcanceCenter = await reservationBadgeCenter(page, alcance.id);
+        await page.mouse.click(alcanceCenter.x, alcanceCenter.y);
+        await page.keyboard.type("Alcance humano");
+        await waitDraftBlockText(database, artifactId, alcance.id, "Alcance humano");
+        await waitSaved(page, 20_000);
+        await waitLiveReservationState(apiUrl, ownerCookie, artifactId, alcance.id, "withdrawn");
+
+        const remoteBaseSeq = (await draftState(database, artifactId)).seq;
+        const remoteDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: remoteBaseSeq,
+          idempotencyKey: `combined-remote-${randomUUID()}`,
+          ops: [{ op: "replace_markdown", node: { nodeId: cierre.id }, markdown: "Entrega remota MCP.\n" }],
+          generation: { sessionId },
+        });
+        assert.equal(remoteDelivery.error, undefined, JSON.stringify(remoteDelivery));
+        await page.waitForFunction(
+          (id) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent ===
+            "Entrega remota MCP.",
+          cierre.id,
+          { timeout: 20_000 },
+        );
+        await waitDraftBlockText(database, artifactId, cierre.id, "Entrega remota MCP.");
+        await waitSaved(page, 20_000);
+        const requestsBeforeLocalUndo = generationRequests.length;
+
+        await page.keyboard.press(undoKey);
+        await waitReservationPendingBadge(page, alcance.id, "Alcance");
+        await waitDraftBlockText(database, artifactId, alcance.id, "[!pending] Alcance");
+        await waitSaved(page, 20_000);
+        assert.equal(
+          await page.locator(`.docv2-editor-content [data-node-id="${cierre.id}"]`).textContent(),
+          "Entrega remota MCP.",
+          "undo of the reservation edit keeps the remote delivery",
+        );
+        assert.equal(
+          await page.locator(`.docv2-editor-content [data-node-id="${resumen.id}"]`).textContent(),
+          "Edicion humana",
+          "undo of one reservation keeps the other human edit",
+        );
+        await waitHeaderTitle(page, "Propuesta renombrada");
+        await waitHeadingText(page, h1Id, "Propuesta renombrada");
+
+        await page.keyboard.press(undoKey);
+        await waitHeadingText(page, h1Id, "Propuesta inicial");
+        await waitHeaderTitle(page, "Propuesta inicial");
+        await waitStoredTitleValue(storedTitleOf, "Propuesta inicial");
+        await waitSaved(page, 20_000);
+        await waitDraftBlockText(database, artifactId, cierre.id, "Entrega remota MCP.");
+        assert.equal(
+          await page
+            .locator(`.docv2-editor-content [data-node-id="${alcance.id}"]`)
+            .getAttribute("data-reservation-state"),
+          "pending",
+          "the reservation undo entry stays separate from the rename undo",
+        );
+
+        await page.keyboard.press(redoKey);
+        await waitHeadingText(page, h1Id, "Propuesta renombrada");
+        await waitHeaderTitle(page, "Propuesta renombrada");
+        await waitStoredTitleValue(storedTitleOf, "Propuesta renombrada");
+        await waitSaved(page, 20_000);
+        await waitDraftBlockText(database, artifactId, cierre.id, "Entrega remota MCP.");
+        assert.equal(
+          await page
+            .locator(`.docv2-editor-content [data-node-id="${alcance.id}"]`)
+            .getAttribute("data-reservation-state"),
+          "pending",
+        );
+        assert.equal(
+          generationRequests.length,
+          requestsBeforeLocalUndo,
+          "no generation session read happens between undo, rename redo and immediate delivery",
+        );
+        const immediateBaseSeq = (await draftState(database, artifactId)).seq;
+        await owner.context.close();
+
+        const immediateDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: immediateBaseSeq,
+          idempotencyKey: `combined-immediate-${randomUUID()}`,
+          ops: [{ op: "replace_markdown", node: { nodeId: alcance.id }, markdown: "Entrega inmediata MCP.\n" }],
+          generation: { sessionId },
+        });
+        assert.equal(immediateDelivery.error, undefined, JSON.stringify(immediateDelivery));
+        const immediateGeneration = immediateDelivery.generation as {
+          reservations: { id: string; state: string }[];
+          remaining: string[];
+        };
+        assert.equal(immediateGeneration.reservations.find((entry) => entry.id === alcance.id)?.state, "completed");
+        assert.equal(immediateGeneration.reservations.find((entry) => entry.id === cierre.id)?.state, "completed");
+        assert.equal(immediateGeneration.reservations.find((entry) => entry.id === resumen.id)?.state, "withdrawn");
+        assert.deepEqual(immediateGeneration.remaining, []);
+        const finalDraft = await waitDraftBlockText(database, artifactId, alcance.id, "Entrega inmediata MCP.");
+        assert.equal(draftBlockTextOf(finalDraft.state, resumen.id), "Edicion humana");
+        assert.equal(draftBlockTextOf(finalDraft.state, cierre.id), "Entrega remota MCP.");
+        assert.equal(await storedTitleOf(), "Propuesta renombrada");
+
+        const openFromLibrary = async (
+          cookie: string,
+          viaMenu: boolean,
+        ): Promise<{ context: BrowserContext; page: Page }> => {
+          const session = await openLibrarySession({
+            browser,
+            origin: uiUrl,
+            cookie,
+            minimumRows: 1,
+            viewport: { width: 1200, height: 800 },
+          });
+          const libraryPage = session.page;
+          if (viaMenu) {
+            await libraryPage.getByRole("button", { name: "More actions for Propuesta renombrada" }).click();
+            await libraryPage.getByRole("menuitem", { name: "Open" }).click();
+          } else {
+            await libraryPage.getByRole("row").filter({ hasText: "Propuesta renombrada" }).first().click();
+          }
+          await libraryPage.waitForURL((url) => url.pathname === `/edit/${artifactId}`, { timeout: 20_000 });
+          await libraryPage.waitForSelector(".docv2-editor-content", { timeout: 20_000 });
+          for (const [id, expected] of [
+            [resumen.id, "Edicion humana"],
+            [alcance.id, "Entrega inmediata MCP."],
+            [cierre.id, "Entrega remota MCP."],
+          ] as const) {
+            await libraryPage.waitForFunction(
+              ({ nodeId, text }) =>
+                document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`)?.textContent === text,
+              { nodeId: id, text: expected },
+              { timeout: 20_000 },
+            );
+          }
+          return session;
+        };
+
+        const ownerLibrary = await openFromLibrary(ownerCookie, true);
+        try {
+          await ownerLibrary.page.waitForFunction(
+            () =>
+              document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+              document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+            null,
+            { timeout: 20_000 },
+          );
+          await waitHeaderTitle(ownerLibrary.page, "Propuesta renombrada");
+          await waitHeadingText(ownerLibrary.page, h1Id, "Propuesta renombrada");
+          assert.equal(await ownerLibrary.page.getByLabel("Document title").isEditable(), true);
+          assert.equal(
+            (await ownerLibrary.page.locator(".docv2-editor-content").innerText()).includes("[!pending]"),
+            false,
+          );
+        } finally {
+          await ownerLibrary.context.close();
+        }
+
+        const editorLibrary = await openFromLibrary(editorCookie, false);
+        try {
+          await waitHeaderTitle(editorLibrary.page, "Propuesta renombrada");
+          await waitHeadingText(editorLibrary.page, h1Id, "Propuesta renombrada");
+          assert.equal(
+            await editorLibrary.page.getByLabel("Document title").isEditable(),
+            false,
+            "editor sees title but cannot rename",
+          );
+          const editorContent = await editorLibrary.page.evaluate(() =>
+            document.querySelector(".docv2-editor-content")?.getAttribute("contenteditable"),
+          );
+          assert.notEqual(editorContent, "false", "editor content remains editable");
+        } finally {
+          await editorLibrary.context.close();
+        }
+
+        const readerLibrary = await openFromLibrary(readerCookie, false);
+        try {
+          await waitHeaderTitle(readerLibrary.page, "Propuesta renombrada");
+          await waitHeadingText(readerLibrary.page, h1Id, "Propuesta renombrada");
+          assert.equal(await readerLibrary.page.getByLabel("Document title").count(), 0, "reader has no title input");
+          const readerState = await readerLibrary.page.evaluate(() => {
+            const content = document.querySelector(".docv2-editor-content");
+            return {
+              ariaReadOnly: content?.getAttribute("aria-readonly") ?? null,
+              editable: content?.getAttribute("contenteditable") ?? null,
+            };
+          });
+          assert.equal(readerState.ariaReadOnly, "true", "reader content is exposed as read-only");
+          assert.notEqual(readerState.editable, "true", "reader content is not editable");
+        } finally {
+          await readerLibrary.context.close();
+        }
+      } finally {
+        if (browser.isConnected()) await owner.context.close().catch(() => undefined);
+      }
     } finally {
       await browser.close();
       await harness.stop();

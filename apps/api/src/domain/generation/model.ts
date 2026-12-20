@@ -90,6 +90,7 @@ export type GenerationReservation = {
   type?: string;
   level?: number;
   guard?: string;
+  withdrawnExplicitly?: boolean;
 };
 
 export type GenerationCurrentIntent = {

@@ -67,6 +67,7 @@ import {
   docV2GenerationPayloadDigest,
   docV2GenerationRequestKey,
   docV2PlaceholderNode,
+  inFlightReservationIds,
   isDocV2GenerationSession,
   projectDocV2Shareable,
   subtreeDigestOf,
@@ -734,25 +735,6 @@ export async function startGeneration(
   }
 }
 
-const inFlightReservationIds = async (store: GenerationStore, sessionId: string): Promise<Set<string>> => {
-  const batches = (await store.listInFlightBatches?.(sessionId)) ?? [];
-  const ids = new Set<string>();
-  const addIds = (value: unknown): void => {
-    if (!Array.isArray(value)) return;
-    for (const entry of value) if (typeof entry === "string") ids.add(entry);
-  };
-  for (const batch of batches) {
-    const result = batch.result;
-    if (typeof result !== "object" || result === null) continue;
-    const record = result as Record<string, unknown>;
-    if (typeof record.plan === "object" && record.plan !== null)
-      addIds((record.plan as Record<string, unknown>).reservationIds);
-    if (typeof record.delivery === "object" && record.delivery !== null)
-      addIds((record.delivery as Record<string, unknown>).completedReservationIds);
-  }
-  return ids;
-};
-
 export async function readGeneration(
   ports: GenerationPorts,
   input: ReadGenerationInput,
@@ -769,7 +751,10 @@ export async function readGeneration(
       if (isDocV2GenerationSession(session)) {
         const hasOpenReservations = session.reservations.some(
           (reservation) =>
-            reservation.state === "pending" || (reservation.state === "withdrawn" && reservation.guard !== undefined),
+            reservation.state === "pending" ||
+            (reservation.state === "withdrawn" &&
+              reservation.guard !== undefined &&
+              reservation.withdrawnExplicitly !== true),
         );
         if (session.status !== "active" || !hasOpenReservations) break;
         const live = await docV2LiveDraft(ports, session);
@@ -785,6 +770,7 @@ export async function readGeneration(
         const revivedIds = session.reservations
           .filter((reservation) => {
             if (reservation.state !== "withdrawn" || reservation.guard === undefined) return false;
+            if (reservation.withdrawnExplicitly === true) return false;
             if (inFlight.has(reservation.id)) return false;
             const digest = subtreeDigestOf(live.value.state, reservation.id);
             return digest !== null && digest === reservation.guard;
