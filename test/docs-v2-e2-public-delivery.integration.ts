@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
 import { canonicalDocV2Bytes, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { createDisposableBucket, disposeBucket, newDisposableBucketName } from "./helpers/disposable-bucket.ts";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
@@ -55,6 +56,7 @@ let store: ArtifactStore;
 let server: ReturnType<typeof serve>;
 let baseUrl = "";
 let databaseName = "";
+let bucketName = "";
 let owner: Owner;
 
 const read = async (path: string, init: RequestInit = {}, cookie?: string): Promise<Reply> => {
@@ -221,11 +223,15 @@ before(async () => {
   );
   admin = new Pool({ connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
   databaseName = `${DB_PREFIX}${randomUUID().replaceAll("-", "")}`;
+  const unusedDatabase = await admin.query("select 1 from pg_database where datname = $1", [databaseName]);
+  assert.equal(unusedDatabase.rowCount, 0, "the throwaway database name is unused before creation");
   await admin.query("CREATE DATABASE " + escapeIdentifier(databaseName));
   const own = new URL(DATABASE_URL);
   own.pathname = `/${databaseName}`;
   database = createDatabase(own.toString());
   await migrate(drizzle(database.pool), { migrationsFolder: MIGRATIONS });
+  const currentDatabase = await database.pool.query<{ name: string }>("select current_database() as name");
+  assert.equal(currentDatabase.rows[0]?.name, databaseName, "the test uses its own database before seed");
   const config = loadConfig(process.env);
   const endpoint = new URL(process.env.ARTIFLOW_S3_ENDPOINT ?? "");
   assert.equal(
@@ -233,14 +239,16 @@ before(async () => {
     true,
     "test storage must be loopback or ARTIFLOW_TEST_S3=1",
   );
+  bucketName = newDisposableBucketName("artiflow-e2");
   storage = createStorage({
     endpoint: endpoint.origin,
     region: (process.env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
-    bucket: process.env.ARTIFLOW_S3_BUCKET ?? "",
+    bucket: bucketName,
     accessKeyId: process.env.ARTIFLOW_S3_ACCESS_KEY_ID ?? "",
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  await createDisposableBucket(storage.client, bucketName);
   store = new ArtifactStore(new S3Driver(storage));
   const auth = createAuth(config, database);
   const app = new Hono();
@@ -272,16 +280,38 @@ before(async () => {
 
 after(async () => {
   if (!ENV_READY) return;
-  storage.destroy();
-  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  await database.close();
-  await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName));
-  const leftover = await admin.query<{ count: number }>(
-    "select count(*)::int as count from pg_database where datname like $1",
-    [`${DB_PREFIX}%`],
-  );
-  assert.equal(leftover.rows[0]?.count, 0, "no throwaway database remains");
-  await admin.end();
+  const failures: unknown[] = [];
+  const attempt = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+  await attempt(async () => {
+    await disposeBucket(storage.client, bucketName);
+  });
+  await attempt(async () => {
+    storage.destroy();
+  });
+  await attempt(async () => {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  });
+  await attempt(async () => {
+    await database.close();
+  });
+  await attempt(async () => {
+    await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName));
+    const leftover = await admin.query<{ count: number }>(
+      "select count(*)::int as count from pg_database where datname = $1",
+      [databaseName],
+    );
+    assert.equal(leftover.rows[0]?.count, 0, "no throwaway database remains");
+  });
+  await attempt(async () => {
+    await admin.end();
+  });
+  if (failures.length > 0) throw failures[0];
 });
 
 test(
