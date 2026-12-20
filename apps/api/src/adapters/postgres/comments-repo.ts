@@ -1,8 +1,16 @@
-import { and, asc, eq, getTableColumns, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
+import type { DocV2Anchor, DocV2AnchorMap } from "@artiflow/domain/doc-v2-operations";
 import type { AppDb, AppTx } from "./db/client.ts";
-import { artifactComments, artifactRevisions, artifacts, artifactShares, documentTabs } from "./db/artifact-schema.ts";
+import {
+  artifactComments,
+  artifactRevisions,
+  artifacts,
+  artifactShares,
+  documentDrafts,
+  documentTabs,
+} from "./db/artifact-schema.ts";
 import { user } from "./db/schema.ts";
 
 type Query = AppDb | AppTx;
@@ -68,12 +76,22 @@ export async function insertComment(
     tabId: string | null;
     revisionId: string | null;
     body: string;
+    assigneeId?: string | null;
+    mentions?: string[];
+    reactions?: unknown[];
+    readBy?: unknown[];
   },
 ) {
   return (
     await db
       .insert(artifactComments)
-      .values({ ...input })
+      .values({
+        ...input,
+        ...(input.assigneeId === undefined ? {} : { assigneeId: input.assigneeId }),
+        ...(input.mentions === undefined ? {} : { mentions: input.mentions }),
+        ...(input.reactions === undefined ? {} : { reactions: input.reactions }),
+        ...(input.readBy === undefined ? {} : { readBy: input.readBy }),
+      })
       .returning({ id: artifactComments.id })
   )[0]!;
 }
@@ -119,6 +137,149 @@ export async function setCommentResolved(db: Query, commentId: string, resolved:
 
 export async function deleteComment(db: Query, commentId: string) {
   await db.delete(artifactComments).where(eq(artifactComments.id, commentId));
+}
+
+export async function setCommentAnchorAndTab(
+  db: Query,
+  commentId: string,
+  anchor: AnyCommentAnchor,
+  tabId: string | null,
+) {
+  await db
+    .update(artifactComments)
+    .set({ anchor, tabId, updatedAt: sql`now()` })
+    .where(eq(artifactComments.id, commentId));
+}
+
+export async function updateCommentBody(db: Query, commentId: string, body: string) {
+  await db
+    .update(artifactComments)
+    .set({ body, editedAt: sql`now()`, updatedAt: sql`now()` })
+    .where(eq(artifactComments.id, commentId));
+}
+
+export async function setCommentAssignee(db: Query, commentId: string, assigneeId: string | null) {
+  await db
+    .update(artifactComments)
+    .set({ assigneeId, updatedAt: sql`now()` })
+    .where(eq(artifactComments.id, commentId));
+}
+
+export async function setCommentReactions(db: Query, commentId: string, reactions: unknown[]) {
+  await db
+    .update(artifactComments)
+    .set({ reactions, updatedAt: sql`now()` })
+    .where(eq(artifactComments.id, commentId));
+}
+
+export async function setCommentReadBy(db: Query, commentId: string, readBy: unknown[]) {
+  await db
+    .update(artifactComments)
+    .set({ readBy, updatedAt: sql`now()` })
+    .where(eq(artifactComments.id, commentId));
+}
+
+export async function readCommentUsers(db: Query, ids: readonly string[]) {
+  const unique = [...new Set(ids.filter((id) => id.length > 0))];
+  if (unique.length === 0) return [];
+  return db
+    .select({
+      id: user.id,
+      name: user.name,
+      image: user.image,
+      status: user.status,
+      banned: user.banned,
+    })
+    .from(user)
+    .where(inArray(user.id, unique));
+}
+
+export type DocV2CommentDraftRow = {
+  tabId: string;
+  seq: number;
+  formatVersion: number;
+  state: unknown;
+  anchors: DocV2Anchor[];
+  anchorMap: DocV2AnchorMap;
+};
+
+export async function readDocV2CommentDraftRow(
+  db: Query,
+  artifactId: string,
+  tabId: string,
+  lock = false,
+): Promise<DocV2CommentDraftRow | null> {
+  const query = db
+    .select({
+      tabId: documentDrafts.tabId,
+      seq: documentDrafts.seq,
+      formatVersion: documentDrafts.formatVersion,
+      state: documentDrafts.state,
+      anchors: documentDrafts.anchors,
+      anchorMap: documentDrafts.anchorMap,
+    })
+    .from(documentDrafts)
+    .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
+    .limit(1)
+    .$dynamic();
+  const rows = await (lock ? query.for("update") : query);
+  const row = rows[0];
+  if (row === undefined) return null;
+  return {
+    tabId: row.tabId,
+    seq: row.seq,
+    formatVersion: row.formatVersion,
+    state: row.state,
+    anchors: Array.isArray(row.anchors) ? (row.anchors as DocV2Anchor[]) : [],
+    anchorMap:
+      row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
+        ? (row.anchorMap as DocV2AnchorMap)
+        : {},
+  };
+}
+
+export async function readDocV2CommentDraftRows(
+  db: Query,
+  artifactId: string,
+  lock = false,
+): Promise<DocV2CommentDraftRow[]> {
+  const query = db
+    .select({
+      tabId: documentDrafts.tabId,
+      seq: documentDrafts.seq,
+      formatVersion: documentDrafts.formatVersion,
+      state: documentDrafts.state,
+      anchors: documentDrafts.anchors,
+      anchorMap: documentDrafts.anchorMap,
+    })
+    .from(documentDrafts)
+    .where(eq(documentDrafts.artifactId, artifactId))
+    .$dynamic();
+  const rows = await (lock ? query.for("update") : query);
+  return rows.map((row) => ({
+    tabId: row.tabId,
+    seq: row.seq,
+    formatVersion: row.formatVersion,
+    state: row.state,
+    anchors: Array.isArray(row.anchors) ? (row.anchors as DocV2Anchor[]) : [],
+    anchorMap:
+      row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
+        ? (row.anchorMap as DocV2AnchorMap)
+        : {},
+  }));
+}
+
+export async function writeDocV2CommentDraftAnchors(
+  db: Query,
+  artifactId: string,
+  tabId: string,
+  anchors: DocV2Anchor[],
+  anchorMap: DocV2AnchorMap,
+) {
+  await db
+    .update(documentDrafts)
+    .set({ anchors, anchorMap })
+    .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)));
 }
 
 export async function tabHeadRevision(db: Query, artifactId: string, tabId: string) {
