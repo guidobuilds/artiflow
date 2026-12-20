@@ -13,6 +13,12 @@ import {
 import * as syncProtocol from "y-protocols/sync";
 import type * as Y from "yjs";
 
+import {
+  DOC_V2_SYNC_MESSAGE_TYPE,
+  DOC_V2_SYNC_PROTOCOL_VERSION,
+  docV2SyncClientMessageSchema,
+  type DocV2SyncAck,
+} from "@artiflow/contracts/document-sync";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
@@ -139,6 +145,34 @@ function send(ws: WebSocket, build: (encoder: encoding.Encoder) => void): void {
   ws.send(encoding.toUint8Array(encoder));
 }
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function sendDocV2Ack(ws: WebSocket, ack: DocV2SyncAck): void {
+  const payload = encoder.encode(JSON.stringify(ack));
+  send(ws, (output) => {
+    encoding.writeVarUint(output, DOC_V2_SYNC_MESSAGE_TYPE);
+    encoding.writeVarUint8Array(output, payload);
+  });
+}
+
+const rejectedSyncAck = (input: {
+  requestKey: string;
+  artifactId: string;
+  tabId: string;
+  kind: string;
+  reason: string;
+}): DocV2SyncAck => ({
+  type: "ack",
+  protocolVersion: DOC_V2_SYNC_PROTOCOL_VERSION,
+  requestKey: input.requestKey,
+  artifactId: input.artifactId,
+  tabId: input.tabId,
+  status: "rejected",
+  kind: input.kind,
+  reason: input.reason,
+});
+
 function connectionFor(ws: WebSocket, userId: string): RoomConnection {
   return {
     userId,
@@ -188,6 +222,8 @@ async function serveSocket(input: {
   let cleanup: (() => void) | null = null;
   let terminateTimer: ReturnType<typeof setTimeout> | null = null;
   let dispatch: (bytes: Uint8Array) => void = (): void => undefined;
+  let transportIdentity: { sessionId: string; incarnation: string } | null = null;
+  let v2Tail: Promise<void> = Promise.resolve();
 
   ws.on("message", (data: RawData, isBinary: boolean) => {
     if (closed) return;
@@ -310,18 +346,70 @@ async function serveSocket(input: {
 
   dispatch = (bytes: Uint8Array): void => {
     if (closed) return;
-    const decoder = decoding.createDecoder(bytes);
-    const encoder = encoding.createEncoder();
+    const input = decoding.createDecoder(bytes);
+    const output = encoding.createEncoder();
     try {
-      const messageType = decoding.readVarUint(decoder);
+      const messageType = decoding.readVarUint(input);
       if (messageType === MESSAGE_SYNC) {
-        encoding.writeVarUint(encoder, MESSAGE_SYNC);
-        syncProtocol.readSyncMessage(decoder, encoder, room.doc, connection);
-        if (encoding.length(encoder) > 1 && ws.readyState === ws.OPEN) ws.send(encoding.toUint8Array(encoder));
+        encoding.writeVarUint(output, MESSAGE_SYNC);
+        syncProtocol.readSyncMessage(input, output, room.doc, connection);
+        if (encoding.length(output) > 1 && ws.readyState === ws.OPEN) ws.send(encoding.toUint8Array(output));
         return;
       }
-      if (messageType === MESSAGE_AWARENESS)
-        applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), connection);
+      if (messageType === MESSAGE_AWARENESS) {
+        applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(input), connection);
+        return;
+      }
+      if (messageType === DOC_V2_SYNC_MESSAGE_TYPE) {
+        const payload = decoder.decode(decoding.readVarUint8Array(input));
+        let raw: unknown;
+        try {
+          raw = JSON.parse(payload) as unknown;
+        } catch {
+          refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
+          return;
+        }
+        const parsed = docV2SyncClientMessageSchema.safeParse(raw);
+        if (!parsed.success) {
+          refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
+          return;
+        }
+        const message = parsed.data;
+        if (message.type === "hello") {
+          transportIdentity = { sessionId: message.sessionId, incarnation: message.incarnation };
+          return;
+        }
+        const identity = transportIdentity;
+        if (identity === null) {
+          sendDocV2Ack(
+            ws,
+            rejectedSyncAck({
+              requestKey: message.requestKey,
+              artifactId: message.artifactId,
+              tabId: message.tabId,
+              kind: "protocol",
+              reason: "transport_identity_required",
+            }),
+          );
+          return;
+        }
+        const run = async (): Promise<void> => {
+          const ack = await rooms.receiveDocV2Message({
+            room,
+            transport: {
+              userId: connection.userId,
+              authorKind: "person",
+              surface: "web",
+              sessionId: identity.sessionId,
+              incarnation: identity.incarnation,
+            },
+            message,
+          });
+          if (ack !== null && !closed) sendDocV2Ack(ws, ack);
+        };
+        v2Tail = v2Tail.then(run, run).catch(() => undefined);
+        return;
+      }
     } catch {
       refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
     }

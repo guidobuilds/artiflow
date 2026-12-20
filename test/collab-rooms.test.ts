@@ -896,3 +896,33 @@ test("an update from a connection that is not in the room is attributed to that 
     await rooms.closeAll();
   }
 });
+
+test("a final flush that fails keeps the room and its edits recoverable when the client returns", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const { store: artifactStore } = memoryStore();
+  await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
+  let failing = true;
+  const flakyStore: DocumentStore = {
+    ...seeded.store,
+    commitOperation: async (input) => {
+      if (failing) return { committed: false };
+      return seeded.store.commitOperation(input);
+    },
+  };
+  const rooms = createRooms({ store: flakyStore, artifactStore, debounceMs: 60_000, log: (): void => undefined });
+  const first = await joined(seeded, rooms, "person-1");
+  editRoom(first.room, EDITED);
+  await rooms.leave({ room: first.room, connection: first.socket });
+  assert.equal(rooms.room("a1", MAIN_TAB_ID), first.room, "the failed final flush keeps the room alive");
+  assert.equal(first.room.conflict, "sequence_race_lost_twice");
+  assert.equal(first.room.lastFlushOutcome?.status, "failed");
+  assert.equal(roomText(first.room), EDITED, "the unsaved edits stay in the retained room");
+  assert.equal(seeded.operations.length, 0);
+
+  failing = false;
+  const rejoined = await joined(seeded, rooms, "person-2");
+  assert.equal(rejoined.room, first.room, "rejoining recovers the same room and edits");
+  await rooms.closeAll();
+  assert.equal(seeded.operations.length, 1, "the recovered room flushes once the store accepts writes");
+  assert.equal(textOf(seeded), EDITED);
+});
