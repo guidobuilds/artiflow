@@ -652,6 +652,7 @@ const mcpComments = (
       if (tabId !== undefined) return { ok: false, kind: "validation", reason: "unknown_tab" };
       const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return { ok: true, value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text } };
     },
     documentBlocks: async () => {

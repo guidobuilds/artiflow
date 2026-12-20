@@ -158,6 +158,7 @@ const revisionRowOf = (input: {
   sha256: string;
   sizeBytes: number;
   publishedAt: string;
+  formatVersion?: number;
 }): Record<string, unknown> => ({
   id: input.id,
   artifactId: ARTIFACT,
@@ -167,6 +168,7 @@ const revisionRowOf = (input: {
   storageKey: input.storageKey,
   sha256: input.sha256,
   sizeBytes: input.sizeBytes,
+  formatVersion: input.formatVersion ?? 1,
   createdAt: new Date(input.publishedAt),
 });
 
@@ -204,6 +206,7 @@ const worldOf = (input: { kind?: string; bytes?: Uint8Array; revisionCount?: num
       storageKey: afterKey,
       sha256: digestOf(currentBytes),
       sizeBytes: currentBytes.length,
+      formatVersion: kind === "markdown" ? 1 : SCENE_FORMAT_VERSION,
       publishedAt: "2026-01-02T09:00:00.000Z",
     }),
     revisionRowOf({
@@ -212,6 +215,7 @@ const worldOf = (input: { kind?: string; bytes?: Uint8Array; revisionCount?: num
       storageKey: beforeKey,
       sha256: digestOf(BEFORE_BYTES),
       sizeBytes: BEFORE_BYTES.length,
+      formatVersion: kind === "markdown" ? 1 : SCENE_FORMAT_VERSION,
       publishedAt: "2026-01-01T00:00:00.000Z",
     }),
   ];
@@ -243,7 +247,13 @@ const dbOf = (world: World): Database => {
     insert: () => ({
       values: (values: Record<string, unknown>) => ({
         returning: async (): Promise<unknown[]> => {
-          const row = { id: randomUUID(), createdAt: new Date(), showComments: false, ...values };
+          const row = {
+            id: randomUUID(),
+            createdAt: new Date(),
+            showComments: false,
+            kind: world.artifact.kind,
+            ...values,
+          };
           world.inserts.push(row);
           world.links.push(row);
           return [row];

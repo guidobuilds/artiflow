@@ -91,6 +91,7 @@ export const artifactRevisions = pgTable(
     check("artifactRevisions_sizeBytes_cap_check", atMost("sizeBytes", MAX_ARTIFACT_BYTES)),
     check("artifactRevisions_sha256_hex_check", hexSha256("sha256")),
     check("artifactRevisions_formatVersion_check", sql`${sql.identifier("formatVersion")} >= 1`),
+    check("artifactRevisions_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
     check(
       "artifactRevisions_seqRange_check",
       sql`${sql.identifier("seqFrom")} >= 0 and ${sql.identifier("seqTo")} >= ${sql.identifier("seqFrom")}`,
@@ -315,6 +316,11 @@ export const documentDrafts = pgTable(
     primaryKey({ columns: [table.artifactId, table.tabId] }),
     check("documentDrafts_seq_check", sql`${sql.identifier("seq")} >= 0`),
     check("documentDrafts_formatVersion_check", sql`${sql.identifier("formatVersion")} >= 1`),
+    check("documentDrafts_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
+    check(
+      "documentDrafts_kind_doc_check",
+      sql`(${sql.identifier("state")} ->> 'kind') is null or ((${sql.identifier("state")} ->> 'kind') = 'doc' and ${sql.identifier("formatVersion")} = 2)`,
+    ),
   ],
 );
 
@@ -345,6 +351,10 @@ export const documentOperations = pgTable(
     check("documentOperations_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
     check("documentOperations_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
     check("documentOperations_result_check", sql`${sql.identifier("result")} in ('applied', 'rejected')`),
+    check(
+      "documentOperations_ops_log_check",
+      sql`jsonb_typeof(${sql.identifier("ops")}) = 'array' or (jsonb_typeof(${sql.identifier("ops")}) = 'object' and ${sql.identifier("ops")} ->> 'opFormat' = 'doc-v2' and ${sql.identifier("ops")} ->> 'schemaVersion' = '1' and jsonb_typeof(${sql.identifier("ops")} -> 'ops') = 'array')`,
+    ),
   ],
 );
 

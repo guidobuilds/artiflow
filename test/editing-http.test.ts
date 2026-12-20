@@ -122,6 +122,26 @@ const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";
 const DOCUMENT_ID = randomUUID();
 const DASHBOARD_ORIGIN = "http://127.0.0.1:5173";
 const SEEDED = "# Notes\n\nThe second paragraph target text.\n";
+const V2_DOC_STATE = {
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 1, nodeId: "n_0123456789abcdef0123456789abcdef" },
+        content: [{ type: "text", text: "Documento v2" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_fedcba9876543210fedcba9876543210" },
+        content: [{ type: "text", text: "Frontera de versión." }],
+      },
+    ],
+  },
+};
 
 type RouteArtifact = {
   id: string;
@@ -133,6 +153,7 @@ type RouteArtifact = {
   storageKey: string;
   sha256: string;
   publishedSeq: number;
+  formatVersion: number;
   access: string;
 };
 type RouteRevision = SnapshotRecord & { id: string; revision: number };
@@ -167,7 +188,7 @@ const builder = (results: () => unknown[]) => {
   return { select: chain, insert: chain, update: chain };
 };
 
-function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: number } = {}) {
+function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: number; formatVersion?: number } = {}) {
   const text = options.text ?? SEEDED;
   const bytes = new TextEncoder().encode(text);
   const control = { failPuts: false };
@@ -191,6 +212,7 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
     storageKey,
     sha256,
     publishedSeq: 0,
+    formatVersion: options.formatVersion ?? 1,
     access: "owner",
   };
   const revisions: RouteRevision[] = [
@@ -198,7 +220,7 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
       id: revisionId,
       revision: 1,
       artifactId: DOCUMENT_ID,
-      formatVersion: 1,
+      formatVersion: options.formatVersion ?? 1,
       seqFrom: 0,
       seqTo: 0,
       sizeBytes: bytes.length,
@@ -408,7 +430,7 @@ const read = async (world: World) => (await (await request(world, "GET")).json()
 
 const pinnedResults = (world: World, revisionId: string): unknown[][] => {
   const row = world.revisions.find((revision) => revision.id === revisionId);
-  return [[world.artifact], row ? [{ storageKey: row.storageKey, sha256: row.sha256 }] : []];
+  return [[world.artifact], row ? [{ storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }] : []];
 };
 
 const restore = (world: World, revisionId: string, body?: unknown, results = pinnedResults(world, revisionId)) =>
@@ -445,7 +467,7 @@ test("a person's save appends one operation row and writes no snapshot object", 
   assert.equal(body.revisionNumber, 1);
   assert.equal(world.operations.length, 1, "one row per accepted save");
   assert.deepEqual(
-    (world.operations[0]?.ops ?? []).map((operation) => operation.op),
+    ((world.operations[0]?.ops ?? []) as Array<{ op: string }>).map((operation) => operation.op),
     ["delete_range", "insert_text"],
     "a one-word change is a range deletion plus an insertion",
   );
@@ -813,7 +835,13 @@ const saveOnTab = (world: World, body: Record<string, unknown>, results: unknown
   });
 
 const revisionRowOf = (world: World): unknown[] => {
-  const row = world.revisions[0] as { id: string; storageKey: string; sha256: string; sizeBytes: number };
+  const row = world.revisions[0] as {
+    id: string;
+    storageKey: string;
+    sha256: string;
+    sizeBytes: number;
+    formatVersion: number;
+  };
   return [
     {
       id: row.id,
@@ -821,6 +849,7 @@ const revisionRowOf = (world: World): unknown[] => {
       sizeBytes: row.sizeBytes,
       storageKey: row.storageKey,
       sha256: row.sha256,
+      formatVersion: row.formatVersion,
       createdAt: new Date(0),
     },
   ];
@@ -1192,4 +1221,106 @@ test("a revision read is open to a granted reader and closes on a stranger, an u
     [404, { error: "revision_not_found" }],
     "a revision id that is not an id costs no storage read",
   );
+});
+
+const seedV2Draft = (world: World, seq = 0): void => {
+  world.drafts.set(draftKey(DOCUMENT_ID, MAIN_TAB), {
+    artifactId: DOCUMENT_ID,
+    tabId: MAIN_TAB,
+    seq,
+    formatVersion: 2,
+    state: V2_DOC_STATE,
+    updatedByUserId: OWNER_ID,
+    updatedAt: new Date(),
+  });
+};
+
+test("a v2 draft and a v2 published revision read structured without a fake text field", async () => {
+  const world = routeWorld({ formatVersion: 2, text: JSON.stringify(V2_DOC_STATE) });
+  seedV2Draft(world, 0);
+  const draftResponse = await request(world, "GET");
+  assert.equal(draftResponse.status, 200);
+  const draftBody = (await draftResponse.json()) as Record<string, unknown>;
+  assert.deepEqual(
+    [draftBody.formatVersion, draftBody.schemaVersion, draftBody.seq, draftBody.publishedSeq],
+    [2, 1, 0, 0],
+  );
+  assert.equal("text" in draftBody, false, "the draft response carries no projected markdown");
+  assert.deepEqual(draftBody.doc, V2_DOC_STATE.doc);
+  assert.equal(draftBody.kind, "markdown");
+
+  const published = world.revisions[0] as { id: string };
+  const revisionResponse = await revisionRead(world, `revision=${published.id}`, [[world.artifact], revisionRowOf(world)]);
+  assert.equal(revisionResponse.status, 200);
+  const revisionBody = (await revisionResponse.json()) as Record<string, unknown>;
+  assert.deepEqual([revisionBody.formatVersion, revisionBody.schemaVersion, revisionBody.readOnly], [2, 1, true]);
+  assert.equal("text" in revisionBody, false);
+  assert.deepEqual(revisionBody.doc, V2_DOC_STATE.doc);
+});
+
+test("legacy writes and restores over a v2 draft are refused typed and write nothing", async () => {
+  const world = routeWorld({ formatVersion: 2, text: JSON.stringify(V2_DOC_STATE) });
+  seedV2Draft(world, 0);
+  const beforeDraft = JSON.stringify(world.drafts.get(draftKey(DOCUMENT_ID, MAIN_TAB)));
+  const beforeObjects = [...world.driver.objects.keys()];
+  const saved = await save(world, { text: "# Rewritten", expectedSeq: 0 });
+  assert.equal(saved.status, 409);
+  assert.deepEqual(await saved.json(), {
+    error: "version_mismatch",
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+    currentSeq: 0,
+    currentRevisionId: world.artifact.revisionId,
+  });
+  assert.equal(world.operations.length, 0, "no v1 operation row is appended on the v2 draft");
+  assert.equal(JSON.stringify(world.drafts.get(draftKey(DOCUMENT_ID, MAIN_TAB))), beforeDraft);
+
+  const pinned = world.revisions[0] as { id: string };
+  const restoredV2 = await restore(world, pinned.id, { expectedRevisionId: world.artifact.revisionId });
+  assert.equal(restoredV2.status, 409);
+  assert.deepEqual(await restoredV2.json(), {
+    error: "version_mismatch",
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+  });
+  assert.equal(world.operations.length, 0);
+  assert.deepEqual([...world.driver.objects.keys()], beforeObjects, "no restored revision object is written");
+});
+
+test("restoring a v1 revision over a v2 draft crosses the boundary safely and keeps v1 bytes intact", async () => {
+  const world = routeWorld();
+  const pinned = world.revisions[0] as { id: string; storageKey: string };
+  seedV2Draft(world, 1);
+  const beforeBytes = Buffer.from(world.driver.objects.get(pinned.storageKey)?.bytes ?? new Uint8Array());
+  const response = await restore(world, pinned.id, { expectedRevisionId: world.artifact.revisionId });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "version_mismatch",
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+  });
+  assert.equal(world.operations.length, 0, "the restore refuses before appending an operation");
+  assert.deepEqual(Buffer.from(world.driver.objects.get(pinned.storageKey)?.bytes ?? new Uint8Array()), beforeBytes);
+  assert.equal(world.drafts.get(draftKey(DOCUMENT_ID, MAIN_TAB))?.formatVersion, 2, "the v2 draft stays in place");
+});
+
+test("unknown document versions are refused typed on reads, saves and restores", async () => {
+  const world = routeWorld({ formatVersion: 3, text: "# future" });
+  const draftRead = await request(world, "GET");
+  assert.equal(draftRead.status, 409);
+  assert.deepEqual(await draftRead.json(), { error: "unsupported_document_version", formatVersion: 3 });
+
+  const published = world.revisions[0] as { id: string };
+  const revisionResponse = await revisionRead(world, `revision=${published.id}`, [[world.artifact], revisionRowOf(world)]);
+  assert.equal(revisionResponse.status, 409);
+  assert.deepEqual(await revisionResponse.json(), { error: "unsupported_document_version", formatVersion: 3 });
+
+  const saved = await save(world, { text: "# nope", expectedSeq: 0 });
+  assert.equal(saved.status, 409);
+  assert.deepEqual(await saved.json(), { error: "unsupported_document_version", formatVersion: 3 });
+
+  const restored = await restore(world, published.id, { expectedRevisionId: world.artifact.revisionId });
+  assert.equal(restored.status, 409);
+  assert.deepEqual(await restored.json(), { error: "unsupported_document_version", formatVersion: 3 });
+  assert.equal(world.operations.length, 0);
 });

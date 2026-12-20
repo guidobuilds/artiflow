@@ -316,6 +316,7 @@ export function createMcpBackend(
         tabId,
       });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: {
@@ -380,6 +381,7 @@ export function createMcpBackend(
       if (!titled) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
       const opened = await openDraft({ store: documents, artifactStore, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: {
@@ -396,6 +398,7 @@ export function createMcpBackend(
       if (!described.ok) return described;
       const resolved = await textAt({ store: documents, artifactStore, artifactId, seq, tabId });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
+      if ("doc" in resolved.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
     documentBlocks: async (

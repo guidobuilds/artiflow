@@ -804,6 +804,7 @@ const publicRowOf = (world: GenerationWorld, pinnedRevisionId: string | null = n
     revisionId: current.id,
     sizeBytes: current.sizeBytes,
     kind: world.kind,
+    formatVersion: current.formatVersion,
   };
 };
 

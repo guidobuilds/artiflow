@@ -642,6 +642,7 @@ test(
     });
     assert.equal(draft.ok, true);
     if (!draft.ok) return;
+    if ("doc" in draft.value) assert.fail("expected a text draft");
     assert.equal(draft.value.text.includes("PRIVADO HUMANO A"), true);
     assert.equal(draft.value.text.includes("Contenido B compartido"), true);
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);

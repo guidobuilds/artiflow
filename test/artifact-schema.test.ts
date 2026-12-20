@@ -400,6 +400,7 @@ test("size caps, digest and status checks are declared and reach the migration",
     "artifactRevisions_sizeBytes_cap_check",
     "artifactRevisions_sha256_hex_check",
     "artifactRevisions_formatVersion_check",
+    "artifactRevisions_formatVersion_allowlist_check",
     "artifactRevisions_seqRange_check",
   ]);
   assert.deepEqual(checkNames("artifactUploads"), [
@@ -429,8 +430,14 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentOperations_baseSeq_check",
     "documentOperations_authorKind_check",
     "documentOperations_result_check",
+    "documentOperations_ops_log_check",
   ]);
-  assert.deepEqual(checkNames("documentDrafts"), ["documentDrafts_seq_check", "documentDrafts_formatVersion_check"]);
+  assert.deepEqual(checkNames("documentDrafts"), [
+    "documentDrafts_seq_check",
+    "documentDrafts_formatVersion_check",
+    "documentDrafts_formatVersion_allowlist_check",
+    "documentDrafts_kind_doc_check",
+  ]);
   assert.deepEqual([...DOCUMENT_AUTHOR_KINDS], ["person", "agent"]);
   assert.deepEqual([...DOCUMENT_OPERATION_RESULTS], ["applied", "rejected"]);
   assert.equal(DOCUMENT_FORMAT_VERSION, 1);
@@ -773,7 +780,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 34, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 35, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -781,7 +788,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [33, "0033_slimy_the_santerians"],
+    [34, "0034_docs_v2_readers_constraints"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -1179,4 +1186,39 @@ test("the interior-anchor migration only widens the anchor-kind constraint", () 
     "the only drop retires the superseded constraint, never a row or a column",
   );
   assert.equal((migration.match(/'interior-point'/g) ?? []).length, 1, "the widened list adds exactly one kind");
+});
+
+test("the 0034 migration adds only the docs v2 reader constraints and chains its snapshot", () => {
+  const migration = readFileSync(new URL("0034_docs_v2_readers_constraints.sql", drizzleDir), "utf8");
+  const clauses = [
+    `ALTER TABLE "artifactRevisions" ADD CONSTRAINT "artifactRevisions_formatVersion_allowlist_check" CHECK ("formatVersion" in (1, 2));`,
+    `ALTER TABLE "documentDrafts" ADD CONSTRAINT "documentDrafts_formatVersion_allowlist_check" CHECK ("formatVersion" in (1, 2));`,
+    `ALTER TABLE "documentDrafts" ADD CONSTRAINT "documentDrafts_kind_doc_check" CHECK (("state" ->> 'kind') is null or (("state" ->> 'kind') = 'doc' and "formatVersion" = 2));`,
+    `ALTER TABLE "documentOperations" ADD CONSTRAINT "documentOperations_ops_log_check" CHECK (jsonb_typeof("ops") = 'array' or (jsonb_typeof("ops") = 'object' and "ops" ->> 'opFormat' = 'doc-v2' and "ops" ->> 'schemaVersion' = '1' and jsonb_typeof("ops" -> 'ops') = 'array'));`,
+  ];
+  for (const clause of clauses) assert.ok(migration.includes(clause), clause);
+  assert.equal(
+    /^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/im.test(migration),
+    false,
+    "additive constraints only, no data migration",
+  );
+  const snapshot = JSON.parse(readFileSync(new URL("meta/0034_snapshot.json", drizzleDir), "utf8")) as {
+    id: string;
+    prevId: string;
+    tables: Record<string, { checkConstraints: Record<string, { name: string }> }>;
+  };
+  const previous = JSON.parse(readFileSync(new URL("meta/0033_snapshot.json", drizzleDir), "utf8")) as { id: string };
+  assert.equal(snapshot.prevId, previous.id, "the snapshot chains onto 0033");
+  for (const [table, expected] of [
+    ["public.artifactRevisions", "artifactRevisions_formatVersion_allowlist_check"],
+    ["public.documentDrafts", "documentDrafts_formatVersion_allowlist_check"],
+    ["public.documentDrafts", "documentDrafts_kind_doc_check"],
+    ["public.documentOperations", "documentOperations_ops_log_check"],
+  ] as const) {
+    assert.equal(
+      Object.hasOwn(snapshot.tables[table]?.checkConstraints ?? {}, expected),
+      true,
+      `${table} snapshot carries ${expected}`,
+    );
+  }
 });

@@ -223,6 +223,7 @@ export type McpReadRevision = {
   storageKey: string | null;
   sha256: string | null;
   sizeBytes: number | null;
+  formatVersion?: number | null;
   deletedAt: Date | null;
   kind: string;
   title: string | null;
@@ -524,7 +525,7 @@ export type McpBackend = {
     executor: McpExecutor,
     artifactId: string,
     requireMatching: boolean,
-  ): Promise<{ id: string; storageKey: string; sha256: string } | null>;
+  ): Promise<{ id: string; storageKey: string; sha256: string; formatVersion?: number | null } | null>;
   commentTransaction<T>(run: (executor: McpExecutor) => Promise<T>): Promise<T>;
   documentCreate(input: McpDocumentCreateInput): Promise<McpResult<McpDocumentCreated>>;
   documentOpen(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>>;

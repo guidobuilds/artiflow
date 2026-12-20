@@ -29,6 +29,9 @@ type WorldInput = {
   kind?: string;
   title?: string | null;
   tabBody?: string;
+  mainBody?: string;
+  mainFormatVersion?: number;
+  tabFormatVersion?: number;
   unknownDocument?: boolean;
 };
 
@@ -42,7 +45,7 @@ type World = {
 };
 
 function world(input: WorldInput = {}): World {
-  const main = pinned(MARKDOWN);
+  const main = pinned(input.mainBody ?? MARKDOWN);
   const notes = pinned(input.tabBody ?? NOTES_MARKDOWN);
   const { store, driver } = memoryStore();
   driver.seed(main.storageKey, main.bytes);
@@ -57,6 +60,7 @@ function world(input: WorldInput = {}): World {
     storageKey: main.storageKey,
     sha256: main.sha256,
     publishedSeq: 4,
+    formatVersion: input.mainFormatVersion ?? 1,
     access: input.access ?? "owner",
   };
   const tabs: TabRecord[] = [
@@ -74,7 +78,14 @@ function world(input: WorldInput = {}): World {
     readTabs: async (): Promise<TabRecord[]> => tabs,
   } as unknown as DocumentStore;
   const gateRows = input.unknownDocument === true ? [] : [row];
-  const revisionRows = [{ id: NOTES_REVISION_ID, storageKey: notes.storageKey, sha256: notes.sha256 }];
+  const revisionRows = [
+    {
+      id: NOTES_REVISION_ID,
+      storageKey: notes.storageKey,
+      sha256: notes.sha256,
+      formatVersion: input.tabFormatVersion ?? 1,
+    },
+  ];
   const database = {
     db: {
       select: () => {
@@ -192,4 +203,59 @@ test("export requires read access to the artifact", async () => {
   assert.deepEqual(await missing.json(), { error: "not_found" });
   const shared = await exportOf(world({ access: "reader" }), "?format=markdown");
   assert.equal(shared.status, 200);
+});
+
+const V2_EXPORT_DOC = JSON.stringify({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
+        content: [{ type: "text", text: "Documento v2" }],
+      },
+    ],
+  },
+});
+
+test("a v2 revision refuses every export format typed instead of projecting silently", async () => {
+  for (const format of ["markdown", "text", "html", "docx", "pdf"]) {
+    const scoped = world({ mainFormatVersion: 2, mainBody: V2_EXPORT_DOC });
+    const bytesBefore = Buffer.from(scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array());
+    const response = await exportOf(scoped, `?format=${format}`);
+    assert.equal(response.status, 409, format);
+    assert.deepEqual(await response.json(), {
+      error: "version_mismatch",
+      expectedFormatVersion: 1,
+      actualFormatVersion: 2,
+      format,
+    });
+    assert.deepEqual(
+      Buffer.from(scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array()),
+      bytesBefore,
+    );
+  }
+  const tabbed = world({ tabFormatVersion: 2, tabBody: V2_EXPORT_DOC });
+  const tabResponse = await exportOf(tabbed, "?format=markdown&tabId=notes");
+  assert.equal(tabResponse.status, 409);
+  assert.deepEqual(await tabResponse.json(), {
+    error: "version_mismatch",
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+    format: "markdown",
+  });
+});
+
+test("an unknown revision version refuses export typed on main and tab", async () => {
+  const main = world({ mainFormatVersion: 3 });
+  const mainResponse = await exportOf(main, "?format=markdown");
+  assert.equal(mainResponse.status, 409);
+  assert.deepEqual(await mainResponse.json(), { error: "unsupported_document_version", formatVersion: 3 });
+  const tab = world({ tabFormatVersion: 3 });
+  const tabResponse = await exportOf(tab, "?format=markdown&tabId=notes");
+  assert.equal(tabResponse.status, 409);
+  assert.deepEqual(await tabResponse.json(), { error: "unsupported_document_version", formatVersion: 3 });
 });

@@ -367,3 +367,50 @@ test("GenerationLiveTracker accepts an announcement appearing and clearing at th
   const cleared = tracker.accept(idle);
   assert.deepEqual([cleared.accepted, cleared.duplicate], [true, false]);
 });
+
+test("generation live refuses v2 and unknown markdown shareables typed without degrading them", async () => {
+  const world = createWorld();
+  const sessionOf = (id: string, formatVersion: number) => ({
+    id,
+    artifactId: `artifact-${id}`,
+    ownerId: OWNER,
+    tabId: "main",
+    kind: "markdown" as const,
+    title: "V2 generation",
+    status: "active" as const,
+    activity: "working" as const,
+    currentIntent: null,
+    reservations: [],
+    progressSeq: 1,
+    shareableSeq: 1,
+    shareable: {
+      kind: "markdown" as const,
+      formatVersion,
+      text: "# Documento v2",
+      blocks: [],
+    } as never,
+    lastActivityAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+    closedAt: null,
+  });
+  world.store.sessions.set("v2", sessionOf("v2", 2));
+  world.store.sessions.set("v3", sessionOf("v3", 3));
+
+  const v2 = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+    artifactOwnerId: OWNER,
+    artifactId: "artifact-v2",
+    tabId: "main",
+  });
+  assert.equal(v2.ok, false);
+  if (!v2.ok) assert.deepEqual([v2.kind, v2.reason], ["validation", "version_mismatch"]);
+  const unknown = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+    artifactOwnerId: OWNER,
+    artifactId: "artifact-v3",
+    tabId: "main",
+  });
+  assert.equal(unknown.ok, false);
+  if (!unknown.ok) assert.deepEqual([unknown.kind, unknown.reason], ["validation", "unsupported_document_version"]);
+  assert.equal(JSON.stringify(v2).includes("# Documento v2"), false);
+  assert.equal(JSON.stringify(unknown).includes("# Documento v2"), false);
+});

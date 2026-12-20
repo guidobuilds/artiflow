@@ -625,6 +625,7 @@ test(
     });
     assert.equal(openedAfterAppend.ok, true, openedAfterAppend.ok ? "" : openedAfterAppend.reason);
     if (!openedAfterAppend.ok) return;
+    if ("doc" in openedAfterAppend.value) assert.fail("expected a text draft");
     assert.equal(openedAfterAppend.value.text.includes("> [!pending] Extra"), true);
     const ensuredAppend = await ensureBlocks({
       store: durablePorts.documents,
@@ -693,6 +694,7 @@ test(
     });
     assert.equal(reopened.ok, true, reopened.ok ? "" : reopened.reason);
     if (!reopened.ok) return;
+    if ("doc" in reopened.value) assert.fail("expected a text draft");
     assert.equal(reopened.value.text.includes("> [!pending] Riesgos"), false);
     assert.equal(reopened.value.text.includes("> [!pending] Intro"), true);
     assert.equal(reopened.value.text.includes("> [!pending] Extra"), true);

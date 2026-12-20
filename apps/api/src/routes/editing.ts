@@ -10,7 +10,7 @@ import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revis
 import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { diffDocumentOperations } from "@artiflow/domain/document-operations";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { parseDocumentFormatVersion, readRevisionBytes, type VersionedDocumentContent } from "@artiflow/domain/doc-readers";
 import { isJsonContentType, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -27,7 +27,12 @@ import {
   type DocumentStore,
   type TabRecord,
 } from "../domain/documents/service.ts";
-import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
+import type {
+  DocumentResponse,
+  DocumentV2Response,
+  RevisionListResponse,
+  SavedRevision,
+} from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import { htmlDocumentResponse } from "./html-document.ts";
@@ -65,6 +70,7 @@ export type DocRow = {
   revisionNumber: number | null;
   storageKey: string | null;
   sha256: string | null;
+  formatVersion?: number | null;
   publishedSeq: number;
   access: string;
 };
@@ -81,6 +87,7 @@ export async function documentFor(db: AppDb, userId: string, artifactId: string)
         revisionNumber: artifactRevisions.revision,
         storageKey: artifactRevisions.storageKey,
         sha256: artifactRevisions.sha256,
+        formatVersion: artifactRevisions.formatVersion,
         publishedSeq: artifacts.publishedSeq,
         access: sql<string>`case when ${artifacts.ownerId} = ${userId} then 'owner' else coalesce(${artifactShares.role}, 'none') end`,
       })
@@ -224,13 +231,58 @@ export function createEditingApp(options: EditingOptions) {
         : null;
     return tabHeadRevisionOf({ db, documents, artifactId, tabId, tab });
   };
-  const revisionContent = (kind: string, bytes: Uint8Array): { text: string } | { scene: Scene | SceneV2 } | null => {
-    if (rendersScene(kind)) {
-      const parsed = readScene(new TextDecoder().decode(bytes));
-      return parsed.ok ? { scene: parsed.value } : null;
+  const sceneRevisionContent = (bytes: Uint8Array): { scene: Scene | SceneV2 } | null => {
+    const parsed = readScene(new TextDecoder().decode(bytes));
+    return parsed.ok ? { scene: parsed.value } : null;
+  };
+
+  const documentPayload = (
+    row: DocRow,
+    head: { revisionId: string | null; revisionNumber: number },
+    document: VersionedDocumentContent,
+    extra: { seq?: number; publishedSeq?: number; readOnly?: boolean } = {},
+  ): DocumentResponse | DocumentV2Response => {
+    const base = {
+      artifactId: row.id,
+      title: row.title,
+      kind: row.kind as DocumentResponse["kind"],
+      revisionId: head.revisionId,
+      revisionNumber: head.revisionNumber,
+    };
+    if (document.formatVersion === 2)
+      return { ...base, formatVersion: 2, schemaVersion: 1, doc: document.doc, ...extra };
+    return { ...base, text: document.text, ...extra };
+  };
+
+  const readVersionedRevision = async (
+    revision: { storageKey: string; sha256: string; formatVersion?: number | null },
+    tabId: string = MAIN_TAB_ID,
+  ): Promise<
+    | { ok: true; document: VersionedDocumentContent }
+    | { ok: false; status: 409 | 500; error: string; formatVersion?: unknown }
+  > => {
+    const parsed = parseDocumentFormatVersion(revision.formatVersion ?? 1, tabId);
+    if (!parsed.ok)
+      return {
+        ok: false,
+        status: 409,
+        error: parsed.error.code,
+        ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
+      };
+    const read = await store.getRevision(revision.storageKey, revision.sha256, cap);
+    if (!read.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
+    const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
+    if (!decoded.ok) {
+      if (decoded.error.code === "unsupported_document_version")
+        return {
+          ok: false,
+          status: 409,
+          error: "unsupported_document_version",
+          ...(decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion }),
+        };
+      return { ok: false, status: 500, error: "artifact_unavailable" };
     }
-    const decoded = decodeMarkdownText(bytes);
-    return decoded.ok ? { text: decoded.text } : null;
+    return { ok: true, document: decoded.value };
   };
 
   const publishedRevisionOf = async (c: Context, row: DocRow): Promise<Response | null> => {
@@ -239,19 +291,20 @@ export function createEditingApp(options: EditingOptions) {
     if (!isUuid(requested)) return c.json({ error: "revision_not_found" }, 404);
     const revision = await revisionRow(db, row.id, requested);
     if (revision === undefined) return c.json({ error: "revision_not_found" }, 404);
-    const read = await store.getRevision(revision.storageKey, revision.sha256, cap);
-    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    const decoded = decodeMarkdownText(read.value.bytes);
-    if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    return c.json({
-      artifactId: row.id,
-      title: row.title,
-      kind: row.kind as DocumentResponse["kind"],
-      revisionId: revision.id,
-      revisionNumber: revision.revisionNumber,
-      text: decoded.text,
-      readOnly: true,
-    } satisfies DocumentResponse);
+    const content = await readVersionedRevision(revision);
+    if (!content.ok)
+      return c.json(
+        { error: content.error, ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }) },
+        content.status,
+      );
+    return c.json(
+      documentPayload(
+        row,
+        { revisionId: revision.id, revisionNumber: revision.revisionNumber },
+        content.document,
+        { readOnly: true },
+      ),
+    );
   };
 
   const publishedSince = async (artifactId: string, since: string): Promise<boolean> => {
@@ -277,19 +330,20 @@ export function createEditingApp(options: EditingOptions) {
     if (head === null) return null;
     const revision = await revisionRow(db, row.id, head.revisionId);
     if (revision === undefined) return null;
-    const read = await store.getRevision(revision.storageKey, revision.sha256, cap);
-    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    const decoded = decodeMarkdownText(read.value.bytes);
-    if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    return c.json({
-      artifactId: row.id,
-      title: row.title,
-      kind: row.kind as DocumentResponse["kind"],
-      revisionId: revision.id,
-      revisionNumber: revision.revisionNumber,
-      text: decoded.text,
-      readOnly: true,
-    } satisfies DocumentResponse);
+    const content = await readVersionedRevision(revision, tabId);
+    if (!content.ok)
+      return c.json(
+        { error: content.error, ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }) },
+        content.status,
+      );
+    return c.json(
+      documentPayload(
+        row,
+        { revisionId: revision.id, revisionNumber: revision.revisionNumber },
+        content.document,
+        { readOnly: true },
+      ),
+    );
   };
 
   const markdownDocumentOf = async (c: Context, row: DocRow): Promise<Response> => {
@@ -351,34 +405,53 @@ export function createEditingApp(options: EditingOptions) {
         seq: draft.seq,
         tabId,
       });
-      if (!resolved.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      if (!resolved.ok) {
+        if (resolved.reason === "unsupported_document_version")
+          return c.json(
+            {
+              error: "unsupported_document_version",
+              ...(resolved.formatVersion === undefined ? {} : { formatVersion: resolved.formatVersion }),
+            },
+            409,
+          );
+        return c.json({ error: "artifact_unavailable" }, 500);
+      }
       const head = await tabHeadOf(row.id, row, tabId, tab);
-      return c.json({
-        artifactId: row.id,
-        title: row.title,
-        kind: row.kind as DocumentResponse["kind"],
-        revisionId: head?.revisionId ?? null,
-        revisionNumber: head?.revisionNumber ?? 0,
-        text: resolved.value.text,
-        seq: draft.seq,
-        publishedSeq: resolved.value.publishedSeq,
-      } satisfies DocumentResponse);
+      const document: VersionedDocumentContent =
+        "doc" in resolved.value
+          ? resolved.value.doc
+          : { formatVersion: 1, text: resolved.value.text };
+      return c.json(
+        documentPayload(
+          row,
+          { revisionId: head?.revisionId ?? null, revisionNumber: head?.revisionNumber ?? 0 },
+          document,
+          { seq: draft.seq, publishedSeq: resolved.value.publishedSeq },
+        ),
+      );
     }
     if (tabId !== MAIN_TAB_ID) return c.json({ error: "tab_has_no_draft" }, 409);
-    const read = await store.getRevision(row.storageKey as string, row.sha256 as string, cap);
-    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    const decoded = decodeMarkdownText(read.value.bytes);
-    if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    return c.json({
-      artifactId: row.id,
-      title: row.title,
-      kind: row.kind as DocumentResponse["kind"],
-      revisionId: row.revisionId as string,
-      revisionNumber: row.revisionNumber as number,
-      text: decoded.text,
-      seq: row.publishedSeq,
-      publishedSeq: row.publishedSeq,
-    } satisfies DocumentResponse);
+    const content = await readVersionedRevision(
+      {
+        storageKey: row.storageKey as string,
+        sha256: row.sha256 as string,
+        formatVersion: row.formatVersion,
+      },
+      tabId,
+    );
+    if (!content.ok)
+      return c.json(
+        { error: content.error, ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }) },
+        content.status,
+      );
+    return c.json(
+      documentPayload(
+        row,
+        { revisionId: row.revisionId as string, revisionNumber: row.revisionNumber as number },
+        content.document,
+        { seq: row.publishedSeq, publishedSeq: row.publishedSeq },
+      ),
+    );
   };
 
   const documentOf = async (c: Context, userId: string): Promise<Response> => {
@@ -526,10 +599,30 @@ export function createEditingApp(options: EditingOptions) {
       artifactId: row.id,
       tabId,
     });
-    if (!opened.ok)
+    if (!opened.ok) {
+      if (opened.reason === "unsupported_document_version")
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(opened.formatVersion === undefined ? {} : { formatVersion: opened.formatVersion }),
+          },
+          409,
+        );
       return opened.kind === "not_found"
         ? c.json({ error: "not_found" }, 404)
         : c.json({ error: "artifact_unavailable" }, 500);
+    }
+    if ("doc" in opened.value)
+      return c.json(
+        {
+          error: "version_mismatch",
+          expectedFormatVersion: 1,
+          actualFormatVersion: 2,
+          currentSeq: opened.value.seq,
+          currentRevisionId: headId,
+        },
+        409,
+      );
     const baseSeq = baseSeqInput as number;
     const payloadFingerprint = operationDigest(body.text);
     if (requestId !== null) {
@@ -741,10 +834,43 @@ export function createEditingApp(options: EditingOptions) {
     }
     const pinned = await revisionRow(db, row.id, revisionId);
     if (!pinned?.sha256) return c.json({ error: "revision_not_found" }, 404);
-    const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
-    if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-    const content = revisionContent(row.kind, read.value.bytes);
-    if (content === null) return c.json({ error: "artifact_unavailable" }, 500);
+    let content: { scene: Scene | SceneV2 } | { text: string; formatVersion: number };
+    if (rendersScene(row.kind)) {
+      const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
+      if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      const scene = sceneRevisionContent(read.value.bytes);
+      if (scene === null) return c.json({ error: "artifact_unavailable" }, 500);
+      content = scene;
+    } else {
+      const parsed = parseDocumentFormatVersion(pinned.formatVersion ?? 1, tabId);
+      if (!parsed.ok)
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
+          },
+          409,
+        );
+      if (parsed.value !== 1)
+        return c.json(
+          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsed.value },
+          409,
+        );
+      const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
+      if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
+      if (!decoded.ok)
+        return c.json(
+          { error: decoded.error.code === "unsupported_document_version" ? "unsupported_document_version" : "artifact_unavailable" },
+          decoded.error.code === "unsupported_document_version" ? 409 : 500,
+        );
+      if (decoded.value.formatVersion !== 1)
+        return c.json(
+          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 },
+          409,
+        );
+      content = { text: decoded.value.text, formatVersion: 1 };
+    }
     const rewound = await restoreDocument({
       store: documents,
       artifactStore: store,
@@ -753,6 +879,7 @@ export function createEditingApp(options: EditingOptions) {
       authorKind: "person",
       authorId: userId,
       idempotencyKey: randomUUID(),
+      formatVersion: pinned.formatVersion ?? 1,
       ...content,
     });
     if (!rewound.ok) {
@@ -766,6 +893,27 @@ export function createEditingApp(options: EditingOptions) {
           409,
         );
       if (rewound.kind === "not_found") return c.json({ error: "not_found" }, 404);
+      if (rewound.kind === "validation" && rewound.reason === "unsupported_document_version")
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(rewound.formatVersion === undefined ? {} : { formatVersion: rewound.formatVersion }),
+          },
+          409,
+        );
+      if (rewound.reason === "version_mismatch")
+        return c.json(
+          {
+            error: "version_mismatch",
+            ...(rewound.expectedFormatVersion === undefined
+              ? {}
+              : { expectedFormatVersion: rewound.expectedFormatVersion }),
+            ...(rewound.actualFormatVersion === undefined
+              ? {}
+              : { actualFormatVersion: rewound.actualFormatVersion }),
+          },
+          409,
+        );
       if (rewound.kind === "operation_rejected")
         return c.json({ error: "operation_rejected", kind: rewound.kind, reason: rewound.reason }, 409);
       return c.json({ error: "artifact_unavailable" }, 500);

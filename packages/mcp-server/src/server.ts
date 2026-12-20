@@ -73,6 +73,7 @@ import { sceneArtboardIdentitiesOf } from "@artiflow/domain/scene-artboard";
 import { MCP_SERVER_INFO, type McpClaims } from "./claims.ts";
 import { HOWTO_INSTRUCTIONS, HOWTO_LISTING, HOWTO_TOPICS } from "./howto-topics.ts";
 import { refusalTopicOf } from "./refusal-guides.ts";
+import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 import {
@@ -141,6 +142,25 @@ type DocumentRefusal = {
 class RollbackReply extends McpRollback<ToolReply> {}
 
 const refusal = pkgRefusal;
+const markdownVersionRefusal = (
+  row: { kind: string; formatVersion?: number | null },
+  artifactId: string,
+): ToolReply | null => {
+  if (!acceptsTextOperations(row.kind)) return null;
+  const parsed = parseDocumentFormatVersion(row.formatVersion ?? 1);
+  if (!parsed.ok)
+    return refusal("validation", "unsupported_document_version", {
+      artifactId,
+      ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
+    });
+  if (parsed.value !== 1)
+    return refusal("validation", "version_mismatch", {
+      artifactId,
+      expectedFormatVersion: 1,
+      actualFormatVersion: parsed.value,
+    });
+  return null;
+};
 const reply = pkgReply;
 const replyWith = pkgReplyWith;
 const versionStateOf = pkgVersionStateOf;
@@ -551,6 +571,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId: input.artifactId });
         if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
           return refusal("not_found", "revision_not_found", { artifactId: input.artifactId });
+        const versionRefusal = markdownVersionRefusal(row, input.artifactId);
+        if (versionRefusal !== null) return versionRefusal;
         const drafted = input.revisionId === undefined && (rendersScene(row.kind) || acceptsTextOperations(row.kind));
         if (input.metadataOnly) {
           const metadata: ArtifactMetadata = artifactMetadataSchema.parse({
@@ -680,6 +702,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ok: false,
           reply: refusal("wrong_kind", "artifact_is_not_a_markdown_document", { artifactId, kind: row.kind }),
         };
+      const versionRefusal = markdownVersionRefusal(row, artifactId);
+      if (versionRefusal !== null) return { ok: false, reply: versionRefusal };
       const read = await getRevisionBytes({ storageKey: row.storageKey as string, maxBytes: MAX_ARTIFACT_BYTES });
       if (!read.ok) return { ok: false, reply: refusalOf(read) };
       const decoded = decodeMarkdownText(read.value.bytes);
@@ -2253,7 +2277,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           | { kind: "artboard"; anchor: ArtboardPointAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
           | { kind: "plain" };
         const prepareAnchor = async (
-          preRevision: { id: string; storageKey: string; sha256: string } | null,
+          preRevision: { id: string; storageKey: string; sha256: string; formatVersion?: number | null } | null,
         ): Promise<PreparedAnchor> => {
           if (anchor.kind === "block") {
             const opened = onTab ?? (await openDocument(access.userId, artifactId));
@@ -2265,6 +2289,28 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           if (anchor.kind === "text-range") {
             if (onTab !== null) return { kind: "text-range", anchor, source: onTab.text };
             if (preRevision === null) return { kind: "text-range", anchor, source: null };
+            const revisionVersion = parseDocumentFormatVersion(preRevision.formatVersion ?? 1);
+            if (!revisionVersion.ok)
+              return {
+                kind: "text-range",
+                anchor,
+                source: refusal("validation", "unsupported_document_version", {
+                  artifactId,
+                  ...(revisionVersion.error.formatVersion === undefined
+                    ? {}
+                    : { formatVersion: revisionVersion.error.formatVersion }),
+                }),
+              };
+            if (revisionVersion.value !== 1)
+              return {
+                kind: "text-range",
+                anchor,
+                source: refusal("validation", "version_mismatch", {
+                  artifactId,
+                  expectedFormatVersion: 1,
+                  actualFormatVersion: revisionVersion.value,
+                }),
+              };
             const read = await getRevisionBytes({
               storageKey: preRevision.storageKey,
               maxBytes: MAX_ARTIFACT_BYTES,

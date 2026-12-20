@@ -340,6 +340,7 @@ export async function startGeneration(
       now,
     });
     if (!opened.ok) return release(documentFailureOf(opened));
+    if ("doc" in opened.value) return release(generationFailure("validation", "version_mismatch"));
     let reservations: GenerationReservation[] = [];
     let shareable: GenerationShareable;
     if (kind.value === "markdown") {
@@ -520,7 +521,7 @@ const compensateBlocks = async (
       tabId: session.tabId,
       now,
     });
-    if (!opened.ok) return;
+    if (!opened.ok || "doc" in opened.value) return;
     const ops: DocumentOperation[] = rows.map((row) => ({
       op: "delete_block",
       blockId: row.blockId,
@@ -571,6 +572,7 @@ async function appendMarkdownReservations(input: {
     now,
   });
   if (!opened.ok) return documentFailureOf(opened);
+  if ("doc" in opened.value) return documentFailureOf({ ok: false, kind: "validation", reason: "version_mismatch" });
   const markdown = markdownPlaceholderMarkdown(requests);
   const last = ledgerBefore.value.at(-1);
   const ops: DocumentOperation[] =
@@ -861,6 +863,7 @@ export async function updateGeneration(
           now,
         });
         if (!opened.ok) return release(documentFailureOf(opened));
+        if ("doc" in opened.value) return release(generationFailure("validation", "version_mismatch"));
         const ops: DocumentOperation[] = targets.map((targetBlock) => ({
           op: "delete_block",
           blockId: targetBlock.blockId,

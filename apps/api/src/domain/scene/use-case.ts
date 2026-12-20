@@ -179,6 +179,7 @@ export function createSceneUseCase(ports: ScenePorts): SceneUseCase {
       if (!artifact.ok) return artifact;
       const opened = await openDraft({ store: ports.documents, artifactStore: ports.artifactStore, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: {

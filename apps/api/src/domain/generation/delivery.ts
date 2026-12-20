@@ -1398,6 +1398,11 @@ export async function deliverGenerationScene(
     now,
   });
   if (!opened.ok) return documentFailureToDelivery(opened, session, usablePendingIds(session));
+  if ("doc" in opened.value)
+    return deliveryFailure("validation", "version_mismatch", {
+      generation: snapshotOfSession(session),
+      remaining: usablePendingIds(session),
+    });
   if (opened.value.scene === null)
     return deliveryFailure("error", "draft_state_invalid", {
       generation: snapshotOfSession(session),

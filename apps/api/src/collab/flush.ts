@@ -66,6 +66,7 @@ export async function flushDocumentText(input: FlushTextInput): Promise<FlushOut
     if (applied.kind !== "concurrent_edit") return { status: "failed", reason: applied.reason, attempts: attempt };
     const reloaded = await openDraft({ store, artifactStore, artifactId, tabId, now: input.now });
     if (!reloaded.ok) return { status: "failed", reason: reloaded.reason, attempts: attempt };
+    if ("doc" in reloaded.value) return { status: "failed", reason: "version_mismatch", attempts: attempt };
     const reconciled = mergeDocumentText({ base: ancestor, mine: text, theirs: reloaded.value.text });
     if (reconciled.status !== "clean") return { status: "failed", reason: reconciled.reason, attempts: attempt };
     ancestor = reloaded.value.text;

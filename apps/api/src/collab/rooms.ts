@@ -309,6 +309,7 @@ export function createRooms(input: RoomsInput): Rooms {
   function open(artifactId: string, tabId: string, userId: string): Promise<RoomJoin> {
     return openDraft({ store, artifactStore, artifactId, tabId, now: now() }).then((opened) => {
       if (!opened.ok) return { ok: false as const, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false as const, reason: "version_mismatch" };
       const doc = new Y.Doc();
       const room: Room = {
         artifactId,
@@ -402,6 +403,7 @@ export function createRooms(input: RoomsInput): Rooms {
             log(`[collab] conflict retry of ${room.artifactId}:${room.tabId} skipped: ${opened.reason}`);
             return { status: "failed", reason: "conflict_pending", attempts: 0 };
           }
+          if ("doc" in opened.value) return { status: "failed", reason: "version_mismatch", attempts: 0 };
           reconcile(room, opened.value.text, opened.value.seq);
           if (room.conflict !== null) {
             log(`[collab] flush of ${room.artifactId}:${room.tabId} skipped while a conflict is pending`);
@@ -493,6 +495,7 @@ export function createRooms(input: RoomsInput): Rooms {
           log(`[collab] cannot invalidate ${key}: ${retry.reason}`);
           return { status: "unavailable", reason: retry.reason };
         }
+        if ("doc" in retry.value) return { status: "unavailable", reason: "version_mismatch" };
         const current = rooms.get(key);
         if (current !== room) return { status: "absent" };
         return reconcile(room, retry.value.text, retry.value.seq);
@@ -503,6 +506,7 @@ export function createRooms(input: RoomsInput): Rooms {
         log(`[collab] cannot invalidate ${key}: ${opened.reason}`);
         return { status: "unavailable", reason: opened.reason };
       }
+      if ("doc" in opened.value) return { status: "unavailable", reason: "version_mismatch" };
       const current = rooms.get(key);
       if (current !== room) return { status: "absent" };
       if (markdownOf(room) !== room.baseline) return reconcile(room, opened.value.text, opened.value.seq);

@@ -143,7 +143,7 @@ function routeWorld(options: WorldOptions = {}) {
       id: revisionId,
       revision: 1,
       artifactId: CANVAS_ID,
-      formatVersion: 2,
+      formatVersion: (options.kind ?? "canvas") === "markdown" ? 1 : 2,
       seqFrom: 0,
       seqTo: 0,
       sizeBytes: bytes.length,

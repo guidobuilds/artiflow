@@ -13,7 +13,7 @@ import {
 } from "../adapters/postgres/comments-repo.ts";
 import type { createAuth } from "../auth.ts";
 import { MAX_ARTIFACT_BYTES, MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "../adapters/postgres/db/artifact-schema.ts";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { artifactPermissions } from "@artiflow/domain/comment-permissions";
 import { cookieMutationGuard, isUuid, Rollback } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
@@ -85,7 +85,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     tabId?: string,
   ): Promise<{ text: string; blocks: BlockSpan[] } | null> => {
     const opened = await openDraft({ store: documents, artifactStore: store, artifactId, tabId });
-    if (!opened.ok || opened.value.scene !== null) return null;
+    if (!opened.ok || "doc" in opened.value || opened.value.scene !== null) return null;
     const ensured = await ensureBlocks({ store: documents, artifactId, tabId });
     if (!ensured.ok) return null;
     const blocks = ensured.value
@@ -93,13 +93,74 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
       .map((row) => ({ blockId: row.blockId, line: row.line, endLine: row.endLine }));
     return { text: opened.value.text, blocks };
   };
+  type VersionRefusal = {
+    status: 409;
+    error: "unsupported_document_version" | "version_mismatch";
+    formatVersion?: unknown;
+    reason?: string;
+  };
+  const versionRefusalOf = async (artifactId: string, tabId?: string): Promise<VersionRefusal | null> => {
+    const opened = await openDraft({ store: documents, artifactStore: store, artifactId, tabId });
+    if (!opened.ok) {
+      if (opened.reason !== "unsupported_document_version") return null;
+      return {
+        status: 409,
+        error: "unsupported_document_version",
+        ...(opened.formatVersion === undefined ? {} : { formatVersion: opened.formatVersion }),
+      };
+    }
+    if ("doc" in opened.value)
+      return { status: 409, error: "version_mismatch", formatVersion: 2, reason: "anchor_version_incompatible" };
+    return null;
+  };
+  const refusalJson = (c: Context, refusal: VersionRefusal): Response =>
+    c.json(
+      {
+        error: refusal.error,
+        ...(refusal.reason === undefined ? {} : { reason: refusal.reason }),
+        ...(refusal.formatVersion === undefined ? {} : { formatVersion: refusal.formatVersion }),
+      },
+      refusal.status,
+    );
   const revisedTextOf = async (
     revision: NonNullable<Awaited<ReturnType<typeof currentRevision>>>,
-  ): Promise<string | null> => {
+  ): Promise<{ ok: true; text: string } | { ok: false; refusal?: VersionRefusal }> => {
+    const parsed = parseDocumentFormatVersion(revision.formatVersion ?? 1);
+    if (!parsed.ok)
+      return {
+        ok: false,
+        refusal: {
+          status: 409,
+          error: "unsupported_document_version",
+          ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
+        },
+      };
+    if (parsed.value !== 1)
+      return {
+        ok: false,
+        refusal: {
+          status: 409,
+          error: "version_mismatch",
+          formatVersion: parsed.value,
+          reason: "anchor_version_incompatible",
+        },
+      };
     const read = await store.getRevision(revision.storageKey, revision.sha256, MAX_ARTIFACT_BYTES);
-    if (!read.ok) return null;
-    const decoded = decodeMarkdownText(read.value.bytes);
-    return decoded.ok ? decoded.text : null;
+    if (!read.ok) return { ok: false };
+    const decoded = readRevisionBytes(read.value.bytes, parsed.value);
+    if (!decoded.ok)
+      return decoded.error.code === "unsupported_document_version"
+        ? {
+            ok: false,
+            refusal: { status: 409, error: "unsupported_document_version" },
+          }
+        : { ok: false };
+    if (decoded.value.formatVersion !== 1)
+      return {
+        ok: false,
+        refusal: { status: 409, error: "version_mismatch", formatVersion: 2, reason: "anchor_version_incompatible" },
+      };
+    return { ok: true, text: decoded.value.text };
   };
   const tabsOf = async (artifactId: string): Promise<TabRecord[]> => (await documents.readTabs?.(artifactId)) ?? [];
   const tabScopeOf = async (doc: Doc, raw: unknown): Promise<string | null | undefined> => {
@@ -142,6 +203,10 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     const requestedTab = await tabScopeOf(doc, c.req.query("tab"));
     if (requestedTab === undefined) return c.json({ error: "unknown_tab" }, 400);
     const markdown = rendersInlineMarkdown(doc.kind);
+    if (markdown) {
+      const refusal = await versionRefusalOf(doc.id, requestedTab === null ? undefined : requestedTab);
+      if (refusal !== null) return refusalJson(c, refusal);
+    }
     const allRows = await listComments(db, doc.id, true);
     const rows = requestedTab === null || !markdown ? allRows : commentsOnTab(allRows, requestedTab);
     const scene = acceptsSceneAnchors(doc.kind) ? await currentScene(doc.id) : null;
@@ -381,10 +446,22 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         let loadedText: { text: string; blocks: BlockSpan[] } | null = null;
         let loadedRevisionText: string | null = null;
         let loadedScene: Scene | SceneV2 | null = null;
+        if (anchor !== null && rendersInlineMarkdown(doc.kind)) {
+          const refusal = await versionRefusalOf(doc.id, anchorTabId);
+          if (refusal !== null) return refusalJson(c, refusal);
+        }
         if (anchor !== null && revisionBefore !== null) {
           if (anchor.kind === "text-range") {
-            if (anchorTabId === undefined) loadedRevisionText = await revisedTextOf(revisionBefore);
-            else loadedText = await currentMarkdown(doc.id, anchorTabId);
+            if (anchorTabId === undefined) {
+              const revised = await revisedTextOf(revisionBefore);
+              if (!revised.ok) {
+                if (revised.refusal !== undefined) return refusalJson(c, revised.refusal);
+                return c.json({ error: "artifact_unavailable" }, 500);
+              }
+              loadedRevisionText = revised.text;
+            } else {
+              loadedText = await currentMarkdown(doc.id, anchorTabId);
+            }
           } else if (anchor.kind === "block") {
             loadedText = await currentMarkdown(doc.id, anchorTabId);
           } else if (isSceneAnchor(anchor) || isArtboardAnchor(anchor) || isInteriorAnchor(anchor)) {

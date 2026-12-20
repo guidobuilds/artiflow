@@ -2,8 +2,8 @@ import { Hono, type Context } from "hono";
 import { and, eq } from "drizzle-orm";
 import { PENDING_KIND, blockHash, pendingIntent } from "@artiflow/domain/document-blocks";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { documentBlocks, type DocumentOperation } from "@artiflow/domain/document-operations";
+import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
@@ -207,32 +207,58 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       number: number | null;
       storageKey: string | null;
       sha256: string | null;
+      formatVersion?: number | null;
     };
-  }): Promise<DocumentViewWire | null> => {
+  }): Promise<
+    | { ok: true; view: DocumentViewWire }
+    | { ok: false; status: 409 | 500; error: string; formatVersion?: unknown }
+  > => {
     const { revision } = input;
-    if (revision.id === null || revision.storageKey === null || revision.sha256 === null) return null;
+    if (revision.id === null || revision.storageKey === null || revision.sha256 === null)
+      return { ok: false, status: 500, error: "artifact_unavailable" };
+    const parsed = parseDocumentFormatVersion(revision.formatVersion ?? 1);
+    if (!parsed.ok)
+      return {
+        ok: false,
+        status: 409,
+        error: "unsupported_document_version",
+        ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
+      };
     const read = await options.store.getRevision(revision.storageKey, revision.sha256);
-    if (!read.ok) return null;
-    const decoded = decodeMarkdownText(read.value.bytes);
-    if (!decoded.ok) return null;
-    const lines = decoded.text.split("\n");
+    if (!read.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
+    const decoded = readRevisionBytes(read.value.bytes, parsed.value);
+    if (!decoded.ok)
+      return decoded.error.code === "unsupported_document_version"
+        ? { ok: false, status: 409, error: "unsupported_document_version" }
+        : { ok: false, status: 500, error: "artifact_unavailable" };
+    if (decoded.value.formatVersion !== 1)
+      return {
+        ok: false,
+        status: 409,
+        error: "version_mismatch",
+        formatVersion: decoded.value.formatVersion,
+      };
+    const lines = decoded.value.text.split("\n");
     return {
-      artifactId: input.artifactId,
-      seq: input.publishedSeq,
-      kind: input.kind,
-      blocks: documentBlocks(decoded.text).map((block) => {
-        const intent = pendingIntent(block.content);
-        return {
-          id: block.id,
-          kind: intent === undefined ? block.kind : PENDING_KIND,
-          line: block.line,
-          endLine: block.endLine,
-          hash: blockHash(block.content),
-          rev: revision.number ?? 0,
-          ...blockTextView(lines, block.line, block.endLine),
-          ...(intent === undefined ? {} : { intent }),
-        } satisfies DocumentViewBlockWire;
-      }),
+      ok: true,
+      view: {
+        artifactId: input.artifactId,
+        seq: input.publishedSeq,
+        kind: input.kind,
+        blocks: documentBlocks(decoded.value.text).map((block) => {
+          const intent = pendingIntent(block.content);
+          return {
+            id: block.id,
+            kind: intent === undefined ? block.kind : PENDING_KIND,
+            line: block.line,
+            endLine: block.endLine,
+            hash: blockHash(block.content),
+            rev: revision.number ?? 0,
+            ...blockTextView(lines, block.line, block.endLine),
+            ...(intent === undefined ? {} : { intent }),
+          } satisfies DocumentViewBlockWire;
+        }),
+      },
     };
   };
 
@@ -288,15 +314,20 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       if (generation.status !== "active") {
         const since = generation.closedAt ?? generation.updatedAt;
         if (await publishedSince(row.id, since)) {
-          let revision: { id: string | null; number: number | null; storageKey: string | null; sha256: string | null } =
-            {
-              id: row.revisionId,
-              number: row.revisionNumber,
-              storageKey: row.storageKey,
-              sha256: row.sha256,
-            };
+          let revision: {
+            id: string | null;
+            number: number | null;
+            storageKey: string | null;
+            sha256: string | null;
+            formatVersion?: number | null;
+          } = {
+            id: row.revisionId,
+            number: row.revisionNumber,
+            storageKey: row.storageKey,
+            sha256: row.sha256,
+          };
           if (tabId !== MAIN_TAB_ID) {
-            const head =
+                  const head =
               tab?.currentRevisionId === null || tab === null
                 ? undefined
                 : await revisionRow(db, row.id, tab.currentRevisionId);
@@ -308,6 +339,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
                     number: head.revisionNumber,
                     storageKey: head.storageKey,
                     sha256: head.sha256,
+                    formatVersion: head.formatVersion,
                   };
           }
           const publishedView = await publishedDocumentViewOf({
@@ -316,8 +348,17 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
             publishedSeq,
             revision,
           });
-          if (publishedView === null) return c.json({ error: "artifact_unavailable" }, 500);
-          return c.json(publishedView);
+          if (!publishedView.ok)
+            return c.json(
+              {
+                error: publishedView.error,
+                ...(publishedView.formatVersion === undefined
+                  ? {}
+                  : { formatVersion: publishedView.formatVersion }),
+              },
+              publishedView.status,
+            );
+          return c.json(publishedView.view);
         }
       }
       const open = await listSuggestions({ store: documents, artifactId: row.id, status: "open", tabId });
@@ -353,7 +394,26 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       } satisfies DocumentViewWire);
     }
     const indexed = await ensureBlocks({ store: documents, artifactId: row.id, tabId });
-    if (!indexed.ok) return c.json({ error: indexed.reason }, indexed.kind === "not_found" ? 404 : 409);
+    if (!indexed.ok) {
+      if (indexed.reason === "unsupported_document_version")
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(indexed.formatVersion === undefined ? {} : { formatVersion: indexed.formatVersion }),
+          },
+          409,
+        );
+      if (indexed.reason === "version_mismatch")
+        return c.json(
+          {
+            error: "version_mismatch",
+            expectedFormatVersion: indexed.expectedFormatVersion ?? 1,
+            actualFormatVersion: indexed.actualFormatVersion ?? 2,
+          },
+          409,
+        );
+      return c.json({ error: indexed.reason }, indexed.kind === "not_found" ? 404 : 409);
+    }
     const open = await listSuggestions({ store: documents, artifactId: row.id, status: "open", tabId });
     if (!open.ok) return c.json({ error: open.reason }, 500);
     const byBlock = blockSuggestionOf(open.value);
@@ -366,7 +426,19 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       seq: sourceSeq,
       tabId,
     });
-    if (!resolved.ok) return c.json({ error: "artifact_unavailable" }, 500);
+    if (!resolved.ok) {
+      if (resolved.reason === "unsupported_document_version")
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(resolved.formatVersion === undefined ? {} : { formatVersion: resolved.formatVersion }),
+          },
+          409,
+        );
+      return c.json({ error: "artifact_unavailable" }, 500);
+    }
+    if ("doc" in resolved.value)
+      return c.json({ error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 }, 409);
     const lines = resolved.value.text.split("\n");
     return c.json({
       artifactId: row.id,
@@ -449,6 +521,12 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
             error: decided.reason,
             ...(decided.currentSeq === undefined ? {} : { currentSeq: decided.currentSeq }),
             ...(decided.blockId === undefined ? {} : { blockId: decided.blockId }),
+            ...(decided.expectedFormatVersion === undefined
+              ? {}
+              : { expectedFormatVersion: decided.expectedFormatVersion }),
+            ...(decided.actualFormatVersion === undefined
+              ? {}
+              : { actualFormatVersion: decided.actualFormatVersion }),
           },
           409,
         );
