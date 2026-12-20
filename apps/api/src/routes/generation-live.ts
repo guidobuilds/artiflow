@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { artifacts, artifactPublicLinks } from "../adapters/postgres/db/artifact-schema.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
@@ -84,6 +84,13 @@ const parseTab = (c: Context): string | null => {
   const tab = c.req.query("tab") ?? c.req.query("tabId");
   if (tab === undefined || tab.length === 0) return MAIN_TAB_ID;
   return isTabId(tab) ? tab : null;
+};
+
+const publicTabOf = (c: Context): string | Response => {
+  const tabId = parseTab(c);
+  if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+  if (tabId !== MAIN_TAB_ID) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+  return tabId;
 };
 
 const sseFrameOf = (snapshot: GenerationLiveSnapshot): string =>
@@ -258,6 +265,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
           ownerId: artifacts.ownerId,
           pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
           ownerStatus: user.status,
+          renewed: sql<boolean>`exists (select 1 from ${artifactPublicLinks} renewed_link where renewed_link."rotatedFromId" = ${artifactPublicLinks.id})`,
         })
         .from(artifactPublicLinks)
         .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
@@ -272,6 +280,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         .limit(1)
     )[0];
     if (!row || !isActiveAccount(row.ownerStatus)) return null;
+    if (row.renewed === true) return null;
     if (typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId.length > 0) return null;
     return { ownerId: row.ownerId, artifactId: row.artifactId };
   };
@@ -335,6 +344,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       includeAnnouncement,
     });
     if (!initial.ok) return failureResponse(c, initial, input.headers ?? liveJsonHeaders);
+    if (!(await input.authorize())) return c.json({ error: "not_found" }, 404, input.headers ?? liveJsonHeaders);
     return openEventStream({
       initial: initial.value,
       authorize: input.authorize,
@@ -426,14 +436,15 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = parseTab(c);
-    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const tabId = publicTabOf(c);
+    if (tabId instanceof Response) return tabId;
     const snapshot = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
       artifactId: access.artifactId,
       tabId,
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
   });
 
@@ -441,8 +452,8 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = parseTab(c);
-    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const tabId = publicTabOf(c);
+    if (tabId instanceof Response) return tabId;
     const snapshot = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
       artifactId: access.artifactId,
@@ -477,6 +488,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         page,
         { reservations: liveReservationsOf(snapshot.value, scene, page) },
       );
+      if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
       return c.json(
         {
           progressSeq: snapshot.value.progressSeq,
@@ -488,6 +500,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         liveJsonHeaders,
       );
     }
+    if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return c.json(
       {
         progressSeq: snapshot.value.progressSeq,
@@ -504,8 +517,8 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = parseTab(c);
-    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const tabId = publicTabOf(c);
+    if (tabId instanceof Response) return tabId;
     return openAuthorizedStream(c, {
       ownerId: access.ownerId,
       artifactId: access.artifactId,

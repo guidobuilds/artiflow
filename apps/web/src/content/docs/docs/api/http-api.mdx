@@ -125,7 +125,8 @@ private collaborative draft, and never publishes a revision or moves `publishedS
 snapshot also carries `announcement` with its target and thirty-second expiry, even on an existing
 artifact with no progressive session (`generation` and `shareable` are then `null`); the announcement
 clears when the batch applies and is never served on the public link equivalent
-`GET /api/share/{token}/generation`, which refuses revoked, pinned, invalid or inactive links.
+`GET /api/share/{token}/generation`, which serves only the `main` tab and refuses revoked, renewed,
+pinned, invalid or inactive links.
 
 `GET /api/artifacts/{artifactId}/generation/events` opens a `text/event-stream` response with
 `cache-control: no-cache, no-store, no-transform` and `x-accel-buffering: no`. It sends the current
