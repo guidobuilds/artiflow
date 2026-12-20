@@ -34,11 +34,12 @@ import {
 } from "./model.ts";
 import {
   docV2GenerationPayloadDigest,
+  inFlightReservationIds,
   isDocV2GenerationSession,
   projectDocV2Shareable,
   subtreeDigestOf,
 } from "./doc-v2.ts";
-import { nextGenerationDelivery, snapshotOf } from "./session-state.ts";
+import { nextGenerationDelivery, reconcileGenerationSession, snapshotOf } from "./session-state.ts";
 import type { GenerationStore } from "./store.ts";
 
 export type DocV2GenerationDeliveryDeps = {
@@ -229,6 +230,106 @@ const resolveTargetNodeId = (state: DocV2State, ref: unknown): string | null => 
 const unavailableReasonText = (unavailable: readonly { reservationId: string; reason: string }[]): string => {
   if (unavailable.length === 1) return `reservation_${unavailable[0]?.reason}`;
   return "reservation_unavailable";
+};
+
+const reconcileDeliverySession = async (
+  deps: Pick<DocV2GenerationDeliveryDeps, "store">,
+  input: {
+    artifactId: string;
+    tabId: string;
+    session: GenerationSessionRecord;
+    draftState: DocV2State;
+    now: Date;
+  },
+): Promise<{ ok: true; session: GenerationSessionRecord } | { ok: false; refusal: DocV2RefusalBody }> => {
+  let session = input.session;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (session.status !== "active" || !isDocV2GenerationSession(session)) return { ok: true, session };
+    const inFlight = await inFlightReservationIds(deps.store, session.id);
+    const staleIds = session.reservations
+      .filter((reservation) => {
+        if (reservation.state !== "pending" || inFlight.has(reservation.id)) return false;
+        const digest = subtreeDigestOf(input.draftState, reservation.id);
+        return digest === null || (reservation.guard !== undefined && digest !== reservation.guard);
+      })
+      .map((reservation) => reservation.id);
+    const revivedIds = session.reservations
+      .filter((reservation) => {
+        if (reservation.state !== "withdrawn" || reservation.guard === undefined) return false;
+        if (reservation.withdrawnExplicitly === true) return false;
+        if (inFlight.has(reservation.id)) return false;
+        const digest = subtreeDigestOf(input.draftState, reservation.id);
+        return digest !== null && digest === reservation.guard;
+      })
+      .map((reservation) => reservation.id);
+    if (staleIds.length === 0 && revivedIds.length === 0) return { ok: true, session };
+    let outcome: Awaited<ReturnType<GenerationStore["mutateSession"]>>;
+    try {
+      outcome = await deps.store.mutateSession({
+        sessionId: session.id,
+        ownerId: session.ownerId,
+        expectedProgressSeq: session.progressSeq,
+        mutate: (current) => reconcileGenerationSession(current, staleIds, input.now, revivedIds),
+      });
+    } catch {
+      return {
+        ok: false,
+        refusal: {
+          error: "conflict",
+          message: "generation_session_persist_failed",
+          artifactId: input.artifactId,
+          tabId: input.tabId,
+          retryable: true,
+          generation: snapshotOf(session),
+          remaining: usablePendingIds(session, input.draftState),
+        },
+      };
+    }
+    if (outcome.outcome === "refused") {
+      if (outcome.failure.retryable === true && outcome.failure.reason === "progress_seq_mismatch") {
+        const fresh = await deps.store.readSession({
+          lookup: { sessionId: session.id },
+          ownerId: session.ownerId,
+        });
+        if (fresh === null)
+          return {
+            ok: false,
+            refusal: {
+              error: "not_found",
+              message: "generation_not_found",
+              artifactId: input.artifactId,
+              tabId: input.tabId,
+            },
+          };
+        session = fresh;
+        continue;
+      }
+      return {
+        ok: false,
+        refusal: {
+          error: outcome.failure.kind === "operation_rejected" ? "invalid_operation" : outcome.failure.kind,
+          message: outcome.failure.reason,
+          artifactId: input.artifactId,
+          tabId: input.tabId,
+          generation: snapshotOf(session),
+          remaining: usablePendingIds(session, input.draftState),
+        },
+      };
+    }
+    return { ok: true, session: outcome.session };
+  }
+  return {
+    ok: false,
+    refusal: {
+      error: "conflict",
+      message: "progress_seq_mismatch",
+      artifactId: input.artifactId,
+      tabId: input.tabId,
+      retryable: true,
+      generation: snapshotOf(session),
+      remaining: usablePendingIds(session, input.draftState),
+    },
+  };
 };
 
 const usablePendingIds = (
@@ -884,7 +985,7 @@ export async function applyDocV2WithGeneration(
 ): Promise<DocV2ApplyOutcome> {
   const tabId = input.tabId ?? "main";
   const now = deps.now?.() ?? new Date();
-  const session = await readSessionForArtifact(deps, {
+  let session = await readSessionForArtifact(deps, {
     artifactId: input.artifactId,
     tabId,
     ownerId: input.caller.userId,
@@ -993,6 +1094,24 @@ export async function applyDocV2WithGeneration(
       baseSeq: input.baseSeq,
       generation: snapshotOf(session),
       remaining: usablePendingIds(session, draft.value.state),
+    });
+  const reconciled = await reconcileDeliverySession(deps, {
+    artifactId: input.artifactId,
+    tabId,
+    session,
+    draftState: draft.value.state,
+    now,
+  });
+  if (!reconciled.ok) return refusal(reconciled.refusal);
+  session = reconciled.session;
+  if (session.status !== "active")
+    return refusal({
+      error: "generation_not_active",
+      message: "generation_not_active",
+      artifactId: input.artifactId,
+      tabId,
+      status: session.status,
+      generation: snapshotOf(session),
     });
   const planResult = buildPlan({
     artifactId: input.artifactId,

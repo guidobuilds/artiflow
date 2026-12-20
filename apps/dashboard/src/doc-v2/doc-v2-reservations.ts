@@ -15,6 +15,7 @@ export type DocV2ReservationInfo = {
   id: string;
   label: string;
   state: "pending" | "completed" | "withdrawn";
+  withdrawnExplicitly?: boolean;
 };
 
 export type DocV2ReservationOptions = {
@@ -120,7 +121,7 @@ export function docV2EffectivePendingReservations(
       effective.push(reservation);
       continue;
     }
-    if (reservation.state !== "withdrawn" || !generationActive) continue;
+    if (reservation.state !== "withdrawn" || !generationActive || reservation.withdrawnExplicitly === true) continue;
     if (blockHoldsPlaceholder(doc, reservation.id, reservation.label)) {
       effective.push({ id: reservation.id, label: reservation.label, state: "pending" });
     }
@@ -174,7 +175,8 @@ export function docV2SanitizeReservationUndoTarget(input: {
       const placeholder = placeholderTextOf(reservation.label);
       if (docNodeHoldsPlaceholder(node, placeholder)) {
         const revivable =
-          reservation.state === "pending" || (reservation.state === "withdrawn" && input.generationActive);
+          reservation.state === "pending" ||
+          (reservation.state === "withdrawn" && input.generationActive && reservation.withdrawnExplicitly !== true);
         if (!revivable) {
           changed = true;
           const current = currentById.get(reservation.id);

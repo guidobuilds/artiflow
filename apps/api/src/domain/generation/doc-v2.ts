@@ -16,6 +16,7 @@ import {
 import { normalizeDocV2ForCompare } from "@artiflow/domain/doc-v2-editor";
 import { applyDocV2Operations, type DocV2TabOperation } from "@artiflow/domain/doc-v2-operations";
 
+import type { GenerationStore } from "./store.ts";
 import {
   generationFailure,
   generationOk,
@@ -199,6 +200,28 @@ export function nodeExistsInDocV2(state: DocV2State, nodeId: string): boolean {
 
 export const deterministicNodeId = (seed: string): string =>
   `n_${createHash("sha256").update(seed, "utf8").digest("hex").slice(0, 32)}`;
+
+export const inFlightReservationIds = async (
+  store: Pick<GenerationStore, "listInFlightBatches">,
+  sessionId: string,
+): Promise<Set<string>> => {
+  const batches = (await store.listInFlightBatches?.(sessionId)) ?? [];
+  const ids = new Set<string>();
+  const addIds = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    for (const entry of value) if (typeof entry === "string") ids.add(entry);
+  };
+  for (const batch of batches) {
+    const result = batch.result;
+    if (typeof result !== "object" || result === null) continue;
+    const record = result as Record<string, unknown>;
+    if (typeof record.plan === "object" && record.plan !== null)
+      addIds((record.plan as Record<string, unknown>).reservationIds);
+    if (typeof record.delivery === "object" && record.delivery !== null)
+      addIds((record.delivery as Record<string, unknown>).completedReservationIds);
+  }
+  return ids;
+};
 
 export const docV2GenerationRequestKey = (sessionId: string, operation: string, key: string): string =>
   `gen2-${createHash("sha256").update(`${sessionId}:${operation}:${key}`, "utf8").digest("hex").slice(0, 24)}`;

@@ -25,6 +25,8 @@ import {
   type GenerationDocV2Support,
 } from "../apps/api/src/domain/generation/service.ts";
 import { applyDocV2WithGeneration } from "../apps/api/src/domain/generation/doc-v2-delivery.ts";
+import { subtreeDigestOf } from "../apps/api/src/domain/generation/doc-v2.ts";
+import { generationFailure } from "../apps/api/src/domain/generation/model.ts";
 import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
 import { MemoryGenerationStore, NOW, OWNER, createWorld } from "./generation-fakes.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
@@ -680,6 +682,361 @@ test("v2 undo restored placeholder revives a withdrawn reservation and never rev
   if (!afterRewrite.ok) return;
   assert.equal(afterRewrite.value.reservations.find((entry) => entry.id === summary.id)?.state, "completed");
   assert.equal(afterRewrite.value.progressSeq, completedRead.value.progressSeq);
+});
+
+test("v2 immediate delivery reconciles an undo-restored placeholder without a session read", async () => {
+  const world = createDocV2World();
+  const snapshot = await start(world, [{ label: "Resumen" }, { label: "Riesgos" }], "start-immediate");
+  const [summary, risks] = snapshot.reservations;
+  assert.ok(summary && risks);
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: summary.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: summary.id },
+          content: [{ type: "text", text: "Escrito por la persona." }],
+        },
+      },
+    ],
+    "human-edit-immediate",
+  );
+  const withdrawn = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(withdrawn.ok, true, JSON.stringify(withdrawn));
+  if (!withdrawn.ok) return;
+  assert.equal(withdrawn.value.reservations.find((entry) => entry.id === summary.id)?.state, "withdrawn");
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: summary.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: summary.id },
+          content: [
+            { type: "text", text: "[!pending] Res" },
+            { type: "text", text: "umen" },
+          ],
+        },
+      },
+    ],
+    "human-undo-immediate",
+  );
+  assert.equal(subtreeDigestOf(world.draftOf(snapshot.artifactId), summary.id), summary.guard);
+  const delivered = ok(
+    await world.deliver({
+      artifactId: snapshot.artifactId,
+      baseSeq: world.draftSeq(snapshot.artifactId),
+      idempotencyKey: "deliver-immediate",
+      ops: [{ op: "replace_markdown", node: { nodeId: summary.id }, markdown: "Entrega inmediata.\n" }],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+  );
+  assert.equal(delivered.replayed, false);
+  const generation = delivered.generation as unknown as {
+    progressSeq: number;
+    reservations: readonly { id: string; label: string; state: string; guard?: string }[];
+    remaining: readonly string[];
+  };
+  assert.equal(generation.progressSeq, withdrawn.value.progressSeq + 2);
+  const deliveredRow = generation.reservations.find((entry) => entry.id === summary.id);
+  assert.equal(deliveredRow?.state, "completed");
+  assert.equal(deliveredRow?.label, summary.label);
+  assert.equal(deliveredRow?.guard, summary.guard);
+  assert.deepEqual(generation.remaining, [risks.id]);
+  const draft = world.draftOf(snapshot.artifactId);
+  assert.equal(JSON.stringify(draft).includes("Entrega inmediata."), true);
+  assert.equal(JSON.stringify(draft).includes("[!pending] Resumen"), false);
+  assert.equal(JSON.stringify(draft).includes("Escrito por la persona."), false);
+  const live = await world.live(snapshot.artifactId);
+  assert.equal(live.ok, true, JSON.stringify(live));
+  if (!live.ok) return;
+  assert.equal(JSON.stringify(live.value.shareable).includes("Entrega inmediata."), true);
+  assert.equal(JSON.stringify(live.value.shareable).includes("[!pending]"), false);
+  assert.equal(JSON.stringify(live.value.shareable).includes("Resumen"), false);
+  const replay = ok(
+    await world.deliver({
+      artifactId: snapshot.artifactId,
+      baseSeq: world.draftSeq(snapshot.artifactId),
+      idempotencyKey: "deliver-immediate",
+      ops: [{ op: "replace_markdown", node: { nodeId: summary.id }, markdown: "Entrega inmediata.\n" }],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+  );
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.seq, delivered.seq);
+  assert.equal((replay.generation as { progressSeq: number }).progressSeq, generation.progressSeq);
+  const deliveredSeq = delivered.seq as number;
+  assert.equal(world.draftSeq(snapshot.artifactId), deliveredSeq);
+  const repeated = await world.deliver({
+    artifactId: snapshot.artifactId,
+    baseSeq: deliveredSeq,
+    idempotencyKey: "deliver-immediate-again",
+    ops: [{ op: "replace_markdown", node: { nodeId: summary.id }, markdown: "Otra entrega.\n" }],
+    generation: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(repeated.ok, false);
+  if (repeated.ok) return;
+  assert.equal(repeated.refusal.error, "invalid_operation");
+  assert.deepEqual(repeated.refusal.unavailable, [{ reservationId: summary.id, reason: "already_delivered" }]);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("Otra entrega."), false);
+});
+
+test("v2 delivery reconciliation keeps explicit withdrawal, completed content and human edits protected", async () => {
+  const world = createDocV2World();
+  const snapshot = await start(world, [{ label: "A" }, { label: "B" }, { label: "C" }], "start-protected");
+  const [a, b, c] = snapshot.reservations;
+  assert.ok(a && b && c);
+  const explicit = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+    idempotencyKey: "withdraw-explicit-b",
+    callerScopes: writer.scopes,
+    mutation: { kind: "withdraw", reservationIds: [b.id] },
+  });
+  assert.equal(explicit.ok, true, JSON.stringify(explicit));
+  if (!explicit.ok) return;
+  const restoredExplicit = {
+    type: "paragraph" as const,
+    attrs: { nodeId: b.id },
+    content: [{ type: "text" as const, text: "[!pending] B" }],
+  };
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "insert_nodes",
+        parent: "doc",
+        index: world.draftOf(snapshot.artifactId).doc.content.length,
+        nodes: [restoredExplicit],
+      },
+    ],
+    "human-restore-explicit-b",
+  );
+  assert.equal(subtreeDigestOf(world.draftOf(snapshot.artifactId), b.id), b.guard);
+  const explicitRead = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(explicitRead.ok, true, JSON.stringify(explicitRead));
+  if (!explicitRead.ok) return;
+  assert.equal(explicitRead.value.reservations.find((entry) => entry.id === b.id)?.state, "withdrawn");
+  assert.equal(explicitRead.value.progressSeq, explicit.value.snapshot.progressSeq);
+  const explicitDelivery = await world.deliver({
+    artifactId: snapshot.artifactId,
+    baseSeq: world.draftSeq(snapshot.artifactId),
+    idempotencyKey: "deliver-explicit-b",
+    ops: [{ op: "replace_markdown", node: { nodeId: b.id }, markdown: "No debe entrar.\n" }],
+    generation: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(explicitDelivery.ok, false);
+  if (explicitDelivery.ok) return;
+  assert.deepEqual(explicitDelivery.refusal.unavailable, [{ reservationId: b.id, reason: "withdrawn" }]);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("No debe entrar."), false);
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: c.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: c.id },
+          content: [{ type: "text", text: "Humano C." }],
+        },
+      },
+    ],
+    "human-edit-c",
+  );
+  const progressBeforeC = explicitRead.value.progressSeq;
+  const humanDelivery = await world.deliver({
+    artifactId: snapshot.artifactId,
+    baseSeq: world.draftSeq(snapshot.artifactId),
+    idempotencyKey: "deliver-human-c",
+    ops: [{ op: "replace_markdown", node: { nodeId: c.id }, markdown: "Sobrescribe C.\n" }],
+    generation: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(humanDelivery.ok, false);
+  if (humanDelivery.ok) return;
+  assert.equal(humanDelivery.refusal.error, "invalid_operation");
+  assert.deepEqual(humanDelivery.refusal.unavailable, [{ reservationId: c.id, reason: "withdrawn" }]);
+  assert.equal((humanDelivery.refusal.generation as { progressSeq: number }).progressSeq, progressBeforeC + 1);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("Humano C."), true);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("Sobrescribe C."), false);
+  const deliveredA = ok(
+    await world.deliver({
+      artifactId: snapshot.artifactId,
+      baseSeq: world.draftSeq(snapshot.artifactId),
+      idempotencyKey: "deliver-a-protected",
+      ops: [{ op: "replace_markdown", node: { nodeId: a.id }, markdown: "Entrega A.\n" }],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+  );
+  const progressAfterA = (deliveredA.generation as { progressSeq: number }).progressSeq;
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: a.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: a.id },
+          content: [{ type: "text", text: "[!pending] A" }],
+        },
+      },
+    ],
+    "human-rewrite-completed-a",
+  );
+  assert.equal(subtreeDigestOf(world.draftOf(snapshot.artifactId), a.id), a.guard);
+  const completedDelivery = await world.deliver({
+    artifactId: snapshot.artifactId,
+    baseSeq: world.draftSeq(snapshot.artifactId),
+    idempotencyKey: "deliver-completed-a",
+    ops: [{ op: "replace_markdown", node: { nodeId: a.id }, markdown: "No revive A.\n" }],
+    generation: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(completedDelivery.ok, false);
+  if (completedDelivery.ok) return;
+  assert.deepEqual(completedDelivery.refusal.unavailable, [{ reservationId: a.id, reason: "already_delivered" }]);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("No revive A."), false);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("[!pending] A"), true);
+  const completedRead = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(completedRead.ok, true, JSON.stringify(completedRead));
+  if (!completedRead.ok) return;
+  assert.equal(completedRead.value.reservations.find((entry) => entry.id === a.id)?.state, "completed");
+  assert.equal(completedRead.value.progressSeq, progressAfterA);
+});
+
+test("v2 delivery reconciliation retries a progress race, keeps authorization and replays without side effects", async () => {
+  const world = createDocV2World();
+  const snapshot = await start(world, [{ label: "Resumen" }], "start-race");
+  const reservation = snapshot.reservations[0];
+  assert.ok(reservation);
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: reservation.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: reservation.id },
+          content: [{ type: "text", text: "Humano." }],
+        },
+      },
+    ],
+    "human-edit-race",
+  );
+  const withdrawn = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(withdrawn.ok, true, JSON.stringify(withdrawn));
+  if (!withdrawn.ok) return;
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: reservation.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: reservation.id },
+          content: [
+            { type: "text", text: "[!pending] Res" },
+            { type: "text", text: "umen" },
+          ],
+        },
+      },
+    ],
+    "human-undo-race",
+  );
+  const noScope = await world.deliver({
+    artifactId: snapshot.artifactId,
+    baseSeq: world.draftSeq(snapshot.artifactId),
+    idempotencyKey: "no-scope-race",
+    ops: [{ op: "replace_markdown", node: { nodeId: reservation.id }, markdown: "Sin permiso.\n" }],
+    generation: { sessionId: snapshot.sessionId },
+    caller: { userId: OWNER, scopes: ["artifacts:read"] },
+  });
+  assert.equal(noScope.ok, false);
+  if (noScope.ok) return;
+  assert.equal(noScope.refusal.error, "forbidden");
+  const unchanged = await world.generationStore.readSession({
+    lookup: { sessionId: snapshot.sessionId },
+    ownerId: OWNER,
+  });
+  assert.equal(unchanged?.reservations.find((entry) => entry.id === reservation.id)?.state, "withdrawn");
+  assert.equal(unchanged?.progressSeq, withdrawn.value.progressSeq);
+  const original = world.generationStore.mutateSession.bind(world.generationStore);
+  let injected = 0;
+  world.generationStore.mutateSession = async (input) => {
+    if (injected === 0 && input.expectedProgressSeq !== undefined) {
+      injected += 1;
+      const advanced = await original({
+        sessionId: input.sessionId,
+        ownerId: input.ownerId,
+        mutate: (current) => ({
+          kind: "write" as const,
+          session: {
+            ...current,
+            activity: "idle" as const,
+            progressSeq: current.progressSeq + 1,
+            updatedAt: NOW,
+          },
+        }),
+      });
+      assert.equal(advanced.outcome, "written");
+      return {
+        outcome: "refused",
+        failure: generationFailure("conflict", "progress_seq_mismatch", {
+          retryable: true,
+          currentProgressSeq: advanced.session.progressSeq,
+        }),
+      };
+    }
+    return original(input);
+  };
+  const raceBaseSeq = world.draftSeq(snapshot.artifactId);
+  const raceDelivery = ok(
+    await world.deliver({
+      artifactId: snapshot.artifactId,
+      baseSeq: raceBaseSeq,
+      idempotencyKey: "deliver-race",
+      ops: [{ op: "replace_markdown", node: { nodeId: reservation.id }, markdown: "Entrega tras carrera.\n" }],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+  );
+  assert.equal(injected, 1);
+  assert.equal((raceDelivery.generation as { progressSeq: number }).progressSeq, withdrawn.value.progressSeq + 3);
+  assert.equal(world.draftSeq(snapshot.artifactId), raceBaseSeq + 1);
+  const replay = ok(
+    await world.deliver({
+      artifactId: snapshot.artifactId,
+      baseSeq: world.draftSeq(snapshot.artifactId),
+      idempotencyKey: "deliver-race",
+      ops: [{ op: "replace_markdown", node: { nodeId: reservation.id }, markdown: "Entrega tras carrera.\n" }],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+  );
+  assert.equal(replay.replayed, true);
+  assert.equal(injected, 1);
+  assert.equal(
+    (replay.generation as { progressSeq: number }).progressSeq,
+    (raceDelivery.generation as { progressSeq: number }).progressSeq,
+  );
+  assert.equal(world.draftSeq(snapshot.artifactId), raceBaseSeq + 1);
 });
 
 test("v2 delivery conflict refuses atomically and replay is idempotent with payload mismatch detection", async () => {

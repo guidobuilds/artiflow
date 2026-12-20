@@ -321,6 +321,7 @@ export function DocV2EditorPage({
         id: entry.id,
         label: entry.label,
         state: entry.state,
+        ...(entry.withdrawnExplicitly === true ? { withdrawnExplicitly: true } : {}),
       })),
     [liveSnapshot],
   );
@@ -361,7 +362,7 @@ export function DocV2EditorPage({
     activeReservationId,
     generationActive,
   };
-  const reservationSignature = `${liveReservations.map((entry) => `${entry.id}:${entry.label}:${entry.state}`).join("|")}|${generationActive ? "active" : "idle"}|${activeReservationId ?? ""}`;
+  const reservationSignature = `${liveReservations.map((entry) => `${entry.id}:${entry.label}:${entry.state}:${entry.withdrawnExplicitly === true ? "explicit" : ""}`).join("|")}|${generationActive ? "active" : "idle"}|${activeReservationId ?? ""}`;
   const selectedBlocksRef = useRef<string[]>([]);
   const editableNowRef = useRef(false);
   const slashStateRef = useRef<SlashState | null>(null);

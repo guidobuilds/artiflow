@@ -315,6 +315,7 @@ const openEditor = async (input: {
   viewport?: { width: number; height: number };
   touch?: boolean;
   readOnly?: boolean;
+  blockGenerationStream?: boolean;
 }): Promise<{ context: BrowserContext; page: Page }> => {
   const context = await input.browser.newContext({
     viewport: input.viewport ?? { width: 1440, height: 900 },
@@ -331,6 +332,16 @@ const openEditor = async (input: {
       sameSite: "Lax",
     },
   ]);
+  if (input.blockGenerationStream === true) {
+    await context.addInitScript(() => {
+      class SilentEventSource {
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        close(): void {}
+      }
+      Object.defineProperty(globalThis, "EventSource", { value: SilentEventSource, configurable: true });
+    });
+  }
   const page = await context.newPage();
   page.on("console", (message) => console.log("[browser console]", message.type(), message.text().slice(0, 400)));
   page.on("pageerror", (error) => console.log("[browser pageerror]", error.message));
@@ -4574,6 +4585,124 @@ test(
       assert.equal(reloadedInner.includes("Cierre consumido."), true);
       assert.equal(reloadedInner.includes("Alcance humano"), false);
       await owner.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "D2 immediate MCP delivery after undo, save and closed editor reconciles the reservation without a session read",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "D2 Immediate Owner" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Inmediata",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }],
+        idempotencyKey: `immediate-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string; guard?: string }[];
+      const resumen = reservations[0];
+      const alcance = reservations[1];
+      assert.ok(resumen !== undefined && alcance !== undefined);
+      const owner = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        blockGenerationStream: true,
+      });
+      const page = owner.page;
+      const generationRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes(`/api/artifacts/${artifactId}/generation`)) generationRequests.push(request.url());
+      });
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+      await page.mouse.click(resumenCenter.x, resumenCenter.y);
+      await page.keyboard.type("Humano");
+      await waitDraftBlockText(database, artifactId, resumen.id, "Humano");
+      await waitSaved(page, 20_000);
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "withdrawn");
+      const requestsBeforeUndo = generationRequests.length;
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const restored = await waitDraftBlockText(database, artifactId, resumen.id, "[!pending] Resumen");
+      await waitSaved(page, 20_000);
+      assert.equal(
+        generationRequests.length,
+        requestsBeforeUndo,
+        "no generation session read happens between undo save and delivery",
+      );
+      const baseSeq = restored.seq;
+      await owner.context.close();
+      const deliveryKey = `immediate-delivery-${randomUUID()}`;
+      const ops = [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Entrega inmediata MCP.\n" }];
+      const applied = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq,
+        idempotencyKey: deliveryKey,
+        ops,
+        generation: { sessionId },
+      });
+      assert.equal(applied.error, undefined, JSON.stringify(applied));
+      assert.equal(applied.replayed, false);
+      const appliedGeneration = applied.generation as {
+        progressSeq: number;
+        reservations: { id: string; label?: string; state: string; guard?: string }[];
+        remaining: string[];
+      };
+      const appliedRow = appliedGeneration.reservations.find((entry) => entry.id === resumen.id);
+      assert.equal(appliedRow?.state, "completed");
+      assert.equal(appliedRow?.label, "Resumen");
+      if (resumen.guard !== undefined) assert.equal(appliedRow?.guard, resumen.guard);
+      assert.deepEqual(appliedGeneration.remaining, [alcance.id]);
+      const draft = await waitDraftBlockText(database, artifactId, resumen.id, "Entrega inmediata MCP.");
+      assert.equal(draft.seq, baseSeq + 1);
+      assert.equal(draftBlockTextOf(draft.state, alcance.id), "[!pending] Alcance");
+      const replay = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq,
+        idempotencyKey: deliveryKey,
+        ops,
+        generation: { sessionId },
+      });
+      assert.equal(replay.error, undefined, JSON.stringify(replay));
+      assert.equal(replay.replayed, true);
+      assert.equal((replay.generation as { progressSeq: number }).progressSeq, appliedGeneration.progressSeq);
+      const afterReplay = await draftState(database, artifactId);
+      assert.equal(afterReplay.seq, draft.seq);
+      assert.equal(draftBlockTextOf(afterReplay.state, resumen.id), "Entrega inmediata MCP.");
+      const live = await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "completed");
+      assert.equal(live.reservations?.find((entry) => entry.id === resumen.id)?.state, "completed");
+      const repeated = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: draft.seq,
+        idempotencyKey: `immediate-repeated-${randomUUID()}`,
+        ops: [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Otra entrega.\n" }],
+        generation: { sessionId },
+      });
+      assert.notEqual(repeated.error, undefined);
+      assert.equal(JSON.stringify(repeated).includes("already_delivered"), true);
+      const finalDraft = await draftState(database, artifactId);
+      assert.equal(finalDraft.seq, draft.seq);
+      assert.equal(draftBlockTextOf(finalDraft.state, resumen.id), "Entrega inmediata MCP.");
     } finally {
       await browser.close();
       await harness.stop();

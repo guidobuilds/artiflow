@@ -11,6 +11,7 @@ export type GenerationLiveReservation = {
   label: string;
   state: "pending" | "completed" | "withdrawn";
   placement?: GenerationLiveReservationPlacement;
+  withdrawnExplicitly?: boolean;
 };
 
 export type GenerationLiveIntent = { label: string; reservationId?: string } | null;
@@ -132,7 +133,7 @@ const parsePlacement = (value: unknown): GenerationLiveReservationPlacement | nu
 
 const parseReservation = (value: unknown): GenerationLiveReservation | null => {
   if (!isRecord(value)) return null;
-  const { id, label, state, placement } = value;
+  const { id, label, state, placement, withdrawnExplicitly } = value;
   if (!isString(id) || id.length === 0 || !isString(label)) return null;
   if (state !== "pending" && state !== "completed" && state !== "withdrawn") return null;
   const parsedPlacement = parsePlacement(placement);
@@ -142,6 +143,7 @@ const parseReservation = (value: unknown): GenerationLiveReservation | null => {
     label,
     state,
     ...(parsedPlacement === undefined ? {} : { placement: parsedPlacement }),
+    ...(withdrawnExplicitly === true ? { withdrawnExplicitly: true } : {}),
   };
 };
 
