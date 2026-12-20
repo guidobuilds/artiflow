@@ -54,11 +54,12 @@ Preconditions:
   palette opens with focus in the search combobox.
 - **Actions menu.** Open the per-artifact menu. Run
   `node scripts/verify-dashboard.mjs click --role button --name "More actions for Release notes"`.
-  A menu appears with `Open`, `Share…` and `Delete…`.
+  A menu appears with `Open`, `Share…` and `Delete…`; the menu stays above neighboring preview tiles
+  and each item answers pointer, keyboard and touch.
 - **New artifact entry.** Run `node scripts/verify-dashboard.mjs click --role button --name "New artifact"`.
   A menu appears with `New document` and `New design`. Close it with `press --key Escape`.
-- **Delete an artifact.** Open `More actions for <title>`, then choose `Delete…` through the page:
-  `node scripts/verify-dashboard.mjs eval --expr "[...document.querySelectorAll('[role=menuitem]')].find((e) => e.textContent.includes('Delete')).click()"`.
+- **Delete an artifact.** Open `More actions for <title>`, then run
+  `node scripts/verify-dashboard.mjs click --role menuitem --name "Delete…"`.
   A dialog named `Delete “<title>”?` opens; choose `Delete artifact`, then `Confirm delete`. Back in
   the library, the title is gone. Create a throwaway document with `New artifact` → `New document` for
   this proof and delete that one, never a seeded artifact.
@@ -69,9 +70,6 @@ Preconditions:
   signed in. Run `login` first and check with `status`.
 - `/` and `Ctrl+K` are ignored while focus is in a text field, a contenteditable area or a dialog, and
   the palette is itself a dialog: close it before testing the shortcut again.
-- The `Delete…` menu item cannot be clicked through the driver's pointer: the row tile intercepts
-  pointer events and both a plain and a `--force` click miss it. The DOM click in the recipe above
-  opens the two-step dialog (`Delete artifact`, then `Confirm delete`).
 - The `Share…` and `Delete…` menu items render only when the owner has those capabilities; an artifact
   shared with the person instead shows `Shared by <owner>`.
 - `Copy agent setup prompt` is absent from the empty library, and `Start from an example` appears in

@@ -44,10 +44,13 @@ type BrowserElement = {
   clientHeight: number;
   parentElement: BrowserElement | null;
   firstChild: BrowserElement | null;
+  className?: unknown;
+  closest: (selector: string) => BrowserElement | null;
 };
 type BrowserDocument = {
   querySelector: (selector: string) => BrowserElement | null;
   querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
+  elementFromPoint: (x: number, y: number) => BrowserElement | null;
   body: BrowserElement;
   activeElement: BrowserElement | null;
   documentElement: { scrollWidth: number; clientWidth: number };
@@ -4574,6 +4577,210 @@ test(
       assert.equal(reloadedInner.includes("Cierre consumido."), true);
       assert.equal(reloadedInner.includes("Alcance humano"), false);
       await owner.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+const openLibrarySession = async (input: {
+  browser: Browser;
+  origin: string;
+  cookie: string;
+  viewport?: { width: number; height: number };
+  touch?: boolean;
+  minimumRows: number;
+}): Promise<{ context: BrowserContext; page: Page }> => {
+  const context = await input.browser.newContext({
+    viewport: input.viewport ?? { width: 900, height: 700 },
+    ...(input.touch === true ? { hasTouch: true, isMobile: true } : {}),
+  });
+  const separator = input.cookie.indexOf("=");
+  await context.addCookies([
+    {
+      name: input.cookie.slice(0, separator),
+      value: input.cookie.slice(separator + 1),
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  const page = await context.newPage();
+  await page.goto(`${input.origin}/`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Library" }).waitFor({ timeout: 20_000 });
+  await page.waitForFunction(
+    (minimum) => document.querySelectorAll('[role="row"]').length >= minimum,
+    input.minimumRows,
+    { timeout: 20_000 },
+  );
+  return { context, page };
+};
+
+type LibraryMenuItemHit = { text: string; insideMenu: boolean; hitTag: string; hitClass: string };
+type LibraryMenuReport = { overlappingTiles: number; items: LibraryMenuItemHit[] };
+
+const libraryMenuHitReport = (page: Page): Promise<LibraryMenuReport | null> =>
+  page.evaluate(() => {
+    const menu = document.querySelector('[role="menu"]');
+    if (menu === null) return null;
+    const menuRect = menu.getBoundingClientRect();
+    const overlappingTiles = Array.from(document.querySelectorAll(".file-tile")).filter((tile) => {
+      const rect = tile.getBoundingClientRect();
+      return (
+        rect.right > menuRect.left &&
+        rect.left < menuRect.right &&
+        rect.bottom > menuRect.top &&
+        rect.top < menuRect.bottom
+      );
+    }).length;
+    const items = Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => {
+      const rect = item.getBoundingClientRect();
+      const hit: BrowserElement | null = document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+      );
+      return {
+        text: (item.textContent ?? "").trim(),
+        insideMenu: hit !== null && hit.closest('[role="menu"]') === menu,
+        hitTag: hit?.tagName ?? "",
+        hitClass: typeof hit?.className === "string" ? hit.className : "",
+      };
+    });
+    return { overlappingTiles, items };
+  });
+
+const assertLibraryMenuReachable = (report: LibraryMenuReport | null, label: string): void => {
+  assert.ok(report !== null, `${label}: menu is open`);
+  assert.ok(report.overlappingTiles > 0, `${label}: fixture menu overlaps a neighboring preview tile`);
+  for (const name of ["Open", "Share…", "Delete…"]) {
+    const hit: LibraryMenuItemHit | undefined = report.items.find((item) => item.text === name);
+    assert.ok(hit !== undefined, `${label}: ${name} is offered`);
+    assert.equal(
+      hit.insideMenu,
+      true,
+      `${label}: ${name} receives pointer events instead of the preview tile (${JSON.stringify(report)})`,
+    );
+  }
+};
+
+test(
+  "C1d library card actions menu stays reachable over the preview tile with mouse, keyboard and touch",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1d] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1d Library Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const state = okState(
+        rawState([
+          heading(nodeIdOf(1201), "Doc v2 biblioteca", 1, { titleLink: true }),
+          paragraph(nodeIdOf(1202), "Cuerpo"),
+        ]),
+      );
+      const fillers: string[] = [];
+      for (const index of [1, 2, 3]) {
+        fillers.push(
+          await seedArtifact(database.pool, {
+            ownerId: ownerAccount.userId,
+            state,
+            title: `Filler doc ${index}`,
+          }),
+        );
+      }
+      const targetTitle = "Doc v2 biblioteca";
+      const targetId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        state,
+        title: targetTitle,
+      });
+      const base = Date.now() - 60_000;
+      const stamps = new Map<string, string>([
+        [targetId, new Date(base + 3000).toISOString()],
+        [fillers[0]!, new Date(base + 2000).toISOString()],
+        [fillers[1]!, new Date(base + 1000).toISOString()],
+        [fillers[2]!, new Date(base).toISOString()],
+      ]);
+      for (const [artifactId, stamp] of stamps) {
+        await database.pool.query(`update artifacts set "createdAt" = $2, "updatedAt" = $2 where id = $1`, [
+          artifactId,
+          stamp,
+        ]);
+      }
+
+      const desktop = await openLibrarySession({
+        browser,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        viewport: { width: 900, height: 700 },
+        minimumRows: 4,
+      });
+      try {
+        const page = desktop.page;
+        const trigger = page.getByRole("button", { name: `More actions for ${targetTitle}` });
+        await trigger.click();
+        await page.getByRole("menu").waitFor({ state: "visible", timeout: 5_000 });
+        assertLibraryMenuReachable(await libraryMenuHitReport(page), "mouse");
+        await page.getByRole("menuitem", { name: "Share…" }).click({ timeout: 5_000 });
+        const shareDialog = page.getByRole("dialog");
+        await shareDialog.waitFor({ state: "visible", timeout: 5_000 });
+        assert.match(await shareDialog.innerText(), /Share/);
+        await page.keyboard.press("Escape");
+        await shareDialog.waitFor({ state: "hidden", timeout: 5_000 });
+
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menu").waitFor({ state: "visible", timeout: 5_000 });
+        const keyboardReport = await libraryMenuHitReport(page);
+        assertLibraryMenuReachable(keyboardReport, "keyboard");
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Open", null, {
+          timeout: 5_000,
+        });
+        await page.keyboard.press("ArrowDown");
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Share…", null, {
+          timeout: 5_000,
+        });
+        await page.keyboard.press("Enter");
+        const keyboardDialog = page.getByRole("dialog");
+        await keyboardDialog.waitFor({ state: "visible", timeout: 5_000 });
+        assert.match(await keyboardDialog.innerText(), /Share/);
+        await page.keyboard.press("Escape");
+        await keyboardDialog.waitFor({ state: "hidden", timeout: 5_000 });
+      } finally {
+        await desktop.context.close();
+      }
+
+      const touch = await openLibrarySession({
+        browser,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        viewport: { width: 390, height: 844 },
+        touch: true,
+        minimumRows: 4,
+      });
+      try {
+        const page = touch.page;
+        const trigger = page.getByRole("button", { name: `More actions for ${targetTitle}` });
+        await trigger.tap();
+        await page.getByRole("menu").waitFor({ state: "visible", timeout: 5_000 });
+        assertLibraryMenuReachable(await libraryMenuHitReport(page), "touch");
+        await page.getByRole("menuitem", { name: "Share…" }).tap({ timeout: 5_000 });
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor({ state: "visible", timeout: 5_000 });
+        assert.match(await dialog.innerText(), /Share/);
+      } finally {
+        await touch.context.close();
+      }
     } finally {
       await browser.close();
       await harness.stop();
