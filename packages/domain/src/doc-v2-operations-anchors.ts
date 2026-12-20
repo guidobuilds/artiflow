@@ -340,12 +340,6 @@ export const remapAnchorsForRange = (
       });
       continue;
     }
-    return fail({
-      reason: "anchor_unmappable",
-      pointer: `/anchors/${index}`,
-      nodeId: input.nodeId,
-      detail: { anchorId: anchor.id, start, end, rangeStart: input.start, rangeEnd: input.end },
-    });
   }
   return result;
 };

@@ -474,13 +474,17 @@ test("range replace and marks handle offsets, Unicode boundaries and anchor shif
   assert.equal(surrogateError.reason, "invalid_unicode_split");
   assert.equal(surrogateError.opIndex, 0);
 
-  const overlapError = applyErr(
+  const overlap = applyOk(
     clone(state),
     [{ op: "replace_range", target: { nodeId: ids.paragraph }, start: 0, end: 4, content: [text("X")] }],
     { tabId: "main", anchors: [textAnchor("alpha", "main", ids.paragraph, 1, 3)] },
   );
-  assert.equal(overlapError.reason, "anchor_unmappable");
-  assert.equal(overlapError.opIndex, 0);
+  assert.equal(nodeText(overlap.state, ids.paragraph), "X Beta");
+  assert.deepEqual(overlap.anchors, []);
+  assert.deepEqual(
+    overlap.anchorChanges.removed.map((anchor) => anchor.id),
+    ["alpha"],
+  );
 
   const richBase = baseDoc();
   const objectError = applyErr(clone(richBase.state), [

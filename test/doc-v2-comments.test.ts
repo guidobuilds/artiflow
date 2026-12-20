@@ -210,6 +210,36 @@ test("text anchors distinguish repeated text and remap through the B2 reducer", 
   assert.equal(orphan.resolved, false);
   assert.equal(orphan.orphaned, true);
   assert.equal(orphan.anchor.quotedText, "palabra");
+
+  const overlapped = apply(
+    state,
+    [docAnchor],
+    [
+      {
+        kind: "tab_batch",
+        tabId: "main",
+        baseSeq: 1,
+        operations: [
+          {
+            op: "replace_range",
+            target: { nodeId: ids.paragraph },
+            start: 19,
+            end: 22,
+            content: [],
+          },
+        ],
+      },
+    ],
+  );
+  assert.equal(overlapped.tabs[0]!.anchors.length, 0);
+  const orphanByReplace = resolveDocV2CommentAnchor({
+    state: overlapped.tabs[0]!.state,
+    anchor: (second as { value: DocV2CommentAnchor }).value,
+    docAnchor: null,
+  });
+  assert.equal(orphanByReplace.resolved, false);
+  assert.equal(orphanByReplace.orphaned, true);
+  assert.equal(orphanByReplace.anchor.quotedText, "palabra");
 });
 
 test("text anchors respect Unicode boundaries and refuse a mismatched quote", () => {
