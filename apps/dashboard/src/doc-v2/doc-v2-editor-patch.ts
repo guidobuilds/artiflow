@@ -1,11 +1,13 @@
 import type { Editor } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import type { Transaction } from "@tiptap/pm/state";
 import { canonicalJsonValue, type DocV2State } from "@artiflow/domain/doc-v2";
 import { docV2StateToEditorJson, type EditorJsonNode } from "@artiflow/domain/doc-v2-editor";
 
 type PatchAction =
   | { kind: "replace"; from: number; to: number; content: PMNode | PMNode[] }
-  | { kind: "attrs"; from: number; attrs: Record<string, unknown> };
+  | { kind: "attrs"; from: number; attrs: Record<string, unknown> }
+  | { kind: "reorder"; parentNodeId: string | null; order: string[] };
 
 type InlineUnit = { key: string; size: number };
 
@@ -213,6 +215,72 @@ const collectNodeActions = (actions: PatchAction[], current: PMNode, target: PMN
       content: [],
     });
   }
+  const targetIds = new Set(
+    targetChildren
+      .map((child) => (typeof child.attrs.nodeId === "string" ? child.attrs.nodeId : null))
+      .filter((id): id is string => id !== null),
+  );
+  const currentOrder = currentChildren
+    .map((entry) => entry.id)
+    .filter((id): id is string => id !== null && targetIds.has(id));
+  const targetOrder = targetChildren
+    .map((child) => (typeof child.attrs.nodeId === "string" ? child.attrs.nodeId : null))
+    .filter((id): id is string => id !== null && currentById.has(id));
+  if (currentOrder.length === targetOrder.length && currentOrder.some((id, index) => id !== targetOrder[index])) {
+    actions.push({
+      kind: "reorder",
+      parentNodeId: typeof current.attrs.nodeId === "string" ? current.attrs.nodeId : null,
+      order: targetOrder,
+    });
+  }
+};
+
+const findContainerForReorder = (
+  doc: PMNode,
+  parentNodeId: string | null,
+): { contentStart: number; node: PMNode } | null => {
+  if (parentNodeId === null) return { contentStart: 0, node: doc };
+  let found: { contentStart: number; node: PMNode } | null = null;
+  doc.descendants((node, pos) => {
+    if (found !== null) return false;
+    if (typeof node.attrs.nodeId === "string" && node.attrs.nodeId === parentNodeId) {
+      found = { contentStart: pos + 1, node };
+      return false;
+    }
+    return true;
+  });
+  return found;
+};
+
+const sharedChildren = (container: { contentStart: number; node: PMNode }, allowed: Set<string>) => {
+  const entries: { node: PMNode; id: string; offset: number }[] = [];
+  container.node.forEach((child, offset) => {
+    const id = typeof child.attrs.nodeId === "string" ? child.attrs.nodeId : null;
+    if (id !== null && allowed.has(id)) entries.push({ node: child, id, offset });
+  });
+  return entries;
+};
+
+const applyReorder = (transaction: Transaction, action: Extract<PatchAction, { kind: "reorder" }>): void => {
+  const allowed = new Set(action.order);
+  for (let index = 0; index < action.order.length; index += 1) {
+    const wanted = action.order[index] as string;
+    const container = findContainerForReorder(transaction.doc as PMNode, action.parentNodeId);
+    if (container === null) return;
+    const shared = sharedChildren(container, allowed);
+    const position = shared.findIndex((entry) => entry.id === wanted);
+    if (position === -1 || position === index) continue;
+    const moved = shared[position] as (typeof shared)[number];
+    const start = container.contentStart + moved.offset;
+    transaction.delete(start, start + moved.node.nodeSize);
+    const after = findContainerForReorder(transaction.doc as PMNode, action.parentNodeId);
+    if (after === null) return;
+    const remaining = sharedChildren(after, allowed);
+    const before = remaining[index];
+    const insertPos =
+      before !== undefined ? after.contentStart + before.offset : after.contentStart + after.node.content.size;
+    transaction.insert(insertPos, moved.node);
+  }
 };
 
 export function applyDocV2StatePatch(editor: Editor, targetState: DocV2State): boolean {
@@ -222,8 +290,15 @@ export function applyDocV2StatePatch(editor: Editor, targetState: DocV2State): b
   const actions: PatchAction[] = [];
   collectNodeActions(actions, editor.state.doc, targetDoc, 0);
   if (actions.length === 0) return false;
-  const actionEnd = (action: PatchAction): number => (action.kind === "replace" ? action.to : action.from);
-  const ordered = [...actions].sort((left, right) => right.from - left.from || actionEnd(right) - actionEnd(left));
+  const positional = actions.filter(
+    (action): action is Exclude<PatchAction, { kind: "reorder" }> => action.kind !== "reorder",
+  );
+  const reorders = actions.filter(
+    (action): action is Extract<PatchAction, { kind: "reorder" }> => action.kind === "reorder",
+  );
+  const actionEnd = (action: Exclude<PatchAction, { kind: "reorder" }>): number =>
+    action.kind === "replace" ? action.to : action.from;
+  const ordered = [...positional].sort((left, right) => right.from - left.from || actionEnd(right) - actionEnd(left));
   const transaction = editor.state.tr;
   for (const action of ordered) {
     if (action.kind === "replace") {
@@ -233,6 +308,9 @@ export function applyDocV2StatePatch(editor: Editor, targetState: DocV2State): b
       if (node === null) continue;
       transaction.setNodeMarkup(action.from, undefined, { ...node.attrs, ...action.attrs });
     }
+  }
+  for (const action of reorders) {
+    applyReorder(transaction, action);
   }
   transaction.setMeta("docV2SyncPatch", true);
   editor.view.dispatch(transaction);

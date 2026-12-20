@@ -345,6 +345,38 @@ const waitParagraphs = async (page: Page, expected: readonly string[], timeout =
   }
 };
 
+const waitBlockOrder = async (page: Page, ids: readonly string[], timeout = 15_000): Promise<void> => {
+  try {
+    await page.waitForFunction(
+      (expected) => {
+        const actual = Array.from(document.querySelectorAll(".docv2-editor-content > *")).map((node) =>
+          node.getAttribute("data-node-id"),
+        );
+        return JSON.stringify(actual) === JSON.stringify(expected);
+      },
+      [...ids],
+      { timeout },
+    );
+  } catch (error) {
+    const actual = await page.evaluate(() =>
+      Array.from(document.querySelectorAll(".docv2-editor-content > *")).map((node) => ({
+        id: node.getAttribute("data-node-id"),
+        text: node.textContent ?? "",
+      })),
+    );
+    throw new Error(
+      `block order did not converge: expected ${JSON.stringify(ids)} actual ${JSON.stringify(actual)} (${error instanceof Error ? error.message : "timeout"})`,
+    );
+  }
+};
+
+const moveBlockUp = async (page: Page, nodeId: string): Promise<void> => {
+  await page.locator(`.docv2-editor-content [data-node-id="${nodeId}"]`).click();
+  await page.waitForSelector(".docv2-gutter-handle", { state: "visible", timeout: 8_000 });
+  await page.locator(".docv2-gutter-handle").click();
+  await page.getByRole("menuitem", { name: "Move block up" }).click();
+};
+
 const placeCaretAtEnd = async (page: Page, nodeId: string): Promise<void> => {
   const selector = `.docv2-editor-content [data-node-id="${nodeId}"]`;
   await page.locator(selector).first().click();
@@ -677,6 +709,88 @@ test(
       await sa.context.close();
       await sb.context.close();
 
+      const orderState = okState(
+        rawState([
+          heading(nodeIdOf(51), "Orden"),
+          paragraph(nodeIdOf(52), "Uno"),
+          paragraph(nodeIdOf(53), "Dos"),
+          paragraph(nodeIdOf(54), "Tres"),
+          paragraph(nodeIdOf(55), "Cuatro"),
+        ]),
+      );
+      const orderId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: orderState,
+        title: "C1a block order",
+      });
+      const oa = await openEditor({ browser, origin: uiUrl, artifactId: orderId, cookie: ownerCookie });
+      const ob = await openEditor({ browser, origin: uiUrl, artifactId: orderId, cookie: editorCookie });
+      const initialOrder = [nodeIdOf(51), nodeIdOf(52), nodeIdOf(53), nodeIdOf(54), nodeIdOf(55)];
+      const movedOrder = [nodeIdOf(51), nodeIdOf(52), nodeIdOf(54), nodeIdOf(53), nodeIdOf(55)];
+      await moveBlockUp(oa.page, nodeIdOf(54));
+      await waitBlockOrder(oa.page, movedOrder);
+      await waitBlockOrder(ob.page, movedOrder);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+      const orderStored = await draftState(database, orderId);
+      assert.deepEqual(
+        orderStored.state.doc.content.map((node) => node.attrs.nodeId),
+        movedOrder,
+      );
+      await placeCaretAtEnd(ob.page, nodeIdOf(55));
+      await ob.page.keyboard.type("!");
+      await waitParagraphs(oa.page, ["Cuatro!"], 20_000);
+      await waitBlockOrder(oa.page, movedOrder);
+      await waitBlockOrder(ob.page, movedOrder);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+      const orderAfterTyping = await draftState(database, orderId);
+      assert.deepEqual(
+        orderAfterTyping.state.doc.content.map((node) => node.attrs.nodeId),
+        movedOrder,
+      );
+      await oa.page.getByRole("button", { name: "Undo" }).click();
+      await waitBlockOrder(oa.page, initialOrder);
+      await waitBlockOrder(ob.page, initialOrder);
+      await waitParagraphs(oa.page, ["Cuatro!"], 20_000);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+      const orderAfterUndo = await draftState(database, orderId);
+      assert.deepEqual(
+        orderAfterUndo.state.doc.content.map((node) => node.attrs.nodeId),
+        initialOrder,
+      );
+      await oa.page.reload({ waitUntil: "domcontentloaded" });
+      await ob.page.reload({ waitUntil: "domcontentloaded" });
+      await oa.page.waitForSelector(".docv2-editor-content");
+      await ob.page.waitForSelector(".docv2-editor-content");
+      await waitBlockOrder(oa.page, initialOrder);
+      await waitBlockOrder(ob.page, initialOrder);
+      await waitParagraphs(oa.page, ["Cuatro!"], 20_000);
+      const remoteMovedOrder = [nodeIdOf(51), nodeIdOf(52), nodeIdOf(53), nodeIdOf(55), nodeIdOf(54)];
+      await moveBlockUp(ob.page, nodeIdOf(55));
+      await waitBlockOrder(ob.page, remoteMovedOrder);
+      await waitBlockOrder(oa.page, remoteMovedOrder);
+      await placeCaretAtEnd(oa.page, nodeIdOf(52));
+      await oa.page.keyboard.type("?");
+      await waitParagraphs(ob.page, ["Uno?"], 20_000);
+      await waitBlockOrder(oa.page, remoteMovedOrder);
+      await waitBlockOrder(ob.page, remoteMovedOrder);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+      const orderStoredFinal = await draftState(database, orderId);
+      assert.deepEqual(
+        orderStoredFinal.state.doc.content.map((node) => node.attrs.nodeId),
+        remoteMovedOrder,
+      );
+      await oa.page.reload({ waitUntil: "domcontentloaded" });
+      await oa.page.waitForSelector(".docv2-editor-content");
+      await waitBlockOrder(oa.page, remoteMovedOrder);
+      await waitParagraphs(oa.page, ["Uno?", "Cuatro!"], 20_000);
+      await oa.context.close();
+      await ob.context.close();
+
       const offlineState = okState(
         rawState([
           heading(nodeIdOf(21), "Reconexión"),
@@ -691,6 +805,7 @@ test(
         title: "C1a reconnect",
       });
       let offline = false;
+      const offlineRetries: number[] = [];
       const pairs = new Set<{ ws: { close: () => void }; server: { close: () => void } }>();
       const offlineContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const sepB = editorCookie.indexOf("=");
@@ -706,6 +821,7 @@ test(
       ]);
       await offlineContext.routeWebSocket(/\/api\/collab\//, (ws) => {
         if (offline) {
+          offlineRetries.push(Date.now());
           ws.close();
           return;
         }
@@ -730,6 +846,36 @@ test(
       const onlinePage = await openEditor({ browser, origin: uiUrl, artifactId: offlineId, cookie: ownerCookie });
       await placeCaretAtEnd(offlinePage, nodeIdOf(22));
       await placeCaretAtEnd(onlinePage.page, nodeIdOf(23));
+      await offlinePage.evaluate(() => {
+        const host = globalThis as unknown as {
+          __c1aOfflineLog?: { connection: string[]; live: string[] };
+          MutationObserver: typeof MutationObserver;
+          document: BrowserDocument;
+        };
+        host.__c1aOfflineLog = { connection: [], live: [] };
+        const connectionNode = host.document.querySelector('[data-testid="docv2-connection"]');
+        if (connectionNode !== null) {
+          new host.MutationObserver(() => {
+            const value = connectionNode.textContent ?? "";
+            const log = host.__c1aOfflineLog?.connection ?? [];
+            if (log[log.length - 1] !== value) {
+              log.push(value);
+              host.__c1aOfflineLog!.connection = log;
+            }
+          }).observe(connectionNode, { childList: true, characterData: true, subtree: true });
+        }
+        for (const live of Array.from(host.document.querySelectorAll("[aria-live]"))) {
+          new host.MutationObserver(() => {
+            const value = (live.textContent ?? "").trim();
+            if (value === "") return;
+            const log = host.__c1aOfflineLog?.live ?? [];
+            if (log[log.length - 1] !== value) {
+              log.push(value);
+              host.__c1aOfflineLog!.live = log;
+            }
+          }).observe(live, { childList: true, characterData: true, subtree: true });
+        }
+      });
       offline = true;
       for (const pair of pairs) pair.server.close();
       pairs.clear();
@@ -753,6 +899,34 @@ test(
       assert.equal(offlinePair.connection, "Offline");
       assert.equal(offlinePair.save, "Unsaved changes");
       assert.equal(offlinePair.save.includes("Saving"), false, "offline never shows Saving");
+      await offlinePage.waitForTimeout(3_000);
+      const offlineLog = await offlinePage.evaluate(() => {
+        const host = globalThis as unknown as {
+          __c1aOfflineLog?: { connection: string[]; live: string[] };
+        };
+        return host.__c1aOfflineLog ?? { connection: [], live: [] };
+      });
+      assert.deepEqual(
+        offlineLog.connection,
+        ["Offline"],
+        `offline connection label stayed stable: ${JSON.stringify(offlineLog.connection)}`,
+      );
+      assert.equal(
+        offlineLog.live.filter((value) => value.includes("Connection lost")).length <= 1,
+        true,
+        `offline announcement was not repeated: ${JSON.stringify(offlineLog.live)}`,
+      );
+      assert.equal(
+        offlineRetries.length >= 2 && offlineRetries.length <= 5,
+        true,
+        `reconnect attempts backed off instead of spamming: ${offlineRetries.length}`,
+      );
+      const retryGaps = offlineRetries.slice(1).map((value, index) => value - offlineRetries[index]!);
+      assert.equal(
+        retryGaps.some((gap) => gap >= 700),
+        true,
+        `reconnect attempt gap grew: ${JSON.stringify(retryGaps)}`,
+      );
       await waitParagraphs(onlinePage.page, ["Offline: ", "Online: remote"], 15_000);
       offline = false;
       await offlinePage.waitForFunction(

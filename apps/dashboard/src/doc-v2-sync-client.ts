@@ -147,6 +147,7 @@ export class DocV2SyncClient {
   private synced = false;
   private helloAdopted = false;
   private stopped = false;
+  private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(input: DocV2SyncClientInput) {
@@ -420,10 +421,12 @@ export class DocV2SyncClient {
 
   private scheduleReconnect(): void {
     if (!this.autoReconnect || this.stopped || this.reconnectTimer !== null) return;
+    const delay = Math.min(this.reconnectDelayMs * 2 ** this.reconnectAttempt, 30_000);
+    this.reconnectAttempt += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (!this.stopped && this.socket === null) this.connect();
-    }, this.reconnectDelayMs);
+      if (!this.stopped && this.socket === null) this.connect({ background: true });
+    }, delay);
     const timer = this.reconnectTimer as { unref?: () => void };
     timer.unref?.();
   }
@@ -442,14 +445,19 @@ export class DocV2SyncClient {
     this.scheduleReconnect();
   }
 
-  connect(): void {
+  connect(options: { background?: boolean } = {}): void {
     if (this.stopped) this.stopped = false;
     if (this.socket !== null) return;
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.setConnection("connecting");
+    if (options.background === true) {
+      this.setConnection("offline");
+    } else {
+      this.reconnectAttempt = 0;
+      this.setConnection("connecting");
+    }
     const socket = new this.SocketCtor(this.url);
     this.socket = socket;
     try {
@@ -459,6 +467,7 @@ export class DocV2SyncClient {
     }
     this.onSocket("open", () => {
       if (this.socket !== socket) return;
+      this.reconnectAttempt = 0;
       this.setConnection("online");
       this.sendSyncStepOne();
       this.sendAwareness();
