@@ -93,6 +93,62 @@ const draftRow = async (artifactId: string): Promise<unknown> => {
   );
   return rows.rows[0] ?? null;
 };
+const draftChecks = async (): Promise<{ conname: string; definition: string }[]> => {
+  const rows = await pool.query<{ conname: string; definition: string }>(
+    `select conname, pg_get_constraintdef(oid) as definition
+     from pg_catalog.pg_constraint
+     where conrelid = 'public."documentDrafts"'::regclass and contype = 'c'
+     order by conname`,
+  );
+  return rows.rows;
+};
+const expectDraftVersionRejected = async (artifactId: string, formatVersion: number): Promise<void> => {
+  await assert.rejects(
+    pool.query(
+      `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state", "updatedByUserId")
+       values ($1, $2, 1, $3, $4::jsonb, $5)`,
+      [artifactId, MAIN, formatVersion, JSON.stringify({ text: "# synthetic future draft" }), ownerId],
+    ),
+    (error: { code?: string }) => {
+      assert.equal(error.code, "23514");
+      return true;
+    },
+  );
+};
+const draftCheckStatement = async (
+  action: "drop" | "add",
+  check: { conname: string; definition: string },
+): Promise<string> => {
+  const rows =
+    action === "drop"
+      ? await pool.query<{ statement: string }>(
+          `select format('alter table "documentDrafts" drop constraint %I', $1::text) as statement`,
+          [check.conname],
+        )
+      : await pool.query<{ statement: string }>(
+          `select format('alter table "documentDrafts" add constraint %I %s', $1::text, $2::text) as statement`,
+          [check.conname, check.definition],
+        );
+  const statement = rows.rows[0]?.statement;
+  assert.equal(typeof statement, "string");
+  if (typeof statement !== "string") throw new Error("unreachable");
+  return statement;
+};
+const withSuspendedDraftChecks = async <T>(run: () => Promise<T>): Promise<T> => {
+  const original = await draftChecks();
+  assert.ok(original.length > 0, "the disposable database exposes documentDrafts checks");
+  const dropped: { conname: string; definition: string }[] = [];
+  try {
+    for (const check of original) {
+      await pool.query(await draftCheckStatement("drop", check));
+      dropped.push(check);
+    }
+    return await run();
+  } finally {
+    for (const check of dropped) await pool.query(await draftCheckStatement("add", check));
+    assert.deepEqual(await draftChecks(), original, "documentDrafts checks match the pg_catalog definitions");
+  }
+};
 const artifactRow = async (artifactId: string): Promise<unknown> => {
   const rows = await pool.query(
     `select "currentRevisionId", "observedSizeBytes", "title", "updatedAt", "deletedAt" from "artifacts" where "id" = $1`,
@@ -177,26 +233,26 @@ databaseTest("a structured v2 draft refuses bytes CAS without touching pointers,
 
 databaseTest("an unknown draft version refuses bytes CAS typed and leaves stored state intact", async () => {
   const created = expectValue(await create());
-  await pool.query(`alter table "documentDrafts" drop constraint "documentDrafts_formatVersion_allowlist_check"`);
-  try {
-    await seedDraft(created.artifactId, 3, { text: "# synthetic future draft" }, 1);
-    const [artifactBefore, draftBefore, revisionsBefore] = [
-      await artifactRow(created.artifactId),
-      await draftRow(created.artifactId),
-      await revisionRows(created.artifactId),
-    ];
-    const failure = expectVersionFailure(
-      await cas(created.artifactId, created.revisionId),
-      "unsupported_document_version",
-    );
-    assert.equal(failure.formatVersion, 3);
-    await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
-  } finally {
-    await pool.query(`delete from "documentDrafts" where "artifactId" = $1`, [created.artifactId]);
-    await pool.query(
-      `alter table "documentDrafts" add constraint "documentDrafts_formatVersion_allowlist_check" check ("formatVersion" in (1, 2))`,
-    );
-  }
+  await expectDraftVersionRejected(created.artifactId, 3);
+  await withSuspendedDraftChecks(async () => {
+    try {
+      await seedDraft(created.artifactId, 3, { text: "# synthetic future draft" }, 1);
+      const [artifactBefore, draftBefore, revisionsBefore] = [
+        await artifactRow(created.artifactId),
+        await draftRow(created.artifactId),
+        await revisionRows(created.artifactId),
+      ];
+      const failure = expectVersionFailure(
+        await cas(created.artifactId, created.revisionId),
+        "unsupported_document_version",
+      );
+      assert.equal(failure.formatVersion, 3);
+      await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
+    } finally {
+      await pool.query(`delete from "documentDrafts" where "artifactId" = $1`, [created.artifactId]);
+    }
+  });
+  await expectDraftVersionRejected(created.artifactId, 3);
 });
 
 databaseTest("a v1 draft keeps legitimate bytes CAS publication working", async () => {
