@@ -435,6 +435,21 @@ test("specialized results expose typed errors and safe fallbacks for untrusted c
   }
 });
 
+test("math alttext encodes whitespace so benign on... text is not mistaken for an event handler", () => {
+  for (const source of ["\\text{ online=up} + \\frac{a}{b}", "\\text{ a\tonerror=y}"]) {
+    const rendered = renderDocV2Math(source, { display: "block" });
+    assert.equal(rendered.ok, true);
+    if (!rendered.ok) continue;
+    const alttext = /alttext="([^"]*)"/.exec(rendered.html)?.[1] ?? "";
+    assert.ok(alttext.length > 0);
+    assert.equal(/\son[a-z]+\s*=/i.test(alttext), false, `${source} alttext keeps no raw on*= pattern`);
+    assert.ok(alttext.includes("&#32;") || alttext.includes("&#9;"));
+    noDangerousMarkup(rendered.html, "math alttext");
+  }
+  const handler = renderDocV2Math("\\text{x}\\end", {});
+  assert.equal(handler.ok, false);
+});
+
 test("inline math source edits diff into a syncable set_attrs operation", () => {
   const inlineState = (source: string) =>
     stateOf([

@@ -275,6 +275,9 @@ const escapeXml = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
+const escapeMathAttribute = (value: string): string =>
+  escapeXml(value).replace(/\s/g, (char) => `&#${char.charCodeAt(0)};`);
+
 const utf8Length = (value: string): number => new TextEncoder().encode(value).length;
 
 class Parser {
@@ -865,6 +868,6 @@ export function renderDocV2Math(
     variant: null,
     forceNormal: false,
   });
-  const html = `<math xmlns="http://www.w3.org/1998/Math/MathML" display="${display}" alttext="${escapeXml(source)}"><semantics>${inner}<annotation encoding="application/x-tex">${escapeXml(source)}</annotation></semantics></math>`;
+  const html = `<math xmlns="http://www.w3.org/1998/Math/MathML" display="${display}" alttext="${escapeMathAttribute(source)}"><semantics>${inner}<annotation encoding="application/x-tex">${escapeXml(source)}</annotation></semantics></math>`;
   return { ok: true, html, display, source };
 }
