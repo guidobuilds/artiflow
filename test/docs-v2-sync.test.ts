@@ -346,6 +346,7 @@ test("doc v2 sync authority keeps individual authorship for grouped batches and 
     surface: "mcp" as const,
     sessionId: "mcp-session",
     incarnation: "mcp-incarnation",
+    scopes: ["artifacts:read", "artifacts:write"],
   };
   const externalOps = [insertOperation(2, nodeIdOf(4), "MCP")];
   const external = await authority.applyExternal({
@@ -361,6 +362,101 @@ test("doc v2 sync authority keeps individual authorship for grouped batches and 
   assert.equal(fake.state.commits[1]?.actor.surface, "mcp");
   assert.equal(fake.state.commits[1]?.actor.authorKind, "agent");
   assert.equal(fake.state.commits[1]?.actor.authorId, "user-1");
+});
+
+test("doc v2 sync authority requires explicit transport scopes for token channels on fresh writes and replay", async () => {
+  const fake = fakeStore([initialDraft()]);
+  const authority = createDocV2SyncAuthority({ store: fake.store });
+  const operations = [insertOperation(0, nodeIdOf(2), "MCP")];
+  const baseActor = {
+    authorId: "user-1",
+    authorKind: "agent" as const,
+    surface: "mcp" as const,
+    sessionId: "mcp-session",
+    incarnation: "mcp-incarnation",
+  };
+  for (const surface of ["mcp", "plugin", "api"] as const) {
+    const missing = await authority.applyExternal({
+      artifactId: ARTIFACT,
+      tabId: "main",
+      requestKey: `sync:missing-scopes-${surface}`,
+      actor: { ...baseActor, surface },
+      bases: basesFor(operations),
+      operations,
+    });
+    assert.equal(missing.status, "rejected");
+    if (missing.status === "rejected") assert.equal(missing.reason, "transport_scopes_required");
+  }
+  const readOnly = await authority.applyExternal({
+    artifactId: ARTIFACT,
+    tabId: "main",
+    requestKey: "sync:read-only-scope",
+    actor: { ...baseActor, scopes: ["artifacts:read"] },
+    bases: basesFor(operations),
+    operations,
+  });
+  assert.equal(readOnly.status, "rejected");
+  if (readOnly.status === "rejected") {
+    assert.equal(readOnly.kind, "forbidden");
+    assert.equal(readOnly.reason, "insufficient_scope");
+  }
+  assert.equal(fake.state.commits.length, 0);
+  assert.equal(fake.state.drafts.get("main")?.seq, 0);
+
+  const writeRequest = requestOf({
+    requestKey: "sync:scoped-write",
+    actor: baseActor,
+    operations,
+  });
+  const applied = await authority.applyExternal({
+    artifactId: ARTIFACT,
+    tabId: "main",
+    requestKey: writeRequest.requestKey,
+    actor: { ...baseActor, scopes: ["artifacts:read", "artifacts:write"] },
+    bases: writeRequest.bases,
+    operations: writeRequest.operations as readonly DocV2DocumentOperation[],
+  });
+  assert.equal(applied.status, "applied");
+  assert.equal(fake.state.commits.length, 1);
+  assert.equal(fake.state.drafts.get("main")?.seq, 1);
+
+  const replayMissing = await authority.applyExternal({
+    artifactId: ARTIFACT,
+    tabId: "main",
+    requestKey: writeRequest.requestKey,
+    actor: baseActor,
+    bases: writeRequest.bases,
+    operations: writeRequest.operations as readonly DocV2DocumentOperation[],
+  });
+  assert.equal(replayMissing.status, "rejected");
+  if (replayMissing.status === "rejected") assert.equal(replayMissing.reason, "transport_scopes_required");
+
+  const replayReadOnly = await authority.applyExternal({
+    artifactId: ARTIFACT,
+    tabId: "main",
+    requestKey: writeRequest.requestKey,
+    actor: { ...baseActor, scopes: ["artifacts:read"] },
+    bases: writeRequest.bases,
+    operations: writeRequest.operations as readonly DocV2DocumentOperation[],
+  });
+  assert.equal(replayReadOnly.status, "rejected");
+  if (replayReadOnly.status === "rejected") assert.equal(replayReadOnly.reason, "insufficient_scope");
+
+  const replayWrite = await authority.applyExternal({
+    artifactId: ARTIFACT,
+    tabId: "main",
+    requestKey: writeRequest.requestKey,
+    actor: { ...baseActor, scopes: ["artifacts:read", "artifacts:write"] },
+    bases: writeRequest.bases,
+    operations: writeRequest.operations as readonly DocV2DocumentOperation[],
+  });
+  assert.equal(replayWrite.status, "applied");
+  if (replayWrite.status === "applied") {
+    assert.equal(replayWrite.replayed, true);
+    assert.equal(replayWrite.recovered, true);
+  }
+  assert.equal(fake.state.commits.length, 1);
+  assert.equal(fake.state.drafts.get("main")?.seq, 1);
 });
 
 test("doc v2 sync outbox parsing discards malformed payloads and keeps valid entries", () => {

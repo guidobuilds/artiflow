@@ -11,7 +11,7 @@ import OriginWebSocket from "ws";
 
 import { validateDocV2State, docV2Digest, type DocV2ParagraphNode, type DocV2State } from "@artiflow/domain/doc-v2";
 import { buildAnchorMap, type DocV2DocumentOperation } from "@artiflow/domain/doc-v2-operations";
-import type { DocV2Actor } from "../apps/api/src/domain/documents/doc-v2-persistence.ts";
+import { updateDocV2ProtectedNodes, type DocV2Actor } from "../apps/api/src/domain/documents/doc-v2-persistence.ts";
 
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocV2Store } from "../apps/api/src/adapters/postgres/doc-v2-store.ts";
@@ -361,6 +361,41 @@ test(
           incarnation: "mcp-incarnation",
           scopes: ["artifacts:read", "artifacts:write"],
         };
+        const missingScopesActor: DocV2Actor = {
+          authorId: ownerId,
+          authorKind: "agent",
+          surface: "mcp",
+          sessionId: "mcp-session",
+          incarnation: "mcp-incarnation",
+        };
+        const opsMissingScopes = [insertOp(1, nodeIdOf(6), "Sin scopes", 2)];
+        const missingScopesAck = await harness.rooms.applyExternalDocV2({
+          artifactId,
+          tabId: "main",
+          requestKey: "sync:mcp-no-scopes",
+          actor: missingScopesActor,
+          bases: basesOf(opsMissingScopes),
+          operations: opsMissingScopes,
+        });
+        assert.equal(missingScopesAck.status, "rejected");
+        if (missingScopesAck.status === "rejected") {
+          assert.equal(missingScopesAck.reason, "transport_scopes_required");
+        }
+        const readOnlyScopesAck = await harness.rooms.applyExternalDocV2({
+          artifactId,
+          tabId: "main",
+          requestKey: "sync:mcp-read-only",
+          actor: { ...missingScopesActor, scopes: ["artifacts:read"] },
+          bases: basesOf(opsMissingScopes),
+          operations: opsMissingScopes,
+        });
+        assert.equal(readOnlyScopesAck.status, "rejected");
+        if (readOnlyScopesAck.status === "rejected") {
+          assert.equal(readOnlyScopesAck.kind, "forbidden");
+          assert.equal(readOnlyScopesAck.reason, "insufficient_scope");
+        }
+        assert.equal((await draftState(database, artifactId)).seq, 1, "unauthorized MCP writes never advance seq");
+        assert.equal((await operationRows(database, artifactId)).length, 1);
         const opsAgent = [insertOp(1, nodeIdOf(4), "Agente MCP", 2)];
         const agentAck = await harness.rooms.applyExternalDocV2({
           artifactId,
@@ -695,6 +730,173 @@ test(
         assert.equal((await operationRows(database, artifactId)).length, 2);
         appliedClient.close();
         editorClient.close();
+      } finally {
+        await harness?.close();
+        await database.close().catch(() => undefined);
+      }
+    });
+  },
+);
+test(
+  "B6 scopes and block protections hold through the v2 room and sync authority with migration 0037",
+  { skip: SKIP },
+  async () => {
+    await withDisposableDatabase("b5_permissions", async ({ url }) => {
+      const database = createDatabase(url);
+      let harness: Harness | null = null;
+      try {
+        await migrate(drizzle(database.pool), { migrationsFolder: MIGRATIONS });
+        const ownerId = randomUUID();
+        const editorId = randomUUID();
+        const protectedNode = nodeIdOf(2);
+        const initialState = okState(rawState([paragraph(nodeIdOf(1), "Base"), paragraph(protectedNode, "Final")]));
+        const artifactId = await seedDatabase(database.pool, { owner: ownerId, editor: editorId }, initialState);
+        const columnRows = await database.pool.query<{ column_name: string }>(
+          `select column_name from information_schema.columns
+           where table_name = 'documentDrafts' and column_name = 'protectedNodes'`,
+        );
+        assert.deepEqual(
+          columnRows.rows.map((row) => row.column_name),
+          ["protectedNodes"],
+          "the additive 0037 migration is applied",
+        );
+        const docV2Store = postgresDocV2Store(database);
+        const ownerActor: DocV2Actor = {
+          authorId: ownerId,
+          authorKind: "person",
+          surface: "web",
+          sessionId: "owner-protect",
+          incarnation: "owner-protect-incarnation",
+        };
+        const protection = await updateDocV2ProtectedNodes({
+          store: docV2Store,
+          artifactId,
+          actor: ownerActor,
+          tabId: "main",
+          add: [protectedNode],
+          scopes: undefined,
+        });
+        assert.equal(protection.ok, true);
+        if (!protection.ok) return;
+        assert.deepEqual(protection.value.protectedNodes, [protectedNode]);
+
+        harness = await startHarness(database);
+        const clientA = clientFor({
+          harness,
+          artifactId,
+          userId: ownerId,
+          sessionId: "owner-web",
+          incarnation: "owner-web-incarnation",
+        });
+        await connectAndSync(clientA);
+        const agentActor: DocV2Actor & { scopes: string[] } = {
+          authorId: ownerId,
+          authorKind: "agent",
+          surface: "mcp",
+          sessionId: "mcp-protect",
+          incarnation: "mcp-protect-incarnation",
+          scopes: ["artifacts:read", "artifacts:write"],
+        };
+        const blockedDelete = [
+          {
+            kind: "tab_batch" as const,
+            tabId: "main",
+            baseSeq: 0,
+            operations: [{ op: "delete_node" as const, node: { nodeId: protectedNode } }],
+          },
+        ];
+        const blockedAck = await harness.rooms.applyExternalDocV2({
+          artifactId,
+          tabId: "main",
+          requestKey: "sync:mcp-blocked-delete",
+          actor: agentActor,
+          bases: basesOf(blockedDelete),
+          operations: blockedDelete,
+        });
+        assert.equal(blockedAck.status, "rejected");
+        if (blockedAck.status === "rejected") {
+          assert.equal(blockedAck.kind, "operation_rejected");
+          assert.equal(blockedAck.reason, "block_protected");
+          assert.equal(blockedAck.nodeId, protectedNode);
+        }
+        assert.equal((await draftState(database, artifactId)).seq, 0, "a protected node is never deleted by an agent");
+        assert.equal((await operationRows(database, artifactId)).length, 0);
+        assert.equal(digestOfClient(clientA), docV2Digest(initialState));
+
+        const safeInsert = [insertOp(0, nodeIdOf(3), "Agente seguro", 0)];
+        const safeAck = await harness.rooms.applyExternalDocV2({
+          artifactId,
+          tabId: "main",
+          requestKey: "sync:mcp-safe-insert",
+          actor: agentActor,
+          bases: basesOf(safeInsert),
+          operations: safeInsert,
+        });
+        assert.equal(safeAck.status, "applied");
+        await waitFor(async () => (await draftState(database, artifactId)).seq === 1, "safe agent insert persisted");
+        const afterAgent = await draftState(database, artifactId);
+        await waitFor(
+          () => digestOfClient(clientA) === docV2Digest(afterAgent.state),
+          "client converges on agent insert",
+        );
+
+        clientA.enqueueTabOperations([
+          {
+            op: "replace_range",
+            target: { nodeId: protectedNode },
+            start: 0,
+            end: 5,
+            content: [{ type: "text", text: "Cambio" }],
+          },
+        ]);
+        await waitFor(() => clientA.saveStatus() === "saved", "person can edit a protected node");
+        assert.equal((await draftState(database, artifactId)).seq, 2);
+        const afterPerson = await draftState(database, artifactId);
+        await waitFor(
+          () => digestOfClient(clientA) === docV2Digest(afterPerson.state),
+          "client converges on person edit",
+        );
+        assert.equal(JSON.stringify(afterPerson.state).includes("Cambio"), true);
+
+        const blockedAgentEdit = [
+          {
+            kind: "tab_batch" as const,
+            tabId: "main",
+            baseSeq: 2,
+            operations: [
+              {
+                op: "replace_range" as const,
+                target: { nodeId: protectedNode },
+                start: 0,
+                end: 6,
+                content: [{ type: "text" as const, text: "Agente" }],
+              },
+            ],
+          },
+        ];
+        const blockedEditAck = await harness.rooms.applyExternalDocV2({
+          artifactId,
+          tabId: "main",
+          requestKey: "sync:mcp-blocked-edit",
+          actor: agentActor,
+          bases: basesOf(blockedAgentEdit),
+          operations: blockedAgentEdit,
+        });
+        assert.equal(blockedEditAck.status, "rejected");
+        if (blockedEditAck.status === "rejected") {
+          assert.equal(blockedEditAck.reason, "block_protected");
+          assert.equal(blockedEditAck.nodeId, protectedNode);
+        }
+        assert.equal((await draftState(database, artifactId)).seq, 2);
+        const rows = await operationRows(database, artifactId);
+        assert.deepEqual(
+          rows.map((row) => [row.seq, row.authorId, row.authorKind, row.surface]),
+          [
+            [1, ownerId, "agent", "mcp"],
+            [2, ownerId, "person", "web"],
+          ],
+        );
+        clientA.close();
       } finally {
         await harness?.close();
         await database.close().catch(() => undefined);

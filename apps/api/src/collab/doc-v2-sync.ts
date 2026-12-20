@@ -373,11 +373,28 @@ export function createDocV2SyncAuthority(input: DocV2SyncAuthorityInput): DocV2S
     return null;
   };
 
+  const requireTransportScopes = (request: DocV2SyncRequest, transport: DocV2SyncTransport): DocV2SyncAck | null => {
+    if (transport.surface === "web") return null;
+    if (!Array.isArray(transport.scopes) || transport.scopes.length === 0) {
+      return rejectedAck(request, "forbidden", "transport_scopes_required", {
+        detail: { surface: transport.surface },
+      });
+    }
+    if (transport.scopes.some((scope) => typeof scope !== "string" || scope.length === 0)) {
+      return rejectedAck(request, "validation", "transport_scopes_invalid", {
+        detail: { surface: transport.surface },
+      });
+    }
+    return null;
+  };
+
   const applyRequest = (apply: { request: DocV2SyncRequest; transport: DocV2SyncTransport }): Promise<DocV2SyncAck> => {
     const validated = validateRequestEnvelope(apply.request);
     if (!validated.ok) return Promise.resolve(validated.ack);
     const mismatch = validateActorAgainstTransport(validated.request, apply.transport);
     if (mismatch !== null) return Promise.resolve(mismatch);
+    const scopeFailure = requireTransportScopes(validated.request, apply.transport);
+    if (scopeFailure !== null) return Promise.resolve(scopeFailure);
     const request = validated.request;
     return serialize(request.artifactId, () =>
       applyAuthorized(request, apply.transport).catch((caught) => {
