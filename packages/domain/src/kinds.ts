@@ -47,7 +47,7 @@ export const KIND_CAPABILITIES: Record<ArtifactKind, KindCapabilities> = {
     plural: "Docs",
     icon: "document",
     viewer: "inline-markdown",
-    anchors: ["text-range", "block"],
+    anchors: ["text-range", "block", "doc-v2"],
     comments: true,
     agentWrite: "text-operations",
     titleSource: "first-heading",

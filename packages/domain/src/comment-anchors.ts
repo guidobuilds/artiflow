@@ -3,6 +3,13 @@ import MarkdownIt from "markdown-it";
 import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "./kinds.ts";
 import { frameNodesOf, type Scene, type SceneFrames } from "./scene.ts";
 import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
+import {
+  DOC_V2_COMMENT_ANCHOR_KIND,
+  DOC_V2_COMMENT_QUOTE_LIMIT,
+  docV2CommentTabId,
+  docV2ImageRegionIsValid,
+  type DocV2CommentAnchor,
+} from "./doc-v2-comments.ts";
 
 const quoteMarkdown = new MarkdownIt({ html: true });
 
@@ -41,6 +48,7 @@ export type InteriorPointAnchor = {
   point: { x: number; y: number };
 };
 export type AnyCommentAnchor =
+  | DocV2CommentAnchor
   | TextRangeAnchor
   | BlockAnchor
   | ElementAnchor
@@ -84,6 +92,8 @@ export const INTERIOR_ANCHOR_DIGEST_PATTERN = /^[0-9a-f]{16}$/;
 export const HIDDEN_INTERIOR_LOCATOR = "(hidden)";
 export const isInteriorAnchor = (anchor: unknown): anchor is InteriorPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "interior-point";
+export const isDocV2Anchor = (anchor: unknown): anchor is DocV2CommentAnchor =>
+  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === DOC_V2_COMMENT_ANCHOR_KIND;
 export const redactInteriorAnchor = (anchor: InteriorPointAnchor): InteriorPointAnchor => ({
   ...anchor,
   nodeId: HIDDEN_INTERIOR_LOCATOR,
@@ -289,6 +299,39 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       ratio(candidate.point?.x) &&
       ratio(candidate.point?.y)
     );
+  if (candidate.kind === DOC_V2_COMMENT_ANCHOR_KIND) {
+    const anchor = candidate as DocV2CommentAnchor;
+    if (!docV2CommentTabId(anchor.tabId)) return false;
+    if (!nonEmptyString(anchor.nodeId) || !/^n_[0-9a-f]{32}$/.test(anchor.nodeId)) return false;
+    if (
+      anchor.targetKind !== "text" &&
+      anchor.targetKind !== "line" &&
+      anchor.targetKind !== "cell" &&
+      anchor.targetKind !== "image" &&
+      anchor.targetKind !== "block"
+    )
+      return false;
+    if (typeof anchor.quotedText !== "string" || Array.from(anchor.quotedText).length > DOC_V2_COMMENT_QUOTE_LIMIT)
+      return false;
+    if (anchor.targetKind === "text")
+      return (
+        nonNegativeInteger(anchor.start) &&
+        nonNegativeInteger(anchor.end) &&
+        anchor.start < anchor.end &&
+        nonEmptyString(anchor.quotedText)
+      );
+    if (anchor.targetKind === "line")
+      return (
+        positiveInteger(anchor.line) &&
+        nonNegativeInteger(anchor.start ?? 0) &&
+        nonNegativeInteger(anchor.end ?? 1) &&
+        (anchor.start ?? 0) < (anchor.end ?? 1) &&
+        nonEmptyString(anchor.quotedText)
+      );
+    if (anchor.targetKind === "image" && anchor.region !== undefined && !docV2ImageRegionIsValid(anchor.region))
+      return false;
+    return true;
+  }
   return false;
 }
 

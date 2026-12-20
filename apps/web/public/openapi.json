@@ -1718,6 +1718,103 @@
         }
       }
     },
+    "/artifacts/{artifactId}/comments/participants": {
+      "get": {
+        "operationId": "listCommentParticipants",
+        "summary": "List comment participants",
+        "description": "Returns the active accounts that own, authored, were mentioned in, were assigned to or read the comment threads of this artifact.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The comment participants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentParticipants"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact is unknown, deleted or not visible to this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/artifacts/{artifactId}/scene/system": {
       "get": {
         "operationId": "getSceneSystem",
@@ -3360,6 +3457,141 @@
       }
     },
     "/artifacts/{artifactId}/comments/{commentId}": {
+      "patch": {
+        "operationId": "updateComment",
+        "summary": "Edit a comment",
+        "description": "Replaces the body of a comment or reply authored by the caller, recalculates its mentions and records editedAt.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new body of the comment or reply.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCommentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The edited comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is missing, empty or mentions an unknown account (body_required, unknown_mention).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteComment",
         "summary": "Delete a comment",
@@ -3448,6 +3680,513 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/assign": {
+      "post": {
+        "operationId": "assignComment",
+        "summary": "Assign a comment thread",
+        "description": "Sets or clears the assignee of a root comment. A non-null assignee must be an active account; assignment never grants artifact access.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The account id to assign, or null to leave the thread unassigned.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCommentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The assigned comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "assigneeId is missing, unknown or not allowed on a reply (invalid_assignee, unknown_assignee, root_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/reactions": {
+      "post": {
+        "operationId": "reactToComment",
+        "summary": "Toggle a reaction",
+        "description": "Adds or removes the caller's reaction with the given emoji on a comment and returns the summary.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The emoji to toggle, up to 32 code points.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentReactionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The comment id and the summarized reactions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentReactions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The emoji is missing or not acceptable (invalid_emoji).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/read": {
+      "post": {
+        "operationId": "markCommentRead",
+        "summary": "Mark a comment thread read",
+        "description": "Records a read receipt for the caller on a root comment and its replies, or on one reply.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The read comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/relink": {
+      "post": {
+        "operationId": "relinkComment",
+        "summary": "Relink a comment anchor",
+        "description": "Moves a root doc-v2 comment anchor to a new target on the current draft, clearing its orphan state.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new doc-v2 anchor target.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelinkCommentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The relinked comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The anchor is missing, invalid or does not match the current draft (invalid_anchor, unknown_node, anchor_mismatch).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tab has no doc-v2 draft or the comment is a reply (root_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
                 }
               }
             }
@@ -5351,6 +6090,92 @@
                           "properties": {
                             "kind": {
                               "type": "string",
+                              "const": "doc-v2"
+                            },
+                            "tabId": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                            },
+                            "nodeId": {
+                              "type": "string",
+                              "pattern": "^n_[0-9a-f]{32}$"
+                            },
+                            "targetKind": {
+                              "type": "string",
+                              "enum": [
+                                "text",
+                                "line",
+                                "cell",
+                                "image",
+                                "block"
+                              ]
+                            },
+                            "start": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "end": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "line": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "region": {
+                              "type": "object",
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "width": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "height": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                }
+                              },
+                              "required": [
+                                "x",
+                                "y",
+                                "width",
+                                "height"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "quotedText": {
+                              "type": "string",
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "tabId",
+                            "nodeId",
+                            "targetKind",
+                            "quotedText"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
                               "const": "block"
                             },
                             "blockId": {
@@ -5688,6 +6513,100 @@
                 "canDelete": {
                   "type": "boolean"
                 },
+                "editedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "assignee": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "image"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mentions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "image": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "image"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "reactions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "emoji": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "reacted": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "emoji",
+                      "count",
+                      "reacted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "read": {
+                  "type": "boolean"
+                },
                 "replies": {
                   "type": "array",
                   "items": {
@@ -5767,6 +6686,92 @@
                                   "startCol",
                                   "endLine",
                                   "endCol",
+                                  "quotedText"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "doc-v2"
+                                  },
+                                  "tabId": {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                                  },
+                                  "nodeId": {
+                                    "type": "string",
+                                    "pattern": "^n_[0-9a-f]{32}$"
+                                  },
+                                  "targetKind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "text",
+                                      "line",
+                                      "cell",
+                                      "image",
+                                      "block"
+                                    ]
+                                  },
+                                  "start": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "end": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "line": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "region": {
+                                    "type": "object",
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "width": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "height": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "x",
+                                      "y",
+                                      "width",
+                                      "height"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "quotedText": {
+                                    "type": "string",
+                                    "maxLength": 2000
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "tabId",
+                                  "nodeId",
+                                  "targetKind",
                                   "quotedText"
                                 ],
                                 "additionalProperties": false
@@ -6112,6 +7117,100 @@
                       },
                       "canDelete": {
                         "type": "boolean"
+                      },
+                      "editedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "assignee": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "image": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "image"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "mentions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "image"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "reactions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "emoji": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "reacted": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "emoji",
+                            "count",
+                            "reacted"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "read": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -6128,6 +7227,9 @@
                   }
                 },
                 "orphaned": {
+                  "type": "boolean"
+                },
+                "unread": {
                   "type": "boolean"
                 },
                 "tabId": {
@@ -6203,6 +7305,92 @@
                   "startCol",
                   "endLine",
                   "endCol",
+                  "quotedText"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "doc-v2"
+                  },
+                  "tabId": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+                  },
+                  "nodeId": {
+                    "type": "string",
+                    "pattern": "^n_[0-9a-f]{32}$"
+                  },
+                  "targetKind": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "line",
+                      "cell",
+                      "image",
+                      "block"
+                    ]
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "end": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "region": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "width": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "height": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "width",
+                      "height"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "quotedText": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "kind",
+                  "tabId",
+                  "nodeId",
+                  "targetKind",
                   "quotedText"
                 ],
                 "additionalProperties": false
@@ -6541,6 +7729,30 @@
           "expectedRevisionId": {
             "type": "string",
             "minLength": 1
+          },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "mentionIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6558,6 +7770,225 @@
         },
         "required": [
           "id"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateCommentRequest": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "AssignCommentRequest": {
+        "type": "object",
+        "properties": {
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assigneeId"
+        ],
+        "additionalProperties": false
+      },
+      "CommentReactionRequest": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "emoji"
+        ],
+        "additionalProperties": false
+      },
+      "CommentReactions": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emoji": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "reacted": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "emoji",
+                "count",
+                "reacted"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "reactions"
+        ],
+        "additionalProperties": false
+      },
+      "RelinkCommentRequest": {
+        "type": "object",
+        "properties": {
+          "anchor": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "doc-v2"
+              },
+              "tabId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+              },
+              "nodeId": {
+                "type": "string",
+                "pattern": "^n_[0-9a-f]{32}$"
+              },
+              "targetKind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "line",
+                  "cell",
+                  "image",
+                  "block"
+                ]
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "region": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              },
+              "quotedText": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "kind",
+              "tabId",
+              "nodeId",
+              "targetKind",
+              "quotedText"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "anchor"
+        ],
+        "additionalProperties": false
+      },
+      "CommentParticipants": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "image"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "users"
         ],
         "additionalProperties": false
       },

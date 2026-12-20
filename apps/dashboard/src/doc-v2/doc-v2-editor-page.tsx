@@ -38,7 +38,7 @@ import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
-import { saveDocV2Protection } from "./doc-v2-api.ts";
+import { saveDocV2Protection, uploadDocV2ImageAsset } from "./doc-v2-api.ts";
 import {
   DocV2LocalOutbox,
   browserDocV2LocalStorage,
@@ -48,6 +48,7 @@ import {
 import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
 import { docV2Clipboard } from "./doc-v2-clipboard.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
+import { DocV2Comments } from "./doc-v2-comments.tsx";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,
@@ -56,6 +57,7 @@ import {
   duplicateBlocks,
   formatBlocks,
   insertBlockAfter,
+  insertImageBlockAfter,
   insertIndexAfter,
   insertReferenceAfter,
   moveBlocks,
@@ -81,6 +83,7 @@ import {
 import { DocV2RichInsertDialog, type RichInsertPayload } from "./doc-v2-rich.tsx";
 import {
   DocV2Header,
+  DocV2InsertImageDialog,
   DocV2InsertTableDialog,
   DocV2SelectionBar,
   DocV2SlashMenu,
@@ -452,6 +455,7 @@ const defaultCoordinatorSnapshot = (state: DocV2State): DocV2CoordinatorSnapshot
   rejected: false,
   rejectedReason: null,
   localState: state,
+  serverSeq: 0,
   synced: false,
 });
 
@@ -629,6 +633,7 @@ export function DocV2EditorPage({
     | { mode: "inline"; kind: "date" | "mention" | "localSelect" }
     | null
   >(null);
+  const [imageDialog, setImageDialog] = useState<{ afterId: string | null } | null>(null);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -737,13 +742,14 @@ export function DocV2EditorPage({
         undo: () => callbacksRef.current.undo(),
         redo: () => callbacksRef.current.redo(),
         link: () => callbacksRef.current.openLink(),
+        imageSrc: (sha256) => `/artifact/${encodeURIComponent(artifactId)}/asset/${sha256}`,
       }),
       docV2LinkNavigation({ editable: () => editableNowRef.current }),
       docV2Clipboard({ editable: () => editableNowRef.current }),
       protectionExtension,
       reservationExtension,
     ],
-    [protectionExtension, reservationExtension],
+    [artifactId, protectionExtension, reservationExtension],
   );
 
   const initialEditorContent = useMemo(() => docV2StateToEditorJson(initialDocument.doc), [initialDocument.doc]);
@@ -933,6 +939,7 @@ export function DocV2EditorPage({
     setSlashState(null);
     setTableMenu(null);
     setTableDialog(null);
+    setImageDialog(null);
     setSelectedBlocks([]);
     setSelectionAnchor(null);
   }, [readOnlyView, setSlashState]);
@@ -1707,7 +1714,7 @@ export function DocV2EditorPage({
   };
 
   const insertWithFocus = useCallback(
-    (afterId: string | null, kind: InsertItemId): void => {
+    (afterId: string | null, kind: Exclude<InsertItemId, "image">): void => {
       if (!editableNow || isRichInsertId(kind)) return;
       runAction((state) => insertBlockAfter(state, afterId, kind, { replaceEmpty: true }), { focusNew: true });
     },
@@ -1729,10 +1736,34 @@ export function DocV2EditorPage({
         setRichDialog({ mode: "block", afterId, kind });
         return;
       }
+      if (kind === "image") {
+        setImageDialog({ afterId });
+        return;
+      }
       insertWithFocus(afterId, kind);
     },
     [editableNow, insertWithFocus],
   );
+
+  const submitImageDialog = async (file: File, alt: string): Promise<string | null> => {
+    const pending = imageDialog;
+    if (pending === null || !editableNow) return "The image could not be inserted in the current editor state.";
+    const uploaded = await uploadDocV2ImageAsset(artifactId, file);
+    if (!uploaded.ok) {
+      if (uploaded.error === "unsupported_content_type") return "Choose a PNG, JPEG, GIF or WebP image.";
+      if (uploaded.error === "too_large") return "That image is larger than the asset limit.";
+      return `Could not upload the image (${uploaded.error}).`;
+    }
+    setImageDialog(null);
+    const currentEditor = editorRef.current;
+    if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+    runAction(
+      (state) =>
+        insertImageBlockAfter(state, pending.afterId, { sha256: uploaded.sha256, alt }, { replaceEmpty: true }),
+      { focusNew: true },
+    );
+    return null;
+  };
 
   const insertAfterActive = (kind: InsertItemId): void => {
     requestInsert(activeBlockId, kind);
@@ -2874,6 +2905,16 @@ export function DocV2EditorPage({
           }}
         />
       ) : null}
+      {imageDialog !== null && !readOnlyView ? (
+        <DocV2InsertImageDialog
+          onInsert={submitImageDialog}
+          onCancel={() => {
+            setImageDialog(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+        />
+      ) : null}
       {tableMenu !== null && !readOnlyView ? (
         <DocV2TableMenu
           x={tableMenu.x}
@@ -2887,6 +2928,18 @@ export function DocV2EditorPage({
           }}
         />
       ) : null}
+      <DocV2Comments
+        artifactId={artifactId}
+        tabId={tabId}
+        revisionId={initialDocument.revisionId}
+        canCreate={(role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed}
+        commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
+        editor={editor}
+        state={localState}
+        documentSeq={coordinatorSnapshot.serverSeq}
+        currentUserId={sessionUser?.id ?? null}
+        onNotice={setNotice}
+      />
     </div>
   );
 

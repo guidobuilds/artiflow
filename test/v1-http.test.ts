@@ -49,6 +49,7 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
     "/api/artifacts/11111111-1111-4111-8111-111111111111/document",
     "/api/artifacts/11111111-1111-4111-8111-111111111111/revisions",
     "/api/artifacts/11111111-1111-4111-8111-111111111111/comments",
+    "/api/artifacts/11111111-1111-4111-8111-111111111111/comments/participants",
   ]) {
     assert.equal(requiredScope("GET", path), "artifacts:read", path);
   }
@@ -67,9 +68,20 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
     "comments:write",
   );
   assert.equal(
+    requiredScope("PATCH", "/api/artifacts/11111111-1111-4111-8111-111111111111/comments/c1"),
+    "comments:write",
+  );
+  assert.equal(
     requiredScope("DELETE", "/api/artifacts/11111111-1111-4111-8111-111111111111/comments/c1"),
     "comments:write",
   );
+  for (const action of ["assign", "reactions", "read", "relink"]) {
+    assert.equal(
+      requiredScope("POST", `/api/artifacts/11111111-1111-4111-8111-111111111111/comments/c1/${action}`),
+      "comments:write",
+      action,
+    );
+  }
   assert.equal(requiredScope("GET", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares"), "shares:manage");
   assert.equal(requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares"), "shares:manage");
   assert.equal(

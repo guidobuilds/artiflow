@@ -146,7 +146,7 @@ export type {
   DocV2TabResult,
   DocV2TabSnapshot,
 } from "./doc-v2-operations-types.ts";
-export { buildAnchorMap, diffAnchors, removeAnchorsForNodes } from "./doc-v2-operations-anchors.ts";
+export { buildAnchorMap, diffAnchors, removeAnchorsForNodes, validateAnchors } from "./doc-v2-operations-anchors.ts";
 export {
   documentDigestOf,
   idempotencyKeyOf,

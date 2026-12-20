@@ -11,9 +11,15 @@ import {
   v1ArtifactUpdateRequestSchema,
 } from "@artiflow/contracts/artifacts";
 import {
+  assignCommentRequestSchema,
   commentListResponseSchema,
   commentMutationResponseSchema,
+  commentParticipantsResponseSchema,
+  commentReactionRequestSchema,
+  commentReactionsResponseSchema,
   createCommentRequestSchema,
+  relinkCommentRequestSchema,
+  updateCommentRequestSchema,
 } from "@artiflow/contracts/comments";
 import {
   documentResponseSchema,
@@ -263,6 +269,12 @@ const schemas: Record<string, JsonObject> = {
   CommentList: jsonSchema(commentListResponseSchema),
   CreateCommentRequest: jsonSchema(createCommentRequestSchema),
   CommentMutation: jsonSchema(commentMutationResponseSchema),
+  UpdateCommentRequest: jsonSchema(updateCommentRequestSchema),
+  AssignCommentRequest: jsonSchema(assignCommentRequestSchema),
+  CommentReactionRequest: jsonSchema(commentReactionRequestSchema),
+  CommentReactions: jsonSchema(commentReactionsResponseSchema),
+  RelinkCommentRequest: jsonSchema(relinkCommentRequestSchema),
+  CommentParticipants: jsonSchema(commentParticipantsResponseSchema),
   ShareList: jsonSchema(shareListResponseSchema),
   CreateShareRequest: jsonSchema(createShareRequestSchema),
   UpdateShareRoleRequest: jsonSchema(updateShareRoleRequestSchema),
@@ -867,6 +879,21 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "500": internalError(),
         },
       };
+    case "GET /api/artifacts/:id/comments/participants":
+      return {
+        operationId: "listCommentParticipants",
+        summary: "List comment participants",
+        description:
+          "Returns the active accounts that own, authored, were mentioned in, were assigned to or read the comment threads of this artifact.",
+        tags: ["Comments"],
+        responses: {
+          "200": jsonResponse("The comment participants.", "CommentParticipants"),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound(),
+          "500": internalError(),
+        },
+      };
     case "POST /api/artifacts/:id/comments":
       return {
         operationId: "createComment",
@@ -947,6 +974,117 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "403": insufficientScope(),
           "403_forbidden": jsonResponse("The caller cannot resolve comments on this artifact.", "Error"),
           "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "PATCH /api/artifacts/:id/comments/:cid":
+      return {
+        operationId: "updateComment",
+        summary: "Edit a comment",
+        description:
+          "Replaces the body of a comment or reply authored by the caller, recalculates its mentions and records editedAt.",
+        tags: ["Comments"],
+        body: {
+          schema: "UpdateCommentRequest",
+          required: true,
+          description: "The new body of the comment or reply.",
+        },
+        responses: {
+          "200": jsonResponse("The edited comment id.", "CommentMutation"),
+          "400": invalidRequest(
+            "The body is missing, empty or mentions an unknown account (body_required, unknown_mention).",
+          ),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller did not author this comment.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "413": tooLarge(),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/assign":
+      return {
+        operationId: "assignComment",
+        summary: "Assign a comment thread",
+        description:
+          "Sets or clears the assignee of a root comment. A non-null assignee must be an active account; assignment never grants artifact access.",
+        tags: ["Comments"],
+        body: {
+          schema: "AssignCommentRequest",
+          required: true,
+          description: "The account id to assign, or null to leave the thread unassigned.",
+        },
+        responses: {
+          "200": jsonResponse("The assigned comment id.", "CommentMutation"),
+          "400": invalidRequest(
+            "assigneeId is missing, unknown or not allowed on a reply (invalid_assignee, unknown_assignee, root_required).",
+          ),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/reactions":
+      return {
+        operationId: "reactToComment",
+        summary: "Toggle a reaction",
+        description: "Adds or removes the caller's reaction with the given emoji on a comment and returns the summary.",
+        tags: ["Comments"],
+        body: {
+          schema: "CommentReactionRequest",
+          required: true,
+          description: "The emoji to toggle, up to 32 code points.",
+        },
+        responses: {
+          "200": jsonResponse("The comment id and the summarized reactions.", "CommentReactions"),
+          "400": invalidRequest("The emoji is missing or not acceptable (invalid_emoji)."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/read":
+      return {
+        operationId: "markCommentRead",
+        summary: "Mark a comment thread read",
+        description: "Records a read receipt for the caller on a root comment and its replies, or on one reply.",
+        tags: ["Comments"],
+        responses: {
+          "200": jsonResponse("The read comment id.", "CommentMutation"),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/relink":
+      return {
+        operationId: "relinkComment",
+        summary: "Relink a comment anchor",
+        description:
+          "Moves a root doc-v2 comment anchor to a new target on the current draft, clearing its orphan state.",
+        tags: ["Comments"],
+        body: {
+          schema: "RelinkCommentRequest",
+          required: true,
+          description: "The new doc-v2 anchor target.",
+        },
+        responses: {
+          "200": jsonResponse("The relinked comment id.", "CommentMutation"),
+          "400": invalidRequest(
+            "The anchor is missing, invalid or does not match the current draft (invalid_anchor, unknown_node, anchor_mismatch).",
+          ),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "409": conflict("The tab has no doc-v2 draft or the comment is a reply (root_required)."),
+          "413": tooLarge(),
           "500": internalError(),
         },
       };

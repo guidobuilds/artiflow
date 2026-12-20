@@ -47,6 +47,7 @@ export type DocV2CoordinatorSnapshot = {
   rejected: boolean;
   rejectedReason: string | null;
   localState: DocV2State;
+  serverSeq: number;
   synced: boolean;
 };
 
@@ -137,6 +138,7 @@ export class DocV2SyncCoordinator {
       rejected: this.rejected,
       rejectedReason: this.rejectedReason,
       localState: this.editorState,
+      serverSeq: this.serverSeq,
       synced: !localPending && !queuedPending && this.conflicts.length === 0,
     };
   }

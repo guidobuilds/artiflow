@@ -161,7 +161,12 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["tabId", false],
       ["revisionId", false],
       ["resolvedBy", false],
+      ["assigneeId", false],
       ["body", true],
+      ["mentions", true],
+      ["reactions", true],
+      ["readBy", true],
+      ["editedAt", false],
       ["resolvedAt", false],
       ["createdAt", true],
       ["updatedAt", true],
@@ -870,7 +875,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 41, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 42, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -878,7 +883,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [40, "0040_docs_v2_tab_trash"],
+    [41, "0041_docs_v2_comments"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -1363,5 +1368,78 @@ test("the 0040 migration only adds the tab trash table, its keys and its index",
     Object.hasOwn(provenance.tables["public.documentDrafts"]?.columns ?? {}, "provenance"),
     true,
     "the provenance snapshot keeps its draft provenance column",
+  );
+});
+
+test("the comments collaboration migration adds thread metadata and widens the doc-v2 anchor kind additively", () => {
+  const migration = readFileSync(new URL("0041_docs_v2_comments.sql", drizzleDir), "utf8");
+  assert.deepEqual(statementsOf(migration), [
+    `ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";`,
+    `ALTER TABLE "artifactComments" ADD COLUMN "assigneeId" text;`,
+    `ALTER TABLE "artifactComments" ADD COLUMN "mentions" jsonb DEFAULT '[]'::jsonb NOT NULL;`,
+    `ALTER TABLE "artifactComments" ADD COLUMN "reactions" jsonb DEFAULT '[]'::jsonb NOT NULL;`,
+    `ALTER TABLE "artifactComments" ADD COLUMN "readBy" jsonb DEFAULT '[]'::jsonb NOT NULL;`,
+    `ALTER TABLE "artifactComments" ADD COLUMN "editedAt" timestamp with time zone;`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_assigneeId_user_id_fk" FOREIGN KEY ("assigneeId") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_mentions_array_check" CHECK (jsonb_typeof("mentions") = 'array');`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_reactions_array_check" CHECK (jsonb_typeof("reactions") = 'array');`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_readBy_array_check" CHECK (jsonb_typeof("readBy") = 'array');`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_reply_assignee_check" CHECK ("parentId" is null or "assigneeId" is null);`,
+    `ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('text-range', 'doc-v2', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point'));`,
+  ]);
+  assert.equal(
+    /^(DELETE|UPDATE|INSERT|TRUNCATE)\b/im.test(migration),
+    false,
+    "existing comment rows are never rewritten or lost",
+  );
+  assert.equal(/^DROP TABLE\b/im.test(migration), false, "no stored conversation table is dropped");
+  assert.equal(
+    /ALTER TABLE "artifactComments" DROP COLUMN\b/im.test(migration),
+    false,
+    "no stored conversation column is dropped",
+  );
+  assert.equal(
+    (migration.match(/DROP CONSTRAINT/g) ?? []).length,
+    1,
+    "the only drop retires the superseded anchor-kind constraint",
+  );
+  for (const column of ["mentions", "reactions", "readBy"] as const) {
+    const declared = columnsOf("artifactComments").get(column);
+    assert.equal(declared?.notNull, true, `${column} defaults to an empty array for existing rows`);
+  }
+  assert.equal(columnsOf("artifactComments").get("assigneeId")?.notNull, false);
+  assert.equal(columnsOf("artifactComments").get("editedAt")?.notNull, false);
+  for (const constraint of [
+    "artifactComments_mentions_array_check",
+    "artifactComments_reactions_array_check",
+    "artifactComments_readBy_array_check",
+    "artifactComments_reply_assignee_check",
+  ])
+    assert.ok(checkNames("artifactComments").includes(constraint), constraint);
+  const snapshot = JSON.parse(readFileSync(new URL("meta/0041_snapshot.json", drizzleDir), "utf8")) as {
+    id: string;
+    prevId: string;
+    tables: Record<string, { columns: Record<string, unknown>; checkConstraints: Record<string, unknown> }>;
+  };
+  const previous = JSON.parse(readFileSync(new URL("meta/0040_snapshot.json", drizzleDir), "utf8")) as { id: string };
+  assert.equal(snapshot.prevId, previous.id, "the snapshot chains onto 0040");
+  assert.equal(Object.hasOwn(snapshot.tables, "public.documentTabTrash"), true, "the snapshot keeps the tab trash table");
+  assert.equal(
+    Object.hasOwn(
+      (snapshot.tables["public.documentDrafts"]?.columns ?? {}) as Record<string, unknown>,
+      "provenance",
+    ),
+    true,
+    "the snapshot keeps the draft provenance column",
+  );
+  assert.ok(
+    Object.hasOwn(snapshot.tables["public.artifactComments"]?.columns ?? {}, "assigneeId"),
+    "the snapshot carries the collaboration columns",
+  );
+  assert.ok(
+    Object.hasOwn(
+      snapshot.tables["public.artifactComments"]?.checkConstraints ?? {},
+      "artifactComments_anchor_kind_check",
+    ),
   );
 });

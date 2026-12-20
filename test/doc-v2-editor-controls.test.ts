@@ -13,7 +13,7 @@ import {
   normalizeLinkHref,
   STYLE_ITEMS,
 } from "../apps/dashboard/src/doc-v2/doc-v2-controls.ts";
-import { insertBlockAfter, setBlocksType } from "../apps/dashboard/src/doc-v2/doc-v2-actions.ts";
+import { insertBlockAfter, insertImageBlockAfter, setBlocksType } from "../apps/dashboard/src/doc-v2/doc-v2-actions.ts";
 import {
   DocV2LocalHistory,
   changeBetween,
@@ -50,6 +50,8 @@ test("style and insert menus expose every heading level with synchronized labels
   for (let level = 1; level <= 6; level += 1) {
     assert.ok(insertLabels.includes(`Heading ${level}`), `Insert offers Heading ${level}`);
   }
+  assert.ok(insertLabels.includes("Image"), "Insert offers Image");
+  assert.equal(insertLabels.indexOf("Image") > insertLabels.indexOf("Table"), true);
   assert.equal(blockLabelOf({ type: "heading", attrs: { level: 4 } }), "Heading 4");
   assert.equal(blockLabelOf({ type: "heading", attrs: { level: 1 } }), "Heading 1");
 });
@@ -295,4 +297,25 @@ test("editing mode exposes textbox attributes and reading mode exposes a readonl
   assert.equal(editorAriaAttributes(false)["aria-readonly"], undefined);
   assert.equal(editorAriaAttributes(true).role, "document");
   assert.equal(editorAriaAttributes(true)["aria-readonly"], "true");
+});
+
+test("image insertion creates a validated asset node and replaces an empty paragraph", () => {
+  const state = stateOf([paragraph(id(1), "")]);
+  const inserted = insertImageBlockAfter(
+    state,
+    id(1),
+    { sha256: "a".repeat(64), alt: "Cafeteria" },
+    { replaceEmpty: true },
+  );
+  assert.equal(inserted.ok, true, inserted.ok ? "" : inserted.reason);
+  if (!inserted.ok) return;
+  assert.equal(inserted.value.doc.content.length, 1);
+  const node = inserted.value.doc.content[0] as { type: string; attrs: Record<string, unknown> };
+  assert.equal(node.type, "image");
+  assert.equal(node.attrs.sha256, "a".repeat(64));
+  assert.equal(node.attrs.alt, "Cafeteria");
+  assert.equal(node.attrs.kind, "asset");
+  assert.equal(inserted.newNodeId, node.attrs.nodeId);
+  const invalid = insertImageBlockAfter(state, null, { sha256: "not-a-sha", alt: "x" });
+  assert.equal(invalid.ok, false);
 });

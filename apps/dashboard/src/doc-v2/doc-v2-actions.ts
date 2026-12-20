@@ -383,17 +383,12 @@ const buildInsertNode = (
 const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
   node !== undefined && node.type === "paragraph" && textContent(node) === "" && (node.content?.length ?? 0) === 0;
 
-export function insertBlockAfter(
+const insertPreparedNode = (
   state: DocV2State,
   afterNodeId: string | null,
-  kind: BlockInsertKind | "callout" | "toggle",
-  options: {
-    replaceEmpty?: boolean;
-    callout?: { kind: string; title: string | null };
-    toggle?: { title: string; open: boolean };
-  } = {},
-): BlockActionResult {
-  const mint = createDocV2NodeMint(state);
+  node: LooseNode,
+  options: { replaceEmpty?: boolean } = {},
+): BlockActionResult => {
   const blocks = topBlocks(state);
   let insertAt = blocks.length;
   let replace = false;
@@ -405,6 +400,24 @@ export function insertBlockAfter(
       replace = true;
     } else insertAt = index + 1;
   }
+  const newNodeId = idOf(node);
+  if (replace) blocks.splice(insertAt, 1, node);
+  else blocks.splice(insertAt, 0, node);
+  const result = finish(blocks);
+  return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
+};
+
+export function insertBlockAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  kind: BlockInsertKind | "callout" | "toggle",
+  options: {
+    replaceEmpty?: boolean;
+    callout?: { kind: string; title: string | null };
+    toggle?: { title: string; open: boolean };
+  } = {},
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
   const node: LooseNode =
     kind === "index"
       ? createDocV2IndexBlock({
@@ -414,11 +427,7 @@ export function insertBlockAfter(
           mintNodeId: mint,
         })
       : buildInsertNode(kind, mint, options);
-  const newNodeId = idOf(node);
-  if (replace) blocks.splice(insertAt, 1, node);
-  else blocks.splice(insertAt, 0, node);
-  const result = finish(blocks);
-  return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
+  return insertPreparedNode(state, afterNodeId, node, options);
 }
 
 export function insertReferenceAfter(
@@ -456,17 +465,6 @@ export function insertIndexAfter(
   options: { replaceEmpty?: boolean; tabs?: readonly { tabId: string; state: DocV2State }[]; tabId?: string } = {},
 ): BlockActionResult {
   const mint = createDocV2NodeMint(state);
-  const blocks = topBlocks(state);
-  let insertAt = blocks.length;
-  let replace = false;
-  if (afterNodeId !== null) {
-    const index = blocks.findIndex((block) => idOf(block) === afterNodeId);
-    if (index === -1) insertAt = blocks.length;
-    else if (options.replaceEmpty === true && isEmptyParagraph(blocks[index])) {
-      insertAt = index;
-      replace = true;
-    } else insertAt = index + 1;
-  }
   const entries = docV2IndexEntries(state, config, {
     ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
     ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
@@ -477,11 +475,33 @@ export function insertIndexAfter(
     entries,
     mintNodeId: mint,
   });
-  const newNodeId = idOf(node);
-  if (replace) blocks.splice(insertAt, 1, node);
-  else blocks.splice(insertAt, 0, node);
-  const result = finish(blocks);
-  return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
+  return insertPreparedNode(state, afterNodeId, node, options);
+}
+
+export function insertImageBlockAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  image: { sha256: string; alt: string },
+  options: { replaceEmpty?: boolean } = {},
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
+  return insertPreparedNode(
+    state,
+    afterNodeId,
+    {
+      type: "image",
+      attrs: {
+        nodeId: mint(),
+        kind: "asset",
+        sha256: image.sha256,
+        alt: image.alt,
+        caption: null,
+        width: null,
+        alignment: null,
+      },
+    },
+    options,
+  );
 }
 
 const remapCopy = (node: LooseNode, mint: () => string, map: Map<string, string>): LooseNode => {

@@ -79,3 +79,43 @@ export async function saveDocV2Protection(
     protectedNodes: body.protectedNodes.filter((entry): entry is string => typeof entry === "string"),
   };
 }
+
+export type DocV2ImageUploadResult =
+  { ok: true; sha256: string; contentType: string } | { ok: false; status: number; error: string };
+
+export async function uploadDocV2ImageAsset(artifactId: string, file: File): Promise<DocV2ImageUploadResult> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/assets`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "content-type": file.type, accept: "application/json", origin: window.location.origin },
+      body: await file.arrayBuffer(),
+    });
+  } catch {
+    return { ok: false, status: 0, error: "network" };
+  }
+  let payload: unknown = null;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    payload = null;
+  }
+  const body = isRecord(payload) ? payload : {};
+  if (!response.ok) {
+    return {
+      ok: false,
+      status: response.status,
+      error: typeof body.error === "string" ? body.error : "upload_failed",
+    };
+  }
+  if (typeof body.id !== "string" || !/^[0-9a-f]{64}$/.test(body.id)) {
+    return { ok: false, status: response.status, error: "unreadable_answer" };
+  }
+  return {
+    ok: true,
+    sha256: body.id,
+    contentType: typeof body.contentType === "string" ? body.contentType : file.type,
+  };
+}

@@ -3229,6 +3229,21 @@ mark.viewer-comment-mark-resolved {
   align-items: flex-end;
   text-align: right;
 }
+.docv2-editor-content figure.docv2-image-figure {
+  margin: 0 0 16px;
+}
+.docv2-editor-content figure.docv2-image-figure[data-alignment="center"] {
+  text-align: center;
+}
+.docv2-editor-content figure.docv2-image-figure[data-alignment="right"] {
+  text-align: right;
+}
+.docv2-image-asset {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
 .docv2-image-badge {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -3237,6 +3252,38 @@ mark.viewer-comment-mark-resolved {
 .docv2-image-alt {
   font-size: 13px;
   color: var(--fg-muted);
+}
+.docv2-image-dialog .docv2-table-dialog-field input[type="file"] {
+  width: 176px;
+}
+.docv2-image-region-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 320px;
+  max-width: 100%;
+  height: 180px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.docv2-image-region-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.docv2-image-region-selection {
+  position: absolute;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  pointer-events: none;
 }
 .docv2-editor-content figcaption {
   font-size: 12px;

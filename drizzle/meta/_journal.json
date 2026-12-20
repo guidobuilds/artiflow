@@ -288,6 +288,13 @@
       "when": 1797799917590,
       "tag": "0040_docs_v2_tab_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797803229940,
+      "tag": "0041_docs_v2_comments",
+      "breakpoints": true
     }
   ]
 }

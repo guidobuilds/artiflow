@@ -9,7 +9,7 @@ import {
   documentTabs,
   documentV2Requests,
 } from "./db/artifact-schema.ts";
-import type { AppDb, Database } from "./db/client.ts";
+import type { AppDb, AppTx, Database } from "./db/client.ts";
 import { canonicalJsonValue, type DocV2State } from "@artiflow/domain/doc-v2";
 import {
   authorizeDocV2Access,
@@ -28,6 +28,8 @@ import type {
   DocV2StoredDraft,
 } from "../../domain/documents/doc-v2-persistence.ts";
 import { normalizeDocV2Provenance } from "../../domain/documents/doc-v2-provenance.ts";
+import { anchoredComments, setCommentAnchor } from "./comments-repo.ts";
+import { retargetDocV2CommentAnchor } from "../../domain/comments/doc-v2-comment-support.ts";
 import { user } from "./db/schema.ts";
 import type {
   DocV2Anchor as DocV2AnchorType,
@@ -147,6 +149,27 @@ const draftRowOf = (row: {
 });
 
 const LOCKABLE_ORDER = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+
+const syncCommentAnchorsForTabs = async (
+  tx: AppTx,
+  artifactId: string,
+  tabs: readonly DocV2CommitInput["affectedTabs"][number][],
+): Promise<void> => {
+  const rows = await anchoredComments(tx, artifactId);
+  if (rows.length === 0) return;
+  const storedById = new Map(rows.map((row) => [row.id, row.anchor] as const));
+  for (const tab of tabs) {
+    for (const anchor of tab.anchors) {
+      const stored = storedById.get(anchor.id);
+      if (stored === undefined) continue;
+      const next = retargetDocV2CommentAnchor(stored, anchor);
+      if (next === null) continue;
+      if (canonicalJsonValue(stored) === canonicalJsonValue(next)) continue;
+      await setCommentAnchor(tx, anchor.id, next);
+      storedById.set(anchor.id, next);
+    }
+  }
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -491,6 +514,7 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
 
           await insertLogRows(tx, input);
           await updateDraftRows(tx, input);
+          await syncCommentAnchorsForTabs(tx, input.artifactId, input.affectedTabs);
 
           await tx.insert(documentV2Requests).values({
             requestKey: input.requestKey,

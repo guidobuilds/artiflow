@@ -1,6 +1,6 @@
 import type { BlockActionKind, BlockInsertKind } from "./doc-v2-actions.ts";
 
-export type InsertItemId = BlockInsertKind | "callout" | "toggle" | "date" | "mention" | "localSelect";
+export type InsertItemId = BlockInsertKind | "callout" | "toggle" | "date" | "mention" | "localSelect" | "image";
 export type RichInsertId = "callout" | "toggle" | "date" | "mention" | "localSelect";
 
 export const isRichInsertId = (id: InsertItemId): id is RichInsertId =>
@@ -22,7 +22,8 @@ export type ControlIcon =
   | "alert"
   | "chev"
   | "calendar"
-  | "at";
+  | "at"
+  | "image";
 export type InsertItem = { id: InsertItemId; label: string; icon: ControlIcon; hint?: string };
 export type StyleItem = { id: BlockActionKind; label: string; icon: ControlIcon };
 
@@ -48,6 +49,7 @@ export const INSERT_ITEMS: ReadonlyArray<InsertItem> = [
   { id: "math", label: "Math block", icon: "text", hint: "LaTeX display formula" },
   { id: "table", label: "Table", icon: "grid", hint: "2 × 2 starter table" },
   { id: "index", label: "Index", icon: "list", hint: "Headings and sections" },
+  { id: "image", label: "Image", icon: "image", hint: "Upload an image asset" },
   { id: "divider", label: "Divider", icon: "divider" },
 ];
 

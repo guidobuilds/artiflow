@@ -32,6 +32,7 @@
     "./document-links": "./src/document-links.ts",
     "./doc-v2": "./src/doc-v2.ts",
     "./doc-v2-code": "./src/doc-v2-code.ts",
+    "./doc-v2-comments": "./src/doc-v2-comments.ts",
     "./doc-v2-collab": "./src/doc-v2-collab.ts",
     "./doc-v2-editor": "./src/doc-v2-editor.ts",
     "./doc-v2-formula": "./src/doc-v2-formula.ts",
