@@ -783,7 +783,12 @@ test("one authorized preparation: both routes call prepareViewer and decide none
     "both audiences' refresh plans are built here, and nowhere else",
   );
   assert.match(prepareSource, /refreshPlan\(`\/api\/artifacts\/\$\{artifact\.id\}`\)/, "the session poll target");
-  assert.match(prepareSource, /refreshPlan\(`\/share\/\$\{request\.token\}\?meta=1`\)/, "the public poll target");
+  assert.match(
+    prepareSource,
+    /refreshPlan\(input\.refreshMetaUrl \?\? `\/share\/\$\{request\.token\}\?meta=1`\)/,
+    "the public poll target keeps the base meta URL and accepts the tab-scoped override",
+  );
+  assert.match(sharingSource, /refreshMetaUrl/, "the public route supplies the tab-scoped meta URL");
 });
 
 test("ownership is projected, not inferred from the reader", () => {

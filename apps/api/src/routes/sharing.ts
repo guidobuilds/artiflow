@@ -495,7 +495,7 @@ export function createSharingApp(options: SharingOptions): Hono {
       const previous = Array.isArray(current.tabs) ? (current.tabs as string[]) : null;
       if (previous === null && unique.some((tabId) => tabId !== MAIN_TAB_ID))
         return c.json({ error: "tabs_not_allowed" }, 403);
-      updates.tabs = unique;
+      updates.tabs = previous === null ? null : unique;
     }
     if ("pinnedRevisions" in body || "pinnedRevisionId" in body) {
       const rawMap = body.pinnedRevisions;

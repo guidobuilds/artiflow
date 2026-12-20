@@ -322,6 +322,11 @@ test(
     assert.equal((await read(`/share/${legacy.token}?tab=notas`)).status, 404, "old links stay on main only");
     const legacyTabs = await patchLink(artifactId, legacy.id, { tabs: ["main", "notas"] });
     assert.deepEqual([legacyTabs.status, legacyTabs.json], [403, { error: "tabs_not_allowed" }]);
+    const legacyNarrowed = await patchLink(artifactId, legacy.id, { tabs: ["main"] });
+    assert.equal(legacyNarrowed.status, 200);
+    const legacyWidenedAfter = await patchLink(artifactId, legacy.id, { tabs: ["main", "notas"] });
+    assert.deepEqual([legacyWidenedAfter.status, legacyWidenedAfter.json], [403, { error: "tabs_not_allowed" }]);
+    assert.equal((await read(`/share/${legacy.token}?tab=notas`)).status, 404, "a legacy link never widens later");
 
     const explicit = await createLink(artifactId, { tabs: ["main", "notas"], showComments: true });
     const mainPage = await read(`/share/${explicit.token}`);
