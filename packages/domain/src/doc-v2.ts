@@ -67,6 +67,8 @@ export type DocV2Mark =
 
 export const DOC_V2_COLUMN_TYPES = ["text", "number", "checkbox", "date", "select", "formula"] as const;
 export type DocV2ColumnType = (typeof DOC_V2_COLUMN_TYPES)[number];
+export const DOC_V2_COLUMN_AGGREGATES = ["none", "sum", "count", "avg", "min", "max"] as const;
+export type DocV2ColumnAggregate = (typeof DOC_V2_COLUMN_AGGREGATES)[number];
 
 export type DocV2Column = {
   key: string;
@@ -75,6 +77,7 @@ export type DocV2Column = {
   formula: string | null;
   alignment?: DocV2ImageAlignment;
   width?: number;
+  aggregate?: DocV2ColumnAggregate;
 };
 
 export type DocV2ImageAlignment = "left" | "center" | "right";
@@ -1003,10 +1006,16 @@ const parseColumns = (
     if (!isPlainObject(rawColumn))
       fail(context, "invalid_attribute", columnPointer, { nodeId: tableNodeId, expected: "column object" });
     const column = rawColumn as Record<string, unknown>;
-    assertAllowedKeys(context, column, ["key", "label", "type", "formula", "alignment", "width"], columnPointer, {
-      nodeId: tableNodeId,
-      reason: "invalid_attribute",
-    });
+    assertAllowedKeys(
+      context,
+      column,
+      ["key", "label", "type", "formula", "alignment", "width", "aggregate"],
+      columnPointer,
+      {
+        nodeId: tableNodeId,
+        reason: "invalid_attribute",
+      },
+    );
     const rawKey = column.key;
     if (typeof rawKey !== "string" || !DOC_V2_FORMULA_COLUMN_KEY.test(rawKey)) {
       fail(context, "invalid_attribute", pointerOf(columnPointer, "key"), {
@@ -1087,6 +1096,19 @@ const parseColumns = (
       }
       width = rawWidth as number;
     }
+    let aggregate: DocV2ColumnAggregate | undefined;
+    if (column.aggregate !== undefined && column.aggregate !== null) {
+      if (
+        typeof column.aggregate !== "string" ||
+        !(DOC_V2_COLUMN_AGGREGATES as readonly string[]).includes(column.aggregate)
+      ) {
+        fail(context, "invalid_attribute", pointerOf(columnPointer, "aggregate"), {
+          nodeId: tableNodeId,
+          expected: DOC_V2_COLUMN_AGGREGATES.join("|"),
+        });
+      }
+      if (column.aggregate !== "none") aggregate = column.aggregate as DocV2ColumnAggregate;
+    }
     columns.push({
       key,
       label,
@@ -1094,6 +1116,7 @@ const parseColumns = (
       formula,
       ...(alignment === undefined ? {} : { alignment }),
       ...(width === undefined ? {} : { width }),
+      ...(aggregate === undefined ? {} : { aggregate }),
     });
   }
   for (const [key, entry] of formulas) {

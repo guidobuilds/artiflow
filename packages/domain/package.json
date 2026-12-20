@@ -38,6 +38,7 @@
     "./doc-v2-operations": "./src/doc-v2-operations.ts",
     "./doc-v2-sync": "./src/doc-v2-sync.ts",
     "./doc-v2-table-grid": "./src/doc-v2-table-grid.ts",
+    "./doc-v2-table-data": "./src/doc-v2-table-data.ts",
     "./doc-v2-permissions": "./src/doc-v2-permissions.ts",
     "./doc-v2-v1": "./src/doc-v2-v1.ts",
     "./doc-readers": "./src/doc-readers.ts",
