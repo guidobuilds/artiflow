@@ -931,12 +931,27 @@ test(
       true,
       "the authorized reader keeps the later human draft note",
     );
+    assert.equal(
+      readerPrivate.text.includes("CAMBIO-PRIVADO-POSTERIOR"),
+      true,
+      "the authorized reader keeps the later private draft block",
+    );
+    assert.equal(
+      readerPrivate.text.includes("CORRECCION VIVA"),
+      true,
+      "the authorized reader keeps the live delivered correction",
+    );
+    assert.equal(
+      readerPrivate.text.includes("NOTAS HUMANAS"),
+      false,
+      "the authorized reader reads the current draft note, not the stale published copy",
+    );
     const readerPrivateLive = await read(`/api/artifacts/${artifactId}/generation/live?tab=main`, {}, readerId);
     assert.equal(readerPrivateLive.status, 200, readerPrivateLive.text);
     assert.equal(
       readerPrivateLive.text.includes("NOTAS PRIVADAS POSTERIORES"),
       true,
-      "the authorized reader live view keeps the later human draft note",
+      "the authorized reader live view keeps the human draft note",
     );
     assert.equal(readerPrivateLive.text.includes("SECRETO-PENDIENTE"), false);
     console.log(

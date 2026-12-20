@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
@@ -31,6 +31,8 @@ import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
 import type { createAuth } from "../apps/api/src/auth.ts";
 import type { HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { canonicalDocV2Bytes, validateDocV2State } from "@artiflow/domain/doc-v2";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 
@@ -56,6 +58,7 @@ let connectMcp: (input: { userId: string; scopes: string[] }) => Promise<{
   refused: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 }>;
 let mutate: (method: "POST" | "DELETE", path: string, body: unknown, userId: string) => Promise<Reply>;
+let artifactStore: ArtifactStore;
 const printedHtml: string[] = [];
 
 const cookieOf = (userId: string): string => `uid=${encodeURIComponent(userId)}`;
@@ -140,6 +143,7 @@ before(async () => {
   ownerId = await insertUser("E2a Provenance Owner");
   readerId = await insertUser("E2a Provenance Reader");
   const { store } = memoryStore();
+  artifactStore = store;
   const docV2Store = postgresDocV2Store(database);
   const documents = drizzleDocumentStore(database);
   const rooms = createRooms({
@@ -485,16 +489,34 @@ test(
       assert.equal((await read(`/api/share/${pinned.token}/${suffix}`)).status, 404, `pinned ${suffix}`);
     }
 
+    const publishDocuments = drizzleDocumentStore(database);
+    const publishedDraft = await publishDocuments.readDraft(artifactId, "main");
+    assert.ok(
+      publishedDraft !== null && publishedDraft !== undefined,
+      "main draft exists for the inclusive publication",
+    );
+    const publishedValidated = validateDocV2State(publishedDraft.state);
+    assert.equal(publishedValidated.ok, true, JSON.stringify(publishedValidated));
+    if (!publishedValidated.ok) throw new Error("invalid publication fixture");
+    const publishedBytes = canonicalDocV2Bytes(publishedValidated.value);
+    const publishedSha256 = createHash("sha256").update(publishedBytes).digest("hex");
+    const publishedStorageKey = `artifacts/${randomUUID()}`;
+    const publishedStored = await artifactStore.putRevisionAtKey(publishedStorageKey, publishedBytes, publishedSha256);
+    assert.equal(publishedStored.ok, true, JSON.stringify(publishedStored));
     const publishedRevisionId = randomUUID();
     await database.pool.query(
       `insert into "artifactRevisions" ("id","artifactId","tabId","revision","formatVersion","seqFrom","seqTo","sizeBytes","sha256","storageKey","createdAt")
-       values ($1,$2,'main',2,2,0,1,1,$3,$4,now() + interval '1 second')`,
-      [publishedRevisionId, artifactId, "b".repeat(64), `artifacts/synthetic-publish-${publishedRevisionId}`],
+       values ($1,$2,'main',2,2,0,1,$3,$4,$5,now() + interval '1 second')`,
+      [publishedRevisionId, artifactId, publishedBytes.length, publishedSha256, publishedStorageKey],
     );
     await database.pool.query(`update "artifacts" set "currentRevisionId" = $1, "publishedSeq" = 1 where "id" = $2`, [
       publishedRevisionId,
       artifactId,
     ]);
+    await database.pool.query(
+      `update "documentTabs" set "currentRevisionId" = $1, "publishedSeq" = 1 where "artifactId" = $2 and "tabId" = 'main'`,
+      [publishedRevisionId, artifactId],
+    );
     await assertPublicSurfaces(liveBefore.token, "pre-existing live link published", {
       noteVisible: true,
       generation: true,
