@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
+import { frameHtmlOf, frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { rendersScene } from "@artiflow/domain/kinds";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
@@ -164,10 +164,21 @@ async function livePublicAssetTarget(
   };
 }
 
-const imageAssetIdsOf = (scene: Scene | SceneV2): ReadonlySet<string> => {
+const assetIdsInText = (text: string, artifactId: string): ReadonlySet<string> => {
   const used = new Set<string>();
-  for (const frame of scene.frames)
+  const pattern = new RegExp(`/artifact/${artifactId}/asset/([0-9a-f]{64})`, "g");
+  for (const match of text.matchAll(pattern)) if (match[1] !== undefined) used.add(match[1]);
+  return used;
+};
+
+const sceneAssetIdsOf = (scene: Scene | SceneV2, artifactId: string): ReadonlySet<string> => {
+  const used = new Set<string>();
+  for (const frame of scene.frames) {
     for (const node of frameNodesOf(frame)) if (node.type === "image") used.add(node.assetId);
+    const html = frameHtmlOf(frame);
+    if (html !== null) for (const digest of assetIdsInText(html, artifactId)) used.add(digest);
+  }
+  for (const node of scene.nodes ?? []) if (node.type === "image") used.add(node.assetId);
   return used;
 };
 
@@ -175,15 +186,10 @@ async function deliveredAssetIds(store: ArtifactStore, target: PublicAssetTarget
   const read = await store.getRevision(target.storageKey, target.sha256, MAX_ARTIFACT_BYTES);
   if (!read.ok) return null;
   const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(read.value.bytes);
-  if (!rendersScene(target.kind)) {
-    const used = new Set<string>();
-    const pattern = new RegExp(`/artifact/${target.artifactId}/asset/([0-9a-f]{64})`, "g");
-    for (const match of text.matchAll(pattern)) if (match[1] !== undefined) used.add(match[1]);
-    return used;
-  }
+  if (!rendersScene(target.kind)) return assetIdsInText(text, target.artifactId);
   const scene = readScene(text);
   if (!scene.ok) return null;
-  return imageAssetIdsOf(scene.value);
+  return sceneAssetIdsOf(scene.value, target.artifactId);
 }
 
 async function shareableSceneAssetIds(db: AppDb, artifactId: string): Promise<ReadonlySet<string>> {
@@ -198,7 +204,7 @@ async function shareableSceneAssetIds(db: AppDb, artifactId: string): Promise<Re
   const scene = (shareable as { scene?: unknown }).scene;
   if (scene === undefined) return new Set();
   const parsed = readScene(JSON.stringify(scene));
-  return parsed.ok ? imageAssetIdsOf(parsed.value) : new Set();
+  return parsed.ok ? sceneAssetIdsOf(parsed.value, artifactId) : new Set();
 }
 
 export function createAssetsApp(options: AssetsOptions): Hono {

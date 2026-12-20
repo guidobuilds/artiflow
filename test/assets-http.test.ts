@@ -125,6 +125,16 @@ function world(): World {
   };
 }
 
+const imageNode = (assetId: string, index = 0) => ({
+  id: `img-${index}`,
+  type: "image",
+  x: 0,
+  y: 0,
+  w: 16,
+  h: 16,
+  assetId,
+});
+
 const imageScene = (assetIds: readonly string[]): Scene =>
   ({
     formatVersion: SCENE_FORMAT_VERSION,
@@ -138,17 +148,44 @@ const imageScene = (assetIds: readonly string[]): Scene =>
         w: 300,
         h: 200,
         page: "page-1",
-        nodes: assetIds.map((assetId, index) => ({
-          id: `img-${index}`,
-          type: "image",
-          x: 0,
-          y: 0,
-          w: 16,
-          h: 16,
-          assetId,
-        })),
+        nodes: assetIds.map((assetId, index) => imageNode(assetId, index)),
       },
     ],
+  }) as unknown as Scene;
+
+const looseImageScene = (assetId: string): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [],
+    nodes: [{ ...imageNode(assetId), page: "page-1" }],
+  }) as unknown as Scene;
+
+const artboardFrameOf = (html: string) => ({
+  id: "artboard-1",
+  name: "Visible artboard",
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 640,
+  page: "page-1",
+  html,
+  mode: "fixed",
+});
+
+const artboardSceneOf = (html: string): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [artboardFrameOf(html)],
+  }) as unknown as Scene;
+
+const mixedArtboardAndLooseScene = (looseAssetId: string, html: string): Scene =>
+  ({
+    formatVersion: SCENE_FORMAT_VERSION,
+    pages: [{ id: "page-1", name: "Page 1" }],
+    frames: [artboardFrameOf(html)],
+    nodes: [{ ...imageNode(looseAssetId), page: "page-1" }],
   }) as unknown as Scene;
 
 const seedRevisionBytes = (state: World, bytes: Uint8Array, artifactId = ARTIFACT_ID): string => {
@@ -382,6 +419,81 @@ test("a public token cannot read an asset that is only an artifact reference and
   assert.deepEqual(await refused.json(), { error: "not_found" });
 });
 
+test("a public token serves an image loose node that belongs to the delivered scene", async () => {
+  const state = world();
+  const bytes = png(60);
+  const sha256 = seed(state, bytes);
+  seedRevision(state, looseImageScene(sha256));
+  addLink(state);
+  const response = await delivered(state, null, assetPath(sha256, ARTIFACT_ID, `?token=${TOKEN}`));
+  assert.equal(response.status, 200, "scene.nodes image nodes are part of the delivered view");
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(state.generation.size, 0, "no generation fallback masks the delivered-scene collector");
+});
+
+test("a public token serves an own asset referenced by the HTML of a visible artboard", async () => {
+  const state = world();
+  const bytes = png(76);
+  const sha256 = seed(state, bytes);
+  const html = `<!doctype html><html><body><img src="/artifact/${ARTIFACT_ID}/asset/${sha256}"></body></html>`;
+  seedRevision(state, artboardSceneOf(html));
+  addLink(state);
+  const response = await delivered(state, null, assetPath(sha256, ARTIFACT_ID, `?token=${TOKEN}`));
+  assert.equal(response.status, 200, "an inline artboard can load its own delivered asset");
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(state.generation.size, 0, "no generation fallback masks the artboard collector");
+});
+
+test("loose nodes and artboard HTML only authorize assets of the delivered revision and own artifact", async () => {
+  const state = world();
+  const oldSha = seed(state, png(52));
+  const newLooseSha = seed(state, png(84));
+  const newHtmlSha = seed(state, png(116));
+  const foreignPathSha = seed(state, png(148));
+  const oldRevision = seedRevision(state, looseImageScene(oldSha));
+  addLink(state, { pinnedRevisionId: oldRevision });
+  seedRevision(
+    state,
+    mixedArtboardAndLooseScene(newLooseSha, `<img src="/artifact/${ARTIFACT_ID}/asset/${newHtmlSha}">`),
+  );
+  const pinnedOld = await delivered(state, null, assetPath(oldSha, ARTIFACT_ID, `?token=${TOKEN}`));
+  assert.equal(pinnedOld.status, 200, "the pinned revision loose node stays readable");
+  for (const excluded of [newLooseSha, newHtmlSha]) {
+    const refused = await delivered(state, null, assetPath(excluded, ARTIFACT_ID, `?token=${TOKEN}`));
+    assert.equal(refused.status, 404, "another revision never expands the pinned scope");
+    assert.deepEqual(await refused.json(), { error: "not_found" });
+  }
+  const liveToken = "l".repeat(43);
+  addLink(state, { token: liveToken });
+  const liveOld = await delivered(state, null, assetPath(oldSha, ARTIFACT_ID, `?token=${liveToken}`));
+  assert.equal(liveOld.status, 404, "the live revision dropped the old loose node");
+  for (const included of [newLooseSha, newHtmlSha]) {
+    const allowed = await delivered(state, null, assetPath(included, ARTIFACT_ID, `?token=${liveToken}`));
+    assert.equal(allowed.status, 200, "the delivered revision loose node and artboard resource stay readable");
+  }
+  seedRevision(state, artboardSceneOf(`<img src="/artifact/${OTHER_ARTIFACT_ID}/asset/${foreignPathSha}">`));
+  const foreign = await delivered(state, null, assetPath(foreignPathSha, ARTIFACT_ID, `?token=${liveToken}`));
+  assert.equal(foreign.status, 404, "another artifact asset path is not an own delivered resource");
+});
+
+test("a loose node or artboard reference still requires artifact membership", async () => {
+  const state = world();
+  const bytes = png(92);
+  const sha256 = digestOf(bytes);
+  const storageKey = assetStorageKey(sha256);
+  state.assets.set(sha256, { storageKey, contentType: "image/png", sizeBytes: bytes.length });
+  state.driver.seed(storageKey, bytes);
+  seedRevision(state, looseImageScene(sha256));
+  addLink(state);
+  const loose = await delivered(state, null, assetPath(sha256, ARTIFACT_ID, `?token=${TOKEN}`));
+  assert.equal(loose.status, 404, "a scene reference without artifactAssets membership is not delivered");
+  seedRevision(state, artboardSceneOf(`<img src="/artifact/${ARTIFACT_ID}/asset/${sha256}">`));
+  const artboard = await delivered(state, null, assetPath(sha256, ARTIFACT_ID, `?token=${TOKEN}`));
+  assert.equal(artboard.status, 404, "an artboard reference without artifactAssets membership is not delivered");
+});
+
 test("a public token serves a non-scene asset only when the delivered revision references it", async () => {
   const state = world();
   state.artifacts[ARTIFACT_ID]!.kind = "markdown";
@@ -451,7 +563,7 @@ test("a public token may read an asset referenced by the main live shareable, ne
   });
   state.generation.set(`${ARTIFACT_ID}\u0000private-tab`, {
     kind: "canvas",
-    scene: imageScene([otherTab]),
+    scene: looseImageScene(otherTab),
     frames: [],
   });
   const live = await delivered(state, null, assetPath(liveAsset, ARTIFACT_ID, `?token=${TOKEN}`));
