@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { queryKeys } from "@/query/keys.ts";
 import { INSERT_ITEMS, STYLE_ITEMS, type InsertItem, type InsertItemId } from "./doc-v2-controls.ts";
 import type { BlockActionKind } from "./doc-v2-actions.ts";
+import { TABLE_ACTION_ITEMS, type TableActionId } from "./doc-v2-table-actions.ts";
 
 const TOUCH_INPUT_QUERY = "(hover: none), (pointer: coarse)";
 
@@ -355,6 +356,9 @@ export type DocV2ToolbarProps = {
   onLink: () => void;
   onIndent: (direction: -1 | 1) => void;
   onInsert: (kind: InsertItemId) => void;
+  tableCellActive?: boolean;
+  tableActionDisabled?: (id: TableActionId) => string | undefined;
+  onTableAction?: (id: TableActionId) => void;
   returnFocus?: RefObject<HTMLElement | null>;
 };
 
@@ -372,6 +376,9 @@ export function DocV2Toolbar({
   onLink,
   onIndent,
   onInsert,
+  tableCellActive = false,
+  tableActionDisabled,
+  onTableAction,
   returnFocus,
 }: DocV2ToolbarProps) {
   const stop = (event: ReactMouseEvent): void => event.preventDefault();
@@ -498,6 +505,27 @@ export function DocV2Toolbar({
         onClick={() => onIndent(-1)}
       />
       <ToolbarSeparator />
+      {tableCellActive ? (
+        <DropdownMenu
+          label="Table actions"
+          className="docv2-scroll-menu"
+          returnFocus={returnFocus}
+          trigger={<ToolbarButton label="Table actions" icon="grid" chevron disabledReason={disabledReason} />}
+        >
+          {TABLE_ACTION_ITEMS.map((item) => (
+            <DropdownMenuItem
+              key={item.id}
+              disabledReason={disabledReason ?? tableActionDisabled?.(item.id)}
+              onSelect={() => {
+                if (disabledReason !== undefined) return;
+                onTableAction?.(item.id);
+              }}
+            >
+              {item.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenu>
+      ) : null}
       <div className="docv2-toolbar-insert">
         <DropdownMenu
           label="Insert block"
@@ -658,6 +686,162 @@ export function DocV2SlashMenu({ items, activeIndex, top, left, onSelect, onHove
           </button>
         ))
       )}
+    </div>
+  );
+}
+
+export type DocV2InsertTableDialogProps = {
+  onInsert: (rows: number, columns: number) => void;
+  onCancel: () => void;
+};
+
+export function DocV2InsertTableDialog({ onInsert, onCancel }: DocV2InsertTableDialogProps) {
+  const [rows, setRowsValue] = useState("2");
+  const [columns, setColumnsValue] = useState("2");
+  const submit = (): void => {
+    const nextRows = Number.parseInt(rows, 10);
+    const nextColumns = Number.parseInt(columns, 10);
+    if (!Number.isFinite(nextRows) || !Number.isFinite(nextColumns) || nextRows < 1 || nextColumns < 1) return;
+    onInsert(nextRows, nextColumns);
+  };
+  return (
+    <div className="docv2-table-dialog-backdrop">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Insert table"
+        className="docv2-table-dialog"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      >
+        <p className="docv2-table-dialog-title">Insert table</p>
+        <label className="docv2-table-dialog-field" htmlFor="docv2-table-rows">
+          <span>Rows</span>
+          <input
+            id="docv2-table-rows"
+            aria-label="Rows"
+            type="number"
+            min={1}
+            max={200}
+            value={rows}
+            autoFocus
+            onChange={(event) => setRowsValue(event.target.value)}
+          />
+        </label>
+        <label className="docv2-table-dialog-field" htmlFor="docv2-table-columns">
+          <span>Columns</span>
+          <input
+            id="docv2-table-columns"
+            aria-label="Columns"
+            type="number"
+            min={1}
+            max={50}
+            value={columns}
+            onChange={(event) => setColumnsValue(event.target.value)}
+          />
+        </label>
+        <div className="docv2-table-dialog-actions">
+          <button type="button" className="docv2-secondary-button" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="docv2-primary-button" onClick={submit}>
+            Insert table
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export type DocV2TableMenuProps = {
+  x: number;
+  y: number;
+  disabledReasons?: Partial<Record<TableActionId, string>>;
+  onAction: (id: TableActionId) => void;
+  onClose: () => void;
+};
+
+export function DocV2TableMenu({ x, y, disabledReasons, onAction, onClose }: DocV2TableMenuProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => {
+    itemRefs.current[0]?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!(event.target instanceof Node)) return;
+      if (menuRef.current?.contains(event.target) === true) return;
+      onClose();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [onClose]);
+  const focusItem = (index: number): void => {
+    const items = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null);
+    if (items.length === 0) return;
+    const next = ((index % items.length) + items.length) % items.length;
+    items[next]?.focus({ preventScroll: true });
+  };
+  const renderedX = typeof window === "undefined" ? x : Math.max(8, Math.min(x, window.innerWidth - 232));
+  const renderedY = typeof window === "undefined" ? y : Math.max(8, Math.min(y, window.innerHeight - 420));
+  return (
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label="Table actions"
+      className="docv2-table-menu"
+      style={{ top: renderedY, left: renderedX } as CSSProperties}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+          return;
+        }
+        const current = itemRefs.current.findIndex((item) => item === document.activeElement);
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          focusItem(current + 1);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          focusItem(current - 1);
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          focusItem(0);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          focusItem(TABLE_ACTION_ITEMS.length - 1);
+        }
+      }}
+    >
+      {TABLE_ACTION_ITEMS.map((item, index) => {
+        const disabledReason = disabledReasons?.[item.id];
+        return (
+          <button
+            key={item.id}
+            ref={(node) => {
+              itemRefs.current[index] = node;
+            }}
+            type="button"
+            role="menuitem"
+            aria-disabled={disabledReason === undefined ? undefined : true}
+            className={`docv2-table-menu-item ${disabledReason === undefined ? "" : "is-disabled"}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (disabledReason !== undefined) return;
+              onAction(item.id);
+              onClose();
+            }}
+          >
+            <span>{item.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

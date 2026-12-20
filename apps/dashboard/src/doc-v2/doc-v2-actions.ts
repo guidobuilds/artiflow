@@ -27,7 +27,8 @@ export type BlockActionKind =
   | "orderedList"
   | "taskList";
 
-export type BlockActionResult = { ok: true; value: DocV2State; newNodeId?: string } | { ok: false; reason: string };
+export type BlockActionResult =
+  { ok: true; value: DocV2State; newNodeId?: string; focusNodeId?: string } | { ok: false; reason: string };
 
 const headingLevelOf = (kind: BlockActionKind): number | null => {
   const match = /^heading([1-6])$/.exec(kind);

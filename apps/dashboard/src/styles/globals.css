@@ -3375,6 +3375,90 @@ mark.viewer-comment-mark-resolved {
   font-size: 12.5px;
   color: var(--fg-subtle);
 }
+.docv2-table-menu {
+  position: fixed;
+  z-index: 60;
+  width: 224px;
+  max-height: min(420px, calc(100dvh - 16px));
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  padding: 6px;
+  box-shadow: var(--shadow-pop);
+}
+.docv2-table-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 7px 8px;
+  font-size: 13px;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.docv2-table-menu-item:hover,
+.docv2-table-menu-item:focus-visible {
+  background: var(--surface-3);
+  outline: none;
+}
+.docv2-table-menu-item.is-disabled {
+  color: var(--fg-disabled);
+  cursor: not-allowed;
+}
+.docv2-table-menu-item.is-disabled:hover,
+.docv2-table-menu-item.is-disabled:focus-visible {
+  background: transparent;
+}
+.docv2-table-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 28%);
+}
+.docv2-table-dialog {
+  width: min(320px, calc(100vw - 32px));
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  padding: 16px;
+  box-shadow: var(--shadow-pop);
+}
+.docv2-table-dialog-title {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.docv2-table-dialog-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.docv2-table-dialog-field input {
+  width: 96px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 6px 8px;
+  color: var(--fg);
+  font-size: 13px;
+}
+.docv2-table-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
 @media (max-width: 640px) {
   .docv2-shell-header {
     gap: 6px;

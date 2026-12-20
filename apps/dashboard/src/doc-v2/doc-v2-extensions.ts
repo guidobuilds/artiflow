@@ -25,6 +25,8 @@ const INTERNAL_RENDER_ATTRS = new Set([
   "source",
   "targetNodeId",
   "label",
+  "rowSpan",
+  "colSpan",
 ]);
 
 const cleanHTMLAttributes = (
@@ -346,6 +348,15 @@ const DocV2Image = Node.create({
   },
 });
 
+const tableColumnWidths = (node: ProseMirrorNode): (number | null)[] => {
+  const columns = Array.isArray(node.attrs.columns) ? (node.attrs.columns as unknown[]) : [];
+  return columns.map((column) => {
+    if (typeof column !== "object" || column === null) return null;
+    const width = (column as { width?: unknown }).width;
+    return typeof width === "number" && Number.isFinite(width) ? width : null;
+  });
+};
+
 const DocV2Table = Node.create({
   name: "table",
   group: "block",
@@ -358,7 +369,12 @@ const DocV2Table = Node.create({
     return [{ tag: "table" }];
   },
   renderHTML({ node, HTMLAttributes }) {
-    return ["table", cleanHTMLAttributes(HTMLAttributes, node), ["tbody", 0]];
+    const widths = tableColumnWidths(node);
+    const colgroup =
+      widths.length === 0
+        ? []
+        : ["colgroup", ...widths.map((width) => (width === null ? ["col"] : ["col", { style: `width:${width}px` }]))];
+    return ["table", cleanHTMLAttributes(HTMLAttributes, node), ...colgroup, ["tbody", 0]];
   },
 });
 
@@ -376,18 +392,42 @@ const DocV2TableRow = Node.create({
   },
 });
 
+const numericSpanAttribute = (name: "rowspan" | "colspan") => ({
+  default: null,
+  parseHTML: (element: HTMLElement) => {
+    const raw = element.getAttribute(name);
+    if (raw === null) return null;
+    const value = Number(raw);
+    return Number.isInteger(value) && value > 1 ? value : null;
+  },
+  renderHTML: () => ({}),
+});
+
+const spanAttributes = (node: ProseMirrorNode): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  const rowSpan = Number(node.attrs.rowSpan);
+  const colSpan = Number(node.attrs.colSpan);
+  if (Number.isInteger(rowSpan) && rowSpan > 1) out.rowspan = String(rowSpan);
+  if (Number.isInteger(colSpan) && colSpan > 1) out.colspan = String(colSpan);
+  return out;
+};
+
 const DocV2TableCell = Node.create({
   name: "tableCell",
   content: "block+",
   isolating: true,
   addAttributes() {
-    return { nodeId: nodeIdAttribute };
+    return {
+      nodeId: nodeIdAttribute,
+      rowSpan: numericSpanAttribute("rowspan"),
+      colSpan: numericSpanAttribute("colspan"),
+    };
   },
   parseHTML() {
     return [{ tag: "td" }];
   },
   renderHTML({ node, HTMLAttributes }) {
-    return ["td", cleanHTMLAttributes(HTMLAttributes, node), 0];
+    return ["td", cleanHTMLAttributes(HTMLAttributes, node, spanAttributes(node)), 0];
   },
 });
 
@@ -396,13 +436,17 @@ const DocV2TableHeader = Node.create({
   content: "block+",
   isolating: true,
   addAttributes() {
-    return { nodeId: nodeIdAttribute };
+    return {
+      nodeId: nodeIdAttribute,
+      rowSpan: numericSpanAttribute("rowspan"),
+      colSpan: numericSpanAttribute("colspan"),
+    };
   },
   parseHTML() {
     return [{ tag: "th" }];
   },
   renderHTML({ node, HTMLAttributes }) {
-    return ["th", cleanHTMLAttributes(HTMLAttributes, node, { scope: "col" }), 0];
+    return ["th", cleanHTMLAttributes(HTMLAttributes, node, { scope: "col", ...spanAttributes(node) }), 0];
   },
 });
 

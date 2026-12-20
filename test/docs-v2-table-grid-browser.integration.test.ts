@@ -27,11 +27,34 @@ import { wrapDocV2PersistenceMetadata } from "../apps/api/src/domain/documents/d
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 
+type BrowserElement = {
+  textContent: string | null;
+  innerText: string;
+  nodeType: number;
+  parentElement: BrowserElement | null;
+  children: ArrayLike<BrowserElement>;
+  getAttribute: (name: string) => string | null;
+  closest: (selector: string) => BrowserElement | null;
+  querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
+};
+type SelectionNode = BrowserElement & { nodeType: number };
+declare const document: {
+  querySelector: (selector: string) => BrowserElement | null;
+  querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
+};
+declare const window: {
+  getSelection: () => { anchorNode: SelectionNode | null } | null;
+};
+declare const Node: { readonly TEXT_NODE: number };
+declare const navigator: { clipboard: { readText: () => Promise<string> } };
+
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const READY = Boolean(DATABASE_URL && process.env.ARTIFLOW_AUTH_SECRET);
-const SKIP = READY ? false : "DATABASE_URL or ARTIFLOW_AUTH_SECRET missing; run with the disposable integration environment";
+const SKIP = READY
+  ? false
+  : "DATABASE_URL or ARTIFLOW_AUTH_SECRET missing; run with the disposable integration environment";
 const NO_BROWSER = existsSync(chromium.executablePath())
   ? false
   : "Playwright Chromium not installed; browser e2e covers this";
@@ -305,6 +328,8 @@ const fixtureState = (): DocV2State =>
   );
 
 type TableNode = Extract<DocV2BlockNode, { type: "table" }>;
+type TableRowNode = TableNode["content"][number];
+type TableCellNode = TableRowNode["content"][number];
 
 const tablesOf = (state: DocV2State): TableNode[] =>
   state.doc.content.filter((node): node is TableNode => node.type === "table");
@@ -315,7 +340,7 @@ const tableOf = (state: DocV2State, tableId = ids.table): TableNode => {
   return table;
 };
 
-const cellTextOf = (cell: { content: DocV2BlockNode[] }): string =>
+const cellTextOf = (cell: { content: TableCellNode["content"] }): string =>
   cell.content
     .map((block) => {
       if (block.type !== "paragraph") return "";
@@ -447,11 +472,13 @@ const waitDraft = async (
   }
   throw new Error(
     `draft did not converge: ${failure instanceof Error ? failure.message : "timeout"}; tables=${JSON.stringify(
-      last === null ? null : tablesOf(last).map((table) => ({
-        rows: table.content.length,
-        columns: table.attrs.columns.map((column) => column.key),
-        cells: table.content.map((row) => row.content.length),
-      })),
+      last === null
+        ? null
+        : tablesOf(last).map((table) => ({
+            rows: table.content.length,
+            columns: table.attrs.columns.map((column) => column.key),
+            cells: table.content.map((row) => row.content.length),
+          })),
     )}`,
   );
 };
@@ -473,11 +500,14 @@ const activeCellId = async (page: Page): Promise<string | null> =>
     const selection = window.getSelection();
     const node = selection?.anchorNode ?? null;
     if (node === null) return null;
-    const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element);
+    const element: BrowserElement | null = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
     return element?.closest("td[data-node-id], th[data-node-id]")?.getAttribute("data-node-id") ?? null;
   });
 
-const tableDomShape = async (page: Page, tableId: string): Promise<{ rows: number; columns: number; cellIds: string[] }> =>
+const tableDomShape = async (
+  page: Page,
+  tableId: string,
+): Promise<{ rows: number; columns: number; cellIds: string[] }> =>
   page.evaluate((id) => {
     const table = document.querySelector(`table[data-node-id="${id}"]`);
     if (table === null) return { rows: 0, columns: 0, cellIds: [] };
@@ -513,7 +543,6 @@ test(
         assert.equal(initialShape.rows, 3);
         assert.equal(initialShape.columns, 4);
 
-        // Dimension picker: Escape cancels without mutating, then 2x4 inserts.
         const beforeSeq = (await draftState(database, artifactId)).seq;
         await cellLocator(page, ids.after).click();
         await page.getByRole("button", { name: "Insert", exact: true }).click();
@@ -564,7 +593,6 @@ test(
           timeout: 8_000,
         });
 
-        // Right-click context menu lists the complete action set and Escape leaves the table untouched.
         const beforeMenu = await draftState(database, artifactId);
         await page.locator(`td[data-node-id="${ids.cA}"]`).click();
         await openTableMenu(page, ids.cA);
@@ -596,7 +624,6 @@ test(
         assert.equal(afterMenu.seq, beforeMenu.seq, "Escape from the menu changes nothing");
         assert.deepEqual(tablesOf(afterMenu.state), tablesOf(beforeMenu.state));
 
-        // Insert row above keeps existing cell ids and focuses the clicked cell.
         await page.locator(`td[data-node-id="${ids.cA}"]`).click();
         await openTableMenu(page, ids.cA);
         await chooseTableAction(page, "Insert row above");
@@ -609,7 +636,10 @@ test(
           const insertedRow = table.content[1] as TableNode["content"][number];
           assert.notEqual(insertedRow.attrs.nodeId, ids.rowA);
           assert.equal(insertedRow.content.length, 4);
-          assert.equal(insertedRow.content.every((cell) => cell.type === "tableCell"), true);
+          assert.equal(
+            insertedRow.content.every((cell) => cell.type === "tableCell"),
+            true,
+          );
           assert.equal(cellByText(table, "A2").rowIndex, 2);
           assert.equal(allCellIds(table).includes(ids.cB), true);
         });
@@ -625,7 +655,7 @@ test(
           const table = tableOf(state);
           assert.equal(table.content.length, 5);
           assert.equal(table.content[0]?.attrs.nodeId, ids.headerRow);
-          assert.equal(table.content[3]?.attrs.nodeId, ids.rowB);
+          assert.equal(table.content[4]?.attrs.nodeId, ids.rowB);
           assert.equal(table.content[2]?.attrs.nodeId, ids.rowA);
         });
         assert.equal(await activeCellId(page), ids.cA, "insert row below keeps selection");
@@ -633,20 +663,26 @@ test(
         const insertedBelowRow = tableOf(afterRowBelow.state).content[3] as TableNode["content"][number];
         const insertedBelowCellIds = insertedBelowRow.content.map((cell) => cell.attrs.nodeId);
 
-        // Delete row removes the named row and preserves the others.
         await page.locator(`[data-node-id="${insertedAboveCellIds[0]}"]`).click();
         await openTableMenu(page, insertedAboveCellIds[0] as string);
         await chooseTableAction(page, "Delete row");
         await waitDraft(database, artifactId, (state) => {
           const table = tableOf(state);
           assert.equal(table.content.length, 4);
-          assert.equal(allCellIds(table).some((id) => insertedAboveCellIds.includes(id)), false);
+          assert.equal(
+            allCellIds(table).some((id) => insertedAboveCellIds.includes(id)),
+            false,
+          );
           assert.equal(table.content[0]?.attrs.nodeId, ids.headerRow);
           assert.equal(table.content[1]?.attrs.nodeId, ids.rowA);
           assert.equal(table.content[2]?.attrs.nodeId, insertedBelowRow.attrs.nodeId);
           assert.equal(table.content[3]?.attrs.nodeId, ids.rowB);
         });
-        assert.equal(await activeCellId(page), insertedBelowCellIds[0], "delete row moves selection to a neighbor cell");
+        assert.equal(
+          await activeCellId(page),
+          insertedBelowCellIds[0],
+          "delete row moves selection to a neighbor cell",
+        );
         await page.locator(`td[data-node-id="${insertedBelowCellIds[0]}"]`).click();
         await openTableMenu(page, insertedBelowCellIds[0] as string);
         await chooseTableAction(page, "Delete row");
@@ -659,14 +695,16 @@ test(
           );
         });
 
-        // Insert column before/after and delete them back.
         await page.locator(`td[data-node-id="${ids.cB}"]`).click();
         await openTableMenu(page, ids.cB);
         await chooseTableAction(page, "Insert column before");
         const afterColBefore = await waitDraft(database, artifactId, (state) => {
           const table = tableOf(state);
           assert.equal(table.attrs.columns.length, 5);
-          assert.equal(table.content.every((row) => row.content.length === 5), true);
+          assert.equal(
+            table.content.every((row) => row.content.length === 5),
+            true,
+          );
           assert.equal(table.attrs.columns[2]?.key, "b");
           assert.equal(table.attrs.columns[0]?.key, "a");
           assert.equal(new Set(table.attrs.columns.map((column) => column.key)).size, 5);
@@ -683,7 +721,10 @@ test(
         const afterColAfter = await waitDraft(database, artifactId, (state) => {
           const table = tableOf(state);
           assert.equal(table.attrs.columns.length, 6);
-          assert.equal(table.content.every((row) => row.content.length === 6), true);
+          assert.equal(
+            table.content.every((row) => row.content.length === 6),
+            true,
+          );
           assert.equal(cellByText(table, "B2").cellIndex, 2);
           assert.equal(new Set(table.attrs.columns.map((column) => column.key)).size, 6);
         });
@@ -698,7 +739,10 @@ test(
           const table = tableOf(state);
           assert.equal(table.attrs.columns.length, 5);
           assert.equal(allCellIds(table).includes(ids.cB), true);
-          assert.equal(table.attrs.columns.some((column) => column.key === afterColumnKey), false);
+          assert.equal(
+            table.attrs.columns.some((column) => column.key === afterColumnKey),
+            false,
+          );
         });
 
         await page.locator(`[data-node-id="${beforeColumnCells[1]}"]`).click();
@@ -711,13 +755,15 @@ test(
             table.attrs.columns.map((column) => column.key),
             ["a", "b", "c", "d"],
           );
-          assert.equal(table.attrs.columns.some((column) => column.key === beforeColumnKey), false);
+          assert.equal(
+            table.attrs.columns.some((column) => column.key === beforeColumnKey),
+            false,
+          );
           assert.equal(allCellIds(table).includes(ids.cA), true);
           assert.equal(allCellIds(table).includes(ids.cD), true);
         });
         assert.equal(tablesOf(afterColDelete).length, 1);
 
-        // Move columns and rows without changing identity or data.
         await page.locator(`td[data-node-id="${ids.cB}"]`).click();
         await openTableMenu(page, ids.cB);
         await chooseTableAction(page, "Move column right");
@@ -764,7 +810,6 @@ test(
           );
         });
 
-        // Merge two cells through a shift-click range, split, and undo preserving ids and data.
         await page.locator(`td[data-node-id="${ids.cA}"]`).click();
         await page.keyboard.down("Shift");
         await page.locator(`td[data-node-id="${ids.cB}"]`).click();
@@ -776,20 +821,23 @@ test(
           const table = tableOf(state);
           const row = table.content[1] as TableNode["content"][number];
           assert.equal(row.content.length, 3);
-          const merged = row.content[0] as TableNode["content"][number];
+          const merged = row.content[0] as TableCellNode;
           assert.equal(merged.attrs.nodeId, ids.cA);
           assert.equal(merged.attrs.colSpan, 2);
           assert.equal(cellTextOf(merged).includes("A2"), true);
           assert.equal(cellTextOf(merged).includes("B2"), true);
           assert.equal(allCellIds(table).includes(ids.cB), false);
-          assert.equal(allCellIds(table).includes(ids.pCB), true, "merged paragraph keeps its node identity");
+          assert.equal(
+            merged.content.map((block) => block.attrs.nodeId).includes(ids.pCB),
+            true,
+            "merged paragraph keeps its node identity",
+          );
         });
         assert.equal(await activeCellId(page), ids.cA, "merge focuses the surviving cell");
         const mergedCell = page.locator(`td[data-node-id="${ids.cA}"]`);
         assert.equal(await mergedCell.getAttribute("colspan"), "2");
         assert.equal((await mergedCell.innerText()).includes("B2"), true);
 
-        // Undo restores both cell identities, their data and selection inside the table.
         await page.getByRole("button", { name: "Undo" }).click();
         await waitDraft(database, artifactId, (state) => {
           const table = tableOf(state);
@@ -797,8 +845,8 @@ test(
           assert.equal(row.content.length, 4);
           assert.equal(row.content[0]?.attrs.nodeId, ids.cA);
           assert.equal(row.content[1]?.attrs.nodeId, ids.cB);
-          assert.equal(cellTextOf(row.content[0] as TableNode["content"][number]), "A2");
-          assert.equal(cellTextOf(row.content[1] as TableNode["content"][number]), "B2");
+          assert.equal(cellTextOf(row.content[0] as TableCellNode), "A2");
+          assert.equal(cellTextOf(row.content[1] as TableCellNode), "B2");
           assert.equal(row.content[0]?.attrs.colSpan, undefined);
         });
         assert.equal(await activeCellId(page), ids.cA, "undo restores selection inside the table");
@@ -823,18 +871,16 @@ test(
           assert.equal(row.content.length, 4);
           assert.equal(row.content[0]?.attrs.nodeId, ids.cA);
           assert.equal(row.content[0]?.attrs.colSpan, undefined);
-          const splitCell = row.content[1] as TableNode["content"][number];
+          const splitCell = row.content[1] as TableCellNode;
           assert.notEqual(splitCell.attrs.nodeId, ids.cB);
           assert.equal(splitCell.type, "tableCell");
           assert.equal(cellTextOf(splitCell), "");
-          assert.equal(cellTextOf(row.content[0] as TableNode["content"][number]).includes("B2"), true);
+          assert.equal(cellTextOf(row.content[0] as TableCellNode).includes("B2"), true);
         });
-        const splitCellId = (
-          tableOf(afterSplit).content[1] as TableNode["content"][number]
-        ).content[1]?.attrs.nodeId as string;
+        const splitCellId = (tableOf(afterSplit).content[1] as TableNode["content"][number]).content[1]?.attrs
+          .nodeId as string;
         assert.equal(await activeCellId(page), ids.cA, "split keeps focus on the origin cell");
 
-        // Resize columns and persist the width on the column metadata.
         await page.locator(`td[data-node-id="${ids.cC}"]`).click();
         await openTableMenu(page, ids.cC);
         await chooseTableAction(page, "Increase column width");
@@ -859,30 +905,28 @@ test(
         });
         assert.equal(await activeCellId(page), ids.cC, "resizing keeps focus on the cell");
 
-        // Copy as Markdown and TSV exposes the current grid.
         await openTableMenu(page, ids.cA);
         await chooseTableAction(page, "Copy as Markdown");
         const markdown = await page.evaluate(() => navigator.clipboard.readText());
         assert.match(markdown, /\| A1 \| B1 \| C1 \| D1 \|/);
         assert.match(markdown, /\| --- \| --- \| --- \| --- \|/);
-        assert.match(markdown, /\| A2 \| B2 \| C2 \| D2 \|/);
+        assert.match(markdown, /\| A2 B2 \| {2}\| C2 \| D2 \|/);
         assert.match(markdown, /\| A3 \| B3 \| C3 \| D3 \|/);
         await openTableMenu(page, ids.cA);
         await chooseTableAction(page, "Copy as TSV");
         const tsv = await page.evaluate(() => navigator.clipboard.readText());
         assert.equal(tsv.split("\n").length, 3);
         assert.equal(tsv.split("\n")[0], "A1\tB1\tC1\tD1");
-        assert.equal(tsv.split("\n")[1], "A2\tB2\tC2\tD2");
+        assert.equal(tsv.split("\n")[1], "A2 B2\t\tC2\tD2");
         assert.equal(tsv.split("\n")[2], "A3\tB3\tC3\tD3");
 
-        // Keyboard: Tab/Shift+Tab and arrows move between cells; Shift+F10 opens the menu.
         await page.locator(`th[data-node-id="${ids.hA}"]`).click();
         await page.keyboard.press("Tab");
         await page.waitForFunction(
           (id) => {
             const selection = window.getSelection();
             const node = selection?.anchorNode ?? null;
-            const element = node?.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element | null);
+            const element: BrowserElement | null = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
             return element?.closest("td[data-node-id], th[data-node-id]")?.getAttribute("data-node-id") === id;
           },
           ids.hB,
@@ -894,7 +938,7 @@ test(
           (id) => {
             const selection = window.getSelection();
             const node = selection?.anchorNode ?? null;
-            const element = node?.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element | null);
+            const element: BrowserElement | null = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
             return element?.closest("td[data-node-id], th[data-node-id]")?.getAttribute("data-node-id") === id;
           },
           ids.hA,
@@ -912,7 +956,6 @@ test(
         await page.keyboard.press("Escape");
         await page.getByRole("menu", { name: "Table actions" }).waitFor({ state: "hidden", timeout: 3_000 });
 
-        // Reload proves persistence of the edited structure and column width.
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
         await page.waitForFunction(

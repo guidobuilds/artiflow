@@ -13,6 +13,7 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type Selection } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 
@@ -69,7 +70,23 @@ import {
   STYLE_ITEMS,
   type InsertItemId,
 } from "./doc-v2-controls.ts";
-import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar, useTouchInput } from "./doc-v2-editor-ui.tsx";
+import {
+  DocV2Header,
+  DocV2InsertTableDialog,
+  DocV2SelectionBar,
+  DocV2SlashMenu,
+  DocV2TableMenu,
+  DocV2Toolbar,
+  useTouchInput,
+} from "./doc-v2-editor-ui.tsx";
+import {
+  applyTableAction,
+  insertTableBlockAfter,
+  TABLE_ACTION_ITEMS,
+  tableActionDisabledReason,
+  tableCopyText,
+  type TableActionId,
+} from "./doc-v2-table-actions.ts";
 import { changeBetween, DocV2LocalHistory, linkedHeadingTitle, type HistoryEntry } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
@@ -92,6 +109,158 @@ const openDocV2SyncClient = (input: Parameters<typeof createDocV2SyncClient>[0])
 const protectionKey = new PluginKey("docV2Protection");
 
 type SlashState = { top: number; left: number; query: string; index: number };
+
+type TableCellContext = { tableId: string; cellId: string };
+
+type TableMenuState = TableCellContext & {
+  x: number;
+  y: number;
+  disabled: Partial<Record<TableActionId, string>>;
+};
+
+type PendingTableRange = { tableId: string; anchorCellId: string; headCellId: string };
+
+const tableCellContextAtSelection = (editor: Editor): TableCellContext | null => {
+  const { $from } = editor.state.selection;
+  let cellId: string | null = null;
+  for (let depth = $from.depth; depth >= 1; depth -= 1) {
+    const node = $from.node(depth);
+    if (cellId === null && (node.type.name === "tableCell" || node.type.name === "tableHeader")) {
+      const id = node.attrs.nodeId;
+      if (typeof id === "string") cellId = id;
+    }
+    if (node.type.name === "table") {
+      const tableId = node.attrs.nodeId;
+      if (cellId !== null && typeof tableId === "string") return { tableId, cellId };
+      return null;
+    }
+  }
+  return null;
+};
+
+const tableCellContextAtTarget = (editor: Editor, target: EventTarget | null): TableCellContext | null => {
+  if (!(target instanceof Element)) return null;
+  const cell = target.closest("td[data-node-id], th[data-node-id]");
+  if (cell === null || !editor.view.dom.contains(cell)) return null;
+  const cellId = cell.getAttribute("data-node-id");
+  const table = cell.closest("table[data-node-id]");
+  const tableId = table?.getAttribute("data-node-id") ?? null;
+  if (cellId === null || tableId === null) return null;
+  return { tableId, cellId };
+};
+
+const focusTableCell = (editor: Editor, cellId: string, focus: boolean): boolean => {
+  const found = positionOfNodeId(editor, cellId);
+  if (found === null) return false;
+  const cell = editor.state.doc.nodeAt(found.pos);
+  if (cell === null) return false;
+  let target: number | null = null;
+  const start = found.pos;
+  const end = found.pos + found.node.nodeSize;
+  editor.state.doc.descendants((child, pos) => {
+    if (target !== null) return false;
+    if (pos > start && pos < end && child.isTextblock) {
+      target = pos + 1;
+      return false;
+    }
+    return true;
+  });
+  if (target === null) return false;
+  editor.commands.setTextSelection(target);
+  if (focus) editor.view.focus();
+  return true;
+};
+
+type TableCellEntry = {
+  nodeId: string;
+  pos: number;
+  rowIndex: number;
+  columnIndex: number;
+  rowSpan: number;
+  colSpan: number;
+};
+
+const tableCellEntriesAtSelection = (
+  editor: Editor,
+): { entries: TableCellEntry[]; grid: Map<string, TableCellEntry>; rowCount: number; columnCount: number } | null => {
+  const { $from } = editor.state.selection;
+  let tablePos: number | null = null;
+  let tableNode: ProseMirrorNode | null = null;
+  for (let depth = $from.depth; depth >= 1; depth -= 1) {
+    const node = $from.node(depth);
+    if (node.type.name === "table") {
+      tablePos = $from.before(depth);
+      tableNode = node;
+      break;
+    }
+  }
+  if (tablePos === null || tableNode === null) return null;
+  const entries: TableCellEntry[] = [];
+  const grid = new Map<string, TableCellEntry>();
+  let rowCount = 0;
+  let columnCount = 0;
+  const rows: { node: ProseMirrorNode; pos: number }[] = [];
+  let rowPos = tablePos + 1;
+  tableNode.forEach((row, _offset, rowIndex) => {
+    rows.push({ node: row, pos: rowPos });
+    rowPos += row.nodeSize;
+    rowCount = rowIndex + 1;
+  });
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex]!;
+    let columnIndex = 0;
+    let cellPos = row.pos + 1;
+    row.node.forEach((cell, _cellOffset, cellIndex) => {
+      void cellIndex;
+      while (grid.has(`${rowIndex}:${columnIndex}`)) columnIndex += 1;
+      const id = cell.attrs.nodeId;
+      if (typeof id !== "string") {
+        cellPos += cell.nodeSize;
+        return;
+      }
+      const rawRowSpan = Number(cell.attrs.rowSpan);
+      const rawColSpan = Number(cell.attrs.colSpan);
+      const rowSpan = Number.isInteger(rawRowSpan) && rawRowSpan > 1 ? rawRowSpan : 1;
+      const colSpan = Number.isInteger(rawColSpan) && rawColSpan > 1 ? rawColSpan : 1;
+      const entry: TableCellEntry = { nodeId: id, pos: cellPos, rowIndex, columnIndex, rowSpan, colSpan };
+      entries.push(entry);
+      for (let rowSpanIndex = rowIndex; rowSpanIndex < rowIndex + rowSpan; rowSpanIndex += 1) {
+        for (let colSpanIndex = columnIndex; colSpanIndex < columnIndex + colSpan; colSpanIndex += 1) {
+          grid.set(`${rowSpanIndex}:${colSpanIndex}`, entry);
+        }
+      }
+      columnIndex += colSpan;
+      columnCount = Math.max(columnCount, columnIndex);
+      cellPos += cell.nodeSize;
+    });
+  }
+  return { entries, grid, rowCount, columnCount };
+};
+
+const moveTableSelection = (editor: Editor, event: KeyboardEvent): boolean => {
+  const context = tableCellContextAtSelection(editor);
+  if (context === null) return false;
+  const grid = tableCellEntriesAtSelection(editor);
+  if (grid === null) return false;
+  const origin = grid.entries.find((entry) => entry.nodeId === context.cellId);
+  if (origin === undefined) return false;
+  let target: TableCellEntry | undefined;
+  if (event.key === "Tab") {
+    const ordered = [...grid.entries].sort((left, right) =>
+      left.rowIndex === right.rowIndex ? left.columnIndex - right.columnIndex : left.rowIndex - right.rowIndex,
+    );
+    const index = ordered.findIndex((entry) => entry.nodeId === origin.nodeId);
+    target = ordered[index + (event.shiftKey ? -1 : 1)];
+  } else if (event.key === "ArrowDown") {
+    target = grid.grid.get(`${origin.rowIndex + 1}:${origin.columnIndex}`);
+  } else if (event.key === "ArrowUp") {
+    target = grid.grid.get(`${origin.rowIndex - 1}:${origin.columnIndex}`);
+  }
+  if (target === undefined) return false;
+  event.preventDefault();
+  focusTableCell(editor, target.nodeId, true);
+  return true;
+};
 
 type SavedSelection = {
   anchorNodeId: string | null;
@@ -385,6 +554,9 @@ export function DocV2EditorPage({
     canEditNow: () => boolean;
     openSlash: (position: { top: number; left: number }) => void;
     slashKey: (event: KeyboardEvent) => boolean;
+    tableKey: (event: KeyboardEvent) => boolean;
+    tableClick: (event: MouseEvent) => void;
+    tableContextMenu: (event: MouseEvent) => boolean;
   };
   const callbacksRef = useRef<EditorCallbacks>({
     onUpdate: () => {},
@@ -395,6 +567,9 @@ export function DocV2EditorPage({
     canEditNow: () => false,
     openSlash: () => {},
     slashKey: () => false,
+    tableKey: () => false,
+    tableClick: () => {},
+    tableContextMenu: () => false,
   });
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
@@ -421,6 +596,10 @@ export function DocV2EditorPage({
     slashStateRef.current = next;
     setSlashStateState(next);
   }, []);
+  const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
+  const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
+  const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
+  const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
   const [linkError, setLinkError] = useState("");
@@ -550,6 +729,14 @@ export function DocV2EditorPage({
           "aria-multiline": "true",
           spellcheck: "true",
         },
+        handleDOMEvents: {
+          contextmenu: (_view: unknown, event: Event) =>
+            event instanceof MouseEvent ? callbacksRef.current.tableContextMenu(event) : false,
+          click: (_view: unknown, event: Event) => {
+            if (event instanceof MouseEvent) callbacksRef.current.tableClick(event);
+            return false;
+          },
+        },
         handleKeyDown: (
           view: {
             state: {
@@ -569,6 +756,7 @@ export function DocV2EditorPage({
           },
           event: KeyboardEvent,
         ) => {
+          if (callbacksRef.current.tableKey(event)) return true;
           if (callbacksRef.current.slashKey(event)) return true;
           if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const { $from, empty } = view.state.selection;
@@ -611,6 +799,13 @@ export function DocV2EditorPage({
   selectedBlocksRef.current = selectedBlocks;
   editableNowRef.current = editableNow;
 
+  const syncActiveTable = useCallback((current: Editor): void => {
+    const next = tableCellContextAtSelection(current);
+    setActiveTableCell((previous) =>
+      previous?.tableId === next?.tableId && previous?.cellId === next?.cellId ? previous : next,
+    );
+  }, []);
+
   const patchEditorToState = useCallback(
     (
       next: DocV2State,
@@ -634,11 +829,12 @@ export function DocV2EditorPage({
           setActiveBlockId(active.nodeId);
         }
         setActiveBlockLabel(active.label);
+        syncActiveTable(currentEditor);
       } finally {
         applyingEditorRef.current = false;
       }
     },
-    [],
+    [syncActiveTable],
   );
 
   useEffect(() => {
@@ -678,6 +874,8 @@ export function DocV2EditorPage({
     if (!readOnlyView) return;
     setLinkOpen(false);
     setSlashState(null);
+    setTableMenu(null);
+    setTableDialog(null);
     setSelectedBlocks([]);
     setSelectionAnchor(null);
   }, [readOnlyView, setSlashState]);
@@ -967,15 +1165,19 @@ export function DocV2EditorPage({
   callbacksRef.current.undo = undoTarget;
   callbacksRef.current.redo = redoTarget;
 
-  const syncActiveBlockFromEditor = useCallback((updated: Editor, options: { followHover?: boolean } = {}): void => {
-    const active = topNodeAtSelection(updated);
-    if (active.nodeId !== null) {
-      activeBlockIdRef.current = active.nodeId;
-      setActiveBlockId(active.nodeId);
-      if (options.followHover === true) setHoverBlockId(active.nodeId);
-    }
-    setActiveBlockLabel(active.label);
-  }, []);
+  const syncActiveBlockFromEditor = useCallback(
+    (updated: Editor, options: { followHover?: boolean } = {}): void => {
+      const active = topNodeAtSelection(updated);
+      if (active.nodeId !== null) {
+        activeBlockIdRef.current = active.nodeId;
+        setActiveBlockId(active.nodeId);
+        if (options.followHover === true) setHoverBlockId(active.nodeId);
+      }
+      setActiveBlockLabel(active.label);
+      syncActiveTable(updated);
+    },
+    [syncActiveTable],
+  );
 
   callbacksRef.current.onSelection = (updated: Editor) => {
     selectionBeforeEditRef.current = captureSelection(updated);
@@ -1209,7 +1411,10 @@ export function DocV2EditorPage({
   );
 
   const runAction = useCallback(
-    (action: (state: DocV2State) => BlockActionResult, options: { focusNew?: boolean } = {}): void => {
+    (
+      action: (state: DocV2State) => BlockActionResult,
+      options: { focusNew?: boolean; restoreFocus?: boolean } = {},
+    ): void => {
       if (!editableNow) return;
       const selectionBefore = captureSelection(editorRef.current);
       const result = action(localStateRef.current);
@@ -1217,16 +1422,154 @@ export function DocV2EditorPage({
         setNotice(`The action could not be applied (${result.reason}).`);
         return;
       }
-      if (options.focusNew === true && result.newNodeId !== undefined) pendingFocusNodeRef.current = result.newNodeId;
+      const focusId = result.focusNodeId ?? (options.focusNew === true ? result.newNodeId : undefined);
+      if (focusId !== undefined) pendingFocusNodeRef.current = focusId;
       if (!applyTargetState(result.value, selectionBefore)) {
         pendingFocusNodeRef.current = null;
         return;
+      }
+      if (options.restoreFocus === true || options.focusNew === true) {
+        const currentEditor = editorRef.current;
+        if (currentEditor !== null && !currentEditor.isDestroyed) {
+          if (focusId !== undefined) {
+            focusBlockById(currentEditor, focusId);
+          } else {
+            restoreSelection(currentEditor, selectionBefore);
+            currentEditor.view.focus();
+          }
+        }
       }
       const ids = stateNodeIds(localStateRef.current);
       setSelectedBlocks((current) => current.filter((id) => ids.has(id)));
     },
     [applyTargetState, editableNow],
   );
+
+  const openTableMenuAt = useCallback((position: { x: number; y: number; tableId: string; cellId: string }): void => {
+    const currentRange = tableRangeRef.current;
+    const range =
+      currentRange !== null &&
+      currentRange.tableId === position.tableId &&
+      currentRange.anchorCellId !== currentRange.headCellId
+        ? { anchorCellId: currentRange.anchorCellId, headCellId: currentRange.headCellId }
+        : null;
+    const disabled: Partial<Record<TableActionId, string>> = {};
+    for (const item of TABLE_ACTION_ITEMS) {
+      const reason = tableActionDisabledReason(localStateRef.current, item.id, {
+        cellId: position.cellId,
+        range,
+      });
+      if (reason !== undefined) disabled[item.id] = reason;
+    }
+    setTableMenu({ ...position, disabled });
+  }, []);
+
+  const executeTableAction = useCallback(
+    (action: TableActionId, cellId: string): void => {
+      if (!editableNow) return;
+      if (action === "copy_markdown" || action === "copy_tsv") {
+        const format = action === "copy_markdown" ? "markdown" : "tsv";
+        const text = tableCopyText(localStateRef.current, cellId, format);
+        if (text === null) {
+          setNotice("The table could not be copied.");
+          return;
+        }
+        if (navigator.clipboard?.writeText !== undefined) {
+          void navigator.clipboard.writeText(text).then(
+            () => setNotice(`Copied table as ${format === "markdown" ? "Markdown" : "TSV"}.`),
+            () => setNotice("Could not copy the table."),
+          );
+        }
+        return;
+      }
+      const currentRange = tableRangeRef.current;
+      const range =
+        currentRange !== null && currentRange.anchorCellId !== currentRange.headCellId
+          ? { anchorCellId: currentRange.anchorCellId, headCellId: currentRange.headCellId }
+          : null;
+      runAction((state) => applyTableAction(state, action, { cellId, range }), { restoreFocus: true });
+    },
+    [editableNow, runAction],
+  );
+
+  callbacksRef.current.tableContextMenu = (event: MouseEvent): boolean => {
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed || !editableNowRef.current) return false;
+    const context = tableCellContextAtTarget(currentEditor, event.target);
+    if (context === null) return false;
+    event.preventDefault();
+    const currentRange = tableRangeRef.current;
+    const keepRange =
+      currentRange !== null &&
+      currentRange.tableId === context.tableId &&
+      (currentRange.anchorCellId === context.cellId || currentRange.headCellId === context.cellId);
+    if (!keepRange) {
+      tableRangeRef.current = {
+        tableId: context.tableId,
+        anchorCellId: context.cellId,
+        headCellId: context.cellId,
+      };
+    }
+    focusTableCell(currentEditor, context.cellId, false);
+    openTableMenuAt({ x: event.clientX, y: event.clientY, ...context });
+    return true;
+  };
+
+  callbacksRef.current.tableClick = (event: MouseEvent): void => {
+    if (event.button !== 0) return;
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed || !editableNowRef.current) return;
+    const context = tableCellContextAtTarget(currentEditor, event.target);
+    if (context === null) {
+      if (!event.shiftKey) tableRangeRef.current = null;
+      return;
+    }
+    const currentRange = tableRangeRef.current;
+    if (event.shiftKey && currentRange !== null && currentRange.tableId === context.tableId) {
+      tableRangeRef.current = { ...currentRange, headCellId: context.cellId };
+      return;
+    }
+    tableRangeRef.current = {
+      tableId: context.tableId,
+      anchorCellId: context.cellId,
+      headCellId: context.cellId,
+    };
+    const selectionCell = tableCellContextAtSelection(currentEditor);
+    if (selectionCell?.cellId !== context.cellId) {
+      focusTableCell(currentEditor, context.cellId, true);
+    }
+  };
+
+  callbacksRef.current.tableKey = (event: KeyboardEvent): boolean => {
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed || !editableNowRef.current) return false;
+    const isMenuKey = (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
+    if (isMenuKey) {
+      const context = tableCellContextAtSelection(currentEditor);
+      if (context === null) return false;
+      event.preventDefault();
+      tableRangeRef.current = {
+        tableId: context.tableId,
+        anchorCellId: context.cellId,
+        headCellId: context.cellId,
+      };
+      const element = currentEditor.view.dom.querySelector<HTMLElement>(
+        `td[data-node-id="${context.cellId}"], th[data-node-id="${context.cellId}"]`,
+      );
+      const rect = element?.getBoundingClientRect();
+      openTableMenuAt({
+        x: rect === undefined ? 24 : rect.left + 12,
+        y: rect === undefined ? 24 : rect.bottom + 4,
+        ...context,
+      });
+      return true;
+    }
+    if (event.key === "Tab" || event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (event.metaKey || event.ctrlKey || event.altKey) return false;
+      return moveTableSelection(currentEditor, event);
+    }
+    return false;
+  };
 
   const selectBlock = (blockId: string, range: boolean, toggle: boolean): void => {
     setActiveBlockId(blockId);
@@ -1305,17 +1648,39 @@ export function DocV2EditorPage({
     [editableNow, runAction],
   );
 
+  const requestInsert = useCallback(
+    (afterId: string | null, kind: InsertItemId): void => {
+      if (!editableNow) return;
+      if (kind === "table") {
+        setTableDialog({ afterId });
+        return;
+      }
+      insertWithFocus(afterId, kind);
+    },
+    [editableNow, insertWithFocus],
+  );
+
   const insertAfterActive = (kind: InsertItemId): void => {
-    insertWithFocus(activeBlockId, kind);
+    requestInsert(activeBlockId, kind);
   };
 
   const insertAfterBlock = (blockId: string | null, kind: InsertItemId): void => {
-    insertWithFocus(blockId, kind);
+    requestInsert(blockId, kind);
   };
 
   const insertSlashItem = (kind: InsertItemId): void => {
     setSlashState(null);
-    insertWithFocus(activeBlockId, kind);
+    requestInsert(activeBlockId, kind);
+  };
+
+  const submitTableDialog = (rows: number, columns: number): void => {
+    const pending = tableDialog;
+    setTableDialog(null);
+    if (pending === null || !editableNow) return;
+    editorRef.current?.view.focus();
+    runAction((state) => insertTableBlockAfter(state, pending.afterId, { rows, columns }, { replaceEmpty: true }), {
+      focusNew: true,
+    });
   };
 
   const slashKey = useCallback(
@@ -1603,6 +1968,29 @@ export function DocV2EditorPage({
   const canUndo = historyRef.current.canUndo && disabledReason === undefined;
   const canRedo = historyRef.current.canRedo && disabledReason === undefined;
   void historyTick;
+  const tableActionContext =
+    activeTableCell === null
+      ? null
+      : {
+          cellId: activeTableCell.cellId,
+          range:
+            tableRangeRef.current !== null &&
+            tableRangeRef.current.tableId === activeTableCell.tableId &&
+            tableRangeRef.current.anchorCellId !== tableRangeRef.current.headCellId
+              ? {
+                  anchorCellId: tableRangeRef.current.anchorCellId,
+                  headCellId: tableRangeRef.current.headCellId,
+                }
+              : null,
+        };
+  const tableActionDisabledFor = (id: TableActionId): string | undefined =>
+    tableActionContext === null
+      ? "The cursor is not inside a table"
+      : tableActionDisabledReason(localState, id, tableActionContext);
+  const runToolbarTableAction = (id: TableActionId): void => {
+    if (activeTableCell === null) return;
+    executeTableAction(id, activeTableCell.cellId);
+  };
 
   const runCommand = (run: (current: Editor) => void): void => {
     const current = editorRef.current;
@@ -1820,6 +2208,9 @@ export function DocV2EditorPage({
             onLink={openLinkInEditorState}
             onIndent={indentList}
             onInsert={insertAfterActive}
+            tableCellActive={activeTableCell !== null}
+            tableActionDisabled={tableActionDisabledFor}
+            onTableAction={runToolbarTableAction}
             returnFocus={editorFocusRef}
           />
         </div>
@@ -2155,6 +2546,29 @@ export function DocV2EditorPage({
           ) : null}
         </div>
       </div>
+      {tableDialog !== null && !readOnlyView ? (
+        <DocV2InsertTableDialog
+          onInsert={submitTableDialog}
+          onCancel={() => {
+            setTableDialog(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+        />
+      ) : null}
+      {tableMenu !== null && !readOnlyView ? (
+        <DocV2TableMenu
+          x={tableMenu.x}
+          y={tableMenu.y}
+          disabledReasons={tableMenu.disabled}
+          onAction={(id) => executeTableAction(id, tableMenu.cellId)}
+          onClose={() => {
+            setTableMenu(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 
