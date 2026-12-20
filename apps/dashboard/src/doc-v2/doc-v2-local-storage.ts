@@ -159,6 +159,18 @@ export class DocV2LocalOutbox implements DocV2SyncOutboxStorage {
   }
 
   save(raw: string): void {
+    if (raw === "[]") {
+      this.memory = null;
+      this.limited = false;
+      if (this.storage === null) return;
+      try {
+        this.storage.removeItem?.(this.key);
+        if (this.storage.removeItem === undefined) this.storage.setItem(this.key, "");
+      } catch {
+        this.limited = true;
+      }
+      return;
+    }
     this.memory = raw;
     if (raw.length > this.maxChars) {
       this.limited = true;

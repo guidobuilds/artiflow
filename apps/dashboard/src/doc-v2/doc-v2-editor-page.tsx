@@ -11,24 +11,21 @@ import {
 import { BubbleMenu } from "@tiptap/react/menus";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, type Selection } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 
-import { docV2Digest, type DocV2Mark, type DocV2State } from "@artiflow/domain/doc-v2";
-import { applyDocV2Operations, type DocV2TabOperation } from "@artiflow/domain/doc-v2-operations";
+import { type DocV2Mark, type DocV2State } from "@artiflow/domain/doc-v2";
 import {
-  buildKeepBothDocV2State,
   createInitialDocV2State,
-  diffDocV2States,
   docV2StateToEditorJson,
   docV2StatesSemanticallyEqual,
   editorJsonToDocV2State,
 } from "@artiflow/domain/doc-v2-editor";
-import type { DocV2SyncOutboxEntry } from "@artiflow/contracts/document-sync";
+import type { DocV2CollabConflict } from "@artiflow/domain/doc-v2-collab";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import { createDocV2SyncClient, type DocV2SyncClient, type DocV2SyncConnectionStatus } from "../doc-v2-sync-client.ts";
+import { createDocV2SyncClient, type DocV2SyncClient } from "../doc-v2-sync-client.ts";
 import type { DocumentV2 } from "../editor-api.ts";
 import { useSession } from "../query/session.ts";
 import { useOnline } from "../lib/use-online.ts";
@@ -44,6 +41,10 @@ import {
   loadDocV2SyncIdentity,
 } from "./doc-v2-local-storage.ts";
 import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
+import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
+import { DocV2SyncCoordinator, type DocV2CoordinatorSnapshot } from "./doc-v2-sync-coordinator.ts";
+import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
+import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
 import {
   blockPlainText,
   createDocV2NodeMint,
@@ -59,11 +60,8 @@ import {
   type BlockActionResult,
 } from "./doc-v2-actions.ts";
 
-const OFFLINE_MESSAGE = "Offline";
-
 const openDocV2SyncClient = (input: Parameters<typeof createDocV2SyncClient>[0]): DocV2SyncClient =>
   createDocV2SyncClient(input);
-const currentSyncSaveStatus = (client: DocV2SyncClient): "saved" | "unconfirmed" | "conflict" => client.saveStatus();
 
 const BLOCK_LABEL: Record<string, string> = {
   paragraph: "Text",
@@ -131,13 +129,6 @@ const safeLinkHref = (raw: string): string | null => {
   return href;
 };
 
-type SavedSelection = {
-  anchorNodeId: string | null;
-  anchorOffset: number;
-  headNodeId: string | null;
-  headOffset: number;
-};
-
 const topNodeAtSelection = (editor: Editor): { nodeId: string | null; label: string } => {
   const { selection, doc } = editor.state;
   const { $from } = selection;
@@ -162,115 +153,23 @@ const topNodeAtSelection = (editor: Editor): { nodeId: string | null; label: str
   };
 };
 
-const selectionNodeOf = (selection: Selection, side: "from" | "to"): { nodeId: string | null; offset: number } => {
-  const $pos = side === "from" ? selection.$from : selection.$to;
-  for (let depth = $pos.depth; depth >= 1; depth -= 1) {
-    const node = $pos.node(depth);
-    if (typeof node.attrs.nodeId === "string") {
-      return { nodeId: node.attrs.nodeId, offset: Math.max(0, $pos.pos - $pos.start(depth)) };
-    }
-  }
-  return { nodeId: null, offset: 0 };
-};
+const conflictTitleOf = (conflict: DocV2CollabConflict): string =>
+  conflict.kind === "text" ? "Two edits landed in the same block" : "Two edits changed the same block";
 
-const captureSelection = (editor: Editor): SavedSelection | null => {
-  if (editor.isDestroyed) return null;
-  const selection = editor.state.selection;
-  const anchor = selectionNodeOf(selection, "from");
-  const head = selectionNodeOf(selection, "to");
-  return { anchorNodeId: anchor.nodeId, anchorOffset: anchor.offset, headNodeId: head.nodeId, headOffset: head.offset };
-};
+const conflictDetailOf = (conflict: DocV2CollabConflict): string =>
+  `Keep both to place the incoming version and your draft together at this ${conflict.blockType ?? "block"}.`;
 
-const positionOfNodeId = (
-  editor: Editor,
-  nodeId: string,
-): { pos: number; node: { nodeSize: number; isTextblock: boolean } } | null => {
-  let found: { pos: number; node: { nodeSize: number; isTextblock: boolean } } | null = null;
-  editor.state.doc.descendants((node, pos) => {
-    if (found !== null) return false;
-    if (typeof node.attrs.nodeId === "string" && node.attrs.nodeId === nodeId) {
-      found = { pos, node: { nodeSize: node.nodeSize, isTextblock: node.isTextblock } };
-      return false;
-    }
-    return true;
-  });
-  return found;
-};
-
-const restoreSelection = (editor: Editor, saved: SavedSelection | null): void => {
-  if (saved === null || editor.isDestroyed) return;
-  const anchorPos = saved.anchorNodeId === null ? null : positionOfNodeId(editor, saved.anchorNodeId);
-  if (anchorPos === null) return;
-  const maxOffset = Math.max(0, anchorPos.node.nodeSize - 2);
-  if (anchorPos.node.isTextblock) {
-    const from = anchorPos.pos + 1 + Math.min(saved.anchorOffset, maxOffset);
-    const headPos = saved.headNodeId === null ? null : positionOfNodeId(editor, saved.headNodeId);
-    const to =
-      headPos !== null && headPos.node.isTextblock
-        ? headPos.pos + 1 + Math.min(saved.headOffset, Math.max(0, headPos.node.nodeSize - 2))
-        : from;
-    try {
-      editor.commands.setTextSelection({ from, to });
-    } catch {
-      return;
-    }
-  }
-};
-
-const applyPendingOutbox = (
-  base: DocV2State,
-  entries: readonly DocV2SyncOutboxEntry[],
-  tabId: string,
-): { state: DocV2State; applied: number; failedReason: string | null } => {
-  let state = base;
-  let applied = 0;
-  for (const entry of entries) {
-    if (entry.request.tabId !== tabId) continue;
-    for (const raw of entry.request.operations) {
-      if (typeof raw !== "object" || raw === null) continue;
-      const operation = raw as { kind?: unknown; tabId?: unknown; operations?: unknown };
-      if (operation.kind !== "tab_batch" || operation.tabId !== tabId || !Array.isArray(operation.operations)) continue;
-      const replay = applyDocV2Operations(state, operation.operations as DocV2TabOperation[], { tabId });
-      if (!replay.ok) return { state, applied, failedReason: replay.error.reason };
-      state = replay.value.state;
-      applied += 1;
-    }
-  }
-  return { state, applied, failedReason: null };
-};
-
-const conflictTitle = (entry: DocV2SyncOutboxEntry): string => {
-  const ack = entry.ack;
-  if (ack === undefined) return "Save conflict";
-  if (ack.status === "conflict") {
-    if (ack.reason === "concurrent_edit") return "Someone else changed this document first";
-    if (ack.reason === "incarnation_replaced") return "This editing session was replaced";
-    if (ack.reason === "session_replaced") return "Another session took over this editor";
-    return "Save conflict";
-  }
-  if (ack.status === "rejected") {
-    if (ack.kind === "forbidden") return "You no longer have permission to edit";
-    if (ack.kind === "not_found") return "This document is no longer available";
-    if (ack.reason === "block_protected") return "A protected block blocked this change";
-    return "The server refused this change";
-  }
-  return "Save conflict";
-};
-
-const conflictDetail = (entry: DocV2SyncOutboxEntry): string => {
-  const ack = entry.ack;
-  if (ack === undefined) return "Your changes are kept locally.";
-  if (ack.status === "conflict") {
-    return "Your changes remain on screen and in the local queue. Choose how to apply them without losing the other version.";
-  }
-  if (ack.status === "rejected") {
-    if (ack.kind === "forbidden") {
-      return "Your changes remain visible locally. Ask the owner for edit access, then retry, or copy your text before discarding.";
-    }
-    return `The server answered ${ack.reason}. Your changes remain visible locally until you decide what to do.`;
-  }
-  return "Your changes are kept locally.";
-};
+const defaultCoordinatorSnapshot = (state: DocV2State): DocV2CoordinatorSnapshot => ({
+  connection: "connecting",
+  conflicts: [],
+  hasConflict: false,
+  localPending: false,
+  queuedPending: false,
+  rejected: false,
+  rejectedReason: null,
+  localState: state,
+  synced: false,
+});
 
 export type DocV2EditorPageProps = {
   artifactId: string;
@@ -304,20 +203,15 @@ export function DocV2EditorPage({
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<DocV2SyncClient | null>(null);
+  const coordinatorRef = useRef<DocV2SyncCoordinator | null>(null);
+  const draftStoreRef = useRef<DocV2LocalDraftStore | null>(null);
   const localStateRef = useRef<DocV2State>(initialDocument.doc);
-  const canonicalRef = useRef<DocV2State>(initialDocument.doc);
-  const lastQueuedStateRef = useRef<DocV2State>(initialDocument.doc);
-  const renderedDigestRef = useRef<string>(docV2Digest(initialDocument.doc));
-  const nextSeqRef = useRef<number>(initialDocument.seq ?? 0);
-  const pendingMetaRef = useRef(new Map<string, { baseState: DocV2State; targetState?: DocV2State }>());
   const pastRef = useRef<DocV2State[]>([]);
   const futureRef = useRef<DocV2State[]>([]);
   const applyingEditorRef = useRef(false);
   const historyApplyingRef = useRef(false);
-  const skipEditorSyncRef = useRef(false);
-  const localDirtyRef = useRef(false);
-  const flushTimerRef = useRef<number | null>(null);
   const lastEditorEditAtRef = useRef(0);
+  const lastAnnouncementRef = useRef<string | null>(null);
   const protectedNodesRef = useRef<string[]>(initialDocument.protectedNodes);
   type EditorCallbacks = {
     onUpdate: (updated: Editor) => void;
@@ -340,9 +234,8 @@ export function DocV2EditorPage({
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
   const [protectedNodes, setProtectedNodesState] = useState<string[]>(initialDocument.protectedNodes);
-  const [connection, setConnection] = useState<DocV2SyncConnectionStatus>("connecting");
-  const [saveStatus, setSaveStatus] = useState<"saved" | "unconfirmed" | "conflict">("saved");
-  const [outboxTick, setOutboxTick] = useState(0);
+  const [syncTick, setSyncTick] = useState(0);
+  const [announcement, setAnnouncement] = useState("");
   const [historyTick, setHistoryTick] = useState(0);
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [activeBlockLabel, setActiveBlockLabel] = useState("Text");
@@ -350,7 +243,6 @@ export function DocV2EditorPage({
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
   const [gutterTop, setGutterTop] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
-  const [localDirty, setLocalDirty] = useState(false);
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
   const [slashOpen, setSlashOpen] = useState<{ top: number; left: number } | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -477,148 +369,32 @@ export function DocV2EditorPage({
   const editor = useEditor(editorOptions);
   editorRef.current = editor;
 
-  const conflicts = (() => {
-    void outboxTick;
-    const client = clientRef.current;
-    return client === null ? [] : client.outbox().filter((entry) => entry.state === "conflict");
-  })();
-  const hasConflict = conflicts.length > 0;
-
-  const editableNow = canEdit && !localPermissionLost && !reading && !hasConflict && editor !== null;
+  void syncTick;
+  const coordinatorSnapshot = coordinatorRef.current?.snapshot() ?? defaultCoordinatorSnapshot(localState);
+  const editableNow = canEdit && !localPermissionLost && !reading && editor !== null && coordinatorRef.current !== null;
 
   callbacksRef.current.canEditNow = () => editableNow;
 
-  const adoptState = useCallback((next: DocV2State, options: { history?: boolean } = {}): void => {
-    canonicalRef.current = next;
-    lastQueuedStateRef.current = next;
-    localStateRef.current = next;
-    lastQueuedStateRef.current = next;
-    setLocalState(next);
-    if (options.history === false) {
-      pastRef.current = [];
-      futureRef.current = [];
-      setHistoryTick((tick) => tick + 1);
-    }
-  }, []);
-
-  const replaceEditorState = useCallback((state: DocV2State, preserveSelection = true): void => {
+  const patchEditorToState = useCallback((next: DocV2State): void => {
     const currentEditor = editorRef.current;
     if (currentEditor === null || currentEditor.isDestroyed) return;
-    const saved = preserveSelection ? captureSelection(currentEditor) : null;
     applyingEditorRef.current = true;
     try {
-      currentEditor.commands.setContent(docV2StateToEditorJson(state), { emitUpdate: false });
-      restoreSelection(currentEditor, saved);
+      applyDocV2StatePatch(currentEditor, next);
     } finally {
       applyingEditorRef.current = false;
     }
-    renderedDigestRef.current = docV2Digest(state);
   }, []);
-
-  useEffect(() => {
-    if (editor === null || editor.isDestroyed) return;
-    const digest = docV2Digest(localState);
-    if (digest === renderedDigestRef.current) return;
-    if (skipEditorSyncRef.current) {
-      skipEditorSyncRef.current = false;
-      renderedDigestRef.current = digest;
-      return;
-    }
-    replaceEditorState(localState, true);
-  }, [editor, localState, replaceEditorState]);
 
   useEffect(() => {
     if (editor === null) return;
     editor.setEditable(editableNow);
   }, [editor, editableNow]);
 
-  const enqueueOperations = useCallback(
-    (operations: readonly DocV2TabOperation[], baseState: DocV2State, targetState?: DocV2State): void => {
-      const client = clientRef.current;
-      if (client === null) throw new Error("sync_unavailable");
-      for (let offset = 0; offset < operations.length; offset += 50) {
-        const chunk = operations.slice(offset, offset + 50);
-        const baseSeq = nextSeqRef.current;
-        nextSeqRef.current += 1;
-        const key = client.enqueueTabOperations(chunk, { tabId, baseSeq });
-        pendingMetaRef.current.set(key, { baseState, ...(targetState === undefined ? {} : { targetState }) });
-      }
-      setOutboxTick((tick) => tick + 1);
-      setSaveStatus(client.saveStatus());
-    },
-    [tabId],
-  );
-
-  const flushLocal = useCallback((): void => {
-    if (flushTimerRef.current !== null) {
-      window.clearTimeout(flushTimerRef.current);
-      flushTimerRef.current = null;
-    }
-    if (!localDirtyRef.current) return;
-    const client = clientRef.current;
-    if (client === null) return;
-    const target = localStateRef.current;
-    const base = lastQueuedStateRef.current;
-    const diff = diffDocV2States(base, target, { tabId });
-    if (!diff.ok) {
-      setNotice(`The pending edit could not be synchronized (${diff.reason}).`);
-      const restored = base;
-      localStateRef.current = restored;
-      setLocalState(restored);
-      localDirtyRef.current = false;
-      setLocalDirty(false);
-      return;
-    }
-    if (diff.operations.length > 0) {
-      try {
-        enqueueOperations(diff.operations, base, diff.state);
-      } catch (error) {
-        setNotice(`The change could not be queued (${error instanceof Error ? error.name : "sync_error"}).`);
-        const restored = base;
-        localStateRef.current = restored;
-        setLocalState(restored);
-        localDirtyRef.current = false;
-        setLocalDirty(false);
-        return;
-      }
-      lastQueuedStateRef.current = diff.state;
-    } else {
-      lastQueuedStateRef.current = base;
-    }
-    localDirtyRef.current = false;
-    setLocalDirty(false);
-  }, [enqueueOperations, tabId]);
-  const flushLocalRef = useRef(flushLocal);
-  flushLocalRef.current = flushLocal;
-
-  const scheduleFlush = useCallback((): void => {
-    localDirtyRef.current = true;
-    setLocalDirty(true);
-    if (flushTimerRef.current !== null) window.clearTimeout(flushTimerRef.current);
-    flushTimerRef.current = window.setTimeout(() => {
-      flushTimerRef.current = null;
-      flushLocalRef.current();
-    }, 120);
-  }, []);
-
-  useEffect(() => {
-    const flush = (): void => flushLocalRef.current();
-    const onVisibility = (): void => {
-      if (document.visibilityState === "hidden") flush();
-    };
-    window.addEventListener("pagehide", flush);
-    window.addEventListener("beforeunload", flush);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      window.removeEventListener("beforeunload", flush);
-      document.removeEventListener("visibilitychange", onVisibility);
-      flush();
-    };
-  }, []);
-
   const commitLocalState = useCallback(
-    (next: DocV2State, options: { recordHistoryFrom?: DocV2State; fromEditor?: boolean } = {}): void => {
+    (next: DocV2State, options: { recordHistoryFrom?: DocV2State; fromEditor?: boolean } = {}): boolean => {
+      const coordinator = coordinatorRef.current;
+      if (coordinator === null) return false;
       if (options.recordHistoryFrom !== undefined && !historyApplyingRef.current) {
         const now = performance.now();
         const coalesce =
@@ -629,21 +405,25 @@ export function DocV2EditorPage({
         }
         lastEditorEditAtRef.current = options.fromEditor === true ? now : 0;
       }
-      if (options.fromEditor === true) skipEditorSyncRef.current = true;
+      const accepted = coordinator.syncFromEditor(next);
+      if (!accepted) {
+        patchEditorToState(coordinator.editorSnapshot());
+        return false;
+      }
+      if (options.fromEditor !== true) patchEditorToState(next);
       localStateRef.current = next;
       setLocalState(next);
       setHistoryTick((tick) => tick + 1);
-      scheduleFlush();
+      return true;
     },
-    [scheduleFlush],
+    [patchEditorToState],
   );
 
   const applyTargetState = useCallback(
     (target: DocV2State): boolean => {
       const previous = localStateRef.current;
       if (docV2StatesSemanticallyEqual(previous, target)) return true;
-      commitLocalState(target, { recordHistoryFrom: previous });
-      return true;
+      return commitLocalState(target, { recordHistoryFrom: previous });
     },
     [commitLocalState],
   );
@@ -684,22 +464,22 @@ export function DocV2EditorPage({
   const handleEditorUpdate = useCallback(
     (updated: Editor): void => {
       if (applyingEditorRef.current || !editableNow) return;
-      const previous = localStateRef.current;
+      const coordinator = coordinatorRef.current;
+      const previous = coordinator?.editorSnapshot() ?? localStateRef.current;
       const converted = editorJsonToDocV2State(updated.getJSON(), {
         tabId,
         mintNodeId: createDocV2NodeMint(previous),
       });
       if (!converted.ok) {
         setNotice(`This edit cannot be represented in the structured document (${converted.error.reason}).`);
-        skipEditorSyncRef.current = false;
-        replaceEditorState(previous, true);
+        patchEditorToState(previous);
         return;
       }
       const next = converted.value;
       if (docV2StatesSemanticallyEqual(previous, next)) return;
       commitLocalState(next, { recordHistoryFrom: previous, fromEditor: true });
     },
-    [commitLocalState, editableNow, replaceEditorState, tabId],
+    [commitLocalState, editableNow, patchEditorToState, tabId],
   );
 
   callbacksRef.current.onUpdate = handleEditorUpdate;
@@ -948,100 +728,21 @@ export function DocV2EditorPage({
     openLinkEditor();
   };
 
-  const conflictEntry = conflicts[0] ?? null;
+  const activeConflict = coordinatorSnapshot.conflicts[0] ?? null;
   const activeProtected = activeBlockId !== null && protectedNodes.includes(activeBlockId);
 
-  const resolveConflict = async (
-    entry: DocV2SyncOutboxEntry,
-    action: "both" | "mine" | "discard" | "retry",
-  ): Promise<void> => {
-    const client = clientRef.current;
-    if (client === null) return;
-    const key = entry.request.requestKey;
-    const yState = client.yState();
-    const remote = yState.ok ? yState.value.state : canonicalRef.current;
-    const remoteSeq = yState.ok ? yState.value.seq : nextSeqRef.current;
-    setNotice("");
-    if (action === "discard") {
-      for (const queued of client.outbox()) client.resolveConflict(queued.request.requestKey, { action: "discard" });
-      pendingMetaRef.current.clear();
-      nextSeqRef.current = remoteSeq;
-      adoptState(remote, { history: false });
-      setSelectedBlocks([]);
-      setOutboxTick((tick) => tick + 1);
-      setSaveStatus(client.saveStatus());
-      return;
-    }
-    const local = localStateRef.current;
-    const base = pendingMetaRef.current.get(key)?.baseState ?? null;
-    let target: DocV2State;
-    if (action === "mine" || action === "retry") {
-      target = local;
-    } else {
-      try {
-        target = buildKeepBothDocV2State(local, remote, {
-          base,
-          mintNodeId: createDocV2NodeMint(remote),
-        });
-      } catch (error) {
-        setNotice(`Could not build a merged copy (${error instanceof Error ? error.name : "merge_error"}).`);
-        return;
-      }
-    }
-    const diff = diffDocV2States(remote, target, { tabId });
-    if (!diff.ok) {
-      setNotice(`Could not prepare the conflict resolution (${diff.reason}).`);
-      return;
-    }
-    for (const queued of client.outbox()) client.resolveConflict(queued.request.requestKey, { action: "discard" });
-    pendingMetaRef.current.clear();
-    if (diff.operations.length === 0) {
-      nextSeqRef.current = remoteSeq;
-      adoptState(remote, { history: false });
-      setOutboxTick((tick) => tick + 1);
-      setSaveStatus(client.saveStatus());
-      return;
-    }
-    try {
-      const baseSeq = remoteSeq;
-      let queuedCount = 0;
-      for (let offset = 0; offset < diff.operations.length; offset += 50) {
-        const chunk = diff.operations.slice(offset, offset + 50);
-        const nextBase = baseSeq + queuedCount;
-        const replacement = client.enqueueTabOperations(chunk, { tabId, baseSeq: nextBase });
-        queuedCount += 1;
-        pendingMetaRef.current.set(replacement, {
-          baseState: offset === 0 ? remote : diff.state,
-          targetState: diff.state,
-        });
-      }
-      nextSeqRef.current = baseSeq + queuedCount;
-      lastQueuedStateRef.current = diff.state;
-      localStateRef.current = diff.state;
-      if (action === "both") {
-        skipEditorSyncRef.current = false;
-        setLocalState(diff.state);
-      } else {
-        skipEditorSyncRef.current = true;
-        setLocalState(diff.state);
-      }
-      localDirtyRef.current = false;
-      setLocalDirty(false);
-      setSelectedBlocks([]);
-      setOutboxTick((tick) => tick + 1);
-      setSaveStatus(client.saveStatus());
-    } catch (error) {
-      setNotice(`Could not apply the conflict resolution (${error instanceof Error ? error.name : "sync_error"}).`);
-    }
-  };
-
   const sessionKey = sessionUser === null ? null : `${sessionUser.id}:${artifactId}:${tabId}`;
+
+  const onPermissionCheckRef = useRef(onPermissionCheck);
+  onPermissionCheckRef.current = onPermissionCheck;
 
   useEffect(() => {
     if (sessionUser === null || sessionKey === null || !canEdit) return;
     const local = browserDocV2LocalStorage();
     const sessionStorage = browserDocV2SessionStorage();
     const outboxStorage = new DocV2LocalOutbox({ userId: sessionUser.id, artifactId, tabId, local });
+    const draftStore = new DocV2LocalDraftStore({ userId: sessionUser.id, artifactId, tabId, local });
+    draftStoreRef.current = draftStore;
     const storedRaw = outboxStorage.load();
     const identity = loadDocV2SyncIdentity({
       userId: sessionUser.id,
@@ -1062,99 +763,62 @@ export function DocV2EditorPage({
       reconnectDelayMs: 400,
     });
     clientRef.current = client;
-    const initialOutbox = client.outbox();
-    if (initialOutbox.length > 0) {
-      const replay = applyPendingOutbox(initialDocument.doc, initialOutbox, tabId);
-      if (replay.applied > 0) {
-        localStateRef.current = replay.state;
-        lastQueuedStateRef.current = replay.state;
-        setLocalState(replay.state);
-        setNotice(
-          replay.failedReason === null
-            ? "Recovered changes that had not confirmed before closing."
-            : `Recovered some local changes; the rest stay in the local queue (${replay.failedReason}).`,
-        );
-      } else {
-        lastQueuedStateRef.current = initialDocument.doc;
-      }
-    }
+    let coordinator: DocV2SyncCoordinator;
+    coordinator = new DocV2SyncCoordinator({
+      tabId,
+      transport: client,
+      initial: initialDocument.doc,
+      initialSeq: initialDocument.seq ?? 0,
+      mintNodeId: () => createDocV2NodeMint(coordinator.editorSnapshot())(),
+      draftStore,
+      onEditorState: (next) => {
+        patchEditorToState(next);
+        localStateRef.current = next;
+        setLocalState(next);
+      },
+      onChange: () => setSyncTick((tick) => tick + 1),
+      onNotice: (text) => setNotice(text),
+      onRejected: (ack) => {
+        if (ack.kind === "forbidden") {
+          setLocalPermissionLost(true);
+          onPermissionCheckRef.current?.();
+        }
+      },
+    });
+    coordinatorRef.current = coordinator;
+    const draft = draftStore.load();
+    if (draft !== null) coordinator.hydrateDraft(draft);
+    else coordinator.hydrateOutbox(client.outbox());
     const unsubscribe = client.subscribe((event) => {
       if (event.type === "connection") {
-        setConnection(event.status);
-        if (event.status === "offline" && onPermissionCheck !== undefined) onPermissionCheck();
-        return;
-      }
-      if (event.type === "status") {
-        setSaveStatus(event.status);
-        setOutboxTick((tick) => tick + 1);
-        return;
-      }
-      if (event.type === "ack") {
-        if (event.ack.status === "applied") {
-          pendingMetaRef.current.delete(event.requestKey);
-          const seqTab = event.ack.tabs.find((tab) => tab.tabId === tabId);
-          if (seqTab !== undefined) {
-            nextSeqRef.current = Math.max(nextSeqRef.current, seqTab.seq);
-          }
-          if (client.outbox().length === 0) {
-            const synced = client.yState();
-            if (synced.ok) {
-              nextSeqRef.current = synced.value.seq;
-              lastQueuedStateRef.current = synced.value.state;
-              if (!localDirtyRef.current && !docV2StatesSemanticallyEqual(synced.value.state, localStateRef.current)) {
-                adoptState(synced.value.state);
-              }
-            }
-          }
-        } else {
-          if (event.ack.status === "rejected" && event.ack.kind === "forbidden") {
-            setLocalPermissionLost(true);
-            onPermissionCheck?.();
-          }
-        }
-        setOutboxTick((tick) => tick + 1);
-        setSaveStatus(currentSyncSaveStatus(client));
-        return;
-      }
-      if (event.type === "conflict") {
-        if (event.ack.status === "rejected" && event.ack.kind === "forbidden") {
-          setLocalPermissionLost(true);
-          onPermissionCheck?.();
-        }
-        setOutboxTick((tick) => tick + 1);
-        setSaveStatus(currentSyncSaveStatus(client));
+        coordinator.handleConnection(event.status);
         return;
       }
       if (event.type === "state") {
-        const read = event.state;
-        if (!read.ok) return;
-        canonicalRef.current = read.value.state;
-        const outboxNow = client.outbox();
-        if (outboxNow.length === 0) {
-          nextSeqRef.current = read.value.seq;
-          lastQueuedStateRef.current = read.value.state;
-          if (!localDirtyRef.current && !docV2StatesSemanticallyEqual(read.value.state, localStateRef.current)) {
-            pastRef.current = [];
-            futureRef.current = [];
-            setHistoryTick((tick) => tick + 1);
-            localStateRef.current = read.value.state;
-            lastQueuedStateRef.current = read.value.state;
-            setLocalState(read.value.state);
-          }
-        }
-        setOutboxTick((tick) => tick + 1);
+        coordinator.handleStateEvent(event.state);
+        return;
+      }
+      if (event.type === "ack") {
+        coordinator.handleAck(event.ack);
+        return;
+      }
+      if (event.type === "conflict" && event.ack.status === "conflict") {
+        coordinator.handleConflict(event.ack);
       }
     });
     client.connect();
-    setConnection(client.connection());
-    setSaveStatus(currentSyncSaveStatus(client));
+    coordinator.handleConnection(client.connection());
+    setSyncTick((tick) => tick + 1);
     return () => {
-      flushLocalRef.current();
+      coordinator.flushNow(true);
       unsubscribe();
+      coordinator.dispose();
+      if (coordinatorRef.current === coordinator) coordinatorRef.current = null;
+      if (draftStoreRef.current === draftStore) draftStoreRef.current = null;
       if (clientRef.current === client) clientRef.current = null;
       client.close();
     };
-  }, [sessionKey, artifactId, tabId, canEdit]);
+  }, [sessionKey, artifactId, tabId, canEdit, initialDocument, patchEditorToState]);
 
   const activeTools = useEditorState({
     editor,
@@ -1190,13 +854,11 @@ export function DocV2EditorPage({
     ? "Read-only access"
     : localPermissionLost
       ? "Your edit permission changed"
-      : hasConflict
-        ? "Resolve the conflict first"
-        : reading
-          ? "Switch to Editing to change the document"
-          : editor === null
-            ? "Loading editor"
-            : undefined;
+      : reading
+        ? "Switch to Editing to change the document"
+        : editor === null
+          ? "Loading editor"
+          : undefined;
   const canUndo = pastRef.current.length > 0 && disabledReason === undefined;
   const canRedo = futureRef.current.length > 0 && disabledReason === undefined;
   void historyTick;
@@ -1432,28 +1094,25 @@ export function DocV2EditorPage({
   );
 
   const readOnlySession = !canEdit || localPermissionLost;
-  const connectionLabel = readOnlySession
-    ? "Read-only"
-    : !browserOnline || connection === "offline"
-      ? OFFLINE_MESSAGE
-      : connection === "connecting"
-        ? "Connecting…"
-        : "Connected";
-  const saveLabel = readOnlySession
-    ? "Saved"
-    : saveStatus === "conflict" || hasConflict
-      ? "Conflict"
-      : saveStatus === "unconfirmed" || localDirty
-        ? connection === "online"
-          ? "Saving…"
-          : "Unsaved changes"
-        : "Saved";
-  const statusTone =
-    connectionLabel === "Connected" || connectionLabel === "Read-only"
-      ? "ok"
-      : connectionLabel === "Offline"
-        ? "bad"
-        : "warn";
+  const syncView = deriveDocV2SyncView({
+    readOnly: readOnlySession,
+    browserOnline,
+    connection: coordinatorSnapshot.connection,
+    localPending: coordinatorSnapshot.localPending,
+    queuedPending: coordinatorSnapshot.queuedPending,
+    hasConflict: coordinatorSnapshot.hasConflict,
+    rejected: coordinatorSnapshot.rejected,
+  });
+  const connectionLabel = syncView.connectionLabel;
+  const saveLabel = syncView.saveLabel;
+  const statusTone = syncView.tone;
+
+  useEffect(() => {
+    const next = syncView.announcement;
+    if (next === lastAnnouncementRef.current) return;
+    lastAnnouncementRef.current = next;
+    setAnnouncement(next ?? "");
+  }, [syncView.announcement]);
 
   const targetIds = targetBlockIds();
 
@@ -1481,8 +1140,6 @@ export function DocV2EditorPage({
             <span
               data-testid="docv2-connection"
               data-state={connectionLabel}
-              role="status"
-              aria-live="polite"
               className={`docv2-status docv2-status-${statusTone}`}
             >
               <span aria-hidden="true" className="docv2-status-dot" />
@@ -1491,14 +1148,15 @@ export function DocV2EditorPage({
             <span
               data-testid="docv2-save"
               data-state={saveLabel}
-              role="status"
-              aria-live="polite"
-              className={`docv2-status ${saveLabel === "Saved" ? "docv2-status-ok" : saveLabel === "Conflict" ? "docv2-status-bad" : "docv2-status-warn"}`}
+              className={`docv2-status ${saveLabel === "Saved" ? "docv2-status-ok" : saveLabel === "Conflict" || saveLabel === "Error" ? "docv2-status-bad" : "docv2-status-warn"}`}
             >
               {saveLabel}
             </span>
+            <span role="status" aria-live="polite" data-testid="docv2-announcer" className="sr-only">
+              {announcement}
+            </span>
           </div>
-          {connection === "offline" && clientRef.current !== null ? (
+          {coordinatorSnapshot.connection === "offline" && clientRef.current !== null ? (
             <button type="button" className="docv2-secondary-button" onClick={() => clientRef.current?.reconnect()}>
               Reconnect
             </button>
@@ -1630,50 +1288,61 @@ export function DocV2EditorPage({
           </button>
         </div>
       ) : null}
-      {conflictEntry !== null ? (
+      {activeConflict !== null ? (
         <div role="alert" className="docv2-conflict-bar">
           <div className="min-w-0 flex-1">
-            <p className="m-0 text-[13px] font-medium text-fg">{conflictTitle(conflictEntry)}</p>
-            <p className="mt-0.5 mb-0 text-[12px] text-fg-muted">{conflictDetail(conflictEntry)}</p>
+            <p className="m-0 text-[13px] font-medium text-fg">{conflictTitleOf(activeConflict)}</p>
+            <p className="mt-0.5 mb-0 text-[12px] text-fg-muted">{conflictDetailOf(activeConflict)}</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-lg border border-line-strong bg-bg-raised px-3 py-2">
+                <p className="m-0 text-[10.5px] font-semibold tracking-[0.06em] text-fg-subtle uppercase">
+                  Incoming version
+                </p>
+                <p data-testid="docv2-conflict-remote" className="mt-1 mb-0 text-[12.5px] whitespace-pre-wrap text-fg">
+                  {activeConflict.remoteText || "(removed remotely)"}
+                </p>
+              </div>
+              <div className="rounded-lg border border-line-strong bg-bg-raised px-3 py-2">
+                <p className="m-0 text-[10.5px] font-semibold tracking-[0.06em] text-fg-subtle uppercase">Your draft</p>
+                <p data-testid="docv2-conflict-local" className="mt-1 mb-0 text-[12.5px] whitespace-pre-wrap text-fg">
+                  {activeConflict.localText || "(deleted locally)"}
+                </p>
+              </div>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {conflictEntry.ack?.status === "conflict" ? (
-              <>
-                <button
-                  type="button"
-                  className="docv2-primary-button"
-                  onClick={() => void resolveConflict(conflictEntry, "both")}
-                >
-                  Keep both
-                </button>
-                <button
-                  type="button"
-                  className="docv2-secondary-button"
-                  onClick={() => void resolveConflict(conflictEntry, "mine")}
-                >
-                  Use my version
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="docv2-primary-button"
-                onClick={() => void resolveConflict(conflictEntry, "retry")}
-              >
-                Retry
-              </button>
-            )}
             <button
               type="button"
-              className="docv2-secondary-button"
-              onClick={() => void resolveConflict(conflictEntry, "discard")}
+              className="docv2-primary-button"
+              onClick={() => {
+                coordinatorRef.current?.resolveKeepBoth();
+              }}
             >
-              Discard mine
+              Keep both
             </button>
-            {conflicts.length > 1 ? (
-              <span className="text-[12px] text-fg-subtle">+{conflicts.length - 1} more queued</span>
+            {coordinatorSnapshot.conflicts.length > 1 ? (
+              <span className="text-[12px] text-fg-subtle">
+                +{coordinatorSnapshot.conflicts.length - 1} more conflicts
+              </span>
             ) : null}
           </div>
+        </div>
+      ) : coordinatorSnapshot.rejected ? (
+        <div role="alert" className="docv2-conflict-bar">
+          <div className="min-w-0 flex-1">
+            <p className="m-0 text-[13px] font-medium text-fg">The last change was not saved</p>
+            <p className="mt-0.5 mb-0 text-[12px] text-fg-muted">
+              {coordinatorSnapshot.rejectedReason ?? "The server refused the change."} Your draft stays in the editor
+              until you retry.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="docv2-primary-button"
+            onClick={() => coordinatorRef.current?.retryRejected()}
+          >
+            Retry
+          </button>
         </div>
       ) : null}
       {notice !== "" ? (
