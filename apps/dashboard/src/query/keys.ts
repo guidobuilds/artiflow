@@ -47,6 +47,7 @@ export const queryKeys = {
     revisionDocument: (artifactId: string, revisionId: string) =>
       [...artifact, artifactId, "revision-document", revisionId] as const,
     revisions: (artifactId: string) => [...artifact, artifactId, "revisions"] as const,
+    docV2History: (artifactId: string) => [...artifact, artifactId, "doc-v2-history"] as const,
     scene: (artifactId: string) => [...artifact, artifactId, "scene"] as const,
     artboardPick: (artifactId: string, frameId: string | null, seq: number) =>
       [...artifact, artifactId, "artboard-pick", frameId, seq] as const,

@@ -38,6 +38,7 @@ import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { saveDocV2Protection } from "./doc-v2-api.ts";
+import { DocV2HistoryPanel } from "./doc-v2-history-panel.tsx";
 import {
   DocV2LocalOutbox,
   browserDocV2LocalStorage,
@@ -108,6 +109,19 @@ import {
 
 const openDocV2SyncClient = (input: Parameters<typeof createDocV2SyncClient>[0]): DocV2SyncClient =>
   createDocV2SyncClient(input);
+
+const headingNodeIdOf = (state: DocV2State, nodeId: string | null): string | null => {
+  if (nodeId === null) return null;
+  const stack: unknown[] = [...state.doc.content];
+  while (stack.length > 0) {
+    const candidate = stack.pop();
+    if (typeof candidate !== "object" || candidate === null) continue;
+    const node = candidate as { type?: unknown; attrs?: { nodeId?: unknown }; content?: unknown };
+    if (node.attrs?.nodeId === nodeId) return node.type === "heading" ? nodeId : null;
+    if (Array.isArray(node.content)) stack.push(...node.content);
+  }
+  return null;
+};
 
 const protectionKey = new PluginKey("docV2Protection");
 
@@ -602,6 +616,7 @@ export function DocV2EditorPage({
   const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
@@ -2210,6 +2225,8 @@ export function DocV2EditorPage({
             setNotice("The document name changed. The heading is independent and keeps its own text.");
           }
         }}
+        historyOpen={historyOpen}
+        onToggleHistory={() => setHistoryOpen((open) => !open)}
       />
       {readOnlyView ? null : (
         <div className="docv2-toolbar-row sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-bg px-3 py-1.5">
@@ -2591,6 +2608,18 @@ export function DocV2EditorPage({
             const currentEditor = editorRef.current;
             if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
           }}
+        />
+      ) : null}
+      {historyOpen && !embed ? (
+        <DocV2HistoryPanel
+          artifactId={artifactId}
+          tabId={tabId}
+          canEdit={canEdit && !localPermissionLost && !readOnlyView}
+          selectedBlockId={selectedBlocks[0] ?? activeBlockId}
+          selectedHeadingId={headingNodeIdOf(localState, selectedBlocks[0] ?? activeBlockId)}
+          selectedCellId={activeTableCell?.cellId ?? null}
+          onNotice={setNotice}
+          onClose={() => setHistoryOpen(false)}
         />
       ) : null}
     </div>
