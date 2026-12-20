@@ -39,6 +39,8 @@ const TABLES = [
   "documentOperations",
   "documentTabs",
   "documentDrafts",
+  "documentV2Requests",
+  "documentConversionMaps",
   "documentBlocks",
   "documentSuggestions",
   "documentSuggestionOps",
@@ -170,6 +172,10 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["payloadDigest", false],
       ["result", true],
       ["idempotencyKey", true],
+      ["surface", false],
+      ["transactionId", false],
+      ["sessionId", false],
+      ["incarnation", false],
       ["createdAt", true],
     ],
     documentDrafts: [
@@ -178,7 +184,31 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["seq", true],
       ["formatVersion", true],
       ["state", true],
+      ["anchors", true],
+      ["anchorMap", true],
       ["updatedByUserId", false],
+      ["updatedAt", true],
+    ],
+    documentV2Requests: [
+      ["requestKey", true],
+      ["artifactId", true],
+      ["requestDigest", true],
+      ["authorId", true],
+      ["authorKind", true],
+      ["surface", true],
+      ["sessionId", true],
+      ["incarnation", true],
+      ["transactionIds", true],
+      ["result", true],
+      ["createdAt", true],
+    ],
+    documentConversionMaps: [
+      ["artifactId", true],
+      ["formatVersion", true],
+      ["kind", true],
+      ["schemaVersion", true],
+      ["map", true],
+      ["createdAt", true],
       ["updatedAt", true],
     ],
     documentTabs: [
@@ -282,6 +312,8 @@ test("the artifact tables expose exactly the approved columns", () => {
   };
   const primaryKeys: Record<string, string | null> = {
     documentTabs: null,
+    documentV2Requests: "requestKey",
+    documentConversionMaps: "artifactId",
     documentDrafts: null,
     assets: "sha256",
     artifactAssets: null,
@@ -337,6 +369,8 @@ test("owner, artifact and upload references cascade to their parents", () => {
     documentOperations: ["artifactId", "artifacts", "id"],
     documentTabs: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
+    documentV2Requests: ["artifactId", "artifacts", "id"],
+    documentConversionMaps: ["artifactId", "artifacts", "id"],
     documentBlocks: ["artifactId", "artifacts", "id"],
     documentSuggestions: ["artifactId", "artifacts", "id"],
     documentSuggestionOps: ["suggestionId", "documentSuggestions", "id"],
@@ -431,13 +465,40 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentOperations_authorKind_check",
     "documentOperations_result_check",
     "documentOperations_ops_log_check",
+    "documentOperations_surface_check",
+    "documentOperations_transactionId_check",
+    "documentOperations_sessionId_check",
+    "documentOperations_incarnation_check",
   ]);
   assert.deepEqual(checkNames("documentDrafts"), [
     "documentDrafts_seq_check",
     "documentDrafts_formatVersion_check",
     "documentDrafts_formatVersion_allowlist_check",
     "documentDrafts_kind_doc_check",
+    "documentDrafts_anchors_array_check",
+    "documentDrafts_anchorMap_object_check",
   ]);
+  assert.deepEqual(checkNames("documentV2Requests"), [
+    "documentV2Requests_requestKey_check",
+    "documentV2Requests_requestDigest_hex_check",
+    "documentV2Requests_authorKind_check",
+    "documentV2Requests_surface_check",
+    "documentV2Requests_sessionId_check",
+    "documentV2Requests_incarnation_check",
+    "documentV2Requests_transactionIds_array_check",
+    "documentV2Requests_result_object_check",
+  ]);
+  assert.deepEqual(checkNames("documentConversionMaps"), [
+    "documentConversionMaps_formatVersion_check",
+    "documentConversionMaps_kind_check",
+    "documentConversionMaps_schemaVersion_check",
+    "documentConversionMaps_map_object_check",
+    "documentConversionMaps_map_envelope_check",
+    "documentConversionMaps_map_artifactId_check",
+    "documentConversionMaps_map_tabs_object_check",
+  ]);
+  assert.equal(columnsOf("documentDrafts").get("anchors")?.hasDefault, true, "draft anchors default");
+  assert.equal(columnsOf("documentDrafts").get("anchorMap")?.hasDefault, true, "draft anchorMap default");
   assert.deepEqual([...DOCUMENT_AUTHOR_KINDS], ["person", "agent"]);
   assert.deepEqual([...DOCUMENT_OPERATION_RESULTS], ["applied", "rejected"]);
   assert.equal(DOCUMENT_FORMAT_VERSION, 1);
@@ -780,7 +841,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 35, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 36, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -788,7 +849,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [34, "0034_docs_v2_readers_constraints"],
+    [35, "0035_docs_v2_persistence"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
