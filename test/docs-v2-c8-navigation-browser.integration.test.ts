@@ -366,7 +366,6 @@ test(
       assert.equal(await owner.page.getByRole("button", { name: "Go to section: Subsection" }).count(), 1);
       assert.equal(await editor.page.getByRole("button", { name: "Go to section: Second section" }).count(), 1);
 
-      // Move a complete section (with its nested subsection) from the editor session.
       await editor.page.getByRole("button", { name: "Move section down: First section" }).click();
       const expectedOrder = [id(1), id(2), id(7), id(8), id(9), id(3), id(4), id(5), id(6)];
       for (const session of [owner.page, editor.page]) {
@@ -389,7 +388,6 @@ test(
         "moving a section preserves every node id",
       );
 
-      // Protect a block from MCP edits; search and replace must skip it and one undo reverts the rest.
       const protectedResponse = await apiMutation(
         apiUrl,
         uiUrl,
@@ -424,7 +422,6 @@ test(
       assert.ok(afterReloadText.includes("Intro alpha old"));
       assert.ok(afterReloadText.includes("Locked old"));
 
-      // Insert an index with explicit levels and scope, and an internal reference to a section.
       await owner.page.getByRole("checkbox", { name: "Include level 1" }).click();
       await owner.page.getByRole("button", { name: "Insert index" }).click();
       await waitSaved(owner.page, 20_000);
@@ -453,7 +450,6 @@ test(
       await owner.page.waitForSelector(".docv2-editor-content");
       assert.ok((await owner.page.locator(".docv2-editor-content").innerText()).includes("↗ Second section"));
 
-      // Tabs: add, duplicate with fresh ids, rename, delete and recover across a reload.
       await owner.page.getByRole("button", { name: "Add tab" }).click();
       await owner.page.waitForURL(/tab=untitled-tab/, { timeout: 10_000 });
       await owner.page.waitForSelector(".docv2-editor-content");
@@ -491,7 +487,6 @@ test(
       await owner.page.waitForSelector(".docv2-editor-content");
       await owner.page.getByRole("button", { name: "Notes copy", exact: true }).waitFor({ timeout: 10_000 });
 
-      // Permissions: a reader sees the panel read-only and cannot mutate tabs over HTTP.
       const reader = await openEditor({
         browser,
         origin: uiUrl,

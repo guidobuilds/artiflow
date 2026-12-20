@@ -59,7 +59,8 @@ link, decides which version it shows, and turns it off again.
 - A live Doc link follows the document's saved draft, including pending edits and human corrections to
   delivered text, with pending placeholders and their labels removed. While an agent generation
   session owns the view, public generation shows delivered sections by default: a human correction to
-  a delivered block appears live, while a human note inside a never-delivered placeholder stays out
+  a delivered block appears live, splitting a delivered paragraph keeps both halves live, while a human
+  note inside a never-delivered placeholder and independent new blocks stay out
   until an authorized publication after the session closes. The optional generation flag only turns
   the live script and generation endpoints off; the safe projection still applies. A pinned link shows
   the pinned version, with a banner that says so. It does not follow newer publications or the draft

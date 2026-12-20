@@ -1,5 +1,5 @@
 {
-  "id": "dfea2a8b-310a-4055-981e-f443a556c435",
+  "id": "48eaa0bd-b18e-44de-b52e-1bb276f70711",
   "prevId": "6c4adcf0-8a31-4f39-a296-eeb5f137551a",
   "version": "7",
   "dialect": "postgresql",
@@ -3506,13 +3506,6 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "protectedNodes": {
-          "name": "protectedNodes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
         "updatedByUserId": {
           "name": "updatedByUserId",
           "type": "text",
@@ -3525,6 +3518,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "protectedNodes": {
+          "name": "protectedNodes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "provenance": {
+          "name": "provenance",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         }
       },
       "indexes": {},
@@ -3595,6 +3602,10 @@
         "documentDrafts_protectedNodes_array_check": {
           "name": "documentDrafts_protectedNodes_array_check",
           "value": "jsonb_typeof(\"protectedNodes\") = 'array'"
+        },
+        "documentDrafts_provenance_object_check": {
+          "name": "documentDrafts_provenance_object_check",
+          "value": "jsonb_typeof(\"provenance\") = 'object'"
         }
       },
       "isRLSEnabled": false
@@ -4038,180 +4049,6 @@
         "documentSuggestions_asOf_check": {
           "name": "documentSuggestions_asOf_check",
           "value": "\"asOf\" ~ '^[0-9a-f]{64}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.documentTabTrash": {
-      "name": "documentTabTrash",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "artifactId": {
-          "name": "artifactId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tabId": {
-          "name": "tabId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "formatVersion": {
-          "name": "formatVersion",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "anchors": {
-          "name": "anchors",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "anchorMap": {
-          "name": "anchorMap",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "protectedNodes": {
-          "name": "protectedNodes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "deletedAt": {
-          "name": "deletedAt",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deletedByUserId": {
-          "name": "deletedByUserId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "documentTabTrash_artifactId_deletedAt_idx": {
-          "name": "documentTabTrash_artifactId_deletedAt_idx",
-          "columns": [
-            {
-              "expression": "artifactId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "deletedAt",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "documentTabTrash_artifactId_artifacts_id_fk": {
-          "name": "documentTabTrash_artifactId_artifacts_id_fk",
-          "tableFrom": "documentTabTrash",
-          "tableTo": "artifacts",
-          "columnsFrom": [
-            "artifactId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "documentTabTrash_deletedByUserId_user_id_fk": {
-          "name": "documentTabTrash_deletedByUserId_user_id_fk",
-          "tableFrom": "documentTabTrash",
-          "tableTo": "user",
-          "columnsFrom": [
-            "deletedByUserId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "documentTabTrash_tabId_check": {
-          "name": "documentTabTrash_tabId_check",
-          "value": "\"tabId\" ~ '^[a-z0-9][a-z0-9_-]{0,31}$'"
-        },
-        "documentTabTrash_position_check": {
-          "name": "documentTabTrash_position_check",
-          "value": "\"position\" >= 0"
-        },
-        "documentTabTrash_seq_check": {
-          "name": "documentTabTrash_seq_check",
-          "value": "\"seq\" >= 0"
-        },
-        "documentTabTrash_formatVersion_allowlist_check": {
-          "name": "documentTabTrash_formatVersion_allowlist_check",
-          "value": "\"formatVersion\" in (1, 2)"
-        },
-        "documentTabTrash_anchors_array_check": {
-          "name": "documentTabTrash_anchors_array_check",
-          "value": "jsonb_typeof(\"anchors\") = 'array'"
-        },
-        "documentTabTrash_anchorMap_object_check": {
-          "name": "documentTabTrash_anchorMap_object_check",
-          "value": "jsonb_typeof(\"anchorMap\") = 'object'"
-        },
-        "documentTabTrash_protectedNodes_array_check": {
-          "name": "documentTabTrash_protectedNodes_array_check",
-          "value": "jsonb_typeof(\"protectedNodes\") = 'array'"
         }
       },
       "isRLSEnabled": false

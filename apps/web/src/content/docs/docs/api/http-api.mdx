@@ -137,9 +137,14 @@ provenance, not by matching text: a delivered section keeps its block identity a
 correction in place (or stays deleted, never restoring the old delivered text), while a never-delivered
 reservation edited by a person and paragraphs added outside delivered sections stay out of the page,
 API, fragments, events and downloads in both the active and closed session until an authorized
-publication after the session closes. A change of author never authorizes public delivery: the same
-mixed document hides the never-delivered human note before closing and after closing, and only an
-authorized publication makes it public. A later publication marks the live fragment
+publication after the session closes. Splitting a delivered paragraph keeps verifiable server-side
+provenance for both parts, including through edits, reload, undo, redo and closing; a split of a
+never-delivered reservation or a new independent block stays out, and joining a delivered block with a
+private one keeps the mixed result out. Provenance comes from the committed semantic operations and the
+stored document lineage, never from client labels, block adjacency or text matching. A change of author
+never authorizes public delivery: the same mixed document hides the never-delivered human note before
+closing and after closing, and only an authorized publication makes it public. A later publication marks
+the live fragment
 `current:false` so the viewer pauses instead of replacing the page, and a projection that cannot be
 reconciled fails closed and pauses live replacement. The optional `showGeneration` link flag gates the
 live script and the public generation endpoints; the public page and downloads use the same safe
@@ -184,8 +189,10 @@ withdraws and cleans pending placeholders and keeps human-edited content without
 privately: public live snapshots, fragments, events, page and downloads never serve pending
 reservations, intents or notes on never-delivered reservations. For a live link they are rebuilt from
 the current document projection by delivered identity and provenance (a deleted or corrected
-delivered paragraph stays corrected, whether the generation session is active or closed; undelivered
-human notes stay out until an authorized publication), the rendered page is not replaced after the
+delivered paragraph stays corrected, splitting a delivered paragraph keeps both parts public through
+edits, reload, undo, redo and closing, and an independent block or a join with private content stays
+out, whether the generation session is active or closed; undelivered human notes stay out until an
+authorized publication), the rendered page is not replaced after the
 session ends, and live updates pause when the projection diverges instead of applying a stale copy.
 Public pages and downloads share that projection; authorized readers keep the collaborator draft.
 Pinned links never read the draft, and v1 documents and the v1 flow keep their compatible routes and

@@ -27,6 +27,7 @@ import type {
   DocV2RequestRecord,
   DocV2StoredDraft,
 } from "../../domain/documents/doc-v2-persistence.ts";
+import { normalizeDocV2Provenance } from "../../domain/documents/doc-v2-provenance.ts";
 import { user } from "./db/schema.ts";
 import type {
   DocV2Anchor as DocV2AnchorType,
@@ -128,6 +129,7 @@ const draftRowOf = (row: {
   anchors: unknown;
   anchorMap: unknown;
   protectedNodes?: unknown;
+  provenance?: unknown;
 }): DocV2StoredDraft => ({
   tabId: row.tabId,
   seq: row.seq,
@@ -141,6 +143,7 @@ const draftRowOf = (row: {
   protectedNodes: Array.isArray(row.protectedNodes)
     ? row.protectedNodes.filter((value): value is string => typeof value === "string").sort()
     : [],
+  provenance: normalizeDocV2Provenance(row.provenance),
 });
 
 const LOCKABLE_ORDER = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
@@ -354,6 +357,7 @@ const updateDraftRows = async (tx: Pick<AppDb, "update">, input: DocV2CommitInpu
         anchors: tab.anchors as DocV2AnchorType[],
         anchorMap: tab.anchorMap,
         ...(tab.protectedNodes === undefined ? {} : { protectedNodes: tab.protectedNodes }),
+        ...(tab.provenance === undefined ? {} : { provenance: tab.provenance }),
         updatedByUserId: input.actor.authorId,
         updatedAt: input.now,
       })
@@ -394,6 +398,7 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           anchors: documentDrafts.anchors,
           anchorMap: documentDrafts.anchorMap,
           protectedNodes: documentDrafts.protectedNodes,
+          provenance: documentDrafts.provenance,
         })
         .from(documentDrafts)
         .where(eq(documentDrafts.artifactId, artifactId))
@@ -457,6 +462,7 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
                 anchors: documentDrafts.anchors,
                 anchorMap: documentDrafts.anchorMap,
                 protectedNodes: documentDrafts.protectedNodes,
+                provenance: documentDrafts.provenance,
               })
               .from(documentDrafts)
               .where(and(eq(documentDrafts.artifactId, input.artifactId), eq(documentDrafts.tabId, tabId)))

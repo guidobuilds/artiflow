@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
@@ -28,8 +28,14 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
+import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
+import { createEditingApp } from "../apps/api/src/routes/editing.ts";
+import { createTab } from "../apps/api/src/domain/documents/service.ts";
+import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import type { createAuth } from "../apps/api/src/auth.ts";
 import type { HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
+import { canonicalDocV2Bytes, validateDocV2State, type DocV2BlockNode } from "@artiflow/domain/doc-v2";
+import type { DocV2InsertableNode } from "@artiflow/domain/doc-v2-operations";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 
@@ -56,6 +62,7 @@ let connectMcp: (input: { userId: string; scopes: string[] }) => Promise<{
   ok: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 }>;
 let mutate: (method: "POST" | "DELETE" | "PATCH", path: string, body: unknown, userId: string) => Promise<Reply>;
+let artifactStore: ArtifactStore;
 const printedHtml: string[] = [];
 
 const cookieOf = (userId: string): string => `uid=${encodeURIComponent(userId)}`;
@@ -142,6 +149,7 @@ before(async () => {
   editorId = await insertUser("E2a Editor");
   outsiderId = await insertUser("E2a Outsider");
   const { store } = memoryStore();
+  artifactStore = store;
   const docV2Store = postgresDocV2Store(database);
   const documents = drizzleDocumentStore(database);
   const rooms = createRooms({
@@ -208,6 +216,8 @@ before(async () => {
   app.route("/", createSharingApp({ database, auth, publicOrigin: ORIGIN }));
   app.route("/", createShareViewerApp({ database, store, printClient: fakePrinter }));
   app.route("/", createGenerationLiveApp({ database, store, auth, publicOrigin: ORIGIN }));
+  app.route("/", createAssetsApp({ database, auth, store, publicOrigin: ORIGIN }));
+  app.route("/", createEditingApp({ database, auth, store, publicOrigin: ORIGIN }));
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
     started.once("error", reject);
@@ -421,5 +431,540 @@ test(
     const quietHtml = await read(`/api/share/${withoutGeneration.token}/export?format=html`);
     assert.equal(quietHtml.status, 200);
     assertPublicProjection(quietHtml.text, "showGeneration=false export");
+  },
+);
+
+test(
+  "a later partial or other-tab revision never exposes the private human note through the live draft while an inclusive publication authorizes it",
+  { skip: SKIP, timeout: 180_000 },
+  async () => {
+    const documents = drizzleDocumentStore(database);
+    const owner = await connectMcp({ userId: ownerId, scopes: ["artifacts:read", "artifacts:write"] });
+    const started = await owner.ok("artifact_generation_start", {
+      title: "E2b publicacion parcial",
+      kind: "markdown",
+      outline: [
+        { label: "Entregada" },
+        { label: "Nota humana" },
+        { label: "SECRETO-PENDIENTE", type: "heading", level: 2 },
+      ],
+      idempotencyKey: "e2b-partial-start",
+    });
+    const artifactId = String(started.artifactId);
+    const sessionId = String(started.sessionId);
+    const reservations = started.reservations as { id: string; label: string; state: string }[];
+    assert.equal(reservations.length, 3);
+    const deliveredNode = reservations[0]!.id;
+    const humanNoteNode = reservations[1]!.id;
+    const secretNode = reservations[2]!.id;
+    await owner.ok("artifact_generation_update", {
+      artifactId,
+      idempotencyKey: "e2b-partial-intent",
+      mutation: { kind: "intent", intent: { label: "INTENCION-PRIVADA", reservationId: secretNode } },
+    });
+    const delivered = await owner.ok("document_v2_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "e2b-partial-deliver",
+      ops: [{ op: "replace_markdown", node: { nodeId: deliveredNode }, markdown: "DATO BORRADO\n" }],
+      generation: { sessionId, nextIntent: { label: "INTENCION-PRIVADA", reservationId: secretNode } },
+    });
+    assert.equal(delivered.stored, true);
+    const initialRevisionId = (
+      await database.pool.query<{ currentRevisionId: string }>(
+        `select "currentRevisionId" from "artifacts" where "id" = $1`,
+        [artifactId],
+      )
+    ).rows[0]?.currentRevisionId;
+    assert.ok(initialRevisionId);
+    const liveBefore = await createLink(artifactId, { downloads: true }, ownerId);
+    const pinned = await createLink(artifactId, { pinnedRevisionId: initialRevisionId, downloads: true }, ownerId);
+    const withoutGeneration = await createLink(artifactId, { showGeneration: false, downloads: true }, ownerId);
+    const createdTab = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
+    assert.equal(createdTab.ok, true, JSON.stringify(createdTab));
+    const scoped = await createLink(artifactId, { tabs: ["main", "notas"], downloads: true }, ownerId);
+    await database.pool.query(
+      `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", role) values ($1, $2, $3, 'reader')`,
+      [artifactId, readerId, ownerId],
+    );
+
+    const humanEdit = async (nodeId: string, text: string, requestKey: string, baseSeq: number): Promise<number> => {
+      const edited = await persistDocV2DocumentBatch({
+        store: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+        artifactId,
+        requestKey,
+        actor: {
+          authorId: ownerId,
+          authorKind: "person",
+          surface: "web",
+          sessionId: "e2b-partial-web",
+          incarnation: "e2b-partial-incarnation",
+          scopes: ["artifacts:read", "artifacts:write"],
+        },
+        operations: [
+          {
+            kind: "tab_batch",
+            tabId: "main",
+            baseSeq,
+            operations: [
+              {
+                op: "replace_node",
+                node: { nodeId },
+                replacement: {
+                  type: "paragraph",
+                  attrs: { nodeId },
+                  content: [{ type: "text", text }],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      assert.equal(edited.ok, true, JSON.stringify(edited));
+      return edited.value.tabs.find((tab) => tab.tabId === "main")?.seq ?? baseSeq + 1;
+    };
+
+    const seqAfterDelivered = await humanEdit(deliveredNode, "TEXTO CORREGIDO HUMANO", "e2b-edit-delivered", 1);
+    const seqAfterNote = await humanEdit(humanNoteNode, "NOTAS HUMANAS", "e2b-edit-note", seqAfterDelivered);
+
+    const assetBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x2a, 0x2b, 0x2c]);
+    const uploaded = await read(
+      `/api/artifacts/${artifactId}/assets`,
+      {
+        method: "POST",
+        headers: { ...MUTATION, "content-type": "image/png", "content-length": String(assetBytes.length) },
+        body: assetBytes,
+      },
+      ownerId,
+    );
+    assert.equal(uploaded.status, 201, uploaded.text);
+    const assetSha = String(uploaded.json?.id);
+    const imageNodeId = `n_${"5".repeat(32)}`;
+    const postPrivateNodeId = `n_${"6".repeat(32)}`;
+    const insertNodes = async (
+      nodes: readonly DocV2InsertableNode[],
+      baseSeq: number,
+      requestKey: string,
+      index: number,
+    ): Promise<number> => {
+      const persisted = await persistDocV2DocumentBatch({
+        store: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+        artifactId,
+        requestKey,
+        actor: {
+          authorId: ownerId,
+          authorKind: "person",
+          surface: "web",
+          sessionId: "e2b-partial-web",
+          incarnation: "e2b-partial-incarnation",
+          scopes: ["artifacts:read", "artifacts:write"],
+        },
+        operations: [
+          {
+            kind: "tab_batch",
+            tabId: "main",
+            baseSeq,
+            operations: [{ op: "insert_nodes", parent: "doc", index, nodes }],
+          },
+        ],
+      });
+      assert.equal(persisted.ok, true, JSON.stringify(persisted));
+      return persisted.value.tabs.find((tab) => tab.tabId === "main")?.seq ?? baseSeq + 1;
+    };
+    await insertNodes(
+      [
+        {
+          type: "image",
+          attrs: {
+            nodeId: imageNodeId,
+            kind: "asset",
+            sha256: assetSha,
+            alt: "Anexo de la nota",
+            caption: null,
+            width: null,
+            alignment: null,
+          },
+        },
+      ],
+      seqAfterNote,
+      "e2b-insert-image",
+      3,
+    );
+
+    const reconcileDeadline = Date.now() + 10_000;
+    let noteWithdrawn = false;
+    while (Date.now() < reconcileDeadline) {
+      const live = await read(`/api/artifacts/${artifactId}/generation/live?tab=main`, {}, ownerId);
+      assert.equal(live.status, 200, live.text);
+      const rows = (live.json?.generation as { reservations?: { id: string; state: string }[] })?.reservations ?? [];
+      if (rows.find((entry) => entry.id === humanNoteNode)?.state === "withdrawn") {
+        noteWithdrawn = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(noteWithdrawn, true, "the never-delivered human note reconciles to withdrawn");
+
+    const closed = await owner.ok("artifact_generation_update", {
+      artifactId,
+      idempotencyKey: "e2b-partial-close",
+      mutation: { kind: "complete" },
+    });
+    assert.equal(closed.status, "completed");
+    const liveAfter = await createLink(artifactId, { downloads: true }, ownerId);
+
+    const draftStateOf = async (): Promise<{ seq: number; nodes: Map<string, DocV2BlockNode> }> => {
+      const draft = await documents.readDraft(artifactId, "main");
+      assert.ok(draft !== null && draft !== undefined, "main draft exists");
+      const validated = validateDocV2State(draft.state);
+      assert.equal(validated.ok, true, JSON.stringify(validated));
+      if (!validated.ok) throw new Error("invalid draft state");
+      const nodes = new Map<string, DocV2BlockNode>();
+      for (const node of validated.value.doc.content) {
+        const nodeId = (node.attrs as { nodeId?: string }).nodeId;
+        assert.equal(typeof nodeId, "string");
+        if (typeof nodeId === "string") nodes.set(nodeId, node);
+      }
+      return { seq: draft.seq, nodes };
+    };
+    const nodeOf = (nodes: Map<string, DocV2BlockNode>, nodeId: string): DocV2BlockNode => {
+      const found = nodes.get(nodeId);
+      assert.ok(found !== undefined, `node ${nodeId} exists in the draft`);
+      return found;
+    };
+    const digestOfNodes = (nodes: readonly DocV2BlockNode[]): string => {
+      const validated = validateDocV2State({
+        formatVersion: 2,
+        kind: "doc",
+        doc: { type: "doc", attrs: { schemaVersion: 1 }, content: [...nodes] },
+      });
+      assert.equal(validated.ok, true, JSON.stringify(validated));
+      if (!validated.ok) throw new Error("invalid expected state");
+      return createHash("sha256").update(canonicalDocV2Bytes(validated.value)).digest("hex");
+    };
+
+    const closedDraft = await draftStateOf();
+    const draftNodeIds = [...closedDraft.nodes.keys()];
+    const titleNodeId = draftNodeIds[0]!;
+    assert.deepEqual(
+      draftNodeIds.slice(1),
+      [deliveredNode, humanNoteNode, imageNodeId],
+      "the closed draft keeps the corrected delivered block, the human note and the image while dropping the pending placeholder",
+    );
+
+    const putRevision = async (input: {
+      tabId: string;
+      revision: number;
+      nodes: readonly DocV2BlockNode[];
+      offsetSeconds: number;
+    }): Promise<{ revisionId: string; sha256: string; nodes: readonly DocV2BlockNode[] }> => {
+      const validated = validateDocV2State({
+        formatVersion: 2,
+        kind: "doc",
+        doc: { type: "doc", attrs: { schemaVersion: 1 }, content: [...input.nodes] },
+      });
+      assert.equal(validated.ok, true, JSON.stringify(validated));
+      if (!validated.ok) throw new Error("invalid published revision");
+      const bytes = canonicalDocV2Bytes(validated.value);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const storageKey = `artifacts/${randomUUID()}`;
+      const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
+      assert.equal(stored.ok, true, JSON.stringify(stored));
+      const revisionId = randomUUID();
+      await database.pool.query(
+        `insert into "artifactRevisions" ("id","artifactId","tabId","revision","formatVersion","seqFrom","seqTo","sizeBytes","sha256","storageKey","createdAt")
+         values ($1,$2,$3,$4,2,0,1,$5,$6,$7, now() + make_interval(secs => $8::int))`,
+        [revisionId, artifactId, input.tabId, input.revision, bytes.length, sha256, storageKey, input.offsetSeconds],
+      );
+      if (input.tabId === "main")
+        await database.pool.query(
+          `update "artifacts" set "currentRevisionId" = $1, "publishedSeq" = 1 where "id" = $2`,
+          [revisionId, artifactId],
+        );
+      await database.pool.query(
+        `update "documentTabs" set "currentRevisionId" = $1, "publishedSeq" = 1 where "artifactId" = $2 and "tabId" = $3`,
+        [revisionId, artifactId, input.tabId],
+      );
+      return { revisionId, sha256, nodes: validated.value.doc.content };
+    };
+
+    const forbiddenEverywhere = [
+      "DATO BORRADO",
+      "SECRETO-PENDIENTE",
+      "INTENCION-PRIVADA",
+      "[!pending]",
+      "NOTAS PRIVADAS POSTERIORES",
+      "CAMBIO-PRIVADO-POSTERIOR",
+    ];
+    type SurfaceExpectation = { correction: string; note: "hidden" | "published"; digest: string; current: boolean };
+    const assertSurfaceText = (text: string, label: string, expected: SurfaceExpectation): void => {
+      assert.equal(text.includes(expected.correction), true, `${label}: shows ${expected.correction}`);
+      assert.equal(text.includes("NOTAS HUMANAS"), expected.note === "published", `${label}: public note visibility`);
+      for (const blocked of forbiddenEverywhere) {
+        assert.equal(text.includes(blocked), false, `${label}: hides ${blocked}`);
+      }
+    };
+    const assetStatus = async (token: string): Promise<number> =>
+      (await read(`/artifact/${artifactId}/asset/${assetSha}?token=${token}`)).status;
+
+    const assertPublicSurfaces = async (
+      token: string,
+      label: string,
+      expected: SurfaceExpectation & { tab?: string },
+    ): Promise<void> => {
+      const tab = expected.tab ?? "main";
+      const page = await read(`/share/${token}?tab=${tab}`);
+      assert.equal(page.status, 200, page.text);
+      assertSurfaceText(page.text, `${label} page`, expected);
+      const meta = await read(`/share/${token}?meta=1&tab=${tab}`);
+      assert.equal(meta.status, 200, meta.text);
+      assert.equal(meta.json?.sha256, expected.digest, `${label}: meta digest is the authorized projection digest`);
+      const snapshot = await read(`/api/share/${token}/generation?tab=${tab}`);
+      assert.equal(snapshot.status, 200, snapshot.text);
+      assert.equal(snapshot.headers.get("cache-control"), "no-store");
+      assertSurfaceText(snapshot.text, `${label} generation API`, expected);
+      const generation = snapshot.json?.generation as { currentIntent?: unknown; reservations?: unknown } | undefined;
+      assert.equal(generation?.currentIntent, null);
+      assert.deepEqual(generation?.reservations, []);
+      const fragment = await read(`/api/share/${token}/generation/fragment?tab=${tab}`);
+      assert.equal(fragment.status, 200, fragment.text);
+      assert.equal(fragment.headers.get("cache-control"), "no-store");
+      assert.equal(fragment.json?.current, expected.current, `${label}: live current flag`);
+      assertSurfaceText(String(fragment.json?.html), `${label} fragment`, expected);
+      const events = await readSseSnapshot(`/api/share/${token}/generation/events?tab=${tab}`);
+      assertSurfaceText(events.text, `${label} SSE`, expected);
+      const eventGeneration = events.json.generation as { currentIntent?: unknown; reservations?: unknown } | undefined;
+      assert.equal(eventGeneration?.currentIntent, null);
+      assert.deepEqual(eventGeneration?.reservations, []);
+      const html = await read(`/api/share/${token}/export?format=html&tab=${tab}`);
+      assert.equal(html.status, 200, html.text);
+      assertSurfaceText(html.text, `${label} HTML export`, expected);
+      printedHtml.length = 0;
+      const pdf = await read(`/api/share/${token}/export?format=pdf&tab=${tab}`);
+      assert.equal(pdf.status, 200, pdf.text);
+      assert.equal(pdf.text.startsWith("%PDF"), true, `${label}: PDF export is a PDF`);
+      assertSurfaceText(printedHtml.at(-1) ?? "", `${label} PDF print HTML`, expected);
+    };
+    const assertQuietSurfaces = async (label: string, expected: SurfaceExpectation): Promise<void> => {
+      const page = await read(`/share/${withoutGeneration.token}`);
+      assert.equal(page.status, 200, page.text);
+      assertSurfaceText(page.text, `${label} showGeneration=false page`, expected);
+      assert.equal(page.text.includes("share-live-config"), false);
+      assert.equal(page.text.includes("EventSource"), false);
+      const html = await read(`/api/share/${withoutGeneration.token}/export?format=html`);
+      assert.equal(html.status, 200, html.text);
+      assertSurfaceText(html.text, `${label} showGeneration=false HTML export`, expected);
+      printedHtml.length = 0;
+      const pdf = await read(`/api/share/${withoutGeneration.token}/export?format=pdf`);
+      assert.equal(pdf.status, 200, pdf.text);
+      assertSurfaceText(printedHtml.at(-1) ?? "", `${label} showGeneration=false PDF print HTML`, expected);
+      for (const suffix of ["generation", "generation/fragment", "generation/events"]) {
+        assert.equal(
+          (await read(`/api/share/${withoutGeneration.token}/${suffix}`)).status,
+          404,
+          `${label} showGeneration=false ${suffix}`,
+        );
+      }
+      assert.equal(
+        await assetStatus(withoutGeneration.token),
+        expected.note === "published" ? 200 : 404,
+        `${label}: showGeneration=false asset authorization`,
+      );
+    };
+    const assertPinned = async (label: string): Promise<void> => {
+      const page = await read(`/share/${pinned.token}`);
+      assert.equal(page.status, 200, page.text);
+      for (const hidden of [
+        "TEXTO CORREGIDO HUMANO",
+        "CORRECCION VIVA",
+        "NOTAS HUMANAS",
+        "NOTAS PRIVADAS POSTERIORES",
+        "CAMBIO-PRIVADO-POSTERIOR",
+        "DATO BORRADO",
+        "SECRETO-PENDIENTE",
+        "INTENCION-PRIVADA",
+        "[!pending]",
+      ]) {
+        assert.equal(page.text.includes(hidden), false, `${label}: pin hides ${hidden}`);
+      }
+      for (const suffix of ["generation", "generation/fragment", "generation/events"]) {
+        assert.equal((await read(`/api/share/${pinned.token}/${suffix}`)).status, 404, `${label}: pinned ${suffix}`);
+      }
+      assert.equal(await assetStatus(pinned.token), 404, `${label}: pin never authorizes the draft asset`);
+    };
+    const assertReader = async (label: string): Promise<void> => {
+      const document = await read(`/api/artifacts/${artifactId}/document?tabId=main`, {}, readerId);
+      assert.equal(document.status, 200, document.text);
+      assert.equal(document.text.includes("SECRETO-PENDIENTE"), false, `${label}: reader hides pending labels`);
+      assert.equal(document.text.includes("INTENCION-PRIVADA"), false, `${label}: reader hides private intent`);
+      const live = await read(`/api/artifacts/${artifactId}/generation/live?tab=main`, {}, readerId);
+      assert.equal(live.status, 200, live.text);
+      assert.equal(live.text.includes("SECRETO-PENDIENTE"), false, `${label}: reader live hides pending labels`);
+      assert.equal(live.text.includes("INTENCION-PRIVADA"), false, `${label}: reader live hides private intent`);
+    };
+
+    const safeNodes = [nodeOf(closedDraft.nodes, titleNodeId), nodeOf(closedDraft.nodes, deliveredNode)];
+    const safeDigest = digestOfNodes(safeNodes);
+    const closedSafe: SurfaceExpectation = {
+      correction: "TEXTO CORREGIDO HUMANO",
+      note: "hidden",
+      digest: safeDigest,
+      current: true,
+    };
+    await assertPublicSurfaces(liveBefore.token, "closed pre-existing link", closedSafe);
+    await assertPublicSurfaces(liveAfter.token, "closed new link", closedSafe);
+    await assertPublicSurfaces(scoped.token, "closed scoped link", closedSafe);
+    await assertQuietSurfaces("closed", closedSafe);
+    await assertPinned("closed");
+    await assertReader("closed");
+    assert.equal(await assetStatus(liveBefore.token), 404, "closed: undelivered human note asset stays private");
+
+    await putRevision({ tabId: "main", revision: 2, nodes: safeNodes, offsetSeconds: 1 });
+    const partialSafe: SurfaceExpectation = { ...closedSafe, current: false };
+    await assertPublicSurfaces(liveBefore.token, "partial publication pre-existing link", partialSafe);
+    await assertPublicSurfaces(liveAfter.token, "partial publication new link", partialSafe);
+    await assertPublicSurfaces(scoped.token, "partial publication scoped link", partialSafe);
+    await assertQuietSurfaces("partial publication", partialSafe);
+    await assertPinned("partial publication");
+    await assertReader("partial publication");
+    assert.equal(await assetStatus(liveBefore.token), 404, "partial publication omitting the note never authorizes it");
+    assert.equal(
+      await assetStatus(scoped.token),
+      404,
+      "partial publication omitting the note never authorizes it (scoped)",
+    );
+
+    const noteDraftNode = nodeOf(closedDraft.nodes, humanNoteNode);
+    const imageDraftNode = nodeOf(closedDraft.nodes, imageNodeId);
+    await putRevision({ tabId: "notas", revision: 1, nodes: [noteDraftNode, imageDraftNode], offsetSeconds: 2 });
+    await assertPublicSurfaces(liveBefore.token, "other-tab publication pre-existing link", partialSafe);
+    await assertPublicSurfaces(liveAfter.token, "other-tab publication new link", partialSafe);
+    await assertPublicSurfaces(scoped.token, "other-tab publication scoped main", partialSafe);
+    const notasPage = await read(`/share/${scoped.token}?tab=notas`);
+    assert.equal(notasPage.status, 200, notasPage.text);
+    assert.equal(
+      notasPage.text.includes("NOTAS HUMANAS"),
+      false,
+      "another tab publication never exposes the main note",
+    );
+    assert.equal(
+      await assetStatus(liveBefore.token),
+      404,
+      "other-tab publication never authorizes the main note asset",
+    );
+    await assertReader("other-tab publication");
+
+    const inclusiveNodes = [
+      nodeOf(closedDraft.nodes, titleNodeId),
+      nodeOf(closedDraft.nodes, deliveredNode),
+      noteDraftNode,
+      imageDraftNode,
+    ];
+    const inclusiveRevision = await putRevision({
+      tabId: "main",
+      revision: 3,
+      nodes: inclusiveNodes,
+      offsetSeconds: 3,
+    });
+    const inclusivePublished: SurfaceExpectation = {
+      correction: "TEXTO CORREGIDO HUMANO",
+      note: "published",
+      digest: inclusiveRevision.sha256,
+      current: false,
+    };
+    await assertPublicSurfaces(liveBefore.token, "inclusive publication pre-existing link", inclusivePublished);
+    await assertPublicSurfaces(liveAfter.token, "inclusive publication new link", inclusivePublished);
+    await assertPublicSurfaces(scoped.token, "inclusive publication scoped link", inclusivePublished);
+    await assertQuietSurfaces("inclusive publication", inclusivePublished);
+    await assertPinned("inclusive publication");
+    await assertReader("inclusive publication");
+    assert.equal(await assetStatus(liveBefore.token), 200, "inclusive publication authorizes the published image");
+    assert.equal(await assetStatus(scoped.token), 200, "inclusive publication authorizes the published image (scoped)");
+
+    const beforePrivate = await draftStateOf();
+    await humanEdit(humanNoteNode, "NOTAS PRIVADAS POSTERIORES", "e2b-private-note", beforePrivate.seq);
+    await humanEdit(deliveredNode, "CORRECCION VIVA", "e2b-live-delivered", beforePrivate.seq + 1);
+    const currentBeforePrivateInsert = await draftStateOf();
+    await insertNodes(
+      [
+        {
+          type: "paragraph",
+          attrs: { nodeId: postPrivateNodeId },
+          content: [{ type: "text", text: "CAMBIO-PRIVADO-POSTERIOR" }],
+        },
+      ],
+      currentBeforePrivateInsert.seq,
+      "e2b-insert-private",
+      currentBeforePrivateInsert.nodes.size,
+    );
+
+    const afterPrivate = await draftStateOf();
+    const publishedNoteNode = inclusiveRevision.nodes.find(
+      (entry) => (entry.attrs as { nodeId?: string }).nodeId === humanNoteNode,
+    );
+    const publishedImageNode = inclusiveRevision.nodes.find(
+      (entry) => (entry.attrs as { nodeId?: string }).nodeId === imageNodeId,
+    );
+    assert.ok(publishedNoteNode !== undefined);
+    assert.ok(publishedImageNode !== undefined);
+    const afterPrivateDigest = digestOfNodes([
+      nodeOf(afterPrivate.nodes, titleNodeId),
+      nodeOf(afterPrivate.nodes, deliveredNode),
+      publishedNoteNode,
+      publishedImageNode,
+    ]);
+    const afterPrivateExpectation: SurfaceExpectation = {
+      correction: "CORRECCION VIVA",
+      note: "published",
+      digest: afterPrivateDigest,
+      current: false,
+    };
+    await assertPublicSurfaces(liveBefore.token, "later private changes pre-existing link", afterPrivateExpectation);
+    await assertPublicSurfaces(liveAfter.token, "later private changes new link", afterPrivateExpectation);
+    await assertPublicSurfaces(scoped.token, "later private changes scoped link", afterPrivateExpectation);
+    await assertQuietSurfaces("later private changes", afterPrivateExpectation);
+    await assertPinned("later private changes");
+    assert.equal(await assetStatus(liveBefore.token), 200, "a published image stays authorized");
+    const readerPrivate = await read(`/api/artifacts/${artifactId}/document?tabId=main`, {}, readerId);
+    assert.equal(readerPrivate.status, 200, readerPrivate.text);
+    assert.equal(
+      readerPrivate.text.includes("NOTAS PRIVADAS POSTERIORES"),
+      true,
+      "the authorized reader keeps the later human draft note",
+    );
+    assert.equal(
+      readerPrivate.text.includes("CAMBIO-PRIVADO-POSTERIOR"),
+      true,
+      "the authorized reader keeps the later private draft block",
+    );
+    assert.equal(
+      readerPrivate.text.includes("CORRECCION VIVA"),
+      true,
+      "the authorized reader keeps the live delivered correction",
+    );
+    assert.equal(
+      readerPrivate.text.includes("NOTAS HUMANAS"),
+      false,
+      "the authorized reader reads the current draft note, not the stale published copy",
+    );
+    const readerPrivateLive = await read(`/api/artifacts/${artifactId}/generation/live?tab=main`, {}, readerId);
+    assert.equal(readerPrivateLive.status, 200, readerPrivateLive.text);
+    assert.equal(
+      readerPrivateLive.text.includes("NOTAS PRIVADAS POSTERIORES"),
+      true,
+      "the authorized reader live view keeps the human draft note",
+    );
+    assert.equal(readerPrivateLive.text.includes("SECRETO-PENDIENTE"), false);
+    console.log(
+      "[e2b-partial]",
+      JSON.stringify({
+        artifactId,
+        sessionId,
+        safeDigest,
+        inclusiveDigest: inclusiveRevision.sha256,
+        afterPrivateDigest,
+        titleNodeId,
+      }),
+    );
   },
 );

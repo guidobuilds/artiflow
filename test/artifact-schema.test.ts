@@ -193,6 +193,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["anchors", true],
       ["anchorMap", true],
       ["protectedNodes", true],
+      ["provenance", true],
       ["updatedByUserId", false],
       ["updatedAt", true],
     ],
@@ -502,6 +503,7 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentDrafts_anchors_array_check",
     "documentDrafts_anchorMap_object_check",
     "documentDrafts_protectedNodes_array_check",
+    "documentDrafts_provenance_object_check",
   ]);
   assert.deepEqual(checkNames("documentV2Requests"), [
     "documentV2Requests_requestKey_check",
@@ -525,6 +527,7 @@ test("the document tables carry their sequence, author and result checks", () =>
   assert.equal(columnsOf("documentDrafts").get("anchors")?.hasDefault, true, "draft anchors default");
   assert.equal(columnsOf("documentDrafts").get("anchorMap")?.hasDefault, true, "draft anchorMap default");
   assert.equal(columnsOf("documentDrafts").get("protectedNodes")?.hasDefault, true, "draft protectedNodes default");
+  assert.equal(columnsOf("documentDrafts").get("provenance")?.hasDefault, true, "draft provenance default");
   assert.deepEqual([...DOCUMENT_AUTHOR_KINDS], ["person", "agent"]);
   assert.deepEqual([...DOCUMENT_OPERATION_RESULTS], ["applied", "rejected"]);
   assert.equal(DOCUMENT_FORMAT_VERSION, 1);
@@ -867,7 +870,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 40, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 41, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -875,7 +878,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [39, "0039_docs_v2_tab_trash"],
+    [40, "0040_docs_v2_tab_trash"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -1336,13 +1339,29 @@ test("the 0036 migration hardens docs v2 provenance, kind and map checks without
   );
 });
 
-test("the 0039 migration only adds the tab trash table, its keys and its index", () => {
-  const sql0039 = readFileSync(new URL("0039_docs_v2_tab_trash.sql", drizzleDir), "utf8");
-  const statements = statementsOf(sql0039);
+test("the 0040 migration only adds the tab trash table, its keys and its index", () => {
+  const sql0040 = readFileSync(new URL("0040_docs_v2_tab_trash.sql", drizzleDir), "utf8");
+  const statements = statementsOf(sql0040);
   assert.equal(statements.length, 4);
   assert.ok(statements[0]?.startsWith('CREATE TABLE "documentTabTrash" ('));
   assert.ok(statements[1]?.includes('ALTER TABLE "documentTabTrash" ADD CONSTRAINT'));
   assert.ok(statements[2]?.includes('ALTER TABLE "documentTabTrash" ADD CONSTRAINT'));
   assert.ok(statements[3]?.startsWith('CREATE INDEX "documentTabTrash_artifactId_deletedAt_idx"'));
-  assert.equal(/^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(sql0039), false);
+  assert.equal(/^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(sql0040), false);
+  const snapshot = JSON.parse(readFileSync(new URL("meta/0040_snapshot.json", drizzleDir), "utf8")) as {
+    id: string;
+    prevId: string;
+    tables: Record<string, { columns?: Record<string, unknown> }>;
+  };
+  const provenance = JSON.parse(readFileSync(new URL("meta/0039_snapshot.json", drizzleDir), "utf8")) as {
+    id: string;
+    tables: Record<string, { columns?: Record<string, unknown> }>;
+  };
+  assert.equal(snapshot.prevId, provenance.id, "the 0040 snapshot chains onto the provenance 0039 snapshot");
+  assert.equal(Object.hasOwn(snapshot.tables, "public.documentTabTrash"), true);
+  assert.equal(
+    Object.hasOwn(provenance.tables["public.documentDrafts"]?.columns ?? {}, "provenance"),
+    true,
+    "the provenance snapshot keeps its draft provenance column",
+  );
 });

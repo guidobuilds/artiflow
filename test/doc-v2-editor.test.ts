@@ -287,6 +287,18 @@ test("diff toggles marks, splits, merges, inserts, deletes and reorders blocks p
   const splitDiff = diffAndApply(base, split);
   assert.equal(splitDiff.state.doc.content[0]?.attrs.nodeId, id(1));
   assert.equal(splitDiff.state.doc.content[2]?.attrs.nodeId, id(20));
+  assert.deepEqual(
+    splitDiff.operations.filter((op) => op.op === "split_node"),
+    [
+      {
+        op: "split_node",
+        target: { nodeId: id(2) },
+        at: { childIndex: 0, offset: 2 },
+        newNodeId: id(20),
+      },
+    ],
+    "a paragraph split is sent as the semantic split operation, never as a client label",
+  );
 
   const merged = stateOfEditor({
     type: "doc",
@@ -294,6 +306,17 @@ test("diff toggles marks, splits, merges, inserts, deletes and reorders blocks p
     content: [paragraph(id(1), "Unoxyz"), paragraph(id(3), "Tres")],
   });
   diffAndApply(base, merged);
+  const exactMerge = stateOfEditor({
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [paragraph(id(1), "UnoDos"), paragraph(id(3), "Tres")],
+  });
+  const mergeDiff = diffAndApply(base, exactMerge);
+  assert.deepEqual(
+    mergeDiff.operations.filter((op) => op.op === "merge_nodes"),
+    [{ op: "merge_nodes", target: { nodeId: id(1) }, direction: "next" }],
+    "joining two blocks is sent as the semantic merge operation",
+  );
 
   const reordered = stateOfEditor({
     type: "doc",

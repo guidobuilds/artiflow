@@ -1273,7 +1273,10 @@ fresh `n_` ids and reject unsupported constructs atomically. Markdown images mus
 preserved, and the complete attribute object is sent to the reducer with a fresh subtree guard. Any
 stale guard answers `guard_mismatch`, a missing node `node_not_found`, a duplicate id
 `duplicate_node_id`, a protected agent edit `block_protected`, and an empty Markdown snippet
-`validation` / `markdown_empty`. Every refusal writes nothing; a stale `baseSeq` answers `concurrent_edit`
+`validation` / `markdown_empty`. `split_node` carries a delivered block's server-side provenance to the
+resulting parts when both inherit its own text, while `merge_nodes` never widens public visibility: a
+join whose parts have different visibility keeps the mixed block out of public generation. Every refusal
+writes nothing; a stale `baseSeq` answers `concurrent_edit`
 with `currentSeq`. Repeating the same key with the same payload answers `replayed: true` without
 advancing sequences; a different payload answers `request_payload_mismatch`. The compact reply carries
 `tabs` with `tabId`, `seq` and `digest`, `affectedTabIds`, `appliedOps`, `documentDigest`, `replayed` and
