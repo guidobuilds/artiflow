@@ -585,6 +585,25 @@ export function createEditingApp(options: EditingOptions) {
             { error: "concurrent_edit", currentSeq: row.publishedSeq, currentRevisionId: advanced.currentRevisionId },
             409,
           );
+        if (advanced.reason === "version_mismatch")
+          return c.json(
+            {
+              error: "version_mismatch",
+              expectedFormatVersion: advanced.expectedFormatVersion ?? 1,
+              actualFormatVersion: advanced.actualFormatVersion ?? 2,
+              currentSeq: row.publishedSeq,
+              currentRevisionId: advanced.currentRevisionId,
+            },
+            409,
+          );
+        if (advanced.reason === "unsupported_document_version")
+          return c.json(
+            {
+              error: "unsupported_document_version",
+              ...(advanced.formatVersion === undefined ? {} : { formatVersion: advanced.formatVersion }),
+            },
+            409,
+          );
         return c.json(
           { error: advanced.kind, reason: advanced.reason, currentRevisionId: advanced.currentRevisionId },
           409,

@@ -390,7 +390,14 @@ function routeWorld(options: { kind?: string; text?: string; snapshotAgeMs?: num
   const database = (results: unknown[][] = [[artifact], [{ count: revisions.length }]]) => {
     const db: Record<string, unknown> = queued(results);
     db.transaction = async (run: (tx: unknown) => Promise<unknown>) =>
-      run(queued([[{ currentRevisionId: artifact.revisionId, deletedAt: null }], [], [{ id: artifact.id }]]));
+      run(
+        queued([
+          [{ currentRevisionId: artifact.revisionId, deletedAt: null, kind: artifact.kind }],
+          [],
+          [],
+          [{ id: artifact.id }],
+        ]),
+      );
     return { db } as unknown as Database;
   };
   const draftText = (tabId = MAIN_TAB): string | null => {
@@ -430,7 +437,10 @@ const read = async (world: World) => (await (await request(world, "GET")).json()
 
 const pinnedResults = (world: World, revisionId: string): unknown[][] => {
   const row = world.revisions.find((revision) => revision.id === revisionId);
-  return [[world.artifact], row ? [{ storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }] : []];
+  return [
+    [world.artifact],
+    row ? [{ storageKey: row.storageKey, sha256: row.sha256, formatVersion: row.formatVersion }] : [],
+  ];
 };
 
 const restore = (world: World, revisionId: string, body?: unknown, results = pinnedResults(world, revisionId)) =>
@@ -1250,7 +1260,10 @@ test("a v2 draft and a v2 published revision read structured without a fake text
   assert.equal(draftBody.kind, "markdown");
 
   const published = world.revisions[0] as { id: string };
-  const revisionResponse = await revisionRead(world, `revision=${published.id}`, [[world.artifact], revisionRowOf(world)]);
+  const revisionResponse = await revisionRead(world, `revision=${published.id}`, [
+    [world.artifact],
+    revisionRowOf(world),
+  ]);
   assert.equal(revisionResponse.status, 200);
   const revisionBody = (await revisionResponse.json()) as Record<string, unknown>;
   assert.deepEqual([revisionBody.formatVersion, revisionBody.schemaVersion, revisionBody.readOnly], [2, 1, true]);
@@ -1311,7 +1324,10 @@ test("unknown document versions are refused typed on reads, saves and restores",
   assert.deepEqual(await draftRead.json(), { error: "unsupported_document_version", formatVersion: 3 });
 
   const published = world.revisions[0] as { id: string };
-  const revisionResponse = await revisionRead(world, `revision=${published.id}`, [[world.artifact], revisionRowOf(world)]);
+  const revisionResponse = await revisionRead(world, `revision=${published.id}`, [
+    [world.artifact],
+    revisionRowOf(world),
+  ]);
   assert.equal(revisionResponse.status, 409);
   assert.deepEqual(await revisionResponse.json(), { error: "unsupported_document_version", formatVersion: 3 });
 

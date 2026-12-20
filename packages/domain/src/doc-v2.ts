@@ -73,6 +73,7 @@ export type DocV2Column = {
   label: string;
   type: DocV2ColumnType;
   formula: string | null;
+  alignment?: DocV2ImageAlignment;
 };
 
 export type DocV2ImageAlignment = "left" | "center" | "right";
@@ -83,7 +84,8 @@ export type DocV2InternalRefNode = {
   type: "internalRef";
   attrs: { nodeId: string; targetNodeId: string; label: string };
 };
-export type DocV2InlineNode = DocV2TextNode | DocV2MathInlineNode | DocV2InternalRefNode;
+export type DocV2HardBreakNode = { type: "hardBreak" };
+export type DocV2InlineNode = DocV2TextNode | DocV2MathInlineNode | DocV2InternalRefNode | DocV2HardBreakNode;
 
 export type DocV2ParagraphNode = { type: "paragraph"; attrs: { nodeId: string }; content: DocV2InlineNode[] };
 export type DocV2HeadingNode = {
@@ -93,6 +95,13 @@ export type DocV2HeadingNode = {
 };
 export type DocV2BlockquoteNode = { type: "blockquote"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
 export type DocV2ListItemNode = { type: "listItem"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
+export type DocV2TaskItemNode = {
+  type: "taskItem";
+  attrs: { nodeId: string; checked: boolean };
+  content: DocV2BlockNode[];
+};
+export type DocV2TaskListNode = { type: "taskList"; attrs: { nodeId: string }; content: DocV2TaskItemNode[] };
+export type DocV2HorizontalRuleNode = { type: "horizontalRule"; attrs: { nodeId: string } };
 export type DocV2BulletListNode = {
   type: "bulletList";
   attrs: { nodeId: string };
@@ -148,7 +157,9 @@ export type DocV2BlockNode =
   | DocV2MermaidBlockNode
   | DocV2MathBlockNode
   | DocV2TableNode
-  | DocV2ImageNode;
+  | DocV2ImageNode
+  | DocV2TaskListNode
+  | DocV2HorizontalRuleNode;
 
 export type DocV2Document = {
   type: "doc";
@@ -588,13 +599,27 @@ const parseInlineNode = (context: ValidationContext, raw: unknown, pointer: stri
   if (node.type === "text") return parseTextNode(context, node, pointer, depth);
   if (node.type === "mathInline") return parseMathInline(context, node, pointer, depth);
   if (node.type === "internalRef") return parseInternalRef(context, node, pointer, depth);
+  if (node.type === "hardBreak") return parseHardBreak(context, node, pointer, depth);
   if (typeof node.type !== "string")
     fail(context, "invalid_node_type", pointerOf(pointer, "type"), { expected: "inline node type" });
   const nodeType = node.type as string;
   if (BLOCK_NODE_TYPES.has(nodeType) || CONTEXT_NODE_TYPES.has(nodeType) || nodeType === "doc") {
     fail(context, "invalid_nesting", pointer, { expected: "inline node" });
   }
-  return fail(context, "invalid_node_type", pointerOf(pointer, "type"), { expected: "text|mathInline|internalRef" });
+  return fail(context, "invalid_node_type", pointerOf(pointer, "type"), {
+    expected: "text|mathInline|internalRef|hardBreak",
+  });
+};
+
+const parseHardBreak = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+): DocV2HardBreakNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type"], pointer);
+  return { type: "hardBreak" };
 };
 
 const parseInlineContent = (
@@ -619,8 +644,10 @@ const BLOCK_NODE_TYPES = new Set([
   "mathBlock",
   "table",
   "image",
+  "taskList",
+  "horizontalRule",
 ]);
-const CONTEXT_NODE_TYPES = new Set(["listItem", "tableRow", "tableCell", "tableHeader"]);
+const CONTEXT_NODE_TYPES = new Set(["listItem", "taskItem", "tableRow", "tableCell", "tableHeader"]);
 
 const parseParagraph = (
   context: ValidationContext,
@@ -742,6 +769,76 @@ const parseList = (
   );
   if (ordered) return { type: "orderedList", attrs: { nodeId, start }, content: items };
   return { type: "bulletList", attrs: { nodeId }, content: items };
+};
+
+const parseTaskItem = (
+  context: ValidationContext,
+  raw: unknown,
+  pointer: string,
+  depth: number,
+  tableNesting: number,
+): DocV2TaskItemNode => {
+  if (!isPlainObject(raw)) fail(context, "invalid_content", pointer, { expected: "taskItem node" });
+  const node = raw as Record<string, unknown>;
+  checkNodeBudget(context, pointer, undefined, depth);
+  if (node.type !== "taskItem") {
+    if (
+      typeof node.type !== "string" ||
+      (!BLOCK_NODE_TYPES.has(node.type) && !CONTEXT_NODE_TYPES.has(node.type) && node.type !== "text")
+    ) {
+      fail(context, "invalid_node_type", pointerOf(pointer, "type"), { expected: "taskItem" });
+    }
+    fail(context, "invalid_content", pointerOf(pointer, "type"), { expected: "taskItem" });
+  }
+  assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "checked"], true);
+  const rawChecked = attrs.checked === undefined ? false : attrs.checked;
+  if (typeof rawChecked !== "boolean") {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "checked"), { nodeId, expected: "boolean" });
+  }
+  const checked = rawChecked as boolean;
+  const rawContent = node.content;
+  const contentPointer = pointerOf(pointer, "content");
+  if (!Array.isArray(rawContent) || rawContent.length === 0) {
+    fail(context, "invalid_content", contentPointer, { nodeId, expected: "non-empty array of block nodes" });
+  }
+  const content = (rawContent as unknown[]).map((child, index) =>
+    parseBlockNode(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
+  );
+  return { type: "taskItem", attrs: { nodeId, checked }, content };
+};
+
+const parseTaskList = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+  tableNesting: number,
+): DocV2TaskListNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
+  const { nodeId } = parseAttrs(context, node, pointer, ["nodeId"], true);
+  const rawContent = node.content;
+  const contentPointer = pointerOf(pointer, "content");
+  if (!Array.isArray(rawContent) || rawContent.length === 0) {
+    fail(context, "invalid_content", contentPointer, { nodeId, expected: "non-empty array of taskItem nodes" });
+  }
+  const items = (rawContent as unknown[]).map((child, index) =>
+    parseTaskItem(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
+  );
+  return { type: "taskList", attrs: { nodeId }, content: items };
+};
+
+const parseHorizontalRule = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+): DocV2HorizontalRuleNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs"], pointer);
+  const { nodeId } = parseAttrs(context, node, pointer, ["nodeId"], true);
+  return { type: "horizontalRule", attrs: { nodeId } };
 };
 
 const parseCodeBlock = (
@@ -897,7 +994,7 @@ const parseColumns = (
     if (!isPlainObject(rawColumn))
       fail(context, "invalid_attribute", columnPointer, { nodeId: tableNodeId, expected: "column object" });
     const column = rawColumn as Record<string, unknown>;
-    assertAllowedKeys(context, column, ["key", "label", "type", "formula"], columnPointer, {
+    assertAllowedKeys(context, column, ["key", "label", "type", "formula", "alignment"], columnPointer, {
       nodeId: tableNodeId,
       reason: "invalid_attribute",
     });
@@ -960,7 +1057,17 @@ const parseColumns = (
         expected: "null for non-formula columns",
       });
     }
-    columns.push({ key, label, type, formula });
+    let alignment: DocV2ImageAlignment | undefined;
+    if (column.alignment !== undefined && column.alignment !== null) {
+      if (column.alignment !== "left" && column.alignment !== "center" && column.alignment !== "right") {
+        fail(context, "invalid_attribute", pointerOf(columnPointer, "alignment"), {
+          nodeId: tableNodeId,
+          expected: "left|center|right",
+        });
+      }
+      alignment = column.alignment as DocV2ImageAlignment;
+    }
+    columns.push({ key, label, type, formula, ...(alignment === undefined ? {} : { alignment }) });
   }
   for (const [key, entry] of formulas) {
     for (const reference of docV2FormulaReferences(entry.ast)) {
@@ -1133,6 +1240,7 @@ const parseBlockNode = (
         type === "text" ||
         type === "mathInline" ||
         type === "internalRef" ||
+        type === "hardBreak" ||
         type === "doc")
     ) {
       fail(context, "invalid_nesting", pointer, { expected: "block node" });
@@ -1159,6 +1267,10 @@ const parseBlockNode = (
       return parseTable(context, node, pointer, depth, tableNesting);
     case "image":
       return parseImage(context, node, pointer, depth);
+    case "taskList":
+      return parseTaskList(context, node, pointer, depth, tableNesting);
+    case "horizontalRule":
+      return parseHorizontalRule(context, node, pointer, depth);
     default:
       return fail(context, "invalid_node_type", pointerOf(pointer, "type"));
   }
@@ -1360,6 +1472,7 @@ type AnyDocNode =
   | DocV2BlockNode
   | DocV2InlineNode
   | DocV2ListItemNode
+  | DocV2TaskItemNode
   | DocV2TableRowNode
   | DocV2TableCellNode
   | DocV2TableHeaderNode
