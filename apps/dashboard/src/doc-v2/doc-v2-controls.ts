@@ -1,8 +1,29 @@
 import type { BlockActionKind } from "./doc-v2-actions.ts";
 
-export type InsertItemId = BlockActionKind | "divider" | "table";
+export type InsertItemId =
+  BlockActionKind | "divider" | "table" | "callout" | "toggle" | "date" | "mention" | "localSelect";
+export type RichInsertId = "callout" | "toggle" | "date" | "mention" | "localSelect";
 
-export type ControlIcon = "doc" | "text" | "quote" | "list" | "numbers" | "check" | "code" | "grid" | "divider";
+export const isRichInsertId = (id: InsertItemId): id is RichInsertId =>
+  id === "callout" || id === "toggle" || id === "date" || id === "mention" || id === "localSelect";
+
+export const isInlineInsertId = (id: InsertItemId): id is "date" | "mention" | "localSelect" =>
+  id === "date" || id === "mention" || id === "localSelect";
+
+export type ControlIcon =
+  | "doc"
+  | "text"
+  | "quote"
+  | "list"
+  | "numbers"
+  | "check"
+  | "code"
+  | "grid"
+  | "divider"
+  | "alert"
+  | "chev"
+  | "calendar"
+  | "at";
 export type InsertItem = { id: InsertItemId; label: string; icon: ControlIcon; hint?: string };
 export type StyleItem = { id: BlockActionKind; label: string; icon: ControlIcon };
 
@@ -18,10 +39,19 @@ export const INSERT_ITEMS: ReadonlyArray<InsertItem> = [
   { id: "bulletList", label: "Bullet list", icon: "list" },
   { id: "orderedList", label: "Numbered list", icon: "numbers" },
   { id: "taskList", label: "Task list", icon: "check" },
+  { id: "callout", label: "Callout", icon: "alert", hint: "Info, warning, error, success or note" },
+  { id: "toggle", label: "Toggle", icon: "chev", hint: "Collapsible section" },
+  { id: "date", label: "Date", icon: "calendar", hint: "Inline date or period" },
+  { id: "mention", label: "Mention", icon: "at", hint: "Inline person mention; never grants access" },
+  { id: "localSelect", label: "Local select", icon: "check", hint: "Local options, single or multiple" },
   { id: "code", label: "Code block", icon: "code" },
   { id: "table", label: "Table", icon: "grid", hint: "2 × 2 starter table" },
   { id: "divider", label: "Divider", icon: "divider" },
 ];
+
+export const BLOCK_INSERT_ITEMS: ReadonlyArray<InsertItem> = INSERT_ITEMS.filter(
+  (item) => item.id !== "date" && item.id !== "mention" && item.id !== "localSelect",
+);
 
 export const STYLE_ITEMS: ReadonlyArray<StyleItem> = [
   { id: "paragraph", label: "Text", icon: "doc" },
@@ -48,6 +78,11 @@ const BLOCK_LABEL: Record<string, string> = {
   table: "Table",
   image: "Image",
   horizontalRule: "Divider",
+  callout: "Callout",
+  toggle: "Toggle",
+  date: "Date",
+  mention: "Mention",
+  localSelect: "Local select",
   listItem: "List item",
   taskItem: "Task item",
 };

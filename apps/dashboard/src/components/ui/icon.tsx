@@ -210,6 +210,25 @@ const paths = {
       <path d="M9 2v3M3 9h3M4.8 4.8l2 2M13.2 4.8l-2 2" />
     </>
   ),
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" />
+      <path d="M7 3v4M17 3v4M3 10h18" />
+    </>
+  ),
+  at: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+    </>
+  ),
+  highlight: (
+    <>
+      <path d="M4 20h16M8 16l8-9 4 4-8 9H8z" />
+    </>
+  ),
+  subscript: <path d="M4 7l7 10M11 7L4 17M16 19h5M18.5 13v6" />,
+  superscript: <path d="M4 12l7 9M11 12l-7 9M16 9h5M18.5 3v6" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof paths;

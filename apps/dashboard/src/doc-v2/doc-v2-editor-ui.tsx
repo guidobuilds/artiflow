@@ -333,7 +333,11 @@ export function DocV2Header({
 export type DocV2ActiveTools = {
   bold: boolean;
   italic: boolean;
+  underline: boolean;
   strike: boolean;
+  highlight: boolean;
+  subscript: boolean;
+  superscript: boolean;
   code: boolean;
   link: boolean;
   bulletList: boolean;
@@ -352,7 +356,9 @@ export type DocV2ToolbarProps = {
   onUndo: () => void;
   onRedo: () => void;
   onConvert: (kind: BlockActionKind) => void;
-  onCommand: (command: "bold" | "italic" | "strike" | "code") => void;
+  onCommand: (
+    command: "bold" | "italic" | "underline" | "strike" | "highlight" | "subscript" | "superscript" | "code",
+  ) => void;
   onLink: () => void;
   onIndent: (direction: -1 | 1) => void;
   onInsert: (kind: InsertItemId) => void;
@@ -439,6 +445,15 @@ export function DocV2Toolbar({
         onClick={() => onCommand("italic")}
       />
       <ToolbarButton
+        label="Underline"
+        icon="underline"
+        shortcut="⌘U"
+        pressed={activeTools?.underline === true}
+        disabledReason={disabledReason}
+        onMouseDown={stop}
+        onClick={() => onCommand("underline")}
+      />
+      <ToolbarButton
         label="Strikethrough"
         icon="strike"
         shortcut="⌘⇧S"
@@ -446,6 +461,30 @@ export function DocV2Toolbar({
         disabledReason={disabledReason}
         onMouseDown={stop}
         onClick={() => onCommand("strike")}
+      />
+      <ToolbarButton
+        label="Highlight"
+        icon="highlight"
+        pressed={activeTools?.highlight === true}
+        disabledReason={disabledReason}
+        onMouseDown={stop}
+        onClick={() => onCommand("highlight")}
+      />
+      <ToolbarButton
+        label="Subscript"
+        icon="subscript"
+        pressed={activeTools?.subscript === true}
+        disabledReason={disabledReason}
+        onMouseDown={stop}
+        onClick={() => onCommand("subscript")}
+      />
+      <ToolbarButton
+        label="Superscript"
+        icon="superscript"
+        pressed={activeTools?.superscript === true}
+        disabledReason={disabledReason}
+        onMouseDown={stop}
+        onClick={() => onCommand("superscript")}
       />
       <ToolbarButton
         label="Inline code"
