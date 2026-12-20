@@ -433,6 +433,27 @@ export function createEditingApp(options: EditingOptions) {
           readOnly: true,
         } satisfies DocumentResponse);
       }
+      const readerDraft = await documents.readDraft(row.id, tabId);
+      if (readerDraft?.formatVersion === 2) {
+        const validated = validateDocV2State(readerDraft.state, { tabId });
+        if (!validated.ok) return c.json({ error: "artifact_unavailable" }, 500);
+        const projected = projectDocV2Shareable({ state: validated.value, reservations: [] });
+        if (!projected.ok) return c.json({ error: "artifact_unavailable" }, 500);
+        const head = await tabHeadOf(row.id, row, tabId, tab);
+        return c.json(
+          documentPayload(
+            row,
+            { revisionId: head?.revisionId ?? null, revisionNumber: head?.revisionNumber ?? 0 },
+            { formatVersion: 2, kind: "doc", doc: projected.value.doc },
+            {
+              seq: readerDraft.seq,
+              publishedSeq: publishedSeqOf(row, tabId, tab),
+              readOnly: true,
+              ...(readerDraft.protectedNodes === undefined ? {} : { protectedNodes: readerDraft.protectedNodes }),
+            },
+          ),
+        );
+      }
     }
     const draft = await documents.readDraft(row.id, tabId);
     if (draft) {

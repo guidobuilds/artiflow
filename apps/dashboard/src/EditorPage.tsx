@@ -378,6 +378,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
               void documentQuery.refetch();
             }}
             embed={embed}
+            readerRefresh={!embed && pinnedRevision === null && !canEdit}
           />
         ) : legacyDocument === null || detail === null ? (
           <EditorFallback

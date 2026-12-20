@@ -43,6 +43,7 @@ type BrowserElement = {
   scrollHeight: number;
   clientHeight: number;
   parentElement: BrowserElement | null;
+  firstChild: BrowserElement | null;
 };
 type BrowserDocument = {
   querySelector: (selector: string) => BrowserElement | null;
@@ -51,13 +52,25 @@ type BrowserDocument = {
   activeElement: BrowserElement | null;
   documentElement: { scrollWidth: number; clientWidth: number };
   addEventListener: (type: string, listener: (event: BrowserPointerEvent) => void) => void;
+  createRange: () => {
+    setStart: (node: BrowserElement, offset: number) => void;
+    setEnd: (node: BrowserElement, offset: number) => void;
+  };
 };
 type BrowserPointerEvent = { pointerType?: string };
 declare const document: BrowserDocument;
 declare const window: {
   innerWidth: number;
   innerHeight: number;
-  getSelection: () => { anchorNode: BrowserElement | null; anchorOffset: number } | null;
+  getSelection: () => {
+    anchorNode: BrowserElement | null;
+    anchorOffset: number;
+    focusOffset: number;
+    isCollapsed: boolean;
+    toString: () => string;
+    removeAllRanges: () => void;
+    addRange: (range: unknown) => void;
+  } | null;
   getComputedStyle: (element: BrowserElement) => {
     display: string;
     visibility: string;
@@ -2921,6 +2934,299 @@ test(
           await context.close();
         }
       }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+const readerScrollOf = (page: Page) =>
+  page.evaluate(() => {
+    const scroller = document.querySelector(".docv2-editor-scroller");
+    return {
+      scrollTop: scroller?.scrollTop ?? 0,
+      scrollHeight: scroller?.scrollHeight ?? 0,
+      clientHeight: scroller?.clientHeight ?? 0,
+    };
+  });
+
+const setReaderScroll = (page: Page, top: number) =>
+  page.evaluate((value) => {
+    const scroller = document.querySelector(".docv2-editor-scroller");
+    if (scroller !== null) scroller.scrollTop = value;
+    return scroller?.scrollTop ?? 0;
+  }, top);
+
+const selectReaderText = (page: Page, prefix: string, from: number, to: number) =>
+  page.evaluate(
+    ({ startsWith, start, end }) => {
+      const block = Array.from(document.querySelectorAll(".docv2-editor-content > *")).find((node) =>
+        (node.textContent ?? "").startsWith(startsWith),
+      );
+      const textNode = block?.firstChild ?? null;
+      if (textNode === null) throw new Error(`reader block ${startsWith} has no text node`);
+      const range = document.createRange();
+      range.setStart(textNode, start);
+      range.setEnd(textNode, end);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      return { text: selection?.toString() ?? "", anchorOffset: selection?.anchorOffset ?? 0 };
+    },
+    { startsWith: prefix, start: from, end: to },
+  );
+
+const readReaderSelection = (page: Page) =>
+  page.evaluate(() => {
+    const selection = window.getSelection();
+    return {
+      text: selection?.toString() ?? "",
+      anchorText: selection?.anchorNode?.textContent ?? "",
+      anchorOffset: selection?.anchorOffset ?? 0,
+      focusOffset: selection?.focusOffset ?? 0,
+      collapsed: selection?.isCollapsed ?? true,
+    };
+  });
+
+test(
+  "D2 authorized reader refreshes projected content without reload through human edits and MCP delivery, keeps scroll and selection, reconnects and stops on revocation",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "D2 Live Owner" });
+      const readerAccount = await seedTrustedAccount(database, { name: "D2 Live Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const outline = [
+        ...Array.from({ length: 18 }, (_, index) => ({ label: `Entrega ${index}` })),
+        { label: "Reserva humana" },
+        { label: "Entrega posterior" },
+      ];
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Lector vivo",
+        kind: "markdown",
+        outline,
+        idempotencyKey: `reader-live-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string }[];
+      assert.equal(reservations.length, outline.length);
+      const firstReservation = reservations[18]!.id;
+      const secondReservation = reservations[19]!.id;
+      const intent = await callMcp(apiUrl, mcpToken, "artifact_generation_update", {
+        artifactId,
+        idempotencyKey: `reader-live-intent-${randomUUID()}`,
+        mutation: { kind: "intent", intent: { label: "NOTA-PRIVADA", reservationId: firstReservation } },
+      });
+      assert.equal(intent.error, undefined);
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+        [artifactId, readerAccount.userId, ownerAccount.userId],
+      );
+      const initialDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: (await draftState(database, artifactId)).seq,
+        idempotencyKey: `reader-live-initial-${randomUUID()}`,
+        ops: reservations.slice(0, 18).map((entry, index) => ({
+          op: "replace_markdown",
+          node: { nodeId: entry.id },
+          markdown: `Bloque ${index} ${"texto largo ".repeat(18)}\n`,
+        })),
+        generation: { sessionId },
+      });
+      assert.equal(initialDelivery.error, undefined, JSON.stringify(initialDelivery));
+      assert.equal(initialDelivery.replayed, false);
+
+      const reader = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: readerCookie,
+        readOnly: true,
+        viewport: { width: 1000, height: 600 },
+      });
+      const readerLoads: number[] = [];
+      reader.page.on("load", () => readerLoads.push(Date.now()));
+      const readerDocumentRequests: number[] = [];
+      reader.page.on("request", (request) => {
+        if (request.method() === "GET" && request.url().includes(`/api/artifacts/${artifactId}/document`)) {
+          readerDocumentRequests.push(Date.now());
+        }
+      });
+      await reader.page.waitForFunction(
+        () => {
+          const text = document.querySelector(".docv2-editor-content")?.textContent ?? "";
+          return text.includes("Lector vivo") && text.includes("Bloque 0") && text.includes("Bloque 17");
+        },
+        null,
+        { timeout: 20_000 },
+      );
+      const initialReaderText = await reader.page.locator(".docv2-editor-content").innerText();
+      assert.equal(initialReaderText.includes("[!pending]"), false, "reader never sees pending markers");
+      assert.equal(initialReaderText.includes("Reserva humana"), false, "reader never sees undelivered reservation");
+      assert.equal(initialReaderText.includes("Entrega posterior"), false, "reader never sees pending reservation");
+      assert.equal(initialReaderText.includes("NOTA-PRIVADA"), false, "reader never sees private agent notes");
+
+      const beforeScroll = await readerScrollOf(reader.page);
+      assert.ok(beforeScroll.scrollHeight > beforeScroll.clientHeight + 200, "reader content is scrollable");
+      const scrollTop = await setReaderScroll(reader.page, 260);
+      assert.ok(Math.abs(scrollTop - 260) <= 2, "reader scroll set before the update");
+      await reader.page.waitForTimeout(100);
+      const scrolled = await readerScrollOf(reader.page);
+      assert.ok(Math.abs(scrolled.scrollTop - 260) <= 2, "reader scroll moved before the update");
+      const selected = await selectReaderText(reader.page, "Bloque 8 ", 2, 9);
+      assert.equal(selected.text.length, 7, "reader selected text before the update");
+      const selectionBefore = await readReaderSelection(reader.page);
+      const scrollBefore = await readerScrollOf(reader.page);
+
+      const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      await owner.page.waitForFunction(
+        (id) => {
+          const node = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+          const inner = node?.innerText ?? "";
+          return (
+            node?.getAttribute("data-reservation-state") === "pending" &&
+            /Agent is (writing|working): Reserva humana/.test(inner) &&
+            inner.includes("[!pending]") === false
+          );
+        },
+        firstReservation,
+        { timeout: 20_000 },
+      );
+      const humanNode = owner.page.locator(`.docv2-editor-content [data-node-id="${firstReservation}"]`);
+      await humanNode.click();
+      await owner.page.keyboard.press("End");
+      await owner.page.keyboard.type("Notas humanas");
+      await waitSaved(owner.page, 20_000);
+      await owner.page.waitForFunction(
+        (id) => document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Notas humanas",
+        firstReservation,
+        { timeout: 20_000 },
+      );
+      await reader.page.waitForFunction(
+        () => (document.querySelector(".docv2-editor-content")?.textContent ?? "").includes("Notas humanas"),
+        null,
+        { timeout: 15_000 },
+      );
+      assert.equal(readerLoads.length, 0, "human write updated the reader without reloading");
+      const afterHumanText = await reader.page.locator(".docv2-editor-content").innerText();
+      assert.equal(afterHumanText.includes("[!pending]"), false);
+      assert.equal(afterHumanText.includes("Entrega posterior"), false);
+      assert.equal(afterHumanText.includes("NOTA-PRIVADA"), false);
+      const scrollAfterHuman = await readerScrollOf(reader.page);
+      assert.ok(
+        Math.abs(scrollAfterHuman.scrollTop - scrollBefore.scrollTop) <= 2,
+        `human write kept reader scroll ${scrollBefore.scrollTop} -> ${scrollAfterHuman.scrollTop}`,
+      );
+      assert.deepEqual(await readReaderSelection(reader.page), selectionBefore, "human write kept reader selection");
+
+      const delivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: (await draftState(database, artifactId)).seq,
+        idempotencyKey: `reader-live-delivery-${randomUUID()}`,
+        ops: [
+          {
+            op: "replace_markdown",
+            node: { nodeId: secondReservation },
+            markdown: "Entrega posterior desde MCP.\n",
+          },
+        ],
+        generation: { sessionId, close: true },
+      });
+      assert.equal(delivery.replayed, false);
+      await reader.page.waitForFunction(
+        () =>
+          (document.querySelector(".docv2-editor-content")?.textContent ?? "").includes("Entrega posterior desde MCP."),
+        null,
+        { timeout: 15_000 },
+      );
+      assert.equal(readerLoads.length, 0, "MCP delivery updated the reader without reloading");
+      const afterDeliveryText = await reader.page.locator(".docv2-editor-content").innerText();
+      assert.equal(afterDeliveryText.includes("[!pending]"), false);
+      assert.equal(afterDeliveryText.includes("NOTA-PRIVADA"), false);
+      const scrollAfterDelivery = await readerScrollOf(reader.page);
+      assert.ok(
+        Math.abs(scrollAfterDelivery.scrollTop - scrollBefore.scrollTop) <= 2,
+        `MCP delivery kept reader scroll ${scrollBefore.scrollTop} -> ${scrollAfterDelivery.scrollTop}`,
+      );
+      assert.deepEqual(await readReaderSelection(reader.page), selectionBefore, "MCP delivery kept reader selection");
+
+      await reader.context.setOffline(true);
+      await owner.page.keyboard.press("End");
+      await owner.page.keyboard.type(" dos");
+      await waitSaved(owner.page, 20_000);
+      await owner.page.waitForFunction(
+        (id) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Notas humanas dos",
+        firstReservation,
+        { timeout: 20_000 },
+      );
+      await reader.page.waitForTimeout(1_600);
+      const offlineText = await reader.page.locator(".docv2-editor-content").innerText();
+      assert.equal(offlineText.includes("Notas humanas dos"), false, "offline reader keeps the previous projection");
+      assert.equal(offlineText.includes("Notas humanas"), true, "offline reader keeps readable content");
+      await reader.context.setOffline(false);
+      await reader.page.waitForFunction(
+        () => (document.querySelector(".docv2-editor-content")?.textContent ?? "").includes("Notas humanas dos"),
+        null,
+        { timeout: 15_000 },
+      );
+      assert.equal(readerLoads.length, 0, "reconnection refreshed the reader without reloading");
+      assert.deepEqual(await readReaderSelection(reader.page), selectionBefore, "reconnection kept reader selection");
+
+      await database.pool.query(`delete from "artifactShares" where "artifactId" = $1 and "sharedWithUserId" = $2`, [
+        artifactId,
+        readerAccount.userId,
+      ]);
+      await reader.page.waitForFunction(
+        () => {
+          const heading = document.querySelector("main h1")?.textContent ?? "";
+          return /no longer have access|doesn.t exist|don.t have access/i.test(heading);
+        },
+        null,
+        { timeout: 20_000 },
+      );
+      const requestsAtRevoke = readerDocumentRequests.length;
+      await owner.page.keyboard.press("End");
+      await owner.page.keyboard.type(" tres");
+      await waitSaved(owner.page, 20_000);
+      await owner.page.waitForFunction(
+        (id) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent ===
+          "Notas humanas dos tres",
+        firstReservation,
+        { timeout: 20_000 },
+      );
+      await reader.page.waitForTimeout(1_800);
+      assert.equal(
+        readerDocumentRequests.length,
+        requestsAtRevoke,
+        "revoked reader stops polling the protected document",
+      );
+      const accessHidden = await reader.page.evaluate(() => {
+        const wrapper = document.querySelector("[data-access-view]");
+        return wrapper === null || wrapper.hasAttribute("hidden");
+      });
+      assert.equal(accessHidden, true, "revoked reader content is hidden behind the access screen");
+      assert.equal(
+        (await reader.page.locator("body").innerText()).includes("Notas humanas dos tres"),
+        false,
+        "revoked reader receives no further content",
+      );
+      await reader.context.close();
+      await owner.context.close();
     } finally {
       await browser.close();
       await harness.stop();

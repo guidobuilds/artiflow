@@ -30,7 +30,7 @@ import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact } from "../artifact-api.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { createDocV2SyncClient, type DocV2SyncClient } from "../doc-v2-sync-client.ts";
-import { getArtifactDetail, type DocumentV2 } from "../editor-api.ts";
+import { getArtifactDetail, getDocument, isDocV2Document, type DocumentV2 } from "../editor-api.ts";
 import { useSession } from "../query/session.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -239,6 +239,7 @@ export type DocV2EditorPageProps = {
   onReadingChange: (next: boolean) => void;
   onPermissionCheck?: () => void;
   embed?: boolean;
+  readerRefresh?: boolean;
 };
 
 export function DocV2EditorPage({
@@ -252,6 +253,7 @@ export function DocV2EditorPage({
   onReadingChange,
   onPermissionCheck,
   embed = false,
+  readerRefresh = false,
 }: DocV2EditorPageProps) {
   const session = useSession();
   const browserOnline = useOnline();
@@ -298,6 +300,7 @@ export function DocV2EditorPage({
   const historyRef = useRef(new DocV2LocalHistory());
   const pendingHistorySelectionRef = useRef<SavedSelection | null>(null);
   const pendingFocusNodeRef = useRef<string | null>(null);
+  const readerAppliedSeqRef = useRef<number | null>(null);
   const selectionBeforeEditRef = useRef<SavedSelection | null>(null);
   const activeBlockIdRef = useRef<string | null>(null);
   const applyingEditorRef = useRef(false);
@@ -1349,7 +1352,7 @@ export function DocV2EditorPage({
       const nextTitle = result.value.title;
       return typeof nextTitle === "string" && nextTitle.trim() !== "" ? nextTitle : null;
     },
-    enabled: !canEdit && !embed,
+    enabled: !canEdit && !embed && !localPermissionLost && browserOnline,
     refetchInterval: 750,
   });
 
@@ -1358,6 +1361,58 @@ export function DocV2EditorPage({
     if (nextTitle === null || nextTitle === undefined) return;
     setDocTitle(nextTitle);
   }, [readerTitleQuery.data, setDocTitle]);
+
+  const readerDocumentQuery = useQuery({
+    queryKey: queryKeys.artifact.document(artifactId, tabId),
+    queryFn: () => getDocument(artifactId, tabId),
+    enabled: readerRefresh && !localPermissionLost && browserOnline,
+    refetchInterval: 1000,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (!readerRefresh || localPermissionLost || !browserOnline) return;
+    const result = readerDocumentQuery.data;
+    if (result === undefined) return;
+    if (!result.ok) {
+      if (result.code === "forbidden" || result.code === "not_found" || result.code === "unauthorized") {
+        setLocalPermissionLost(true);
+        onPermissionCheckRef.current?.();
+      }
+      return;
+    }
+    const document = result.value;
+    if (!isDocV2Document(document) || document.readOnly !== true) return;
+    const seq = document.seq;
+    if (typeof seq === "number") {
+      if (readerAppliedSeqRef.current !== null && seq < readerAppliedSeqRef.current) return;
+      readerAppliedSeqRef.current = seq;
+    }
+    const next = document.doc;
+    if (typeof document.title === "string" && document.title.trim() !== "") setDocTitle(document.title);
+    const heading = firstHeadingTitle(next);
+    const headingText = heading?.text.trim() ?? "";
+    titleLinkRef.current = {
+      linked: headingText !== "" && headingText === document.title.trim(),
+      lastText: heading?.text ?? "",
+    };
+    if (docV2StatesSemanticallyEqual(localStateRef.current, next)) return;
+    const currentEditor = editorRef.current;
+    const selectionBefore = captureSelection(currentEditor);
+    const scroller = scrollerRef.current;
+    const scrollTop = scroller?.scrollTop ?? 0;
+    localStateRef.current = next;
+    setLocalState(next);
+    patchEditorToState(next, { selectionBefore });
+    if (scroller !== null) {
+      scroller.scrollTop = scrollTop;
+      window.requestAnimationFrame(() => {
+        if (scrollerRef.current === scroller) scroller.scrollTop = scrollTop;
+      });
+    }
+  }, [browserOnline, localPermissionLost, patchEditorToState, readerDocumentQuery.data, readerRefresh, setDocTitle]);
 
   const activeTools = useEditorState({
     editor,
