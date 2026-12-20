@@ -25,12 +25,16 @@ import {
   type DocumentExportFormat,
 } from "@artiflow/contracts/document";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
+import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
+import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
+import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
 import { editsDocumentInApp, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
 import {
   LINK_TOKEN_RE,
   decodeSceneBytes,
   generateLinkToken,
   hashLinkToken,
+  docV2AssetDigests,
   normalizedLinkOf,
   publicRenderOptionsOf,
   readPublicLinkRow,
@@ -278,6 +282,7 @@ export type ShareViewerOptions = {
   database: Database;
   store: ArtifactStore;
   maxArtifactBytes?: number;
+  printClient?: HtmlPdfPrinter;
 };
 
 async function ownedArtifactOf(
@@ -760,6 +765,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
   const maxBytes = Math.min(options.maxArtifactBytes ?? MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES);
   const documents = drizzleDocumentStore(database);
   const deps = { db, store, documents, maxBytes };
+  const printer = options.printClient ?? createPrintClient();
   const app = new Hono();
   const publicHeaders = {
     "cache-control": "no-store",
@@ -826,20 +832,66 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const result = await resolvePublicTab(deps, link, tabSelection.tabId, { readBytes: true });
     if (!result.ok) return versionRefusal(c, result);
     const title = link.title === null || link.title.trim().length === 0 ? "document" : link.title;
-    const bytes =
-      result.formatVersion === 2
-        ? format.data === "html"
-          ? await (async () => {
-              const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
-              const rendered = renderDocV2HtmlDocument(result.doc, {
-                title,
-                mode: "screen",
-                ...options,
-              });
-              return rendered.ok ? new TextEncoder().encode(rendered.value.html) : null;
-            })()
-          : null
-        : await renderDocumentExport({ text: result.text ?? "", format: format.data, title });
+    const publicPdf = async (): Promise<Uint8Array> => {
+      if (result.formatVersion === 1) {
+        return renderDocumentExport({
+          text: result.text ?? "",
+          format: "pdf",
+          title,
+          pdfRenderer: async (html) => (await printer.print(html)).pdf,
+        });
+      }
+      if (result.doc === undefined) throw new Error("v2 public document missing");
+      const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
+      const allowedAssets = await collectPublicAssetDigests({
+        db,
+        store,
+        documents,
+        link,
+        artifactId: link.artifactId,
+      });
+      const images = new Map<string, string>();
+      for (const sha256 of docV2AssetDigests(result.doc)) {
+        if (!allowedAssets.has(sha256)) continue;
+        const asset = await artifactAsset(db, link.artifactId, sha256);
+        if (asset === undefined) continue;
+        const read = await store.getAsset(asset.storageKey, sha256);
+        if (!read.ok) continue;
+        images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
+      }
+      const { pdf } = await renderDocumentPdf(printer, {
+        document: result.document ?? result.doc,
+        title,
+        resolveImage: (image) => {
+          const src = images.get(image.sha256);
+          return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+        },
+        resolveInternalRef: options.resolveInternalRef,
+        resolveLink: options.resolveLink,
+      });
+      return pdf;
+    };
+    let bytes: Uint8Array | null = null;
+    if (format.data === "pdf") {
+      try {
+        bytes = await publicPdf();
+      } catch (error) {
+        const failure = pdfFailureOf(error);
+        return c.json(failure.body, failure.status, publicHeaders);
+      }
+    } else if (result.formatVersion === 2) {
+      if (format.data === "html") {
+        const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
+        const rendered = renderDocV2HtmlDocument(result.doc, {
+          title,
+          mode: "screen",
+          ...options,
+        });
+        bytes = rendered.ok ? new TextEncoder().encode(rendered.value.html) : null;
+      }
+    } else {
+      bytes = await renderDocumentExport({ text: result.text ?? "", format: format.data, title });
+    }
     if (bytes === null) {
       if (result.formatVersion === 2 && format.data !== "html")
         return c.json(

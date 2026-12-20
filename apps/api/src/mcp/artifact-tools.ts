@@ -9,6 +9,9 @@ import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts"
 import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type { DocV2ApplyHandler, DocV2WriteTransport } from "@artiflow/mcp-server/doc-v2-tools";
+import { renderDocumentExport } from "@artiflow/domain/document-export";
+import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
+import { pdfFailureOf } from "../adapters/print/document-pdf.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 
@@ -21,8 +24,10 @@ export function createArtifactTools(options: {
   readScope?: string;
   docV2Write?: DocV2WriteTransport;
   docV2Apply?: DocV2ApplyHandler;
+  printClient?: HtmlPdfPrinter;
 }) {
   const { backend, database, store, publicOrigin, requireScope, readScope, docV2Write, docV2Apply } = options;
+  const printer = options.printClient ?? createPrintClient();
   const imagesOf = async (artifactId: string, scene: Scene | SceneV2): Promise<SceneImages | undefined> => {
     const images: SceneImages | undefined =
       database === undefined || publicOrigin === undefined
@@ -54,6 +59,35 @@ export function createArtifactTools(options: {
     readScope,
     ...(docV2Write === undefined ? {} : { docV2Write }),
     ...(docV2Apply === undefined ? {} : { docV2Apply }),
+    documentPdf: async ({ text, title }) => {
+      try {
+        const pdf = await renderDocumentExport({
+          text,
+          format: "pdf",
+          title,
+          pdfRenderer: async (html) => (await printer.print(html)).pdf,
+        });
+        return { ok: true as const, pdf };
+      } catch (error) {
+        const failure = pdfFailureOf(error);
+        if (failure.body.error === "too_large") {
+          const maxBytes = failure.body.maxBytes;
+          return {
+            ok: false as const,
+            error: "too_large" as const,
+            reason: failure.body.stage === "html" ? "pdf_input_exceeds_limit" : "pdf_output_exceeds_limit",
+            ...(typeof maxBytes === "number" ? { detail: { maxBytes } } : {}),
+          };
+        }
+        if (failure.body.error === "pdf_busy")
+          return { ok: false as const, error: "unavailable" as const, reason: "pdf_print_service_busy" };
+        if (failure.body.error === "pdf_timeout")
+          return { ok: false as const, error: "unavailable" as const, reason: "pdf_print_timed_out" };
+        if (failure.status === 500)
+          return { ok: false as const, error: "validation" as const, reason: "pdf_document_invalid" };
+        return { ok: false as const, error: "unavailable" as const, reason: "pdf_print_service_unavailable" };
+      }
+    },
     viewerUrl,
     viewerHtml: () => mcpAppsViewerHtml(undefined, { imageOrigin: publicOrigin, artifactOrigin: publicOrigin }),
     sceneDocument: async ({ artifactId, kind, scene, userId }) =>

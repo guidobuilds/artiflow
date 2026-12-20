@@ -1,8 +1,8 @@
 import { Document as DocxDocument, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
-import MarkdownIt from "markdown-it";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import MarkdownIt, { type Token } from "markdown-it";
 
 import type { DocumentExportFormat } from "@artiflow/contracts/document";
+import { DOC_V2_READING_CSS, DOC_V2_READING_TOKENS } from "./doc-v2-render.ts";
 import { pendingIntent } from "./document-blocks.ts";
 import { documentBlocks } from "./document-operations.ts";
 
@@ -401,132 +401,118 @@ export async function renderDocx(markdownText: string): Promise<Uint8Array> {
   return new Uint8Array(await Packer.toBuffer(document));
 }
 
-const PDF_PAGE = { width: 595.28, height: 841.89, margin: 56 };
-const PDF_LINE = { body: 15, heading: 26 };
+const headingSlugOf = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "")
+    .replace(/\s+/g, "-");
 
-const pdfSafe = (text: string): string =>
-  [...text]
-    .map((char) => {
-      const code = char.codePointAt(0) ?? 0;
-      if (code === 0x09) return "    ";
-      if (code < 0x20) return " ";
-      if (code > 0x7e && code < 0xa0) return "?";
-      if (code > 0xff) {
-        const folded: Record<string, string> = {
-          "\u2014": "-",
-          "\u2013": "-",
-          "\u2018": "'",
-          "\u2019": "'",
-          "\u201c": '"',
-          "\u201d": '"',
-          "\u2022": "-",
-          "\u2026": "...",
-        };
-        return folded[char] ?? "?";
-      }
-      return char;
-    })
-    .join("");
-
-type PdfFonts = {
-  regular: Awaited<ReturnType<PDFDocument["embedFont"]>>;
-  bold: Awaited<ReturnType<PDFDocument["embedFont"]>>;
-  italic: Awaited<ReturnType<PDFDocument["embedFont"]>>;
-  mono: Awaited<ReturnType<PDFDocument["embedFont"]>>;
+const plainInlineOf = (token: Token | undefined): string => {
+  if (token === undefined) return "";
+  if (token.type === "text" || token.type === "code_inline" || token.type === "emoji") return token.content;
+  if (token.type === "image") return String(token.content || token.attrGet("alt") || "");
+  if (token.type === "softbreak" || token.type === "hardbreak") return " ";
+  return (token.children ?? []).map(plainInlineOf).join("");
 };
 
-export async function renderPdf(markdownText: string): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create();
-  const fonts: PdfFonts = {
-    regular: await pdf.embedFont(StandardFonts.Helvetica),
-    bold: await pdf.embedFont(StandardFonts.HelveticaBold),
-    italic: await pdf.embedFont(StandardFonts.HelveticaOblique),
-    mono: await pdf.embedFont(StandardFonts.Courier),
-  };
-  let page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
-  let cursor = PDF_PAGE.height - PDF_PAGE.margin;
-  const contentWidth = PDF_PAGE.width - PDF_PAGE.margin * 2;
-  const wrap = (text: string, font: PdfFonts["regular"], size: number, width: number): string[] => {
-    const words = pdfSafe(text.replace(/\s+/g, " ").trim())
-      .split(" ")
-      .filter((word) => word.length > 0);
-    const lines: string[] = [];
-    let current = "";
-    for (const word of words) {
-      const candidate = current.length === 0 ? word : `${current} ${word}`;
-      if (font.widthOfTextAtSize(candidate, size) <= width) {
-        current = candidate;
-        continue;
-      }
-      if (current.length > 0) lines.push(current);
-      current = word;
-      while (font.widthOfTextAtSize(current, size) > width && current.length > 1) {
-        let cut = current.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(current.slice(0, cut), size) > width) cut -= 1;
-        lines.push(current.slice(0, cut));
-        current = current.slice(cut);
-      }
-    }
-    if (current.length > 0 || lines.length === 0) lines.push(current);
-    return lines;
-  };
-  const write = (text: string, font: PdfFonts["regular"], size: number, indent: number): void => {
-    const lines = wrap(text, font, size, contentWidth - indent);
-    for (const line of lines) {
-      if (cursor - size < PDF_PAGE.margin) {
-        page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
-        cursor = PDF_PAGE.height - PDF_PAGE.margin;
-      }
-      page.drawText(line, { x: PDF_PAGE.margin + indent, y: cursor - size, size, font });
-      cursor -= PDF_LINE.body;
-    }
-  };
-  const space = (amount: number): void => {
-    cursor -= amount;
-    if (cursor < PDF_PAGE.margin) {
-      page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
-      cursor = PDF_PAGE.height - PDF_PAGE.margin;
-    }
-  };
-  for (const block of exportBlocks(markdownText)) {
-    switch (block.kind) {
-      case "heading":
-        write(plainOf(block.runs), fonts.bold, [22, 18, 15, 13, 12, 12][block.level - 1] ?? 12, 0);
-        space(PDF_LINE.heading - PDF_LINE.body + 6);
-        break;
-      case "paragraph":
-        write(plainOf(block.runs), block.quote ? fonts.italic : fonts.regular, 11.5, block.quote ? 18 : 0);
-        space(10);
-        break;
-      case "item":
-        write(
-          `${block.ordered ? `${block.index}.` : "-"} ${plainOf(block.runs)}`,
-          fonts.regular,
-          11.5,
-          18 + block.depth * 18,
-        );
-        space(4);
-        break;
-      case "code":
-        for (const line of block.text.split("\n")) write(line.length === 0 ? " " : line, fonts.mono, 10, 12);
-        space(12);
-        break;
-      case "table":
-        for (const row of block.rows) write(row.map(plainOf).join("  |  "), fonts.regular, 10.5, 0);
-        space(12);
-        break;
-      case "rule":
-        space(8);
-        break;
-    }
+const printHrefOf = (href: string, headingIds: ReadonlySet<string>): boolean => {
+  if (href.length === 0 || href !== href.trim() || /\s/.test(href) || href.includes("\\")) return false;
+  for (let index = 0; index < href.length; index += 1) {
+    const code = href.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return false;
   }
-  return pdf.save();
+  if (href.startsWith("#")) {
+    let target = href.slice(1);
+    try {
+      target = decodeURIComponent(target);
+    } catch {
+      return false;
+    }
+    return headingIds.has(target);
+  }
+  return /^(?:https?:\/\/|mailto:|tel:)/i.test(href);
+};
+
+export function renderPrintHtml(markdownText: string, title: string): string {
+  const renderer = new MarkdownIt({ html: false, linkify: true, typographer: false });
+  const tokens = renderer.parse(markdownText, {});
+  const headingIds = new Set<string>();
+  const slugCounts = new Map<string, number>();
+  const uniqueSlug = (base: string): string => {
+    const count = slugCounts.get(base) ?? 0;
+    slugCounts.set(base, count + 1);
+    return count === 0 ? base : `${base}-${count}`;
+  };
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token?.type !== "heading_open") continue;
+    const slug = uniqueSlug(headingSlugOf(plainInlineOf(tokens[index + 1])) || "section");
+    token.attrSet("id", slug);
+    headingIds.add(slug);
+  }
+  const droppedLinks = new Set<Token>();
+  const markDroppedLinks = (list: Token[]): void => {
+    const openLinks: { token: Token; valid: boolean }[] = [];
+    for (const token of list) {
+      if (token.type === "link_open") {
+        const valid = printHrefOf(String(token.attrGet("href") ?? ""), headingIds);
+        openLinks.push({ token, valid });
+        if (!valid) droppedLinks.add(token);
+      } else if (token.type === "link_close") {
+        const open = openLinks.pop();
+        if (open !== undefined && !open.valid) droppedLinks.add(token);
+      }
+      if (token.children !== null) markDroppedLinks(token.children);
+    }
+  };
+  markDroppedLinks(tokens);
+  const defaultLinkOpen = renderer.renderer.rules.link_open;
+  const defaultLinkClose = renderer.renderer.rules.link_close;
+  renderer.renderer.rules.link_open = (list, index, options, env, self) => {
+    const token = list[index];
+    if (token !== undefined && droppedLinks.has(token)) return "";
+    return defaultLinkOpen === undefined
+      ? self.renderToken(list, index, options)
+      : defaultLinkOpen(list, index, options, env, self);
+  };
+  renderer.renderer.rules.link_close = (list, index, options, env, self) => {
+    const token = list[index];
+    if (token !== undefined && droppedLinks.has(token)) return "";
+    return defaultLinkClose === undefined
+      ? self.renderToken(list, index, options)
+      : defaultLinkClose(list, index, options, env, self);
+  };
+  renderer.renderer.rules.image = (list, index) => {
+    const token = list[index];
+    if (token === undefined) return "";
+    const alt = String(token.content || token.attrGet("alt") || "");
+    return `<span class="doc-image-placeholder" role="img" aria-label="${escapeHtml(alt)}">${escapeHtml(alt)}</span>`;
+  };
+  const body = renderer.renderer.render(tokens, renderer.options, {});
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>${DOC_V2_READING_TOKENS}</style>
+<style>${DOC_V2_READING_CSS}</style>
+</head>
+<body class="docv2-page">
+<article class="docv2" data-format-version="1">${body}</article>
+</body>
+</html>
+`;
 }
+
+export type DocumentPdfRenderer = (html: string) => Promise<Uint8Array>;
 
 export async function renderDocumentExport(input: {
   text: string;
   format: DocumentExportFormat;
   title: string;
+  pdfRenderer?: DocumentPdfRenderer;
 }): Promise<Uint8Array> {
   const visible = withoutPendingBlocks(input.text);
   switch (input.format) {
@@ -538,8 +524,10 @@ export async function renderDocumentExport(input: {
       return new TextEncoder().encode(renderHtml(visible, input.title));
     case "docx":
       return renderDocx(visible);
-    case "pdf":
-      return renderPdf(visible);
+    case "pdf": {
+      if (input.pdfRenderer === undefined) throw new Error("document_export_pdf_renderer_required");
+      return input.pdfRenderer(renderPrintHtml(visible, input.title));
+    }
     default: {
       const exhaustive: never = input.format;
       throw new Error(`document_export: unsupported format ${String(exhaustive)}`);

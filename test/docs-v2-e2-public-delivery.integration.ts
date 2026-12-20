@@ -26,6 +26,7 @@ import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
 import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
+import { HtmlPdfError, type HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -56,6 +57,17 @@ let server: ReturnType<typeof serve>;
 let baseUrl = "";
 let databaseName = "";
 let owner: Owner;
+let printFailure: HtmlPdfError | null = null;
+const printedHtml: string[] = [];
+const fakePrinter: HtmlPdfPrinter = {
+  print: async (html: string) => {
+    if (printFailure !== null) throw printFailure;
+    printedHtml.push(html);
+    return { pdf: new TextEncoder().encode("%PDF-1.4 synthetic\n"), durationMs: 1 };
+  },
+  stats: () => ({ active: 0, queued: 0, closed: false }),
+  close: async () => undefined,
+};
 
 const read = async (path: string, init: RequestInit = {}, cookie?: string): Promise<Reply> => {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -197,8 +209,11 @@ const seedV2Draft = async (artifactId: string, tabId: string, state: DocV2State)
   );
 };
 
+const pngBytes = (marker: number): Uint8Array =>
+  new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, marker, marker, marker, marker]);
+
 const seedPng = async (artifactId: string, marker: number): Promise<string> => {
-  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, marker, marker, marker, marker]);
+  const bytes = pngBytes(marker);
   const stored = await storeArtifactAsset({
     db: database.db,
     artifactStore: store,
@@ -246,7 +261,7 @@ before(async () => {
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
   app.route("/", createSharingApp({ database, auth, publicOrigin: config.publicOrigin }));
-  app.route("/", createShareViewerApp({ database, store }));
+  app.route("/", createShareViewerApp({ database, store, printClient: fakePrinter }));
   app.route("/", createAssetsApp({ database, auth, store, publicOrigin: config.publicOrigin }));
   app.route(
     "/",
@@ -394,6 +409,31 @@ test(
     assert.equal(notasDownload.text.includes("Notas secret paragraph."), true);
     assert.equal(notasDownload.text.includes("Main public paragraph."), false);
     assert.equal((await read(`/api/share/${explicit.token}/export?format=markdown&tab=other`)).status, 404);
+    printedHtml.length = 0;
+    const mainPdf = await read(`/api/share/${explicit.token}/export?format=pdf`);
+    assert.equal(mainPdf.status, 200);
+    assert.equal(mainPdf.headers.get("content-type"), "application/pdf");
+    assert.equal(mainPdf.headers.get("cache-control"), "no-store");
+    assert.equal(mainPdf.text.startsWith("%PDF"), true);
+    const mainPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    assert.equal(mainPdfHtml.includes("Main public paragraph."), true);
+    assert.equal(mainPdfHtml.includes("SECRET-V1-NOTE"), false, "public PDF drops private pending notes");
+    assert.equal(mainPdfHtml.includes("Notas secret paragraph."), false, "public PDF stays in the selected tab");
+    const notasPdf = await read(`/api/share/${explicit.token}/export?format=pdf&tab=notas`);
+    assert.equal(notasPdf.status, 200);
+    const notasPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    assert.equal(notasPdfHtml.includes("Notas secret paragraph."), true);
+    assert.equal(notasPdfHtml.includes("Main public paragraph."), false);
+    assert.equal((await read(`/api/share/${explicit.token}/export?format=pdf&tab=other`)).status, 404);
+    printFailure = new HtmlPdfError("unavailable", "synthetic print outage");
+    try {
+      const unavailablePdf = await read(`/api/share/${explicit.token}/export?format=pdf`);
+      assert.equal(unavailablePdf.status, 503);
+      assert.deepEqual(unavailablePdf.json, { error: "pdf_unavailable" });
+      assert.equal(unavailablePdf.headers.get("cache-control"), "no-store");
+    } finally {
+      printFailure = null;
+    }
   },
 );
 
@@ -422,8 +462,14 @@ test(
       state: mainState,
       position: 0,
     });
+    const mainPng = pngBytes(1);
+    const notasPng = pngBytes(2);
+    const mainDataUrl = `data:image/png;base64,${Buffer.from(mainPng).toString("base64")}`;
+    const notasDataUrl = `data:image/png;base64,${Buffer.from(notasPng).toString("base64")}`;
+    assert.notEqual(mainDataUrl, notasDataUrl, "the two image fixtures are distinguishable");
     const shaMain = await seedPng(artifactId, 1);
     const shaNotas = await seedPng(artifactId, 2);
+    assert.notEqual(shaMain, shaNotas, "the two image digests are distinguishable");
     const mainDraftState = stateOf([
       heading(node(10), 1, "V2 Main"),
       paragraph(mainNode, [textNode("Visible main content.")]),
@@ -480,6 +526,33 @@ test(
     assert.equal(legacyExport.text.includes("SECRET-NOTAS-TARGET"), false);
     assert.equal(legacyExport.text.includes(`#${notasNode}`), false, "downloads do not reveal the hidden target");
     assert.equal(legacyExport.text.includes("SECRET-V2-PENDING"), false);
+    printedHtml.length = 0;
+    const legacyPdf = await read(`/api/share/${legacy.token}/export?format=pdf`);
+    assert.equal(legacyPdf.status, 200);
+    assert.equal(legacyPdf.headers.get("content-type"), "application/pdf");
+    assert.equal(legacyPdf.text.startsWith("%PDF"), true);
+    const legacyPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    assert.equal(legacyPdfHtml.includes("Visible main content."), true);
+    assert.equal(legacyPdfHtml.includes("SECRET-NOTAS-TARGET"), false);
+    assert.equal(legacyPdfHtml.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyPdfHtml.includes(mainDataUrl), true, "authorized asset bytes are materialized for print");
+    assert.equal(legacyPdfHtml.includes(notasDataUrl), false, "excluded tab asset bytes never enter the public PDF");
+    const embeddedPngs = [...legacyPdfHtml.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((match) =>
+      Buffer.from(match[1] ?? "", "base64"),
+    );
+    assert.equal(embeddedPngs.length, 1, "exactly one authorized image data URL is materialized");
+    assert.equal(
+      embeddedPngs[0]?.equals(Buffer.from(mainPng)),
+      true,
+      "the embedded data URL carries the authorized main-tab image bytes",
+    );
+    assert.equal(
+      embeddedPngs.some((bytes) => bytes.equals(Buffer.from(notasPng))),
+      false,
+      "the excluded tab image bytes are never embedded",
+    );
+    assert.equal(legacyPdfHtml.includes(shaNotas), false, "no excluded tab digest appears in print HTML");
+    assert.equal((await read(`/api/share/${legacy.token}/export?format=pdf&tab=notas`)).status, 404);
 
     const gen = await read(`/api/share/${legacy.token}/generation`);
     assert.equal(gen.status, 200, gen.text);
@@ -513,6 +586,7 @@ test(
     assert.equal(revoked.status, 200);
     assert.equal((await read(`/artifact/${artifactId}/asset/${shaMain}?token=${explicit.token}`)).status, 404);
     assert.equal((await read(`/api/share/${explicit.token}/export?format=html`)).status, 404);
+    assert.equal((await read(`/api/share/${explicit.token}/export?format=pdf`)).status, 404);
     assert.equal(notasRevision.revisionId.length > 0, true);
     assert.equal(revision.bytes.length > 0, true);
   },
