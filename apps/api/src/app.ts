@@ -51,6 +51,7 @@ import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
 import type { DocV2WriteTransport } from "@artiflow/mcp-server/doc-v2-tools";
+import { createPrintClient, type HtmlPdfPrinter } from "./adapters/print/client.ts";
 
 export type ApiAppDeps = {
   config: AppConfig;
@@ -60,6 +61,7 @@ export type ApiAppDeps = {
   build?: BuildInfo;
   docV2WriteTransport?: DocV2WriteTransport;
   docV2Rooms?: Pick<Rooms, "applyExternalDocV2">;
+  printClient?: HtmlPdfPrinter;
 };
 
 export function createApiApp({
@@ -70,7 +72,9 @@ export function createApiApp({
   build: suppliedBuild,
   docV2WriteTransport,
   docV2Rooms,
+  printClient: suppliedPrintClient,
 }: ApiAppDeps) {
+  const printClient = suppliedPrintClient ?? createPrintClient();
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database;
   type AppEnv = { Variables: { requestId: string } };
@@ -181,9 +185,20 @@ export function createApiApp({
   app.route("/", createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
   app.route("/", createSuggestionsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
   app.route("/", createTabsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
-  app.route("/", createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route(
+    "/",
+    createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin, printClient }),
+  );
   app.route("/", createAssetsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
-  app.route("/", createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }));
+  app.route(
+    "/",
+    createShareViewerApp({
+      database: databaseView,
+      store,
+      maxArtifactBytes: MAX_ARTIFACT_BYTES,
+      printClient,
+    }),
+  );
   app.route(
     "/",
     createGenerationLiveApp({
@@ -287,6 +302,7 @@ export function createApiApp({
     readScope: "artifacts:read",
     ...(docV2WriteTransports.mcp === undefined ? {} : { docV2Write: docV2WriteTransports.mcp }),
     ...(mcpDocV2Apply === undefined ? {} : { docV2Apply: mcpDocV2Apply }),
+    printClient,
   });
 
   app.route(

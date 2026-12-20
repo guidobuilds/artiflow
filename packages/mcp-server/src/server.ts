@@ -208,11 +208,18 @@ export type MarkdownDocumentInput = { text: string; revisionNumber: number; sha2
 
 export type MarkdownDocumentRender = (input: MarkdownDocumentInput) => string;
 
+export type DocumentPdfRenderInput = { text: string; title: string };
+export type DocumentPdfRenderOutcome =
+  | { ok: true; pdf: Uint8Array }
+  | { ok: false; error: "too_large" | "unavailable" | "validation"; reason: string; detail?: Record<string, unknown> };
+export type DocumentPdfRender = (input: DocumentPdfRenderInput) => Promise<DocumentPdfRenderOutcome>;
+
 export type ArtifactToolOptions = {
   backend: McpBackend;
   viewerHtml: () => string;
   sceneDocument?: SceneDocumentRender;
   markdownDocument?: MarkdownDocumentRender;
+  documentPdf?: DocumentPdfRender;
   viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
@@ -1850,7 +1857,16 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const source = await backend.documentSource(access.userId, artifactId, tabId);
         if (!source.ok) return documentFailure(source, artifactId);
         const title = source.value.title ?? "document";
-        const bytes = await renderDocumentExport({ text: source.value.text, format, title });
+        let bytes: Uint8Array;
+        if (format === "pdf") {
+          if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
+          const rendered = await options.documentPdf({ text: source.value.text, title });
+          if (!rendered.ok)
+            return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
+          bytes = rendered.pdf;
+        } else {
+          bytes = await renderDocumentExport({ text: source.value.text, format, title });
+        }
         if (bytes.length > MAX_ARTIFACT_BYTES)
           return refusal("too_large", "exported_document_exceeds_the_artifact_cap", {
             artifactId,

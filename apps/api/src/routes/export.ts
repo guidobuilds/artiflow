@@ -16,10 +16,14 @@ import {
 } from "@artiflow/domain/doc-readers";
 
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
+import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
+import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
 import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
 import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
+import { deliverableAsset } from "./assets.ts";
+import { docV2AssetDigests } from "./public-access.ts";
 
 const READ_ACCESS = new Set(["owner", "editor", "reader"]);
 
@@ -45,17 +49,66 @@ type ExportSource =
       formatVersion?: unknown;
     };
 
-export function createDocumentExportApp(options: EditingOptions) {
+export type DocumentExportOptions = EditingOptions & { readonly printClient?: HtmlPdfPrinter };
+
+export function createDocumentExportApp(options: DocumentExportOptions) {
   const { database, store } = options;
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const documents = options.documentStore ?? drizzleDocumentStore(database);
+  const printer = options.printClient ?? createPrintClient();
   const app = new Hono();
   const { sessionUserId } = editingSession(options);
   const docGate = (c: Context): Promise<{ userId: string; row: DocRow } | Response> => docGateFor(c, db, sessionUserId);
 
   const tabRowOf = async (artifactId: string, tabId: string): Promise<TabRecord | null> =>
     ((await documents.readTabs?.(artifactId)) ?? []).find((tab) => tab.tabId === tabId) ?? null;
+
+  const pdfImageDataUrls = async (
+    artifactId: string,
+    userId: string,
+    document: VersionedDocumentContent,
+  ): Promise<Map<string, string>> => {
+    const images = new Map<string, string>();
+    if (document.formatVersion !== 2) return images;
+    for (const sha256 of docV2AssetDigests(document)) {
+      const asset = await deliverableAsset(db, { artifactId, sha256, userId });
+      if (asset === undefined) continue;
+      const read = await store.getAsset(asset.storageKey, sha256);
+      if (!read.ok) continue;
+      images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
+    }
+    return images;
+  };
+
+  const pdfResponse = async (
+    c: Context,
+    document: VersionedDocumentContent,
+    title: string,
+    userId: string,
+    artifactId: string,
+    format: DocumentExportFormat,
+  ): Promise<Response> => {
+    try {
+      const images = await pdfImageDataUrls(artifactId, userId, document);
+      const { pdf } = await renderDocumentPdf(printer, {
+        document,
+        title,
+        resolveImage: (image) => {
+          const src = images.get(image.sha256);
+          return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+        },
+      });
+      return c.body(new Uint8Array(pdf), 200, {
+        "content-type": documentExportMime[format],
+        "content-disposition": contentDispositionOf(title, format),
+        "cache-control": "no-store",
+      });
+    } catch (error) {
+      const failure = pdfFailureOf(error);
+      return c.json(failure.body, failure.status);
+    }
+  };
 
   const publishedSource = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
     const pinned =
@@ -143,6 +196,7 @@ export function createDocumentExportApp(options: EditingOptions) {
     const format = parsed.data;
     const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
     if (source.document.formatVersion === 2) {
+      if (format === "pdf") return pdfResponse(c, source.document, title, gate.userId, row.id, format);
       if (format !== "html")
         return c.json(
           {
@@ -161,6 +215,7 @@ export function createDocumentExportApp(options: EditingOptions) {
         "cache-control": "no-store",
       });
     }
+    if (format === "pdf") return pdfResponse(c, source.document, title, gate.userId, row.id, format);
     const rendered = await renderDocumentExport({ text: source.document.text, format, title });
     return c.body(new Uint8Array(rendered), 200, {
       "content-type": documentExportMime[format],

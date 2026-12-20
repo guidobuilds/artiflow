@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { inflateSync } from "node:zlib";
 import { test } from "node:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -32,6 +31,7 @@ import type {
 } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { HtmlPdfError, type HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import {
   applyOperations,
   applyOperationsAndFreeze,
@@ -679,6 +679,7 @@ type ToolResult = { isError?: boolean; content?: unknown; structuredContent?: un
 const connect = async (
   workspace: ReturnType<typeof fakeWorkspace>,
   scopes: string[] = WRITE_SCOPES,
+  printClient?: HtmlPdfPrinter,
 ): Promise<{
   callTool: (name: string, args: ToolPayload) => Promise<ToolResult>;
   names: string[];
@@ -688,6 +689,7 @@ const connect = async (
     backend: workspace.backend,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
+    ...(printClient === undefined ? {} : { printClient }),
   })({ userId: OWNER, scopes });
   const client = new Client({ name: "document-tools-test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -2270,29 +2272,18 @@ const EXPORT_DOCUMENT = [
   "",
 ].join("\n");
 
-const inflatedPdf = (bytes: Uint8Array): string => {
-  const raw = Buffer.from(bytes);
-  const text = raw.toString("latin1");
-  const parts: string[] = [text];
-  let cursor = 0;
-  while (cursor < text.length) {
-    const start = text.indexOf("stream", cursor);
-    if (start === -1) break;
-    const bodyStart = text[start + "stream".length] === "\r" ? start + 8 : start + 7;
-    const end = text.indexOf("endstream", bodyStart);
-    if (end === -1) break;
-    let inflated = "";
-    try {
-      inflated = inflateSync(raw.subarray(bodyStart, end)).toString("latin1");
-    } catch {
-      inflated = "";
-    }
-    parts.push(
-      inflated.replace(/<([0-9A-Fa-f]{2,})>/g, (_, hex: string) => Buffer.from(hex, "hex").toString("latin1")),
-    );
-    cursor = end + "endstream".length;
-  }
-  return parts.join("\n");
+const failingPrinter = (error: HtmlPdfError): HtmlPdfPrinter => ({
+  print: async () => {
+    throw error;
+  },
+  stats: () => ({ active: 0, queued: 0, closed: false }),
+  close: async () => undefined,
+});
+
+const tinyPdf = async (): Promise<Uint8Array> => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  return pdf.save();
 };
 
 const bytesOf = (payload: ToolPayload): Uint8Array =>
@@ -2375,7 +2366,16 @@ test("document_export renders plain text and one self-contained HTML document", 
 
 test("document_export renders a Word file and a PDF with their own mime types", async () => {
   const workspace = fakeWorkspace();
-  const { callTool } = await connect(workspace);
+  const printedHtml: string[] = [];
+  const printer: HtmlPdfPrinter = {
+    print: async (html) => {
+      printedHtml.push(html);
+      return { pdf: await tinyPdf(), durationMs: 1 };
+    },
+    stats: () => ({ active: 0, queued: 0, closed: false }),
+    close: async () => undefined,
+  };
+  const { callTool } = await connect(workspace, WRITE_SCOPES, printer);
   const created = ok(await callTool("document_create", { title: "Guide", text: EXPORT_DOCUMENT }));
   const artifactId = String(created.artifactId);
   for (const [format, mime, magic, extension] of [
@@ -2393,18 +2393,57 @@ test("document_export renders a Word file and a PDF with their own mime types", 
       magic,
       `${format} carries its signature`,
     );
-    const rendered = Buffer.from(bytes).toString("latin1");
     if (format === "pdf") {
-      const drawn = inflatedPdf(bytes);
-      assert.equal(drawn.includes("Intro paragraph."), true, "the PDF draws the paragraph");
-      assert.equal(drawn.includes("- one"), true, "the PDF draws the bullet list");
-      assert.equal(drawn.includes("Fill the gaps"), false, "the PDF draws no pending skeleton");
+      const html = printedHtml[printedHtml.length - 1] ?? "";
+      for (const kept of [
+        '<h1 id="guide">Guide</h1>',
+        "<p>Intro paragraph.</p>",
+        "<li>one</li>",
+        "<table>",
+        "quoted line",
+      ])
+        assert.equal(html.includes(kept), true, `the printable document keeps ${JSON.stringify(kept)}`);
+      for (const dropped of ["Fill the gaps", "[!pending]"])
+        assert.equal(html.includes(dropped), false, `the printable document drops ${JSON.stringify(dropped)}`);
       assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1, "the PDF is one parseable page");
     } else {
+      const rendered = Buffer.from(bytes).toString("latin1");
       for (const entry of ["[Content_Types].xml", "word/document.xml"])
         assert.equal(rendered.includes(entry), true, `the Word file carries ${entry}`);
       assert.equal(rendered.startsWith("PK"), true, "the Word file is a zip container");
     }
+  }
+});
+
+test("document_export maps print failures to typed refusals without a silent PDF", async () => {
+  const workspace = fakeWorkspace();
+  const created = ok(
+    await connect(workspace).then(({ callTool }) => callTool("document_create", { title: "Guide", text: "# Guide\n" })),
+  );
+  const artifactId = String(created.artifactId);
+  const cases: readonly [HtmlPdfError, string, string, Record<string, unknown>][] = [
+    [
+      new HtmlPdfError("input_too_large", "big html"),
+      "too_large",
+      "pdf_input_exceeds_limit",
+      { maxBytes: 4 * 1024 * 1024 },
+    ],
+    [
+      new HtmlPdfError("output_too_large", "big pdf"),
+      "too_large",
+      "pdf_output_exceeds_limit",
+      { maxBytes: 32 * 1024 * 1024 },
+    ],
+    [new HtmlPdfError("busy", "busy"), "unavailable", "pdf_print_service_busy", {}],
+    [new HtmlPdfError("timeout", "slow"), "unavailable", "pdf_print_timed_out", {}],
+    [new HtmlPdfError("unavailable", "missing"), "unavailable", "pdf_print_service_unavailable", {}],
+    [new HtmlPdfError("print_failed", "render"), "validation", "pdf_document_invalid", {}],
+  ];
+  for (const [error, code, reason, detail] of cases) {
+    const { callTool } = await connect(workspace, WRITE_SCOPES, failingPrinter(error));
+    const payload = refused(await callTool("document_export", { artifactId, format: "pdf" }), code);
+    assert.equal(payload.message, reason);
+    for (const [key, value] of Object.entries(detail)) assert.equal(payload[key], value);
   }
 });
 

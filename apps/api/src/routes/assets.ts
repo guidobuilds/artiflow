@@ -80,9 +80,9 @@ async function editableArtifact(db: AppDb, userId: string, artifactId: string) {
 
 const canEdit = (access: string): boolean => access === "owner" || access === "editor";
 
-type ReadableAsset = { storageKey: string; contentType: string; sizeBytes: number };
+export type ReadableAsset = { storageKey: string; contentType: string; sizeBytes: number };
 
-async function deliverableAsset(
+export async function deliverableAsset(
   db: AppDb,
   input: { artifactId: string; sha256: string; userId: string },
 ): Promise<ReadableAsset | undefined> {
@@ -106,7 +106,7 @@ async function deliverableAsset(
   )[0];
 }
 
-async function artifactAsset(db: AppDb, artifactId: string, sha256: string): Promise<ReadableAsset | undefined> {
+export async function artifactAsset(db: AppDb, artifactId: string, sha256: string): Promise<ReadableAsset | undefined> {
   return (
     await db
       .select({
@@ -179,7 +179,7 @@ const publicGenerationDigests = (row: GenerationShareableRow, artifactId: string
   return digests;
 };
 
-async function collectPublicAssetDigests(input: {
+export async function collectPublicAssetDigests(input: {
   db: AppDb;
   store: ArtifactStore;
   documents: Pick<import("../domain/documents/service.ts").DocumentStore, "readDraft" | "readTabs">;
