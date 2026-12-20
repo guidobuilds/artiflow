@@ -186,6 +186,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["state", true],
       ["anchors", true],
       ["anchorMap", true],
+      ["protectedNodes", true],
       ["updatedByUserId", false],
       ["updatedAt", true],
     ],
@@ -478,6 +479,7 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentDrafts_kind_doc_check",
     "documentDrafts_anchors_array_check",
     "documentDrafts_anchorMap_object_check",
+    "documentDrafts_protectedNodes_array_check",
   ]);
   assert.deepEqual(checkNames("documentV2Requests"), [
     "documentV2Requests_requestKey_check",
@@ -500,6 +502,7 @@ test("the document tables carry their sequence, author and result checks", () =>
   ]);
   assert.equal(columnsOf("documentDrafts").get("anchors")?.hasDefault, true, "draft anchors default");
   assert.equal(columnsOf("documentDrafts").get("anchorMap")?.hasDefault, true, "draft anchorMap default");
+  assert.equal(columnsOf("documentDrafts").get("protectedNodes")?.hasDefault, true, "draft protectedNodes default");
   assert.deepEqual([...DOCUMENT_AUTHOR_KINDS], ["person", "agent"]);
   assert.deepEqual([...DOCUMENT_OPERATION_RESULTS], ["applied", "rejected"]);
   assert.equal(DOCUMENT_FORMAT_VERSION, 1);
@@ -842,7 +845,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 37, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 38, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -850,7 +853,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [36, "0036_docs_v2_constraints_hardening"],
+    [37, "0037_docs_v2_block_protections"],
     "the new migration is the last entry",
   );
   assert.deepEqual(

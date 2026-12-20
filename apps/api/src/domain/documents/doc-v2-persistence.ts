@@ -16,6 +16,17 @@ import {
   type DocV2TabSnapshot,
 } from "@artiflow/domain/doc-v2-operations";
 import { DOC_V2_LIMITS, canonicalJsonValue, type DocV2Limits, type DocV2State } from "@artiflow/domain/doc-v2";
+import {
+  authorizeDocV2Access,
+  authorizeDocV2Operations,
+  authorizeDocV2ProtectionChange,
+  authorizeDocV2Read,
+  authorizeDocV2Replay,
+  docV2StateContainsNode,
+  normalizeDocV2Role,
+  type DocV2PermissionFailure,
+  type DocV2PermissionResult,
+} from "@artiflow/domain/doc-v2-permissions";
 
 import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_V2_SURFACES } from "./constants.ts";
 
@@ -31,6 +42,7 @@ export type DocV2Actor = {
   readonly surface: DocV2Surface;
   readonly sessionId: string;
   readonly incarnation: string;
+  readonly scopes?: readonly string[];
 };
 
 export type DocV2StoredDraft = {
@@ -40,9 +52,16 @@ export type DocV2StoredDraft = {
   state: unknown;
   anchors: DocV2Anchor[];
   anchorMap: DocV2AnchorMap;
+  protectedNodes?: string[];
 };
 
-export type DocV2Access = { exists: boolean; canWrite: boolean };
+export type DocV2Access = {
+  exists: boolean;
+  canWrite: boolean;
+  canRead?: boolean;
+  role?: string;
+  active?: boolean;
+};
 
 export type DocV2LogSummary = {
   tabId: string;
@@ -118,6 +137,7 @@ export type DocV2CommitTab = {
   anchors: DocV2Anchor[];
   anchorMap: DocV2AnchorMap;
   digest: string;
+  protectedNodes?: string[];
 };
 
 export type DocV2CommitInput = {
@@ -126,7 +146,7 @@ export type DocV2CommitInput = {
   requestDigest: string;
   actor: DocV2Actor;
   now: Date;
-  expectedTabs: readonly { tabId: string; seq: number }[];
+  expectedTabs: readonly { tabId: string; seq: number; protectedNodes?: readonly string[] }[];
   affectedTabs: readonly DocV2CommitTab[];
   logs: readonly DocV2LogEntry[];
   summary: DocV2BatchSummary;
@@ -141,11 +161,48 @@ export type DocV2CommitOutcome =
   | { status: "not_found" }
   | { status: "failed" };
 
+export type DocV2ProvenanceLogEntry = {
+  artifactId: string;
+  tabId: string;
+  seq: number;
+  baseSeq: number;
+  authorId: string;
+  authorKind: DocumentAuthorKind;
+  surface: DocV2Surface;
+  transactionId: string;
+  sessionId: string;
+  incarnation: string;
+  payloadDigest: string;
+  idempotencyKey: string;
+  ops: unknown;
+  result: string;
+  createdAt: Date;
+};
+
+export type DocV2ProtectionCommitInput = {
+  artifactId: string;
+  actor: DocV2Actor;
+  now: Date;
+  tabId: string;
+  add: readonly string[];
+  remove: readonly string[];
+  expectedSeq?: number;
+};
+
+export type DocV2ProtectionCommitOutcome =
+  | { status: "updated"; seq: number; protectedNodes: string[] }
+  | { status: "forbidden" }
+  | { status: "not_found" }
+  | { status: "concurrent_edit"; currentSeq: number }
+  | { status: "failed" };
+
 export type DocV2PersistenceStore = {
   readDocV2Access(input: { artifactId: string; authorId: string }): Promise<DocV2Access | null>;
   readDocV2Request(requestKey: string): Promise<DocV2RequestRecord | null>;
   readDocV2Drafts(input: { artifactId: string }): Promise<{ tabIds: string[]; drafts: DocV2StoredDraft[] }>;
   commitDocV2Batch(input: DocV2CommitInput): Promise<DocV2CommitOutcome>;
+  readDocV2Log?(input: { artifactId: string; tabId?: string }): Promise<DocV2ProvenanceLogEntry[]>;
+  updateDocV2Protection?(input: DocV2ProtectionCommitInput): Promise<DocV2ProtectionCommitOutcome>;
 };
 
 export type DocV2PersistInput = {
@@ -227,12 +284,16 @@ const validateActor = (actor: unknown): DocV2PersistFailure | DocV2Actor => {
     return fail("validation", "session_id_required");
   if (typeof incarnation !== "string" || !CONTEXT_PATTERN.test(incarnation))
     return fail("validation", "incarnation_required");
+  const rawScopes = (actor as Record<string, unknown>).scopes;
+  if (rawScopes !== undefined && (!Array.isArray(rawScopes) || rawScopes.some((scope) => typeof scope !== "string")))
+    return fail("validation", "scopes_invalid");
   return {
     authorId,
     authorKind: authorKind as DocumentAuthorKind,
     surface: surface as DocV2Surface,
     sessionId,
     incarnation,
+    ...(rawScopes === undefined ? {} : { scopes: rawScopes as string[] }),
   };
 };
 
@@ -403,12 +464,96 @@ const currentSeqsFailure = (
   });
 };
 
+const CLIENT_AUTHORSHIP_FIELDS = [
+  "author",
+  "authorId",
+  "authorKind",
+  "surface",
+  "sessionId",
+  "incarnation",
+  "clientAuthor",
+] as const;
+
+const clientAuthorshipFailure = (input: Record<string, unknown>): DocV2PersistFailure | null => {
+  for (const field of CLIENT_AUTHORSHIP_FIELDS) {
+    if (Object.hasOwn(input, field))
+      return fail("validation", "client_authorship_not_allowed", { pointer: `/${field}` });
+  }
+  return null;
+};
+
+const roleOfAccess = (access: DocV2Access): string =>
+  access.role !== undefined ? access.role : access.canWrite ? "owner" : "none";
+
+const mapPermissionFailure = (failure: DocV2PermissionFailure): DocV2PersistFailure => {
+  if (failure.reason === "block_protected")
+    return fail("operation_rejected", "block_protected", {
+      ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
+      ...(failure.tabId === undefined ? {} : { tabId: failure.tabId }),
+      ...(failure.nodeId === undefined ? {} : { nodeId: failure.nodeId }),
+      ...(failure.pointer === undefined ? {} : { pointer: failure.pointer }),
+      ...(failure.detail === undefined ? {} : { detail: failure.detail }),
+    });
+  if (failure.kind === "validation") return fail("validation", failure.reason, { detail: failure.detail });
+  if (failure.kind === "operation_rejected")
+    return fail("operation_rejected", failure.reason, {
+      ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
+      ...(failure.tabId === undefined ? {} : { tabId: failure.tabId }),
+      ...(failure.nodeId === undefined ? {} : { nodeId: failure.nodeId }),
+      ...(failure.pointer === undefined ? {} : { pointer: failure.pointer }),
+      ...(failure.detail === undefined ? {} : { detail: failure.detail }),
+    });
+  return fail("forbidden", failure.reason, failure.detail === undefined ? {} : { detail: failure.detail });
+};
+
+const authorizePersistenceAccess = (
+  actor: DocV2Actor,
+  access: DocV2Access,
+  mode: "read" | "write" | "replay",
+  scopes?: readonly string[],
+): DocV2PermissionResult => {
+  const role = roleOfAccess(access);
+  const normalized = normalizeDocV2Role(role);
+  if (!access.exists) return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
+  if (access.active === false) return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
+  if (normalized === null) return { ok: false, kind: "validation", reason: "unknown_role" };
+  if (mode === "read") {
+    if (access.canRead === false) return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
+    return authorizeDocV2Read({
+      actor,
+      role,
+      ...(scopes === undefined ? {} : { scopes }),
+    });
+  }
+  if (mode === "replay")
+    return authorizeDocV2Replay({
+      actor,
+      role,
+      ...(scopes === undefined ? {} : { scopes }),
+    });
+  if (!access.canWrite) return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
+  return authorizeDocV2Access({
+    actor,
+    role,
+    mode: "write",
+    ...(scopes === undefined ? {} : { scopes }),
+  });
+};
+
+const protectedNodesOf = (draft: DocV2StoredDraft): string[] =>
+  Array.isArray(draft.protectedNodes) ? draft.protectedNodes.filter((nodeId) => typeof nodeId === "string").sort() : [];
+
+const protectedNodesForResult = (allProtected: readonly string[], state: DocV2State): string[] =>
+  allProtected.filter((nodeId) => docV2StateContainsNode(state, nodeId)).sort();
+
 export async function persistDocV2DocumentBatch(
   input: DocV2PersistInput,
   options: DocV2PersistOptions = {},
 ): Promise<DocV2PersistResult> {
   if (!isRecord(input)) return fail("validation", "invalid_arguments");
   if ("limits" in input) return fail("validation", "client_limits_not_allowed");
+  const clientAuthorship = clientAuthorshipFailure(input);
+  if (clientAuthorship !== null) return clientAuthorship;
   if (typeof input.artifactId !== "string" || input.artifactId.length === 0)
     return fail("validation", "artifact_id_required");
   const requestKey = validateRequestKey(input.requestKey);
@@ -424,7 +569,8 @@ export async function persistDocV2DocumentBatch(
 
   const access = await store.readDocV2Access({ artifactId, authorId: actor.authorId });
   if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
-  if (!access.canWrite) return fail("forbidden", "artifact_forbidden");
+  const accessDecision = authorizePersistenceAccess(actor, access, "write", actor.scopes);
+  if (!accessDecision.ok) return mapPermissionFailure(accessDecision);
 
   const existing = await store.readDocV2Request(requestKey);
   if (existing !== null) return replayOrMismatch(existing, artifactId, requestDigest);
@@ -452,7 +598,8 @@ export async function persistDocV2DocumentBatch(
   }
 
   const snapshots: DocV2TabSnapshot[] = [];
-  const expectedTabs: { tabId: string; seq: number }[] = [];
+  const expectedTabs: { tabId: string; seq: number; protectedNodes: string[] }[] = [];
+  const allProtected = new Set<string>();
   for (const draft of sortedTabsOf(context.drafts)) {
     if (draft.formatVersion !== 2) continue;
     if (draft.seq < 0 || !Number.isSafeInteger(draft.seq))
@@ -460,15 +607,32 @@ export async function persistDocV2DocumentBatch(
     const expectedMap = buildAnchorMap(draft.anchors);
     if (canonicalJsonValue(expectedMap) !== canonicalJsonValue(draft.anchorMap))
       return fail("error", "draft_state_invalid", { tabId: draft.tabId });
+    const protectedNodes = protectedNodesOf(draft);
+    for (const nodeId of protectedNodes) allProtected.add(nodeId);
     snapshots.push({
       tabId: draft.tabId,
       state: draft.state as DocV2State,
       seq: draft.seq,
       anchors: draft.anchors,
     });
-    expectedTabs.push({ tabId: draft.tabId, seq: draft.seq });
+    expectedTabs.push({ tabId: draft.tabId, seq: draft.seq, protectedNodes });
   }
   if (snapshots.length === 0) return fail("not_found", "draft_not_found");
+
+  const permissions = authorizeDocV2Operations({
+    actor,
+    role: roleOfAccess(access),
+    tabs: snapshots.map((snapshot) => ({
+      tabId: snapshot.tabId,
+      state: snapshot.state,
+      protectedNodes: protectedNodesOf(
+        context.drafts.find((draft) => draft.tabId === snapshot.tabId) as DocV2StoredDraft,
+      ),
+    })),
+    operations: input.operations,
+    ...(actor.scopes === undefined ? {} : { scopes: actor.scopes }),
+  });
+  if (!permissions.ok) return mapPermissionFailure(permissions);
 
   if (!serverLimitsValid(options.serverLimits)) return fail("error", "doc_v2_limits_invalid");
   const batchInput: DocV2DocumentBatchInput = {
@@ -496,6 +660,7 @@ export async function persistDocV2DocumentBatch(
     anchors: tab.anchors,
     anchorMap: tab.anchorMap,
     digest: tab.digest,
+    protectedNodes: protectedNodesForResult([...allProtected], tab.state),
   }));
   const logFailure = validateLogs(artifactId, reduced.value.logs, affectedTabs);
   if (logFailure !== null) return logFailure;
@@ -545,6 +710,197 @@ export async function persistDocV2DocumentBatch(
   if (outcome.status === "forbidden") return fail("forbidden", "artifact_forbidden");
   if (outcome.status === "not_found") return fail("not_found", "artifact_not_found");
   return fail("error", "doc_v2_commit_failed");
+}
+
+export type DocV2AuthorizedReadInput = {
+  readonly store: DocV2PersistenceStore;
+  readonly artifactId: string;
+  readonly actor: DocV2Actor;
+  readonly scopes?: readonly string[];
+};
+
+export type DocV2AuthorizedReadValue = {
+  artifactId: string;
+  drafts: DocV2StoredDraft[];
+  protectedNodesByTab: Record<string, string[]>;
+};
+
+export type DocV2AuthorizedReadResult = { ok: true; value: DocV2AuthorizedReadValue } | DocV2PersistFailure;
+
+export async function readDocV2DocumentAuthorized(input: DocV2AuthorizedReadInput): Promise<DocV2AuthorizedReadResult> {
+  if (!isRecord(input)) return fail("validation", "invalid_arguments");
+  if (typeof input.artifactId !== "string" || input.artifactId.length === 0)
+    return fail("validation", "artifact_id_required");
+  const actor = validateActor(input.actor);
+  if ("ok" in actor) return actor;
+  if (!isRecord(input.store)) return fail("validation", "store_required");
+  const access = await input.store.readDocV2Access({ artifactId: input.artifactId, authorId: actor.authorId });
+  if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
+  const decision = authorizePersistenceAccess(actor, access, "read", input.scopes ?? actor.scopes);
+  if (!decision.ok) return mapPermissionFailure(decision);
+  const context = await input.store.readDocV2Drafts({ artifactId: input.artifactId });
+  const protectedNodesByTab: Record<string, string[]> = {};
+  const drafts = sortedTabsOf(context.drafts).map((draft) => {
+    const protectedNodes = protectedNodesOf(draft);
+    protectedNodesByTab[draft.tabId] = protectedNodes;
+    return { ...draft, protectedNodes };
+  });
+  return { ok: true, value: { artifactId: input.artifactId, drafts, protectedNodesByTab } };
+}
+
+export type DocV2LogReadInput = {
+  readonly store: DocV2PersistenceStore;
+  readonly artifactId: string;
+  readonly actor: DocV2Actor;
+  readonly scopes?: readonly string[];
+  readonly tabId?: string;
+};
+
+export type DocV2LogReadResult =
+  { ok: true; value: { artifactId: string; entries: DocV2ProvenanceLogEntry[] } } | DocV2PersistFailure;
+
+export async function readDocV2LogAuthorized(input: DocV2LogReadInput): Promise<DocV2LogReadResult> {
+  if (!isRecord(input)) return fail("validation", "invalid_arguments");
+  if (typeof input.artifactId !== "string" || input.artifactId.length === 0)
+    return fail("validation", "artifact_id_required");
+  const actor = validateActor(input.actor);
+  if ("ok" in actor) return actor;
+  if (!isRecord(input.store)) return fail("validation", "store_required");
+  if (typeof input.store.readDocV2Log !== "function") return fail("error", "doc_v2_log_unavailable");
+  const access = await input.store.readDocV2Access({ artifactId: input.artifactId, authorId: actor.authorId });
+  if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
+  const decision = authorizePersistenceAccess(actor, access, "read", input.scopes ?? actor.scopes);
+  if (!decision.ok) return mapPermissionFailure(decision);
+  const entries = await input.store.readDocV2Log({
+    artifactId: input.artifactId,
+    ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+  });
+  return { ok: true, value: { artifactId: input.artifactId, entries } };
+}
+
+export type DocV2AuthorizedRequestInput = {
+  readonly store: DocV2PersistenceStore;
+  readonly requestKey: string;
+  readonly actor: DocV2Actor;
+  readonly scopes?: readonly string[];
+  readonly mode?: "read" | "write";
+};
+
+export type DocV2AuthorizedRequestResult =
+  { ok: true; value: { record: DocV2RequestRecord; replayed: true } } | DocV2PersistFailure;
+
+export async function readDocV2RequestAuthorized(
+  input: DocV2AuthorizedRequestInput,
+): Promise<DocV2AuthorizedRequestResult> {
+  if (!isRecord(input)) return fail("validation", "invalid_arguments");
+  const requestKey = validateRequestKey(input.requestKey);
+  if (typeof requestKey !== "string") return requestKey;
+  const actor = validateActor(input.actor);
+  if ("ok" in actor) return actor;
+  if (!isRecord(input.store)) return fail("validation", "store_required");
+  const record = await input.store.readDocV2Request(requestKey);
+  if (record === null) return fail("not_found", "request_not_found");
+  if (record.authorId !== actor.authorId || record.surface !== actor.surface)
+    return fail("forbidden", "request_actor_mismatch");
+  const access = await input.store.readDocV2Access({ artifactId: record.artifactId, authorId: actor.authorId });
+  if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
+  const decision = authorizePersistenceAccess(
+    actor,
+    access,
+    input.mode === "write" ? "replay" : "read",
+    input.scopes ?? actor.scopes,
+  );
+  if (!decision.ok) return mapPermissionFailure(decision);
+  return { ok: true, value: { record, replayed: true } };
+}
+
+export type DocV2ProtectionInput = {
+  readonly store: DocV2PersistenceStore;
+  readonly artifactId: string;
+  readonly actor: DocV2Actor;
+  readonly tabId: string;
+  readonly add?: readonly string[];
+  readonly remove?: readonly string[];
+  readonly expectedSeq?: number;
+  readonly scopes?: readonly string[];
+  readonly now?: Date;
+};
+
+export type DocV2ProtectionResult =
+  | { ok: true; value: { artifactId: string; tabId: string; seq: number; protectedNodes: string[] } }
+  | DocV2PersistFailure;
+
+export async function updateDocV2ProtectedNodes(input: DocV2ProtectionInput): Promise<DocV2ProtectionResult> {
+  if (!isRecord(input)) return fail("validation", "invalid_arguments");
+  if (typeof input.artifactId !== "string" || input.artifactId.length === 0)
+    return fail("validation", "artifact_id_required");
+  if (typeof input.tabId !== "string" || input.tabId.length === 0) return fail("validation", "tab_id_required");
+  const actor = validateActor(input.actor);
+  if ("ok" in actor) return actor;
+  const add = Array.isArray(input.add) ? input.add : [];
+  const remove = Array.isArray(input.remove) ? input.remove : [];
+  if (add.length === 0 && remove.length === 0) return fail("validation", "protection_change_required");
+  for (const [label, list] of [
+    ["add", add],
+    ["remove", remove],
+  ] as const) {
+    if (list.some((nodeId) => typeof nodeId !== "string" || !/^n_[0-9a-f]{32}$/.test(nodeId)))
+      return fail("validation", "invalid_node_id", { pointer: `/${label}` });
+  }
+  if (!isRecord(input.store)) return fail("validation", "store_required");
+  if (typeof input.store.updateDocV2Protection !== "function") return fail("error", "doc_v2_protection_unavailable");
+  const access = await input.store.readDocV2Access({ artifactId: input.artifactId, authorId: actor.authorId });
+  if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
+  const decision = authorizeDocV2ProtectionChange({
+    actor,
+    role: roleOfAccess(access),
+    ...((input.scopes ?? actor.scopes) === undefined
+      ? {}
+      : { scopes: (input.scopes ?? actor.scopes) as readonly string[] }),
+  });
+  if (!decision.ok) return mapPermissionFailure(decision);
+  if (access.active === false) return fail("forbidden", "artifact_forbidden");
+  const context = await input.store.readDocV2Drafts({ artifactId: input.artifactId });
+  const draft = context.drafts.find((candidate) => candidate.tabId === input.tabId);
+  if (draft === undefined) return fail("not_found", "draft_not_found", { tabId: input.tabId });
+  if (draft.formatVersion !== 2)
+    return fail("operation_rejected", "version_mismatch", {
+      tabId: input.tabId,
+      expectedFormatVersion: 2,
+      actualFormatVersion: draft.formatVersion,
+    });
+  for (const nodeId of add) {
+    if (!docV2StateContainsNode(draft.state as DocV2State, nodeId))
+      return fail("operation_rejected", "node_not_found", {
+        tabId: input.tabId,
+        nodeId,
+        pointer: `/add`,
+      });
+  }
+  const outcome = await input.store.updateDocV2Protection({
+    artifactId: input.artifactId,
+    actor,
+    now: input.now ?? new Date(),
+    tabId: input.tabId,
+    add,
+    remove,
+    ...(input.expectedSeq === undefined ? {} : { expectedSeq: input.expectedSeq }),
+  });
+  if (outcome.status === "updated")
+    return {
+      ok: true,
+      value: {
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        seq: outcome.seq,
+        protectedNodes: outcome.protectedNodes,
+      },
+    };
+  if (outcome.status === "forbidden") return fail("forbidden", "artifact_forbidden", { tabId: input.tabId });
+  if (outcome.status === "not_found") return fail("not_found", "draft_not_found", { tabId: input.tabId });
+  if (outcome.status === "concurrent_edit")
+    return fail("concurrent_edit", "concurrent_edit", { tabId: input.tabId, currentSeq: outcome.currentSeq });
+  return fail("error", "doc_v2_protection_failed");
 }
 
 export const createDocV2OperationApplier = (options: DocV2PersistOptions = {}) => {
