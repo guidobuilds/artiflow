@@ -26,7 +26,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 
-import { collabSocketUrl } from "./collab.ts";
+import { collabSocketUrl, presenceColor } from "./collab.ts";
 
 const OPEN_READY_STATE = 1;
 const SYNC_MESSAGE = 0;
@@ -177,7 +177,16 @@ export class DocV2SyncClient {
       } as DocV2SyncOutboxStorage);
     this.doc = new Y.Doc();
     this.awareness = new Awareness(this.doc);
-    this.awareness.setLocalStateField("user", { id: this.user.id, name: this.user.name });
+    this.awareness.setLocalState({
+      user: { id: this.user.id, name: this.user.name },
+      docV2: {
+        kind: this.user.kind ?? "person",
+        surface: this.user.surface ?? "web",
+        artifactId: this.artifactId,
+        tabId: this.tabId,
+        color: presenceColor(this.user.id),
+      },
+    });
     this.entries = parseStoredOutbox(this.storage.load());
     for (const entry of this.entries) {
       for (const tab of entry.request.bases) {
