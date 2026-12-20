@@ -274,3 +274,76 @@ test("editing a derived split part after reload keeps its delivered provenance",
   assert.ok(textsOf(projected).includes("CORREGIDA EN VIVO"));
   assert.equal(JSON.stringify(projected).includes("segunda mitad"), false);
 });
+
+test("typing into the empty line created by Enter at the start never inherits delivered provenance", () => {
+  const initial = stateOf([heading(HEADING, "Doc"), paragraph(DELIVERED, "Primera mitad segunda mitad")]);
+  const startState = stateOf([
+    heading(HEADING, "Doc"),
+    paragraph(DELIVERED, ""),
+    paragraph(nodeId(17), "Primera mitad segunda mitad"),
+  ]);
+  const startDiff = diffDocV2States(initial, startState, { tabId: "main" });
+  assert.equal(startDiff.ok, true);
+  if (!startDiff.ok) return;
+  const startProvenance = updateDocV2Provenance({
+    provenance: emptyDocV2Provenance(),
+    state: initial,
+    tabId: "main",
+    operations: startDiff.operations,
+  });
+
+  const typeAbove = (text: string): DocV2TabOperation[] => [
+    {
+      op: "replace_range",
+      target: { nodeId: DELIVERED },
+      start: 0,
+      end: 0,
+      content: [{ type: "text", text }],
+    },
+  ];
+  const typedOps = typeAbove("NUEVO ARRIBA");
+  const typedState = applyAll(startState, typedOps);
+  const typedProvenance = updateDocV2Provenance({
+    provenance: startProvenance,
+    state: startState,
+    tabId: "main",
+    operations: typedOps,
+  });
+  assert.deepEqual(textsOf(project(typedState, typedProvenance)), ["Doc", "Primera mitad segunda mitad"]);
+
+  const repeatedOps = typeAbove("Primera mitad segunda mitad");
+  const repeatedState = applyAll(startState, repeatedOps);
+  const repeatedProvenance = updateDocV2Provenance({
+    provenance: startProvenance,
+    state: startState,
+    tabId: "main",
+    operations: repeatedOps,
+  });
+  assert.deepEqual(textsOf(project(repeatedState, repeatedProvenance)), ["Doc", "Primera mitad segunda mitad"]);
+
+  const clearOps: DocV2TabOperation[] = [
+    {
+      op: "replace_range",
+      target: { nodeId: DELIVERED },
+      start: 0,
+      end: "NUEVO ARRIBA".length,
+      content: [],
+    },
+  ];
+  const clearedState = applyAll(typedState, clearOps);
+  const clearedProvenance = updateDocV2Provenance({
+    provenance: typedProvenance,
+    state: typedState,
+    tabId: "main",
+    operations: clearOps,
+  });
+  const retypedOps = typeAbove("REESCRITO ARRIBA");
+  const retypedState = applyAll(clearedState, retypedOps);
+  const retypedProvenance = updateDocV2Provenance({
+    provenance: clearedProvenance,
+    state: clearedState,
+    tabId: "main",
+    operations: retypedOps,
+  });
+  assert.deepEqual(textsOf(project(retypedState, retypedProvenance)), ["Doc", "Primera mitad segunda mitad"]);
+});

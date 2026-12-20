@@ -20,12 +20,22 @@ export const emptyDocV2Provenance = (): DocV2Provenance => ({ version: 1, nodes:
 
 export const rootsKey = (roots: readonly string[]): string => [...roots].sort().join(",");
 
+const UNOWNED_ROOT = "unowned";
+const isProvenanceRoot = (value: unknown): value is string =>
+  typeof value === "string" && (value === UNOWNED_ROOT || DOC_V2_NODE_ID_PATTERN.test(value));
+const unownedSegments = (): DocV2ProvenanceSegment[] => [{ roots: [UNOWNED_ROOT], length: 0 }];
+
 const collapseSegments = (segments: readonly DocV2ProvenanceSegment[]): DocV2ProvenanceSegment[] => {
   const out: DocV2ProvenanceSegment[] = [];
+  let unowned = false;
   for (const segment of segments) {
-    if (!Number.isSafeInteger(segment.length) || segment.length <= 0) continue;
+    if (!Number.isSafeInteger(segment.length) || segment.length < 0) continue;
     const roots = [...new Set(segment.roots)];
     if (roots.length === 0) continue;
+    if (segment.length === 0) {
+      if (roots.includes(UNOWNED_ROOT)) unowned = true;
+      continue;
+    }
     const previous = out[out.length - 1];
     if (previous !== undefined && rootsKey(previous.roots) === rootsKey(roots)) {
       previous.length += segment.length;
@@ -33,6 +43,7 @@ const collapseSegments = (segments: readonly DocV2ProvenanceSegment[]): DocV2Pro
     }
     out.push({ roots, length: segment.length });
   }
+  if (out.length === 0 && unowned) return unownedSegments();
   return out;
 };
 
@@ -44,12 +55,11 @@ export function normalizeDocV2Provenance(value: unknown): DocV2Provenance {
     const segments: DocV2ProvenanceSegment[] = [];
     for (const candidate of raw) {
       if (!isRecord(candidate) || !Array.isArray(candidate.roots)) continue;
-      if (typeof candidate.length !== "number" || !Number.isSafeInteger(candidate.length) || candidate.length <= 0)
+      if (typeof candidate.length !== "number" || !Number.isSafeInteger(candidate.length) || candidate.length < 0)
         continue;
-      const roots = candidate.roots.filter(
-        (root): root is string => typeof root === "string" && DOC_V2_NODE_ID_PATTERN.test(root),
-      );
+      const roots = candidate.roots.filter(isProvenanceRoot);
       if (roots.length === 0) continue;
+      if (candidate.length === 0 && !roots.includes(UNOWNED_ROOT)) continue;
       segments.push({ roots: [...new Set(roots)].sort(), length: candidate.length });
     }
     const collapsed = collapseSegments(segments);
@@ -167,7 +177,7 @@ const setNodeSegments = (
     delete nodes[nodeId];
     return;
   }
-  if (collapsed.length === 1 && sameRoots(collapsed[0]!.roots, nodeId)) {
+  if (collapsed.length === 1 && collapsed[0]!.length > 0 && sameRoots(collapsed[0]!.roots, nodeId)) {
     delete nodes[nodeId];
     return;
   }
@@ -198,6 +208,21 @@ const splitSegments = (
   return { left: collapseSegments(left), right: collapseSegments(right) };
 };
 
+const splitPartSegments = (
+  segments: readonly DocV2ProvenanceSegment[],
+  length: number,
+  fallbackRoot: string,
+): DocV2ProvenanceSegment[] => {
+  if (length === 0) return unownedSegments();
+  const total = segments.reduce((sum, segment) => sum + segment.length, 0);
+  if (segments.length > 0 && total === length) {
+    return segments.map((segment) => ({ roots: [...segment.roots], length: segment.length }));
+  }
+  const roots = segments.length > 0 ? segments.flatMap((segment) => segment.roots) : [fallbackRoot];
+  const distinct = [...new Set(roots)].sort();
+  return [{ roots: distinct.length > 0 ? distinct : [fallbackRoot], length }];
+};
+
 const applyOperationProvenance = (
   nodes: Record<string, DocV2ProvenanceSegment[]>,
   before: DocV2State,
@@ -213,21 +238,10 @@ const applyOperationProvenance = (
     if (targetBefore === null) return;
     const previous = segmentsFor(nodes, targetBefore, targetId);
     const leftLength = targetAfter === null ? 0 : unitLengthOf(targetAfter);
+    const rightLength = createdAfter === null ? 0 : unitLengthOf(createdAfter);
     const parts = splitSegments(previous, leftLength);
-    setNodeSegments(nodes, targetId, parts.left);
-    setNodeSegments(nodes, op.newNodeId, parts.right);
-    if (createdAfter !== null) {
-      const expected = createdAfter === null ? 0 : unitLengthOf(createdAfter);
-      const actual = parts.right.reduce((sum, segment) => sum + segment.length, 0);
-      if (actual !== expected) {
-        const roots = parts.right.length > 0 ? parts.right.flatMap((segment) => segment.roots) : [op.newNodeId];
-        setNodeSegments(
-          nodes,
-          op.newNodeId,
-          expected === 0 ? [] : [{ roots: [...new Set(roots)].sort(), length: expected }],
-        );
-      }
-    }
+    setNodeSegments(nodes, targetId, splitPartSegments(parts.left, leftLength, targetId));
+    setNodeSegments(nodes, op.newNodeId, splitPartSegments(parts.right, rightLength, op.newNodeId));
     return;
   }
   if (op.op === "merge_nodes") {
@@ -244,7 +258,12 @@ const applyOperationProvenance = (
     const merged =
       op.direction === "next" ? [...targetSegments, ...otherSegments] : [...otherSegments, ...targetSegments];
     const mergedLength = unitLengthOf(findNode(after, targetId));
-    setNodeSegments(nodes, targetId, mergedLength === 0 ? [] : merged);
+    if (mergedLength === 0) {
+      const unowned = merged.some((segment) => segment.roots.includes(UNOWNED_ROOT));
+      setNodeSegments(nodes, targetId, unowned ? unownedSegments() : []);
+      return;
+    }
+    setNodeSegments(nodes, targetId, merged);
     return;
   }
   if (op.op === "replace_node" || op.op === "replace_range") {
@@ -255,9 +274,10 @@ const applyOperationProvenance = (
     if (targetBefore === null || targetAfter === null) return;
     const previous = segmentsFor(nodes, targetBefore, targetId);
     const distinct = [...new Set(previous.flatMap((segment) => segment.roots))].sort();
+    const unowned = distinct.includes(UNOWNED_ROOT);
     const roots = distinct.length === 0 ? [targetId] : distinct;
     const length = unitLengthOf(targetAfter);
-    setNodeSegments(nodes, targetId, length === 0 ? [] : [{ roots, length }]);
+    setNodeSegments(nodes, targetId, length === 0 ? (unowned ? unownedSegments() : []) : [{ roots, length }]);
   }
 };
 
