@@ -14,9 +14,25 @@ type LooseRecord = Record<string, unknown>;
 type LooseNode = LooseRecord & { type: string; attrs?: LooseRecord; content?: LooseNode[] };
 
 export type BlockActionKind =
-  "paragraph" | "heading2" | "heading3" | "quote" | "code" | "bulletList" | "orderedList" | "taskList";
+  | "paragraph"
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "heading4"
+  | "heading5"
+  | "heading6"
+  | "quote"
+  | "code"
+  | "bulletList"
+  | "orderedList"
+  | "taskList";
 
-export type BlockActionResult = { ok: true; value: DocV2State } | { ok: false; reason: string };
+export type BlockActionResult = { ok: true; value: DocV2State; newNodeId?: string } | { ok: false; reason: string };
+
+const headingLevelOf = (kind: BlockActionKind): number | null => {
+  const match = /^heading([1-6])$/.exec(kind);
+  return match === null ? null : Number(match[1]);
+};
 
 const record = (value: unknown): value is LooseRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -112,7 +128,11 @@ const inlineContentOf = (node: LooseNode): LooseNode[] => {
   return inlineFromText(textContent(node));
 };
 
-const convertTextBlock = (node: LooseNode, kind: "paragraph" | "heading2" | "heading3" | "code"): LooseNode => {
+const convertTextBlock = (
+  node: LooseNode,
+  kind: "paragraph" | "code" | "heading" | `heading${number}`,
+  level?: number,
+): LooseNode => {
   const id = idOf(node) ?? generateDocV2NodeId();
   if (kind === "code") {
     const text = textContent(node);
@@ -124,7 +144,8 @@ const convertTextBlock = (node: LooseNode, kind: "paragraph" | "heading2" | "hea
   }
   const content = inlineContentOf(node);
   if (kind === "paragraph") return { type: "paragraph", attrs: { nodeId: id }, content };
-  return { type: "heading", attrs: { nodeId: id, level: kind === "heading2" ? 2 : 3 }, content };
+  const resolved = level ?? headingLevelOf(kind as BlockActionKind) ?? 2;
+  return { type: "heading", attrs: { nodeId: id, level: resolved }, content };
 };
 
 const isTextContainer = (type: string): boolean =>
@@ -175,7 +196,8 @@ export function setBlocksType(state: DocV2State, nodeIds: readonly string[], kin
   let blocks = topBlocks(state);
   const indexes = selectedIndexes(blocks, nodeIds);
   if (indexes.length === 0) return { ok: false, reason: "selection_missing" };
-  if (kind === "paragraph" || kind === "heading2" || kind === "heading3" || kind === "code") {
+  const headingLevel = headingLevelOf(kind);
+  if (kind === "paragraph" || headingLevel !== null || kind === "code") {
     for (const index of indexes) {
       const node = blocks[index] as LooseNode;
       if (kind === "code") {
@@ -185,7 +207,8 @@ export function setBlocksType(state: DocV2State, nodeIds: readonly string[], kin
         continue;
       }
       if (node.type === "codeBlock" || node.type === "paragraph" || node.type === "heading") {
-        blocks[index] = convertTextBlock(node, kind);
+        blocks[index] =
+          headingLevel === null ? convertTextBlock(node, "paragraph") : convertTextBlock(node, "heading", headingLevel);
       }
     }
     return finish(blocks);
@@ -283,27 +306,15 @@ export function setBlocksType(state: DocV2State, nodeIds: readonly string[], kin
   return finish(next);
 }
 
-export function insertBlockAfter(
-  state: DocV2State,
-  afterNodeId: string | null,
-  kind: BlockActionKind | "divider" | "table",
-): BlockActionResult {
-  const mint = createDocV2NodeMint(state);
-  const blocks = topBlocks(state);
-  let insertAt = blocks.length;
-  if (afterNodeId !== null) {
-    const index = blocks.findIndex((block) => idOf(block) === afterNodeId);
-    insertAt = index === -1 ? blocks.length : index + 1;
-  }
+const buildInsertNode = (kind: BlockActionKind | "divider" | "table", mint: () => string): LooseNode => {
   const paragraph = (): LooseNode => ({ type: "paragraph", attrs: { nodeId: mint() }, content: [] });
-  let node: LooseNode;
-  if (kind === "paragraph") node = paragraph();
-  else if (kind === "heading2" || kind === "heading3")
-    node = { type: "heading", attrs: { nodeId: mint(), level: kind === "heading2" ? 2 : 3 }, content: [] };
-  else if (kind === "quote") node = { type: "blockquote", attrs: { nodeId: mint() }, content: [paragraph()] };
-  else if (kind === "code") node = { type: "codeBlock", attrs: { nodeId: mint(), language: null }, content: [] };
-  else if (kind === "divider") node = { type: "horizontalRule", attrs: { nodeId: mint() } };
-  else if (kind === "table") {
+  if (kind === "paragraph") return paragraph();
+  const headingLevel = headingLevelOf(kind as BlockActionKind);
+  if (headingLevel !== null) return { type: "heading", attrs: { nodeId: mint(), level: headingLevel }, content: [] };
+  if (kind === "quote") return { type: "blockquote", attrs: { nodeId: mint() }, content: [paragraph()] };
+  if (kind === "code") return { type: "codeBlock", attrs: { nodeId: mint(), language: null }, content: [] };
+  if (kind === "divider") return { type: "horizontalRule", attrs: { nodeId: mint() } };
+  if (kind === "table") {
     const columns: DocV2Column[] = [
       { key: "col_a", label: "Columna A", type: "text", formula: null },
       { key: "col_b", label: "Columna B", type: "text", formula: null },
@@ -314,7 +325,7 @@ export function insertBlockAfter(
       content: [{ type: "paragraph", attrs: { nodeId: mint() }, content: [{ type: "text", text: label }] }],
     });
     const cell = (): LooseNode => ({ type: "tableCell", attrs: { nodeId: mint() }, content: [paragraph()] });
-    node = {
+    return {
       type: "table",
       attrs: { nodeId: mint(), columns },
       content: [
@@ -322,11 +333,40 @@ export function insertBlockAfter(
         { type: "tableRow", attrs: { nodeId: mint() }, content: [cell(), cell()] },
       ],
     };
-  } else {
-    node = wrapInList([paragraph()], kind, mint);
   }
-  blocks.splice(insertAt, 0, node);
-  return finish(blocks);
+  if (kind === "bulletList" || kind === "orderedList" || kind === "taskList") {
+    return wrapInList([paragraph()], kind, mint);
+  }
+  throw new Error(`unsupported insert kind: ${kind}`);
+};
+
+const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
+  node !== undefined && node.type === "paragraph" && textContent(node) === "" && (node.content?.length ?? 0) === 0;
+
+export function insertBlockAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  kind: BlockActionKind | "divider" | "table",
+  options: { replaceEmpty?: boolean } = {},
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
+  const blocks = topBlocks(state);
+  let insertAt = blocks.length;
+  let replace = false;
+  if (afterNodeId !== null) {
+    const index = blocks.findIndex((block) => idOf(block) === afterNodeId);
+    if (index === -1) insertAt = blocks.length;
+    else if (options.replaceEmpty === true && isEmptyParagraph(blocks[index])) {
+      insertAt = index;
+      replace = true;
+    } else insertAt = index + 1;
+  }
+  const node = buildInsertNode(kind, mint);
+  const newNodeId = idOf(node);
+  if (replace) blocks.splice(insertAt, 1, node);
+  else blocks.splice(insertAt, 0, node);
+  const result = finish(blocks);
+  return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
 }
 
 const remapCopy = (node: LooseNode, mint: () => string, map: Map<string, string>): LooseNode => {
@@ -492,6 +532,16 @@ export function blockPlainText(state: DocV2State, nodeIds: readonly string[]): s
     .map((index) => textContent(blocks[index] as LooseNode).trim())
     .filter((text) => text !== "")
     .join("\n\n");
+}
+
+export function setBlockPlainText(state: DocV2State, nodeId: string, text: string): BlockActionResult {
+  const blocks = topBlocks(state);
+  const index = blocks.findIndex((block) => idOf(block) === nodeId);
+  if (index === -1) return { ok: false, reason: "selection_missing" };
+  const node = blocks[index] as LooseNode;
+  if (node.type !== "paragraph" && node.type !== "heading") return { ok: false, reason: "unsupported_type" };
+  blocks[index] = { ...node, content: inlineFromText(text) };
+  return finish(blocks);
 }
 
 export function isValidBlockId(value: unknown): value is string {
