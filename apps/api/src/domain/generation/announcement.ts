@@ -155,6 +155,7 @@ export async function announceArtifactEdit(
       ...(ports.now === undefined ? {} : { now: ports.now() }),
     });
     if (!opened.ok) return documentFailureOf(opened);
+    if ("doc" in opened.value) return generationFailure("validation", "version_mismatch");
     const scene = opened.value.scene;
     if (scene === null) return generationFailure("error", "draft_state_invalid");
     const failure = sceneTargetFailure(

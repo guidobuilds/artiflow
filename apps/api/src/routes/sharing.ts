@@ -26,7 +26,7 @@ import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
 import { markdownView, renderShareMarkdown } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { readScene } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
@@ -231,6 +231,7 @@ async function publicArtifact(db: AppDb, tokenHash: string) {
         revisionNumber: artifactRevisions.revision,
         revisionId: artifactRevisions.id,
         sizeBytes: artifactRevisions.sizeBytes,
+        formatVersion: artifactRevisions.formatVersion,
         kind: artifacts.kind,
         generationKind: generationSessions.kind,
       })
@@ -537,6 +538,24 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       viewerFor(row.kind) === "scene"
     )
       return c.json({ error: "not_found" }, 404, publicHeaders);
+    const parsedVersion = parseDocumentFormatVersion(row.formatVersion ?? 1);
+    if (!parsedVersion.ok)
+      return c.json(
+        {
+          error: "unsupported_document_version",
+          ...(parsedVersion.error.formatVersion === undefined
+            ? {}
+            : { formatVersion: parsedVersion.error.formatVersion }),
+        },
+        409,
+        publicHeaders,
+      );
+    if (parsedVersion.value !== 1)
+      return c.json(
+        { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsedVersion.value },
+        409,
+        publicHeaders,
+      );
     const rows = commentsOnTab(await listComments(db, row.artifactId, true), MAIN_TAB_ID);
     const serialize = (comment: (typeof rows)[number]) => ({
       id: comment.id,
@@ -583,6 +602,20 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const revisionId = pinned === undefined ? row.revisionId : pinned.id;
     if (!storageKey || !sha256 || revisionNumber === null || revisionId === null)
       return c.json({ error: "no_current_revision" }, 409, publicHeaders);
+    const sceneVersion = parseDocumentFormatVersion(
+      pinned === undefined ? (row.formatVersion ?? 1) : (pinned.formatVersion ?? 1),
+    );
+    if (!sceneVersion.ok)
+      return c.json(
+        {
+          error: "unsupported_document_version",
+          ...(sceneVersion.error.formatVersion === undefined
+            ? {}
+            : { formatVersion: sceneVersion.error.formatVersion }),
+        },
+        409,
+        publicHeaders,
+      );
     return publishedSceneResponse(c, {
       store,
       maxArtifactBytes: options.maxArtifactBytes,
@@ -613,6 +646,27 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (!storageKey || !sha256 || revisionNumber === null || sizeBytes === null)
       return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
     const isPinned = pinned !== undefined;
+    const sceneKind = viewerFor(row.kind) === "scene";
+    const parsedVersion = parseDocumentFormatVersion(
+      pinned === undefined ? (row.formatVersion ?? 1) : (pinned.formatVersion ?? 1),
+    );
+    if (!parsedVersion.ok)
+      return c.json(
+        {
+          error: "unsupported_document_version",
+          ...(parsedVersion.error.formatVersion === undefined
+            ? {}
+            : { formatVersion: parsedVersion.error.formatVersion }),
+        },
+        409,
+        publicHeaders,
+      );
+    if (!sceneKind && parsedVersion.value !== 1)
+      return c.json(
+        { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsedVersion.value },
+        409,
+        publicHeaders,
+      );
     const commentsShown = !isPinned && row.showComments && !rendersScene(row.kind);
     const banner =
       pinned === undefined ? undefined : pinnedLinkBanner({ number: revisionNumber, publishedAt: pinned.createdAt });
@@ -640,14 +694,15 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     };
     const request = { kind: "public", token, showComments: row.showComments } as const;
     if (rendersInlineMarkdown(row.kind)) {
-      const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+      const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: MAIN_TAB_ID });
+      if (!decoded.ok || decoded.value.formatVersion !== 1)
+        return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
       const model = await prepareViewer({
         db,
         artifact,
         request,
         embed: false,
-        source: decoded.text,
+        source: decoded.value.text,
         pinned: isPinned,
         banner,
       });
@@ -660,7 +715,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
             fragmentUrl: `/api/share/${encoded}/generation/fragment`,
             metaUrl: `/share/${encoded}?meta=1`,
           };
-      const page = markdownView(model, renderShareMarkdown(decoded.text), live);
+      const page = markdownView(model, renderShareMarkdown(decoded.value.text), live);
       return c.html(page.html, 200, {
         ...page.headers,
         "x-robots-tag": "noindex",

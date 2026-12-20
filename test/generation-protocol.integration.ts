@@ -556,6 +556,7 @@ test(
     });
     assert.equal(draftAfter.ok, true);
     if (!draftAfter.ok) return;
+    if ("doc" in draftAfter.value) assert.fail("expected a text draft");
     assert.equal(draftAfter.value.text.includes("Nota humana privada."), true);
     assert.equal(draftAfter.value.text.includes("B uno."), true);
     const ensured = await ensureBlocks({ store: documents, artifactId: started.artifactId, tabId: MAIN_TAB_ID });
@@ -1225,6 +1226,7 @@ test(
     });
     assert.equal(draft.ok, true);
     if (!draft.ok) return;
+    if ("doc" in draft.value) assert.fail("expected a text draft");
     assert.equal(draft.value.text.includes("Nota privada concurrente."), true);
     assert.equal(draft.value.text.includes("Contenido A"), true);
     assert.equal(draft.value.text.includes("Contenido B"), true);
@@ -1514,6 +1516,7 @@ test(
     });
     assert.equal(raceDraft.ok, true);
     if (!raceDraft.ok) return;
+    if ("doc" in raceDraft.value) assert.fail("expected a text draft");
     assert.equal(raceDraft.value.text.includes("> [!pending] A"), false);
     assert.equal(raceDraft.value.text.includes("Contenido B"), true);
   },
@@ -1660,6 +1663,7 @@ test(
     });
     assert.equal(draft.ok, true);
     if (!draft.ok) return;
+    if ("doc" in draft.value) assert.fail("expected a text draft");
     assert.equal(draft.value.text.includes("PRIVADO APPEND REAL"), true);
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
 
@@ -1721,6 +1725,7 @@ test(
     });
     assert.equal(removedDraft.ok, true);
     if (!removedDraft.ok) return;
+    if ("doc" in removedDraft.value) assert.fail("expected a text draft");
     assert.equal(removedDraft.value.text.includes("> [!pending] B"), false);
   },
 );

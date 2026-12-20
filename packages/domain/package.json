@@ -32,6 +32,8 @@
     "./doc-v2": "./src/doc-v2.ts",
     "./doc-v2-formula": "./src/doc-v2-formula.ts",
     "./doc-v2-v1": "./src/doc-v2-v1.ts",
+    "./doc-readers": "./src/doc-readers.ts",
+    "./sha256": "./src/sha256.ts",
     "./examples": "./src/examples.ts",
     "./freshness": "./src/freshness.ts",
     "./generation-layout": "./src/generation-layout.ts",
@@ -64,6 +66,7 @@
   },
   "dependencies": {
     "@artiflow/contracts": "*",
+    "@noble/hashes": "^2.4.0",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-image": "^3.35.1",
     "@tiptap/extension-table": "^3.35.1",

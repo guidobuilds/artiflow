@@ -62,6 +62,9 @@ type WorldOptions = {
   visible?: boolean;
   kind?: string;
   scene?: Scene;
+  text?: string;
+  formatVersion?: number;
+  showComments?: boolean;
   link?: "none" | "valid" | "revoked" | "pinned" | "dangling";
 };
 
@@ -77,6 +80,7 @@ type LinkRow = {
   revisionId: string;
   sizeBytes: number;
   kind: string;
+  formatVersion: number;
 };
 
 type Chain = Promise<unknown[]> & Record<string, (argument?: unknown) => Chain>;
@@ -105,8 +109,15 @@ const chainOf = (read: (where?: unknown) => unknown[]): Chain =>
 
 const worldOf = (options: WorldOptions = {}) => {
   const { store, driver } = memoryStore();
-  const older = stored(driver, OLDER);
-  const current = stored(driver, options.scene ?? PUBLISHED);
+  const kind = options.kind ?? "canvas";
+  const storedText = (text: string): Stored => {
+    const bytes = new TextEncoder().encode(text);
+    const key = newRevisionStorageKey();
+    driver.seed(key, bytes);
+    return { key, sha256: digestOf(bytes) };
+  };
+  const older = options.text === undefined ? stored(driver, OLDER) : storedText(options.text);
+  const current = options.text === undefined ? stored(driver, options.scene ?? PUBLISHED) : storedText(options.text);
   const draftReads = { count: 0 };
   const draftStore = {
     readDraft: async () => {
@@ -121,7 +132,6 @@ const worldOf = (options: WorldOptions = {}) => {
       };
     },
   } as unknown as DocumentStore;
-  const kind = options.kind ?? "canvas";
   const artifactRows =
     options.visible === false
       ? []
@@ -139,6 +149,7 @@ const worldOf = (options: WorldOptions = {}) => {
             access: options.access ?? "owner",
           },
         ];
+  const formatVersion = options.formatVersion ?? (kind === "markdown" ? 1 : 2);
   const revisionRows = [
     {
       id: CURRENT_REV,
@@ -146,6 +157,7 @@ const worldOf = (options: WorldOptions = {}) => {
       sizeBytes: 1,
       storageKey: current.key,
       sha256: current.sha256,
+      formatVersion,
       createdAt: new Date("2026-01-02T00:00:00.000Z"),
     },
     {
@@ -154,6 +166,7 @@ const worldOf = (options: WorldOptions = {}) => {
       sizeBytes: 1,
       storageKey: older.key,
       sha256: older.sha256,
+      formatVersion,
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
     },
   ];
@@ -161,7 +174,7 @@ const worldOf = (options: WorldOptions = {}) => {
     artifactId: ARTIFACT_ID,
     ownerId: OWNER_ID,
     title: "Home",
-    showComments: false,
+    showComments: options.showComments ?? false,
     pinnedRevisionId,
     storageKey: current.key,
     sha256: current.sha256,
@@ -169,6 +182,7 @@ const worldOf = (options: WorldOptions = {}) => {
     revisionId: CURRENT_REV,
     sizeBytes: 1,
     kind,
+    formatVersion,
   });
   const linkRows = (): LinkRow[] => {
     if (options.link === "valid") return [linkRow(null)];
@@ -409,4 +423,64 @@ test("an unknown, revoked, rotated or malformed link is not found with the publi
     assert.deepEqual(reply.json, { error: "not_found" }, token);
     assert.deepEqual(publicHeaders(reply), ["no-store", "noindex", "nosniff"], token);
   }
+});
+
+const V2_SHARE_DOC = JSON.stringify({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
+        content: [{ type: "text", text: "Contenido v2 privado" }],
+      },
+    ],
+  },
+});
+
+test("a public link to a v2 markdown revision refuses the page and comments without leaking content", async () => {
+  const world = worldOf({
+    kind: "markdown",
+    link: "valid",
+    formatVersion: 2,
+    text: V2_SHARE_DOC,
+    showComments: true,
+  });
+  const page = await get(shareApp(world), `/share/${TOKEN}`);
+  assert.equal(page.status, 409);
+  assert.deepEqual(page.json, { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 });
+  assert.equal(page.text.includes("Contenido v2 privado"), false, "no structured content is degraded into markdown");
+  const comments = await get(shareApp(world), `/share/${TOKEN}/comments`);
+  assert.equal(comments.status, 409);
+  assert.deepEqual(comments.json, { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 });
+  assert.deepEqual(publicHeaders(page), ["no-store", "noindex", "nosniff"]);
+  assert.deepEqual(publicHeaders(comments), ["no-store", "noindex", "nosniff"]);
+});
+
+test("unknown versions refuse markdown public pages, comments and scene publications typed", async () => {
+  const markdown = worldOf({
+    kind: "markdown",
+    link: "valid",
+    formatVersion: 3,
+    text: V2_SHARE_DOC,
+    showComments: true,
+  });
+  const page = await get(shareApp(markdown), `/share/${TOKEN}`);
+  assert.equal(page.status, 409);
+  assert.deepEqual(page.json, { error: "unsupported_document_version", formatVersion: 3 });
+  const comments = await get(shareApp(markdown), `/share/${TOKEN}/comments`);
+  assert.equal(comments.status, 409);
+  assert.deepEqual(comments.json, { error: "unsupported_document_version", formatVersion: 3 });
+  assert.equal(page.text.includes("Contenido v2 privado"), false);
+
+  const scene = worldOf({ link: "valid", formatVersion: 3 });
+  const published = await get(shareApp(scene), `/api/share/${TOKEN}/published`);
+  assert.equal(published.status, 409);
+  assert.deepEqual(published.json, { error: "unsupported_document_version", formatVersion: 3 });
+  const scenePage = await get(shareApp(scene), `/share/${TOKEN}`);
+  assert.equal(scenePage.status, 409);
+  assert.deepEqual(scenePage.json, { error: "unsupported_document_version", formatVersion: 3 });
 });

@@ -44,7 +44,7 @@ import { canEdit, documentFor } from "./editing.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
@@ -92,6 +92,7 @@ const columns = {
   sha256: artifactRevisions.sha256,
   sizeBytes: artifactRevisions.sizeBytes,
   storageKey: artifactRevisions.storageKey,
+  formatVersion: artifactRevisions.formatVersion,
 };
 const revisionCount = sql<number>`(select count(*)::int from ${artifactRevisions} where ${artifactRevisions.artifactId} = ${artifacts.id})`;
 const ownedPredicate = (ownerId: string) => and(eq(artifacts.ownerId, ownerId), isNull(artifacts.deletedAt));
@@ -118,7 +119,12 @@ async function listSharedArtifacts(db: AppDb, userId: string) {
     .limit(SHARED_LIMIT);
 }
 
-type ReadableArtifactRow = { storageKey: string | null; sha256: string | null; revisionNumber: number | null };
+type ReadableArtifactRow = {
+  storageKey: string | null;
+  sha256: string | null;
+  revisionNumber: number | null;
+  formatVersion?: number | null;
+};
 
 export type CommentsListGate<A extends ReadableArtifactRow> =
   | { kind: "ok"; ownerId: string; artifact: A; storageKey: string; sha256: string; revisionNumber: number }
@@ -281,10 +287,10 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     requestedRevisionId?: string,
     email: string | null = null,
   ) => {
-    const failure = (status: 409 | 500, error: string): Response =>
+    const failure = (status: 409 | 500, error: string, extra: Record<string, unknown> = {}): Response =>
       transport === "session" && acceptsHtml(c.req.header("accept"))
         ? accessResponse(c, status, { reason: "server", returnTo: requestAddress(c) })
-        : c.json({ error }, status);
+        : c.json({ error, ...extra }, status);
     const row = await readableArtifact(db, artifactId, viewerId);
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
     if (!row) {
@@ -314,6 +320,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
             revisionNumber: row.revisionNumber,
             sha256: row.sha256,
             storageKey: row.storageKey,
+            formatVersion: row.formatVersion ?? 1,
             publishedAt: row.updatedAt,
           }
         : {
@@ -321,6 +328,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
             revisionNumber: pinnedRow.revisionNumber,
             sha256: pinnedRow.sha256,
             storageKey: pinnedRow.storageKey,
+            formatVersion: pinnedRow.formatVersion,
             publishedAt: pinnedRow.createdAt,
           };
     const artifact = { ...row, revisionId: shown.id, revisionNumber: shown.revisionNumber, sha256: shown.sha256 };
@@ -331,10 +339,17 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     const search = new URL(c.req.url).searchParams;
     const shared = { db, artifact, request, embed };
     if (rendersInlineMarkdown(row.kind)) {
-      const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok) return failure(500, "artifact_unavailable");
-      const model = await prepareViewer({ ...shared, source: decoded.text });
-      const page = markdownView(model, renderMarkdownFragment(decoded.text));
+      const parsedVersion = parseDocumentFormatVersion(shown.formatVersion ?? 1);
+      if (!parsedVersion.ok) {
+        const formatVersion = parsedVersion.error.formatVersion;
+        return failure(409, "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
+      }
+      if (parsedVersion.value !== 1)
+        return failure(409, "version_mismatch", { expectedFormatVersion: 1, actualFormatVersion: parsedVersion.value });
+      const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
+      if (!decoded.ok || decoded.value.formatVersion !== 1) return failure(500, "artifact_unavailable");
+      const model = await prepareViewer({ ...shared, source: decoded.value.text });
+      const page = markdownView(model, renderMarkdownFragment(decoded.value.text));
       return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
     if (viewerFor(row.kind) === "scene") {
@@ -533,11 +548,28 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (gate.kind !== "ok") return c.json({ error: "not_found" }, 404);
     let source: string | null = null;
     if (acceptsTextOperations(gate.artifact.kind)) {
+      const parsedVersion = parseDocumentFormatVersion(gate.artifact.formatVersion ?? 1);
+      if (!parsedVersion.ok)
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(parsedVersion.error.formatVersion === undefined
+              ? {}
+              : { formatVersion: parsedVersion.error.formatVersion }),
+          },
+          409,
+        );
+      if (parsedVersion.value !== 1)
+        return c.json(
+          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsedVersion.value },
+          409,
+        );
       const read = await store.getRevision(gate.storageKey, gate.sha256, maxBytes);
       if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-      const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
-      source = decoded.text;
+      const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
+      if (!decoded.ok || decoded.value.formatVersion !== 1)
+        return c.json({ error: "artifact_unavailable" }, 500);
+      source = decoded.value.text;
     }
     const model = await prepareViewer({
       db,

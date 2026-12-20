@@ -183,6 +183,7 @@ type Row = {
   sizeBytes: number;
   storageKey: string;
   showComments: boolean;
+  formatVersion?: number;
 };
 
 const rowOf = (seat: Seat, kind: ArtifactKind): Row => {
@@ -803,4 +804,55 @@ test("ownership is projected, not inferred from the reader", () => {
   );
   assert.match(htmlSource, /export type \{ RefreshPlan \} from "\.\/model\.ts"/, "and is re-exported where it was");
   assert.equal(/^export type RefreshPlan =/m.test(htmlSource), false, "html no longer declares it");
+});
+
+test("library pages refuse v2 and unknown revisions typed", async () => {
+  const docV2 = JSON.stringify({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "paragraph",
+          attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
+          content: [{ type: "text", text: "Contenido v2" }],
+        },
+      ],
+    },
+  });
+  const pageFor = async (formatVersion: number) => {
+    const bytes = new TextEncoder().encode(docV2);
+    const base = rowOf("bearer", "markdown");
+    const row: Row = {
+      ...base,
+      sha256: digestOf(bytes),
+      sizeBytes: bytes.length,
+      formatVersion,
+    };
+    const database = { db: fakeDb(row, "commenter", [], () => undefined) } as unknown as Database;
+    const app = new Hono().route(
+      "/",
+      createLibraryApp({
+        database,
+        store: seededStore(row.storageKey, bytes),
+        auth: SESSION_AUTH,
+        bearerVerifier: BEARER,
+      }),
+    );
+    return app.request(`/artifact/${ARTIFACT_ID}`, {
+      headers: { authorization: "Bearer one", accept: "application/json" },
+    });
+  };
+  const v2 = await pageFor(2);
+  assert.equal(v2.status, 409);
+  assert.deepEqual(await v2.json(), {
+    error: "version_mismatch",
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+  });
+  const unknown = await pageFor(3);
+  assert.equal(unknown.status, 409);
+  assert.deepEqual(await unknown.json(), { error: "unsupported_document_version", formatVersion: 3 });
 });

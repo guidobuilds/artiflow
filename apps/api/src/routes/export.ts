@@ -8,7 +8,11 @@ import {
 } from "@artiflow/contracts/document";
 import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-export";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import {
+  parseDocumentFormatVersion,
+  readRevisionBytes,
+  type VersionedDocumentContent,
+} from "@artiflow/domain/doc-readers";
 
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
@@ -31,7 +35,13 @@ const contentDispositionOf = (title: string, format: DocumentExportFormat): stri
 };
 
 type ExportSource =
-  { ok: true; text: string } | { ok: false; status: 409 | 500; error: "no_current_revision" | "artifact_unavailable" };
+  | { ok: true; document: VersionedDocumentContent }
+  | {
+      ok: false;
+      status: 409 | 500;
+      error: "no_current_revision" | "artifact_unavailable" | "unsupported_document_version" | "version_mismatch";
+      formatVersion?: unknown;
+    };
 
 export function createDocumentExportApp(options: EditingOptions) {
   const { database, store } = options;
@@ -50,17 +60,38 @@ export function createDocumentExportApp(options: EditingOptions) {
       tabId === MAIN_TAB_ID || tab === null
         ? row.storageKey === null || row.sha256 === null
           ? null
-          : { storageKey: row.storageKey, sha256: row.sha256 }
+          : {
+              storageKey: row.storageKey,
+              sha256: row.sha256,
+              formatVersion: row.formatVersion ?? 1,
+            }
         : tab.currentRevisionId === null
           ? null
           : await revisionRow(db, row.id, tab.currentRevisionId);
     if (pinned === null || pinned === undefined || pinned.storageKey === null || pinned.sha256 === null)
       return { ok: false, status: 409, error: "no_current_revision" };
+    const parsed = parseDocumentFormatVersion(pinned.formatVersion ?? 1, tabId);
+    if (!parsed.ok)
+      return {
+        ok: false,
+        status: 409,
+        error: "unsupported_document_version",
+        ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
+      };
     const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
     if (!read.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
-    const decoded = decodeMarkdownText(read.value.bytes);
-    if (!decoded.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
-    return { ok: true, text: decoded.text };
+    const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
+    if (!decoded.ok) {
+      if (decoded.error.code === "unsupported_document_version")
+        return {
+          ok: false,
+          status: 409,
+          error: "unsupported_document_version",
+          ...(decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion }),
+        };
+      return { ok: false, status: 500, error: "artifact_unavailable" };
+    }
+    return { ok: true, document: decoded.value };
   };
 
   const sourceOf = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
@@ -73,8 +104,21 @@ export function createDocumentExportApp(options: EditingOptions) {
       seq: draft.seq,
       tabId,
     });
-    if (!resolved.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
-    return { ok: true, text: resolved.value.text };
+    if (!resolved.ok) {
+      if (resolved.reason === "unsupported_document_version")
+        return {
+          ok: false,
+          status: 409,
+          error: "unsupported_document_version",
+          ...(resolved.formatVersion === undefined ? {} : { formatVersion: resolved.formatVersion }),
+        };
+      return { ok: false, status: 500, error: "artifact_unavailable" };
+    }
+    const document: VersionedDocumentContent =
+      "doc" in resolved.value
+        ? resolved.value.doc
+        : { formatVersion: 1, text: resolved.value.text };
+    return { ok: true, document };
   };
 
   app.get("/api/artifacts/:id/export", async (c) => {
@@ -90,10 +134,24 @@ export function createDocumentExportApp(options: EditingOptions) {
     const tab = tabId === MAIN_TAB_ID ? null : await tabRowOf(row.id, tabId);
     if (tabId !== MAIN_TAB_ID && tab === null) return c.json({ error: "unknown_tab" }, 404);
     const source = await sourceOf(row, tabId, tab);
-    if (!source.ok) return c.json({ error: source.error }, source.status);
+    if (!source.ok)
+      return c.json(
+        { error: source.error, ...(source.formatVersion === undefined ? {} : { formatVersion: source.formatVersion }) },
+        source.status,
+      );
     const format = parsed.data;
+    if (source.document.formatVersion !== 1)
+      return c.json(
+        {
+          error: "version_mismatch",
+          expectedFormatVersion: 1,
+          actualFormatVersion: source.document.formatVersion,
+          format,
+        },
+        409,
+      );
     const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
-    const rendered = await renderDocumentExport({ text: source.text, format, title });
+    const rendered = await renderDocumentExport({ text: source.document.text, format, title });
     return c.body(new Uint8Array(rendered), 200, {
       "content-type": documentExportMime[format],
       "content-disposition": contentDispositionOf(title, format),

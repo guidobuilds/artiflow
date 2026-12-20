@@ -379,6 +379,7 @@ function fakeWorkspace() {
       if (!gated.ok) return gated;
       const opened = await openDraft({ store, artifactStore: storage.store, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: { artifactId, kind: gated.value.kind, seq: opened.value.seq, text: opened.value.text },
@@ -394,6 +395,7 @@ function fakeWorkspace() {
       if (!gated.ok) return gated;
       const resolved = await textAt({ store, artifactStore: storage.store, artifactId, seq, tabId });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
+      if ("doc" in resolved.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
     },
     documentBlocks: async (ownerId: string, artifactId: string, tabId?: string) => {
@@ -428,6 +430,7 @@ function fakeWorkspace() {
       if (artifact === undefined) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
       const opened = await openDraft({ store, artifactStore: storage.store, artifactId, tabId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: {

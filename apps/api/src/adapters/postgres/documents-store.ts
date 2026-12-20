@@ -11,6 +11,7 @@ import {
   type DocumentAuthorKind,
   type DocumentStore,
   type ListedSuggestion,
+  type OperationRecord,
   type SuggestionOpRecord,
   type SuggestionRecord,
   type SuggestionStatus,
@@ -353,7 +354,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         ...row,
         authorKind: row.authorKind as DocumentAuthorKind,
         result: row.result as "applied" | "rejected",
-        ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
+        ops: row.ops as OperationRecord["ops"],
       };
     },
     async readSnapshotAtOrBefore(artifactId, seq, tabId) {
@@ -407,7 +408,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         ...row,
         authorKind: row.authorKind as DocumentAuthorKind,
         result: row.result as "applied" | "rejected",
-        ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
+        ops: row.ops as OperationRecord["ops"],
       }));
     },
     async reanchorComments({ artifactId, text, blocks }) {

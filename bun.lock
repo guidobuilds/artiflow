@@ -140,6 +140,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@artiflow/contracts": "*",
+        "@noble/hashes": "^2.4.0",
         "@tiptap/core": "^3.34.0",
         "@tiptap/extension-image": "^3.35.1",
         "@tiptap/extension-table": "^3.35.1",

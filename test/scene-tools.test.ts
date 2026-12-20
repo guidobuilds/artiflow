@@ -290,6 +290,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
       if (!described.ok) return described;
       const opened = await openDraft({ store, artifactStore, artifactId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: {

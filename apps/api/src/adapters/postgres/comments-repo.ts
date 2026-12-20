@@ -141,6 +141,7 @@ export async function currentRevision(db: Query, artifactId: string, requireMatc
         id: artifactRevisions.id,
         storageKey: artifactRevisions.storageKey,
         sha256: artifactRevisions.sha256,
+        formatVersion: artifactRevisions.formatVersion,
       })
       .from(artifacts)
       .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
@@ -162,6 +163,7 @@ export async function selectReadRevision(db: Query, ownerId: string, artifactId:
         sha256: artifactRevisions.sha256,
         sizeBytes: artifactRevisions.sizeBytes,
         storageKey: artifactRevisions.storageKey,
+        formatVersion: artifactRevisions.formatVersion,
         deletedAt: artifacts.deletedAt,
         kind: artifacts.kind,
         title: artifacts.title,

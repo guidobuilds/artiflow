@@ -239,6 +239,13 @@
       "when": 1797550995687,
       "tag": "0033_slimy_the_santerians",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797552000000,
+      "tag": "0034_docs_v2_readers_constraints",
+      "breakpoints": true
     }
   ]
 }

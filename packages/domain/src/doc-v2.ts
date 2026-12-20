@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256HexOfUtf8 } from "./sha256.ts";
 
 import {
   DOC_V2_FORMULA_COLUMN_KEY,
@@ -1270,7 +1270,7 @@ export function canonicalDocV2Bytes(state: DocV2State): Uint8Array {
   return encoder.encode(canonicalDocV2(state));
 }
 
-const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+const sha256Hex = (text: string): string => sha256HexOfUtf8(text);
 
 export function docV2Digest(state: DocV2State): string {
   return sha256Hex(canonicalDocV2(state));

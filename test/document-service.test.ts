@@ -3044,3 +3044,296 @@ test("a suggestion names its tab, accepting it edits only that tab, and a foreig
   if (badTab.ok) return;
   assert.deepEqual([badTab.kind, badTab.reason], ["validation", "tab_id_invalid"]);
 });
+
+const V2_DOC_STATE = {
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 1, nodeId: "n_0123456789abcdef0123456789abcdef" },
+        content: [{ type: "text", text: "Documento v2" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_fedcba9876543210fedcba9876543210" },
+        content: [{ type: "text", text: "Frontera de versión." }],
+      },
+    ],
+  },
+};
+
+test("a v2 draft is read structured and every legacy write is refused without touching bytes", async () => {
+  const seeded = fakeStore({ artifactId: "a1", publishedSeq: 4 });
+  const storage = memoryStore();
+  seeded.seedSnapshot(storage.driver, JSON.stringify(V2_DOC_STATE), NOW, MAIN, 2);
+  const beforeBytes = Buffer.from(storage.driver.objects.get("artifacts/revision-1")?.bytes ?? new Uint8Array());
+  const opened = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
+  assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
+  if (!opened.ok) return;
+  assert.equal("doc" in opened.value, true);
+  if (!("doc" in opened.value)) return;
+  assert.equal(opened.value.formatVersion, 2);
+  assert.equal(opened.value.seq, 4);
+  assert.equal("text" in opened.value, false, "no projected text is faked on the v2 branch");
+  assert.equal(opened.value.doc.kind, "doc");
+  assert.equal(opened.value.doc.doc.content?.length, 2);
+  assert.equal(seeded.drafts.size, 1, "reading materialises the v2 draft only");
+
+  const write = await applyOperations({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    baseSeq: 4,
+    idempotencyKey: "legacy-on-v2",
+    ops: [{ op: "replace_document", text: "# overwritten" }],
+    now: NOW,
+  });
+  assert.equal(write.ok, false);
+  if (!write.ok) {
+    assert.equal(write.kind, "operation_rejected");
+    assert.equal(write.reason, "version_mismatch");
+    assert.deepEqual([write.expectedFormatVersion, write.actualFormatVersion, write.currentSeq], [1, 2, 4]);
+  }
+  const ensured = await ensureBlocks({ store: seeded.store, artifactId: "a1" });
+  assert.equal(ensured.ok, false);
+  if (!ensured.ok) assert.deepEqual([ensured.kind, ensured.reason], ["validation", "version_mismatch"]);
+  const restoredV1 = await restoreDocument({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    idempotencyKey: "restore-v1-on-v2",
+    formatVersion: 1,
+    text: "# restored v1",
+    now: NOW,
+  });
+  assert.equal(restoredV1.ok, false);
+  if (!restoredV1.ok) {
+    assert.equal(restoredV1.kind, "operation_rejected");
+    assert.equal(restoredV1.reason, "version_mismatch");
+  }
+  const restoredUnknown = await restoreDocument({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    authorKind: "person",
+    authorId: "u1",
+    idempotencyKey: "restore-v3",
+    formatVersion: 3,
+    text: "# restored v3",
+    now: NOW,
+  });
+  assert.equal(restoredUnknown.ok, false);
+  if (!restoredUnknown.ok) {
+    assert.deepEqual([restoredUnknown.kind, restoredUnknown.reason, restoredUnknown.formatVersion], [
+      "validation",
+      "unsupported_document_version",
+      3,
+    ]);
+  }
+  const draftRecord = draftOf(seeded);
+  draftRecord.seq = 5;
+  const draftBeforePublish = JSON.stringify(draftRecord.state);
+  const published = await publish({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", force: true });
+  assert.equal(published.ok, false);
+  if (!published.ok) assert.deepEqual([published.kind, published.reason], ["validation", "version_mismatch"]);
+
+  assert.equal(seeded.operations.length, 0, "no legacy operation row is written");
+  assert.equal(seeded.revisions.length, 1, "no v2 snapshot is frozen by the refusal");
+  assert.equal(JSON.stringify(draftOf(seeded).state), draftBeforePublish);
+  assert.equal(draftRecord.seq, 5, "the refusal leaves the stored sequence alone");
+  assert.deepEqual(Buffer.from(storage.driver.objects.get("artifacts/revision-1")?.bytes ?? new Uint8Array()), beforeBytes);
+  const at = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 4 });
+  assert.equal(at.ok, true);
+  if (at.ok) assert.equal("doc" in at.value, true, "textAt returns the discriminated v2 branch");
+});
+
+test("textAt crosses the v1 to v2 snapshot boundary and dispatches the operation log grammar", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = memoryStore();
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 3 });
+  seeded.seedSnapshot(storage.driver, "# Documento v1\n\nTexto previo.", NOW, MAIN, 1);
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 4 });
+  seeded.seedSnapshot(storage.driver, JSON.stringify(V2_DOC_STATE), NOW, MAIN, 2);
+  (seeded.artifacts.get("a1") as { publishedSeq: number }).publishedSeq = 5;
+
+  const before = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 3 });
+  assert.equal(before.ok, true, before.ok ? "" : `${before.kind}/${before.reason}`);
+  if (before.ok) {
+    assert.equal(before.value.formatVersion, 1);
+    assert.equal("text" in before.value && before.value.text, "# Documento v1\n\nTexto previo.");
+  }
+  const boundary = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 4 });
+  assert.equal(boundary.ok, true);
+  if (boundary.ok) {
+    assert.equal("doc" in boundary.value, true, "the boundary snapshot serves the structured v2 state");
+    if ("doc" in boundary.value) assert.equal(boundary.value.doc.formatVersion, 2);
+  }
+
+  seeded.operations.push({
+    id: "op-5",
+    artifactId: "a1",
+    tabId: MAIN,
+    seq: 5,
+    baseSeq: 4,
+    authorKind: "agent",
+    authorId: "agent-1",
+    ops: { opFormat: "doc-v2", schemaVersion: 1, ops: [{ op: "insert_blocks", markdown: "Después." }] },
+    result: "applied",
+    idempotencyKey: "boundary-op-5",
+    createdAt: NOW,
+  });
+  const withoutApplier = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 5 });
+  assert.equal(withoutApplier.ok, false);
+  if (!withoutApplier.ok) assert.equal(withoutApplier.reason, "doc_v2_operation_applier_unavailable");
+  let calls = 0;
+  const replayed = await textAt({
+    store: seeded.store,
+    artifactStore: storage.store,
+    artifactId: "a1",
+    seq: 5,
+    applyDocV2Operations: (input) => {
+      calls += 1;
+      assert.equal(input.seq, 5);
+      assert.equal(input.state.formatVersion, 2);
+      assert.equal(input.ops.length, 1);
+      return { ok: true, state: input.state };
+    },
+  });
+  assert.equal(replayed.ok, true, replayed.ok ? "" : replayed.reason);
+  assert.equal(calls, 1, "the v2 applier is called only for post-boundary v2 operations");
+  if (replayed.ok) assert.equal("doc" in replayed.value, true);
+});
+
+test("textAt refuses mixed operation grammars and unknown log versions instead of degrading", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  const storage = memoryStore();
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 3 });
+  seeded.seedSnapshot(storage.driver, "# v1", NOW, MAIN, 1);
+  seeded.seedTab({ tabId: MAIN, publishedSeq: 4 });
+  (seeded.artifacts.get("a1") as { publishedSeq: number }).publishedSeq = 4;
+  seeded.operations.push({
+    id: "op-4",
+    artifactId: "a1",
+    tabId: MAIN,
+    seq: 4,
+    baseSeq: 3,
+    authorKind: "agent",
+    authorId: "agent-1",
+    ops: { opFormat: "doc-v2", schemaVersion: 1, ops: [] },
+    result: "applied",
+    idempotencyKey: "mixed-v2-after-v1",
+    createdAt: NOW,
+  });
+  const mixed = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 4 });
+  assert.equal(mixed.ok, false);
+  if (!mixed.ok) {
+    assert.equal(mixed.kind, "error");
+    assert.equal(mixed.reason, "recorded_operation_version_mismatch");
+    assert.deepEqual([mixed.expectedFormatVersion, mixed.actualFormatVersion], [1, 2]);
+  }
+
+  const reversed = fakeStore({ artifactId: "a1" });
+  const reversedStorage = memoryStore();
+  reversed.seedTab({ tabId: MAIN, publishedSeq: 4 });
+  reversed.seedSnapshot(reversedStorage.driver, JSON.stringify(V2_DOC_STATE), NOW, MAIN, 2);
+  (reversed.artifacts.get("a1") as { publishedSeq: number }).publishedSeq = 5;
+  reversed.operations.push({
+    id: "op-5",
+    artifactId: "a1",
+    tabId: MAIN,
+    seq: 5,
+    baseSeq: 4,
+    authorKind: "agent",
+    authorId: "agent-1",
+    ops: [{ op: "replace_document", text: "# legacy" }],
+    result: "applied",
+    idempotencyKey: "mixed-v1-after-v2",
+    createdAt: NOW,
+  });
+  const back = await textAt({ store: reversed.store, artifactStore: reversedStorage.store, artifactId: "a1", seq: 5 });
+  assert.equal(back.ok, false);
+  if (!back.ok) {
+    assert.equal(back.reason, "recorded_operation_version_mismatch");
+    assert.deepEqual([back.expectedFormatVersion, back.actualFormatVersion], [2, 1]);
+  }
+
+  const unknownLog = fakeStore({ artifactId: "a1" });
+  const unknownStorage = memoryStore();
+  unknownLog.seedTab({ tabId: MAIN, publishedSeq: 4 });
+  unknownLog.seedSnapshot(unknownStorage.driver, JSON.stringify(V2_DOC_STATE), NOW, MAIN, 2);
+  (unknownLog.artifacts.get("a1") as { publishedSeq: number }).publishedSeq = 5;
+  unknownLog.operations.push({
+    id: "op-5",
+    artifactId: "a1",
+    tabId: MAIN,
+    seq: 5,
+    baseSeq: 4,
+    authorKind: "agent",
+    authorId: "agent-1",
+    ops: { opFormat: "doc-v9", schemaVersion: 1, ops: [] },
+    result: "applied",
+    idempotencyKey: "unknown-op-format",
+    createdAt: NOW,
+  });
+  const refused = await textAt({ store: unknownLog.store, artifactStore: unknownStorage.store, artifactId: "a1", seq: 5 });
+  assert.equal(refused.ok, false);
+  if (!refused.ok) {
+    assert.equal(refused.reason, "unsupported_document_version");
+    assert.equal(refused.formatVersion, "doc-v9");
+  }
+});
+
+test("unknown draft and snapshot versions reject typed and v1 revision bytes stay intact", async () => {
+  const seeded = fakeStore({ artifactId: "a1" });
+  seeded.drafts.set(keyOf("a1", MAIN), {
+    artifactId: "a1",
+    tabId: MAIN,
+    seq: 1,
+    formatVersion: 3,
+    state: { formatVersion: 3, text: "future" },
+    updatedByUserId: null,
+    updatedAt: NOW,
+  });
+  const storage = memoryStore();
+  const draft = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
+  assert.equal(draft.ok, false);
+  if (!draft.ok) assert.deepEqual([draft.kind, draft.reason, draft.formatVersion], [
+    "error",
+    "unsupported_document_version",
+    3,
+  ]);
+
+  const snapshots = fakeStore({ artifactId: "a1" });
+  snapshots.seedSnapshot(storage.driver, "# v1 intacto\n\nCuerpo.", NOW, MAIN, 1);
+  const raw = storage.driver.objects.get("artifacts/revision-1")?.bytes as Uint8Array;
+  const before = Buffer.from(raw);
+  const opened = await openDraft({ store: snapshots.store, artifactStore: storage.store, artifactId: "a1" });
+  assert.equal(opened.ok, true);
+  if (opened.ok) assert.equal(opened.value.formatVersion, 1);
+  const at = await textAt({ store: snapshots.store, artifactStore: storage.store, artifactId: "a1", seq: 0 });
+  assert.equal(at.ok, true);
+  assert.deepEqual(Buffer.from(storage.driver.objects.get("artifacts/revision-1")?.bytes as Uint8Array), before);
+
+  const future = fakeStore({ artifactId: "a1" });
+  future.seedSnapshot(storage.driver, JSON.stringify(V2_DOC_STATE), NOW, MAIN, 3);
+  const refusedDraft = await openDraft({ store: future.store, artifactStore: storage.store, artifactId: "a1" });
+  assert.equal(refusedDraft.ok, false);
+  if (!refusedDraft.ok) assert.deepEqual([refusedDraft.reason, refusedDraft.formatVersion], [
+    "unsupported_document_version",
+    3,
+  ]);
+  const refusedAt = await textAt({ store: future.store, artifactStore: storage.store, artifactId: "a1", seq: 0 });
+  assert.equal(refusedAt.ok, false);
+  if (!refusedAt.ok) assert.deepEqual([refusedAt.reason, refusedAt.formatVersion], [
+    "unsupported_document_version",
+    3,
+  ]);
+});

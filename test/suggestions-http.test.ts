@@ -600,3 +600,97 @@ test("the tab query is optional, and naming a tab the artifact does not have is 
   assert.deepEqual(await elsewhere.json(), { error: "unknown_tab" });
   assert.equal(world.suggestions.find((entry) => entry.id === row.id)?.status, "open", "no refusal decided the row");
 });
+
+const V2_SUGGESTION_DOC = {
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
+        content: [{ type: "text", text: "Documento v2" }],
+      },
+    ],
+  },
+};
+
+test("document-view refuses v2 drafts and unknown versions typed instead of indexing v1 blocks", async () => {
+  const world = routeWorld();
+  const draft = world.drafts.get(ARTIFACT_ID) as DraftRecord;
+  world.drafts.set(ARTIFACT_ID, { ...draft, formatVersion: 2, state: V2_SUGGESTION_DOC });
+  const before = JSON.stringify(world.drafts.get(ARTIFACT_ID));
+  const v2 = await view(world);
+  assert.equal(v2.status, 409);
+  assert.deepEqual(await v2.json(), {
+    error: "version_mismatch",
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+  });
+  assert.equal(world.blocks.length, 0, "no v1 block index is minted for a v2 draft");
+  assert.equal(JSON.stringify(world.drafts.get(ARTIFACT_ID)), before);
+
+  const future = routeWorld();
+  const futureDraft = future.drafts.get(ARTIFACT_ID) as DraftRecord;
+  future.drafts.set(ARTIFACT_ID, { ...futureDraft, formatVersion: 3, state: { formatVersion: 3, text: "x" } });
+  const unknown = await view(future);
+  assert.equal(unknown.status, 409);
+  assert.deepEqual(await unknown.json(), { error: "unsupported_document_version", formatVersion: 3 });
+});
+
+test("accepting a v1 suggestion over a v2 draft refuses typed without deciding or writing", async () => {
+  const world = routeWorld();
+  const block: BlockRecord = {
+    artifactId: ARTIFACT_ID,
+    tabId: "main",
+    blockId: "b_12345678",
+    kind: "paragraph",
+    ordinal: 0,
+    line: 1,
+    endLine: 1,
+    hash: "1".repeat(16),
+    seq: 0,
+    rev: 0,
+    deletedAt: null,
+  };
+  world.blocks.push(block);
+  world.suggestions.push({
+    id: "sg_v2accept",
+    artifactId: ARTIFACT_ID,
+    tabId: "main",
+    baseSeq: 0,
+    baseRev: 0,
+    authorKind: "agent",
+    authorId: "agent-one",
+    status: "open",
+    asOf: suggestionBasis([{ blockId: block.blockId, hash: block.hash }]),
+    createdAt: new Date("2026-02-01T10:00:00.000Z"),
+    decidedAt: null,
+    decidedBy: null,
+    ops: [
+      {
+        suggestionId: "sg_v2accept",
+        opIndex: 0,
+        blockId: block.blockId,
+        ifHash: block.hash,
+        op: { op: "replace_block", blockId: block.blockId, markdown: "Changed.", ifHash: block.hash },
+      },
+    ],
+  });
+  const draft = world.drafts.get(ARTIFACT_ID) as DraftRecord;
+  world.drafts.set(ARTIFACT_ID, { ...draft, formatVersion: 2, state: V2_SUGGESTION_DOC });
+  const before = JSON.stringify(world.drafts.get(ARTIFACT_ID));
+  const response = await decide(world, "sg_v2accept", { verdict: "accept" });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "version_mismatch",
+    currentSeq: 0,
+    expectedFormatVersion: 1,
+    actualFormatVersion: 2,
+  });
+  assert.equal(world.suggestions[0]?.status, "open", "the refusal never decides the suggestion");
+  assert.equal(world.operations.length, 0, "no v1 operation row is appended");
+  assert.equal(JSON.stringify(world.drafts.get(ARTIFACT_ID)), before);
+});

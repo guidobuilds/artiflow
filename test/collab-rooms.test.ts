@@ -495,6 +495,7 @@ const storeText = async (seeded: Seeded, artifactStore: ReturnType<typeof memory
   const reopened = await openDraft({ store: seeded.store, artifactStore, artifactId: "a1", now: NOW });
   assert.ok(reopened.ok, reopened.ok ? "" : reopened.reason);
   if (!reopened.ok) throw new Error("unreachable");
+  if ("doc" in reopened.value) throw new Error("expected a text draft");
   return reopened.value.text;
 };
 

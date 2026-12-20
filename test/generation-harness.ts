@@ -214,6 +214,7 @@ export const createGenerationWorld = (seed: {
     readerText: async (seq: number) => {
       const opened = await textAt({ store: documents, artifactStore: store, artifactId, seq });
       if (!opened.ok) throw new Error(`textAt refused: ${opened.reason}`);
+      if ("doc" in opened.value) throw new Error("expected a text draft");
       return opened.value.text;
     },
   };
@@ -293,6 +294,7 @@ export const revisionRowOf = (world: GenerationWorld, revisionId: string) => {
     sizeBytes: row.sizeBytes,
     storageKey: row.storageKey,
     sha256: row.sha256,
+    formatVersion: row.formatVersion,
     createdAt: row.createdAt,
   };
 };

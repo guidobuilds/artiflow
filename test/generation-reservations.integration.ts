@@ -185,6 +185,7 @@ const draftTextOf = async (target: string): Promise<string> => {
   const draft = await openDraft({ store: documentsOf(), artifactStore, artifactId: target, now: new Date() });
   assert.equal(draft.ok, true, draft.ok ? "" : draft.reason);
   if (!draft.ok) assert.fail("unreachable");
+  if ("doc" in draft.value) assert.fail("expected a text draft");
   return draft.value.text;
 };
 

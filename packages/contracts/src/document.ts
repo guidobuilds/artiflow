@@ -16,6 +16,24 @@ export const documentResponseSchema = z.object({
 });
 export type DocumentResponse = z.infer<typeof documentResponseSchema>;
 
+export const documentV2ResponseSchema = z.object({
+  artifactId: z.string(),
+  title: z.string().nullable(),
+  kind: z.string(),
+  revisionId: z.string().min(1).nullable(),
+  revisionNumber: z.number().int().nonnegative(),
+  formatVersion: z.literal(2),
+  schemaVersion: z.literal(1),
+  doc: z.unknown(),
+  seq: z.number().int().nonnegative().optional(),
+  publishedSeq: z.number().int().nonnegative().optional(),
+  readOnly: z.boolean().optional(),
+});
+export type DocumentV2Response = z.infer<typeof documentV2ResponseSchema>;
+
+export const documentWireResponseSchema = z.union([documentResponseSchema, documentV2ResponseSchema]);
+export type DocumentWireResponse = z.infer<typeof documentWireResponseSchema>;
+
 export const htmlDocumentResponseSchema = z.object({
   revisionId: z.string().min(1),
   revisionNumber: z.number().int().positive(),

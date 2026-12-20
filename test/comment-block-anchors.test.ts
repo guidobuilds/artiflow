@@ -730,3 +730,78 @@ test("the main tab keeps comparing the artifact's current revision", async () =>
   assert.equal(conflict.status, 409, "another tab's revision is not main's revision");
   assert.deepEqual(await conflict.json(), { error: "revision_conflict" });
 });
+
+const V2_COMMENT_DOC = {
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
+        content: [{ type: "text", text: "Alpha block." }],
+      },
+    ],
+  },
+};
+
+const v2DraftOf = (formatVersion = 2): DraftRecord => ({
+  artifactId,
+  tabId: MAIN,
+  seq: 1,
+  formatVersion,
+  state: formatVersion === 2 ? V2_COMMENT_DOC : { kind: "doc", text: "future" },
+  updatedByUserId: caller,
+  updatedAt: now,
+});
+
+test("comments with v1 anchors over a v2 draft are refused typed and never reanchor silently", async () => {
+  const world = worldOf([threadOf(alpha)]);
+  const state: StoreState = { draft: v2DraftOf(), blocks: [blockRow("b_alpha", 3)], operations: [] };
+  const store = fakeStore(state, world.comments);
+  const app = appFor(world, store);
+  const beforeAnchor = JSON.stringify(world.comments[0]?.anchor);
+
+  const created = await app.request(commentsPath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ anchor: alpha, body: "a note", expectedRevisionId: revisionId }),
+  });
+  assert.equal(created.status, 409);
+  assert.deepEqual(await created.json(), {
+    error: "version_mismatch",
+    formatVersion: 2,
+    reason: "anchor_version_incompatible",
+  });
+  assert.equal(world.comments.length, 1, "the refused comment is not stored");
+  assert.equal(JSON.stringify(world.comments[0]?.anchor), beforeAnchor);
+
+  const listed = await app.request(commentsPath, { headers });
+  assert.equal(listed.status, 409);
+  assert.deepEqual(await listed.json(), {
+    error: "version_mismatch",
+    formatVersion: 2,
+    reason: "anchor_version_incompatible",
+  });
+  assert.equal(JSON.stringify(world.comments[0]?.anchor), beforeAnchor, "listing never upgrades the anchor");
+});
+
+test("unknown draft versions refuse comment reads and anchored writes typed", async () => {
+  const world = worldOf([]);
+  const state: StoreState = { draft: v2DraftOf(3), blocks: [], operations: [] };
+  const store = fakeStore(state, world.comments);
+  const app = appFor(world, store);
+  const listed = await app.request(commentsPath, { headers });
+  assert.equal(listed.status, 409);
+  assert.deepEqual(await listed.json(), { error: "unsupported_document_version", formatVersion: 3 });
+  const created = await app.request(commentsPath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ anchor: alpha, body: "a note", expectedRevisionId: revisionId }),
+  });
+  assert.equal(created.status, 409);
+  assert.deepEqual(await created.json(), { error: "unsupported_document_version", formatVersion: 3 });
+  assert.equal(world.comments.length, 0);
+});

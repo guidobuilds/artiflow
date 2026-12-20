@@ -127,6 +127,7 @@ const draftTextOf = async (world: World, artifactId: string): Promise<string> =>
   });
   assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
   if (!opened.ok) assert.fail("unreachable");
+  if ("doc" in opened.value) assert.fail("expected a text draft");
   return opened.value.text;
 };
 

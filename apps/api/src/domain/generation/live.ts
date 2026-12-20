@@ -5,6 +5,7 @@ import type {
   ShareableScene,
 } from "@artiflow/domain/generation-projection";
 import type { SceneAnyDocument } from "@artiflow/domain/scene";
+import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
 
 import { readActiveEditAnnouncement } from "./announcement.ts";
 import {
@@ -181,6 +182,9 @@ export async function readGenerationLiveSnapshot(
     const view = session.shareable;
     if (typeof view.formatVersion !== "number" || typeof view.text !== "string")
       return generationFailure("error", "generation_shareable_unavailable");
+    const parsedVersion = parseDocumentFormatVersion(view.formatVersion);
+    if (!parsedVersion.ok) return generationFailure("validation", "unsupported_document_version");
+    if (parsedVersion.value !== 1) return generationFailure("validation", "version_mismatch");
   } else {
     if (!("scene" in session.shareable) || !Array.isArray(session.shareable.frames))
       return generationFailure("error", "generation_shareable_unavailable");
