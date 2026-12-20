@@ -131,72 +131,154 @@ const LEGACY_BLOCK_PATTERN = /^b_[0-9a-f]{8}$/;
 const DOC_V2_NODE_PATTERN = /^n_[0-9a-f]{32}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-const conversionMapValid = (map: unknown, artifactId: string): map is DocV2ConversionMap => {
-  if (!isRecord(map)) return false;
-  if (map.formatVersion !== 1 || map.kind !== "doc-v2-conversion-map" || map.schemaVersion !== 1) return false;
-  if (map.artifactId !== artifactId) return false;
+type ConversionMapValidation =
+  | { ok: true }
+  | {
+      ok: false;
+      pointer: string;
+      detail: string;
+      tabId?: string;
+    };
+
+const pointerOf = (base: string, ...parts: readonly (string | number)[]): string =>
+  `${base}${parts.map((part) => `/${String(part).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("")}`;
+
+const validateConversionMap = (map: unknown, artifactId: string): ConversionMapValidation => {
+  if (!isRecord(map)) return { ok: false, pointer: "", detail: "map_object_required" };
+  if (map.formatVersion !== 1) return { ok: false, pointer: "/formatVersion", detail: "format_version_must_be_1" };
+  if (map.kind !== "doc-v2-conversion-map")
+    return { ok: false, pointer: "/kind", detail: "kind_must_be_doc_v2_conversion_map" };
+  if (map.schemaVersion !== 1) return { ok: false, pointer: "/schemaVersion", detail: "schema_version_must_be_1" };
+  if (map.artifactId !== artifactId) return { ok: false, pointer: "/artifactId", detail: "artifact_id_mismatch" };
   const tabsRaw: unknown = map.tabs;
-  if (!isRecord(tabsRaw)) return false;
+  if (!isRecord(tabsRaw)) return { ok: false, pointer: "/tabs", detail: "tabs_object_required" };
   const tabIds = Object.keys(tabsRaw);
-  if (tabIds.length === 0) return false;
+  if (tabIds.length === 0) return { ok: false, pointer: "/tabs", detail: "tabs_required" };
   const seenNodes = new Set<string>();
   for (const tabId of tabIds) {
-    if (!CONVERSION_TAB_PATTERN.test(tabId)) return false;
+    const tabPointer = pointerOf("/tabs", tabId);
+    if (!CONVERSION_TAB_PATTERN.test(tabId))
+      return { ok: false, pointer: tabPointer, detail: "invalid_document_tabs_id", tabId };
     const tabRaw: unknown = tabsRaw[tabId];
-    if (!isRecord(tabRaw)) return false;
+    if (!isRecord(tabRaw)) return { ok: false, pointer: tabPointer, detail: "tab_record_required", tabId };
     const tab: Record<string, unknown> = tabRaw;
-    if (typeof tab.origin !== "string" || tab.origin.length === 0) return false;
+    if (tab.tabId !== undefined && tab.tabId !== tabId)
+      return { ok: false, pointer: pointerOf(tabPointer, "tabId"), detail: "tab_id_mismatch", tabId };
+    if (typeof tab.origin !== "string" || tab.origin.length === 0)
+      return { ok: false, pointer: pointerOf(tabPointer, "origin"), detail: "origin_required", tabId };
     const sourceRaw: unknown = tab.source;
-    if (!isRecord(sourceRaw)) return false;
+    if (!isRecord(sourceRaw))
+      return { ok: false, pointer: pointerOf(tabPointer, "source"), detail: "source_object_required", tabId };
     const source: Record<string, unknown> = sourceRaw;
-    if (
-      source.encoding !== "base64" ||
-      typeof source.bytesBase64 !== "string" ||
-      typeof source.sha256 !== "string" ||
-      !SHA256_PATTERN.test(source.sha256) ||
-      typeof source.byteLength !== "number" ||
-      !Number.isSafeInteger(source.byteLength) ||
-      source.byteLength < 0
-    )
-      return false;
+    if (source.encoding !== "base64")
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "source", "encoding"),
+        detail: "encoding_must_be_base64",
+        tabId,
+      };
+    if (typeof source.bytesBase64 !== "string")
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "source", "bytesBase64"),
+        detail: "bytes_base64_required",
+        tabId,
+      };
+    if (typeof source.sha256 !== "string" || !SHA256_PATTERN.test(source.sha256))
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "source", "sha256"),
+        detail: "sha256_hex_required",
+        tabId,
+      };
+    if (typeof source.byteLength !== "number" || !Number.isSafeInteger(source.byteLength) || source.byteLength < 0)
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "source", "byteLength"),
+        detail: "byte_length_non_negative_integer_required",
+        tabId,
+      };
     const boundaryRaw: unknown = tab.boundary;
-    if (!isRecord(boundaryRaw)) return false;
+    if (!isRecord(boundaryRaw))
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "boundary"),
+        detail: "explicit_boundary_cut_required",
+        tabId,
+      };
     const boundary: Record<string, unknown> = boundaryRaw;
     if (
+      !Object.hasOwn(boundary, "sourceSeq") ||
       typeof boundary.sourceSeq !== "number" ||
       !Number.isSafeInteger(boundary.sourceSeq) ||
-      boundary.sourceSeq < 0 ||
+      boundary.sourceSeq < 0
+    )
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "boundary", "sourceSeq"),
+        detail: "explicit_source_seq_required",
+        tabId,
+      };
+    if (
+      !Object.hasOwn(boundary, "boundarySeq") ||
       typeof boundary.boundarySeq !== "number" ||
       !Number.isSafeInteger(boundary.boundarySeq) ||
       boundary.boundarySeq < 0
     )
-      return false;
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "boundary", "boundarySeq"),
+        detail: "explicit_boundary_seq_required",
+        tabId,
+      };
     const legacyRaw: unknown = tab.legacy;
-    if (!isRecord(legacyRaw)) return false;
+    if (!isRecord(legacyRaw))
+      return { ok: false, pointer: pointerOf(tabPointer, "legacy"), detail: "legacy_object_required", tabId };
     const legacy: Record<string, unknown> = legacyRaw;
     const bToNRaw: unknown = legacy.bToN;
     const nToBRaw: unknown = legacy.nToB;
-    if (!isRecord(bToNRaw) || !isRecord(nToBRaw)) return false;
+    if (!isRecord(bToNRaw) || !isRecord(nToBRaw))
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "legacy"),
+        detail: "legacy_bijection_required",
+        tabId,
+      };
     const bToN: Record<string, unknown> = bToNRaw;
     const nToB: Record<string, unknown> = nToBRaw;
     const bKeys = Object.keys(bToN);
-    if (bKeys.length !== Object.keys(nToB).length) return false;
+    if (bKeys.length !== Object.keys(nToB).length)
+      return {
+        ok: false,
+        pointer: pointerOf(tabPointer, "legacy"),
+        detail: "legacy_bijection_length_mismatch",
+        tabId,
+      };
     for (const legacyId of bKeys) {
-      if (!LEGACY_BLOCK_PATTERN.test(legacyId)) return false;
+      const entryPointer = pointerOf(tabPointer, "legacy", "bToN", legacyId);
+      if (!LEGACY_BLOCK_PATTERN.test(legacyId))
+        return { ok: false, pointer: entryPointer, detail: "invalid_legacy_block_id", tabId };
       const nodeId = bToN[legacyId];
-      if (typeof nodeId !== "string" || !DOC_V2_NODE_PATTERN.test(nodeId)) return false;
-      if (nToB[nodeId] !== legacyId) return false;
-      if (seenNodes.has(nodeId)) return false;
+      if (typeof nodeId !== "string" || !DOC_V2_NODE_PATTERN.test(nodeId))
+        return { ok: false, pointer: entryPointer, detail: "invalid_node_id", tabId };
+      if (nToB[nodeId] !== legacyId)
+        return { ok: false, pointer: entryPointer, detail: "legacy_reverse_mismatch", tabId };
+      if (seenNodes.has(nodeId))
+        return { ok: false, pointer: entryPointer, detail: "node_id_duplicate_across_tabs", tabId };
       seenNodes.add(nodeId);
     }
     for (const nodeId of Object.keys(nToB)) {
-      if (!DOC_V2_NODE_PATTERN.test(nodeId)) return false;
+      const entryPointer = pointerOf(tabPointer, "legacy", "nToB", nodeId);
+      if (!DOC_V2_NODE_PATTERN.test(nodeId))
+        return { ok: false, pointer: entryPointer, detail: "invalid_node_id", tabId };
       const legacyId = nToB[nodeId];
-      if (typeof legacyId !== "string" || !LEGACY_BLOCK_PATTERN.test(legacyId)) return false;
-      if (bToN[legacyId] !== nodeId) return false;
+      if (typeof legacyId !== "string" || !LEGACY_BLOCK_PATTERN.test(legacyId))
+        return { ok: false, pointer: entryPointer, detail: "invalid_legacy_block_id", tabId };
+      if (bToN[legacyId] !== nodeId)
+        return { ok: false, pointer: entryPointer, detail: "legacy_forward_mismatch", tabId };
     }
   }
-  return true;
+  return { ok: true };
 };
 
 class CommitRollback extends Error {
@@ -381,7 +463,15 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
       }
     },
     async writeConversionMap({ artifactId, map }) {
-      if (!conversionMapValid(map, artifactId)) return { saved: false, reason: "invalid_map" };
+      const validation = validateConversionMap(map, artifactId);
+      if (!validation.ok)
+        return {
+          saved: false,
+          reason: "invalid_map" as const,
+          pointer: validation.pointer,
+          detail: validation.detail,
+          ...(validation.tabId === undefined ? {} : { tabId: validation.tabId }),
+        };
       try {
         return await db.transaction(async (tx) => {
           const artifactRows = await tx
@@ -389,7 +479,22 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
             .from(artifacts)
             .where(and(eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)))
             .for("update");
-          if (artifactRows.length === 0) return { saved: false, reason: "artifact_not_found" };
+          if (artifactRows.length === 0) return { saved: false as const, reason: "artifact_not_found" as const };
+          const tabRows = await tx
+            .select({ tabId: documentTabs.tabId })
+            .from(documentTabs)
+            .where(eq(documentTabs.artifactId, artifactId));
+          const liveTabs = new Set(tabRows.map((row) => row.tabId));
+          for (const tabId of Object.keys(map.tabs)) {
+            if (!liveTabs.has(tabId))
+              return {
+                saved: false as const,
+                reason: "invalid_map" as const,
+                pointer: pointerOf("/tabs", tabId),
+                detail: "unknown_document_tab",
+                tabId,
+              };
+          }
           const existing = await tx
             .select({ map: documentConversionMaps.map })
             .from(documentConversionMaps)
@@ -398,8 +503,8 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           const current = existing[0]?.map;
           if (current !== undefined) {
             if (canonicalJsonValue(current) !== canonicalJsonValue(map))
-              return { saved: false, reason: "map_conflict" };
-            return { saved: true };
+              return { saved: false as const, reason: "map_conflict" as const };
+            return { saved: true as const };
           }
           const now = new Date();
           await tx.insert(documentConversionMaps).values({
@@ -411,10 +516,10 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
             createdAt: now,
             updatedAt: now,
           });
-          return { saved: true };
+          return { saved: true as const };
         });
       } catch {
-        return { saved: false, reason: "map_conflict" };
+        return { saved: false as const, reason: "map_conflict" as const };
       }
     },
     async readConversionMap({ artifactId }) {

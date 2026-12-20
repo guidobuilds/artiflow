@@ -169,11 +169,18 @@ export type DocV2ConversionMap = {
   tabs: Record<string, unknown>;
 };
 
+export type DocV2ConversionMapWriteResult =
+  | { saved: true }
+  | {
+      saved: false;
+      reason: "invalid_map" | "map_conflict" | "artifact_not_found";
+      pointer?: string;
+      detail?: string;
+      tabId?: string;
+    };
+
 export type DocV2ConversionMapStore = {
-  writeConversionMap(input: {
-    artifactId: string;
-    map: DocV2ConversionMap;
-  }): Promise<{ saved: boolean; reason?: string }>;
+  writeConversionMap(input: { artifactId: string; map: DocV2ConversionMap }): Promise<DocV2ConversionMapWriteResult>;
   readConversionMap(input: { artifactId: string }): Promise<DocV2ConversionMap | null>;
 };
 

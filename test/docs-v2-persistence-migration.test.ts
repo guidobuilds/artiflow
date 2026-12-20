@@ -1199,6 +1199,8 @@ test(
         await t.test("conversion maps are stored per artifact, reversible across tabs and conflict typed", async () => {
           const ownerId = await insertUser(pool, "B4 Conversion Map");
           const artifactId = await insertArtifact(pool, ownerId);
+          await insertTab(pool, artifactId, "main", 0);
+          await insertTab(pool, artifactId, "t2", 1);
           const nodeMain = nodeIdOf(501);
           const nodeT2 = nodeIdOf(502);
           const sourceMain = Buffer.from("# Main v1\n", "utf8");
@@ -1210,6 +1212,7 @@ test(
             artifactId,
             tabs: {
               main: {
+                tabId: "main",
                 origin: "gfm-markdown",
                 source: {
                   encoding: "base64",
@@ -1221,6 +1224,7 @@ test(
                 legacy: { bToN: { b_deadbeef: nodeMain }, nToB: { [nodeMain]: "b_deadbeef" }, nodeIds: [] },
               },
               t2: {
+                tabId: "t2",
                 origin: "gfm-markdown",
                 source: {
                   encoding: "base64",
@@ -1233,6 +1237,72 @@ test(
               },
             },
           };
+          const preliminaryNull = {
+            ...map,
+            tabs: {
+              ...map.tabs,
+              main: { ...map.tabs.main, boundary: { sourceSeq: null, boundarySeq: null } },
+            },
+          };
+          assert.deepEqual(await store.writeConversionMap({ artifactId, map: preliminaryNull }), {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/main/boundary/sourceSeq",
+            detail: "explicit_source_seq_required",
+            tabId: "main",
+          });
+          const missingBoundary = {
+            ...map,
+            tabs: {
+              ...map.tabs,
+              main: { ...map.tabs.main, boundary: undefined },
+            },
+          };
+          assert.deepEqual(await store.writeConversionMap({ artifactId, map: missingBoundary }), {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/main/boundary",
+            detail: "explicit_boundary_cut_required",
+            tabId: "main",
+          });
+          const missingBoundarySeq = {
+            ...map,
+            tabs: {
+              ...map.tabs,
+              main: { ...map.tabs.main, boundary: { sourceSeq: 3 } },
+            },
+          };
+          assert.deepEqual(await store.writeConversionMap({ artifactId, map: missingBoundarySeq }), {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/main/boundary/boundarySeq",
+            detail: "explicit_boundary_seq_required",
+            tabId: "main",
+          });
+          const invalidTabId = {
+            ...map,
+            tabs: { "Bad.Tab": { ...map.tabs.main, tabId: "Bad.Tab" } },
+          };
+          assert.deepEqual(await store.writeConversionMap({ artifactId, map: invalidTabId }), {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/Bad.Tab",
+            detail: "invalid_document_tabs_id",
+            tabId: "Bad.Tab",
+          });
+          const unknownTab = {
+            ...map,
+            tabs: { notes: { ...map.tabs.main, tabId: "notes" } },
+          };
+          assert.deepEqual(await store.writeConversionMap({ artifactId, map: unknownTab }), {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/notes",
+            detail: "unknown_document_tab",
+            tabId: "notes",
+          });
+          assert.equal(await store.readConversionMap({ artifactId }), null, "rejected preliminary maps never persist");
+
           const saved = await store.writeConversionMap({ artifactId, map });
           assert.deepEqual(saved, { saved: true });
           const read = await store.readConversionMap({ artifactId });
@@ -1248,11 +1318,23 @@ test(
           const conflict = await store.writeConversionMap({ artifactId, map: conflicting });
           assert.deepEqual(conflict, { saved: false, reason: "map_conflict" });
           assert.deepEqual(await store.readConversionMap({ artifactId }), map);
+          assert.deepEqual(await store.writeConversionMap({ artifactId, map: preliminaryNull }), {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/main/boundary/sourceSeq",
+            detail: "explicit_source_seq_required",
+            tabId: "main",
+          });
           const invalid = await store.writeConversionMap({
             artifactId,
             map: { ...map, artifactId: "other-artifact" },
           });
-          assert.deepEqual(invalid, { saved: false, reason: "invalid_map" });
+          assert.deepEqual(invalid, {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/artifactId",
+            detail: "artifact_id_mismatch",
+          });
           const invalidDuplicateNodes = await store.writeConversionMap({
             artifactId,
             map: {
@@ -1266,7 +1348,13 @@ test(
               },
             },
           });
-          assert.deepEqual(invalidDuplicateNodes, { saved: false, reason: "invalid_map" });
+          assert.deepEqual(invalidDuplicateNodes, {
+            saved: false,
+            reason: "invalid_map",
+            pointer: "/tabs/t2/legacy/bToN/b_deadbeef",
+            detail: "node_id_duplicate_across_tabs",
+            tabId: "t2",
+          });
           assert.deepEqual(await store.readConversionMap({ artifactId }), map);
         });
 
