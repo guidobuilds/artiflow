@@ -31,6 +31,7 @@
     "./document-operations": "./src/document-operations.ts",
     "./doc-v2": "./src/doc-v2.ts",
     "./doc-v2-formula": "./src/doc-v2-formula.ts",
+    "./doc-v2-operations": "./src/doc-v2-operations.ts",
     "./doc-v2-v1": "./src/doc-v2-v1.ts",
     "./examples": "./src/examples.ts",
     "./freshness": "./src/freshness.ts",
