@@ -147,9 +147,10 @@ export type DocV2TaskItemNode = {
 };
 export type DocV2TaskListNode = { type: "taskList"; attrs: { nodeId: string }; content: DocV2TaskItemNode[] };
 export type DocV2HorizontalRuleNode = { type: "horizontalRule"; attrs: { nodeId: string } };
+export type DocV2IndexConfig = { levels: number[]; scope: "tab" | "document" };
 export type DocV2BulletListNode = {
   type: "bulletList";
-  attrs: { nodeId: string };
+  attrs: { nodeId: string; index?: DocV2IndexConfig };
   content: DocV2ListItemNode[];
 };
 export type DocV2OrderedListNode = {
@@ -1035,8 +1036,12 @@ const parseList = (
   checkNodeBudget(context, pointer, undefined, depth);
   const ordered = node.type === "orderedList";
   assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
-  const allowedAttrs = ordered ? ["nodeId", "start"] : ["nodeId"];
+  const allowedAttrs = ordered ? ["nodeId", "start"] : ["nodeId", "index"];
   const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, allowedAttrs, true);
+  let indexConfig: DocV2IndexConfig | undefined;
+  if (!ordered && attrs.index !== undefined) {
+    indexConfig = parseIndexConfig(context, attrs.index, pointerOf(attrsPointer, "index"), nodeId);
+  }
   let start = 1;
   if (ordered) {
     const rawStart = attrs.start === undefined ? 1 : attrs.start;
@@ -1061,7 +1066,51 @@ const parseList = (
     parseListItem(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
   );
   if (ordered) return { type: "orderedList", attrs: { nodeId, start }, content: items };
-  return { type: "bulletList", attrs: { nodeId }, content: items };
+  return {
+    type: "bulletList",
+    attrs: indexConfig === undefined ? { nodeId } : { nodeId, index: indexConfig },
+    content: items,
+  };
+};
+
+const parseIndexConfig = (
+  context: ValidationContext,
+  raw: unknown,
+  pointer: string,
+  nodeId: string,
+): DocV2IndexConfig => {
+  if (!isPlainObject(raw)) fail(context, "invalid_attribute", pointer, { nodeId, expected: "index config object" });
+  const record = raw as Record<string, unknown>;
+  assertAllowedKeys(context, record, ["levels", "scope"], pointer, { nodeId });
+  const rawScope = record.scope;
+  const scope: "tab" | "document" | null = rawScope === "tab" || rawScope === "document" ? rawScope : null;
+  if (scope === null) {
+    fail(context, "invalid_attribute", pointerOf(pointer, "scope"), { nodeId, expected: "tab|document" });
+  }
+  const rawLevels: unknown = record.levels;
+  if (!Array.isArray(rawLevels) || rawLevels.length === 0 || rawLevels.length > 6) {
+    fail(context, "invalid_attribute", pointerOf(pointer, "levels"), { nodeId, expected: "non-empty levels array" });
+  }
+  const list = rawLevels as unknown[];
+  const levels: number[] = [];
+  let previous = 0;
+  for (let position = 0; position < list.length; position += 1) {
+    const level: unknown = list[position];
+    if (
+      !Number.isSafeInteger(level) ||
+      (level as number) < 1 ||
+      (level as number) > 6 ||
+      (level as number) <= previous
+    ) {
+      fail(context, "invalid_attribute", pointerOf(pointerOf(pointer, "levels"), position), {
+        nodeId,
+        expected: "ascending heading levels 1..6",
+      });
+    }
+    previous = level as number;
+    levels.push(level as number);
+  }
+  return { levels, scope: scope as "tab" | "document" };
 };
 
 const parseTaskItem = (

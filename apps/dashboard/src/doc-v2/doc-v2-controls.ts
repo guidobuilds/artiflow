@@ -47,6 +47,7 @@ export const INSERT_ITEMS: ReadonlyArray<InsertItem> = [
   { id: "mermaid", label: "Mermaid diagram", icon: "code", hint: "Static diagram block" },
   { id: "math", label: "Math block", icon: "text", hint: "LaTeX display formula" },
   { id: "table", label: "Table", icon: "grid", hint: "2 × 2 starter table" },
+  { id: "index", label: "Index", icon: "list", hint: "Headings and sections" },
   { id: "divider", label: "Divider", icon: "divider" },
 ];
 
@@ -79,6 +80,7 @@ const BLOCK_LABEL: Record<string, string> = {
   table: "Table",
   image: "Image",
   horizontalRule: "Divider",
+  index: "Index",
   callout: "Callout",
   toggle: "Toggle",
   date: "Date",

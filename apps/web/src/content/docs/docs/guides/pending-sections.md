@@ -45,7 +45,9 @@ a half-written section. If a person edits a placeholder the agent never delivere
 does not make it delivered or public: that human text stays out of the public generation view, API,
 fragments, events and downloads (the signed-in collaborator draft keeps it) both while the session is
 active and after it closes, until an authorized publication. A correction to a block that was already
-delivered does appear live, and the deleted text never comes back. A pinned link stays on its version.
+delivered does appear live, splitting a delivered paragraph keeps both halves public, and the deleted
+text never comes back. Splitting an undelivered placeholder or joining a delivered block with a private
+one never makes the private side public. A pinned link stays on its version.
 
 ## When a placeholder is withdrawn
 

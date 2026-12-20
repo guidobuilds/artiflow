@@ -19,6 +19,11 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-doc-v2-presence` lists the people in the current tab and the MCP generation session separately from the document save status.
 - `editor-doc-v2-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
 - `editor-doc-v2-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
+- `editor-docv2-side-panel` shows one-level tabs, the automatic heading outline and the per-tab context beside a Docs v2 document.
+- `editor-docv2-outline-index` moves complete sections, jumps to headings, inserts a nested index with levels and scope, and inserts a stable internal reference.
+- `editor-docv2-tabs` creates, renames, reorders, duplicates, deletes and recovers tabs; a deleted tab returns from the Deleted tabs list.
+- `editor-docv2-replace` searches and replaces every unlocked block in the tab, skips protected blocks and reverts the whole replacement with one undo.
+- `editor-docv2-permissions` keeps every side-panel mutation disabled for a read-only reader and refuses tab mutations over HTTP.
 
 ## How to get to it (user POV)
 
@@ -79,6 +84,31 @@ Preconditions:
   `node scripts/verify-dashboard.mjs goto /edit/<Presence doc id>` and the same presence, save and target
   state returns. Capture `node scripts/verify-dashboard.mjs aria doc-v2-presence-ui` and
   `node scripts/verify-dashboard.mjs shot doc-v2-presence-ui`.
+- **Docs v2 side panel, outline, index and references.** Precondition: the API runs with
+  `ARTIFLOW_DOC_V2_NEW_DOCS=1` and the fixture is a Docs v2 document with at least two sibling
+  headings. Open it at `/edit/<id>` and wait for `aside[aria-label='Document side panel']`. The
+  `Tabs` region lists the tabs, the `Outline` region lists each heading and
+  `button "Move section down: <heading>"` reorders the complete section while keeping its nested
+  subsections. Check the box `Include level 1` to narrow the index, choose `Index scope` and click
+  `button "Insert index"`: a nested list of references appears in `.docv2-editor-content`, survives a
+  reload. Place the caret in a
+  paragraph and click `button "Insert reference: <heading>"`; the block gains an inline reference with
+  `data-ref-target` pointing at the heading node id. Clicking the reference jumps to that heading.
+- **Docs v2 tabs duplicate and recovery.** In the side panel click `button "Duplicate tab: Main"`; the
+  URL moves to `?tab=main-copy` with a fresh copy whose block ids differ from Main. Use
+  `button "Rename tab: <label>"`, fill `Rename tab` and press Enter, then click
+  `button "Delete tab: <label>"`. The `Deleted tabs` list offers `button "Recover tab: <label>"`;
+  clicking it restores the tab and its content, and a reload keeps it. `Add tab` creates an empty Docs
+  v2 tab.
+- **Docs v2 search, replace and undo.** Protect one block from the block menu or protection endpoint,
+  then fill `Search text` and `Replace with`. The status line reports how many matches are skipped in
+  protected blocks; `button "Replace all"` changes the unlocked blocks only, and one click on
+  `Undo` restores every replacement. Reload to confirm the committed state.
+- **Docs v2 read-only permissions.** Sign in as an invited `reader` and open the same document. The
+  panel stays visible, `Add tab`, `Insert index`, `Replace all`, `Move section down` and
+  `Duplicate tab` are disabled, the editor has `aria-readonly="true"`, and
+  `POST /api/artifacts/<id>/tabs/<tab>/duplicate`, `GET /api/artifacts/<id>/tabs/trash` and
+  `DELETE /api/artifacts/<id>/tabs/<tab>` answer 403.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 

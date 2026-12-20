@@ -64,7 +64,13 @@ import {
   parseOperationLog,
   readRevisionBytes,
 } from "@artiflow/domain/doc-readers";
-import { DOC_V2_FORMAT_VERSION, validateDocV2State, type DocV2State as DocV2StateValue } from "@artiflow/domain/doc-v2";
+import {
+  DOC_V2_FORMAT_VERSION,
+  generateDocV2NodeId,
+  validateDocV2State,
+  type DocV2State as DocV2StateValue,
+} from "@artiflow/domain/doc-v2";
+import { cloneDocV2WithFreshIds } from "@artiflow/domain/doc-v2-navigation";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
@@ -217,6 +223,13 @@ export type DocumentStore = {
   renameTab?(input: { artifactId: string; tabId: string; name: string }): Promise<boolean>;
   reorderTabs?(input: { artifactId: string; tabs: readonly { tabId: string; position: number }[] }): Promise<boolean>;
   deleteTab?(input: { artifactId: string; tabId: string }): Promise<{ deleted: boolean; storageKeys: string[] }>;
+  insertTabWithDraft?(input: InsertTabWithDraftInput): Promise<{ inserted: boolean }>;
+  listTabTrash?(artifactId: string): Promise<TabTrashRecord[]>;
+  restoreTabFromTrash?(input: {
+    artifactId: string;
+    trashId: string;
+    tab: TabRecord;
+  }): Promise<{ restored: boolean; reason?: "trash_missing" | "tab_exists" }>;
   readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null>;
   insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord>;
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
@@ -596,6 +609,49 @@ export type DeleteTabInput = {
   tabId: string;
 };
 
+export type TabDraftSnapshot = {
+  tabId: string;
+  seq: number;
+  formatVersion: number;
+  state: unknown;
+  anchors?: unknown[];
+  anchorMap?: Record<string, unknown>;
+  protectedNodes?: string[];
+};
+
+export type InsertTabWithDraftInput = { tab: TabRecord; draft: TabDraftSnapshot };
+
+export type TabTrashRecord = {
+  id: string;
+  artifactId: string;
+  tabId: string;
+  name: string;
+  position: number;
+  formatVersion: number;
+  seq: number;
+  deletedAt: Date;
+};
+
+export type DuplicateTabInput = {
+  store: DocumentStore;
+  artifactId: string;
+  sourceTabId: string;
+  tabId: string;
+  name: string;
+  position?: number;
+};
+
+export type ListTabTrashInput = { store: DocumentStore; artifactId: string };
+
+export type RecoverTabInput = {
+  store: DocumentStore;
+  artifactId: string;
+  trashId: string;
+  tabId?: string;
+  name?: string;
+  position?: number;
+};
+
 export type DeletedTab = { artifactId: string; tabId: string; droppedRevisions: string[] };
 
 const tabsOf = async (store: DocumentStore, artifactId: string): Promise<TabRecord[]> =>
@@ -606,6 +662,19 @@ const tabsOf = async (store: DocumentStore, artifactId: string): Promise<TabReco
 const tabNameOf = (value: unknown): DocumentResult<string> => {
   const name = typeof value === "string" ? value.trim() : "";
   return name.length === 0 || name.length > TAB_NAME_MAX ? fail("validation", "tab_name_invalid") : ok(name);
+};
+
+const emptyDocV2TabState = (): unknown | null => {
+  const validated = validateDocV2State({
+    formatVersion: DOC_V2_FORMAT_VERSION,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [{ type: "paragraph", attrs: { nodeId: generateDocV2NodeId() }, content: [] }],
+    },
+  });
+  return validated.ok ? validated.value : null;
 };
 
 export async function createTab(input: CreateTabInput): Promise<DocumentResult<TabRecord>> {
@@ -630,14 +699,18 @@ export async function createTab(input: CreateTabInput): Promise<DocumentResult<T
     publishedSeq: 0,
     currentRevisionId: null,
   };
+  const mainDraft = await store.readDraft(artifactId, MAIN_TAB_ID);
+  const docV2Tab = mainDraft?.formatVersion === DOC_V2_FORMAT_VERSION;
+  const tabState = docV2Tab ? emptyDocV2TabState() : null;
+  if (docV2Tab && tabState === null) return fail("error", "draft_state_invalid");
   const inserted = await store.insertTab({ tab });
   if (!inserted.inserted) return fail("concurrent_edit", "tab_insert_raced");
   await store.insertDraftIfAbsent({
     artifactId,
     tabId: tab.tabId,
     seq: 0,
-    formatVersion: DOCUMENT_FORMAT_VERSION,
-    state: { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" },
+    formatVersion: docV2Tab ? DOC_V2_FORMAT_VERSION : DOCUMENT_FORMAT_VERSION,
+    state: tabState ?? { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" },
     updatedByUserId: null,
     updatedAt: input.now ?? new Date(),
   });
@@ -698,6 +771,133 @@ export async function deleteTab(input: DeleteTabInput): Promise<DocumentResult<D
   for (const storageKey of removed.storageKeys) await artifactStore.deleteRevision(storageKey);
   return ok({ artifactId, tabId, droppedRevisions: removed.storageKeys });
 }
+
+const uniqueRecoveredTabId = (base: string, taken: ReadonlySet<string>): string => {
+  if (!taken.has(base)) return base;
+  for (let suffix = 1; suffix < 10_000; suffix += 1) {
+    const addition = suffix === 1 ? "-r" : `-r${suffix}`;
+    const candidate = `${base.slice(0, 32 - addition.length)}${addition}`;
+    if (isTabId(candidate) && !taken.has(candidate)) return candidate;
+  }
+  return "tab";
+};
+
+const uniqueCopyTabId = (sourceTabId: string, taken: ReadonlySet<string>): string => {
+  const base = `${sourceTabId}-copy`.slice(0, 32);
+  if (!taken.has(base)) return base;
+  for (let suffix = 2; suffix < 10_000; suffix += 1) {
+    const addition = `-copy-${suffix}`;
+    const candidate = `${sourceTabId.slice(0, 32 - addition.length)}${addition}`;
+    if (isTabId(candidate) && !taken.has(candidate)) return candidate;
+  }
+  return "tab";
+};
+
+export async function duplicateTab(
+  input: DuplicateTabInput,
+): Promise<DocumentResult<{ tab: TabRecord; sourceTabId: string }>> {
+  const { store, artifactId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (!isTabId(input.sourceTabId)) return fail("validation", "tab_id_invalid");
+  if (!isTabId(input.tabId)) return fail("validation", "tab_id_invalid");
+  const name = tabNameOf(input.name);
+  if (!name.ok) return name;
+  if (store.insertTabWithDraft === undefined) return fail("error", "tab_store_unavailable");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  if (kindOf(artifact) !== "markdown") return fail("validation", "wrong_kind");
+  const tabs = await tabsOf(store, artifactId);
+  const source = tabs.find((tab) => tab.tabId === input.sourceTabId);
+  if (source === undefined) return fail("validation", "unknown_tab");
+  if (tabs.some((tab) => tab.tabId === input.tabId)) return fail("validation", "tab_exists");
+  const position = input.position ?? (tabs.at(-1)?.position ?? -1) + 1;
+  if (!Number.isSafeInteger(position) || position < 0) return fail("validation", "tab_position_invalid");
+  const draft = await store.readDraft(artifactId, input.sourceTabId);
+  if (draft === null) return fail("validation", "source_tab_has_no_draft");
+  let state: unknown = draft.state;
+  if (draft.formatVersion === DOC_V2_FORMAT_VERSION) {
+    const validated = validateDocV2State(draft.state, { tabId: input.sourceTabId });
+    if (!validated.ok) return fail("validation", validated.error.reason);
+    const cloned = cloneDocV2WithFreshIds(validated.value, generateDocV2NodeId);
+    if (!cloned.ok) return fail("validation", cloned.reason);
+    state = cloned.value;
+  }
+  const tab: TabRecord = {
+    artifactId,
+    tabId: input.tabId,
+    name: name.value,
+    position,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  };
+  const inserted = await store.insertTabWithDraft({
+    tab,
+    draft: {
+      tabId: input.tabId,
+      seq: 0,
+      formatVersion: draft.formatVersion,
+      state,
+      anchors: [],
+      anchorMap: {},
+      protectedNodes: [],
+    },
+  });
+  if (!inserted.inserted) return fail("concurrent_edit", "tab_insert_raced");
+  return ok({ tab, sourceTabId: input.sourceTabId });
+}
+
+export async function listDeletedTabs(input: ListTabTrashInput): Promise<DocumentResult<TabTrashRecord[]>> {
+  const { store, artifactId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (store.listTabTrash === undefined) return fail("error", "tab_store_unavailable");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  return ok(await store.listTabTrash(artifactId));
+}
+
+export async function recoverTab(input: RecoverTabInput): Promise<DocumentResult<TabRecord>> {
+  const { store, artifactId } = input;
+  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
+  if (typeof input.trashId !== "string" || input.trashId.length === 0) return fail("validation", "trash_id_invalid");
+  if (store.listTabTrash === undefined || store.restoreTabFromTrash === undefined)
+    return fail("error", "tab_store_unavailable");
+  const artifact = await store.readArtifact(artifactId);
+  if (artifact === null) return fail("not_found", "artifact_not_found");
+  if (kindOf(artifact) !== "markdown") return fail("validation", "wrong_kind");
+  const trash = (await store.listTabTrash(artifactId)).find((entry) => entry.id === input.trashId);
+  if (trash === undefined) return fail("validation", "trash_missing");
+  const tabs = await tabsOf(store, artifactId);
+  const taken = new Set(tabs.map((tab) => tab.tabId));
+  let tabId: string;
+  if (input.tabId !== undefined) {
+    if (!isTabId(input.tabId)) return fail("validation", "tab_id_invalid");
+    if (taken.has(input.tabId)) return fail("validation", "tab_exists");
+    tabId = input.tabId;
+  } else {
+    tabId = uniqueRecoveredTabId(trash.tabId, taken);
+  }
+  const name = tabNameOf(input.name ?? trash.name);
+  if (!name.ok) return name;
+  const position = input.position ?? (tabs.at(-1)?.position ?? -1) + 1;
+  if (!Number.isSafeInteger(position) || position < 0) return fail("validation", "tab_position_invalid");
+  const tab: TabRecord = {
+    artifactId,
+    tabId,
+    name: name.value,
+    position,
+    publishedSeq: 0,
+    currentRevisionId: null,
+  };
+  const restored = await store.restoreTabFromTrash({ artifactId, trashId: input.trashId, tab });
+  if (!restored.restored) {
+    if (restored.reason === "trash_missing") return fail("validation", "trash_missing");
+    if (restored.reason === "tab_exists") return fail("validation", "tab_exists");
+    return fail("concurrent_edit", "tab_restore_raced");
+  }
+  return ok(tab);
+}
+
+export { uniqueCopyTabId };
 
 const isDocContent = (content: DocumentDraftContent): content is DraftDocContent => "doc" in content;
 const isOpenedDoc = (opened: OpenedDraft): opened is OpenedDraftDoc => "doc" in opened;

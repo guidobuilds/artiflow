@@ -322,6 +322,46 @@ export const documentTabs = pgTable(
   ],
 );
 
+export const documentTabTrash = pgTable(
+  "documentTabTrash",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull(),
+    name: text("name").notNull(),
+    position: integer("position").notNull(),
+    formatVersion: integer("formatVersion").notNull(),
+    seq: integer("seq").notNull(),
+    state: jsonb("state").notNull(),
+    anchors: jsonb("anchors")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    anchorMap: jsonb("anchorMap")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    protectedNodes: jsonb("protectedNodes")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    deletedAt: date("deletedAt").notNull().defaultNow(),
+    deletedByUserId: text("deletedByUserId").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("documentTabTrash_artifactId_deletedAt_idx").on(table.artifactId, table.deletedAt),
+    check("documentTabTrash_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check("documentTabTrash_position_check", sql`${sql.identifier("position")} >= 0`),
+    check("documentTabTrash_seq_check", sql`${sql.identifier("seq")} >= 0`),
+    check("documentTabTrash_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
+    check("documentTabTrash_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
+    check("documentTabTrash_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
+    check(
+      "documentTabTrash_protectedNodes_array_check",
+      sql`jsonb_typeof(${sql.identifier("protectedNodes")}) = 'array'`,
+    ),
+  ],
+);
+
 export const documentDrafts = pgTable(
   "documentDrafts",
   {
@@ -341,6 +381,9 @@ export const documentDrafts = pgTable(
     protectedNodes: jsonb("protectedNodes")
       .notNull()
       .default(sql`'[]'::jsonb`),
+    provenance: jsonb("provenance")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     updatedByUserId: text("updatedByUserId").references(() => user.id, { onDelete: "set null" }),
     updatedAt: date("updatedAt").notNull().defaultNow(),
   },
@@ -359,6 +402,7 @@ export const documentDrafts = pgTable(
       "documentDrafts_protectedNodes_array_check",
       sql`jsonb_typeof(${sql.identifier("protectedNodes")}) = 'array'`,
     ),
+    check("documentDrafts_provenance_object_check", sql`jsonb_typeof(${sql.identifier("provenance")}) = 'object'`),
   ],
 );
 
@@ -768,6 +812,7 @@ export const artifactSchema = {
   artifactComments,
   documentOperations,
   documentTabs,
+  documentTabTrash,
   documentDrafts,
   documentV2Requests,
   documentConversionMaps,

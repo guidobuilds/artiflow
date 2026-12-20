@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 import { serve } from "@hono/node-server";
+import { validateDocV2State } from "@artiflow/domain/doc-v2";
+import { diffDocV2States } from "@artiflow/domain/doc-v2-editor";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
@@ -293,6 +295,68 @@ test(
         generation: { sessionId },
       });
       assert.equal(delivered.replayed, false);
+      const deliveredDraft = await draftRow(artifactId);
+      const validatedDraft = validateDocV2State(deliveredDraft.state);
+      assert.equal(validatedDraft.ok, true, JSON.stringify(validatedDraft));
+      if (!validatedDraft.ok) throw new Error("invalid delivered draft");
+      const deliveredNode = validatedDraft.value.doc.content.find((node) => node.attrs.nodeId === reservations[0]!.id);
+      assert.ok(deliveredNode !== undefined);
+      if (deliveredNode.type !== "paragraph") throw new Error("delivered node must be a paragraph");
+      const splitNodeId = `n_${"7".repeat(32)}`;
+      const splitNode = JSON.parse(JSON.stringify(deliveredNode)) as typeof deliveredNode;
+      splitNode.attrs.nodeId = splitNodeId;
+      const emptyTopNode = JSON.parse(JSON.stringify(deliveredNode)) as typeof deliveredNode;
+      emptyTopNode.content = [];
+      const splitContent = validatedDraft.value.doc.content.flatMap((node) =>
+        node === deliveredNode ? [emptyTopNode, splitNode] : [node],
+      );
+      const checkedTarget = validateDocV2State({
+        formatVersion: 2,
+        kind: "doc",
+        doc: { type: "doc", attrs: { schemaVersion: 1 }, content: splitContent },
+      });
+      assert.equal(checkedTarget.ok, true, JSON.stringify(checkedTarget));
+      if (!checkedTarget.ok) throw new Error("invalid split target");
+      const splitDiff = diffDocV2States(validatedDraft.value, checkedTarget.value, { tabId: "main" });
+      assert.equal(splitDiff.ok, true, splitDiff.ok ? "" : `${splitDiff.reason} ${splitDiff.detail ?? ""}`);
+      if (!splitDiff.ok) throw new Error("split diff failed");
+      const persistSplit = (operations: Parameters<typeof persistDocV2DocumentBatch>[0]["operations"]) =>
+        persistDocV2DocumentBatch({
+          store: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+          artifactId,
+          requestKey: `pdf-joint-split-${randomUUID()}`,
+          actor: {
+            authorId: owner.userId,
+            authorKind: "person",
+            surface: "web",
+            sessionId: "pdf-joint-web",
+            incarnation: "pdf-joint-web-1",
+            scopes: ["artifacts:read", "artifacts:write"],
+          },
+          operations,
+        });
+      const splitPersisted = await persistSplit([
+        { kind: "tab_batch", tabId: "main", baseSeq: deliveredDraft.seq, operations: splitDiff.operations },
+      ]);
+      assert.equal(splitPersisted.ok, true, JSON.stringify(splitPersisted));
+      const splitDraft = await draftRow(artifactId);
+      const typePersisted = await persistSplit([
+        {
+          kind: "tab_batch",
+          tabId: "main",
+          baseSeq: splitDraft.seq,
+          operations: [
+            {
+              op: "replace_range",
+              target: { nodeId: reservations[0]!.id },
+              start: 0,
+              end: 0,
+              content: [{ type: "text", text: "NUEVO INICIO PRIVADO" }],
+            },
+          ],
+        },
+      ]);
+      assert.equal(typePersisted.ok, true, JSON.stringify(typePersisted));
       await database.pool.query(
         `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
         [artifactId, reader.userId, owner.userId],
@@ -411,6 +475,7 @@ test(
       const genLink = (await createdLink.json()) as { token: string };
       const publicGenPdf = await pdfTextOf(`/api/share/${genLink.token}/export?format=pdf`);
       assert.equal(publicGenPdf.text.includes("Contenido entregado MCP."), true);
+      assert.equal(publicGenPdf.text.includes("NUEVO INICIO PRIVADO"), false, "public link PDF hides new start line");
       assert.equal(publicGenPdf.text.includes("Pendiente privado"), false, "public link PDF hides pending reservation");
       assert.equal(publicGenPdf.text.includes("[!pending]"), false);
       assert.equal(publicGenPdf.text.includes("NOTA-PRIVADA-MCP"), false);

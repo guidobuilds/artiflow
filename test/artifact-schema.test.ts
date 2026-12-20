@@ -38,6 +38,7 @@ const TABLES = [
   "artifactComments",
   "documentOperations",
   "documentTabs",
+  "documentTabTrash",
   "documentDrafts",
   "documentV2Requests",
   "documentConversionMaps",
@@ -192,6 +193,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["anchors", true],
       ["anchorMap", true],
       ["protectedNodes", true],
+      ["provenance", true],
       ["updatedByUserId", false],
       ["updatedAt", true],
     ],
@@ -225,6 +227,21 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["publishedSeq", true],
       ["currentRevisionId", false],
       ["createdAt", true],
+    ],
+    documentTabTrash: [
+      ["id", true],
+      ["artifactId", true],
+      ["tabId", true],
+      ["name", true],
+      ["position", true],
+      ["formatVersion", true],
+      ["seq", true],
+      ["state", true],
+      ["anchors", true],
+      ["anchorMap", true],
+      ["protectedNodes", true],
+      ["deletedAt", true],
+      ["deletedByUserId", false],
     ],
     documentBlocks: [
       ["artifactId", true],
@@ -374,6 +391,7 @@ test("owner, artifact and upload references cascade to their parents", () => {
     artifactAssets: ["artifactId", "artifacts", "id"],
     documentOperations: ["artifactId", "artifacts", "id"],
     documentTabs: ["artifactId", "artifacts", "id"],
+    documentTabTrash: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
     documentV2Requests: ["artifactId", "artifacts", "id"],
     documentConversionMaps: ["artifactId", "artifacts", "id"],
@@ -485,6 +503,7 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentDrafts_anchors_array_check",
     "documentDrafts_anchorMap_object_check",
     "documentDrafts_protectedNodes_array_check",
+    "documentDrafts_provenance_object_check",
   ]);
   assert.deepEqual(checkNames("documentV2Requests"), [
     "documentV2Requests_requestKey_check",
@@ -508,6 +527,7 @@ test("the document tables carry their sequence, author and result checks", () =>
   assert.equal(columnsOf("documentDrafts").get("anchors")?.hasDefault, true, "draft anchors default");
   assert.equal(columnsOf("documentDrafts").get("anchorMap")?.hasDefault, true, "draft anchorMap default");
   assert.equal(columnsOf("documentDrafts").get("protectedNodes")?.hasDefault, true, "draft protectedNodes default");
+  assert.equal(columnsOf("documentDrafts").get("provenance")?.hasDefault, true, "draft provenance default");
   assert.deepEqual([...DOCUMENT_AUTHOR_KINDS], ["person", "agent"]);
   assert.deepEqual([...DOCUMENT_OPERATION_RESULTS], ["applied", "rejected"]);
   assert.equal(DOCUMENT_FORMAT_VERSION, 1);
@@ -850,7 +870,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 39, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 41, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -858,7 +878,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [38, "0038_public_link_scope"],
+    [40, "0040_docs_v2_tab_trash"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -1316,5 +1336,32 @@ test("the 0036 migration hardens docs v2 provenance, kind and map checks without
     /^(DELETE|UPDATE|INSERT|TRUNCATE)\b/im.test(migration),
     false,
     "constraint hardening only, no data migration",
+  );
+});
+
+test("the 0040 migration only adds the tab trash table, its keys and its index", () => {
+  const sql0040 = readFileSync(new URL("0040_docs_v2_tab_trash.sql", drizzleDir), "utf8");
+  const statements = statementsOf(sql0040);
+  assert.equal(statements.length, 4);
+  assert.ok(statements[0]?.startsWith('CREATE TABLE "documentTabTrash" ('));
+  assert.ok(statements[1]?.includes('ALTER TABLE "documentTabTrash" ADD CONSTRAINT'));
+  assert.ok(statements[2]?.includes('ALTER TABLE "documentTabTrash" ADD CONSTRAINT'));
+  assert.ok(statements[3]?.startsWith('CREATE INDEX "documentTabTrash_artifactId_deletedAt_idx"'));
+  assert.equal(/^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(sql0040), false);
+  const snapshot = JSON.parse(readFileSync(new URL("meta/0040_snapshot.json", drizzleDir), "utf8")) as {
+    id: string;
+    prevId: string;
+    tables: Record<string, { columns?: Record<string, unknown> }>;
+  };
+  const provenance = JSON.parse(readFileSync(new URL("meta/0039_snapshot.json", drizzleDir), "utf8")) as {
+    id: string;
+    tables: Record<string, { columns?: Record<string, unknown> }>;
+  };
+  assert.equal(snapshot.prevId, provenance.id, "the 0040 snapshot chains onto the provenance 0039 snapshot");
+  assert.equal(Object.hasOwn(snapshot.tables, "public.documentTabTrash"), true);
+  assert.equal(
+    Object.hasOwn(provenance.tables["public.documentDrafts"]?.columns ?? {}, "provenance"),
+    true,
+    "the provenance snapshot keeps its draft provenance column",
   );
 });

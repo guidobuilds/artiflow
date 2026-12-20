@@ -869,6 +869,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         },
         resolveInternalRef: options.resolveInternalRef,
         resolveLink: options.resolveLink,
+        tabs: options.tabs,
+        allowedTabIds: options.allowedTabIds,
       });
       return pdf;
     };

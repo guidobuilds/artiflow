@@ -81,8 +81,10 @@ while you are typing, and the cursor never takes focus or changes your selection
 You can keep writing above, between and below the placeholders while the agent works. A live public
 link with generation shown follows the delivered sections: an agent's section appears as its batch
 lands, and a human correction to a block that was already delivered appears live instead of the
-deleted text. Text typed into a placeholder the agent never delivered, and paragraphs added outside
-delivered sections, stay out of the public generation view until an authorized publication. Signed-in
+deleted text. Splitting a delivered paragraph with Enter keeps both halves in the public generation view
+through edits, reload, undo, redo and closing. Text typed into a placeholder the agent never delivered,
+paragraphs added outside delivered sections, and a block made by joining a delivered block with a
+private one stay out of the public generation view until an authorized publication. Signed-in
 readers and collaborators keep the current authorized draft, and the owner and editors keep the
 reservation plan and private intent; pending labels and private intents never reach the public link.
 A delivered batch lands whole, so a section appears when the agent's batch arrives rather than
