@@ -105,6 +105,14 @@ import {
 } from "@artiflow/mcp-server/constants";
 import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 import {
+  docV2ApplyInput,
+  docV2ApplyOf,
+  docV2ReadInput,
+  docV2ReadOf,
+  type DocV2RefusalBody,
+  type DocV2WriteTransport,
+} from "./doc-v2-tools.ts";
+import {
   documentOpSchema,
   editAnnounceInputSchema,
   editAnnounceOutputSchema,
@@ -137,6 +145,9 @@ type DocumentRefusal = {
   currentProgressSeq?: number;
   status?: string;
   projection?: unknown;
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
 };
 
 class RollbackReply extends McpRollback<ToolReply> {}
@@ -172,6 +183,11 @@ const markdownVersionRefusal = (
     });
   return null;
 };
+const objectRecord = (value: unknown): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  if (typeof value === "object" && value !== null) for (const [key, entry] of Object.entries(value)) out[key] = entry;
+  return out;
+};
 const reply = pkgReply;
 const replyWith = pkgReplyWith;
 const versionStateOf = pkgVersionStateOf;
@@ -199,6 +215,7 @@ export type ArtifactToolOptions = {
   viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
+  docV2Write?: DocV2WriteTransport;
 };
 
 export function createArtifactTools(options: ArtifactToolOptions): (claims: McpClaims) => McpServer {
@@ -596,7 +613,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             title: row.title,
           });
           const version = drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
-          return replyWith(metadata as unknown as Record<string, unknown>, {
+          return replyWith(objectRecord(metadata), {
             external: ["title"],
             ...(version === undefined ? {} : { version }),
           });
@@ -643,7 +660,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Resume an artifact from its link",
         annotations: { readOnlyHint: true },
-        description: `Turn a viewer link a person pasted back into a usable reference: the artifact, pinned revision, artboard and page, reporting missing ones. link accepts the absolute viewer URL or the /artifact/<id> path with its query. Requires ${readScope}. Rules: howto topic "artifacts".`,
+        description: `Turn a pasted viewer link back into a reference: the artifact, pinned revision, artboard and page, reporting missing ones. link accepts the absolute URL or the /artifact/<id> path with its query. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           link: z.string().min(1).max(ARTIFACT_LINK_MAX_LENGTH),
         },
@@ -659,7 +676,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           const { error, message, ...extra } = outcome.refusal;
           return refusal(error, message, extra, recoveryFor("artifact_resolve_link", { error }, { artifactId: "" }));
         }
-        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+        return replyWith(objectRecord(outcome.value), {
           external: ["title", "target.frame.name", "target.page.name"],
         });
       },
@@ -669,7 +686,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_update_metadata",
       {
         title: "Rename an artifact",
-        description: `Change one artifact's title without creating a revision: bytes, sha256 and revision pointer stay as they are. expectedRevisionId refuses a concurrent commit; omit it to rename regardless. Returns the title, pointer and revision count. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Rename one artifact without creating a revision; expectedRevisionId refuses a concurrent commit. Returns title, pointer and revision count. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           title: z.string().min(1).max(200),
@@ -695,7 +712,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             result.reason,
             result.currentRevisionId ? { currentRevisionId: result.currentRevisionId } : {},
           );
-        return replyWith(result.value as unknown as Record<string, unknown>, { external: ["title"] });
+        return replyWith(objectRecord(result.value), { external: ["title"] });
       },
     );
 
@@ -885,6 +902,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       if (failure.currentProgressSeq !== undefined) detail.currentProgressSeq = failure.currentProgressSeq;
       if (failure.status !== undefined) detail.status = failure.status;
       if (failure.projection !== undefined) detail.projection = failure.projection;
+      if (failure.formatVersion !== undefined) detail.formatVersion = failure.formatVersion;
+      if (failure.expectedFormatVersion !== undefined) detail.expectedFormatVersion = failure.expectedFormatVersion;
+      if (failure.actualFormatVersion !== undefined) detail.actualFormatVersion = failure.actualFormatVersion;
       const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
       return refusal(
         error,
@@ -893,6 +913,18 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         context === undefined
           ? undefined
           : recoveryFor(context.tool, { error, message: failure.reason, ...detail }, context.request),
+      );
+    };
+    const docV2RefusalReply = (
+      body: DocV2RefusalBody,
+      context?: { tool: string; request: RecoveryRequest },
+    ): ToolReply => {
+      const { error, message, ...extra } = body;
+      return refusal(
+        error,
+        message,
+        extra,
+        context === undefined ? undefined : recoveryFor(context.tool, { error, message, ...extra }, context.request),
       );
     };
     const searchTextOf = (ops: readonly unknown[], opIndex: number | undefined): string | undefined => {
@@ -1005,7 +1037,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       let body = text;
       let tail = "";
       for (const proposal of proposals) {
-        const operation = proposal.op as unknown as Record<string, unknown>;
+        const operation = objectRecord(proposal.op);
         const mark = proposal.suggestionId;
         if (operation.op === "replace_block" && typeof operation.markdown === "string")
           body = `<ins s="${mark}">${trimBlockMarkdown(operation.markdown)}</ins><del s="${mark}">${body}</del>`;
@@ -1050,6 +1082,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       if (failure.currentProgressSeq !== undefined) detail.currentProgressSeq = failure.currentProgressSeq;
       if (failure.status !== undefined) detail.status = failure.status;
       if (failure.projection !== undefined) detail.projection = failure.projection;
+      if (failure.formatVersion !== undefined) detail.formatVersion = failure.formatVersion;
+      if (failure.expectedFormatVersion !== undefined) detail.expectedFormatVersion = failure.expectedFormatVersion;
+      if (failure.actualFormatVersion !== undefined) detail.actualFormatVersion = failure.actualFormatVersion;
       const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
       return refusal(error, failure.reason, detail);
     };
@@ -1124,7 +1159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_update",
       {
         title: "Update a generation session",
-        description: `Update one progressive session by artifactId or sessionId (tabId optional) in one atomic mutation: activity working|idle, intent set or clear, append or withdraw reservations, or cancel, fail, complete, resume. idempotencyKey replays the same payload and refuses a different one with request_payload_mismatch; expectedProgressSeq refuses with progress_seq_mismatch and currentProgressSeq. Returns the snapshot with replayed, reservationsAdded and reservationsWithdrawn. Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `Update a progressive session (activity, intent, reservations, lifecycle) by artifactId or sessionId with idempotencyKey. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationUpdateInputSchema.shape,
         outputSchema: generationSnapshotOutputSchema.extend({
           url: z.string().optional(),
@@ -1584,6 +1619,54 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
+      "document_v2_read",
+      {
+        title: "Read structured Docs v2 content",
+        annotations: { readOnlyHint: true },
+        description: `Selective Docs v2 read by tab: outline, nodes or explicit markdown projection with losses; section, nodeIds, range, pagination and guards; version refusals. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2ReadInput.shape,
+      },
+      async (input) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (backend.docV2Read === undefined)
+          return refusal("unavailable", "doc_v2_backend_unavailable", { artifactId: input.artifactId });
+        const outcome = await docV2ReadOf(
+          { readDraft: (call) => backend.docV2Read!(call) },
+          { ...input, caller: { userId: access.userId, scopes: claims.scopes } },
+        );
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return replyWith(outcome.value, {
+          external: ["blocks[].textPreview", "entries[].text", "entries[].plainText", "markdown"],
+        });
+      },
+    );
+    server.registerTool(
+      "document_v2_apply",
+      {
+        title: "Edit a Docs v2 draft granularly",
+        description: `Atomic granular Docs v2 edit: JSON B2 ops plus insert_markdown and replace_markdown via B7; partial set_attrs keeps omitted attrs and nodeId under guard; typed conflicts, replay, losses. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2ApplyInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        const outcome = await docV2ApplyOf(
+          options.docV2Write === undefined ? {} : { writeTransport: options.docV2Write },
+          { ...input, caller: { userId: access.userId, scopes: claims.scopes } },
+        );
+        if (!outcome.ok)
+          return docV2RefusalReply(outcome.refusal, {
+            tool: "document_v2_apply",
+            request: {
+              artifactId: input.artifactId,
+              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+            },
+          });
+        return reply(outcome.value);
+      },
+    );
+    server.registerTool(
       "document_suggest",
       {
         title: "Propose operations on a markdown document",
@@ -1923,7 +2006,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+        return replyWith(objectRecord(outcome.value), {
           external: ["frames[].name", "pages[].name", "delivery.notes"],
         });
       },
@@ -1969,7 +2052,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const outcome = await sceneSystemOf(backend, { artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+        return replyWith(objectRecord(outcome.value), {
           external: ["tokens[].name", "components[].name", "components[].entries[]"],
         });
       },
@@ -1995,7 +2078,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           elementId,
         });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
-        return replyWith(outcome.value as unknown as Record<string, unknown>, {
+        return replyWith(objectRecord(outcome.value), {
           external: [
             "frame.name",
             "frame.html",
@@ -2130,7 +2213,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     ): Promise<McpCommentDocument | ToolReply> => {
       if (!UUID_RE.test(artifactId))
         return refusal("invalid_artifact_id", "artifactId must be a canonical lowercase uuid (8-4-4-4-12 hex)");
-      const row = await commentDocument(query as unknown as McpExecutor, userId, artifactId, "owner", lock);
+      const row = await commentDocument(query, userId, artifactId, "owner", lock);
       if (!row) return refusal("not_found", "artifact_not_visible_to_owner");
       if (row.deletedAt) return refusal("gone", "artifact_deleted");
       return row;
@@ -2221,8 +2304,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           );
         }
         const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
-        const redact = (anchor: unknown): unknown => {
-          if (!isArtboardAnchor(anchor)) return anchor;
+        const redact = (anchor: unknown): AnyCommentAnchor | null => {
+          if (!isArtboardAnchor(anchor))
+            return typeof anchor === "object" && anchor !== null ? (anchor as AnyCommentAnchor) : null;
           return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
             ? redactArtboardAnchor(anchor)
             : anchor;
@@ -2484,9 +2568,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
 const serializeComment = (
   row: McpCommentRow,
   inheritedAnchor?: unknown,
-  redact: (anchor: unknown) => unknown = (anchor) => anchor,
+  redact: (anchor: unknown) => AnyCommentAnchor | null = (anchor) =>
+    typeof anchor === "object" && anchor !== null ? (anchor as AnyCommentAnchor) : null,
 ) => {
-  const anchor = redact(row.anchor ?? inheritedAnchor ?? null) as AnyCommentAnchor | null;
+  const anchor = redact(row.anchor ?? inheritedAnchor ?? null);
   return {
     id: row.id,
     parentId: row.parentId,

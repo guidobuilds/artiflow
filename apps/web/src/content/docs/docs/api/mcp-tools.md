@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 41 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 43 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,12 +10,12 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **41** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **43** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, sixteen work on a Markdown document in
-place (the draft, its tabs, its stored edit proposals and its download), four on a canvas scene, three
+Fourteen tools move artifact bytes, resolve or label an artifact, eighteen work on a Markdown document in
+place (the draft, its tabs, its stored edit proposals, its download and its structured Docs v2 surface), four on a canvas scene, three
 start, read and update a progressive generation session shared by documents and canvases, one
 announces where an agent is about to edit an existing artifact, one
 draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
@@ -40,10 +40,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the twenty-three mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, tab, scene and asset write                                                                                                                                   |
-| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the twenty-four mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs v2, tab, scene and asset write                                                                                                                                               |
+| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_v2_read`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -182,7 +182,7 @@ over the live routes tell a person watching that the agent is working, and a gen
 publishes the historical revision, so `published` stays `false` and `publishedSeq` and
 `currentRevisionId` do not move.
 
-## The 41 tools
+## The 43 tools
 
 | Tool                         | Scope             | What it does                                                             |
 | ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -207,6 +207,8 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 | `document_query`             | `artifacts:read`  | Find blocks by text, kind, or both                                       |
 | `document_diff`              | `artifacts:read`  | Compare two sequences of a document block by block                       |
 | `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                       |
+| `document_v2_read`           | `artifacts:read`  | Read a structured Docs v2 draft by tab, selector, range and page         |
+| `document_v2_apply`          | `artifacts:write` | Apply granular Docs v2 JSON and Markdown operations with guards          |
 | `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                        |
 | `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                      |
 | `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |
@@ -236,17 +238,18 @@ and the topic of rules it depends on, written as `Rules: howto topic "scenes".`.
 topics, so a description stays bounded and a client pays for the rules only when it writes. The
 listing adds a tenth entry that explains the `refusal.<code>` shape rather than a topic of rules.
 
-| Topic              | Covers                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------- |
-| `workflow`         | the working flow for each kind, and the five rules that keep the work honest                |
-| `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets                 |
-| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document           |
-| `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks           |
-| `progressive`      | required first creation, single-use reservations, append, partial delivery, close, recovery |
-| `artboard-editing` | element edits inside one inline artboard, digests and their refusals                        |
-| `design-system`    | tokens, components and their use across the artboards of one Design                         |
-| `comments`         | threads, their anchors, replies and resolution                                              |
-| `replies`          | how every reply and refusal is shaped                                                       |
+| Topic              | Covers                                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `workflow`         | the working flow for each kind, and the five rules that keep the work honest                                            |
+| `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets                                             |
+| `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document                                       |
+| `structured-docs`  | Docs v2 selective reads, guards, granular JSON and Markdown edits, partial attributes, versions and the write transport |
+| `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks                                       |
+| `progressive`      | required first creation, single-use reservations, append, partial delivery, close, recovery                             |
+| `artboard-editing` | element edits inside one inline artboard, digests and their refusals                                                    |
+| `design-system`    | tokens, components and their use across the artboards of one Design                                                     |
+| `comments`         | threads, their anchors, replies and resolution                                                                          |
+| `replies`          | how every reply and refusal is shaped                                                                                   |
 
 - `howto`: no arguments. Returns `{ topics: [{ id, summary }] }`, one entry per topic, plus one
   entry that explains the `refusal.<code>` shape a refusal points at. With `topic` it returns
@@ -1221,6 +1224,70 @@ they were.
 Like every other document call, all five require the document to be a Markdown document: any other kind
 refuses with `wrong_kind`, and a foreign artifact with `not_found`.
 
+## Docs v2 tools
+
+`document_v2_read` and `document_v2_apply` are the structured Docs v2 surface. They address a format 2
+document draft, while format 1 drafts and revisions keep the v1 document tools above. Passing a v1 draft
+answers `validation` / `version_mismatch` with `expectedFormatVersion: 2` and `actualFormatVersion: 1`,
+and an unknown format version answers `validation` / `unsupported_document_version` with its
+`formatVersion`; nothing degrades to Markdown.
+
+`document_v2_read` is read-only and accepts `artifactId`, optional `tabId`, `mode` (`outline` by default,
+`nodes` or `markdown`), `section`, `nodeIds`, `range`, `offset`, `limit`, `includeGuards` (default `true`),
+`includeAttrs` (default `true`). `outline` lists top-level blocks with `nodeId`, `type`, `level` for
+headings, `ordinal`, `pointer`, `textPreview`, `childCount` and `guard`, paginated in pages of at most 50
+and 65,536 bytes. `nodes` returns compact flat structural entries selected by `nodeIds` (each requested
+subtree), a `section` (heading title or nodeId, up to the next heading of the same or higher level), a
+half-open ordinal `range` or every node, with `attrs`, `text`/`marks`, `plainText`, parent and depth; each
+`guard` is the subtree guard `document_v2_apply` accepts. `offset` and `limit` page the selection; a
+response that would exceed 50 entries or 65,536 bytes refuses with `too_large` and its `maxBytes` and
+`observedBytes`. `mode: "markdown"` is the explicit B7 projection `{ markdown, losses }` for the whole tab
+or a section or top-level block range; losses are never hidden. Unknown ids answer `not_found` /
+`node_not_found`; an unknown section answers `not_found` / `unknown_section` with the `headings` list.
+Every reply carries `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and `versionState`.
+
+```json
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "baseSeq": 7,
+  "idempotencyKey": "release-notes-doc2-1",
+  "ops": [
+    { "op": "set_attrs", "node": { "nodeId": "n_0123456789abcdef0123456789abcdef" }, "attrs": { "level": 2 } },
+    {
+      "op": "replace_markdown",
+      "node": { "nodeId": "n_fedcba9876543210fedcba9876543210" },
+      "markdown": "Updated **paragraph**."
+    }
+  ]
+}
+```
+
+`document_v2_apply` applies one atomic batch against `baseSeq` and `idempotencyKey`. `ops` accepts the
+Doc v2 B2 operations on `nodeId` or `path` (`insert_nodes`, `move_node`, `copy_node`, `replace_node`,
+`delete_node`, `set_attrs`, `replace_range`, `format_range`, `split_node`, `merge_nodes` and the table
+row/column operations) and two Markdown operations: `insert_markdown` (`parent`, `index`, `markdown`)
+and `replace_markdown` (`node`, `markdown`), which convert the snippet through the B7 GFM adapter with
+fresh `n_` ids and reject unsupported constructs atomically. Markdown images must use an
+`artiflow-asset://<sha256>` locator or an asset resolver; conversion losses return in `losses`.
+`set_attrs` is a partial update: omitted attributes are kept from the validated current node, `nodeId` is
+preserved, and the complete attribute object is sent to the reducer with a fresh subtree guard. Any
+stale guard answers `guard_mismatch`, a missing node `node_not_found`, a duplicate id
+`duplicate_node_id`, a protected agent edit `block_protected`, and an empty Markdown snippet
+`validation` / `markdown_empty`. Every refusal writes nothing; a stale `baseSeq` answers `concurrent_edit`
+with `currentSeq`. Repeating the same key with the same payload answers `replayed: true` without
+advancing sequences; a different payload answers `request_payload_mismatch`. The compact reply carries
+`tabs` with `tabId`, `seq` and `digest`, `affectedTabIds`, `appliedOps`, `documentDigest`, `replayed` and
+`losses`.
+
+Writes use the scopes of the authenticated credential (`artifacts:write` for writes and replays,
+`artifacts:read` for reads and the write-side draft read), never client authorship, and run only through
+the shared room authority that serializes writers per artifact, persists once through the B4
+persistence contract and broadcasts the new draft state to open authenticated web clients. The server
+wires that authorized room transport by default; when a deployment omits it, `document_v2_apply`
+refuses with `unavailable` / `doc_v2_write_transport_required` and writes nothing. Only existing format
+2 drafts are writable, and creating new Docs v2 artifacts stays behind its separate controlled
+activation.
+
 ## Scene tools
 
 A `canvas` or `deck` artifact renders a **scene**: versioned JSON. A `deck` scene is frames with nodes,
@@ -1626,38 +1693,41 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `nested_reply`             | replied to a reply                                                                                    |
 | `reply_is_not_root`        | resolved or reopened a reply                                                                          |
 | `unknown_topic`            | `howto` with a topic id the server does not document                                                  |
+| `doc_invalid`              | a Docs v2 tree or operation failed validation; `pointer` and `nodeId` name the spot                   |
+| `unavailable`              | a capability this deployment did not wire, such as the Docs v2 write transport                        |
 | `storage`                  | a storage write failed; retry the chunk or the commit                                                 |
 | `error`                    | an unexpected transaction failure; not retryable as a conflict                                        |
 
 ## Limits
 
-| Limit                                     | Value                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------- |
-| One `artifact_write` call                 | 1,048,576 decoded bytes (1024 KiB)                                         |
-| Largest artifact                          | 16,777,216 bytes (16 MiB)                                                  |
-| Largest staged chunk                      | 1,048,576 decoded bytes, indices `0`–`15`                                  |
-| `contentBase64` length                    | at most 1,398,104 characters                                               |
-| Staging TTL                               | 60 minutes from upload creation                                            |
-| Operations per `artifact_edit_lines` call | 50                                                                         |
-| One `document_create` call                | 1,048,576 decoded bytes                                                    |
-| One `document_create` outline             | 20 sections, each intent 1–200 characters on one line                      |
-| One `document_read` window                | 20 blocks or 200 lines, and 65,536 bytes                                   |
-| One `document_query` reply                | 50 matches                                                                 |
-| Changes per `document_diff` reply         | 200                                                                        |
-| Operations per `document_apply` call      | 50                                                                         |
-| Operations per `document_suggest` call    | 50                                                                         |
-| Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one |
-| Scene revision                            | one per `scene_apply` batch, published when the batch applies              |
-| One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                         |
-| One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                          |
-| Operations per `scene_apply` call         | 50                                                                         |
-| Tokens per design system                  | 60                                                                         |
-| Components per design system              | 24                                                                         |
-| Element presets per component             | 20                                                                         |
-| Components bound to one artboard          | 8                                                                          |
-| One `asset_upload` payload                | 1,569,792 raw bytes (2,093,056 base64 characters)                          |
-| Comment body / quote                      | 4000 / 2000 Unicode characters                                             |
-| MCP request body                          | 2 MiB                                                                      |
+| Limit                                     | Value                                                                        |
+| ----------------------------------------- | ---------------------------------------------------------------------------- |
+| One `artifact_write` call                 | 1,048,576 decoded bytes (1024 KiB)                                           |
+| Largest artifact                          | 16,777,216 bytes (16 MiB)                                                    |
+| Largest staged chunk                      | 1,048,576 decoded bytes, indices `0`–`15`                                    |
+| `contentBase64` length                    | at most 1,398,104 characters                                                 |
+| Staging TTL                               | 60 minutes from upload creation                                              |
+| Operations per `artifact_edit_lines` call | 50                                                                           |
+| One `document_create` call                | 1,048,576 decoded bytes                                                      |
+| One `document_create` outline             | 20 sections, each intent 1–200 characters on one line                        |
+| One `document_read` window                | 20 blocks or 200 lines, and 65,536 bytes                                     |
+| One `document_query` reply                | 50 matches                                                                   |
+| Changes per `document_diff` reply         | 200                                                                          |
+| Operations per `document_apply` call      | 50                                                                           |
+| One `document_v2_read` window             | 50 entries or blocks, and 65,536 bytes (262,144 bytes of projected Markdown) |
+| Operations per `document_suggest` call    | 50                                                                           |
+| Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one   |
+| Scene revision                            | one per `scene_apply` batch, published when the batch applies                |
+| One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                           |
+| One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                            |
+| Operations per `scene_apply` call         | 50                                                                           |
+| Tokens per design system                  | 60                                                                           |
+| Components per design system              | 24                                                                           |
+| Element presets per component             | 20                                                                           |
+| Components bound to one artboard          | 8                                                                            |
+| One `asset_upload` payload                | 1,569,792 raw bytes (2,093,056 base64 characters)                            |
+| Comment body / quote                      | 4000 / 2000 Unicode characters                                               |
+| MCP request body                          | 2 MiB                                                                        |
 
 The single-call cap and the artifact cap are different limits on purpose:
 `artifact_write` keeps one tool argument bounded to a single chunk, while an artifact itself may

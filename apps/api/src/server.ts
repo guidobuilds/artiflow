@@ -16,6 +16,7 @@ import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { postgresDocV2Store } from "./adapters/postgres/doc-v2-store.ts";
+import { wrapDocV2PersistenceMetadata } from "./domain/documents/doc-v2-tool-transport.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
 
@@ -58,7 +59,12 @@ try {
 const holder = createAuthHolder({ config, database });
 const access = await holder.snapshot();
 
-const app = createApiApp({ config, database, store, auth: holder });
+const rooms = createRooms({
+  store: drizzleDocumentStore(database),
+  artifactStore: store,
+  docV2Persistence: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+});
+const app = createApiApp({ config, database, store, auth: holder, docV2Rooms: rooms });
 
 const server = serve(
   {
@@ -82,11 +88,6 @@ const server = serve(
   },
 );
 
-const rooms = createRooms({
-  store: drizzleDocumentStore(database),
-  artifactStore: store,
-  docV2Persistence: postgresDocV2Store(database),
-});
 const collab = attachCollabServer({
   server,
   rooms,

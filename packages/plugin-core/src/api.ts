@@ -114,6 +114,27 @@ export type DocumentApplyInput = {
   generation?: GenerationBlock;
 };
 
+export type DocV2ReadInput = {
+  artifactId: string;
+  tabId?: string;
+  mode?: "outline" | "nodes" | "markdown";
+  section?: string;
+  nodeIds?: string[];
+  range?: { start: number; end: number };
+  offset?: number;
+  limit?: number;
+  includeGuards?: boolean;
+  includeAttrs?: boolean;
+};
+
+export type DocV2ApplyInput = {
+  artifactId: string;
+  tabId?: string;
+  baseSeq: number;
+  idempotencyKey: string;
+  ops: Record<string, unknown>[];
+};
+
 export type SceneApplyInput = {
   artifactId: string;
   baseSeq: number;
@@ -174,6 +195,11 @@ const messages: Record<string, string> = {
   generation_session_id_mismatch: "generation_session_id_mismatch",
   generation_kind_mismatch: "generation_kind_mismatch",
   generation_not_active: "generation_not_active",
+  version_mismatch: "this tool expects another document format version",
+  unsupported_document_version: "the stored document declares an unknown format version",
+  doc_invalid: "the Docs v2 tree failed validation",
+  doc_v2_write_transport_required:
+    "Docs v2 writes need an authorized transport and are not enabled on this instance yet",
 };
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -402,6 +428,39 @@ export function createArtifactApi(options: ArtifactApiOptions) {
       };
       return objectReply(
         await send(`/artifacts/${encodeURIComponent(input.artifactId)}/document/apply`, {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      );
+    },
+
+    async docV2Read(input: DocV2ReadInput): Promise<Record<string, unknown>> {
+      const params = new URLSearchParams();
+      if (input.tabId !== undefined) params.set("tabId", input.tabId);
+      if (input.mode !== undefined) params.set("mode", input.mode);
+      if (input.section !== undefined) params.set("section", input.section);
+      if (input.nodeIds !== undefined) params.set("nodeIds", input.nodeIds.join(","));
+      if (input.range !== undefined) {
+        params.set("rangeStart", String(input.range.start));
+        params.set("rangeEnd", String(input.range.end));
+      }
+      if (input.offset !== undefined) params.set("offset", String(input.offset));
+      if (input.limit !== undefined) params.set("limit", String(input.limit));
+      if (input.includeGuards !== undefined) params.set("includeGuards", String(input.includeGuards));
+      if (input.includeAttrs !== undefined) params.set("includeAttrs", String(input.includeAttrs));
+      const query = params.size === 0 ? "" : `?${params.toString()}`;
+      return objectReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/doc-v2/read${query}`));
+    },
+
+    async docV2Apply(input: DocV2ApplyInput): Promise<Record<string, unknown>> {
+      const body = {
+        ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+        baseSeq: input.baseSeq,
+        idempotencyKey: input.idempotencyKey,
+        ops: input.ops,
+      };
+      return objectReply(
+        await send(`/artifacts/${encodeURIComponent(input.artifactId)}/doc-v2/apply`, {
           method: "POST",
           body: JSON.stringify(body),
         }),

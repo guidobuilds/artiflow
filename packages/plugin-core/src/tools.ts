@@ -7,6 +7,8 @@ import {
   type ArtifactApi,
   type CommentReferenceInput,
   type DocumentApplyInput,
+  type DocV2ApplyInput,
+  type DocV2ReadInput,
   type EditLinesInput,
   type GenerationGetInput,
   type GenerationStartInput,
@@ -40,6 +42,8 @@ const REQUIRED_SCOPE: Record<string, string> = {
   reply_comment: "comments:write",
   resolve_comment: "comments:write",
   unresolve_comment: "comments:write",
+  document_v2_read: "artifacts:read",
+  document_v2_apply: "artifacts:write",
 };
 
 export async function executeArtifactTool(
@@ -96,6 +100,10 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
       return api.generationUpdate(input as GenerationUpdateInput);
     case "document_apply":
       return api.documentApply(input as DocumentApplyInput);
+    case "document_v2_read":
+      return api.docV2Read(input as DocV2ReadInput);
+    case "document_v2_apply":
+      return api.docV2Apply(input as DocV2ApplyInput);
     case "scene_outline":
       return api.sceneOutline(input as SceneOutlineInput);
     case "scene_read":
@@ -151,6 +159,7 @@ export const documentApplyInputSchema: GenerationJsonObject = {
 };
 
 export { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
+export { docV2ApplyInputSchema, docV2ReadInputSchema } from "@artiflow/mcp-server/doc-v2-tools";
 export { sceneApplyInputSchema, sceneOutlineInputSchema, sceneReadInputSchema } from "@artiflow/mcp-server/scene-tools";
 export { commentAnchorJsonSchema } from "@artiflow/mcp-server/comment-tools";
 export { COMMENT_ANCHOR_KINDS } from "@artiflow/contracts/comments";

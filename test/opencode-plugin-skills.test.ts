@@ -127,7 +127,7 @@ for (const name of SKILLS) {
 
   test(`registered ${name} only names tools the plugin actually exposes`, () => {
     const content = readFileSync(pluginSkill(name), "utf8");
-    const named = [...content.matchAll(/artiflow_[a-z][a-z_]*/g)].map((match) => match[0]);
+    const named = [...content.matchAll(/artiflow_[a-z][a-z0-9_]*/g)].map((match) => match[0]);
     assert.ok(named.length > 0, `${name} names no native tool`);
     assert.deepEqual(
       [...new Set(named)].filter((tool) => !NATIVE_TOOLS.includes(tool)),

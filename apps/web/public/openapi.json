@@ -2098,6 +2098,376 @@
         }
       }
     },
+    "/artifacts/{artifactId}/doc-v2/read": {
+      "get": {
+        "operationId": "readDocV2Draft",
+        "summary": "Read a Docs v2 draft selectively",
+        "description": "Reads a format 2 document draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A v1 draft refuses with version_mismatch and an unknown version with unsupported_document_version.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tabId",
+            "in": "query",
+            "required": false,
+            "description": "Tab id to read. Defaults to main.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "description": "outline, nodes or markdown. Defaults to outline.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "outline",
+                "nodes",
+                "markdown"
+              ]
+            }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "description": "Heading title or nodeId selecting a section.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeIds",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated node ids selecting their subtrees.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rangeStart",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive range start: node ordinal in nodes mode or top-level block index in outline and markdown modes.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rangeEnd",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive range end paired with rangeStart.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Pagination offset over the selected entries or blocks.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Pagination limit, 1 to 50 entries or blocks.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeGuards",
+            "in": "query",
+            "required": false,
+            "description": "Set to false to omit subtree guards.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeAttrs",
+            "in": "query",
+            "required": false,
+            "description": "Set to false to omit node attributes.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The selected structured entries or Markdown projection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocV2Read"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A selector, version or range is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, tab, node or section is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft is not format 2 or its stored tree is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/doc-v2/apply": {
+      "post": {
+        "operationId": "applyDocV2Operations",
+        "summary": "Apply granular Docs v2 operations",
+        "description": "Applies one atomic batch of granular Docs v2 operations under baseSeq and idempotencyKey: JSON Doc v2 operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc_v2_write_transport_required and writes nothing.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The base sequence, idempotency key and granular operations, including Markdown operations.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocV2ApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The compact applied batch summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocV2Apply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or an operation is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, tab or node is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The base sequence is stale, the guard does not match, the key conflicts or the document version differs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docs v2 writes need an authorized transport that is not configured on this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/artifacts/{artifactId}/document/apply": {
       "post": {
         "operationId": "applyDocumentOperations",
@@ -9818,6 +10188,169 @@
           "blocks",
           "deletedBlocks",
           "notices"
+        ],
+        "additionalProperties": {}
+      },
+      "DocV2Read": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "formatVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "digest": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "formatVersion",
+          "schemaVersion",
+          "seq",
+          "digest",
+          "mode"
+        ],
+        "additionalProperties": {}
+      },
+      "DocV2ApplyRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "baseSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+          },
+          "ops": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "Granular operations: doc-v2 B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes."
+          }
+        },
+        "required": [
+          "baseSeq",
+          "idempotencyKey",
+          "ops"
+        ],
+        "additionalProperties": false
+      },
+      "DocV2Apply": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "formatVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "baseSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "requestKey": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "appliedOps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "affectedTabIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "documentDigest": {
+            "type": "string"
+          },
+          "losses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "formatVersion",
+          "schemaVersion",
+          "baseSeq",
+          "requestKey",
+          "replayed",
+          "appliedOps",
+          "tabs",
+          "affectedTabIds",
+          "documentDigest",
+          "losses"
         ],
         "additionalProperties": {}
       },

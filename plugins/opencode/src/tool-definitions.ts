@@ -1,6 +1,8 @@
 import { ARTIFACT_KINDS } from "@artiflow/domain/kinds";
 import {
   commentAnchorJsonSchema,
+  docV2ApplyInputSchema,
+  docV2ReadInputSchema,
   documentApplyInputSchema,
   generationGetInputSchema,
   generationStartInputSchema,
@@ -137,6 +139,20 @@ export const toolDefinitions: ToolDefinition[] = [
       "Apply one atomic batch of typed document operations to an owned markdown document: replace_text, insert_text, delete_range, append_blocks, replace_document, replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read; a stale baseSeq refuses with concurrent_edit and currentSeq, and idempotencyKey makes the same batch replay instead of applying twice. When the document holds an active generation session include generation: { sessionId, nextIntent?, close? }: only replace_block operations on distinct live pending reservation block ids are accepted, each reservation completes once, nextIntent and close travel in this request and the reply adds stored plus generation with completedReservationIds and remaining. A refused batch writes nothing and names unavailable and remaining; omit a withdrawn reservation and retry only the pending ones without recreating or renaming. Deliver each section as soon as it is ready, in a batch of one or several ready reservations (for example 1+2+1); never hold ready sections back for one giant final batch. Read howto topic documents and progressive.",
     properties: documentApplyInputSchema.properties,
     required: documentApplyInputSchema.required,
+  },
+  {
+    name: "document_v2_read",
+    description:
+      "Read one owned Docs v2 draft selectively by tab: outline mode by default, nodes by nodeIds, heading section, ordinal range and pagination with subtree guards, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence and digest. v1 drafts refuse with validation/version_mismatch and unknown versions with validation/unsupported_document_version; v1 documents keep get_markdown and edit_lines. Read-only. Read howto topic structured-docs.",
+    properties: docV2ReadInputSchema.properties,
+    required: docV2ReadInputSchema.required,
+  },
+  {
+    name: "document_v2_apply",
+    description:
+      "Apply one atomic batch of granular Docs v2 operations against baseSeq and idempotencyKey: JSON Doc v2 operations plus insert_markdown and replace_markdown converted through B7. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Returns compact sequence, digest, replay and markdown losses; a stale baseSeq refuses with concurrent_edit and currentSeq, and a stale guard with guard_mismatch. Requires an authorized room write transport; when none is configured it refuses with unavailable/doc_v2_write_transport_required and writes nothing. Read howto topic structured-docs.",
+    properties: docV2ApplyInputSchema.properties,
+    required: docV2ApplyInputSchema.required,
   },
   {
     name: "add_comment",
