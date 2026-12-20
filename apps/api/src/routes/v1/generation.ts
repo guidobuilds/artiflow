@@ -9,15 +9,22 @@ import type { DocumentOperation } from "@artiflow/domain/document-operations";
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
+import type { GenerationDocV2Support } from "../../domain/generation/service.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 
-type Options = { database: Database; store: ArtifactStore; publicOrigin?: string };
+type Options = {
+  database: Database;
+  store: ArtifactStore;
+  publicOrigin?: string;
+  docV2Generation?: GenerationDocV2Support;
+};
 
-const STATUS_BY_ERROR: Record<string, 400 | 401 | 404 | 409 | 413 | 500> = {
+const STATUS_BY_ERROR: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500> = {
   validation: 400,
+  forbidden: 403,
   invalid_request: 400,
   invalid_operation: 400,
   invalid_scene: 400,
@@ -109,8 +116,13 @@ const generationUnavailable = (c: Context, artifactId?: string): Response =>
     500,
   );
 
-export function createGenerationV1App({ database, store, publicOrigin }: Options): Hono {
-  const backend = createMcpBackend(database, store);
+export function createGenerationV1App({ database, store, publicOrigin, docV2Generation }: Options): Hono {
+  const backend = createMcpBackend(
+    database,
+    store,
+    undefined,
+    docV2Generation === undefined ? {} : { docV2Generation },
+  );
   const generationStore = drizzleGenerationStore(database);
   const viewerUrl =
     publicOrigin === undefined
@@ -184,6 +196,7 @@ export function createGenerationV1App({ database, store, publicOrigin }: Options
       ownerId: principal.userId,
       sessionId: session.id,
       idempotencyKey: parsed.data.idempotencyKey,
+      scopes: principal.scopes,
       ...(parsed.data.expectedProgressSeq === undefined
         ? {}
         : { expectedProgressSeq: parsed.data.expectedProgressSeq }),

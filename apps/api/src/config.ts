@@ -36,6 +36,7 @@ export type AppConfig = {
   authSecret: string;
   authProviders: SocialProviders;
   secretEncryptionKey?: SecretKey | null;
+  docV2NewDocs?: boolean;
   databaseUrl: string;
   storage: StorageConfig;
 };
@@ -364,6 +365,12 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     }
   }
 
+  const docV2NewDocsValue = (env.ARTIFLOW_DOC_V2_NEW_DOCS ?? "").trim();
+  if (docV2NewDocsValue !== "" && docV2NewDocsValue !== "0" && docV2NewDocsValue !== "1") {
+    fail("ARTIFLOW_DOC_V2_NEW_DOCS must be 1 or 0 (or unset for the default off).");
+  }
+  const docV2NewDocs = docV2NewDocsValue === "1";
+
   const databaseUrl = read(env, "DATABASE_URL") ?? "";
   if (!databaseUrl.startsWith("postgres://") && !databaseUrl.startsWith("postgresql://")) {
     fail("DATABASE_URL must be a postgres:// connection string.");
@@ -383,6 +390,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     authSecret,
     authProviders,
     secretEncryptionKey,
+    docV2NewDocs,
     databaseUrl,
     storage: driver === "s3" ? s3StorageOf(env, nodeEnv) : localStorageOf(env),
   };

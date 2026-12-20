@@ -23,6 +23,7 @@ import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderShareMarkdown } from "../viewer/views/markdown.ts";
+import { renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -335,16 +336,19 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactId: string;
       tabId: string;
       includeAnnouncement: boolean;
+      publicView?: boolean;
       authorize: () => Promise<boolean>;
       headers?: Record<string, string>;
     },
   ): Promise<Response> => {
     const includeAnnouncement = input.includeAnnouncement;
+    const publicView = input.publicView === true;
     const initial = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: input.ownerId,
       artifactId: input.artifactId,
       tabId: input.tabId,
       includeAnnouncement,
+      publicView,
     });
     if (!initial.ok) return failureResponse(c, initial, input.headers ?? liveJsonHeaders);
     if (!(await input.authorize())) return c.json({ error: "not_found" }, 404, input.headers ?? liveJsonHeaders);
@@ -357,6 +361,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
           artifactId: input.artifactId,
           tabId: input.tabId,
           includeAnnouncement,
+          publicView,
         }),
       signal: c.req.raw.signal,
       pollIntervalMs,
@@ -445,6 +450,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactOwnerId: access.ownerId,
       artifactId: access.artifactId,
       tabId,
+      publicView: true,
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
@@ -461,6 +467,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactOwnerId: access.ownerId,
       artifactId: access.artifactId,
       tabId,
+      publicView: true,
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     const shareable = snapshot.value.shareable;
@@ -504,6 +511,20 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       );
     }
     if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    if (shareable.formatVersion === 2 && "doc" in shareable) {
+      const rendered = renderDocV2Reading({ formatVersion: 2, kind: "doc", doc: shareable.doc }, { mode: "screen" });
+      if (!rendered.ok) return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
+      return c.json(
+        {
+          progressSeq: snapshot.value.progressSeq,
+          shareableSeq: snapshot.value.shareableSeq,
+          current,
+          html: rendered.value.html,
+        },
+        200,
+        liveJsonHeaders,
+      );
+    }
     return c.json(
       {
         progressSeq: snapshot.value.progressSeq,
@@ -527,6 +548,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       artifactId: access.artifactId,
       tabId,
       includeAnnouncement: announcementVisibleTo(null, access.ownerId),
+      publicView: true,
       authorize: async () => (await publicOwner(token)) !== null,
     });
   });

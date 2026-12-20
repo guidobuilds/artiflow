@@ -109,6 +109,7 @@ export type GenerationStore = {
   releaseRequest(input: { ownerId: string; operation: GenerationRequestOperation; key: string }): Promise<void>;
   createSession(input: GenerationCreateSessionInput): Promise<GenerationCreateSessionOutcome>;
   readSession(input: { lookup: GenerationSessionLookup; ownerId: string }): Promise<GenerationSessionRecord | null>;
+  readSessionByArtifact?(input: { artifactId: string; tabId: string }): Promise<GenerationSessionRecord | null>;
   mutateSession(input: GenerationSessionMutationInput): Promise<GenerationSessionOutcome>;
   claimBatch(input: {
     sessionId: string;

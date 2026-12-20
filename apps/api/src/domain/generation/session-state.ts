@@ -2,6 +2,7 @@ import {
   GENERATION_PLAN_MAX_RESERVATIONS,
   generationFailure,
   generationIntentEquals,
+  isShareableDocV2,
   type GenerationActivity,
   type GenerationCurrentIntent,
   type GenerationFailure,
@@ -50,6 +51,7 @@ export const snapshotOf = (session: GenerationSessionRecord): GenerationSnapshot
   artifactId: session.artifactId,
   tabId: session.tabId,
   kind: session.kind,
+  ...(isShareableDocV2(session.shareable) ? { formatVersion: 2 as const } : {}),
   title: session.title,
   status: session.status,
   activity: session.activity,
@@ -275,6 +277,7 @@ export function nextGenerationLifecycle(
   current: GenerationSessionRecord,
   action: GenerationLifecycleAction,
   now: Date,
+  options: { withdrawPendingOnComplete?: boolean } = {},
 ): GenerationSessionTransition {
   if (action === "cancel") {
     if (current.status === "cancelled") return noop();
@@ -292,7 +295,16 @@ export function nextGenerationLifecycle(
     if (current.status === "completed") return noop();
     if (current.status === "cancelled") return stateConflict(current, "generation_cancelled");
     if (current.status === "failed") return stateConflict(current, "generation_failed");
-    return write(closedSession(current, "completed", now));
+    const closed = closedSession(current, "completed", now);
+    if (options.withdrawPendingOnComplete !== true) return write(closed);
+    return write({
+      ...closed,
+      reservations: closed.reservations.map((reservation) =>
+        reservation.state === "pending"
+          ? { ...copyPlacement(reservation), state: "withdrawn" as const }
+          : copyPlacement(reservation),
+      ),
+    });
   }
   if (current.status === "cancelled") return stateConflict(current, "generation_cancelled");
   if (current.status === "completed") return stateConflict(current, "generation_already_completed");
@@ -322,6 +334,8 @@ export type GenerationDeliveryCompletion = {
   nextIntent: { present: boolean; value: GenerationCurrentIntent | null };
   close: boolean;
   shareable: GenerationShareable;
+  withdrawnReservationIds?: readonly string[];
+  withdrawRemainingOnClose?: boolean;
 };
 
 export function nextGenerationDelivery(
@@ -334,10 +348,14 @@ export function nextGenerationDelivery(
   if (delivery.close && delivery.nextIntent.present && delivery.nextIntent.value !== null)
     return refuse(generationFailure("validation", "close_conflicts_with_intent"));
   const completedSet = new Set(delivery.completedReservationIds);
+  const withdrawnSet = new Set(delivery.withdrawnReservationIds ?? []);
   const reservations = current.reservations.map((reservation) => {
     const copy = copyPlacement(reservation);
-    if (!completedSet.has(reservation.id)) return copy;
-    return { ...copy, state: "completed" as const };
+    if (completedSet.has(reservation.id)) return { ...copy, state: "completed" as const };
+    if (withdrawnSet.has(reservation.id)) return { ...copy, state: "withdrawn" as const };
+    if (delivery.withdrawRemainingOnClose === true && delivery.close && reservation.state === "pending")
+      return { ...copy, state: "withdrawn" as const };
+    return copy;
   });
   let intent: GenerationCurrentIntent | null = current.currentIntent;
   if (delivery.close) intent = null;

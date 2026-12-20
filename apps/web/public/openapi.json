@@ -9327,6 +9327,26 @@
                     "h"
                   ],
                   "additionalProperties": false
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "paragraph",
+                    "heading",
+                    "blockquote",
+                    "bulletList",
+                    "orderedList",
+                    "taskList",
+                    "codeBlock",
+                    "mermaidBlock",
+                    "mathBlock",
+                    "table"
+                  ]
+                },
+                "level": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
                 }
               },
               "required": [
@@ -9473,6 +9493,26 @@
                             "h"
                           ],
                           "additionalProperties": false
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "paragraph",
+                            "heading",
+                            "blockquote",
+                            "bulletList",
+                            "orderedList",
+                            "taskList",
+                            "codeBlock",
+                            "mermaidBlock",
+                            "mathBlock",
+                            "table"
+                          ]
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 6
                         }
                       },
                       "required": [
@@ -10264,6 +10304,46 @@
               "additionalProperties": {}
             },
             "description": "Granular operations: doc-v2 B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes."
+          },
+          "generation": {
+            "description": "Progressive Docs v2 generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active v2 session.",
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "nextIntent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "reservationId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "close": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sessionId"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

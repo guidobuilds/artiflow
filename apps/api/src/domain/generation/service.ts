@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
+import { createDocV2SubtreeGuard, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { indexStateNodes, type DocV2TabOperation } from "@artiflow/domain/doc-v2-operations";
 import { sceneBytes, validateSceneV2 } from "@artiflow/domain/scene";
+import type { DocV2WriteTransport, DocV2WriteTransportInput } from "@artiflow/mcp-server/doc-v2-tools";
 
 import {
   applyOperations,
@@ -44,6 +47,7 @@ import {
   type GenerationTargetDescriptor,
   type GenerationUnavailable,
   type NormalizedGenerationMutation,
+  type ShareableDocV2,
 } from "./model.ts";
 import {
   hasPendingReservations,
@@ -56,6 +60,17 @@ import {
   snapshotOf,
 } from "./session-state.ts";
 import { buildInitialShareableDocument, buildInitialShareableScene, initialCanvasScene } from "./shareable.ts";
+import {
+  applyDocV2TabOperationsForGeneration,
+  buildDocV2ProgressiveState,
+  deterministicNodeId,
+  docV2GenerationPayloadDigest,
+  docV2GenerationRequestKey,
+  docV2PlaceholderNode,
+  isDocV2GenerationSession,
+  projectDocV2Shareable,
+  subtreeDigestOf,
+} from "./doc-v2.ts";
 import type {
   EditAnnouncementStore,
   GenerationRequestClaim,
@@ -85,12 +100,26 @@ export type GenerationArtifactPort = {
   discard(input: { artifactId: string; storageKey: string }): Promise<void>;
 };
 
+export type GenerationDocV2Support = {
+  enabled: boolean;
+  createArtifact(input: {
+    ownerId: string;
+    artifactId: string;
+    title: string;
+    state: DocV2State;
+    tabId: string;
+    now: Date;
+  }): Promise<GenerationArtifactCreateResult>;
+  writeTransport?: DocV2WriteTransport;
+};
+
 export type GenerationPorts = {
   store: GenerationStore;
   documents: DocumentStore;
   artifactStore: ArtifactStore;
   artifacts: GenerationArtifactPort;
   announcements?: EditAnnouncementStore;
+  docV2?: GenerationDocV2Support;
   now?: () => Date;
   newId?: () => string;
 };
@@ -103,7 +132,12 @@ export type StartGenerationInput = {
   kind: string;
   title: string;
   tabId?: string;
-  outline?: readonly { label: string; placement?: GenerationReservationPlacement }[];
+  outline?: readonly {
+    label: string;
+    placement?: GenerationReservationPlacement;
+    type?: string;
+    level?: number;
+  }[];
 };
 
 export type ReadGenerationInput = {
@@ -114,7 +148,15 @@ export type ReadGenerationInput = {
 export type GenerationMutationInput =
   | { kind: "activity"; activity: string }
   | { kind: "intent"; intent: GenerationCurrentIntent | null }
-  | { kind: "append"; reservations: readonly { label: string; placement?: GenerationReservationPlacement }[] }
+  | {
+      kind: "append";
+      reservations: readonly {
+        label: string;
+        placement?: GenerationReservationPlacement;
+        type?: string;
+        level?: number;
+      }[];
+    }
   | { kind: "withdraw"; reservationIds: readonly string[] }
   | { kind: "cancel" }
   | { kind: "fail" }
@@ -127,6 +169,7 @@ export type UpdateGenerationInput = {
   idempotencyKey?: string;
   expectedProgressSeq?: number;
   mutation: GenerationMutationInput;
+  callerScopes?: readonly string[];
 };
 
 export type GenerationUpdateValue = {
@@ -246,6 +289,243 @@ const discardQuietly = async (
   }
 };
 
+const transportFailureToGeneration = (failure: {
+  kind: string;
+  reason: string;
+  currentSeq?: number;
+  retryable?: boolean;
+  status?: string;
+}): GenerationFailure => {
+  const kind =
+    failure.kind === "forbidden"
+      ? "forbidden"
+      : failure.kind === "not_found"
+        ? "not_found"
+        : failure.kind === "validation"
+          ? "validation"
+          : failure.kind === "concurrent_edit"
+            ? "conflict"
+            : failure.kind === "operation_rejected"
+              ? "operation_rejected"
+              : failure.kind === "request_payload_mismatch"
+                ? "request_payload_mismatch"
+                : "error";
+  return generationFailure(kind, failure.reason, {
+    ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
+    ...(failure.kind === "concurrent_edit" || failure.retryable === true ? { retryable: true } : {}),
+  });
+};
+
+const docV2LiveDraft = async (
+  ports: GenerationPorts,
+  session: GenerationSessionRecord,
+): Promise<GenerationResult<{ seq: number; state: DocV2State }>> => {
+  const draft = await ports.documents.readDraft?.(session.artifactId, session.tabId);
+  if (draft === null || draft === undefined) return generationFailure("not_found", "draft_not_found");
+  if (draft.formatVersion !== 2) {
+    if (draft.formatVersion === 1) return generationFailure("validation", "version_mismatch");
+    return generationFailure("validation", "unsupported_document_version");
+  }
+  const validated = validateDocV2State(draft.state, { tabId: session.tabId });
+  if (!validated.ok) return generationFailure("validation", validated.error.reason);
+  return generationOk({ seq: draft.seq, state: validated.value });
+};
+
+const writeDocV2GenerationOps = async (
+  ports: GenerationPorts,
+  session: GenerationSessionRecord,
+  input: {
+    callerScopes?: readonly string[];
+    requestKey: string;
+    baseSeq: number;
+    operations: readonly DocV2TabOperation[];
+    toolInputDigest: string;
+  },
+): Promise<GenerationResult<{ seq: number }>> => {
+  const transport = ports.docV2?.writeTransport;
+  if (transport === undefined) return generationFailure("error", "doc_v2_write_transport_required");
+  const payload: DocV2WriteTransportInput = {
+    artifactId: session.artifactId,
+    tabId: session.tabId,
+    baseSeq: input.baseSeq,
+    requestKey: input.requestKey,
+    toolInputDigest: input.toolInputDigest,
+    appliedOps: input.operations.length,
+    operations: [
+      {
+        kind: "tab_batch",
+        tabId: session.tabId,
+        baseSeq: input.baseSeq,
+        operations: [...input.operations],
+      },
+    ],
+    caller: { userId: session.ownerId, scopes: [...(input.callerScopes ?? [])] },
+  };
+  const written = await transport.write(payload);
+  if (!written.ok) return transportFailureToGeneration(written);
+  const tab = written.value.tabs.find((entry) => entry.tabId === session.tabId) ?? written.value.tabs[0];
+  return generationOk({ seq: tab?.seq ?? input.baseSeq });
+};
+
+const appendDocV2Reservations = async (input: {
+  ports: GenerationPorts;
+  session: GenerationSessionRecord;
+  requests: readonly GenerationReservationRequest[];
+  request: GenerationRequestRef | undefined;
+  expectedProgressSeq: number | undefined;
+  callerScopes: readonly string[] | undefined;
+  now: Date;
+}): Promise<
+  GenerationResult<{
+    outcome: GenerationSessionRecord;
+    added: readonly GenerationReservation[];
+  }>
+> => {
+  const { ports, session, requests, request, expectedProgressSeq, callerScopes, now } = input;
+  const live = await docV2LiveDraft(ports, session);
+  if (!live.ok) return live;
+  const keySeed = request?.key ?? `manual-${randomUUID()}`;
+  const taken = new Set(indexStateNodes(live.value.state).map((entry) => entry.nodeId));
+  const rootIds: string[] = [];
+  const entries: GenerationReservation[] = [];
+  for (const [index, entry] of requests.entries()) {
+    const seed = `${session.id}:append:${keySeed}:${index}`;
+    const rootId = deterministicNodeId(seed);
+    taken.add(rootId);
+    rootIds.push(rootId);
+    let childCounter = 0;
+    const mint = (): string => {
+      for (;;) {
+        const candidate = deterministicNodeId(`${seed}:child:${childCounter}`);
+        childCounter += 1;
+        if (!taken.has(candidate)) {
+          taken.add(candidate);
+          return candidate;
+        }
+      }
+    };
+    docV2PlaceholderNode(entry, rootId, taken, mint);
+    entries.push({
+      id: rootId,
+      label: entry.label,
+      state: "pending",
+      ...(entry.type === undefined ? {} : { type: entry.type }),
+      ...(entry.level === undefined ? {} : { level: entry.level }),
+    });
+  }
+  const existing = rootIds.filter((id) => subtreeDigestOf(live.value.state, id) !== null);
+  const allExisting = existing.length === rootIds.length;
+  if (existing.length > 0 && !allExisting) return generationFailure("error", "append_recovery_unresolved");
+  let stateForGuards = live.value.state;
+  if (!allExisting) {
+    const rebuiltTaken = new Set(indexStateNodes(live.value.state).map((entry) => entry.nodeId));
+    const nodes = requests.map((entry, index) => {
+      const seed = `${session.id}:append:${keySeed}:${index}`;
+      const rootId = rootIds[index] as string;
+      rebuiltTaken.add(rootId);
+      let childCounter = 0;
+      const mint = (): string => {
+        for (;;) {
+          const candidate = deterministicNodeId(`${seed}:child:${childCounter}`);
+          childCounter += 1;
+          if (!rebuiltTaken.has(candidate)) {
+            rebuiltTaken.add(candidate);
+            return candidate;
+          }
+        }
+      };
+      return docV2PlaceholderNode(entry, rootId, rebuiltTaken, mint);
+    });
+    const op: DocV2TabOperation = {
+      op: "insert_nodes",
+      parent: "doc",
+      index: live.value.state.doc.content.length,
+      nodes,
+    };
+    const applied = applyDocV2TabOperationsForGeneration(live.value.state, [op], { tabId: session.tabId });
+    if (!applied.ok) return applied;
+    stateForGuards = applied.value;
+    const requestKey = docV2GenerationRequestKey(session.id, "append", keySeed);
+    const toolInputDigest = docV2GenerationPayloadDigest({
+      operation: "generation-append-doc-v2",
+      sessionId: session.id,
+      requestKey,
+      baseSeq: live.value.seq,
+      operations: [op],
+    });
+    const written = await writeDocV2GenerationOps(ports, session, {
+      ...(callerScopes === undefined ? {} : { callerScopes }),
+      requestKey,
+      baseSeq: live.value.seq,
+      operations: [op],
+      toolInputDigest,
+    });
+    if (!written.ok) return written;
+  }
+  const withGuards: GenerationReservation[] = entries.map((entry) => {
+    const guard = subtreeDigestOf(stateForGuards, entry.id);
+    if (guard === null) return entry;
+    return { ...entry, guard };
+  });
+  const placeholders = withGuards.map((entry) => ({ id: entry.id, label: entry.label, hash: "", rev: 0 }));
+  const outcome = await ports.store.mutateSession({
+    sessionId: session.id,
+    ownerId: session.ownerId,
+    ...(expectedProgressSeq === undefined ? {} : { expectedProgressSeq }),
+    ...(request === undefined ? {} : { request }),
+    mutate: (current) => nextGenerationAppend(current, withGuards, now, { placeholders }),
+  });
+  if (outcome.outcome === "refused") return outcome.failure;
+  return generationOk({ outcome: outcome.session, added: withGuards });
+};
+
+const deletePlaceholderOps = (state: DocV2State, session: GenerationSessionRecord, ids: readonly string[]) => {
+  const ops: DocV2TabOperation[] = [];
+  for (const id of ids) {
+    const reservation = session.reservations.find((entry) => entry.id === id);
+    if (reservation === undefined || reservation.state !== "pending") continue;
+    const digest = subtreeDigestOf(state, id);
+    if (digest === null) continue;
+    if (reservation.guard !== undefined && digest !== reservation.guard) continue;
+    const guardResult = createDocV2SubtreeGuard(state, id);
+    if (!guardResult.ok) continue;
+    const guard = guardResult.value;
+    ops.push({
+      op: "delete_node",
+      node: { nodeId: id },
+      guards: [{ kind: "id", guard }],
+    });
+  }
+  return ops;
+};
+
+const removeDocV2Placeholders = async (input: {
+  ports: GenerationPorts;
+  session: GenerationSessionRecord;
+  operations: readonly DocV2TabOperation[];
+  requestKey: string;
+  baseSeq: number;
+  callerScopes: readonly string[] | undefined;
+}): Promise<GenerationResult<void>> => {
+  if (input.operations.length === 0) return generationOk(undefined);
+  const toolInputDigest = docV2GenerationPayloadDigest({
+    operation: "generation-remove-doc-v2",
+    sessionId: input.session.id,
+    requestKey: input.requestKey,
+    baseSeq: input.baseSeq,
+    operations: input.operations,
+  });
+  const written = await writeDocV2GenerationOps(input.ports, input.session, {
+    ...(input.callerScopes === undefined ? {} : { callerScopes: input.callerScopes }),
+    requestKey: input.requestKey,
+    baseSeq: input.baseSeq,
+    operations: input.operations,
+    toolInputDigest,
+  });
+  if (!written.ok) return written;
+  return generationOk(undefined);
+};
+
 export async function startGeneration(
   ports: GenerationPorts,
   input: StartGenerationInput,
@@ -309,6 +589,48 @@ export async function startGeneration(
     return failure;
   };
   try {
+    if (kind.value === "markdown" && ports.docV2?.enabled === true) {
+      const built = buildDocV2ProgressiveState({ title: title.value, outline: outline.value.entries });
+      if (!built.ok) return release(built);
+      const createdDoc = await ports.docV2.createArtifact({
+        ownerId,
+        artifactId,
+        title: title.value,
+        state: built.value.state,
+        tabId: tabId.value,
+        now,
+      });
+      if (!createdDoc.ok) return release(artifactFailureOf(createdDoc));
+      created = { artifactId, storageKey: createdDoc.value.storageKey };
+      const projected = projectDocV2Shareable({
+        state: built.value.state,
+        reservations: built.value.reservations,
+      });
+      if (!projected.ok) return release(projected);
+      const session: GenerationSessionRecord = {
+        id: sessionId,
+        artifactId,
+        ownerId,
+        tabId: tabId.value,
+        kind: "markdown",
+        title: title.value,
+        status: "active",
+        activity: "working",
+        currentIntent: null,
+        reservations: built.value.reservations,
+        progressSeq: 0,
+        shareableSeq: 0,
+        shareable: projected.value satisfies ShareableDocV2,
+        lastActivityAt: now,
+        createdAt: now,
+        updatedAt: now,
+        closedAt: null,
+      };
+      const stored = await ports.store.createSession({ session, request });
+      if (stored.outcome === "refused") return release(stored.failure);
+      created = null;
+      return generationOk(snapshotOf(stored.session));
+    }
     let bytes: Uint8Array;
     if (kind.value === "markdown") {
       const text = outline.value.provided
@@ -444,6 +766,38 @@ export async function readGeneration(
     let session = await ports.store.readSession({ lookup: target.value.lookup, ownerId });
     if (session === null) return generationFailure("not_found", "generation_not_found");
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (isDocV2GenerationSession(session)) {
+        if (session.status !== "active" || !hasPendingReservations(session)) break;
+        const live = await docV2LiveDraft(ports, session);
+        if (!live.ok) return live;
+        const inFlight = await inFlightReservationIds(ports.store, session.id);
+        const staleIds = session.reservations
+          .filter((reservation) => {
+            if (reservation.state !== "pending" || inFlight.has(reservation.id)) return false;
+            const digest = subtreeDigestOf(live.value.state, reservation.id);
+            return digest === null || (reservation.guard !== undefined && digest !== reservation.guard);
+          })
+          .map((reservation) => reservation.id);
+        if (staleIds.length === 0) break;
+        const now = ports.now?.() ?? new Date();
+        const outcome = await ports.store.mutateSession({
+          sessionId: session.id,
+          ownerId,
+          expectedProgressSeq: session.progressSeq,
+          mutate: (current) => reconcileGenerationSession(current, staleIds, now),
+        });
+        if (outcome.outcome === "refused") {
+          if (outcome.failure.retryable === true && outcome.failure.reason === "progress_seq_mismatch") {
+            const fresh = await ports.store.readSession({ lookup: { sessionId: session.id }, ownerId });
+            if (fresh === null) return generationFailure("not_found", "generation_not_found");
+            session = fresh;
+            continue;
+          }
+          return outcome.failure;
+        }
+        session = outcome.session;
+        break;
+      }
       if (session.kind !== "markdown" || session.status !== "active" || !hasPendingReservations(session)) break;
       const ledger = await liveLedgerOf(ports, session.artifactId, session.tabId);
       if (!ledger.ok) return ledger;
@@ -667,6 +1021,7 @@ export async function updateGeneration(
   const request: GenerationRequestRef | undefined =
     key === undefined ? undefined : { ownerId, operation: "update", key, payloadDigest, now };
   let claimed = false;
+  let recoverIncomplete = false;
   if (request !== undefined) {
     let claim: GenerationRequestClaim;
     try {
@@ -677,25 +1032,28 @@ export async function updateGeneration(
     if (claim.outcome === "existing") {
       if (claim.record.payloadDigest !== payloadDigest)
         return generationFailure("request_payload_mismatch", "request_payload_mismatch");
-      if (claim.record.completedAt === null || claim.record.sessionId === null)
-        return generationFailure("conflict", "update_in_progress", { retryable: true });
-      try {
-        const replayed = await ports.store.readSession({
-          lookup: { sessionId: claim.record.sessionId },
-          ownerId,
-        });
-        if (replayed === null) return generationFailure("error", "generation_replay_session_missing");
-        return generationOk({
-          snapshot: snapshotOf(replayed),
-          replayed: true,
-          reservationsAdded: [],
-          reservationsWithdrawn: [],
-        });
-      } catch {
-        return generationFailure("error", "generation_store_unavailable");
+      if (claim.record.completedAt === null || claim.record.sessionId === null) {
+        recoverIncomplete = true;
+        claimed = true;
+      } else {
+        try {
+          const replayed = await ports.store.readSession({
+            lookup: { sessionId: claim.record.sessionId },
+            ownerId,
+          });
+          if (replayed === null) return generationFailure("error", "generation_replay_session_missing");
+          return generationOk({
+            snapshot: snapshotOf(replayed),
+            replayed: true,
+            reservationsAdded: [],
+            reservationsWithdrawn: [],
+          });
+        } catch {
+          return generationFailure("error", "generation_store_unavailable");
+        }
       }
     }
-    claimed = true;
+    if (!recoverIncomplete) claimed = true;
   }
   const release = async (failure: GenerationFailure): Promise<GenerationResult<GenerationUpdateValue>> => {
     if (claimed && request !== undefined) {
@@ -720,6 +1078,8 @@ export async function updateGeneration(
   try {
     const session = await ports.store.readSession({ lookup: target.value.lookup, ownerId });
     if (session === null) return release(generationFailure("not_found", "generation_not_found"));
+    if (recoverIncomplete && !isDocV2GenerationSession(session))
+      return release(generationFailure("conflict", "update_in_progress", { retryable: true }));
     const mutationValue = mutation.value;
     if (mutationValue.kind === "activity") {
       const outcome = await ports.store.mutateSession({
@@ -745,7 +1105,18 @@ export async function updateGeneration(
             }),
           );
         }
-        if (session.kind === "markdown") {
+        if (isDocV2GenerationSession(session)) {
+          const liveDraft = await docV2LiveDraft(ports, session);
+          if (!liveDraft.ok) return release(liveDraft);
+          const digest = subtreeDigestOf(liveDraft.value.state, intent.reservationId);
+          if (digest === null || (targetReservation.guard !== undefined && digest !== targetReservation.guard))
+            return release(
+              generationFailure("operation_rejected", "reservation_unavailable", {
+                reservationId: intent.reservationId,
+                unavailable: [{ reservationId: intent.reservationId, reason: "withdrawn" }],
+              }),
+            );
+        } else if (session.kind === "markdown") {
           const ledger = await liveLedgerOf(ports, session.artifactId, session.tabId);
           if (!ledger.ok) return release(ledger);
           const live = ledger.value.find((row) => row.blockId === intent.reservationId && row.kind === "pending");
@@ -798,14 +1169,24 @@ export async function updateGeneration(
         if (outcome.outcome === "refused") return release(outcome.failure);
         return success(outcome.session, entries, []);
       }
-      const appended = await appendMarkdownReservations({
-        ports,
-        session,
-        requests,
-        request,
-        expectedProgressSeq: input.expectedProgressSeq,
-        now,
-      });
+      const appended = isDocV2GenerationSession(session)
+        ? await appendDocV2Reservations({
+            ports,
+            session,
+            requests,
+            request,
+            expectedProgressSeq: input.expectedProgressSeq,
+            callerScopes: input.callerScopes,
+            now,
+          })
+        : await appendMarkdownReservations({
+            ports,
+            session,
+            requests,
+            request,
+            expectedProgressSeq: input.expectedProgressSeq,
+            now,
+          });
       if (!appended.ok) return release(appended);
       return success(appended.value.outcome, appended.value.added, []);
     }
@@ -840,6 +1221,35 @@ export async function updateGeneration(
           }),
         );
       const pendingIds = ids.filter((id) => planById.get(id)?.state === "pending");
+      if (isDocV2GenerationSession(session)) {
+        if (pendingIds.length > 0) {
+          const liveDraft = await docV2LiveDraft(ports, session);
+          if (!liveDraft.ok) return release(liveDraft);
+          const deleteOps = deletePlaceholderOps(liveDraft.value.state, session, pendingIds);
+          const requestKey = docV2GenerationRequestKey(session.id, "withdraw", key ?? `manual-${randomUUID()}`);
+          const removed = await removeDocV2Placeholders({
+            ports,
+            session,
+            operations: deleteOps,
+            requestKey,
+            baseSeq: liveDraft.value.seq,
+            callerScopes: input.callerScopes,
+          });
+          if (!removed.ok) return release(removed);
+        }
+        const outcome = await ports.store.mutateSession({
+          sessionId: session.id,
+          ownerId,
+          ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
+          ...(request === undefined ? {} : { request }),
+          mutate: (current) => nextGenerationWithdraw(current, ids, now, { allowAlreadyWithdrawn: true }),
+        });
+        if (outcome.outcome === "refused") return release(outcome.failure);
+        const withdrawn = ids.filter(
+          (id) => outcome.session.reservations.find((reservation) => reservation.id === id)?.state === "withdrawn",
+        );
+        return success(outcome.session, [], withdrawn);
+      }
       if (session.kind === "markdown" && !previousDocApplied && pendingIds.length > 0) {
         const ledger = await liveLedgerOf(ports, session.artifactId, session.tabId);
         if (!ledger.ok) return release(ledger);
@@ -897,12 +1307,40 @@ export async function updateGeneration(
       );
       return success(outcome.session, [], withdrawn);
     }
+    if (mutationValue.kind === "complete" && isDocV2GenerationSession(session) && session.status === "active") {
+      const pendingIds = session.reservations
+        .filter((reservation) => reservation.state === "pending")
+        .map((reservation) => reservation.id);
+      if (pendingIds.length > 0) {
+        const liveDraft = await docV2LiveDraft(ports, session);
+        if (!liveDraft.ok) return release(liveDraft);
+        const deleteOps = deletePlaceholderOps(liveDraft.value.state, session, pendingIds);
+        const requestKey = docV2GenerationRequestKey(session.id, "complete", key ?? `manual-${randomUUID()}`);
+        const removed = await removeDocV2Placeholders({
+          ports,
+          session,
+          operations: deleteOps,
+          requestKey,
+          baseSeq: liveDraft.value.seq,
+          callerScopes: input.callerScopes,
+        });
+        if (!removed.ok) return release(removed);
+      }
+    }
     const outcome = await ports.store.mutateSession({
       sessionId: session.id,
       ownerId,
       ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
       ...(request === undefined ? {} : { request }),
-      mutate: (current) => nextGenerationLifecycle(current, mutationValue.kind, now),
+      mutate: (current) =>
+        nextGenerationLifecycle(
+          current,
+          mutationValue.kind,
+          now,
+          isDocV2GenerationSession(current) && mutationValue.kind === "complete"
+            ? { withdrawPendingOnComplete: true }
+            : {},
+        ),
     });
     if (outcome.outcome === "refused") return release(outcome.failure);
     return success(outcome.session, [], []);

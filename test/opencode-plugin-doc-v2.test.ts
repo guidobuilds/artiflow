@@ -63,7 +63,14 @@ test("document_v2_read and document_v2_apply are declared with the shared schema
     "includeAttrs",
   ]);
   assert.deepEqual(apply.required, ["artifactId", "baseSeq", "idempotencyKey", "ops"]);
-  assert.deepEqual(Object.keys(apply.properties), ["artifactId", "tabId", "baseSeq", "idempotencyKey", "ops"]);
+  assert.deepEqual(Object.keys(apply.properties), [
+    "artifactId",
+    "tabId",
+    "baseSeq",
+    "idempotencyKey",
+    "ops",
+    "generation",
+  ]);
   assert.match(read.description, /structured-docs/);
   assert.match(apply.description, /set_attrs/);
   assert.match(apply.description, /doc_v2_write_transport_required/);

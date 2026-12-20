@@ -292,6 +292,7 @@ export class MemoryGenerationStore implements GenerationStore {
   readonly batches = new Map<string, GenerationBatchRecord>();
   failCreateSession: Error | null = null;
   failMutateSession: Error | null = null;
+  failRecordBatch: Error | null = null;
   mutateCalls = 0;
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -373,6 +374,13 @@ export class MemoryGenerationStore implements GenerationStore {
       keyRow.completedAt = input.request.now;
       return { outcome: "written", session: structuredClone(input.session) };
     });
+  }
+
+  async readSessionByArtifact(input: { artifactId: string; tabId: string }): Promise<GenerationSessionRecord | null> {
+    const row = [...this.sessions.values()].find(
+      (session) => session.artifactId === input.artifactId && session.tabId === input.tabId,
+    );
+    return row === undefined ? null : structuredClone(row);
   }
 
   async readSession(input: {
@@ -531,6 +539,11 @@ export class MemoryGenerationStore implements GenerationStore {
     now: Date;
   }): Promise<boolean> {
     return this.serial(async () => {
+      if (this.failRecordBatch !== null) {
+        const failure = this.failRecordBatch;
+        this.failRecordBatch = null;
+        throw failure;
+      }
       const batchId = this.batchKey(input.sessionId, input.key);
       const row = this.batches.get(batchId);
       if (row === undefined || row.status !== "pending") return false;
