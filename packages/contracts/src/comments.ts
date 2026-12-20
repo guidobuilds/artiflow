@@ -247,6 +247,7 @@ export const createCommentRequestSchema = z
     expectedRevisionId: z.string().trim().min(1).optional(),
     expectedSeq: z.number().int().min(0).optional(),
     mentionIds: z.array(z.string().min(1)).max(50).optional(),
+    assigneeId: z.string().min(1).nullable().optional(),
   })
   .superRefine((value, ctx) => {
     if (value.parentId === undefined && value.anchor === undefined)

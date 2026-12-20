@@ -165,6 +165,7 @@ const quoteOf = (thread: CommentThread): string => {
       return "Page";
     case "text-range":
     case "block":
+    case "doc-v2":
       return anchor.quotedText;
   }
 };

@@ -179,6 +179,25 @@ export async function setCommentReadBy(db: Query, commentId: string, readBy: unk
     .where(eq(artifactComments.id, commentId));
 }
 
+export async function readArtifactCommentParticipants(db: Query, artifactId: string) {
+  const ownerRows = await db
+    .select({ id: user.id, name: user.name, image: user.image, status: user.status, banned: user.banned })
+    .from(artifacts)
+    .innerJoin(user, eq(user.id, artifacts.ownerId))
+    .where(eq(artifacts.id, artifactId));
+  const sharedRows = await db
+    .select({ id: user.id, name: user.name, image: user.image, status: user.status, banned: user.banned })
+    .from(artifactShares)
+    .innerJoin(user, eq(user.id, artifactShares.sharedWithUserId))
+    .where(eq(artifactShares.artifactId, artifactId));
+  const byId = new Map<string, { id: string; name: string; image: string | null }>();
+  for (const row of [...ownerRows, ...sharedRows]) {
+    if (row.status !== "active" || row.banned === true) continue;
+    byId.set(row.id, { id: row.id, name: row.name, image: row.image });
+  }
+  return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+}
+
 export async function readCommentUsers(db: Query, ids: readonly string[]) {
   const unique = [...new Set(ids.filter((id) => id.length > 0))];
   if (unique.length === 0) return [];

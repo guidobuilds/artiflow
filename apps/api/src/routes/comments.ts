@@ -7,6 +7,7 @@ import {
   findComment,
   insertComment,
   listComments,
+  readArtifactCommentParticipants,
   readCommentUsers,
   readDocV2CommentDraftRow,
   readDocV2CommentDraftRows,
@@ -41,6 +42,7 @@ import {
   artboardAnchorRefusalOf,
   artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
+  anchorShapeIsValid,
   isArtboardAnchor,
   isBlockAnchor,
   isDocV2Anchor,
@@ -87,7 +89,7 @@ import {
 import { blockAnchorRefusalOf, resolvedBlockAnchorOf, type BlockSpan } from "../domain/comments/block-anchors.ts";
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
-import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
+import { commentTabOf, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { rendersInlineMarkdown } from "@artiflow/domain/kinds";
 
 type Options = {
@@ -372,16 +374,17 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         }),
       );
     }
-    const anchorOf = (anchor: unknown): unknown => {
+    const anchorOf = (anchor: unknown): CommentAnchorWire | null => {
       const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
       if (isInteriorAnchor(anchor))
         return interiorAnchorNeedsRedactionOf(identities[anchor.frameId], readableSource)
           ? redactInteriorAnchor(anchor)
           : anchor;
-      if (!isArtboardAnchor(anchor)) return anchor;
-      return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
-        ? redactArtboardAnchor(anchor)
-        : anchor;
+      if (isArtboardAnchor(anchor))
+        return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
+          ? redactArtboardAnchor(anchor)
+          : anchor;
+      return anchorShapeIsValid(anchor) ? (anchor as CommentAnchorWire) : null;
     };
     const roots = rows.filter((row) => row.parentId === null);
     const tabMarkdown = new Map<string, { text: string; blocks: BlockSpan[] } | null>();
@@ -397,7 +400,12 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
       const resolved = tab === null || block === undefined ? null : resolvedBlockAnchorOf(tab.text, block, anchor);
       return resolved === null ? { anchor, orphaned: true } : { anchor: { ...anchor, ...resolved }, orphaned: false };
     };
-    const wireOf = (anchor: unknown, tabId: string): unknown => blockStateOf(anchor, tabId)?.anchor ?? anchorOf(anchor);
+    const wireOf = (anchor: unknown, tabId: string): CommentAnchorWire | null => {
+      const block = blockStateOf(anchor, tabId);
+      if (block !== null)
+        return anchorShapeIsValid(block.anchor) ? (block.anchor as CommentAnchorWire) : null;
+      return anchorOf(anchor);
+    };
     const orphanedOf = (anchor: unknown, tabId: string): boolean | undefined =>
       blockStateOf(anchor, tabId)?.orphaned ?? (scene === null ? undefined : sceneAnchorIsOrphaned(scene, anchor));
     const usersById = new Map<string, { id: string; name: string; image: string | null }>();
@@ -490,6 +498,13 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         };
       }),
     } satisfies CommentListResponse);
+  });
+  app.get("/api/artifacts/:id/comments/participants", async (c) => {
+    const result = await gate(c, db);
+    if (result instanceof Response) return result;
+    const { doc } = result;
+    const users = await readArtifactCommentParticipants(db, doc.id);
+    return c.json({ users });
   });
   type Gate = { doc: Doc; userId: string };
   const mutate = async <Prepared = undefined>(
