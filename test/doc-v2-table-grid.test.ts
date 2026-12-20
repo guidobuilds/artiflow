@@ -12,6 +12,7 @@ import {
   type DocV2TableNode,
 } from "@artiflow/domain/doc-v2";
 import {
+  diffDocV2States,
   docV2StatesSemanticallyEqual,
   docV2StateToEditorJson,
   editorJsonToDocV2State,
@@ -646,4 +647,42 @@ test("delete row and column honor spans without losing remaining grid cells", ()
   const typedCell = tableOf(state).content[1]?.content[0] as DocV2TableCellNode | DocV2TableHeaderNode | undefined;
   assert.equal(typedCell?.type, "tableCell");
   assert.equal(typedCell?.content[0]?.type, "paragraph");
+});
+
+test("diff round-trips merge and split without passing through an invalid grid", () => {
+  const base = baseTableState();
+  const merged = apply(base, [
+    {
+      op: "merge_table_cells",
+      table: { nodeId: nodeIdOf(1) },
+      range: { startRowIndex: 1, startColumnIndex: 0, endRowIndex: 1, endColumnIndex: 1 },
+    },
+  ]);
+  assert.equal(merged.ok, true);
+  if (!merged.ok) return;
+  const toMerged = diffDocV2States(base, merged.value.state, { tabId: "main" });
+  assert.equal(toMerged.ok, true, toMerged.ok ? "" : toMerged.reason);
+  if (!toMerged.ok) return;
+  const mergedReplay = applyDocV2Operations(base, toMerged.operations, { tabId: "main" });
+  assert.equal(mergedReplay.ok, true, mergedReplay.ok ? "" : mergedReplay.error.reason);
+  if (!mergedReplay.ok) return;
+  assert.equal(docV2StatesSemanticallyEqual(mergedReplay.value.state, merged.value.state), true);
+
+  const split = apply(merged.value.state, [
+    {
+      op: "split_table_cell",
+      table: { nodeId: nodeIdOf(1) },
+      cell: { nodeId: nodeIdOf(10) },
+      newCells: [{ rowIndex: 1, columnIndex: 1, cell: cell("tableCell", nodeIdOf(60), nodeIdOf(61), "nuevo") }],
+    },
+  ]);
+  assert.equal(split.ok, true, split.ok ? "" : split.error.reason);
+  if (!split.ok) return;
+  const toSplit = diffDocV2States(merged.value.state, split.value.state, { tabId: "main" });
+  assert.equal(toSplit.ok, true, toSplit.ok ? "" : toSplit.reason);
+  if (!toSplit.ok) return;
+  const splitReplay = applyDocV2Operations(merged.value.state, toSplit.operations, { tabId: "main" });
+  assert.equal(splitReplay.ok, true, splitReplay.ok ? "" : splitReplay.error.reason);
+  if (!splitReplay.ok) return;
+  assert.equal(docV2StatesSemanticallyEqual(splitReplay.value.state, split.value.state), true);
 });
