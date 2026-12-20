@@ -3524,3 +3524,183 @@ mark.viewer-comment-mark-resolved {
     transition: none;
   }
 }
+
+/* Docs v2 image and alignment controls */
+.docv2-editor-content .doc-align-center {
+  text-align: center;
+}
+.docv2-editor-content .doc-align-right {
+  text-align: right;
+}
+.docv2-editor-content figure.docv2-image-node {
+  position: relative;
+  display: block;
+  margin: 0 0 16px;
+  padding: 0;
+  text-align: left;
+}
+.docv2-editor-content figure.docv2-image-node[data-alignment="center"] {
+  text-align: center;
+}
+.docv2-editor-content figure.docv2-image-node[data-alignment="right"] {
+  text-align: right;
+}
+.docv2-editor-content figure.docv2-image-node .docv2-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 8px;
+  line-height: 0;
+}
+.docv2-editor-content figure.docv2-image-node.is-selected .docv2-image-frame,
+.docv2-editor-content figure.docv2-image-node.ProseMirror-selectednode .docv2-image-frame {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.docv2-image-anchor {
+  display: block;
+  line-height: 0;
+}
+.docv2-image-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.docv2-image-missing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 160px;
+  min-height: 72px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px 16px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.docv2-image-caption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+.docv2-image-resize-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--bg);
+  border-radius: 4px;
+  background: var(--accent);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.docv2-image-resize-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ProseMirror[contenteditable="false"] .docv2-image-resize-handle {
+  display: none;
+}
+.docv2-image-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  padding: 10px 12px;
+}
+.docv2-image-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.docv2-image-panel-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.docv2-image-panel-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 10px;
+}
+.docv2-image-panel-field,
+.docv2-image-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.docv2-image-panel-field input,
+.docv2-image-dialog-field input,
+.docv2-image-dialog-field select {
+  min-height: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--fg);
+}
+.docv2-image-panel-actions,
+.docv2-image-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.docv2-image-panel-error,
+.docv2-image-dialog-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger-text, #b42318);
+}
+.docv2-image-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+.docv2-image-dialog {
+  display: flex;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  padding: 16px;
+  box-shadow: var(--shadow-pop);
+}
+.docv2-image-dialog-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.docv2-image-source-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.docv2-image-source-group .is-active {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.docv2-image-dialog-status {
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+}

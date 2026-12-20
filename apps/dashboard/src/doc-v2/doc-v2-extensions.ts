@@ -4,6 +4,7 @@ import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-lis
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 
 import { DOC_V2_LINK_REL, DOC_V2_LINK_TARGET, docV2LinkHrefAllowed } from "./doc-v2-link-navigation.ts";
+import { docV2ImageNodeView, type DocV2ImageNodeOptions } from "./doc-v2-image-node-view.ts";
 
 const nodeIdAttribute = {
   default: null,
@@ -23,6 +24,7 @@ const INTERNAL_RENDER_ATTRS = new Set([
   "caption",
   "width",
   "alignment",
+  "link",
   "checked",
   "source",
   "targetNodeId",
@@ -58,19 +60,25 @@ const DocV2Text = Node.create({
   group: "inline",
 });
 
+const textAlignmentExtra = (node: ProseMirrorNode): Record<string, unknown> => {
+  const alignment = node.attrs.alignment;
+  if (alignment !== "center" && alignment !== "right") return {};
+  return { class: `doc-align-${alignment}`, "data-alignment": alignment };
+};
+
 const DocV2Paragraph = Node.create({
   name: "paragraph",
   group: "block",
   content: "inline*",
   priority: 1000,
   addAttributes() {
-    return { nodeId: nodeIdAttribute };
+    return { nodeId: nodeIdAttribute, alignment: { default: null } };
   },
   parseHTML() {
     return [{ tag: "p" }];
   },
   renderHTML({ node, HTMLAttributes }) {
-    return ["p", cleanHTMLAttributes(HTMLAttributes, node), 0];
+    return ["p", cleanHTMLAttributes(HTMLAttributes, node, textAlignmentExtra(node)), 0];
   },
 });
 
@@ -81,14 +89,23 @@ const DocV2Heading = Node.create({
   defining: true,
   priority: 1000,
   addAttributes() {
-    return { nodeId: nodeIdAttribute, level: { default: 1 }, titleLink: { default: false } };
+    return {
+      nodeId: nodeIdAttribute,
+      level: { default: 1 },
+      titleLink: { default: false },
+      alignment: { default: null },
+    };
   },
   parseHTML() {
     return [{ tag: "h1" }, { tag: "h2" }, { tag: "h3" }, { tag: "h4" }, { tag: "h5" }, { tag: "h6" }];
   },
   renderHTML({ node, HTMLAttributes }) {
     const level = Math.min(6, Math.max(1, Number(node.attrs.level) || 1));
-    return [`h${level}`, cleanHTMLAttributes(HTMLAttributes, node, { "data-level": String(level) }), 0];
+    return [
+      `h${level}`,
+      cleanHTMLAttributes(HTMLAttributes, node, { "data-level": String(level), ...textAlignmentExtra(node) }),
+      0,
+    ];
   },
 });
 
@@ -309,11 +326,14 @@ const DocV2HorizontalRule = Node.create({
   },
 });
 
-const DocV2Image = Node.create({
+const DocV2Image = Node.create<DocV2ImageNodeOptions>({
   name: "image",
   group: "block",
   atom: true,
   selectable: true,
+  addOptions() {
+    return {};
+  },
   addAttributes() {
     return {
       nodeId: nodeIdAttribute,
@@ -323,6 +343,7 @@ const DocV2Image = Node.create({
       caption: { default: null },
       width: { default: null },
       alignment: { default: null },
+      link: { default: null },
     };
   },
   parseHTML() {
@@ -339,7 +360,7 @@ const DocV2Image = Node.create({
     return [
       "figure",
       cleanHTMLAttributes(HTMLAttributes, node, {
-        class: "docv2-image-placeholder",
+        class: "docv2-image-node",
         "data-alignment": alignment,
         "aria-label": alt === "" ? "Image asset" : `Image: ${alt}`,
       }),
@@ -347,6 +368,12 @@ const DocV2Image = Node.create({
       ["span", { class: "docv2-image-alt", contenteditable: "false" }, alt || "Sin texto alternativo"],
       ...(caption === "" ? [] : [["figcaption", { contenteditable: "false" }, caption]]),
     ];
+  },
+  addNodeView() {
+    return docV2ImageNodeView({
+      ...(this.options.imageSrc === undefined ? {} : { imageSrc: this.options.imageSrc }),
+      ...(this.options.onResize === undefined ? {} : { onResize: this.options.onResize }),
+    });
   },
 });
 
@@ -690,7 +717,13 @@ export const DocV2Keymap = Extension.create({
   },
 });
 
-export const docV2EditorExtensions = (options: { undo: () => void; redo: () => void; link: () => void }) => [
+export const docV2EditorExtensions = (options: {
+  undo: () => void;
+  redo: () => void;
+  link: () => void;
+  imageSrc?: (sha256: string) => string;
+  onResize?: (nodeId: string, width: number) => void;
+}) => [
   DocV2Document,
   DocV2Text,
   DocV2Paragraph,
@@ -705,7 +738,10 @@ export const docV2EditorExtensions = (options: { undo: () => void; redo: () => v
   DocV2MermaidBlock,
   DocV2MathBlock,
   DocV2HorizontalRule,
-  DocV2Image,
+  DocV2Image.configure({
+    ...(options.imageSrc === undefined ? {} : { imageSrc: options.imageSrc }),
+    ...(options.onResize === undefined ? {} : { onResize: options.onResize }),
+  }),
   DocV2Table,
   DocV2TableRow,
   DocV2TableHeader,

@@ -46,6 +46,17 @@ import {
 } from "./doc-v2-local-storage.ts";
 import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
 import { docV2Clipboard } from "./doc-v2-clipboard.ts";
+import { docV2ImageInput } from "./doc-v2-image-input.ts";
+import { DocV2ImageDialog, DocV2ImagePanel } from "./doc-v2-image-ui.tsx";
+import { docV2AssetUrl, importDocV2ImageUrl, uploadDocV2Image } from "./doc-v2-image-api.ts";
+import {
+  docV2ImageNodeOf,
+  findDocV2Node,
+  insertImageBlockAfter,
+  replaceImageBlockAsset,
+  setTextAlignment,
+  updateImageBlock,
+} from "./doc-v2-image-actions.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
@@ -560,6 +571,9 @@ export function DocV2EditorPage({
     tableKey: (event: KeyboardEvent) => boolean;
     tableClick: (event: MouseEvent) => void;
     tableContextMenu: (event: MouseEvent) => boolean;
+    imageFiles: (files: File[], afterNodeId: string | null) => void;
+    imageUrl: (url: string, afterNodeId: string | null) => void;
+    imageResize: (nodeId: string, width: number) => void;
   };
   const callbacksRef = useRef<EditorCallbacks>({
     onUpdate: () => {},
@@ -573,6 +587,9 @@ export function DocV2EditorPage({
     tableKey: () => false,
     tableClick: () => {},
     tableContextMenu: () => false,
+    imageFiles: () => {},
+    imageUrl: () => {},
+    imageResize: () => {},
   });
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
@@ -601,6 +618,9 @@ export function DocV2EditorPage({
   }, []);
   const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
+  const [imageDialog, setImageDialog] = useState<
+    { mode: "insert"; afterId: string | null } | { mode: "replace"; nodeId: string } | null
+  >(null);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -709,13 +729,20 @@ export function DocV2EditorPage({
         undo: () => callbacksRef.current.undo(),
         redo: () => callbacksRef.current.redo(),
         link: () => callbacksRef.current.openLink(),
+        imageSrc: (sha256) => docV2AssetUrl(artifactId, sha256),
+        onResize: (nodeId, width) => callbacksRef.current.imageResize(nodeId, width),
       }),
       docV2LinkNavigation({ editable: () => editableNowRef.current }),
       docV2Clipboard({ editable: () => editableNowRef.current }),
+      docV2ImageInput({
+        editable: () => callbacksRef.current.canEditNow(),
+        files: (files, afterNodeId) => callbacksRef.current.imageFiles(files, afterNodeId),
+        url: (url, afterNodeId) => callbacksRef.current.imageUrl(url, afterNodeId),
+      }),
       protectionExtension,
       reservationExtension,
     ],
-    [protectionExtension, reservationExtension],
+    [artifactId, protectionExtension, reservationExtension],
   );
 
   const initialEditorContent = useMemo(() => docV2StateToEditorJson(initialDocument.doc), [initialDocument.doc]);
@@ -881,6 +908,7 @@ export function DocV2EditorPage({
     setSlashState(null);
     setTableMenu(null);
     setTableDialog(null);
+    setImageDialog(null);
     setSelectedBlocks([]);
     setSelectionAnchor(null);
   }, [readOnlyView, setSlashState]);
@@ -1419,19 +1447,19 @@ export function DocV2EditorPage({
     (
       action: (state: DocV2State) => BlockActionResult,
       options: { focusNew?: boolean; restoreFocus?: boolean } = {},
-    ): void => {
-      if (!editableNow) return;
+    ): BlockActionResult | null => {
+      if (!editableNow) return null;
       const selectionBefore = captureSelection(editorRef.current);
       const result = action(localStateRef.current);
       if (!result.ok) {
         setNotice(`The action could not be applied (${result.reason}).`);
-        return;
+        return result;
       }
       const focusId = result.focusNodeId ?? (options.focusNew === true ? result.newNodeId : undefined);
       if (focusId !== undefined) pendingFocusNodeRef.current = focusId;
       if (!applyTargetState(result.value, selectionBefore)) {
         pendingFocusNodeRef.current = null;
-        return;
+        return result;
       }
       if (options.restoreFocus === true || options.focusNew === true) {
         const currentEditor = editorRef.current;
@@ -1446,9 +1474,61 @@ export function DocV2EditorPage({
       }
       const ids = stateNodeIds(localStateRef.current);
       setSelectedBlocks((current) => current.filter((id) => ids.has(id)));
+      return result;
     },
     [applyTargetState, editableNow],
   );
+
+  const imageResize = useCallback(
+    (nodeId: string, width: number): void => {
+      runAction((state) => updateImageBlock(state, nodeId, { width }), { restoreFocus: false });
+    },
+    [runAction],
+  );
+  callbacksRef.current.imageResize = imageResize;
+
+  const insertImageFromSource = useCallback(
+    async (
+      load: () => Promise<{ ok: true; asset: { sha256: string } } | { ok: false; error: string }>,
+      afterNodeId: string | null,
+      label: string,
+    ): Promise<string | null> => {
+      setNotice("Uploading image…");
+      const loaded = await load();
+      if (!loaded.ok) {
+        setNotice(`Image ${label} failed (${loaded.error}).`);
+        return null;
+      }
+      const applied = runAction(
+        (state) => insertImageBlockAfter(state, afterNodeId, { sha256: loaded.asset.sha256 }, { replaceEmpty: true }),
+        { focusNew: true },
+      );
+      if (applied === null || !applied.ok) {
+        setNotice(`The image could not be inserted (${applied?.reason ?? "unavailable"}).`);
+        return null;
+      }
+      setNotice("Image inserted.");
+      return applied.newNodeId ?? afterNodeId;
+    },
+    [runAction],
+  );
+
+  callbacksRef.current.imageFiles = (files, afterNodeId) => {
+    void (async () => {
+      let target = afterNodeId;
+      for (const file of files) {
+        if (!editableNowRef.current) break;
+        const next = await insertImageFromSource(() => uploadDocV2Image(artifactId, file), target, "upload");
+        if (next !== null) target = next;
+      }
+    })();
+  };
+
+  callbacksRef.current.imageUrl = (url, afterNodeId) => {
+    void (async () => {
+      await insertImageFromSource(() => importDocV2ImageUrl(artifactId, url), afterNodeId, "URL import");
+    })();
+  };
 
   const openTableMenuAt = useCallback((position: { x: number; y: number; tableId: string; cellId: string }): void => {
     const currentRange = tableRangeRef.current;
@@ -2011,6 +2091,69 @@ export function DocV2EditorPage({
     executeTableAction(id, activeTableCell.cellId);
   };
 
+  const activeImageNode = docV2ImageNodeOf(localState, activeBlockId);
+  const activeBlockNode = activeBlockId === null ? null : findDocV2Node(localState, activeBlockId);
+  const activeTextBlock =
+    activeBlockNode !== null && (activeBlockNode.type === "paragraph" || activeBlockNode.type === "heading")
+      ? activeBlockNode
+      : null;
+  const activeAlignment: "left" | "center" | "right" | null =
+    activeImageNode !== null
+      ? (activeImageNode.attrs.alignment ?? "left")
+      : activeTextBlock !== null
+        ? (activeTextBlock.attrs.alignment ?? "left")
+        : null;
+  const alignmentDisabledReason =
+    disabledReason ?? (activeAlignment === null ? "Place the cursor in text or select an image" : undefined);
+  const applyAlignment = (alignment: "left" | "center" | "right"): void => {
+    if (!editableNow) return;
+    if (activeImageNode !== null) {
+      runAction(
+        (state) =>
+          updateImageBlock(state, activeImageNode.attrs.nodeId, {
+            alignment: alignment === "left" ? null : alignment,
+          }),
+        { restoreFocus: true },
+      );
+      return;
+    }
+    if (activeTextBlock !== null) {
+      runAction((state) => setTextAlignment(state, [activeTextBlock.attrs.nodeId], alignment), {
+        restoreFocus: true,
+      });
+      return;
+    }
+    setNotice("Place the cursor in text or select an image to align it.");
+  };
+  const activeImageUrl = activeImageNode === null ? "" : docV2AssetUrl(artifactId, activeImageNode.attrs.sha256);
+  const downloadActiveImage = (): void => {
+    if (activeImageNode === null) return;
+    const url = docV2AssetUrl(artifactId, activeImageNode.attrs.sha256);
+    void (async () => {
+      try {
+        const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) {
+          setNotice("The image could not be downloaded.");
+          return;
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        const extension = (blob.type.split("/")[1] ?? "img").replace("jpeg", "jpg");
+        anchor.download = `image-${activeImageNode.attrs.sha256.slice(0, 8)}.${extension}`;
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(objectUrl);
+        setNotice("Image downloaded.");
+      } catch {
+        setNotice("The image could not be downloaded.");
+      }
+    })();
+  };
+  const imageDialogNode = imageDialog?.mode === "replace" ? docV2ImageNodeOf(localState, imageDialog.nodeId) : null;
+
   const runCommand = (run: (current: Editor) => void): void => {
     const current = editorRef.current;
     if (current === null || current.isDestroyed || disabledReason !== undefined) return;
@@ -2227,6 +2370,13 @@ export function DocV2EditorPage({
             onLink={openLinkInEditorState}
             onIndent={indentList}
             onInsert={insertAfterActive}
+            activeAlignment={activeAlignment}
+            alignmentDisabledReason={alignmentDisabledReason}
+            onAlign={applyAlignment}
+            onInsertImage={() => {
+              if (!editableNow || disabledReason !== undefined) return;
+              setImageDialog({ mode: "insert", afterId: activeBlockId });
+            }}
             tableCellActive={activeTableCell !== null}
             tableActionDisabled={tableActionDisabledFor}
             onTableAction={runToolbarTableAction}
@@ -2234,6 +2384,58 @@ export function DocV2EditorPage({
           />
         </div>
       )}
+      {activeImageNode !== null ? (
+        <DocV2ImagePanel
+          artifactId={artifactId}
+          image={{
+            nodeId: activeImageNode.attrs.nodeId,
+            sha256: activeImageNode.attrs.sha256,
+            alt: activeImageNode.attrs.alt,
+            caption: activeImageNode.attrs.caption,
+            width: activeImageNode.attrs.width,
+            alignment: activeImageNode.attrs.alignment,
+            link: activeImageNode.attrs.link ?? null,
+          }}
+          disabledReason={disabledReason}
+          onApply={(details) => {
+            const result = runAction(
+              (state) =>
+                updateImageBlock(state, activeImageNode.attrs.nodeId, {
+                  alt: details.alt,
+                  caption: details.caption,
+                  link: details.link,
+                }),
+              { restoreFocus: false },
+            );
+            return result === null || result.ok ? null : result.reason;
+          }}
+          onWidth={(width) => {
+            runAction((state) => updateImageBlock(state, activeImageNode.attrs.nodeId, { width }), {
+              restoreFocus: false,
+            });
+          }}
+          onReplace={() => setImageDialog({ mode: "replace", nodeId: activeImageNode.attrs.nodeId })}
+          onRemove={() => {
+            runAction((state) => deleteBlocks(state, [activeImageNode.attrs.nodeId]), { restoreFocus: false });
+          }}
+          onOpen={() => {
+            if (activeImageUrl !== "") window.open(activeImageUrl, "_blank", "noopener,noreferrer");
+          }}
+          onCopyLink={() => {
+            if (activeImageUrl === "") return;
+            const absolute = new URL(activeImageUrl, window.location.origin).toString();
+            if (navigator.clipboard?.writeText === undefined) {
+              setNotice("The image link could not be copied.");
+              return;
+            }
+            void navigator.clipboard.writeText(absolute).then(
+              () => setNotice("Image link copied."),
+              () => setNotice("The image link could not be copied."),
+            );
+          }}
+          onDownload={downloadActiveImage}
+        />
+      ) : null}
       {linkOpen && !readOnlyView ? (
         <div role="dialog" aria-label="Link editor" className="docv2-link-bar">
           <label className="text-[12px] font-medium text-fg-muted" htmlFor="docv2-link-url">
@@ -2570,6 +2772,53 @@ export function DocV2EditorPage({
           ) : null}
         </div>
       </div>
+      {imageDialog !== null && !readOnlyView ? (
+        <DocV2ImageDialog
+          artifactId={artifactId}
+          mode={imageDialog.mode}
+          initial={
+            imageDialog.mode === "replace" && imageDialogNode !== null
+              ? {
+                  alt: imageDialogNode.attrs.alt,
+                  caption: imageDialogNode.attrs.caption,
+                  link: imageDialogNode.attrs.link ?? null,
+                }
+              : {}
+          }
+          onCancel={() => {
+            setImageDialog(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+          onInsert={({ asset, alt, caption, link }) => {
+            if (imageDialog.mode !== "insert") return "invalid_state";
+            const result = runAction(
+              (state) =>
+                insertImageBlockAfter(
+                  state,
+                  imageDialog.afterId,
+                  { sha256: asset.sha256, alt, caption, link },
+                  { replaceEmpty: true },
+                ),
+              { focusNew: true },
+            );
+            if (result === null || !result.ok) return result?.reason ?? "insert_failed";
+            setImageDialog(null);
+            return null;
+          }}
+          onReplace={({ asset, alt, caption, link }) => {
+            if (imageDialog.mode !== "replace") return "invalid_state";
+            const result = runAction((state) => {
+              const replaced = replaceImageBlockAsset(state, imageDialog.nodeId, asset.sha256);
+              if (!replaced.ok) return replaced;
+              return updateImageBlock(replaced.value, imageDialog.nodeId, { alt, caption, link });
+            });
+            if (result === null || !result.ok) return result?.reason ?? "replace_failed";
+            setImageDialog(null);
+            return null;
+          }}
+        />
+      ) : null}
       {tableDialog !== null && !readOnlyView ? (
         <DocV2InsertTableDialog
           onInsert={submitTableDialog}
