@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
@@ -1341,23 +1341,23 @@ export function DocV2EditorPage({
     };
   }, [sessionKey, artifactId, tabId, canEdit, initialDocument, patchEditorToState, role, setDocTitle]);
 
-  useEffect(() => {
-    if (canEdit || embed) return;
-    let cancelled = false;
-    const refreshTitle = async (): Promise<void> => {
+  const readerTitleQuery = useQuery({
+    queryKey: ["doc-v2-reader-title", artifactId],
+    queryFn: async (): Promise<string | null> => {
       const result = await getArtifactDetail(artifactId);
-      if (cancelled || !result.ok) return;
+      if (!result.ok) return null;
       const nextTitle = result.value.title;
-      if (typeof nextTitle !== "string" || nextTitle.trim() === "") return;
-      setDocTitle(nextTitle);
-    };
-    void refreshTitle();
-    const timer = window.setInterval(() => void refreshTitle(), 750);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [artifactId, canEdit, embed, setDocTitle]);
+      return typeof nextTitle === "string" && nextTitle.trim() !== "" ? nextTitle : null;
+    },
+    enabled: !canEdit && !embed,
+    refetchInterval: 750,
+  });
+
+  useEffect(() => {
+    const nextTitle = readerTitleQuery.data;
+    if (nextTitle === null || nextTitle === undefined) return;
+    setDocTitle(nextTitle);
+  }, [readerTitleQuery.data, setDocTitle]);
 
   const activeTools = useEditorState({
     editor,
