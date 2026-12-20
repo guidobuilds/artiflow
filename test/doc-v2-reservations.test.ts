@@ -301,4 +301,25 @@ test("undo target sanitization canonicalizes restored placeholders and keeps con
     generationActive: true,
   });
   assert.deepEqual(explicitUndo.doc.content[1], paragraph("n_res", "Humano"));
+  const staleRedo = docV2SanitizeReservationUndoTarget({
+    current: deliveredCurrent,
+    target: humanCurrent,
+    reservations: [{ id: "n_res", label: "Resumen", state: "pending" }],
+    generationActive: true,
+    lockedCompletedId: "n_res",
+  });
+  assert.deepEqual(
+    staleRedo.doc.content[1],
+    paragraph("n_res", "Entrega del agente"),
+    "stale metadata still protects the delivered block from an immediate redo",
+  );
+  const placeholderCurrent = stateOf([title, paragraph("n_res", "[!pending] Resumen")]);
+  const legitimateRedo = docV2SanitizeReservationUndoTarget({
+    current: placeholderCurrent,
+    target: humanCurrent,
+    reservations: [{ id: "n_res", label: "Resumen", state: "pending" }],
+    generationActive: true,
+    lockedCompletedId: "n_res",
+  });
+  assert.deepEqual(legitimateRedo.doc.content[1], paragraph("n_res", "Humano"));
 });

@@ -278,8 +278,16 @@ test("a reservation reveal stays atomic across pauses until another block cuts t
   assert.ok(secondUndo !== null);
   assert.equal(secondUndo?.state, placeholder, "one undo reverts the whole reservation edit atomically");
   assert.equal(secondUndo?.reservationId, id(1));
+  assert.equal(history.future[history.future.length - 1]?.forward, placeholder);
   const redone = history.redo({ state: secondUndo!.state });
   assert.equal(redone?.reservationId, id(1), "redo keeps the reservation marker");
+  assert.equal(redone?.forward, placeholder, "redo carries the state it was undone from as its merge base");
+  assert.equal(history.past[history.past.length - 1]?.reservationId, id(1));
+  assert.equal(history.past[history.past.length - 1]?.forward, laterChunk);
+  history.settlePastBase(otherBlock);
+  assert.equal(history.past[history.past.length - 1]?.forward, otherBlock);
+  history.discardPastTail();
+  assert.equal(history.past.length, 0);
 });
 
 test("editing mode exposes textbox attributes and reading mode exposes a readonly document", () => {
