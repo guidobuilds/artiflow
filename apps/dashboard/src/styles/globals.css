@@ -3213,6 +3213,167 @@ mark.viewer-comment-mark-resolved {
   font-size: 12.5px;
   white-space: pre-wrap;
 }
+.docv2-code-block {
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.docv2-code-toolbar,
+.docv2-specialized-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.docv2-code-toolbar select,
+.docv2-code-control {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  padding: 3px 8px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.docv2-code-control[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-wash);
+}
+.docv2-code-control:disabled,
+.docv2-code-toolbar select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.docv2-code-status {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ins-text);
+}
+.docv2-code-body {
+  display: flex;
+  align-items: flex-start;
+  overflow-x: auto;
+}
+.docv2-code-line-numbers {
+  flex: none;
+  padding: 10px 8px;
+  border-right: 1px solid var(--line);
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+.docv2-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  min-width: 0;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+  overflow-x: auto;
+}
+.docv2-code-block[data-wrap="true"] .docv2-code-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.docv2-code-content {
+  display: block;
+  min-height: 1.55em;
+  outline: none;
+  font-family: inherit;
+  white-space: inherit;
+}
+.docv2-tok-keyword,
+.docv2-tok-tag {
+  color: var(--accent-text);
+}
+.docv2-tok-string,
+.docv2-tok-added {
+  color: var(--ins-text);
+}
+.docv2-tok-number,
+.docv2-tok-variable {
+  color: #d7b36a;
+}
+.docv2-tok-comment,
+.docv2-tok-meta {
+  color: var(--fg-subtle);
+  font-style: italic;
+}
+.docv2-tok-type,
+.docv2-tok-function,
+.docv2-tok-property,
+.docv2-tok-attribute {
+  color: #8fb8ff;
+}
+.docv2-tok-removed {
+  color: var(--danger-text);
+}
+.docv2-specialized-preview {
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.docv2-specialized-preview[hidden],
+.docv2-source-editor[hidden],
+.docv2-source-block [hidden] {
+  display: none;
+}
+.docv2-specialized-preview svg,
+.docv2-math-preview math {
+  max-width: 100%;
+  height: auto;
+}
+.docv2-source-editor {
+  padding: 8px 12px;
+}
+.docv2-source-input {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.docv2-math-inline-editor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 4px;
+  font-family: inherit;
+}
+.docv2-math-inline-input {
+  min-width: 120px;
+  max-width: 280px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.docv2-math-inline-error {
+  color: var(--danger-text);
+  font-family: inherit;
+  font-size: 11.5px;
+}
 .docv2-math-inline,
 .docv2-internal-ref {
   display: inline-flex;

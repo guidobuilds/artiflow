@@ -106,6 +106,39 @@ const v2Document = (rowCount: number): string => {
   });
 };
 
+const v2MathDocument = (): string =>
+  JSON.stringify({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: nodeId(1), level: 1 },
+          content: [{ type: "text", text: "Fórmulas benignas" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: nodeId(2) },
+          content: [
+            { type: "text", text: "Inline " },
+            {
+              type: "mathInline",
+              attrs: { nodeId: nodeId(3), source: "\\text{ online=up}" },
+            },
+            { type: "text", text: " fin." },
+          ],
+        },
+        {
+          type: "mathBlock",
+          attrs: { nodeId: nodeId(4), source: "\\text{ online=up} + \\frac{a}{b}" },
+        },
+      ],
+    },
+  });
+
 const pinned = (text: string): { storageKey: string; sha256: string; bytes: Uint8Array } => {
   const bytes = Buffer.from(text);
   return { storageKey: newRevisionStorageKey(), sha256: digestOf(bytes), bytes };
@@ -339,6 +372,44 @@ test(
       t.diagnostic(
         `e4 v2 pdf export: ${elapsedMs} ms wall, ${bytes.length} bytes, ${inspected.pageCount} pages, ${inspected.annotations.length} annots, rss ${Math.round(process.memoryUsage().rss / 1024 / 1024)} MB`,
       );
+    } finally {
+      if (previous === undefined) delete process.env.ARTIFLOW_PRINT_SOCKET;
+      else process.env.ARTIFLOW_PRINT_SOCKET = previous;
+      await service.stop();
+    }
+  },
+);
+
+test(
+  "the real export route prints benign math whose source contains space+on*= without a false event handler rejection",
+  { skip: BROWSER_UNAVAILABLE, timeout: 180_000 },
+  async (t) => {
+    const service = await startPrintService();
+    const previous = process.env.ARTIFLOW_PRINT_SOCKET;
+    process.env.ARTIFLOW_PRINT_SOCKET = service.socketPath;
+    try {
+      const app = exportAppWith(v2MathDocument(), 2);
+      const htmlResponse = await app.request(`/api/artifacts/${DOCUMENT_ID}/export?format=html`, {
+        headers: { origin: DASHBOARD_ORIGIN },
+      });
+      assert.equal(htmlResponse.status, 200, await htmlResponse.clone().text());
+      const html = await htmlResponse.text();
+      assert.ok(html.includes("<math "), "HTML export contains static MathML");
+      assert.equal(html.includes("&lt;math "), false);
+      const started = Date.now();
+      const response = await app.request(`/api/artifacts/${DOCUMENT_ID}/export?format=pdf`, {
+        headers: { origin: DASHBOARD_ORIGIN },
+      });
+      const elapsedMs = Date.now() - started;
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(response.headers.get("content-type"), "application/pdf");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      assert.equal(Buffer.from(bytes.subarray(0, 4)).toString("latin1"), "%PDF");
+      const inspected = await inspectPdf(bytes);
+      const allText = inspected.pages.join("\n");
+      assert.ok(allText.includes("Fórmulas benignas"), "PDF keeps the document heading");
+      assert.ok(allText.includes("online=up"), "PDF keeps the benign math text");
+      t.diagnostic(`math alttext pdf export: ${elapsedMs} ms wall, ${bytes.length} bytes`);
     } finally {
       if (previous === undefined) delete process.env.ARTIFLOW_PRINT_SOCKET;
       else process.env.ARTIFLOW_PRINT_SOCKET = previous;

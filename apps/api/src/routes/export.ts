@@ -7,6 +7,7 @@ import {
   type DocumentExportFormat,
 } from "@artiflow/contracts/document";
 import { renderDocV2HtmlDocument } from "@artiflow/domain/doc-v2-render";
+import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-export";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import {
@@ -214,7 +215,11 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
           },
           409,
         );
-      const rendered = renderDocV2HtmlDocument(document, { title, mode: "screen" });
+      const rendered = renderDocV2HtmlDocument(document, {
+        title,
+        mode: "screen",
+        ...docV2SpecializedRenderOptions(),
+      });
       if (!rendered.ok) return c.json({ error: "artifact_unavailable" }, 500);
       return c.body(new TextEncoder().encode(rendered.value.html), 200, {
         "content-type": documentExportMime[format],
