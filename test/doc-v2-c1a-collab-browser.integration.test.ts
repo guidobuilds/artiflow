@@ -5879,7 +5879,7 @@ test(
           await placeCaretAt(page, deliveredId, { kind: "start" }, viewport.touch);
           await page.keyboard.press("Enter");
           await waitSaved(page, 20_000);
-          await assertNoPrivateNote(`${viewport.name} start split`, [title, "", "Primera mitad segunda mitad"]);
+          await assertNoPrivateNote(`${viewport.name} start split`, [title, "Primera mitad segunda mitad"]);
           const startRows = await draftState(database, artifactId);
           const startParagraphs = startRows.state.doc.content.filter((node) => node.type === "paragraph") as {
             attrs: { nodeId: string };
@@ -5890,7 +5890,67 @@ test(
               (node.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join("") ===
               "Primera mitad segunda mitad",
           );
+          const emptyStart = startParagraphs.find(
+            (node) =>
+              (node.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join("") === "",
+          );
           assert.ok(fullStart);
+          assert.ok(emptyStart);
+          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await page.keyboard.type("NUEVO ARRIBA");
+          await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "NUEVO ARRIBA");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start split typed above`, [title, "Primera mitad segunda mitad"]);
+          const typedAbovePage = await fetch(`${apiUrl}/share/${liveLink.token}`, {
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(typedAbovePage.status, 200);
+          assert.equal(
+            (await typedAbovePage.text()).includes("NUEVO ARRIBA"),
+            false,
+            `${viewport.name}: typed above stays out of the live page`,
+          );
+          await page.keyboard.press(undoKey);
+          await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start split undo typing above`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
+          await page.keyboard.press(redoKey);
+          await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "NUEVO ARRIBA");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start split redo typing above`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForSelector(".docv2-editor-content", { timeout: 15_000 });
+          await page.waitForFunction(
+            () => document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+            null,
+            { timeout: 20_000 },
+          );
+          await assertNoPrivateNote(`${viewport.name} start split typed above reload`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
+          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await page.keyboard.press("Delete");
+          await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "UEVO ARRIBA");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start split new line Delete`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
+          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "end" }, viewport.touch);
+          for (let index = 0; index < "UEVO ARRIBA".length; index += 1) await page.keyboard.press("Backspace");
+          await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start split new line Backspace`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
           await placeCaretAt(page, fullStart.attrs.nodeId, { kind: "start" }, viewport.touch);
           await page.keyboard.press("Backspace");
           await waitSaved(page, 20_000);

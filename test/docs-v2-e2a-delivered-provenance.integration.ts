@@ -698,6 +698,11 @@ test(
           expectation.newIndependentVisible ?? false,
           `${where}: new independent text stays private`,
         );
+        assert.equal(
+          text.includes("NUEVO ARRIBA"),
+          false,
+          `${where}: text typed into the new empty start line stays private`,
+        );
         if (expectation.projectionHidesDelivered === true) {
           assert.equal(text.includes("Primera mitad"), false, `${where}: mixed merge hides delivered side`);
         }
@@ -742,6 +747,19 @@ test(
     ]);
     await applyTarget(splitStart);
     await assertText("Enter at the start", { full: true, second: true });
+    const typedStart = stateOf([
+      heading(headingNode),
+      paragraph(delivered, "NUEVO ARRIBA"),
+      paragraph("n_000000000000000000000000000000a2", "Primera mitad segunda mitad"),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(typedStart);
+    await assertText("typing into the new empty start line", { full: true, second: true });
+    await applyTarget(splitStart);
+    await assertText("undo typing into the new empty start line", { full: true, second: true });
+    await applyTarget(typedStart);
+    await assertText("redo typing into the new empty start line", { full: true, second: true });
+    await applyTarget(splitStart);
     await applyTarget(withNote);
 
     const splitEnd = stateOf([
