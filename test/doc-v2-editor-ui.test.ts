@@ -17,6 +17,10 @@ test("doc v2 header edits the artifact title, shares and focuses new documents",
   assert.match(page, /<DocV2Header/);
   assert.match(page, /autoFocusTitle=\{autoFocusTitle\}/);
   assert.match(page, /onTitleRenamed=/);
+  assert.match(ui, /onTitleEnter\?\.\(\)/);
+  assert.match(page, /onTitleEnter=\{focusEditorFromTitle\}/);
+  assert.match(page, /scheduleTitleRename\(candidate\)/);
+  assert.match(page, /returnFocus=\{editorFocusRef\}/);
   assert.match(page, /doc-v2-editor-ui\.tsx/);
 });
 
@@ -30,7 +34,10 @@ test("reading mode hides editing chrome and exposes a readonly document", () => 
 
 test("cursor and hover are separate and multiselect stays visible and dismissible", () => {
   const page = read(PAGE);
-  assert.match(page, /const gutterBlockId = hoverBlockId \?\? activeBlockId;/);
+  assert.match(
+    page,
+    /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,
+  );
   assert.match(page, /if \(typeof nodeId === "string" && nodeId !== hoverBlockId\) setHoverBlockId\(nodeId\);/);
   assert.doesNotMatch(page, /setActiveBlockId\(nodeId\)/);
   assert.match(page, /data-selected-block/);
@@ -84,7 +91,10 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   assert.equal(css.includes("left: -30px"), false);
   assert.match(css, /\.docv2-editor-content \{[\s\S]*font-size: 16px;[\s\S]*line-height: 26px;/);
   assert.match(css, /\.docv2-editor-content h4 \{\s*font-size: 20px;/);
-  assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-gutter-insert \{\s*display: none;/);
+  assert.match(css, /\.docv2-scroll-menu \{[\s\S]*overflow-y: auto;[\s\S]*overscroll-behavior: contain;/);
+  assert.match(css, /\.docv2-scroll-menu \{[\s\S]*max-height: var\(--radix-dropdown-menu-content-available-height/);
+  assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-stage \{[\s\S]*padding-left: 68px;/);
+  assert.equal(css.includes("\n  .docv2-gutter-insert {\n    display: none;"), false);
   assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-status-label \{\s*display: none;/);
   assert.match(
     css,
@@ -93,4 +103,12 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   const ui = read(UI);
   assert.match(ui, /showLabel/);
   assert.match(ui, /Editor mode: \$\{modeLabel\}/);
+  assert.match(ui, /useTouchInput/);
+  const page = read(PAGE);
+  assert.match(
+    page,
+    /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,
+  );
+  assert.match(page, /if \(event\.pointerType === "touch"\) return;/);
+  assert.match(page, /className="docv2-scroll-menu"/);
 });

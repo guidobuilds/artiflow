@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
@@ -11,6 +18,35 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { queryKeys } from "@/query/keys.ts";
 import { INSERT_ITEMS, STYLE_ITEMS, type InsertItem, type InsertItemId } from "./doc-v2-controls.ts";
 import type { BlockActionKind } from "./doc-v2-actions.ts";
+
+const TOUCH_INPUT_QUERY = "(hover: none), (pointer: coarse)";
+
+export const useTouchInput = (): boolean => {
+  const [touch, setTouch] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const coarse = typeof window.matchMedia === "function" ? window.matchMedia(TOUCH_INPUT_QUERY).matches : false;
+    const points =
+      typeof navigator !== "undefined" && typeof navigator.maxTouchPoints === "number"
+        ? navigator.maxTouchPoints > 0
+        : false;
+    return coarse || points;
+  });
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(TOUCH_INPUT_QUERY);
+    const update = (): void => {
+      const points =
+        typeof navigator !== "undefined" && typeof navigator.maxTouchPoints === "number"
+          ? navigator.maxTouchPoints > 0
+          : false;
+      setTouch(media.matches || points);
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return touch;
+};
 
 const useNarrowViewport = (query = "(max-width: 640px)"): boolean => {
   const [narrow, setNarrow] = useState<boolean>(() =>
@@ -45,6 +81,7 @@ export type DocV2HeaderProps = {
   autoFocusTitle: boolean;
   onNotice: (message: string) => void;
   onTitleRenamed?: (nextTitle: string) => void;
+  onTitleEnter?: () => void;
 };
 
 export function DocV2Header({
@@ -65,6 +102,7 @@ export function DocV2Header({
   autoFocusTitle,
   onNotice,
   onTitleRenamed,
+  onTitleEnter,
 }: DocV2HeaderProps) {
   const queryClient = useQueryClient();
   const narrow = useNarrowViewport();
@@ -139,6 +177,7 @@ export function DocV2Header({
           if (event.key === "Enter") {
             event.preventDefault();
             event.currentTarget.blur();
+            onTitleEnter?.();
           }
           if (event.key === "Escape") {
             event.preventDefault();
@@ -310,6 +349,7 @@ export type DocV2ToolbarProps = {
   onLink: () => void;
   onIndent: (direction: -1 | 1) => void;
   onInsert: (kind: InsertItemId) => void;
+  returnFocus?: RefObject<HTMLElement | null>;
 };
 
 export function DocV2Toolbar({
@@ -326,6 +366,7 @@ export function DocV2Toolbar({
   onLink,
   onIndent,
   onInsert,
+  returnFocus,
 }: DocV2ToolbarProps) {
   const stop = (event: ReactMouseEvent): void => event.preventDefault();
   return (
@@ -349,6 +390,8 @@ export function DocV2Toolbar({
       <ToolbarSeparator />
       <DropdownMenu
         label="Text style"
+        className="docv2-scroll-menu"
+        returnFocus={returnFocus}
         trigger={<ToolbarButton label="Text style" text={activeBlockLabel} chevron disabledReason={disabledReason} />}
       >
         {STYLE_ITEMS.map((item) => (
@@ -452,6 +495,8 @@ export function DocV2Toolbar({
       <div className="docv2-toolbar-insert">
         <DropdownMenu
           label="Insert block"
+          className="docv2-scroll-menu"
+          returnFocus={returnFocus}
           trigger={
             <ToolbarButton label="Insert" icon="plus" shortcut="/" chevron showLabel disabledReason={disabledReason} />
           }
@@ -487,6 +532,7 @@ export type DocV2SelectionBarProps = {
   onCopy: () => void;
   onDelete: () => void;
   onClear: () => void;
+  returnFocus?: RefObject<HTMLElement | null>;
 };
 
 export function DocV2SelectionBar({
@@ -502,6 +548,7 @@ export function DocV2SelectionBar({
   onCopy,
   onDelete,
   onClear,
+  returnFocus,
 }: DocV2SelectionBarProps) {
   return (
     <div
@@ -529,6 +576,8 @@ export function DocV2SelectionBar({
       </button>
       <DropdownMenu
         label="Convert blocks"
+        className="docv2-scroll-menu"
+        returnFocus={returnFocus}
         trigger={
           <button type="button" className="docv2-secondary-button">
             Convert blocks

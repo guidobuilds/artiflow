@@ -10,7 +10,7 @@ import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core";
 
 import { docV2Digest, validateDocV2State, type DocV2BlockNode, type DocV2State } from "@artiflow/domain/doc-v2";
 import { buildAnchorMap } from "@artiflow/domain/doc-v2-operations";
@@ -29,17 +29,33 @@ import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 import { createPkce } from "./helpers/oauth.ts";
 
+type BrowserRect = { top: number; bottom: number; left: number; right: number; width: number; height: number };
 type BrowserElement = {
   textContent: string | null;
+  tagName: string;
   getAttribute: (name: string) => string | null;
+  hasAttribute: (name: string) => boolean;
   click: () => void;
+  getBoundingClientRect: () => BrowserRect;
+  querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  parentElement: BrowserElement | null;
 };
 type BrowserDocument = {
   querySelector: (selector: string) => BrowserElement | null;
   querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
   body: BrowserElement;
+  activeElement: BrowserElement | null;
+  documentElement: { scrollWidth: number; clientWidth: number };
 };
 declare const document: BrowserDocument;
+declare const window: {
+  innerWidth: number;
+  innerHeight: number;
+  getSelection: () => { anchorNode: BrowserElement | null; anchorOffset: number } | null;
+};
 declare const MutationObserver: new (callback: () => void) => {
   observe: (target: BrowserElement, options: Record<string, unknown>) => void;
 };
@@ -261,8 +277,13 @@ const openEditor = async (input: {
   origin: string;
   artifactId: string;
   cookie: string;
+  viewport?: { width: number; height: number };
+  touch?: boolean;
 }): Promise<{ context: BrowserContext; page: Page }> => {
-  const context = await input.browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await input.browser.newContext({
+    viewport: input.viewport ?? { width: 1440, height: 900 },
+    ...(input.touch === true ? { hasTouch: true, isMobile: true } : {}),
+  });
   const separator = input.cookie.indexOf("=");
   await context.addCookies([
     {
@@ -1166,6 +1187,634 @@ test(
       assert.equal(deliveredState.includes("Entrega posterior desde MCP."), true);
       assert.equal(deliveredState.includes("[!pending] Entrega posterior"), false);
       await d2.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+type MenuMetrics = {
+  found: boolean;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  vw: number;
+  vh: number;
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  items: string[];
+};
+
+const readMenuMetrics = (page: Page, label: string): Promise<MenuMetrics> =>
+  page.evaluate((name) => {
+    const menu = document.querySelector(`[role="menu"][aria-label="${name}"]`);
+    if (menu === null) {
+      return {
+        found: false,
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        scrollTop: 0,
+        scrollHeight: 0,
+        clientHeight: 0,
+        items: [],
+      };
+    }
+    const rect = menu.getBoundingClientRect();
+    return {
+      found: true,
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      scrollTop: menu.scrollTop,
+      scrollHeight: menu.scrollHeight,
+      clientHeight: menu.clientHeight,
+      items: Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim() ?? ""),
+    };
+  }, label);
+
+const assertMenuFitsViewport = async (page: Page, label: string, context: string): Promise<MenuMetrics> => {
+  const metrics = await readMenuMetrics(page, label);
+  assert.equal(metrics.found, true, `${context}: menu "${label}" is rendered`);
+  assert.ok(metrics.top >= -0.5, `${context}: menu top ${metrics.top} is inside viewport`);
+  assert.ok(metrics.bottom <= metrics.vh + 0.5, `${context}: menu bottom ${metrics.bottom} within ${metrics.vh}`);
+  assert.ok(metrics.left >= -0.5, `${context}: menu left ${metrics.left} is inside viewport`);
+  assert.ok(metrics.right <= metrics.vw + 0.5, `${context}: menu right ${metrics.right} within ${metrics.vw}`);
+  return metrics;
+};
+
+const itemRectOf = (page: Page, label: string, itemName: string) =>
+  page.evaluate(
+    ({ menuLabel, itemLabel }) => {
+      const menu = document.querySelector(`[role="menu"][aria-label="${menuLabel}"]`);
+      if (menu === null) return null;
+      const item = Array.from(menu.querySelectorAll('[role="menuitem"]')).find(
+        (candidate) => candidate.textContent?.trim() === itemLabel,
+      );
+      if (item === undefined) return null;
+      const menuRect = menu.getBoundingClientRect();
+      const rect = item.getBoundingClientRect();
+      return {
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        menuTop: menuRect.top,
+        menuBottom: menuRect.bottom,
+        menuLeft: menuRect.left,
+        menuRight: menuRect.right,
+      };
+    },
+    { menuLabel: label, itemLabel: itemName },
+  );
+
+const scrollMenuByTouch = async (
+  cdp: Awaited<ReturnType<BrowserContext["newCDPSession"]>>,
+  page: Page,
+  label: string,
+  yDistance: number,
+): Promise<void> => {
+  const menu = page.getByRole("menu", { name: label });
+  const box = await menu.boundingBox();
+  assert.ok(box, `menu "${label}" has a box for touch scrolling`);
+  await cdp.send("Input.synthesizeScrollGesture", {
+    x: Math.round(box.x + box.width / 2),
+    y: Math.round(box.y + box.height / 2),
+    yDistance,
+    speed: 600,
+    gestureSourceType: "touch",
+  });
+  await page.waitForTimeout(120);
+};
+
+const tapBlockEnd = async (locator: Locator): Promise<void> => {
+  const box = await locator.boundingBox();
+  if (box === null) await locator.tap();
+  else await locator.tap({ position: { x: Math.max(8, box.width - 6), y: Math.min(box.height / 2, 20) } });
+  await locator.page().waitForTimeout(120);
+};
+
+test(
+  "C1b mobile controls keep the block menu inside the viewport with scroll and expose + without hover on touch",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Mobile Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const viewports = [
+        { name: "320", width: 320, height: 568 },
+        { name: "390x844", width: 390, height: 844 },
+        { name: "landscape", width: 844, height: 390 },
+      ];
+      const labels = ["Primero", "Segundo", "Tercero", "Cuarto", "Quinto"];
+      for (let index = 5; index < 15; index += 1) labels.push(`Bloque ${index + 1}`);
+
+      for (const viewport of viewports) {
+        const ids = labels.map((_, index) => nodeIdOf(100 + index));
+        const state = okState(rawState(labels.map((label, index) => paragraph(ids[index]!, label))));
+        const artifactId = await seedArtifact(database.pool, {
+          ownerId: ownerAccount.userId,
+          editorId: ownerAccount.userId,
+          state,
+          title: `C1b mobile ${viewport.name}`,
+        });
+        const { context, page } = await openEditor({
+          browser,
+          origin: uiUrl,
+          artifactId,
+          cookie: ownerCookie,
+          viewport: { width: viewport.width, height: viewport.height },
+          touch: true,
+        });
+        const cdp = await context.newCDPSession(page);
+        try {
+          const insertButton = page.getByRole("button", { name: "Insert block below" });
+          await insertButton.waitFor({ state: "visible", timeout: 8_000 });
+          const handle = page.getByRole("button", { name: /^Block actions:/ });
+          await handle.waitFor({ state: "visible", timeout: 8_000 });
+
+          const layout = await page.evaluate(() => {
+            const first = document.querySelector(".docv2-editor-content [data-node-id]");
+            const buttons = Array.from(document.querySelectorAll(".docv2-gutter-button"));
+            return {
+              scrollWidth: document.documentElement.scrollWidth,
+              clientWidth: document.documentElement.clientWidth,
+              innerWidth: window.innerWidth,
+              firstLeft: first?.getBoundingClientRect().left ?? 0,
+              gutterRight: Math.max(...buttons.map((button) => button.getBoundingClientRect().right)),
+            };
+          });
+          assert.ok(
+            layout.scrollWidth <= viewport.width,
+            `${viewport.name}: no horizontal page overflow (${layout.scrollWidth} <= ${viewport.width})`,
+          );
+          assert.ok(
+            layout.gutterRight <= layout.firstLeft + 0.5,
+            `${viewport.name}: gutter buttons (right ${layout.gutterRight}) do not overlap block text (left ${layout.firstLeft})`,
+          );
+
+          await tapBlockEnd(page.locator(`.docv2-editor-content [data-node-id="${ids[1]}"]`));
+          await page.getByRole("button", { name: "Insert block below" }).tap();
+          const insertMenu = page.getByRole("menu", { name: "Insert block below" });
+          await insertMenu.waitFor({ state: "visible", timeout: 5_000 });
+          await assertMenuFitsViewport(page, "Insert block below", `${viewport.name} insert menu`);
+          await insertMenu.getByRole("menuitem", { name: "Heading 2" }).tap();
+          await page.waitForFunction(() => document.querySelector(".docv2-editor-content h2") !== null, null, {
+            timeout: 5_000,
+          });
+          const focusedAfterInsert = await page.evaluate(() => {
+            const editor = document.querySelector(".docv2-editor-content");
+            return document.activeElement === editor;
+          });
+          assert.equal(focusedAfterInsert, true, `${viewport.name}: focus lands in the editor after + insert`);
+          await page.keyboard.type("Nuevo");
+          await page.waitForFunction(
+            () => document.querySelector(".docv2-editor-content h2")?.textContent === "Nuevo",
+            null,
+            { timeout: 5_000 },
+          );
+          const order = await page.evaluate(() =>
+            Array.from(document.querySelectorAll(".docv2-editor-content > *")).map(
+              (node) => `${node.getAttribute("data-node-id")}:${node.textContent ?? ""}`,
+            ),
+          );
+          const segundoIndex = order.findIndex((entry) => entry.endsWith(":Segundo"));
+          assert.ok(segundoIndex >= 0, `${viewport.name}: insert kept the source block`);
+          assert.equal(
+            order[segundoIndex + 1]?.endsWith(":Nuevo"),
+            true,
+            `${viewport.name}: + inserts the new block after the selected block`,
+          );
+
+          const firstBlock = page.locator(`.docv2-editor-content [data-node-id="${ids[0]}"]`);
+          await tapBlockEnd(firstBlock);
+          const selectionBefore = await page.evaluate(() => {
+            const selection = window.getSelection();
+            return {
+              text: selection?.anchorNode?.textContent ?? null,
+              offset: selection?.anchorOffset ?? 0,
+            };
+          });
+          await handle.focus();
+          await page.keyboard.press("Enter");
+          const blockMenu = page.getByRole("menu", { name: "Block actions" });
+          await blockMenu.waitFor({ state: "visible", timeout: 5_000 });
+          const firstMetrics = await assertMenuFitsViewport(page, "Block actions", `${viewport.name} first block`);
+          assert.ok(firstMetrics.items.includes("Delete block"), `${viewport.name}: block menu offers Delete block`);
+          assert.ok(firstMetrics.items.includes("Select block"), `${viewport.name}: block menu offers Select block`);
+          const scrollerTopBefore = await page.evaluate(
+            () => (document.querySelector(".docv2-editor-scroller") as unknown as { scrollTop: number }).scrollTop,
+          );
+          for (let step = 0; step < 20; step += 1) {
+            const activeText = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+            if (activeText === "Delete block") break;
+            await page.keyboard.press("ArrowDown");
+            await page.waitForFunction(
+              (previous) => (document.activeElement?.textContent?.trim() ?? "") !== previous,
+              activeText,
+              { timeout: 1_000 },
+            );
+          }
+          const endState = await page.evaluate(() => {
+            const active = document.activeElement;
+            const menu = document.querySelector('[role="menu"][aria-label="Block actions"]');
+            const activeRect = active?.getBoundingClientRect();
+            const menuRect = menu?.getBoundingClientRect();
+            const scroller = document.querySelector(".docv2-editor-scroller") as unknown as { scrollTop: number };
+            return {
+              activeText: active?.textContent?.trim() ?? "",
+              activeTop: activeRect?.top ?? 0,
+              activeBottom: activeRect?.bottom ?? 0,
+              menuTop: menuRect?.top ?? 0,
+              menuBottom: menuRect?.bottom ?? 0,
+              scrollTop: menu?.scrollTop ?? 0,
+              scrollHeight: menu?.scrollHeight ?? 0,
+              clientHeight: menu?.clientHeight ?? 0,
+              scrollerTop: scroller.scrollTop,
+              vh: window.innerHeight,
+            };
+          });
+          assert.equal(
+            endState.activeText,
+            "Delete block",
+            `${viewport.name}: keyboard navigation focuses Delete block`,
+          );
+          assert.ok(
+            endState.activeTop >= endState.menuTop - 0.5 && endState.activeBottom <= endState.menuBottom + 0.5,
+            `${viewport.name}: Delete block is scrolled into the visible menu (${JSON.stringify(endState)})`,
+          );
+          assert.ok(
+            endState.activeBottom <= viewport.height + 0.5 && endState.activeTop >= -0.5,
+            `${viewport.name}: Delete block is inside the viewport (${JSON.stringify({ endState, firstMetrics })})`,
+          );
+          assert.ok(
+            Math.abs(endState.scrollerTop - scrollerTopBefore) <= 0.5,
+            `${viewport.name}: keyboard navigation inside the menu does not scroll the document (${endState.scrollerTop} vs ${scrollerTopBefore})`,
+          );
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(
+            () => document.querySelector('[role="menu"][aria-label="Block actions"]') === null,
+            null,
+            { timeout: 5_000 },
+          );
+          const selectionAfter = await page.evaluate(() => {
+            const selection = window.getSelection();
+            return {
+              text: selection?.anchorNode?.textContent ?? null,
+              offset: selection?.anchorOffset ?? 0,
+            };
+          });
+          assert.deepEqual(selectionAfter, selectionBefore, `${viewport.name}: Escape keeps the caret selection`);
+          const focusAfterEscape = await page.evaluate(() => {
+            const editor = document.querySelector(".docv2-editor-content");
+            return {
+              inEditor: document.activeElement === editor,
+              inBody: document.activeElement === document.body,
+            };
+          });
+          assert.equal(focusAfterEscape.inBody, false, `${viewport.name}: Escape does not drop focus to body`);
+          assert.equal(focusAfterEscape.inEditor, true, `${viewport.name}: Escape returns focus to the editor`);
+
+          await firstBlock.tap();
+          await handle.tap();
+          await blockMenu.waitFor({ state: "visible", timeout: 5_000 });
+          await blockMenu.getByRole("menuitem", { name: "Select block" }).tap();
+          await page.waitForFunction(
+            (nodeId) => document.querySelector(`[data-node-id="${nodeId}"]`)?.hasAttribute("data-selected-block"),
+            ids[0],
+            { timeout: 5_000 },
+          );
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(
+            (nodeId) =>
+              document.querySelector(`[data-node-id="${nodeId}"]`)?.hasAttribute("data-selected-block") === false,
+            ids[0],
+            { timeout: 5_000 },
+          );
+
+          const lastBlock = page.locator(`.docv2-editor-content [data-node-id="${ids[14]}"]`);
+          await tapBlockEnd(lastBlock);
+          await handle.tap();
+          await blockMenu.waitFor({ state: "visible", timeout: 5_000 });
+          const lastMetrics = await assertMenuFitsViewport(page, "Block actions", `${viewport.name} last block`);
+          const needsScroll = lastMetrics.scrollHeight > lastMetrics.clientHeight + 1;
+          const beforeScroll = (await readMenuMetrics(page, "Block actions")).scrollTop;
+          let deleteRect = await itemRectOf(page, "Block actions", "Delete block");
+          let attempts = 0;
+          while (
+            deleteRect !== null &&
+            (deleteRect.top < deleteRect.menuTop - 0.5 ||
+              deleteRect.bottom > deleteRect.menuBottom + 0.5 ||
+              deleteRect.bottom > viewport.height + 0.5) &&
+            attempts < 12
+          ) {
+            await scrollMenuByTouch(cdp, page, "Block actions", -160);
+            deleteRect = await itemRectOf(page, "Block actions", "Delete block");
+            attempts += 1;
+          }
+          const afterScroll = await readMenuMetrics(page, "Block actions");
+          if (needsScroll) {
+            assert.ok(
+              afterScroll.scrollTop > beforeScroll ||
+                (deleteRect !== null && deleteRect.bottom <= deleteRect.menuBottom + 0.5),
+              `${viewport.name}: touch scrolling reveals the lower block actions`,
+            );
+          }
+          assert.ok(deleteRect !== null, `${viewport.name}: Delete block item exists`);
+          assert.ok(
+            deleteRect!.top >= deleteRect!.menuTop - 0.5 &&
+              deleteRect!.bottom <= deleteRect!.menuBottom + 0.5 &&
+              deleteRect!.bottom <= viewport.height + 0.5 &&
+              deleteRect!.top >= -0.5,
+            `${viewport.name}: Delete block is reachable inside the scrolled menu`,
+          );
+          await page.touchscreen.tap(
+            Math.round((deleteRect!.left + deleteRect!.right) / 2),
+            Math.round((deleteRect!.top + deleteRect!.bottom) / 2),
+          );
+          await page.waitForFunction(
+            (nodeId) => document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`) === null,
+            ids[14],
+            { timeout: 8_000 },
+          );
+          const afterDelete = await page.evaluate(() => {
+            const editor = document.querySelector(".docv2-editor-content");
+            return {
+              count: document.querySelectorAll(".docv2-editor-content > *").length,
+              editorFocused: document.activeElement === editor,
+            };
+          });
+          assert.equal(afterDelete.count, 15, `${viewport.name}: deleting the last block removed exactly one block`);
+          assert.equal(afterDelete.editorFocused, true, `${viewport.name}: focus returns to the editor after delete`);
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1b Enter in the title moves focus to the content and applying a style returns focus to the caret",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Focus Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const titleId = nodeIdOf(701);
+      const bodyId = nodeIdOf(702);
+      const state = okState(rawState([heading(titleId, "Untitled document", 1), paragraph(bodyId, "")]));
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: ownerAccount.userId,
+        state,
+        title: "Untitled document",
+      });
+      const { context, page } = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+      });
+      try {
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Document title",
+          null,
+          {
+            timeout: 5_000,
+          },
+        );
+        await page.keyboard.type("Plan nuevo");
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("Cuerpo tras Enter");
+        await page.waitForFunction(
+          (nodeId) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`)?.textContent ===
+            "Cuerpo tras Enter",
+          bodyId,
+          { timeout: 5_000 },
+        );
+        const afterEnter = await page.evaluate(() => {
+          const editor = document.querySelector(".docv2-editor-content");
+          return {
+            editorFocused: document.activeElement === editor,
+            selectionText: window.getSelection()?.anchorNode?.textContent ?? null,
+          };
+        });
+        assert.equal(afterEnter.editorFocused, true, "Enter in the title moves focus to the editor");
+        assert.ok(
+          (afterEnter.selectionText ?? "").includes("Cuerpo tras Enter"),
+          "the next keystrokes land in the paragraph",
+        );
+        await page.waitForFunction(
+          () => document.querySelector(".docv2-editor-content h1")?.textContent === "Plan nuevo",
+          null,
+          {
+            timeout: 5_000,
+          },
+        );
+        const titleInput = page.getByLabel("Document title");
+        assert.equal(await titleInput.inputValue(), "Plan nuevo", "header shows the committed title");
+
+        const body = page.locator(`.docv2-editor-content [data-node-id="${bodyId}"]`);
+        await body.click();
+        await page.keyboard.press("End");
+        await page.keyboard.type("!");
+        await page.waitForFunction(
+          (nodeId) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`)?.textContent ===
+            "Cuerpo tras Enter!",
+          bodyId,
+          { timeout: 5_000 },
+        );
+        await page.getByRole("button", { name: /Text style/ }).click();
+        const styleMenu = page.getByRole("menu", { name: "Text style" });
+        await styleMenu.waitFor({ state: "visible", timeout: 5_000 });
+        await styleMenu.getByRole("menuitem", { name: "Heading 2" }).click();
+        await page.waitForFunction(
+          (nodeId) => {
+            const block = document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`);
+            return block?.tagName === "H2" && block.textContent === "Cuerpo tras Enter!";
+          },
+          bodyId,
+          { timeout: 5_000 },
+        );
+        const afterStyle = await page.evaluate(() => {
+          const editor = document.querySelector(".docv2-editor-content");
+          return {
+            editorFocused: document.activeElement === editor,
+            selectionText: window.getSelection()?.anchorNode?.textContent ?? null,
+          };
+        });
+        assert.equal(afterStyle.editorFocused, true, "applying a style returns focus to the editor");
+        assert.ok(
+          (afterStyle.selectionText ?? "").includes("Cuerpo tras Enter!"),
+          "applying a style keeps the caret in the block",
+        );
+        await page.keyboard.type(" Listo");
+        await page.waitForFunction(
+          (nodeId) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`)?.textContent ===
+            "Cuerpo tras Enter! Listo",
+          bodyId,
+          { timeout: 5_000 },
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1b editing the linked H1 updates the document title and a header rename updates the H1",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Title Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const titleId = nodeIdOf(801);
+      const bodyId = nodeIdOf(802);
+      const state = okState(rawState([heading(titleId, "Titulo inicial", 1), paragraph(bodyId, "Cuerpo")]));
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: ownerAccount.userId,
+        state,
+        title: "Titulo inicial",
+      });
+      const storedTitle = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const waitStoredTitle = async (expected: string): Promise<void> => {
+        const deadline = Date.now() + 8_000;
+        let current = await storedTitle();
+        while (current !== expected && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          current = await storedTitle();
+        }
+        assert.equal(current, expected, `stored artifact title becomes "${expected}"`);
+      };
+      const { context, page } = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+      });
+      try {
+        const titleInput = page.getByLabel("Document title");
+        const h1 = page.locator(`.docv2-editor-content [data-node-id="${titleId}"]`);
+        await h1.click();
+        await page.keyboard.press("End");
+        await page.keyboard.type(" ampliado");
+        await page.waitForFunction(
+          () => document.querySelector(".docv2-editor-content h1")?.textContent === "Titulo inicial ampliado",
+          null,
+          { timeout: 5_000 },
+        );
+        await page.waitForFunction(
+          () =>
+            (document.querySelector('input[aria-label="Document title"]') as unknown as { value: string } | null)
+              ?.value === "Titulo inicial ampliado",
+          null,
+          { timeout: 5_000 },
+        );
+        assert.equal(await titleInput.inputValue(), "Titulo inicial ampliado", "header follows the edited H1");
+        await waitStoredTitle("Titulo inicial ampliado");
+        const afterH1 = await page.evaluate(() => {
+          const editor = document.querySelector(".docv2-editor-content");
+          return {
+            editorFocused: document.activeElement === editor,
+            selectionText: window.getSelection()?.anchorNode?.textContent ?? null,
+          };
+        });
+        assert.equal(afterH1.editorFocused, true, "editing the H1 keeps focus in the editor");
+        assert.ok(
+          (afterH1.selectionText ?? "").includes("Titulo inicial ampliado"),
+          "editing the H1 keeps the caret in place",
+        );
+        await page.keyboard.type("!");
+        await page.waitForFunction(
+          () => document.querySelector(".docv2-editor-content h1")?.textContent === "Titulo inicial ampliado!",
+          null,
+          { timeout: 5_000 },
+        );
+        await page.waitForFunction(
+          () =>
+            (document.querySelector('input[aria-label="Document title"]') as unknown as { value: string } | null)
+              ?.value === "Titulo inicial ampliado!",
+          null,
+          { timeout: 5_000 },
+        );
+        await waitStoredTitle("Titulo inicial ampliado!");
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".docv2-editor-content", { timeout: 8_000 });
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        assert.equal(
+          await page.locator(`.docv2-editor-content [data-node-id="${titleId}"]`).textContent(),
+          "Titulo inicial ampliado!",
+          "H1 persists after reload",
+        );
+        assert.equal(
+          await page.getByLabel("Document title").inputValue(),
+          "Titulo inicial ampliado!",
+          "title persists after reload",
+        );
+
+        await page.getByLabel("Document title").fill("Nombre superior");
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(
+          () => document.querySelector(".docv2-editor-content h1")?.textContent === "Nombre superior",
+          null,
+          { timeout: 5_000 },
+        );
+        assert.equal(
+          await page.getByLabel("Document title").inputValue(),
+          "Nombre superior",
+          "header keeps the new title",
+        );
+        await waitStoredTitle("Nombre superior");
+        const afterRename = await page.evaluate(() => {
+          const editor = document.querySelector(".docv2-editor-content");
+          return { editorFocused: document.activeElement === editor };
+        });
+        assert.equal(afterRename.editorFocused, true, "Enter in the title leaves focus in the editor after rename");
+      } finally {
+        await context.close();
+      }
     } finally {
       await browser.close();
       await harness.stop();
