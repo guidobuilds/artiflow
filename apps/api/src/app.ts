@@ -32,6 +32,7 @@ import { createArtifactUpdateV1App } from "./routes/v1/update.ts";
 import { createLinksV1App } from "./routes/v1/links.ts";
 import { createSceneV1App } from "./routes/v1/scene.ts";
 import { createGenerationV1App } from "./routes/v1/generation.ts";
+import { createDocV2V1App } from "./routes/v1/doc-v2.ts";
 import { createGenerationLiveApp } from "./routes/generation-live.ts";
 import { encodePrincipal, PRINCIPAL_HEADER, principalFromClaims } from "./http/principal.ts";
 import { accountIsActive } from "./identity/accounts.ts";
@@ -41,6 +42,7 @@ import { jsonError } from "./http/index.ts";
 import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
+import type { DocV2WriteTransport } from "@artiflow/mcp-server/doc-v2-tools";
 
 export type ApiAppDeps = {
   config: AppConfig;
@@ -48,9 +50,17 @@ export type ApiAppDeps = {
   store: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
+  docV2WriteTransport?: DocV2WriteTransport;
 };
 
-export function createApiApp({ config, database, store, auth: suppliedAuth, build: suppliedBuild }: ApiAppDeps) {
+export function createApiApp({
+  config,
+  database,
+  store,
+  auth: suppliedAuth,
+  build: suppliedBuild,
+  docV2WriteTransport,
+}: ApiAppDeps) {
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database;
   type AppEnv = { Variables: { requestId: string } };
@@ -212,6 +222,7 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
     publicOrigin: config.publicOrigin,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
+    ...(docV2WriteTransport === undefined ? {} : { docV2Write: docV2WriteTransport }),
   });
 
   app.route(
@@ -230,6 +241,14 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
   v1Target.route("/", createSceneV1App({ database: databaseView, store }));
   v1Target.route("/", createGenerationV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
+  v1Target.route(
+    "/",
+    createDocV2V1App({
+      database: databaseView,
+      store,
+      ...(docV2WriteTransport === undefined ? {} : { docV2WriteTransport }),
+    }),
+  );
   v1Target.route(
     "/",
     createGenerationLiveApp({

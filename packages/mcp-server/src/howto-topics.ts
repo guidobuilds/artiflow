@@ -191,6 +191,14 @@ Every agent write inside an artifact is announced visually before its content ar
 
 Say what changed and give the link, and say plainly what you could not check.`;
 
+const docV2 = `Docs v2 is the structured tree of tabs, nodes, attributes and marks. Use document_v2_read and document_v2_apply for a format 2 draft; format 1 drafts and revisions keep the document tools and document_v2_read refuses them with validation/version_mismatch and expectedFormatVersion 2. A formatVersion outside 1 and 2 is refused with validation/unsupported_document_version and never downgraded to Markdown.
+
+document_v2_read is read-only and accepts tabId, mode, section, nodeIds, range, offset, limit, includeGuards and includeAttrs. mode defaults to outline (top-level blocks with textPreview and guards); nodes returns compact structural entries selected by nodeIds (each requested subtree), a heading section (title or nodeId, up to the next heading of the same or higher level), an ordinal range [start, end) or all nodes, paginated by offset and limit (at most 50 entries and 65,536 bytes). includeGuards defaults to true and returns each node's subtree guard, which document_v2_apply accepts as its guards. mode "markdown" is an explicit B7 projection and returns { markdown, losses }; losses are never hidden. Unknown node ids answer not_found/node_not_found and unknown sections answer not_found/unknown_section with the headings list.
+
+document_v2_apply applies one atomic batch against baseSeq and idempotencyKey: ops accepts Doc v2 B2 operations on nodeId or path plus insert_markdown and replace_markdown, which convert the Markdown snippet through B7 and reject unsupported constructs atomically (images require an artiflow-asset://sha256 locator or an asset resolver; losses are reported). set_attrs is a partial update: omitted attributes and the nodeId are preserved and the complete validated attribute set is sent with a fresh subtree guard. Every operation is all-or-nothing; a stale baseSeq answers concurrent_edit with currentSeq, a stale guard answers guard_mismatch, protected agent edits answer block_protected, and a replayed idempotencyKey with the same payload answers replayed true while a different payload answers request_payload_mismatch. The reply stays compact: sequence, digest, affected tabs, appliedOps, replayed and any markdown losses.
+
+Writes require artifacts:write from the authenticated credential and go only through the authorized room transport that serializes writers per room; no client authorship field is accepted. If no authorized transport is configured, document_v2_apply refuses with unavailable/doc_v2_write_transport_required and writes nothing. Read rules and refusal guides are in howto; read refusal.<code> when a typed refusal names one.`;
+
 const replies = REPLY_CONVENTIONS;
 
 export const HOWTO_TOPICS: readonly HowtoTopic[] = [
@@ -213,6 +221,12 @@ export const HOWTO_TOPICS: readonly HowtoTopic[] = [
     id: "scenes",
     summary: "The scene model, scene reads, batches, pages, delivery marks and caps",
     body: scenes,
+  },
+  {
+    id: "structured-docs",
+    summary:
+      "Structured Docs v2 reads, selective selectors, guards, granular JSON and Markdown edits, partial attributes and versions",
+    body: docV2,
   },
   {
     id: "progressive",

@@ -87,6 +87,8 @@ export type DocV2BatchSummary = {
   logs: DocV2LogSummary[];
   transactionIds: string[];
   documentDigest: string;
+  toolInputDigest?: string;
+  appliedOps?: number;
 };
 
 export type DocV2RequestRecord = {
@@ -212,6 +214,8 @@ export type DocV2PersistInput = {
   readonly actor: DocV2Actor;
   readonly operations: readonly DocV2DocumentOperation[];
   readonly now?: Date;
+  readonly toolInputDigest?: string;
+  readonly appliedOps?: number;
 };
 
 export type DocV2PersistOptions = {
@@ -420,6 +424,8 @@ const recordedValueOf = (record: DocV2RequestRecord, replayed: boolean): DocV2Pe
   logs: record.result.logs,
   transactionIds: record.result.transactionIds,
   documentDigest: record.result.documentDigest,
+  ...(record.result.toolInputDigest === undefined ? {} : { toolInputDigest: record.result.toolInputDigest }),
+  ...(record.result.appliedOps === undefined ? {} : { appliedOps: record.result.appliedOps }),
 });
 
 const replayOrMismatch = (record: DocV2RequestRecord, artifactId: string, requestDigest: string): DocV2PersistResult =>
@@ -563,6 +569,10 @@ export async function persistDocV2DocumentBatch(
   if (!Array.isArray(input.operations) || input.operations.length === 0)
     return fail("validation", "operations_required");
   if (!isRecord(input.store)) return fail("validation", "store_required");
+  if (input.toolInputDigest !== undefined && typeof input.toolInputDigest !== "string")
+    return fail("validation", "tool_input_digest_invalid");
+  if (input.appliedOps !== undefined && (!Number.isSafeInteger(input.appliedOps) || input.appliedOps < 0))
+    return fail("validation", "applied_ops_invalid");
   const store = input.store;
   const artifactId = input.artifactId;
   const requestDigest = requestDigestOf({ artifactId, actor, operations: input.operations });
@@ -685,6 +695,8 @@ export async function persistDocV2DocumentBatch(
     })),
     transactionIds: reduced.value.transactionIds,
     documentDigest: reduced.value.documentDigest,
+    ...(input.toolInputDigest === undefined ? {} : { toolInputDigest: input.toolInputDigest }),
+    ...(input.appliedOps === undefined ? {} : { appliedOps: input.appliedOps }),
   };
 
   const outcome = await store.commitDocV2Batch({

@@ -16,6 +16,12 @@ directly instead of through Playwright.
 - `mcp-read` reads one artifact's metadata or bytes for its owner.
 - `mcp-refusal` refuses an unknown artifact or an insufficient scope with a named guide.
 - `mcp-rename` renames an artifact without creating a revision.
+- `mcp-doc-v2-read` reads a format 2 Docs draft by tab, section, node ids, range, pagination and
+  guards, or requests the explicit Markdown projection with its declared losses.
+- `mcp-doc-v2-version` refuses a format 1 draft with `version_mismatch` and keeps v1 tools on v1.
+- `mcp-doc-v2-write-guard` refuses `document_v2_apply` with
+  `unavailable/doc_v2_write_transport_required` when no authorized room transport is configured and
+  leaves the draft unchanged.
 
 ## How to get to it (user POV)
 
@@ -56,8 +62,30 @@ Preconditions:
   `node scripts/verify-dashboard.mjs token --resource mcp --scope "artifacts:read"` into a variable,
   then `mcp call artifact_update_metadata --token "<token>" --args '{"artifactId":"<Scratch doc id>","title":"nope"}'`.
   The reply is `insufficient_scope` naming `artifacts:write`.
+- **Docs v2 fixture.** With the local database reachable and the seed done, run
+  `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` to create the synthetic
+  `Synthetic Docs v2` format 2 draft and record its id in `.runtime/e2e-seed.json`. Resolve it with
+  `node scripts/verify-dashboard.mjs id "Synthetic Docs v2"`. Only synthetic local data is used.
+- **Docs v2 selective read.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_read --args '{"artifactId":"<Synthetic Docs v2 id>","mode":"outline","includeGuards":true}'`.
+  The reply carries `formatVersion: 2`, `blockCount: 5`, `seq: 0`, a `digest` and per-block `guard`
+  objects. Run it again with `{"artifactId":"<id>","mode":"nodes","section":"Details"}` and expect
+  entries beginning at heading `Details`, and with `mode: "markdown"` and expect `markdown` plus a
+  non-empty `losses` array because the fixture contains a math block.
+- **Docs v2 version refusal.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_read --args '{"artifactId":"<Scratch doc id>"}'`.
+  The reply is `validation` / `version_mismatch` with `expectedFormatVersion: 2` and
+  `actualFormatVersion: 1`, never silently converted Markdown. The v1 `document_read` call on
+  `Scratch doc` still answers its block index.
+- **Docs v2 write fail-closed.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_apply --args '{"artifactId":"<Synthetic Docs v2 id>","baseSeq":0,"idempotencyKey":"verify-doc-v2-1","ops":[{"op":"set_attrs","node":{"nodeId":"n_00000000000000000000000000000001"},"attrs":{"level":2}}]}'`.
+  On the default instance the reply is `unavailable` / `doc_v2_write_transport_required`, the driver
+  exits `1`, and a read of `Synthetic Docs v2` still reports `seq: 0` and the same guard digest, so no
+  data changed. The authorized path and its permissions, replay, revocation, conflict and partial
+  attribute preservation are proven by the automated MCP and plugin suites and the disposable
+  Postgres test before activation.
 - **Proof.** Capture the command output in `.runtime/verify/evidence/`; the rename/restore pair is the
-  mutation proof.
+  mutation proof and the Docs v2 read plus refused write is the Docs v2 proof.
 
 ## Gotchas
 

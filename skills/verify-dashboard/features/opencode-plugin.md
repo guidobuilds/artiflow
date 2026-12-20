@@ -15,6 +15,8 @@ GUI needs a real OpenCode session.
 - `plugin-skills` regenerates the harness copies of the canonical skills and refuses drift.
 - `plugin-parity` proves the plugin's tool surface matches the MCP tools it mirrors.
 - `plugin-rest` runs the plugin's own REST client against a live instance with an API token.
+- `plugin-doc-v2` exposes `document_v2_read` and `document_v2_apply` over the same REST routes,
+  reads a synthetic format 2 draft and keeps the typed fail-closed write refusal.
 - `plugin-gui` is the in-OpenCode panel; covered by unit tests, not by this driver.
 
 ## How to get to it (user POV)
@@ -51,6 +53,22 @@ Preconditions:
   The three read steps (`artifact is readable`, `design system reads tokens, css and components`,
   `viewer link resolves to artifact, revision, page and artboard`) pass and the script prints
   `smoke-plugin-parity: all steps passed`.
+
+- **Live Docs v2 REST client.** Create the synthetic fixture with
+  `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs`, then run:
+
+  ```sh
+  source .runtime/verify/env.sh
+  ARTIFLOW_URL=$ARTIFLOW_API_ORIGIN ARTIFLOW_TOKEN=$(node scripts/verify-dashboard.mjs token) \
+    ARTIFLOW_ARTIFACT=$(node scripts/verify-dashboard.mjs id "Canvas boards") \
+    ARTIFLOW_DOC_V2=$(node scripts/verify-dashboard.mjs id "Synthetic Docs v2") \
+    node scripts/smoke-plugin-parity.mjs
+  ```
+
+  The two extra steps (`docs v2 read returns structured outline with version and digest` and
+  `docs v2 write fails closed until an authorized transport is configured`) pass and the script
+  prints `smoke-plugin-parity: all steps passed`. The plugin tool surface and schemas are also
+  checked by `node --test test/opencode-plugin-doc-v2.test.ts test/opencode-plugin-parity.test.ts`.
 
 - **Token for the plugin.** `node scripts/verify-dashboard.mjs token` prints an access token for the
   `/api/v1` resource the plugin uses. The same token is accepted by

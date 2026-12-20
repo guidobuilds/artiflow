@@ -7,6 +7,7 @@ const token = process.env.ARTIFLOW_TOKEN ?? "";
 const artifactId = process.env.ARTIFLOW_ARTIFACT ?? "";
 const link = process.env.ARTIFLOW_LINK ?? "";
 const document = process.env.ARTIFLOW_DOCUMENT ?? "";
+const docV2 = process.env.ARTIFLOW_DOC_V2 ?? "";
 const write = process.env.ARTIFLOW_SMOKE_WRITE === "1";
 
 if (base === "" || token === "") {
@@ -49,6 +50,31 @@ await step("viewer link resolves to artifact, revision, page and artboard", asyn
     missing: resolved.missing,
   };
 });
+
+if (docV2 !== "") {
+  await step("docs v2 read returns structured outline with version and digest", async () => {
+    const outline = await api.docV2Read({ artifactId: docV2, mode: "outline", includeGuards: true });
+    if (outline.formatVersion !== 2 || typeof outline.digest !== "string")
+      throw new Error("unexpected docs v2 read payload");
+    return { blockCount: outline.blockCount, seq: outline.seq, mode: outline.mode };
+  });
+  await step("docs v2 write fails closed until an authorized transport is configured", async () => {
+    try {
+      await api.docV2Apply({
+        artifactId: docV2,
+        baseSeq: 0,
+        idempotencyKey: "smoke-doc-v2-refusal",
+        ops: [{ op: "set_attrs", node: { nodeId: "n_00000000000000000000000000000001" }, attrs: { level: 2 } }],
+      });
+    } catch (error) {
+      const body = error && typeof error === "object" && "body" in error ? error.body : null;
+      if (body?.error === "unavailable" && body?.message === "doc_v2_write_transport_required")
+        return { error: body.error, message: body.message, guide: body.guide };
+      throw error;
+    }
+    throw new Error("docs v2 apply unexpectedly succeeded without an authorized transport");
+  });
+}
 
 if (write) {
   const quote = async () => {
