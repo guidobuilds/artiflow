@@ -39,6 +39,9 @@ export type McpResult<T> =
       currentProgressSeq?: number;
       status?: string;
       projection?: unknown;
+      formatVersion?: unknown;
+      expectedFormatVersion?: number;
+      actualFormatVersion?: number;
     };
 
 export type McpGenerationPlacement = {
