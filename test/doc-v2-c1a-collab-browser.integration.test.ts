@@ -829,6 +829,105 @@ test(
         `normal typing did not announce Saving in aria-live: ${JSON.stringify(log.live)}`,
       );
       await statusPage.context.close();
+
+      // 5. Combined C1b controls and C1a sync: identity, slash focus, undo keeping remote edits.
+      const controlsState = okState(
+        rawState([
+          heading(nodeIdOf(41), "Controles"),
+          paragraph(nodeIdOf(42), "Primero: "),
+          paragraph(nodeIdOf(43), "Segundo: "),
+          paragraph(nodeIdOf(45), "Cuarto: "),
+        ]),
+      );
+      const controlsId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: controlsState,
+        title: "C1a controlled editing",
+      });
+      const ca = await openEditor({ browser, origin: uiUrl, artifactId: controlsId, cookie: ownerCookie });
+      const cb = await openEditor({ browser, origin: uiUrl, artifactId: controlsId, cookie: editorCookie });
+      await placeCaretAtEnd(ca.page, nodeIdOf(43));
+      await ca.page.getByRole("button", { name: "Text style" }).click();
+      await ca.page.getByRole("menuitem", { name: "Heading 2" }).click();
+      await ca.page.waitForFunction(
+        () => document.querySelector(".docv2-editor-content h2")?.textContent === "Segundo: ",
+        null,
+        { timeout: 15_000 },
+      );
+      await cb.page.waitForFunction(
+        () => document.querySelector(".docv2-editor-content h2")?.textContent === "Segundo: ",
+        null,
+        { timeout: 15_000 },
+      );
+      assert.equal(
+        await ca.page.evaluate(
+          (nodeId) => document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`)?.textContent,
+          nodeIdOf(42),
+        ),
+        "Primero: ",
+        "toolbar conversion changed only the cursor block",
+      );
+
+      await placeCaretAtEnd(ca.page, nodeIdOf(43));
+      await ca.page.keyboard.press("Enter");
+      await ca.page.keyboard.type("/heading 3");
+      await ca.page.waitForSelector("[data-docv2-slash-menu]", { timeout: 5_000 });
+      await ca.page.keyboard.press("Enter");
+      await ca.page.keyboard.type("Nuevo bloque");
+      await ca.page.waitForFunction(
+        () => document.querySelector(".docv2-editor-content h3")?.textContent === "Nuevo bloque",
+        null,
+        { timeout: 15_000 },
+      );
+      await cb.page.waitForFunction(
+        () => document.querySelector(".docv2-editor-content h3")?.textContent === "Nuevo bloque",
+        null,
+        { timeout: 15_000 },
+      );
+
+      await placeCaretAtEnd(ca.page, nodeIdOf(42));
+      await ca.page.keyboard.type("local");
+      await waitParagraphs(cb.page, ["Primero: local", "Cuarto: "], 20_000);
+      await placeCaretAtEnd(cb.page, nodeIdOf(45));
+      await cb.page.keyboard.type("remoto");
+      await waitParagraphs(ca.page, ["Primero: local", "Cuarto: remoto"], 20_000);
+      await ca.page.getByRole("button", { name: "Undo" }).click();
+      await waitParagraphs(ca.page, ["Primero: ", "Cuarto: remoto"], 20_000);
+      await waitParagraphs(cb.page, ["Primero: ", "Cuarto: remoto"], 20_000);
+      await waitSaved(ca.page, 20_000);
+      await waitSaved(cb.page, 20_000);
+
+      const controlsStored = await draftState(database, controlsId);
+      const storedBlocks = controlsStored.state.doc.content.map((node) => ({
+        type: node.type,
+        level: node.type === "heading" ? node.attrs.level : null,
+        text:
+          "content" in node && Array.isArray(node.content)
+            ? node.content.map((child) => (child.type === "text" ? child.text : "")).join("")
+            : "",
+      }));
+      assert.deepEqual(storedBlocks, [
+        { type: "heading", level: 1, text: "Controles" },
+        { type: "paragraph", level: null, text: "Primero: " },
+        { type: "heading", level: 2, text: "Segundo: " },
+        { type: "heading", level: 3, text: "Nuevo bloque" },
+        { type: "paragraph", level: null, text: "Cuarto: remoto" },
+      ]);
+      await ca.page.reload({ waitUntil: "domcontentloaded" });
+      await ca.page.waitForSelector(".docv2-editor-content");
+      await ca.page.waitForFunction(
+        () =>
+          document.querySelector(".docv2-editor-content h2")?.textContent === "Segundo: " &&
+          document.querySelector(".docv2-editor-content h3")?.textContent === "Nuevo bloque" &&
+          Array.from(document.querySelectorAll(".docv2-editor-content > p")).some(
+            (node) => node.textContent === "Cuarto: remoto",
+          ),
+        null,
+        { timeout: 20_000 },
+      );
+      await ca.context.close();
+      await cb.context.close();
     } finally {
       await browser.close();
       await harness.stop();

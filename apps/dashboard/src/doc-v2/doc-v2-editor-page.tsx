@@ -22,7 +22,7 @@ import {
   docV2StatesSemanticallyEqual,
   editorJsonToDocV2State,
 } from "@artiflow/domain/doc-v2-editor";
-import type { DocV2CollabConflict } from "@artiflow/domain/doc-v2-collab";
+import { mergeDocV2States, type DocV2CollabConflict } from "@artiflow/domain/doc-v2-collab";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { createDocV2SyncClient, type DocV2SyncClient } from "../doc-v2-sync-client.ts";
@@ -618,11 +618,23 @@ export function DocV2EditorPage({
   );
 
   const applyHistoryEntry = useCallback(
-    (entry: { state: DocV2State; selection?: SavedSelection | null }): void => {
+    (entry: { state: DocV2State; selection?: SavedSelection | null; forward?: DocV2State }): void => {
       const current = localStateRef.current;
       const selection = entry.selection ?? null;
       pendingHistorySelectionRef.current = selection;
-      if (docV2StatesSemanticallyEqual(current, entry.state)) {
+      let target = entry.state;
+      if (entry.forward !== undefined && !docV2StatesSemanticallyEqual(current, entry.forward)) {
+        const merged = mergeDocV2States({
+          base: entry.forward,
+          local: current,
+          remote: entry.state,
+          tabId,
+        });
+        if (merged.ok) {
+          target = merged.value.conflicts.length === 0 ? merged.value.remotePreference : merged.value.localPreference;
+        }
+      }
+      if (docV2StatesSemanticallyEqual(current, target)) {
         pendingHistorySelectionRef.current = null;
         const currentEditor = editorRef.current;
         if (currentEditor !== null && !currentEditor.isDestroyed) restoreSelection(currentEditor, selection);
@@ -631,13 +643,13 @@ export function DocV2EditorPage({
       }
       historyApplyingRef.current = true;
       try {
-        commitLocalState(entry.state, { selectionBefore: selection });
+        commitLocalState(target, { selectionBefore: selection });
       } finally {
         historyApplyingRef.current = false;
       }
       setHistoryTick((tick) => tick + 1);
     },
-    [commitLocalState],
+    [commitLocalState, tabId],
   );
 
   const undoTarget = useCallback((): void => {
@@ -1160,10 +1172,10 @@ export function DocV2EditorPage({
     : localPermissionLost
       ? "Your edit permission changed"
       : reading
-          ? "Switch to Editing to change the document"
-          : editor === null
-            ? "Loading editor"
-            : undefined;
+        ? "Switch to Editing to change the document"
+        : editor === null
+          ? "Loading editor"
+          : undefined;
   const canUndo = historyRef.current.canUndo && disabledReason === undefined;
   const canRedo = historyRef.current.canRedo && disabledReason === undefined;
   void historyTick;

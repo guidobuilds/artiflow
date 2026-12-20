@@ -222,7 +222,8 @@ export function applyDocV2StatePatch(editor: Editor, targetState: DocV2State): b
   const actions: PatchAction[] = [];
   collectNodeActions(actions, editor.state.doc, targetDoc, 0);
   if (actions.length === 0) return false;
-  const ordered = [...actions].sort((left, right) => right.from - left.from);
+  const actionEnd = (action: PatchAction): number => (action.kind === "replace" ? action.to : action.from);
+  const ordered = [...actions].sort((left, right) => right.from - left.from || actionEnd(right) - actionEnd(left));
   const transaction = editor.state.tr;
   for (const action of ordered) {
     if (action.kind === "replace") {

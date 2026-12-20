@@ -8,7 +8,7 @@ export type HistorySelection = {
 };
 
 export type HistoryChange = { action: "text" | "format" | "block" | "structure"; key: string };
-export type HistoryEntry = { state: DocV2State; selection?: HistorySelection | null };
+export type HistoryEntry = { state: DocV2State; selection?: HistorySelection | null; forward?: DocV2State };
 
 type LooseNode = Record<string, unknown> & { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
 
@@ -100,9 +100,13 @@ export class DocV2LocalHistory {
       now - currentGroup.lastAt <= this.pauseMs;
     if (coalesce && currentGroup !== null) {
       currentGroup.lastAt = now;
+      const last = this.past[this.past.length - 1];
+      if (last !== undefined) {
+        this.past = [...this.past.slice(0, -1), { ...last, forward: afterState }];
+      }
       return false;
     }
-    this.past = [...this.past.slice(-(this.maxEntries - 1)), before];
+    this.past = [...this.past.slice(-(this.maxEntries - 1)), { ...before, forward: afterState }];
     this.future = [];
     this.group = { key: change.key, action: change.action, startedAt: now, lastAt: now };
     return true;
