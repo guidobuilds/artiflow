@@ -1,12 +1,6 @@
 import { DOC_V2_NODE_ID_PATTERN, type DocV2State } from "./doc-v2.ts";
 import type { DocV2Anchor, DocV2AnchorTarget } from "./doc-v2-operations-types.ts";
-import {
-  isTextBoundary,
-  isTextBlockNode,
-  locateNode,
-  textOfNode,
-  type LocatedNode,
-} from "./doc-v2-operations-tree.ts";
+import { isTextBoundary, isTextBlockNode, locateNode, textOfNode, type LocatedNode } from "./doc-v2-operations-tree.ts";
 
 export const DOC_V2_COMMENT_ANCHOR_KIND = "doc-v2";
 export const DOC_V2_COMMENT_QUOTE_LIMIT = 2000;
@@ -54,7 +48,9 @@ const isPositiveInteger = (value: unknown): value is number =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const failValidation = (reason: Extract<DocV2CommentAnchorValidation, { ok: false }>["reason"]): DocV2CommentAnchorValidation => ({
+const failValidation = (
+  reason: Extract<DocV2CommentAnchorValidation, { ok: false }>["reason"],
+): DocV2CommentAnchorValidation => ({
   ok: false,
   reason,
 });
@@ -83,7 +79,10 @@ export const docV2NodeText = (node: unknown): string => {
   }
   if (node.type === "tableCell" || node.type === "tableHeader") {
     const content = Array.isArray(node.content) ? node.content : [];
-    return content.map((child) => docV2NodeText(child)).filter((text) => text.length > 0).join("\n");
+    return content
+      .map((child) => docV2NodeText(child))
+      .filter((text) => text.length > 0)
+      .join("\n");
   }
   if (node.type === "image") {
     const attrs = node.attrs;
@@ -109,10 +108,7 @@ const sourceOfLineNode = (node: LocatedNode["node"]): string | null => {
   return null;
 };
 
-const validateLineAnchor = (
-  state: DocV2State,
-  anchor: Record<string, unknown>,
-): DocV2CommentAnchorValidation => {
+const validateLineAnchor = (state: DocV2State, anchor: Record<string, unknown>): DocV2CommentAnchorValidation => {
   const nodeId = anchor.nodeId as string;
   const located = locate(state, nodeId);
   if (located === null) return failValidation("unknown_node");
@@ -146,10 +142,7 @@ const validateLineAnchor = (
   };
 };
 
-export function validateDocV2CommentAnchor(
-  state: DocV2State,
-  input: unknown,
-): DocV2CommentAnchorValidation {
+export function validateDocV2CommentAnchor(state: DocV2State, input: unknown): DocV2CommentAnchorValidation {
   if (!isRecord(input)) return failValidation("invalid_anchor");
   if (input.kind !== DOC_V2_COMMENT_ANCHOR_KIND) return failValidation("invalid_anchor");
   if (!docV2CommentTabId(input.tabId)) return failValidation("invalid_anchor");
@@ -442,11 +435,16 @@ export type DocV2Reaction = {
   readonly createdAt?: string;
 };
 
+const isForbiddenReactionCharacter = (character: string): boolean => {
+  const code = character.codePointAt(0) ?? 0;
+  return code <= 0x1f || code === 0x7f || /\s/u.test(character);
+};
+
 export const normalizeReactionEmoji = (value: unknown): string | null => {
   if (typeof value !== "string") return null;
   const emoji = value.trim();
   if (emoji.length === 0 || Array.from(emoji).length > DOC_V2_REACTION_EMOJI_LIMIT) return null;
-  if (/\s|[\u0000-\u001f\u007f]/u.test(emoji)) return null;
+  if (Array.from(emoji).some(isForbiddenReactionCharacter)) return null;
   return emoji;
 };
 
@@ -460,7 +458,11 @@ export const toggleDocV2Reaction = (
   if (existing >= 0) return reactions.filter((_, index) => index !== existing);
   return [
     ...reactions,
-    { emoji: input.emoji, userId: input.userId, ...(input.createdAt === undefined ? {} : { createdAt: input.createdAt }) },
+    {
+      emoji: input.emoji,
+      userId: input.userId,
+      ...(input.createdAt === undefined ? {} : { createdAt: input.createdAt }),
+    },
   ];
 };
 
@@ -501,10 +503,8 @@ export const markDocV2CommentRead = (
   );
 };
 
-export const docV2CommentReadAt = (
-  receipts: readonly DocV2CommentReadReceipt[],
-  userId: string,
-): string | null => receipts.find((receipt) => receipt.userId === userId)?.readAt ?? null;
+export const docV2CommentReadAt = (receipts: readonly DocV2CommentReadReceipt[], userId: string): string | null =>
+  receipts.find((receipt) => receipt.userId === userId)?.readAt ?? null;
 
 export const DOC_V2_MENTION_PATTERN = /@\[([^\]]{1,120})\]\(mention:([0-9A-Za-z-]{1,128})\)/g;
 
