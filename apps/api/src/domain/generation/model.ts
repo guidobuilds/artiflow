@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import type { DocV2Document } from "@artiflow/domain/doc-v2";
 import type {
   GenerationProjectionRefusal,
   ShareableDocument,
@@ -13,6 +14,18 @@ export const GENERATION_STATUSES = ["active", "completed", "cancelled", "failed"
 export const GENERATION_ACTIVITIES = ["working", "idle"] as const;
 export const GENERATION_RESERVATION_STATES = ["pending", "completed", "withdrawn"] as const;
 export const GENERATION_REQUEST_OPERATIONS = ["start", "update"] as const;
+export const GENERATION_RESERVATION_TYPES = [
+  "paragraph",
+  "heading",
+  "blockquote",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "codeBlock",
+  "mermaidBlock",
+  "mathBlock",
+  "table",
+] as const;
 
 export const GENERATION_LABEL_MAX_CHARS = 200;
 export const GENERATION_OUTLINE_MAX_ITEMS = 20;
@@ -74,6 +87,9 @@ export type GenerationReservation = {
   label: string;
   state: GenerationReservationState;
   placement?: GenerationReservationPlacement;
+  type?: string;
+  level?: number;
+  guard?: string;
 };
 
 export type GenerationCurrentIntent = {
@@ -84,6 +100,13 @@ export type GenerationCurrentIntent = {
 export type GenerationReservationRequest = {
   label: string;
   placement?: GenerationReservationPlacement;
+  type?: string;
+  level?: number;
+};
+
+export type ShareableDocV2 = {
+  formatVersion: 2;
+  doc: DocV2Document;
 };
 
 export type GenerationOutline = {
@@ -91,7 +114,10 @@ export type GenerationOutline = {
   entries: readonly GenerationReservationRequest[];
 };
 
-export type GenerationShareable = ShareableDocument | ShareableScene;
+export type GenerationShareable = ShareableDocument | ShareableDocV2 | ShareableScene;
+
+export const isShareableDocV2 = (shareable: GenerationShareable): shareable is ShareableDocV2 =>
+  !("text" in shareable) && !("scene" in shareable) && shareable.formatVersion === 2 && "doc" in shareable;
 
 export type GenerationSessionRecord = {
   id: string;
@@ -118,6 +144,7 @@ export type GenerationSnapshot = {
   artifactId: string;
   tabId: string;
   kind: GenerationKind;
+  formatVersion?: 2;
   title: string | null;
   status: GenerationStatus;
   activity: GenerationActivity;
@@ -141,6 +168,7 @@ export type GenerationUnavailable = {
 export type GenerationErrorKind =
   | "validation"
   | "not_found"
+  | "forbidden"
   | "wrong_kind"
   | "conflict"
   | "request_payload_mismatch"
@@ -251,20 +279,43 @@ const parseReservationPlacementForKind = (
   return placement;
 };
 
+const parseReservationType = (
+  kind: GenerationKind,
+  value: Record<string, unknown>,
+): GenerationResult<{ type?: string; level?: number }> => {
+  if (value.type === undefined && value.level === undefined) return generationOk({});
+  if (kind !== "markdown") return generationFailure("validation", "reservation_type_requires_document");
+  const type = value.type;
+  if (typeof type !== "string" || !(GENERATION_RESERVATION_TYPES as readonly string[]).includes(type))
+    return generationFailure("validation", "reservation_type_invalid");
+  if (type !== "heading") {
+    if (value.level !== undefined) return generationFailure("validation", "reservation_level_invalid");
+    return generationOk({ type });
+  }
+  const level = value.level ?? 2;
+  if (!Number.isSafeInteger(level) || (level as number) < 1 || (level as number) > 6)
+    return generationFailure("validation", "reservation_level_invalid");
+  return generationOk({ type, level: level as number });
+};
+
 const parseReservationRequest = (
   kind: GenerationKind,
   value: unknown,
 ): GenerationResult<GenerationReservationRequest> => {
   if (!isRecord(value)) return generationFailure("validation", "reservation_request_invalid");
-  if (Object.keys(value).some((key) => key !== "label" && key !== "placement"))
+  if (Object.keys(value).some((key) => key !== "label" && key !== "placement" && key !== "type" && key !== "level"))
     return generationFailure("validation", "reservation_request_invalid");
   const label = parseGenerationLabel(value.label);
   if (!label.ok) return label;
   const placement = parseReservationPlacementForKind(kind, value.placement);
   if (!placement.ok) return placement;
+  const typed = parseReservationType(kind, value);
+  if (!typed.ok) return typed;
   return generationOk({
     label: label.value,
     ...(placement.value === undefined ? {} : { placement: placement.value }),
+    ...(typed.value.type === undefined ? {} : { type: typed.value.type }),
+    ...(typed.value.level === undefined ? {} : { level: typed.value.level }),
   });
 };
 
@@ -285,15 +336,19 @@ export function parseGenerationOutline(kind: GenerationKind, value: unknown): Ge
 
 const parseReservationRequestStructure = (value: unknown): GenerationResult<GenerationReservationRequest> => {
   if (!isRecord(value)) return generationFailure("validation", "reservation_request_invalid");
-  if (Object.keys(value).some((key) => key !== "label" && key !== "placement"))
+  if (Object.keys(value).some((key) => key !== "label" && key !== "placement" && key !== "type" && key !== "level"))
     return generationFailure("validation", "reservation_request_invalid");
   const label = parseGenerationLabel(value.label);
   if (!label.ok) return label;
   const placement = parseGenerationPlacement(value.placement);
   if (!placement.ok) return placement;
+  const typed = parseReservationType("markdown", value);
+  if (!typed.ok) return typed;
   return generationOk({
     label: label.value,
     ...(placement.value === undefined ? {} : { placement: placement.value }),
+    ...(typed.value.type === undefined ? {} : { type: typed.value.type }),
+    ...(typed.value.level === undefined ? {} : { level: typed.value.level }),
   });
 };
 
@@ -480,6 +535,8 @@ export const generationStartPayloadDigest = (input: {
     outline: input.outline.entries.map((entry) => ({
       label: entry.label,
       placement: entry.placement ?? null,
+      ...(entry.type === undefined ? {} : { type: entry.type }),
+      ...(entry.level === undefined ? {} : { level: entry.level }),
     })),
   });
 
@@ -497,6 +554,8 @@ export const generationUpdatePayloadDigest = (
             requests: mutation.requests.map((entry) => ({
               label: entry.label,
               placement: entry.placement ?? null,
+              ...(entry.type === undefined ? {} : { type: entry.type }),
+              ...(entry.level === undefined ? {} : { level: entry.level }),
             })),
           }
         : mutation,

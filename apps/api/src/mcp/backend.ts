@@ -64,6 +64,7 @@ import { createDocV2ReadPort } from "../domain/documents/doc-v2-tool-transport.t
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import {
   generationSessionView,
+  type GenerationDocV2Support,
   type GenerationSessionView,
   readGeneration,
   startGeneration,
@@ -94,6 +95,7 @@ export function createMcpBackend(
   database: Database,
   artifactStore: ArtifactStore,
   caps?: Partial<McpCaps>,
+  options: { docV2Generation?: GenerationDocV2Support } = {},
 ): McpBackend {
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
@@ -111,6 +113,7 @@ export function createMcpBackend(
     artifactStore,
     artifacts: drizzleGenerationArtifacts(database, artifactStore),
     announcements: announcementStore,
+    ...(options.docV2Generation === undefined ? {} : { docV2: options.docV2Generation }),
   };
   const scene = sceneUseCaseOf(database, artifactStore);
   const readRevisionBytes = revisionBytesOf(database, artifactStore);
@@ -179,11 +182,17 @@ export function createMcpBackend(
     label: string;
     state: "pending" | "completed" | "withdrawn";
     placement?: { pageId?: string; x: number; y: number; w: number; h: number };
+    type?: string;
+    level?: number;
+    guard?: string;
   }) => ({
     id: reservation.id,
     label: reservation.label,
     state: reservation.state,
     ...(reservation.placement === undefined ? {} : { placement: { ...reservation.placement } }),
+    ...(reservation.type === undefined ? {} : { type: reservation.type }),
+    ...(reservation.level === undefined ? {} : { level: reservation.level }),
+    ...(reservation.guard === undefined ? {} : { guard: reservation.guard }),
   });
   const mcpGenerationView = (view: GenerationSessionView) => ({
     ...view,
@@ -804,6 +813,7 @@ export function createMcpBackend(
         ownerId: input.ownerId,
         target: target.target,
         idempotencyKey: input.idempotencyKey,
+        ...(input.scopes === undefined ? {} : { callerScopes: input.scopes }),
         ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
         mutation: input.mutation,
       });

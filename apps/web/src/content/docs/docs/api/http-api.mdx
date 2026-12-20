@@ -156,6 +156,17 @@ the confirmed shareable view once per batch: a delivered section or frame appear
 lands, a block reveal rather than character streaming, while the live routes carry presence, activity
 and progress.
 
+With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, `POST /api/artifacts/generation` creates a format 2 Doc through the
+same progressive flow: the start reply carries `formatVersion: 2` and typed pending reservations whose
+placeholder nodes are editable in the tree. Deliver each reservation with
+`POST /api/artifacts/{artifactId}/doc-v2/apply` carrying `generation: { sessionId, nextIntent?, close? }`
+and `replace_markdown` or `replace_node` operations targeting distinct live reservation node ids, alone
+or grouped; the reply adds `stored: true`, `seq` and `generation`. Persisted Doc v2 requests make
+retries idempotent across a crash between the draft commit and the generation projection. Closing
+withdraws and cleans pending placeholders, keeps human-edited content, and public live snapshots and
+fragments never serve pending reservations, intents or private notes; v1 documents and the v1 flow are
+unchanged when the flag is unset.
+
 ## Related
 
 - [Get an API token](/docs/api/authentication/) covers the OAuth 2.1 flow, scopes and token lifetime.

@@ -8,9 +8,24 @@ export const generationPlacementSchema = z.object({
   h: z.number(),
 });
 
+export const generationReservationTypeSchema = z.enum([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "codeBlock",
+  "mermaidBlock",
+  "mathBlock",
+  "table",
+]);
+
 export const generationOutlineEntrySchema = z.object({
   label: z.string(),
   placement: generationPlacementSchema.optional(),
+  type: generationReservationTypeSchema.optional(),
+  level: z.number().int().min(1).max(6).optional(),
 });
 
 export const generationStartInputSchema = z.object({
@@ -209,6 +224,9 @@ export const generationReservationSchema = z.object({
   label: z.string(),
   state: z.enum(["pending", "completed", "withdrawn"]),
   placement: generationPlacementSchema.optional(),
+  type: generationReservationTypeSchema.optional(),
+  level: z.number().int().min(1).max(6).optional(),
+  guard: z.string().optional(),
 });
 
 export const generationIntentSchema = z.object({ label: z.string(), reservationId: z.string().optional() }).nullable();
@@ -218,6 +236,7 @@ export const generationSnapshotOutputSchema = z.object({
   artifactId: z.string(),
   tabId: z.string(),
   kind: z.enum(["markdown", "canvas"]),
+  formatVersion: z.literal(2).optional(),
   title: z.string().nullable(),
   status: z.enum(["active", "completed", "cancelled", "failed"]),
   activity: z.enum(["working", "idle"]),

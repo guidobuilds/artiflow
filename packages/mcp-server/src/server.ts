@@ -109,6 +109,7 @@ import {
   docV2ApplyOf,
   docV2ReadInput,
   docV2ReadOf,
+  type DocV2ApplyHandler,
   type DocV2RefusalBody,
   type DocV2WriteTransport,
 } from "./doc-v2-tools.ts";
@@ -216,6 +217,7 @@ export type ArtifactToolOptions = {
   requireScope?: string;
   readScope?: string;
   docV2Write?: DocV2WriteTransport;
+  docV2Apply?: DocV2ApplyHandler;
 };
 
 export function createArtifactTools(options: ArtifactToolOptions): (claims: McpClaims) => McpServer {
@@ -1116,7 +1118,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_start",
       {
         title: "Start a progressive artifact generation session",
-        description: `FIRST call for a NEW markdown document or canvas, BEFORE drafting or research: creates the artifact, first revision, draft at seq 0 and optional pending reservations from title, kind ("markdown" default or "canvas"), idempotencyKey and outline labels (omit outline if unknown, append later). Returns artifactId, sessionId, draftSeq as baseSeq, reservations, url; apply increments with document_apply or scene_apply. Open the canonical url once immediately unless you know the client already opened it; if unable, show the clickable link at once; Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `FIRST call for a NEW markdown document or canvas, BEFORE drafting or research: creates the artifact, first revision, draft at seq 0 and pending reservations from title, kind ("markdown" default or "canvas"), idempotencyKey and outline labels (omit outline if unknown, append later). Returns artifactId, sessionId, draftSeq, reservations, url; apply increments with document_apply or scene_apply. Open the canonical url once unless the client already opened it; if unable, show the clickable link. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationStartInputSchema.shape,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
@@ -1178,6 +1180,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ownerId: access.userId,
           ...target.fields,
           idempotencyKey: input.idempotencyKey,
+          scopes: claims.scopes,
           ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
           mutation: input.mutation,
         });
@@ -1645,16 +1648,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_v2_apply",
       {
         title: "Edit a Docs v2 draft granularly",
-        description: `Atomic granular Docs v2 edit: JSON B2 ops plus insert_markdown and replace_markdown via B7; partial set_attrs keeps omitted attrs and nodeId under guard; typed conflicts, replay, losses. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        description: `Atomic Docs v2 edit: JSON B2 and markdown ops via B7; set_attrs keeps omitted attrs and nodeId under guard; typed conflicts, replay, losses; active sessions use generation { sessionId, nextIntent?, close? } on replace_markdown/replace_node. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: docV2ApplyInput.shape,
       },
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        const outcome = await docV2ApplyOf(
-          options.docV2Write === undefined ? {} : { writeTransport: options.docV2Write },
-          { ...input, caller: { userId: access.userId, scopes: claims.scopes } },
-        );
+        const callInput = { ...input, caller: { userId: access.userId, scopes: claims.scopes } };
+        const outcome =
+          options.docV2Apply !== undefined
+            ? await options.docV2Apply(callInput)
+            : await docV2ApplyOf(
+                options.docV2Write === undefined ? {} : { writeTransport: options.docV2Write },
+                callInput,
+              );
         if (!outcome.ok)
           return docV2RefusalReply(outcome.refusal, {
             tool: "document_v2_apply",

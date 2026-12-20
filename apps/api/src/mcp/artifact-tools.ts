@@ -8,7 +8,7 @@ import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artb
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
-import type { DocV2WriteTransport } from "@artiflow/mcp-server/doc-v2-tools";
+import type { DocV2ApplyHandler, DocV2WriteTransport } from "@artiflow/mcp-server/doc-v2-tools";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 
@@ -20,8 +20,9 @@ export function createArtifactTools(options: {
   requireScope?: string;
   readScope?: string;
   docV2Write?: DocV2WriteTransport;
+  docV2Apply?: DocV2ApplyHandler;
 }) {
-  const { backend, database, store, publicOrigin, requireScope, readScope, docV2Write } = options;
+  const { backend, database, store, publicOrigin, requireScope, readScope, docV2Write, docV2Apply } = options;
   const imagesOf = async (artifactId: string, scene: Scene | SceneV2): Promise<SceneImages | undefined> => {
     const images: SceneImages | undefined =
       database === undefined || publicOrigin === undefined
@@ -52,6 +53,7 @@ export function createArtifactTools(options: {
     requireScope,
     readScope,
     ...(docV2Write === undefined ? {} : { docV2Write }),
+    ...(docV2Apply === undefined ? {} : { docV2Apply }),
     viewerUrl,
     viewerHtml: () => mcpAppsViewerHtml(undefined, { imageOrigin: publicOrigin, artifactOrigin: publicOrigin }),
     sceneDocument: async ({ artifactId, kind, scene, userId }) =>

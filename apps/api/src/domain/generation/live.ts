@@ -4,8 +4,11 @@ import type {
   ShareableFrame,
   ShareableScene,
 } from "@artiflow/domain/generation-projection";
+import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import type { SceneAnyDocument } from "@artiflow/domain/scene";
+import { validateDocV2State, type DocV2Document } from "@artiflow/domain/doc-v2";
 import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
+import { pruneShareableDocV2State } from "./doc-v2.ts";
 
 import { readActiveEditAnnouncement } from "./announcement.ts";
 import {
@@ -21,6 +24,8 @@ import {
   type GenerationResult,
   type GenerationSessionRecord,
   type GenerationStatus,
+  type ShareableDocV2,
+  isShareableDocV2,
 } from "./model.ts";
 import { readGeneration, type GenerationPorts } from "./service.ts";
 import { snapshotOf } from "./session-state.ts";
@@ -30,6 +35,7 @@ export type GenerationLiveGeneration = {
   artifactId: string;
   tabId: string;
   kind: GenerationKind;
+  formatVersion?: 2;
   title: string | null;
   status: GenerationStatus;
   activity: GenerationActivity;
@@ -53,8 +59,16 @@ export type GenerationLiveAnnouncement = {
   expiresAt: string;
 };
 
+export type GenerationLiveDocV2Shareable = {
+  kind: "markdown";
+  formatVersion: 2;
+  doc: DocV2Document;
+  text: string;
+  blocks: readonly ShareableBlock[];
+};
+
 export type GenerationLiveShareable =
-  ({ kind: "markdown" } & ShareableDocument) | ({ kind: "canvas" } & ShareableScene);
+  ({ kind: "markdown" } & ShareableDocument) | GenerationLiveDocV2Shareable | ({ kind: "canvas" } & ShareableScene);
 
 export type GenerationLiveSnapshot = {
   progressSeq: number;
@@ -84,6 +98,12 @@ export const emptyGenerationLiveSnapshot = (): GenerationLiveSnapshot => ({
 
 const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable => {
   if (session.kind === "markdown") {
+    if (isShareableDocV2(session.shareable)) {
+      const view = session.shareable;
+      const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc: view.doc });
+      const text = validated.ok ? projectMarkdown(validated.value).markdown : "";
+      return { kind: "markdown", formatVersion: 2, doc: view.doc, text, blocks: [] };
+    }
     const view = session.shareable as ShareableDocument;
     return {
       kind: "markdown",
@@ -113,6 +133,7 @@ export const buildGenerationLiveSnapshot = (
       artifactId: snap.artifactId,
       tabId: snap.tabId,
       kind: snap.kind,
+      ...(snap.formatVersion === undefined ? {} : { formatVersion: snap.formatVersion }),
       title: snap.title,
       status: snap.status,
       activity: snap.activity,
@@ -132,7 +153,13 @@ export const buildGenerationLiveSnapshot = (
 
 export async function readGenerationLiveSnapshot(
   ports: GenerationPorts,
-  input: { artifactOwnerId: string; artifactId: string; tabId?: string; includeAnnouncement?: boolean },
+  input: {
+    artifactOwnerId: string;
+    artifactId: string;
+    tabId?: string;
+    includeAnnouncement?: boolean;
+    publicView?: boolean;
+  },
 ): Promise<GenerationResult<GenerationLiveSnapshot>> {
   const tabId = normalizeGenerationTabId(input.tabId);
   if (!tabId.ok) return tabId;
@@ -177,6 +204,29 @@ export async function readGenerationLiveSnapshot(
     return generationFailure("not_found", "generation_not_found");
   }
   if (session.kind === "markdown") {
+    if (isShareableDocV2(session.shareable)) {
+      const view = session.shareable;
+      const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc: view.doc });
+      if (!validated.ok) return generationFailure("error", "generation_shareable_unavailable");
+      const rawShareable: ShareableDocV2 = { formatVersion: 2, doc: validated.value.doc };
+      const shareable =
+        input.publicView === true ? pruneShareableDocV2State(rawShareable, session.reservations) : rawShareable;
+      const snapshot = buildGenerationLiveSnapshot(session, announcement);
+      const liveShareable: GenerationLiveDocV2Shareable = {
+        kind: "markdown",
+        formatVersion: 2,
+        doc: shareable.doc,
+        text: projectMarkdown(validated.value).markdown,
+        blocks: [],
+      };
+      if (input.publicView !== true) return generationOk({ ...snapshot, shareable: liveShareable });
+      return generationOk({
+        ...snapshot,
+        generation:
+          snapshot.generation === null ? null : { ...snapshot.generation, currentIntent: null, reservations: [] },
+        shareable: liveShareable,
+      });
+    }
     if (!("text" in session.shareable) || !Array.isArray(session.shareable.blocks))
       return generationFailure("error", "generation_shareable_unavailable");
     const view = session.shareable;

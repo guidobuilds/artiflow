@@ -71,7 +71,12 @@ export type SceneReadInput = {
 
 export type GenerationPlacement = { pageId?: string; x: number; y: number; w: number; h: number };
 
-export type GenerationOutlineEntry = { label: string; placement?: GenerationPlacement };
+export type GenerationOutlineEntry = {
+  label: string;
+  placement?: GenerationPlacement;
+  type?: string;
+  level?: number;
+};
 
 export type GenerationStartInput = {
   title: string;
@@ -133,6 +138,7 @@ export type DocV2ApplyInput = {
   baseSeq: number;
   idempotencyKey: string;
   ops: Record<string, unknown>[];
+  generation?: GenerationBlock;
 };
 
 export type SceneApplyInput = {
@@ -458,6 +464,7 @@ export function createArtifactApi(options: ArtifactApiOptions) {
         baseSeq: input.baseSeq,
         idempotencyKey: input.idempotencyKey,
         ops: input.ops,
+        ...(input.generation === undefined ? {} : { generation: input.generation }),
       };
       return objectReply(
         await send(`/artifacts/${encodeURIComponent(input.artifactId)}/doc-v2/apply`, {

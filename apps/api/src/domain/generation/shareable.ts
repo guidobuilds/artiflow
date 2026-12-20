@@ -19,9 +19,11 @@ import {
   CANVAS_INITIAL_PAGE_NAME,
   generationFailure,
   generationOk,
+  isShareableDocV2,
   type GenerationKind,
   type GenerationResult,
   type GenerationShareable,
+  type ShareableDocV2,
 } from "./model.ts";
 
 export const initialCanvasScene = (): SceneV2 => ({
@@ -67,6 +69,16 @@ const validateShareableOfKind = (
   return matches ? generationOk(shareable) : generationFailure("validation", "shareable_kind_mismatch");
 };
 
+const removeDocV2Node = (node: unknown, reservationId: string): boolean => {
+  if (typeof node !== "object" || node === null) return false;
+  const record = node as Record<string, unknown>;
+  const attrs =
+    typeof record.attrs === "object" && record.attrs !== null ? (record.attrs as Record<string, unknown>) : null;
+  if (attrs?.nodeId === reservationId) return true;
+  if (!Array.isArray(record.content)) return false;
+  return record.content.some((child) => removeDocV2Node(child, reservationId));
+};
+
 const baseDocumentOf = (shareable: ShareableDocument): ShareableDocument => ({
   formatVersion: shareable.formatVersion,
   text: shareable.text,
@@ -79,13 +91,25 @@ const baseSceneOf = (shareable: ShareableScene): ShareableScene => ({
 });
 
 export const shareableBaseOf = (kind: GenerationKind, shareable: GenerationShareable): GenerationShareable =>
-  kind === "markdown" ? baseDocumentOf(shareable as ShareableDocument) : baseSceneOf(shareable as ShareableScene);
+  kind === "markdown"
+    ? isShareableDocV2(shareable)
+      ? shareable
+      : baseDocumentOf(shareable as ShareableDocument)
+    : baseSceneOf(shareable as ShareableScene);
 
 export function withdrawShareableReservation(
   kind: GenerationKind,
   shareable: GenerationShareable,
   reservationId: string,
 ): GenerationResult<{ shareable: GenerationShareable; changed: boolean }> {
+  if (kind === "markdown" && isShareableDocV2(shareable)) {
+    const doc = JSON.parse(JSON.stringify(shareable.doc)) as ShareableDocV2["doc"];
+    const removed = removeDocV2Node(doc, reservationId);
+    return generationOk({
+      shareable: { formatVersion: 2, doc },
+      changed: removed,
+    });
+  }
   const validated = validateShareableOfKind(kind, shareable);
   if (!validated.ok) return validated;
   if (kind === "canvas") return generationOk({ shareable, changed: false });
@@ -142,6 +166,7 @@ export function appendShareablePlaceholders(
   shareable: GenerationShareable,
   placeholders: readonly ShareablePlaceholderInput[],
 ): GenerationResult<{ shareable: GenerationShareable; changed: boolean }> {
+  if (kind === "markdown" && isShareableDocV2(shareable)) return generationOk({ shareable, changed: false });
   const validated = validateShareableOfKind(kind, shareable);
   if (!validated.ok) return validated;
   if (kind === "canvas") return generationOk({ shareable, changed: false });

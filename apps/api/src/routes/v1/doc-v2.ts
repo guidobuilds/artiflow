@@ -5,6 +5,7 @@ import {
   docV2ApplyOf,
   docV2ReadInput,
   docV2ReadOf,
+  type DocV2ApplyHandler,
   type DocV2ReadPorts,
   type DocV2RefusalBody,
   type DocV2WriteTransport,
@@ -23,6 +24,7 @@ type Options = {
   database: Database;
   store: ArtifactStore;
   docV2WriteTransport?: DocV2WriteTransport;
+  docV2Apply?: DocV2ApplyHandler;
 };
 
 const STATUS_BY_ERROR: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503> = {
@@ -40,6 +42,11 @@ const STATUS_BY_ERROR: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500 | 
   request_payload_mismatch: 409,
   version_mismatch: 409,
   unsupported_document_version: 409,
+  generation_session_required: 400,
+  generation_session_id_mismatch: 400,
+  generation_not_active: 409,
+  generation_kind_mismatch: 409,
+  close_conflicts_with_intent: 400,
   too_large: 413,
   unavailable: 503,
   error: 500,
@@ -83,7 +90,7 @@ const boolOf = (value: string | undefined): boolean | undefined | "invalid" => {
   return "invalid";
 };
 
-export function createDocV2V1App({ database, docV2WriteTransport }: Options): Hono {
+export function createDocV2V1App({ database, docV2WriteTransport, docV2Apply }: Options): Hono {
   const readPort = createDocV2ReadPort({
     store: postgresDocV2Store(database),
     documents: drizzleDocumentStore(database),
@@ -152,14 +159,18 @@ export function createDocV2V1App({ database, docV2WriteTransport }: Options): Ho
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = docV2ApplyInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);
-    const outcome = await docV2ApplyOf(
-      docV2WriteTransport === undefined ? {} : { writeTransport: docV2WriteTransport },
-      {
-        ...parsed.data,
-        artifactId,
-        caller: { userId: principal.userId, scopes: principal.scopes },
-      },
-    );
+    const applyInput = {
+      ...parsed.data,
+      artifactId,
+      caller: { userId: principal.userId, scopes: principal.scopes },
+    };
+    const outcome =
+      docV2Apply !== undefined
+        ? await docV2Apply(applyInput)
+        : await docV2ApplyOf(
+            docV2WriteTransport === undefined ? {} : { writeTransport: docV2WriteTransport },
+            applyInput,
+          );
     if (!outcome.ok) return refused(c, outcome.refusal, artifactId);
     return c.json(outcome.value, 200);
   });

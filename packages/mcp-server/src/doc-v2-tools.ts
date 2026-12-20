@@ -25,6 +25,7 @@ import { buildStructuredDoc } from "@artiflow/domain/doc-readers";
 import { sha256HexOfUtf8 } from "@artiflow/domain/sha256";
 
 import { versionStateOf, type VersionState } from "./constants.ts";
+import { generationBlockSchema } from "./generation-tools.ts";
 import type { McpDocV2Draft, McpDocV2ReadCall, McpResult } from "./ports.ts";
 
 export const MAX_DOC_V2_READ_ENTRIES = 50;
@@ -75,6 +76,11 @@ export const docV2ApplyInput = z.object({
     .describe(
       "Granular operations: doc-v2 B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes.",
     ),
+  generation: generationBlockSchema
+    .optional()
+    .describe(
+      "Progressive Docs v2 generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active v2 session.",
+    ),
 });
 export type DocV2ApplyToolInput = z.infer<typeof docV2ApplyInput>;
 
@@ -107,6 +113,7 @@ export type DocV2ApplyOutcome =
         formatVersion: 2;
         schemaVersion: 1;
         baseSeq: number;
+        seq?: number;
         requestKey: string;
         replayed: boolean;
         appliedOps: number;
@@ -114,9 +121,41 @@ export type DocV2ApplyOutcome =
         affectedTabIds: string[];
         documentDigest: string;
         losses: DocV2ConversionLoss[];
+        stored?: boolean;
+        generation?: DocV2GenerationBatch;
       };
     }
   | { ok: false; refusal: DocV2RefusalBody };
+
+export type DocV2GenerationIntent = { label: string; reservationId?: string } | null;
+
+export type DocV2GenerationBatch = {
+  sessionId: string;
+  artifactId: string;
+  tabId: string;
+  kind: "markdown" | "canvas";
+  formatVersion?: 2;
+  title: string | null;
+  status: "active" | "completed" | "cancelled" | "failed";
+  activity: "working" | "idle";
+  currentIntent: DocV2GenerationIntent;
+  progressSeq: number;
+  shareableSeq: number;
+  reservations: readonly Record<string, unknown>[];
+  createdAt: string;
+  updatedAt: string;
+  lastActivityAt: string;
+  closedAt: string | null;
+  draftSeq: number;
+  publishedSeq: number;
+  contentSeq: number;
+  completedReservationIds: readonly string[];
+  remaining: readonly string[];
+};
+
+export type DocV2ApplyHandler = (
+  input: DocV2ApplyToolInput & { caller: { userId: string; scopes: readonly string[] } },
+) => Promise<DocV2ApplyOutcome>;
 
 export type DocV2ToolCaller = { userId: string; scopes: readonly string[] };
 

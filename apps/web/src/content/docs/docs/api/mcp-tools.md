@@ -1284,9 +1284,26 @@ Writes use the scopes of the authenticated credential (`artifacts:write` for wri
 the shared room authority that serializes writers per artifact, persists once through the B4
 persistence contract and broadcasts the new draft state to open authenticated web clients. The server
 wires that authorized room transport by default; when a deployment omits it, `document_v2_apply`
-refuses with `unavailable` / `doc_v2_write_transport_required` and writes nothing. Only existing format
-2 drafts are writable, and creating new Docs v2 artifacts stays behind its separate controlled
-activation.
+refuses with `unavailable` / `doc_v2_write_transport_required` and writes nothing.
+
+With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, a new Doc created through `artifact_generation_start` (or
+`POST /api/artifacts/generation`) is a format 2 tree with an early canonical link, its title heading and
+one editable typed placeholder node per reservation (`paragraph` by default, or an explicit v2 block
+type such as `heading`, `blockquote`, `table` or `codeBlock`). Pending reservations never appear in the
+confirmed shareable or public views. Once the v2 session is active, `document_v2_apply` requires the
+same `generation: { sessionId, nextIntent?, close? }` block as v1 delivery, but accepts `replace_markdown`
+or `replace_node` operations replacing distinct live pending reservation nodes: a batch may deliver one
+or several ready reservations together, keeps the block identity and returns `stored: true` plus
+`generation` with the snapshot, `contentSeq`, `completedReservationIds` and `remaining`. A stale guard or
+a human-edited or deleted placeholder answers `unavailable` with `withdrawn` and preserves the human
+content; explicit `withdraw` and reconciliation on `artifact_generation_get` mark reservations withdrawn
+without overwriting them; `artifact_generation_update` with `append` adds typed placeholders through the
+same authorized room transport. Closing a v2 generation (`close: true` or `complete`) withdraws and
+removes pending placeholders from the draft and clears the private intent; public snapshots and
+fragments omit pending reservations and private notes. Repeating the same `idempotencyKey` and payload
+replays the committed document and completes any missing session projection after a crash between the
+document commit and the generation projection, without duplicating content or advancing `seq`. With the
+flag unset, new Docs and the v1 generation flow stay exactly as before.
 
 ## Scene tools
 

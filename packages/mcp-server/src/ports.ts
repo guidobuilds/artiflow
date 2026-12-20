@@ -82,6 +82,9 @@ export type McpGenerationReservation = {
   label: string;
   state: "pending" | "completed" | "withdrawn";
   placement?: McpGenerationPlacement;
+  type?: string;
+  level?: number;
+  guard?: string;
 };
 
 export type McpGenerationIntent = { label: string; reservationId?: string } | null;
@@ -97,7 +100,12 @@ export type McpGenerationMutation =
   | { kind: "intent"; intent: { label: string; reservationId?: string } | null }
   | {
       kind: "append";
-      reservations: readonly { label: string; placement?: McpGenerationPlacement }[];
+      reservations: readonly {
+        label: string;
+        placement?: McpGenerationPlacement;
+        type?: string;
+        level?: number;
+      }[];
     }
   | { kind: "withdraw"; reservationIds: readonly string[] }
   | { kind: "cancel" }
@@ -110,6 +118,7 @@ export type McpGenerationSnapshot = {
   artifactId: string;
   tabId: string;
   kind: "markdown" | "canvas";
+  formatVersion?: 2;
   title: string | null;
   status: "active" | "completed" | "cancelled" | "failed";
   activity: "working" | "idle";
@@ -167,6 +176,8 @@ export type McpGenerationStartInput = {
   outline?: readonly {
     label: string;
     placement?: { pageId?: string; x: number; y: number; w: number; h: number };
+    type?: string;
+    level?: number;
   }[];
   idempotencyKey: string;
 };
@@ -180,6 +191,7 @@ export type McpGenerationUpdateCommand = McpGenerationGetInput & {
   idempotencyKey: string;
   expectedProgressSeq?: number;
   mutation: McpGenerationMutation;
+  scopes?: readonly string[];
 };
 
 export type McpUploadRow = {

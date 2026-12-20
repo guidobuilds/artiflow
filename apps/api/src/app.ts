@@ -38,6 +38,10 @@ import { createDocV2V1App } from "./routes/v1/doc-v2.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { postgresDocV2Store } from "./adapters/postgres/doc-v2-store.ts";
 import { createDocV2WriteTransport } from "./domain/documents/doc-v2-tool-transport.ts";
+import { drizzleDocV2GenerationCreate } from "./adapters/postgres/generation-service.ts";
+import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
+import { applyDocV2WithGeneration } from "./domain/generation/doc-v2-delivery.ts";
+import type { GenerationDocV2Support } from "./domain/generation/service.ts";
 import type { Rooms } from "./collab/rooms.ts";
 import { createGenerationLiveApp } from "./routes/generation-live.ts";
 import { encodePrincipal, PRINCIPAL_HEADER, principalFromClaims } from "./http/principal.ts";
@@ -266,14 +270,45 @@ export function createApiApp({
             }),
           };
         })();
+  const generationStore = drizzleGenerationStore(databaseView);
+  const generationDocuments = drizzleDocumentStore(databaseView);
+  const docV2GenerationOf = (transport: typeof docV2WriteTransport): GenerationDocV2Support | undefined =>
+    config.docV2NewDocs === true
+      ? {
+          enabled: true,
+          createArtifact: drizzleDocV2GenerationCreate(databaseView, store),
+          ...(transport === undefined ? {} : { writeTransport: transport }),
+        }
+      : undefined;
+  const docV2ApplyOfTransport = (
+    transport: typeof docV2WriteTransport,
+  ):
+    | ((
+        input: Parameters<typeof applyDocV2WithGeneration>[1],
+      ) => Promise<Awaited<ReturnType<typeof applyDocV2WithGeneration>>>)
+    | undefined =>
+    transport === undefined
+      ? undefined
+      : (input) =>
+          applyDocV2WithGeneration({ store: generationStore, documents: generationDocuments, transport }, input);
+  const mcpDocV2Generation = docV2GenerationOf(docV2WriteTransports.mcp);
+  const apiDocV2Generation = docV2GenerationOf(docV2WriteTransports.api);
+  const mcpDocV2Apply = docV2ApplyOfTransport(docV2WriteTransports.mcp);
+  const apiDocV2Apply = docV2ApplyOfTransport(docV2WriteTransports.api);
   const artifactTools = createArtifactTools({
-    backend: createMcpBackend(databaseView, store),
+    backend: createMcpBackend(
+      databaseView,
+      store,
+      undefined,
+      mcpDocV2Generation === undefined ? {} : { docV2Generation: mcpDocV2Generation },
+    ),
     database: databaseView,
     store,
     publicOrigin: config.publicOrigin,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
     ...(docV2WriteTransports.mcp === undefined ? {} : { docV2Write: docV2WriteTransports.mcp }),
+    ...(mcpDocV2Apply === undefined ? {} : { docV2Apply: mcpDocV2Apply }),
   });
 
   app.route(
@@ -291,13 +326,22 @@ export function createApiApp({
   v1Target.route("/", createArtifactBytesV1App({ database: databaseView, store }));
   v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
   v1Target.route("/", createSceneV1App({ database: databaseView, store }));
-  v1Target.route("/", createGenerationV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
+  v1Target.route(
+    "/",
+    createGenerationV1App({
+      database: databaseView,
+      store,
+      publicOrigin: config.publicOrigin,
+      ...(apiDocV2Generation === undefined ? {} : { docV2Generation: apiDocV2Generation }),
+    }),
+  );
   v1Target.route(
     "/",
     createDocV2V1App({
       database: databaseView,
       store,
       ...(docV2WriteTransports.api === undefined ? {} : { docV2WriteTransport: docV2WriteTransports.api }),
+      ...(apiDocV2Apply === undefined ? {} : { docV2Apply: apiDocV2Apply }),
     }),
   );
   v1Target.route(
