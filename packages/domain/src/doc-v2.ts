@@ -90,7 +90,7 @@ export type DocV2InlineNode = DocV2TextNode | DocV2MathInlineNode | DocV2Interna
 export type DocV2ParagraphNode = { type: "paragraph"; attrs: { nodeId: string }; content: DocV2InlineNode[] };
 export type DocV2HeadingNode = {
   type: "heading";
-  attrs: { nodeId: string; level: number };
+  attrs: { nodeId: string; level: number; titleLink?: boolean };
   content: DocV2InlineNode[];
 };
 export type DocV2BlockquoteNode = { type: "blockquote"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
@@ -670,13 +670,20 @@ const parseHeading = (
 ): DocV2HeadingNode => {
   checkNodeBudget(context, pointer, undefined, depth);
   assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
-  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "level"], true);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "level", "titleLink"], true);
   const level = attrs.level === undefined ? 1 : attrs.level;
   if (!Number.isSafeInteger(level) || (level as number) < 1 || (level as number) > 6) {
     fail(context, "invalid_attribute", pointerOf(attrsPointer, "level"), { nodeId, expected: "integer 1..6" });
   }
+  if (attrs.titleLink !== undefined && typeof attrs.titleLink !== "boolean") {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "titleLink"), { nodeId, expected: "boolean" });
+  }
   const content = parseInlineContent(context, node.content, pointerOf(pointer, "content"), depth + 1);
-  return { type: "heading", attrs: { nodeId, level: level as number }, content };
+  return {
+    type: "heading",
+    attrs: { nodeId, level: level as number, ...(attrs.titleLink === true ? { titleLink: true } : {}) },
+    content,
+  };
 };
 
 const parseBlockquote = (

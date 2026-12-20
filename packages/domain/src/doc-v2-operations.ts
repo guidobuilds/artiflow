@@ -322,6 +322,7 @@ const rewriteCopiedNode = <T extends DocV2AnyNode>(node: T, idMap: ReadonlyMap<s
     if (isPlainObject(attrs)) {
       if (typeof attrs.nodeId === "string" && idMap.has(attrs.nodeId)) {
         attrs.nodeId = idMap.get(attrs.nodeId);
+        if (record.type === "heading" && attrs.titleLink === true) delete attrs.titleLink;
       }
       if (record.type === "internalRef" && typeof attrs.targetNodeId === "string" && idMap.has(attrs.targetNodeId)) {
         attrs.targetNodeId = idMap.get(attrs.targetNodeId);
@@ -572,9 +573,11 @@ const executeTabOperation = (state: DocV2State, anchors: DocV2Anchor[], op: DocV
       const attrs = (target.node as { attrs?: unknown }).attrs;
       if (!isPlainObject(attrs)) return fail({ reason: "invalid_arguments", pointer: "/target" });
       let nextAnchors = anchors;
+      const nextAttrs: Record<string, unknown> = { ...cloneJson(attrs), nodeId: newNodeId };
+      if (target.node.type === "heading") delete nextAttrs.titleLink;
       const newNode = {
         ...target.node,
-        attrs: { ...cloneJson(attrs), nodeId: newNodeId },
+        attrs: nextAttrs,
       } as DocV2AnyNode;
       if (isTextBlockNode(target.node)) {
         const result = splitInlineBlock(target.node, split.at.childIndex, split.at.offset);

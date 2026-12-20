@@ -115,9 +115,9 @@ const paragraph = (nodeId: string, text: string) => ({
   content: text === "" ? [] : [{ type: "text", text }],
 });
 
-const heading = (nodeId: string, text: string, level = 1) => ({
+const heading = (nodeId: string, text: string, level = 1, options: { titleLink?: boolean } = {}) => ({
   type: "heading",
-  attrs: { nodeId, level },
+  attrs: { nodeId, level, ...(options.titleLink === true ? { titleLink: true } : {}) },
   content: [{ type: "text", text }],
 });
 
@@ -432,6 +432,16 @@ const waitHeadingText = async (page: Page, nodeId: string, expected: string, tim
     { id: nodeId, text: expected },
     { timeout },
   );
+};
+
+const waitStoredTitleValue = async (read: () => Promise<string>, expected: string, timeout = 8_000): Promise<void> => {
+  const deadline = Date.now() + timeout;
+  let current = await read();
+  while (current !== expected && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    current = await read();
+  }
+  assert.equal(current, expected, `stored artifact title becomes "${expected}"`);
 };
 
 const readHeaderTitle = (page: Page): Promise<string> =>
@@ -1977,7 +1987,9 @@ test(
       const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
       const titleId = nodeIdOf(701);
       const bodyId = nodeIdOf(702);
-      const state = okState(rawState([heading(titleId, "Untitled document", 1), paragraph(bodyId, "")]));
+      const state = okState(
+        rawState([heading(titleId, "Untitled document", 1, { titleLink: true }), paragraph(bodyId, "")]),
+      );
       const artifactId = await seedArtifact(database.pool, {
         ownerId: ownerAccount.userId,
         editorId: ownerAccount.userId,
@@ -2095,7 +2107,9 @@ test(
       const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
       const titleId = nodeIdOf(801);
       const bodyId = nodeIdOf(802);
-      const state = okState(rawState([heading(titleId, "Titulo inicial", 1), paragraph(bodyId, "Cuerpo")]));
+      const state = okState(
+        rawState([heading(titleId, "Titulo inicial", 1, { titleLink: true }), paragraph(bodyId, "Cuerpo")]),
+      );
       const artifactId = await seedArtifact(database.pool, {
         ownerId: ownerAccount.userId,
         editorId: ownerAccount.userId,
@@ -2237,7 +2251,7 @@ test(
       const lastId = nodeIdOf(905);
       const orderState = okState(
         rawState([
-          heading(titleId, "Titulo conjunto", 1),
+          heading(titleId, "Titulo conjunto", 1, { titleLink: true }),
           paragraph(paragraphA, "A: "),
           paragraph(paragraphB, "B: "),
           paragraph(movedId, "Mover"),
@@ -2442,7 +2456,9 @@ test(
       const readerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, readerAccount);
       const titleId = nodeIdOf(1101);
       const bodyId = nodeIdOf(1102);
-      const initialState = okState(rawState([heading(titleId, "Titulo inicial", 1), paragraph(bodyId, "Cuerpo")]));
+      const initialState = okState(
+        rawState([heading(titleId, "Titulo inicial", 1, { titleLink: true }), paragraph(bodyId, "Cuerpo")]),
+      );
       const artifactId = await seedArtifact(database.pool, {
         ownerId: ownerAccount.userId,
         editorId: editorAccount.userId,
@@ -3227,6 +3243,420 @@ test(
       );
       await reader.context.close();
       await owner.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1 independent H1 never relinks by matching title text across reload, remote edit and owner rename",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "H1 Link Independent Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "H1 Link Independent Editor" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, editorAccount);
+      const titleId = nodeIdOf(1201);
+      const bodyId = nodeIdOf(1202);
+      const state = okState(rawState([heading(titleId, "H1 independiente", 1), paragraph(bodyId, "Cuerpo")]));
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state,
+        title: "Titulo del doc",
+      });
+      const storedTitle = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const titleWrites: { page: string; body: string }[] = [];
+      const watchTitleWrites = (page: Page, label: string): void => {
+        page.on("request", (request) => {
+          if (request.method() === "PATCH" && request.url().includes(`/api/artifacts/${artifactId}/metadata`)) {
+            titleWrites.push({ page: label, body: request.postData() ?? "" });
+          }
+        });
+      };
+      const replaceHeading = async (page: Page, text: string): Promise<void> => {
+        const locator = page.locator(`.docv2-editor-content [data-node-id="${titleId}"]`);
+        await locator.click();
+        await page.keyboard.press("End");
+        await page.keyboard.press("Shift+Home");
+        await page.keyboard.press("Backspace");
+        if (text.length > 0) await page.keyboard.type(text);
+      };
+      const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const editor = await openEditor({ browser, origin: uiUrl, artifactId, cookie: editorCookie });
+      watchTitleWrites(owner.page, "owner");
+      watchTitleWrites(editor.page, "editor");
+      const writesOf = (label: string): number => titleWrites.filter((entry) => entry.page === label).length;
+      try {
+        await placeCaretAtEnd(owner.page, titleId);
+        await owner.page.keyboard.type(" extra");
+        await waitHeadingText(owner.page, titleId, "H1 independiente extra");
+        await waitHeadingText(editor.page, titleId, "H1 independiente extra");
+        await owner.page.waitForTimeout(900);
+        assert.equal(await storedTitle(), "Titulo del doc", "independent H1 edit does not rename the artifact");
+        assert.equal(await readHeaderTitle(owner.page), "Titulo del doc");
+        assert.equal(
+          writesOf("owner"),
+          0,
+          `independent H1 edit sends no metadata write: ${JSON.stringify(titleWrites)}`,
+        );
+
+        await replaceHeading(editor.page, "Titulo del doc");
+        await waitHeadingText(owner.page, titleId, "Titulo del doc");
+        await waitHeadingText(editor.page, titleId, "Titulo del doc");
+        await owner.page.waitForTimeout(900);
+        assert.equal(await storedTitle(), "Titulo del doc");
+        assert.equal(writesOf("owner"), 0, "remote H1 edit to the current title sends no metadata write");
+        assert.equal(writesOf("editor"), 0, "editor H1 edit never writes metadata");
+
+        await placeCaretAtEnd(owner.page, titleId);
+        await owner.page.keyboard.type("!");
+        await waitHeadingText(owner.page, titleId, "Titulo del doc!");
+        await waitHeadingText(editor.page, titleId, "Titulo del doc!");
+        await owner.page.waitForTimeout(900);
+        assert.equal(await storedTitle(), "Titulo del doc", "remote match does not relink the independent H1");
+        assert.equal(
+          writesOf("owner"),
+          0,
+          `owner edit after remote match sends no metadata write: ${JSON.stringify(titleWrites)}`,
+        );
+
+        await replaceHeading(editor.page, "Titulo del doc");
+        await waitHeadingText(owner.page, titleId, "Titulo del doc");
+        await waitHeadingText(editor.page, titleId, "Titulo del doc");
+        await waitSaved(owner.page, 20_000);
+        await waitSaved(editor.page, 20_000);
+        await owner.page.reload({ waitUntil: "domcontentloaded" });
+        await owner.page.waitForSelector(".docv2-editor-content");
+        await waitHeadingText(owner.page, titleId, "Titulo del doc", 20_000);
+        await owner.page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        await placeCaretAtEnd(owner.page, titleId);
+        await owner.page.keyboard.type(" tras recarga");
+        await waitHeadingText(owner.page, titleId, "Titulo del doc tras recarga");
+        await waitHeadingText(editor.page, titleId, "Titulo del doc tras recarga");
+        await owner.page.waitForTimeout(900);
+        assert.equal(await storedTitle(), "Titulo del doc", "reload never relinks an independent H1 by title text");
+        assert.equal(
+          writesOf("owner"),
+          0,
+          `reloaded independent H1 edit sends no metadata write: ${JSON.stringify(titleWrites)}`,
+        );
+
+        await owner.page.getByLabel("Document title").fill("Nombre superior");
+        await owner.page.keyboard.press("Enter");
+        await waitHeaderTitle(owner.page, "Nombre superior");
+        await waitHeaderTitle(editor.page, "Nombre superior", 20_000);
+        await waitHeadingText(owner.page, titleId, "Titulo del doc tras recarga");
+        await waitHeadingText(editor.page, titleId, "Titulo del doc tras recarga");
+        await owner.page.waitForFunction(
+          () => (document.querySelector(".docv2-notice")?.textContent ?? "").includes("independent"),
+          null,
+          { timeout: 5_000 },
+        );
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        assert.equal(rows.rows[0]?.title, "Nombre superior");
+        assert.equal(writesOf("owner"), 1, `only the header rename writes metadata: ${JSON.stringify(titleWrites)}`);
+        assert.equal(writesOf("editor"), 0, "editor never writes metadata");
+      } finally {
+        await owner.context.close();
+        await editor.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1 linked H1 keeps title link across empty rewrite, reload, undo, MCP writes and shared permissions",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "H1 Link Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "H1 Link Editor" });
+      const readerAccount = await seedTrustedAccount(database, { name: "H1 Link Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+      const created = await fetch(`${apiUrl}/api/artifacts/new`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: uiUrl, cookie: ownerCookie },
+        body: JSON.stringify({ kind: "markdown" }),
+      });
+      assert.equal(created.status, 201);
+      const createdBody = (await created.json()) as { artifactId: string; title: string };
+      const artifactId = createdBody.artifactId;
+      assert.equal(createdBody.title, "Untitled document");
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'editor')`,
+        [artifactId, editorAccount.userId, ownerAccount.userId],
+      );
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+        [artifactId, readerAccount.userId, ownerAccount.userId],
+      );
+      const createdDraft = await draftState(database, artifactId);
+      const createdHeading = createdDraft.state.doc.content[0] as { attrs: { nodeId: string; titleLink?: boolean } };
+      assert.equal(createdHeading.attrs.titleLink, true, "new documents carry an explicit title link identity");
+      const titleId = createdHeading.attrs.nodeId;
+      const storedTitle = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const titleWrites: { page: string; body: string }[] = [];
+      const watchTitleWrites = (page: Page, label: string): void => {
+        page.on("request", (request) => {
+          if (request.method() === "PATCH" && request.url().includes(`/api/artifacts/${artifactId}/metadata`)) {
+            titleWrites.push({ page: label, body: request.postData() ?? "" });
+          }
+        });
+      };
+      const writesOf = (label: string): number => titleWrites.filter((entry) => entry.page === label).length;
+      const clearHeading = async (page: Page): Promise<void> => {
+        const locator = page.locator(`.docv2-editor-content [data-node-id="${titleId}"]`);
+        await locator.click();
+        await page.waitForFunction(
+          () => document.activeElement === document.querySelector(".docv2-editor-content"),
+          null,
+          { timeout: 5_000 },
+        );
+        await page.keyboard.press("End");
+        await page.keyboard.press("Shift+Home");
+        await page.waitForFunction(() => (window.getSelection()?.toString() ?? "").length > 0, null, {
+          timeout: 5_000,
+        });
+        await page.waitForTimeout(150);
+        await page.keyboard.press("Backspace");
+      };
+      const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const editor = await openEditor({ browser, origin: uiUrl, artifactId, cookie: editorCookie });
+      const reader = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: readerCookie,
+        readOnly: true,
+      });
+      watchTitleWrites(owner.page, "owner");
+      watchTitleWrites(editor.page, "editor");
+      watchTitleWrites(reader.page, "reader");
+      try {
+        assert.equal(await editor.page.getByLabel("Document title").isEditable(), false);
+        assert.equal(await reader.page.getByLabel("Document title").count(), 0);
+        await owner.page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Document title",
+          null,
+          { timeout: 5_000 },
+        );
+        await clearHeading(owner.page);
+        await waitHeadingText(owner.page, titleId, "");
+        await owner.page.waitForTimeout(900);
+        assert.equal(await storedTitle(), "Untitled document", "emptying a linked H1 never persists an empty title");
+        assert.equal(await readHeaderTitle(owner.page), "Untitled document");
+        assert.equal(writesOf("owner"), 0, "emptying the linked H1 sends no metadata write");
+
+        await owner.page.keyboard.type("Nuevo nombre");
+        await waitHeadingText(owner.page, titleId, "Nuevo nombre");
+        await waitHeaderTitle(owner.page, "Nuevo nombre");
+        await waitStoredTitleValue(storedTitle, "Nuevo nombre");
+        await waitSaved(owner.page, 20_000);
+        assert.equal(
+          writesOf("owner"),
+          1,
+          `rewriting the emptied linked H1 renames once: ${JSON.stringify(titleWrites)}`,
+        );
+
+        await owner.page.getByRole("button", { name: "Undo" }).click();
+        await waitHeadingText(owner.page, titleId, "");
+        await owner.page.keyboard.type("Nombre tras undo");
+        await waitHeadingText(owner.page, titleId, "Nombre tras undo");
+        await waitHeaderTitle(owner.page, "Nombre tras undo");
+        await waitStoredTitleValue(storedTitle, "Nombre tras undo");
+        await waitSaved(owner.page, 20_000);
+        assert.equal(
+          writesOf("owner"),
+          2,
+          `undo keeps the link and the rewrite renames once: ${JSON.stringify(titleWrites)}`,
+        );
+
+        await owner.page.reload({ waitUntil: "domcontentloaded" });
+        await owner.page.waitForSelector(".docv2-editor-content");
+        await waitHeadingText(owner.page, titleId, "Nombre tras undo", 20_000);
+        await owner.page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        await placeCaretAtEnd(owner.page, titleId);
+        await owner.page.keyboard.type("!");
+        await waitHeadingText(owner.page, titleId, "Nombre tras undo!");
+        await waitHeaderTitle(owner.page, "Nombre tras undo!");
+        await waitStoredTitleValue(storedTitle, "Nombre tras undo!");
+        await waitSaved(owner.page, 20_000);
+        assert.equal(writesOf("owner"), 3, `reload keeps the linked H1: ${JSON.stringify(titleWrites)}`);
+
+        await clearHeading(owner.page);
+        await waitHeadingText(owner.page, titleId, "");
+        await owner.page.waitForTimeout(900);
+        assert.equal(await storedTitle(), "Nombre tras undo!", "emptying again never persists an empty title");
+        await owner.page.reload({ waitUntil: "domcontentloaded" });
+        await owner.page.waitForSelector(".docv2-editor-content");
+        await waitHeadingText(owner.page, titleId, "", 20_000);
+        await owner.page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        await placeCaretAtEnd(owner.page, titleId);
+        await owner.page.keyboard.type("Nombre final");
+        await waitHeadingText(owner.page, titleId, "Nombre final");
+        await waitHeaderTitle(owner.page, "Nombre final");
+        await waitStoredTitleValue(storedTitle, "Nombre final");
+        await waitSaved(owner.page, 20_000);
+        assert.equal(writesOf("owner"), 4, `empty across reload keeps the link: ${JSON.stringify(titleWrites)}`);
+
+        const mcpToken = await earnToken({
+          baseUrl: apiUrl,
+          origin: uiUrl,
+          cookie: ownerCookie,
+          scope: "artifacts:read artifacts:write",
+          resource: publicResource({ publicOrigin: uiUrl }),
+        });
+        const beforeMcp = await draftState(database, artifactId);
+        const headingBefore = beforeMcp.state.doc.content[0] as { attrs: { nodeId: string }; content?: unknown[] };
+        const textBefore = "Nombre final";
+        const mcpEdit = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: beforeMcp.seq,
+          idempotencyKey: `h1-link-mcp-edit-${randomUUID()}`,
+          ops: [
+            {
+              op: "replace_range",
+              target: { nodeId: headingBefore.attrs.nodeId },
+              start: 0,
+              end: textBefore.length,
+              content: [{ type: "text", text: "MCP cambio" }],
+            },
+          ],
+        });
+        assert.equal(mcpEdit.replayed, false);
+        await waitHeadingText(owner.page, titleId, "MCP cambio", 20_000);
+        await waitHeadingText(editor.page, titleId, "MCP cambio", 20_000);
+        await waitHeadingText(reader.page, titleId, "MCP cambio", 20_000);
+        await owner.page.waitForTimeout(1_000);
+        assert.equal(await storedTitle(), "Nombre final", "remote MCP H1 edit does not rename the artifact");
+        assert.equal(writesOf("owner"), 4, "remote MCP H1 edit sends no browser metadata write");
+        assert.equal(writesOf("editor"), 0);
+        assert.equal(writesOf("reader"), 0);
+
+        const mcpRename = await callMcp(apiUrl, mcpToken, "artifact_update_metadata", {
+          artifactId,
+          title: "Titulo por MCP",
+        });
+        assert.equal(mcpRename.title, "Titulo por MCP");
+        await waitHeaderTitle(owner.page, "Titulo por MCP", 20_000);
+        await waitHeaderTitle(editor.page, "Titulo por MCP", 20_000);
+        await waitHeaderTitle(reader.page, "Titulo por MCP", 20_000);
+        await waitStoredTitleValue(storedTitle, "Titulo por MCP");
+        await waitHeadingText(owner.page, titleId, "MCP cambio");
+        await owner.page.waitForTimeout(1_000);
+        assert.equal(writesOf("owner"), 4, "MCP metadata rename triggers no browser metadata write");
+        assert.equal(writesOf("editor"), 0);
+        assert.equal(writesOf("reader"), 0);
+
+        await placeCaretAtEnd(editor.page, titleId);
+        await editor.page.keyboard.type(" editado");
+        await waitHeadingText(owner.page, titleId, "MCP cambio editado", 20_000);
+        await waitHeadingText(editor.page, titleId, "MCP cambio editado", 20_000);
+        await waitSaved(owner.page, 20_000);
+        await waitSaved(editor.page, 20_000);
+        assert.equal(await storedTitle(), "Titulo por MCP", "collaborator linked H1 edit never renames");
+        assert.equal(writesOf("owner"), 4, "collaborator H1 edit sends no owner metadata write");
+        assert.equal(writesOf("editor"), 0);
+        const afterEditorEdit = await draftState(database, artifactId);
+        const unlinkedHeading = afterEditorEdit.state.doc.content[0] as {
+          attrs: { titleLink?: boolean; nodeId: string };
+        };
+        assert.equal(unlinkedHeading.attrs.nodeId, titleId, "collaborator edit keeps the heading identity");
+        assert.equal(unlinkedHeading.attrs.titleLink, undefined, "collaborator edit clears the explicit title link");
+
+        await owner.page.getByLabel("Document title").fill("Nombre desde owner");
+        await owner.page.keyboard.press("Enter");
+        await waitHeaderTitle(owner.page, "Nombre desde owner");
+        await waitHeaderTitle(editor.page, "Nombre desde owner", 20_000);
+        await waitHeaderTitle(reader.page, "Nombre desde owner", 20_000);
+        await waitStoredTitleValue(storedTitle, "Nombre desde owner");
+        await waitHeadingText(owner.page, titleId, "MCP cambio editado");
+        await owner.page.waitForFunction(
+          () => (document.querySelector(".docv2-notice")?.textContent ?? "").includes("independent"),
+          null,
+          { timeout: 5_000 },
+        );
+        assert.equal(writesOf("owner"), 5, `owner header rename writes once: ${JSON.stringify(titleWrites)}`);
+        assert.equal(writesOf("editor"), 0);
+        assert.equal(writesOf("reader"), 0);
+
+        await owner.page.reload({ waitUntil: "domcontentloaded" });
+        await editor.page.reload({ waitUntil: "domcontentloaded" });
+        await owner.page.waitForSelector(".docv2-editor-content");
+        await editor.page.waitForSelector(".docv2-editor-content");
+        await waitHeaderTitle(owner.page, "Nombre desde owner", 20_000);
+        await waitHeaderTitle(editor.page, "Nombre desde owner", 20_000);
+        await waitHeadingText(owner.page, titleId, "MCP cambio editado", 20_000);
+        await waitHeadingText(editor.page, titleId, "MCP cambio editado", 20_000);
+        await placeCaretAtEnd(editor.page, titleId);
+        await editor.page.keyboard.press("End");
+        await editor.page.keyboard.press("Shift+Home");
+        await editor.page.keyboard.press("Backspace");
+        await editor.page.keyboard.type("Nombre desde owner");
+        await waitHeadingText(owner.page, titleId, "Nombre desde owner", 20_000);
+        await waitHeadingText(editor.page, titleId, "Nombre desde owner", 20_000);
+        await placeCaretAtEnd(owner.page, titleId);
+        await owner.page.keyboard.type("!");
+        await waitHeadingText(owner.page, titleId, "Nombre desde owner!");
+        await waitHeadingText(editor.page, titleId, "Nombre desde owner!");
+        await owner.page.waitForTimeout(1_000);
+        assert.equal(
+          await storedTitle(),
+          "Nombre desde owner",
+          "an unlinked H1 never relinks after a remote edit that matches the title",
+        );
+        assert.equal(writesOf("owner"), 5, "unlinked H1 edit sends no metadata write");
+        assert.equal(writesOf("editor"), 0);
+      } finally {
+        await owner.context.close();
+        await editor.context.close();
+        await reader.context.close();
+      }
     } finally {
       await browser.close();
       await harness.stop();

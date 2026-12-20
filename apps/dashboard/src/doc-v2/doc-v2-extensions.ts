@@ -13,6 +13,7 @@ const nodeIdAttribute = {
 const INTERNAL_RENDER_ATTRS = new Set([
   "nodeId",
   "nodeid",
+  "titleLink",
   "columns",
   "kind",
   "sha256",
@@ -76,7 +77,7 @@ const DocV2Heading = Node.create({
   defining: true,
   priority: 1000,
   addAttributes() {
-    return { nodeId: nodeIdAttribute, level: { default: 1 } };
+    return { nodeId: nodeIdAttribute, level: { default: 1 }, titleLink: { default: false } };
   },
   parseHTML() {
     return [{ tag: "h1" }, { tag: "h2" }, { tag: "h3" }, { tag: "h4" }, { tag: "h5" }, { tag: "h6" }];

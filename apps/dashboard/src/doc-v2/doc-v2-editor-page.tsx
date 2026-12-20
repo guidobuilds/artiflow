@@ -16,7 +16,7 @@ import { Plugin, PluginKey, type Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 
-import { type DocV2Mark, type DocV2State } from "@artiflow/domain/doc-v2";
+import { validateDocV2State, type DocV2Mark, type DocV2State } from "@artiflow/domain/doc-v2";
 import {
   createInitialDocV2State,
   docV2StateToEditorJson,
@@ -210,10 +210,42 @@ const conflictTitleOf = (conflict: DocV2CollabConflict): string =>
 const conflictDetailOf = (conflict: DocV2CollabConflict): string =>
   `Keep both to place the incoming version and your draft together at this ${conflict.blockType ?? "block"}.`;
 
-const firstHeadingTitle = (state: DocV2State): { nodeId: string; text: string } | null => {
+const firstHeadingTitle = (state: DocV2State): { nodeId: string; text: string; titleLink: boolean } | null => {
   const first = state.doc.content[0];
   if (first?.type !== "heading" || first.attrs.level !== 1 || typeof first.attrs.nodeId !== "string") return null;
-  return { nodeId: first.attrs.nodeId, text: blockPlainText(state, [first.attrs.nodeId]) };
+  return {
+    nodeId: first.attrs.nodeId,
+    text: blockPlainText(state, [first.attrs.nodeId]),
+    titleLink: first.attrs.titleLink === true,
+  };
+};
+
+const clearHeadingTitleLink = (state: DocV2State, nodeId: string): DocV2State => {
+  const first = state.doc.content[0];
+  if (first?.type !== "heading" || first.attrs.nodeId !== nodeId || first.attrs.titleLink !== true) return state;
+  const { titleLink: _removed, ...attrs } = first.attrs;
+  const validated = validateDocV2State({
+    ...state,
+    doc: { ...state.doc, content: [{ ...first, attrs }, ...state.doc.content.slice(1)] },
+  });
+  return validated.ok ? validated.value : state;
+};
+
+const clearEditorTitleLink = (editor: Editor, nodeId: string): void => {
+  const target: { pos: number; attrs: Record<string, unknown> } = { pos: -1, attrs: {} };
+  editor.state.doc.descendants((node, pos) => {
+    if (target.pos >= 0) return false;
+    if (node.type.name === "heading" && node.attrs.nodeId === nodeId && node.attrs.titleLink === true) {
+      target.pos = pos;
+      target.attrs = { ...node.attrs };
+      return false;
+    }
+    return true;
+  });
+  if (target.pos < 0) return;
+  const tr = editor.state.tr.setNodeMarkup(target.pos, undefined, { ...target.attrs, titleLink: false });
+  tr.setMeta("preventUpdate", true);
+  editor.view.dispatch(tr);
 };
 
 const defaultCoordinatorSnapshot = (state: DocV2State): DocV2CoordinatorSnapshot => ({
@@ -348,11 +380,6 @@ export function DocV2EditorPage({
   });
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
-  const initialHeading = firstHeadingTitle(initialDocument.doc);
-  const titleLinkRef = useRef<{ linked: boolean; lastText: string }>({
-    linked: initialHeading !== null && initialHeading.text.trim() === title.trim(),
-    lastText: initialHeading?.text ?? "",
-  });
   useEffect(
     () => () => {
       if (titleRenameTimerRef.current !== null) window.clearTimeout(titleRenameTimerRef.current);
@@ -722,7 +749,7 @@ export function DocV2EditorPage({
   );
 
   const scheduleTitleRename = useCallback(
-    (nextTitle: string): void => {
+    (nextTitle: string, nodeId: string): void => {
       if (role !== "owner") return;
       if (nextTitle === "" || nextTitle.length > ARTIFACT_TITLE_LIMIT) return;
       if (nextTitle === displayTitleRef.current.trim()) return;
@@ -737,7 +764,13 @@ export function DocV2EditorPage({
         if (pending === null || seq !== titleRenameSeqRef.current) return;
         if (pending === displayTitleRef.current.trim()) return;
         const headingNow = firstHeadingTitle(localStateRef.current);
-        if (headingNow === null || headingNow.text.trim() !== pending) return;
+        if (
+          headingNow === null ||
+          headingNow.nodeId !== nodeId ||
+          !headingNow.titleLink ||
+          headingNow.text.trim() !== pending
+        )
+          return;
         void renameArtifact(artifactId, pending).then((result) => {
           if (seq !== titleRenameSeqRef.current) return;
           if (!result.ok) {
@@ -745,7 +778,6 @@ export function DocV2EditorPage({
             return;
           }
           setDocTitle(result.value.title);
-          titleLinkRef.current = { linked: true, lastText: headingNow.text };
           void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
           void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
         });
@@ -859,7 +891,22 @@ export function DocV2EditorPage({
         patchEditorToState(previous);
         return;
       }
-      const next = converted.value;
+      const previousHeading = firstHeadingTitle(previous);
+      let next = converted.value;
+      let nextHeading = firstHeadingTitle(next);
+      let clearedEditorLinkNodeId: string | null = null;
+      if (
+        role !== "owner" &&
+        previousHeading !== null &&
+        nextHeading !== null &&
+        previousHeading.nodeId === nextHeading.nodeId &&
+        previousHeading.titleLink &&
+        nextHeading.text !== previousHeading.text
+      ) {
+        next = clearHeadingTitleLink(next, nextHeading.nodeId);
+        nextHeading = firstHeadingTitle(next);
+        if (nextHeading !== null && !nextHeading.titleLink) clearedEditorLinkNodeId = nextHeading.nodeId;
+      }
       const previousActiveId = activeBlockIdRef.current;
       let selectionBefore = selectionBeforeEditRef.current;
       if (
@@ -885,31 +932,28 @@ export function DocV2EditorPage({
         selectionBefore,
       });
       if (accepted) {
-        const previousHeading = firstHeadingTitle(previous);
-        const nextHeading = firstHeadingTitle(next);
-        if (previousHeading !== null && nextHeading !== null && previousHeading.nodeId === nextHeading.nodeId) {
-          const previousText = previousHeading.text;
-          const nextText = nextHeading.text;
-          const wasLinked = titleLinkRef.current.linked;
-          if (nextText !== previousText && wasLinked && role === "owner") {
-            const candidate = nextText.trim();
-            const candidateValid = candidate !== "" && candidate.length <= ARTIFACT_TITLE_LIMIT;
-            if (candidateValid && candidate !== displayTitleRef.current.trim()) {
-              scheduleTitleRename(candidate);
-            }
-            titleLinkRef.current = { linked: candidateValid, lastText: nextText };
-          } else if (nextText !== previousText) {
-            titleLinkRef.current = { linked: false, lastText: nextText };
-          } else {
-            titleLinkRef.current = { linked: wasLinked, lastText: nextText };
+        if (clearedEditorLinkNodeId !== null) {
+          applyingEditorRef.current = true;
+          try {
+            clearEditorTitleLink(updated, clearedEditorLinkNodeId);
+          } finally {
+            applyingEditorRef.current = false;
           }
-        } else if (nextHeading === null) {
-          titleLinkRef.current = { linked: false, lastText: "" };
-        } else {
-          titleLinkRef.current = {
-            linked: nextHeading.text.trim() !== "" && nextHeading.text.trim() === displayTitleRef.current.trim(),
-            lastText: nextHeading.text,
-          };
+        }
+        if (
+          role === "owner" &&
+          previousHeading !== null &&
+          nextHeading !== null &&
+          previousHeading.nodeId === nextHeading.nodeId &&
+          previousHeading.titleLink &&
+          nextHeading.titleLink &&
+          nextHeading.text !== previousHeading.text
+        ) {
+          const candidate = nextHeading.text.trim();
+          const candidateValid = candidate !== "" && candidate.length <= ARTIFACT_TITLE_LIMIT;
+          if (candidateValid && candidate !== displayTitleRef.current.trim()) {
+            scheduleTitleRename(candidate, nextHeading.nodeId);
+          }
         }
         let patched = 0;
         applyingEditorRef.current = true;
@@ -1272,22 +1316,9 @@ export function DocV2EditorPage({
       mintNodeId: () => createDocV2NodeMint(coordinator.editorSnapshot())(),
       draftStore,
       onEditorState: (next) => {
-        const previousState = localStateRef.current;
         patchEditorToState(next);
         localStateRef.current = next;
         setLocalState(next);
-        const previousHeading = firstHeadingTitle(previousState);
-        const nextHeading = firstHeadingTitle(next);
-        const headingChanged =
-          (previousHeading?.nodeId ?? null) !== (nextHeading?.nodeId ?? null) ||
-          (previousHeading?.text ?? "") !== (nextHeading?.text ?? "");
-        if (headingChanged) {
-          const headingText = nextHeading?.text.trim() ?? "";
-          titleLinkRef.current = {
-            linked: headingText !== "" && headingText === displayTitleRef.current.trim(),
-            lastText: nextHeading?.text ?? "",
-          };
-        }
       },
       onChange: () => setSyncTick((tick) => tick + 1),
       onNotice: (text) => setNotice(text),
@@ -1309,13 +1340,6 @@ export function DocV2EditorPage({
       }
       if (event.type === "title") {
         setDocTitle(event.title);
-        const heading = firstHeadingTitle(localStateRef.current);
-        const headingText = heading?.text.trim() ?? "";
-        if (headingText !== "" && headingText === event.title.trim()) {
-          titleLinkRef.current = { linked: true, lastText: heading?.text ?? "" };
-        } else if (role !== "owner") {
-          titleLinkRef.current = { linked: false, lastText: heading?.text ?? "" };
-        }
         return;
       }
       if (event.type === "state") {
@@ -1392,12 +1416,6 @@ export function DocV2EditorPage({
     }
     const next = document.doc;
     if (typeof document.title === "string" && document.title.trim() !== "") setDocTitle(document.title);
-    const heading = firstHeadingTitle(next);
-    const headingText = heading?.text.trim() ?? "";
-    titleLinkRef.current = {
-      linked: headingText !== "" && headingText === document.title.trim(),
-      lastText: heading?.text ?? "",
-    };
     if (docV2StatesSemanticallyEqual(localStateRef.current, next)) return;
     const currentEditor = editorRef.current;
     const selectionBefore = captureSelection(currentEditor);
@@ -1648,19 +1666,11 @@ export function DocV2EditorPage({
           if (role !== "owner") return;
           setDocTitle(nextTitle);
           const headingNow = firstHeadingTitle(localStateRef.current);
-          const lastHeading = titleLinkRef.current.lastText.trim();
-          const linkedToPrevious =
-            titleLinkRef.current.linked &&
-            headingNow !== null &&
-            lastHeading !== "" &&
-            headingNow.text.trim() === lastHeading;
-          if (linkedToPrevious && headingNow !== null) {
+          if (headingNow !== null && headingNow.titleLink) {
             runAction((state) => setBlockPlainText(state, headingNow.nodeId, nextTitle), {
               focusNew: false,
             });
-            titleLinkRef.current = { linked: true, lastText: nextTitle };
           } else {
-            titleLinkRef.current = { linked: false, lastText: headingNow?.text ?? "" };
             setNotice("The document name changed. The heading is independent and keeps its own text.");
           }
         }}

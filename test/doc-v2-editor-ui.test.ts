@@ -19,7 +19,7 @@ test("doc v2 header edits the artifact title, shares and focuses new documents",
   assert.match(page, /onTitleRenamed=/);
   assert.match(ui, /onTitleEnter\?\.\(\)/);
   assert.match(page, /onTitleEnter=\{focusEditorFromTitle\}/);
-  assert.match(page, /scheduleTitleRename\(candidate\)/);
+  assert.match(page, /scheduleTitleRename\(candidate, nextHeading\.nodeId\)/);
   assert.match(page, /returnFocus=\{editorFocusRef\}/);
   assert.match(page, /doc-v2-editor-ui\.tsx/);
 });

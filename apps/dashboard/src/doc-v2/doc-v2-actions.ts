@@ -145,7 +145,15 @@ const convertTextBlock = (
   const content = inlineContentOf(node);
   if (kind === "paragraph") return { type: "paragraph", attrs: { nodeId: id }, content };
   const resolved = level ?? headingLevelOf(kind as BlockActionKind) ?? 2;
-  return { type: "heading", attrs: { nodeId: id, level: resolved }, content };
+  return {
+    type: "heading",
+    attrs: {
+      nodeId: id,
+      level: resolved,
+      ...(node.type === "heading" && node.attrs?.titleLink === true ? { titleLink: true } : {}),
+    },
+    content,
+  };
 };
 
 const isTextContainer = (type: string): boolean =>
@@ -376,6 +384,7 @@ const remapCopy = (node: LooseNode, mint: () => string, map: Map<string, string>
       const next = mint();
       map.set(current.attrs.nodeId, next);
       current.attrs.nodeId = next;
+      if (current.attrs.titleLink === true) delete current.attrs.titleLink;
     }
     if (Array.isArray(current.content)) {
       for (const child of current.content) if (record(child)) visit(child as LooseNode);

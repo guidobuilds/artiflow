@@ -55,7 +55,7 @@ const TABLE_ROW_SLOT_TYPES = new Set(["tableRow"]);
 
 const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   paragraph: ["nodeId"],
-  heading: ["nodeId", "level"],
+  heading: ["nodeId", "level", "titleLink"],
   blockquote: ["nodeId"],
   bulletList: ["nodeId"],
   orderedList: ["nodeId", "start"],
@@ -187,7 +187,7 @@ export function createInitialDocV2State(
   const content: unknown[] = [
     {
       type: "heading",
-      attrs: { nodeId: headingId, level: 1 },
+      attrs: { nodeId: headingId, level: 1, titleLink: true },
       content: [{ type: "text", text: title }],
     },
   ];
@@ -384,6 +384,8 @@ export function editorJsonToDocV2State(
           if (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > 6)
             return invalid("invalid_attribute", `${pointer}/attrs/level`);
           attrs.level = level;
+          if (rawAttrs.titleLink === true) attrs.titleLink = true;
+          else delete attrs.titleLink;
         }
         const content = convertInlineContent(`${pointer}/content`);
         if (isConversionFailure(content)) return content;
@@ -703,8 +705,14 @@ export function diffDocV2States(
     if (type === "paragraph" || type === "heading") {
       if (type === "heading") {
         const level = targetNode.attrs?.level;
-        if (current.node.attrs?.level !== level) {
-          apply({ op: "set_attrs", node: { nodeId: targetId }, attrs: { level } });
+        const currentLinked = current.node.attrs?.titleLink === true;
+        const targetLinked = targetNode.attrs?.titleLink === true;
+        if (current.node.attrs?.level !== level || currentLinked !== targetLinked) {
+          apply({
+            op: "set_attrs",
+            node: { nodeId: targetId },
+            attrs: { level, ...(targetLinked ? { titleLink: true } : {}) },
+          });
         }
       }
       syncInline(targetNode);

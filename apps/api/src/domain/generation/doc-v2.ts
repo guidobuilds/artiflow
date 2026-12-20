@@ -56,9 +56,9 @@ const paragraph = (nodeId: string, text: string): DocV2BlockNode => ({
   content: text.length === 0 ? [] : textInline(text),
 });
 
-const heading = (nodeId: string, level: number, text: string): DocV2BlockNode => ({
+const heading = (nodeId: string, level: number, text: string, titleLink = false): DocV2BlockNode => ({
   type: "heading",
-  attrs: { nodeId, level },
+  attrs: { nodeId, level, ...(titleLink ? { titleLink: true } : {}) },
   content: textInline(text),
 });
 
@@ -155,7 +155,7 @@ export function buildDocV2ProgressiveState(input: {
 }): GenerationResult<{ state: DocV2State; reservations: readonly GenerationReservation[] }> {
   const taken = new Set<string>();
   const mint = (): string => mintIn(taken, input.mintNodeId);
-  const content: DocV2BlockNode[] = [heading(mint(), 1, input.title)];
+  const content: DocV2BlockNode[] = [heading(mint(), 1, input.title, true)];
   const reservations: GenerationReservation[] = [];
   for (const entry of input.outline) {
     const reservationId = mint();
