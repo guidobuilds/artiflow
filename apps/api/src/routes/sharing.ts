@@ -880,7 +880,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         return c.json(failure.body, failure.status, publicHeaders);
       }
     } else if (result.formatVersion === 2) {
-      if (format.data === "html") {
+      if (format.data === "html" && result.doc !== undefined) {
         const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
         const allowedAssets = await collectPublicAssetDigests({
           db,
