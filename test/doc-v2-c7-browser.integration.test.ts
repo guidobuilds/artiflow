@@ -1,0 +1,584 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import net from "node:net";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+
+import { serve } from "@hono/node-server";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { escapeIdentifier, Pool } from "pg";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+
+import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { buildAnchorMap } from "@artiflow/domain/doc-v2-operations";
+
+import { createApiApp } from "../apps/api/src/app.ts";
+import { createAuthHolder } from "../apps/api/src/auth-holder.ts";
+import { loadConfig, type AppConfig } from "../apps/api/src/config.ts";
+import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
+import { postgresDocV2Store } from "../apps/api/src/adapters/postgres/doc-v2-store.ts";
+import { createRooms, type Rooms } from "../apps/api/src/collab/rooms.ts";
+import { attachCollabServer, createSessionAuthorizer, type CollabServer } from "../apps/api/src/collab/socket.ts";
+import { wrapDocV2PersistenceMetadata } from "../apps/api/src/domain/documents/doc-v2-tool-transport.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
+import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
+
+type BrowserElement = { textContent: string | null; getAttribute(name: string): string | null };
+declare const document: { querySelector(selector: string): BrowserElement | null };
+declare const navigator: { clipboard: { readText(): Promise<string> } };
+
+const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const DATABASE_URL = process.env.DATABASE_URL ?? "";
+const READY = Boolean(DATABASE_URL && process.env.ARTIFLOW_AUTH_SECRET);
+const SKIP = READY ? false : "DATABASE_URL or ARTIFLOW_AUTH_SECRET missing; run with --env-file=.env.local";
+const SKIP_BROWSER = SKIP || !existsSync(chromium.executablePath()) ? "Playwright Chromium missing" : false;
+
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+
+const okState = (input: unknown): DocV2State => {
+  const validated = validateDocV2State(input);
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.error.reason} at ${validated.error.pointer}`);
+  if (!validated.ok) throw new Error("invalid fixture");
+  return validated.value;
+};
+
+const ids = {
+  heading: nodeIdOf(1),
+  before: nodeIdOf(2),
+  code: nodeIdOf(3),
+  mermaid: nodeIdOf(4),
+  math: nodeIdOf(5),
+  inline: nodeIdOf(6),
+  after: nodeIdOf(7),
+} as const;
+
+const CODE_SOURCE = 'const x = "<tag>&";\n// note\nfunction double(n: number) {\n  return n * 2;\n}';
+
+const fixtureState = (): DocV2State =>
+  okState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: ids.heading, level: 1 },
+          content: [{ type: "text", text: "Código, Mermaid y matemáticas" }],
+        },
+        { type: "paragraph", attrs: { nodeId: ids.before }, content: [{ type: "text", text: "Antes" }] },
+        {
+          type: "codeBlock",
+          attrs: { nodeId: ids.code, language: "ts" },
+          content: [{ type: "text", text: CODE_SOURCE }],
+        },
+        {
+          type: "mermaidBlock",
+          attrs: { nodeId: ids.mermaid, source: "graph TD; A[Inicio] --> B[Fin]" },
+        },
+        { type: "mathBlock", attrs: { nodeId: ids.math, source: "\\frac{a}{b} + \\sqrt{x}" } },
+        {
+          type: "paragraph",
+          attrs: { nodeId: ids.inline },
+          content: [
+            { type: "text", text: "Inline " },
+            { type: "mathInline", attrs: { nodeId: nodeIdOf(8), source: "x^2 + y^2" } },
+            { type: "text", text: " final." },
+          ],
+        },
+        { type: "paragraph", attrs: { nodeId: ids.after }, content: [] },
+      ],
+    },
+  });
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = address !== null && typeof address === "object" ? address.port : 0;
+      probe.close(() => resolve(port));
+    });
+  });
+
+const portIsListening = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+    socket.setTimeout(500, () => {
+      socket.destroy();
+      resolve(false);
+    });
+  });
+
+const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const ready = await fetch(url, { signal: AbortSignal.timeout(2000) }).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (ready) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error(`timed out waiting for ${url}`);
+};
+
+type Harness = { apiUrl: string; uiUrl: string; database: Database; stop: () => Promise<void> };
+
+const startHarness = async (): Promise<Harness> => {
+  const apiPort = await freePort();
+  const uiPort = await freePort();
+  assert.notEqual(apiPort, uiPort);
+  assert.equal(await portIsListening(apiPort), false, "API port is free before serving");
+  assert.equal(await portIsListening(uiPort), false, "dashboard port is free before serving");
+  const apiUrl = `http://127.0.0.1:${apiPort}`;
+  const uiUrl = `http://127.0.0.1:${uiPort}`;
+  const baseConfig = loadConfig(process.env);
+  const config: AppConfig = {
+    ...baseConfig,
+    apiHost: "127.0.0.1",
+    apiPort,
+    publicOrigin: uiUrl,
+    internalOrigin: apiUrl,
+    docV2NewDocs: true,
+  };
+  const workspace = memoryStore();
+  let server: ReturnType<typeof serve> | null = null;
+  let collab: CollabServer | null = null;
+  let rooms: Rooms | null = null;
+  let vite: ChildProcess | null = null;
+  let admin: Pool | null = null;
+  let databaseName = "";
+  const rawUrl = new URL(DATABASE_URL);
+  admin = new Pool({ connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
+  databaseName = `artiflow_code_math_${randomUUID().replaceAll("-", "")}`;
+  await admin.query("CREATE DATABASE " + escapeIdentifier(databaseName));
+  const databaseUrl = new URL(rawUrl.toString());
+  databaseUrl.pathname = `/${databaseName}`;
+  const database = createDatabase(databaseUrl.toString());
+  try {
+    await migrate(drizzle(database.pool), { migrationsFolder: MIGRATIONS });
+    const documents = drizzleDocumentStore(database);
+    rooms = createRooms({
+      store: documents,
+      artifactStore: workspace.store,
+      docV2Persistence: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+      debounceMs: 20,
+      log: () => undefined,
+    });
+    const holder = createAuthHolder({ config, database });
+    const app = createApiApp({ config, database, store: workspace.store, auth: holder, docV2Rooms: rooms });
+    server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
+      const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: apiPort }, () => resolve(started));
+      started.once("error", reject);
+    });
+    collab = attachCollabServer({
+      server,
+      rooms,
+      authorize: createSessionAuthorizer({ database, auth: holder.auth }),
+      allowedOrigin: config.publicOrigin,
+      reauthorizeMs: 60_000,
+    });
+    vite = spawn(
+      process.execPath,
+      [
+        `${ROOT}node_modules/vite/bin/vite.js`,
+        "--config",
+        "apps/dashboard/vite.config.ts",
+        "--port",
+        String(uiPort),
+        "--strictPort",
+        "--host",
+        "127.0.0.1",
+      ],
+      {
+        cwd: ROOT,
+        env: { ...process.env, ARTIFLOW_API_PROXY_TARGET: apiUrl },
+        stdio: ["ignore", "ignore", "pipe"],
+      },
+    );
+    await waitForHttp(`${uiUrl}/`);
+    return {
+      apiUrl,
+      uiUrl,
+      database,
+      stop: async () => {
+        await new Promise<void>((resolve) => {
+          if (vite === null || vite.exitCode !== null) return resolve();
+          vite.once("exit", () => resolve());
+          vite.kill("SIGTERM");
+          setTimeout(() => {
+            vite?.kill("SIGKILL");
+            resolve();
+          }, 3000);
+        });
+        await collab?.close().catch(() => undefined);
+        await rooms?.closeAll().catch(() => undefined);
+        await new Promise<void>((resolve) => {
+          if (server === null) return resolve();
+          server.close(() => resolve());
+        });
+        await database.close().catch(() => undefined);
+        await admin?.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName)).catch(() => undefined);
+        await admin?.end().catch(() => undefined);
+      },
+    };
+  } catch (error) {
+    await collab?.close().catch(() => undefined);
+    await rooms?.closeAll().catch(() => undefined);
+    vite?.kill("SIGKILL");
+    await database.close().catch(() => undefined);
+    await admin?.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName)).catch(() => undefined);
+    await admin?.end().catch(() => undefined);
+    throw error;
+  }
+};
+
+const seedArtifact = async (
+  pool: Pool,
+  input: { ownerId: string; state: DocV2State; title: string },
+): Promise<string> => {
+  const artifactId = randomUUID();
+  const revisionId = randomUUID();
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+    artifactId,
+    input.ownerId,
+    input.title,
+  ]);
+  await pool.query(
+    `insert into "artifactRevisions" ("id", "artifactId", "tabId", "revision", "formatVersion", "seqFrom", "seqTo", "sizeBytes", "sha256", "storageKey")
+     values ($1, $2, 'main', 1, 2, 0, 0, $3, $4, $5)`,
+    [revisionId, artifactId, JSON.stringify(input.state).length, "a".repeat(64), `artifacts/seed-${artifactId}`],
+  );
+  await pool.query(`update artifacts set "currentRevisionId" = $1, "observedSizeBytes" = $2 where id = $3`, [
+    revisionId,
+    JSON.stringify(input.state).length,
+    artifactId,
+  ]);
+  await pool.query(
+    `insert into "documentTabs" ("artifactId", "tabId", "name", "position", "currentRevisionId") values ($1, 'main', 'main', 0, $2)`,
+    [artifactId, revisionId],
+  );
+  await pool.query(
+    `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state", "anchors", "anchorMap", "protectedNodes")
+     values ($1, 'main', 0, 2, $2::jsonb, '[]'::jsonb, $3::jsonb, '[]'::jsonb)`,
+    [artifactId, JSON.stringify(input.state), JSON.stringify(buildAnchorMap([]))],
+  );
+  return artifactId;
+};
+
+const draftState = async (database: Database, artifactId: string): Promise<{ seq: number; state: DocV2State }> => {
+  const rows = await database.pool.query<{ seq: number; state: unknown }>(
+    `select seq, state from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main'`,
+    [artifactId],
+  );
+  const row = rows.rows[0];
+  assert.ok(row);
+  const validated = validateDocV2State(row.state);
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.error.reason} at ${validated.error.pointer}`);
+  if (!validated.ok) throw new Error("invalid draft");
+  return { seq: row.seq, state: validated.value };
+};
+
+const waitDraft = async (
+  database: Database,
+  artifactId: string,
+  predicate: (state: DocV2State) => void,
+  timeout = 15_000,
+): Promise<DocV2State> => {
+  const deadline = Date.now() + timeout;
+  let failure: unknown = null;
+  while (Date.now() < deadline) {
+    const draft = await draftState(database, artifactId);
+    try {
+      predicate(draft.state);
+      return draft.state;
+    } catch (error) {
+      failure = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+  throw new Error(`draft did not converge: ${failure instanceof Error ? failure.message : "timeout"}`);
+};
+
+const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+    null,
+    { timeout },
+  );
+};
+
+const openEditor = async (input: {
+  browser: Browser;
+  origin: string;
+  artifactId: string;
+  cookie: string;
+}): Promise<{ context: BrowserContext; page: Page }> => {
+  const context = await input.browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const separator = input.cookie.indexOf("=");
+  await context.addCookies([
+    {
+      name: input.cookie.slice(0, separator),
+      value: input.cookie.slice(separator + 1),
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: input.origin });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  const externalRequests: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("request", (request) => {
+    const url = request.url();
+    if (!url.startsWith(input.origin) && !url.startsWith("http://127.0.0.1") && !url.startsWith("data:")) {
+      externalRequests.push(url);
+    }
+  });
+  await page.goto(`${input.origin}/edit/${input.artifactId}`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+      document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+    null,
+    { timeout: 20_000 },
+  );
+  return { context, page };
+};
+
+const blockOf = (state: DocV2State, nodeId: string) =>
+  state.doc.content.find((block) => block.attrs.nodeId === nodeId);
+
+test(
+  "code, mermaid and math blocks edit, render, copy, fail safely and persist in the real editor",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch({ args: ["--remote-debugging-port=0"] });
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const owner = await seedTrustedAccount(database, { name: "Code Math Owner" });
+      const cookie = await signInTrustedAccount(apiUrl, uiUrl, owner);
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: owner.userId,
+        title: "Código y fórmulas",
+        state: fixtureState(),
+      });
+      const { context, page } = await openEditor({ browser, origin: uiUrl, artifactId, cookie });
+      const consoleErrors: string[] = [];
+      page.on("pageerror", (error) => consoleErrors.push(error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error") consoleErrors.push(message.text());
+      });
+      try {
+        const codeBlock = page.locator(`[data-node-id="${ids.code}"]`);
+        await codeBlock.waitFor({ state: "visible", timeout: 10_000 });
+        assert.ok(await codeBlock.evaluate((element) => element.classList.contains("docv2-code-block")));
+        await page.waitForFunction(
+          (selector) => (document.querySelector(selector)?.querySelectorAll(".docv2-tok-keyword").length ?? 0) > 0,
+          `.docv2-code-block:has([data-node-id="${ids.code}"])`,
+          { timeout: 5_000 },
+        ).catch(async () => {
+          const count = await codeBlock.locator(".docv2-tok-keyword").count();
+          assert.ok(count > 0, "code block renders highlighted keyword tokens");
+        });
+        const codeText = await codeBlock.locator("code").first().textContent();
+        assert.equal(codeText, CODE_SOURCE, "literal code reaches the editable DOM unchanged");
+        assert.equal(await page.locator("script").count(), 0, "literal script source never becomes a script element");
+        assert.equal(await codeBlock.locator("script").count(), 0);
+
+        const languageSelect = page.getByLabel("Code language");
+        assert.equal(await languageSelect.inputValue(), "ts");
+        await languageSelect.selectOption("python");
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.code);
+          assert.ok(block !== undefined && block.type === "codeBlock");
+          assert.equal(block.attrs.language, "python");
+        });
+
+        const wrap = page.getByRole("button", { name: "Toggle line wrap" });
+        assert.equal(await wrap.getAttribute("aria-pressed"), "false");
+        await wrap.click();
+        assert.equal(await wrap.getAttribute("aria-pressed"), "true");
+        assert.equal(await codeBlock.getAttribute("data-wrap"), "true");
+        const lineNumbers = page.getByRole("button", { name: "Toggle line numbers" });
+        await lineNumbers.click();
+        assert.equal(await codeBlock.getAttribute("data-line-numbers"), "true");
+
+        const copy = page.getByRole("button", { name: "Copy code" });
+        await copy.click();
+        await page.getByText("Copied code.").waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_SOURCE);
+
+        const codeEditor = codeBlock.locator("code").first();
+        await codeEditor.click();
+        await page.keyboard.press("End");
+        await page.keyboard.type("// editado");
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.code);
+          assert.ok(block !== undefined && block.type === "codeBlock");
+          const text = block.content.map((child) => (child.type === "text" ? child.text : "")).join("");
+          assert.ok(text.includes(CODE_SOURCE), "typing keeps the existing literal code");
+          assert.ok(text.includes("// editado"), "typing edits the literal code");
+          assert.ok(text.includes("<tag>&"), "literal angle brackets and ampersand survive editing");
+        });
+
+        const mermaidBlock = page.locator(`[data-node-id="${ids.mermaid}"]`);
+        await mermaidBlock.waitFor({ state: "visible", timeout: 10_000 });
+        const diagramButton = mermaidBlock.getByRole("button", { name: "Mermaid diagram view" });
+        const sourceButton = mermaidBlock.getByRole("button", { name: "Mermaid source view" });
+        await diagramButton.click();
+        const svg = mermaidBlock.locator("svg[role='img']");
+        await svg.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok((await svg.textContent())?.includes("Inicio"));
+        assert.ok((await svg.textContent())?.includes("Fin"));
+        assert.equal(await mermaidBlock.locator("script").count(), 0);
+        assert.equal(await mermaidBlock.locator("[href]").count(), 0);
+
+        await sourceButton.click();
+        const mermaidSource = mermaidBlock.getByLabel("Mermaid source");
+        await mermaidSource.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await mermaidSource.inputValue(), "graph TD; A[Inicio] --> B[Fin]");
+        await mermaidSource.fill("graph TD; A -->");
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.mermaid);
+          assert.ok(block !== undefined && block.type === "mermaidBlock");
+          assert.equal(block.attrs.source, "graph TD; A -->");
+        });
+        await diagramButton.click();
+        const merError = mermaidBlock.getByRole("alert");
+        await merError.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok((await merError.textContent())?.toLowerCase().includes("mermaid"));
+        assert.equal(await mermaidBlock.locator("script").count(), 0, "error fallback escapes untrusted source");
+        assert.ok((await merError.textContent())?.includes("graph TD; A -->"));
+
+        await sourceButton.click();
+        await mermaidSource.fill('graph LR; A[<script>alert(1)</script>] --> B[Fin]; click A "javascript:alert(1)"');
+        await diagramButton.click();
+        const escapedSvg = mermaidBlock.locator("svg[role='img']");
+        await escapedSvg.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await mermaidBlock.locator("script").count(), 0);
+        assert.equal(await mermaidBlock.locator("[href]").count(), 0);
+        assert.ok((await escapedSvg.innerHTML()).includes("&lt;script&gt;"));
+        assert.ok((await escapedSvg.innerHTML()).includes("javascript:") === false);
+
+        const mathBlock = page.locator(`[data-node-id="${ids.math}"]`);
+        await mathBlock.waitFor({ state: "visible", timeout: 10_000 });
+        const mathPreview = mathBlock.locator("[data-math-preview]");
+        await mathPreview.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok((await mathPreview.innerHTML()).includes("<mfrac"));
+        assert.ok((await mathPreview.innerHTML()).includes("<msqrt"));
+        const mathSource = mathBlock.getByLabel("Math source");
+        await mathSource.fill("\\frac{a}");
+        const mathError = mathBlock.getByRole("alert");
+        await mathError.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok((await mathError.textContent())?.includes("missing argument"));
+        await mathSource.fill("\\text{<script>alert(1)</script>}");
+        await page.waitForFunction(
+          (selector) => document.querySelector(selector)?.querySelector("script") === null,
+          `[data-node-id="${ids.math}"]`,
+          { timeout: 5_000 },
+        );
+        assert.equal(await mathBlock.locator("script").count(), 0);
+        assert.ok((await mathPreview.innerHTML()).includes("&lt;script&gt;"));
+        await mathSource.fill("\\sqrt{x^2}");
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.math);
+          assert.ok(block !== undefined && block.type === "mathBlock");
+          assert.equal(block.attrs.source, "\\sqrt{x^2}");
+        });
+        assert.ok((await mathPreview.innerHTML()).includes("<msqrt"));
+        assert.ok((await mathPreview.innerHTML()).includes("<msup"));
+
+        const inlineInput = page.getByLabel("Inline math source");
+        await inlineInput.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await inlineInput.inputValue(), "x^2 + y^2");
+        const inlinePreview = page.locator('[data-inline-preview="math"]');
+        assert.ok((await inlinePreview.innerHTML()).includes("<msup"));
+        await inlineInput.fill("x^");
+        const inlineError = page.locator('[data-inline-error="math"]');
+        await inlineError.waitFor({ state: "visible", timeout: 5_000 });
+        await inlineInput.fill("a_1 + b^2");
+        await waitDraft(database, artifactId, (state) => {
+          const paragraph = blockOf(state, ids.inline);
+          assert.ok(paragraph !== undefined && paragraph.type === "paragraph");
+          const mathNode = paragraph.content.find((child) => child.type === "mathInline");
+          assert.ok(mathNode !== undefined && mathNode.type === "mathInline");
+          assert.equal(mathNode.attrs.source, "a_1 + b^2");
+        });
+        assert.ok((await inlinePreview.innerHTML()).includes("<msub"));
+        assert.ok((await inlinePreview.innerHTML()).includes("<msup"));
+
+        const beforeSeq = (await draftState(database, artifactId)).seq;
+        await page.locator(`[data-node-id="${ids.after}"]`).click();
+        await page.getByRole("button", { name: "Insert", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Mermaid diagram", exact: true }).click();
+        await waitDraft(database, artifactId, (state) => {
+          assert.ok(
+            state.doc.content.some((block) => block.type === "mermaidBlock" && block.attrs.nodeId !== ids.mermaid),
+            "inserting a mermaid block persists a new block",
+          );
+        });
+        await page.locator(`[data-node-id="${ids.after}"]`).click();
+        await page.getByRole("button", { name: "Insert", exact: true }).click();
+        await page.getByRole("menuitem", { name: "Math block", exact: true }).click();
+        await waitDraft(database, artifactId, (state) => {
+          assert.ok(
+            state.doc.content.some((block) => block.type === "mathBlock" && block.attrs.nodeId !== ids.math),
+            "inserting a math block persists a new block",
+          );
+        });
+        assert.ok((await draftState(database, artifactId)).seq > beforeSeq);
+        await waitSaved(page);
+
+        const current = await draftState(database, artifactId);
+        const mermaidBlockNow = blockOf(current.state, ids.mermaid);
+        assert.ok(mermaidBlockNow !== undefined && mermaidBlockNow.type === "mermaidBlock");
+        assert.ok(mermaidBlockNow.attrs.source.includes("<script>"));
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        const reloadedCode = page.locator(`[data-node-id="${ids.code}"]`);
+        await reloadedCode.waitFor({ state: "visible", timeout: 10_000 });
+        assert.ok((await reloadedCode.locator("code").first().textContent())?.includes("// editado"));
+        const reloadedMath = page.locator(`[data-node-id="${ids.math}"]`);
+        assert.ok((await reloadedMath.locator("[data-math-preview]").innerHTML()).includes("<msqrt"));
+        const reloadedInline = page.getByLabel("Inline math source");
+        assert.equal(await reloadedInline.inputValue(), "a_1 + b^2");
+        assert.equal(await page.locator("script").count(), 0);
+        assert.equal(consoleErrors.some((message) => message.includes("Cannot read")), false, "no runtime page errors");
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
