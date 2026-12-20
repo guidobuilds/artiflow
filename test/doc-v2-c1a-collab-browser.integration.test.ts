@@ -5188,3 +5188,287 @@ test(
     }
   },
 );
+
+test(
+  "C1e combined rename and reservation undo keeps remote MCP delivery, immediate post-close delivery and library reopen permission checks",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1e] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1e Combined Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1e Combined Editor" });
+      const readerAccount = await seedTrustedAccount(database, { name: "C1e Combined Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Propuesta inicial",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }, { label: "Cierre" }],
+        idempotencyKey: `combined-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string; guard?: string }[];
+      const resumen = reservations[0];
+      const alcance = reservations[1];
+      const cierre = reservations[2];
+      assert.ok(resumen !== undefined && alcance !== undefined && cierre !== undefined);
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'editor'), ($1, $4, $3, 'reader')`,
+        [artifactId, editorAccount.userId, ownerAccount.userId, readerAccount.userId],
+      );
+      const storedTitleOf = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+      const redoKey = process.platform === "darwin" ? "Shift+Meta+z" : "Shift+Control+z";
+      const owner = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        blockGenerationStream: true,
+      });
+      const page = owner.page;
+      const generationRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes(`/api/artifacts/${artifactId}/generation`)) generationRequests.push(request.url());
+      });
+      try {
+        await waitReservationPendingBadge(page, resumen.id, "Resumen");
+        await waitReservationPendingBadge(page, alcance.id, "Alcance");
+        await waitReservationPendingBadge(page, cierre.id, "Cierre");
+        const titleInput = page.locator('input[aria-label="Document title"]');
+        const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+        await page.mouse.click(resumenCenter.x, resumenCenter.y);
+        await page.keyboard.type("Edicion humana");
+        await waitDraftBlockText(database, artifactId, resumen.id, "Edicion humana");
+        await waitSaved(page, 20_000);
+        await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "withdrawn");
+
+        const h1Id = await page.locator(".docv2-editor-content h1").first().getAttribute("data-node-id");
+        assert.ok(h1Id !== null && h1Id.length > 0);
+        await titleInput.fill("Propuesta renombrada");
+        await page.keyboard.press("Enter");
+        await waitHeadingText(page, h1Id, "Propuesta renombrada");
+        await waitHeaderTitle(page, "Propuesta renombrada");
+        await waitStoredTitleValue(storedTitleOf, "Propuesta renombrada");
+        await waitSaved(page, 20_000);
+
+        const alcanceCenter = await reservationBadgeCenter(page, alcance.id);
+        await page.mouse.click(alcanceCenter.x, alcanceCenter.y);
+        await page.keyboard.type("Alcance humano");
+        await waitDraftBlockText(database, artifactId, alcance.id, "Alcance humano");
+        await waitSaved(page, 20_000);
+        await waitLiveReservationState(apiUrl, ownerCookie, artifactId, alcance.id, "withdrawn");
+
+        const remoteBaseSeq = (await draftState(database, artifactId)).seq;
+        const remoteDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: remoteBaseSeq,
+          idempotencyKey: `combined-remote-${randomUUID()}`,
+          ops: [{ op: "replace_markdown", node: { nodeId: cierre.id }, markdown: "Entrega remota MCP.\n" }],
+          generation: { sessionId },
+        });
+        assert.equal(remoteDelivery.error, undefined, JSON.stringify(remoteDelivery));
+        await page.waitForFunction(
+          (id) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent ===
+            "Entrega remota MCP.",
+          cierre.id,
+          { timeout: 20_000 },
+        );
+        await waitDraftBlockText(database, artifactId, cierre.id, "Entrega remota MCP.");
+        await waitSaved(page, 20_000);
+        const requestsBeforeLocalUndo = generationRequests.length;
+
+        await page.keyboard.press(undoKey);
+        await waitReservationPendingBadge(page, alcance.id, "Alcance");
+        await waitDraftBlockText(database, artifactId, alcance.id, "[!pending] Alcance");
+        await waitSaved(page, 20_000);
+        assert.equal(
+          await page.locator(`.docv2-editor-content [data-node-id="${cierre.id}"]`).textContent(),
+          "Entrega remota MCP.",
+          "undo of the reservation edit keeps the remote delivery",
+        );
+        assert.equal(
+          await page.locator(`.docv2-editor-content [data-node-id="${resumen.id}"]`).textContent(),
+          "Edicion humana",
+          "undo of one reservation keeps the other human edit",
+        );
+        await waitHeaderTitle(page, "Propuesta renombrada");
+        await waitHeadingText(page, h1Id, "Propuesta renombrada");
+
+        await page.keyboard.press(undoKey);
+        await waitHeadingText(page, h1Id, "Propuesta inicial");
+        await waitHeaderTitle(page, "Propuesta inicial");
+        await waitStoredTitleValue(storedTitleOf, "Propuesta inicial");
+        await waitSaved(page, 20_000);
+        await waitDraftBlockText(database, artifactId, cierre.id, "Entrega remota MCP.");
+        assert.equal(
+          await page
+            .locator(`.docv2-editor-content [data-node-id="${alcance.id}"]`)
+            .getAttribute("data-reservation-state"),
+          "pending",
+          "the reservation undo entry stays separate from the rename undo",
+        );
+
+        await page.keyboard.press(redoKey);
+        await waitHeadingText(page, h1Id, "Propuesta renombrada");
+        await waitHeaderTitle(page, "Propuesta renombrada");
+        await waitStoredTitleValue(storedTitleOf, "Propuesta renombrada");
+        await waitSaved(page, 20_000);
+        await waitDraftBlockText(database, artifactId, cierre.id, "Entrega remota MCP.");
+        assert.equal(
+          await page
+            .locator(`.docv2-editor-content [data-node-id="${alcance.id}"]`)
+            .getAttribute("data-reservation-state"),
+          "pending",
+        );
+        assert.equal(
+          generationRequests.length,
+          requestsBeforeLocalUndo,
+          "no generation session read happens between undo, rename redo and immediate delivery",
+        );
+        const immediateBaseSeq = (await draftState(database, artifactId)).seq;
+        await owner.context.close();
+
+        const immediateDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: immediateBaseSeq,
+          idempotencyKey: `combined-immediate-${randomUUID()}`,
+          ops: [{ op: "replace_markdown", node: { nodeId: alcance.id }, markdown: "Entrega inmediata MCP.\n" }],
+          generation: { sessionId },
+        });
+        assert.equal(immediateDelivery.error, undefined, JSON.stringify(immediateDelivery));
+        const immediateGeneration = immediateDelivery.generation as {
+          reservations: { id: string; state: string }[];
+          remaining: string[];
+        };
+        assert.equal(immediateGeneration.reservations.find((entry) => entry.id === alcance.id)?.state, "completed");
+        assert.equal(immediateGeneration.reservations.find((entry) => entry.id === cierre.id)?.state, "completed");
+        assert.equal(immediateGeneration.reservations.find((entry) => entry.id === resumen.id)?.state, "withdrawn");
+        assert.deepEqual(immediateGeneration.remaining, []);
+        const finalDraft = await waitDraftBlockText(database, artifactId, alcance.id, "Entrega inmediata MCP.");
+        assert.equal(draftBlockTextOf(finalDraft.state, resumen.id), "Edicion humana");
+        assert.equal(draftBlockTextOf(finalDraft.state, cierre.id), "Entrega remota MCP.");
+        assert.equal(await storedTitleOf(), "Propuesta renombrada");
+
+        const openFromLibrary = async (
+          cookie: string,
+          viaMenu: boolean,
+        ): Promise<{ context: BrowserContext; page: Page }> => {
+          const session = await openLibrarySession({
+            browser,
+            origin: uiUrl,
+            cookie,
+            minimumRows: 1,
+            viewport: { width: 1200, height: 800 },
+          });
+          const libraryPage = session.page;
+          if (viaMenu) {
+            await libraryPage.getByRole("button", { name: "More actions for Propuesta renombrada" }).click();
+            await libraryPage.getByRole("menuitem", { name: "Open" }).click();
+          } else {
+            await libraryPage.getByRole("row").filter({ hasText: "Propuesta renombrada" }).first().click();
+          }
+          await libraryPage.waitForURL((url) => url.pathname === `/edit/${artifactId}`, { timeout: 20_000 });
+          await libraryPage.waitForSelector(".docv2-editor-content", { timeout: 20_000 });
+          for (const [id, expected] of [
+            [resumen.id, "Edicion humana"],
+            [alcance.id, "Entrega inmediata MCP."],
+            [cierre.id, "Entrega remota MCP."],
+          ] as const) {
+            await libraryPage.waitForFunction(
+              ({ nodeId, text }) =>
+                document.querySelector(`.docv2-editor-content [data-node-id="${nodeId}"]`)?.textContent === text,
+              { nodeId: id, text: expected },
+              { timeout: 20_000 },
+            );
+          }
+          return session;
+        };
+
+        const ownerLibrary = await openFromLibrary(ownerCookie, true);
+        try {
+          await ownerLibrary.page.waitForFunction(
+            () =>
+              document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+              document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+            null,
+            { timeout: 20_000 },
+          );
+          await waitHeaderTitle(ownerLibrary.page, "Propuesta renombrada");
+          await waitHeadingText(ownerLibrary.page, h1Id, "Propuesta renombrada");
+          assert.equal(await ownerLibrary.page.getByLabel("Document title").isEditable(), true);
+          assert.equal(
+            (await ownerLibrary.page.locator(".docv2-editor-content").innerText()).includes("[!pending]"),
+            false,
+          );
+        } finally {
+          await ownerLibrary.context.close();
+        }
+
+        const editorLibrary = await openFromLibrary(editorCookie, false);
+        try {
+          await waitHeaderTitle(editorLibrary.page, "Propuesta renombrada");
+          await waitHeadingText(editorLibrary.page, h1Id, "Propuesta renombrada");
+          assert.equal(
+            await editorLibrary.page.getByLabel("Document title").isEditable(),
+            false,
+            "editor sees title but cannot rename",
+          );
+          const editorContent = await editorLibrary.page.evaluate(() =>
+            document.querySelector(".docv2-editor-content")?.getAttribute("contenteditable"),
+          );
+          assert.notEqual(editorContent, "false", "editor content remains editable");
+        } finally {
+          await editorLibrary.context.close();
+        }
+
+        const readerLibrary = await openFromLibrary(readerCookie, false);
+        try {
+          await waitHeaderTitle(readerLibrary.page, "Propuesta renombrada");
+          await waitHeadingText(readerLibrary.page, h1Id, "Propuesta renombrada");
+          assert.equal(await readerLibrary.page.getByLabel("Document title").count(), 0, "reader has no title input");
+          const readerState = await readerLibrary.page.evaluate(() => {
+            const content = document.querySelector(".docv2-editor-content");
+            return {
+              ariaReadOnly: content?.getAttribute("aria-readonly") ?? null,
+              editable: content?.getAttribute("contenteditable") ?? null,
+            };
+          });
+          assert.equal(readerState.ariaReadOnly, "true", "reader content is exposed as read-only");
+          assert.notEqual(readerState.editable, "true", "reader content is not editable");
+        } finally {
+          await readerLibrary.context.close();
+        }
+      } finally {
+        if (browser.isConnected()) await owner.context.close().catch(() => undefined);
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
