@@ -51,7 +51,8 @@ const validateTarget = (
   tabId: string,
 ): { ok: true; state: DocV2State } | DocV2RestorePlanFailure => {
   const validated = validateDocV2State(state, { tabId });
-  if (!validated.ok) return fail("validation", validated.error.reason, { tabId, detail: { pointer: validated.error.pointer } });
+  if (!validated.ok)
+    return fail("validation", validated.error.reason, { tabId, detail: { pointer: validated.error.pointer } });
   return { ok: true, state: validated.value };
 };
 
@@ -87,7 +88,8 @@ const restoreSection = (
   if (sourceLocated === null) return fail("not_found", "node_not_found", { tabId, nodeId });
   if (sourceLocated.path.length !== 1) return fail("validation", "invalid_restore_selection", { tabId, nodeId });
   const sourceLevel = headingLevelOf(sourceLocated.node);
-  if (sourceLevel === null) return fail("validation", "invalid_restore_selection", { tabId, nodeId, detail: { expected: "heading" } });
+  if (sourceLevel === null)
+    return fail("validation", "invalid_restore_selection", { tabId, nodeId, detail: { expected: "heading" } });
   const sourceContent = topLevelContentOf(source);
   const sourceIndex = sourceLocated.index;
   const sourceEnd = sectionEndOf(sourceContent, sourceIndex, sourceLevel);
@@ -164,14 +166,19 @@ const restoreCell = (
   if (sourceType !== "tableCell" && sourceType !== "tableHeader")
     return fail("validation", "invalid_restore_selection", { tabId, nodeId, detail: { expected: "table cell" } });
   const sourceTable = tableAncestorOf(source, nodeId);
-  if (sourceTable === null) return fail("validation", "invalid_restore_selection", { tabId, nodeId, detail: { expected: "table cell" } });
+  if (sourceTable === null)
+    return fail("validation", "invalid_restore_selection", { tabId, nodeId, detail: { expected: "table cell" } });
   const sourceGrid = buildDocV2TableGrid(sourceTable.node as Parameters<typeof buildDocV2TableGrid>[0]);
   const sourceCell = docV2TableGridCellByNodeId(sourceGrid, nodeId);
   if (sourceCell === undefined) return fail("not_found", "node_not_found", { tabId, nodeId });
   const next = cloneJson(current);
   const currentTableLocated = findNodeById(next, sourceTable.nodeId);
   if (currentTableLocated === null || (currentTableLocated.node as { type?: unknown }).type !== "table")
-    return fail("not_found", "node_not_found", { tabId, nodeId: sourceTable.nodeId, detail: { tableId: sourceTable.nodeId } });
+    return fail("not_found", "node_not_found", {
+      tabId,
+      nodeId: sourceTable.nodeId,
+      detail: { tableId: sourceTable.nodeId },
+    });
   const currentTable = currentTableLocated.node as Parameters<typeof buildDocV2TableGrid>[0];
   const currentGrid = buildDocV2TableGrid(currentTable);
   const currentCell =
@@ -184,16 +191,20 @@ const restoreCell = (
       detail: { tableId: sourceTable.nodeId, rowIndex: sourceCell.rowIndex, columnIndex: sourceCell.columnIndex },
     });
   const row = currentTable.content[currentCell.rowIndex];
-  if (row === undefined) return fail("not_found", "node_not_found", { tabId, nodeId, detail: { tableId: sourceTable.nodeId } });
+  if (row === undefined)
+    return fail("not_found", "node_not_found", { tabId, nodeId, detail: { tableId: sourceTable.nodeId } });
   const rowContent = row.content;
   const indexInRow = rowContent.findIndex((entry) => nodeIdOf(entry) === currentCell.nodeId);
-  if (indexInRow < 0) return fail("not_found", "node_not_found", { tabId, nodeId, detail: { tableId: sourceTable.nodeId } });
-  // SAFETY: sourceCell.cell is a validated table cell object; cloning preserves its plain-object shape.
-  const replacement = cloneJson(sourceCell.cell) as unknown as Record<string, unknown>;
-  const sourceAttrs = isPlainObject(replacement.attrs) ? replacement.attrs : {};
-  replacement.type = currentCell.kind;
-  replacement.attrs = { ...sourceAttrs, nodeId: currentCell.nodeId };
-  rowContent[indexInRow] = replacement as never;
+  if (indexInRow < 0)
+    return fail("not_found", "node_not_found", { tabId, nodeId, detail: { tableId: sourceTable.nodeId } });
+  const clonedCell = cloneJson(sourceCell.cell);
+  const sourceAttrs = isPlainObject(clonedCell.attrs) ? clonedCell.attrs : {};
+  const replacement = {
+    ...clonedCell,
+    type: currentCell.kind,
+    attrs: { ...sourceAttrs, nodeId: currentCell.nodeId },
+  };
+  rowContent[indexInRow] = replacement;
   return validateTarget(next, tabId);
 };
 

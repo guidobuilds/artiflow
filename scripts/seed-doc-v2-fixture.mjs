@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
@@ -76,16 +76,29 @@ try {
     await pool.query(`delete from artifacts where "id" = $1`, [previousId]);
   }
   const artifactId = typeof previousId === "string" ? previousId : randomUUID();
+  const revisionId = randomUUID();
+  const bytes = Buffer.from(JSON.stringify(state), "utf8");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
   await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
     artifactId,
     ownerId,
     TITLE,
   ]);
+  await pool.query(
+    `insert into "artifactRevisions" ("id", "artifactId", "tabId", "revision", "formatVersion", "seqFrom", "seqTo", "sizeBytes", "sha256", "storageKey")
+     values ($1, $2, 'main', 1, 2, 0, 0, $3, $4, $5)`,
+    [revisionId, artifactId, bytes.length, sha256, `artifacts/seed-${artifactId}`],
+  );
+  await pool.query(`update artifacts set "currentRevisionId" = $1, "observedSizeBytes" = $2 where id = $3`, [
+    revisionId,
+    bytes.length,
+    artifactId,
+  ]);
 
   await pool.query(
-    `insert into "documentTabs" ("artifactId", "tabId", "name", "position") values ($1, 'main', 'Main', 0)
-     on conflict ("artifactId", "tabId") do update set "name" = excluded."name", "position" = excluded."position"`,
-    [artifactId],
+    `insert into "documentTabs" ("artifactId", "tabId", "name", "position", "currentRevisionId") values ($1, 'main', 'Main', 0, $2)
+     on conflict ("artifactId", "tabId") do update set "name" = excluded."name", "position" = excluded."position", "currentRevisionId" = excluded."currentRevisionId"`,
+    [artifactId, revisionId],
   );
   await pool.query(
     `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state", "anchors", "anchorMap", "protectedNodes")

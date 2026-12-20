@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
-import {
-  applyDocV2DocumentBatch,
-  applyDocV2Operations,
-  type DocV2Anchor,
-} from "@artiflow/domain/doc-v2-operations";
+import { applyDocV2DocumentBatch, applyDocV2Operations, type DocV2Anchor } from "@artiflow/domain/doc-v2-operations";
 import { planDocV2Restore } from "@artiflow/domain/doc-v2-history";
 
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -47,7 +43,11 @@ const table = (
 });
 
 const okState = (content: unknown[]): DocV2State => {
-  const checked = validateDocV2State({ formatVersion: 2, kind: "doc", doc: { type: "doc", attrs: { schemaVersion: 1 }, content } });
+  const checked = validateDocV2State({
+    formatVersion: 2,
+    kind: "doc",
+    doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
+  });
   assert.equal(checked.ok, true, checked.ok ? "" : `${checked.error.reason} at ${checked.error.pointer}`);
   if (!checked.ok) throw new Error("invalid fixture");
   return checked.value;
@@ -125,13 +125,24 @@ test("restore_state turns an out-of-range text anchor into a node anchor and dro
   const kept = applied.value.anchors.find((anchor) => anchor.id === "comment-a");
   assert.ok(kept);
   assert.equal(kept.target.kind, "node");
-  assert.equal(applied.value.anchors.some((anchor) => anchor.id === "comment-gone"), false);
+  assert.equal(
+    applied.value.anchors.some((anchor) => anchor.id === "comment-gone"),
+    false,
+  );
 });
 
 test("restore_state validates the incoming state atomically and refuses duplicate reserved ids", () => {
   const a = nodeId(20);
   const before = okState([paragraph(a, "One")]);
-  const bad = { formatVersion: 2, kind: "doc", doc: { type: "doc", attrs: { schemaVersion: 1 }, content: [{ type: "paragraph", attrs: { nodeId: "bad" }, content: [] }] } };
+  const bad = {
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [{ type: "paragraph", attrs: { nodeId: "bad" }, content: [] }],
+    },
+  };
   const refused = applyDocV2Operations(before, [{ op: "restore_state", state: bad } as never], { tabId: "main" });
   assert.equal(refused.ok, false);
   if (refused.ok) return;
@@ -145,7 +156,9 @@ test("restore_state validates the incoming state atomically and refuses duplicat
       { tabId: "main", state: okState([paragraph(shared, "In main")]), seq: 1 },
       { tabId: "second", state: okState([paragraph(a, "In second")]), seq: 2 },
     ],
-    operations: [{ kind: "tab_batch", tabId: "second", baseSeq: 2, operations: [{ op: "restore_state", state: target } as never] }],
+    operations: [
+      { kind: "tab_batch", tabId: "second", baseSeq: 2, operations: [{ op: "restore_state", state: target } as never] },
+    ],
   });
   assert.equal(batch.ok, false);
   if (!batch.ok) assert.equal(batch.error.reason, "duplicate_node_id");
@@ -159,24 +172,43 @@ test("planDocV2Restore restores document and tab scopes while preserving other t
   const addedTab = okState([paragraph(nodeId(33), "Added after snapshot")]);
 
   const documentPlan = planDocV2Restore({
-    sourceTabs: [{ tabId: "main", state: mainOld }, { tabId: "notes", state: notesOld }],
-    currentTabs: [{ tabId: "main", state: mainNow }, { tabId: "notes", state: notesNow }, { tabId: "added", state: addedTab }],
+    sourceTabs: [
+      { tabId: "main", state: mainOld },
+      { tabId: "notes", state: notesOld },
+    ],
+    currentTabs: [
+      { tabId: "main", state: mainNow },
+      { tabId: "notes", state: notesNow },
+      { tabId: "added", state: addedTab },
+    ],
     selection: { scope: "document" },
   });
   assert.equal(documentPlan.ok, true, documentPlan.ok ? "" : documentPlan.reason);
   if (!documentPlan.ok) return;
-  assert.deepEqual(documentPlan.tabs.map((tab) => tab.tabId), ["main", "notes"]);
+  assert.deepEqual(
+    documentPlan.tabs.map((tab) => tab.tabId),
+    ["main", "notes"],
+  );
   assert.deepEqual(documentPlan.tabs.find((tab) => tab.tabId === "main")?.state, mainOld);
   assert.deepEqual(documentPlan.tabs.find((tab) => tab.tabId === "notes")?.state, notesOld);
 
   const tabPlan = planDocV2Restore({
-    sourceTabs: [{ tabId: "main", state: mainOld }, { tabId: "notes", state: notesOld }],
-    currentTabs: [{ tabId: "main", state: mainNow }, { tabId: "notes", state: notesNow }],
+    sourceTabs: [
+      { tabId: "main", state: mainOld },
+      { tabId: "notes", state: notesOld },
+    ],
+    currentTabs: [
+      { tabId: "main", state: mainNow },
+      { tabId: "notes", state: notesNow },
+    ],
     selection: { scope: "tab", tabId: "notes" },
   });
   assert.equal(tabPlan.ok, true);
   if (!tabPlan.ok) return;
-  assert.deepEqual(tabPlan.tabs.map((tab) => tab.tabId), ["notes"]);
+  assert.deepEqual(
+    tabPlan.tabs.map((tab) => tab.tabId),
+    ["notes"],
+  );
   assert.deepEqual(tabPlan.tabs[0]?.state, notesOld);
 });
 
@@ -185,8 +217,18 @@ test("planDocV2Restore restores a section and a block without touching compatibl
   const p1 = nodeId(41);
   const h2 = nodeId(42);
   const p2 = nodeId(43);
-  const source = okState([heading(h1, "Intro", 1), paragraph(p1, "Old intro"), heading(h2, "Next", 1), paragraph(p2, "Next old")]);
-  const current = okState([heading(h1, "Intro", 1), paragraph(p1, "New intro"), heading(h2, "Next", 1), paragraph(p2, "Next changed later")]);
+  const source = okState([
+    heading(h1, "Intro", 1),
+    paragraph(p1, "Old intro"),
+    heading(h2, "Next", 1),
+    paragraph(p2, "Next old"),
+  ]);
+  const current = okState([
+    heading(h1, "Intro", 1),
+    paragraph(p1, "New intro"),
+    heading(h2, "Next", 1),
+    paragraph(p2, "Next changed later"),
+  ]);
   const section = planDocV2Restore({
     sourceTabs: [{ tabId: "main", state: source }],
     currentTabs: [{ tabId: "main", state: current }],
@@ -230,7 +272,7 @@ test("planDocV2Restore restores a deleted block at its historical index and a ta
   const restored = block.tabs[0]?.state;
   assert.ok(restored);
   assert.deepEqual(
-    restored.doc.content.map((node) => (node.attrs.nodeId)),
+    restored.doc.content.map((node) => node.attrs.nodeId),
     [a, b, c],
   );
   assert.equal(textOf(restored, a), "A later", "later compatible edit outside the block survives");
@@ -248,14 +290,38 @@ test("planDocV2Restore restores a deleted block at its historical index and a ta
   const p83 = nodeId(83);
   const sourceTable = okState([
     table(tId, [
-      { rowId: row1, cells: [{ id: h1, pid: p80, text: "H1 old" }, { id: h2, pid: p81, text: "H2" }] },
-      { rowId: row2, cells: [{ id: c1, pid: p82, text: "C1 old" }, { id: c2, pid: p83, text: "C2" }] },
+      {
+        rowId: row1,
+        cells: [
+          { id: h1, pid: p80, text: "H1 old" },
+          { id: h2, pid: p81, text: "H2" },
+        ],
+      },
+      {
+        rowId: row2,
+        cells: [
+          { id: c1, pid: p82, text: "C1 old" },
+          { id: c2, pid: p83, text: "C2" },
+        ],
+      },
     ]),
   ]);
   const currentTable = okState([
     table(tId, [
-      { rowId: row1, cells: [{ id: h1, pid: p80, text: "H1 now" }, { id: h2, pid: p81, text: "H2" }] },
-      { rowId: row2, cells: [{ id: c1, pid: p82, text: "C1 now" }, { id: c2, pid: p83, text: "C2 later" }] },
+      {
+        rowId: row1,
+        cells: [
+          { id: h1, pid: p80, text: "H1 now" },
+          { id: h2, pid: p81, text: "H2" },
+        ],
+      },
+      {
+        rowId: row2,
+        cells: [
+          { id: c1, pid: p82, text: "C1 now" },
+          { id: c2, pid: p83, text: "C2 later" },
+        ],
+      },
     ]),
   ]);
   const cell = planDocV2Restore({
@@ -267,7 +333,9 @@ test("planDocV2Restore restores a deleted block at its historical index and a ta
   if (!cell.ok) return;
   const cellState = cell.tabs[0]?.state;
   assert.ok(cellState);
-  const row = cellState.doc.content[0] as { content: Array<{ content: Array<{ attrs: { nodeId: string }; content: unknown[] }> }> };
+  const row = cellState.doc.content[0] as {
+    content: Array<{ content: Array<{ attrs: { nodeId: string }; content: unknown[] }> }>;
+  };
   const restoredCell = row.content[1]?.content[0];
   assert.equal(restoredCell?.attrs.nodeId, c1, "the current cell identity survives");
   assert.equal(textOf(cellState, c1), "C1 old");

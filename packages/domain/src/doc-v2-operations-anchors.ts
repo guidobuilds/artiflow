@@ -332,10 +332,7 @@ const boundaryAfter = (text: string, position: number): number => {
   return cursor;
 };
 
-export const preserveAnchorsForRestore = (
-  anchors: readonly DocV2Anchor[],
-  state: DocV2State,
-): DocV2Anchor[] => {
+export const preserveAnchorsForRestore = (anchors: readonly DocV2Anchor[], state: DocV2State): DocV2Anchor[] => {
   const result: DocV2Anchor[] = [];
   for (const anchor of anchors) {
     const located = findNodeById(state, anchor.target.nodeId);

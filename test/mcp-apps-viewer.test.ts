@@ -102,7 +102,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the eighteen read tools declare readOnlyHint", async () => {
+test("only the nineteen read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -122,6 +122,7 @@ test("only the eighteen read tools declare readOnlyHint", async () => {
     "document_read",
     "document_suggestions",
     "document_tabs",
+    "document_v2_history",
     "document_v2_read",
     "howto",
     "scene_outline",
@@ -129,12 +130,20 @@ test("only the eighteen read tools declare readOnlyHint", async () => {
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 25, "the registry holds forty-three tools: eighteen reads and twenty-five writers");
-  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-five");
-  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-five");
-  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-five");
-  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-five");
-  assert.ok(others.includes("document_v2_apply"), "the Docs v2 apply writes, so it is one of the twenty-five");
+  assert.equal(others.length, 27, "the registry holds forty-six tools: nineteen reads and twenty-seven writers");
+  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_v2_apply"), "the Docs v2 apply writes, so it is one of the twenty-seven");
+  assert.ok(
+    others.includes("document_v2_version_create"),
+    "saving a named Docs v2 version writes, so it is one of the twenty-seven",
+  );
+  assert.ok(
+    others.includes("document_v2_restore"),
+    "restoring a Docs v2 version writes, so it is one of the twenty-seven",
+  );
   assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-four");
   assert.ok(others.includes("artifact_generation_start"), "starting a session writes, so it is one of the twenty-four");
   assert.ok(
