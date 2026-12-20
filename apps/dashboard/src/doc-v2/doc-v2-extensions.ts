@@ -309,11 +309,18 @@ const DocV2HorizontalRule = Node.create({
   },
 });
 
-const DocV2Image = Node.create({
+type DocV2ImageOptions = {
+  imageSrc: (sha256: string) => string | null;
+};
+
+const DocV2Image = Node.create<DocV2ImageOptions>({
   name: "image",
   group: "block",
   atom: true,
   selectable: true,
+  addOptions() {
+    return { imageSrc: () => null };
+  },
   addAttributes() {
     return {
       nodeId: nodeIdAttribute,
@@ -336,15 +343,24 @@ const DocV2Image = Node.create({
       node.attrs.alignment === "left" || node.attrs.alignment === "center" || node.attrs.alignment === "right"
         ? node.attrs.alignment
         : "left";
+    const src = sha256 === "" ? null : this.options.imageSrc(sha256);
     return [
       "figure",
       cleanHTMLAttributes(HTMLAttributes, node, {
-        class: "docv2-image-placeholder",
+        class: src === null ? "docv2-image-placeholder" : "docv2-image-figure",
         "data-alignment": alignment,
         "aria-label": alt === "" ? "Image asset" : `Image: ${alt}`,
       }),
-      ["span", { class: "docv2-image-badge", contenteditable: "false" }, `Image · ${sha256.slice(0, 8) || "asset"}`],
-      ["span", { class: "docv2-image-alt", contenteditable: "false" }, alt || "Sin texto alternativo"],
+      ...(src === null
+        ? [
+            [
+              "span",
+              { class: "docv2-image-badge", contenteditable: "false" },
+              `Image · ${sha256.slice(0, 8) || "asset"}`,
+            ],
+            ["span", { class: "docv2-image-alt", contenteditable: "false" }, alt || "Sin texto alternativo"],
+          ]
+        : [["img", { src, alt: alt === "" ? "Image asset" : `Image: ${alt}`, class: "docv2-image-asset" }]]),
       ...(caption === "" ? [] : [["figcaption", { contenteditable: "false" }, caption]]),
     ];
   },
@@ -690,7 +706,12 @@ export const DocV2Keymap = Extension.create({
   },
 });
 
-export const docV2EditorExtensions = (options: { undo: () => void; redo: () => void; link: () => void }) => [
+export const docV2EditorExtensions = (options: {
+  undo: () => void;
+  redo: () => void;
+  link: () => void;
+  imageSrc?: (sha256: string) => string | null;
+}) => [
   DocV2Document,
   DocV2Text,
   DocV2Paragraph,
@@ -705,7 +726,7 @@ export const docV2EditorExtensions = (options: { undo: () => void; redo: () => v
   DocV2MermaidBlock,
   DocV2MathBlock,
   DocV2HorizontalRule,
-  DocV2Image,
+  DocV2Image.configure({ imageSrc: options.imageSrc ?? (() => null) }),
   DocV2Table,
   DocV2TableRow,
   DocV2TableHeader,

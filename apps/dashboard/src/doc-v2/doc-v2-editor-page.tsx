@@ -37,7 +37,7 @@ import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
-import { saveDocV2Protection } from "./doc-v2-api.ts";
+import { saveDocV2Protection, uploadDocV2ImageAsset } from "./doc-v2-api.ts";
 import {
   DocV2LocalOutbox,
   browserDocV2LocalStorage,
@@ -56,6 +56,7 @@ import {
   duplicateBlocks,
   formatBlocks,
   insertBlockAfter,
+  insertImageBlockAfter,
   moveBlocks,
   moveBlocksToIndex,
   setBlockPlainText,
@@ -76,6 +77,7 @@ import {
 } from "./doc-v2-controls.ts";
 import {
   DocV2Header,
+  DocV2InsertImageDialog,
   DocV2InsertTableDialog,
   DocV2SelectionBar,
   DocV2SlashMenu,
@@ -603,6 +605,7 @@ export function DocV2EditorPage({
   }, []);
   const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
+  const [imageDialog, setImageDialog] = useState<{ afterId: string | null } | null>(null);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -711,13 +714,14 @@ export function DocV2EditorPage({
         undo: () => callbacksRef.current.undo(),
         redo: () => callbacksRef.current.redo(),
         link: () => callbacksRef.current.openLink(),
+        imageSrc: (sha256) => `/artifact/${encodeURIComponent(artifactId)}/asset/${sha256}`,
       }),
       docV2LinkNavigation({ editable: () => editableNowRef.current }),
       docV2Clipboard({ editable: () => editableNowRef.current }),
       protectionExtension,
       reservationExtension,
     ],
-    [protectionExtension, reservationExtension],
+    [artifactId, protectionExtension, reservationExtension],
   );
 
   const initialEditorContent = useMemo(() => docV2StateToEditorJson(initialDocument.doc), [initialDocument.doc]);
@@ -883,6 +887,7 @@ export function DocV2EditorPage({
     setSlashState(null);
     setTableMenu(null);
     setTableDialog(null);
+    setImageDialog(null);
     setSelectedBlocks([]);
     setSelectionAnchor(null);
   }, [readOnlyView, setSlashState]);
@@ -1648,7 +1653,7 @@ export function DocV2EditorPage({
   };
 
   const insertWithFocus = useCallback(
-    (afterId: string | null, kind: InsertItemId): void => {
+    (afterId: string | null, kind: Exclude<InsertItemId, "image">): void => {
       if (!editableNow) return;
       runAction((state) => insertBlockAfter(state, afterId, kind, { replaceEmpty: true }), { focusNew: true });
     },
@@ -1662,10 +1667,34 @@ export function DocV2EditorPage({
         setTableDialog({ afterId });
         return;
       }
+      if (kind === "image") {
+        setImageDialog({ afterId });
+        return;
+      }
       insertWithFocus(afterId, kind);
     },
     [editableNow, insertWithFocus],
   );
+
+  const submitImageDialog = async (file: File, alt: string): Promise<string | null> => {
+    const pending = imageDialog;
+    if (pending === null || !editableNow) return "The image could not be inserted in the current editor state.";
+    const uploaded = await uploadDocV2ImageAsset(artifactId, file);
+    if (!uploaded.ok) {
+      if (uploaded.error === "unsupported_content_type") return "Choose a PNG, JPEG, GIF or WebP image.";
+      if (uploaded.error === "too_large") return "That image is larger than the asset limit.";
+      return `Could not upload the image (${uploaded.error}).`;
+    }
+    setImageDialog(null);
+    const currentEditor = editorRef.current;
+    if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+    runAction(
+      (state) =>
+        insertImageBlockAfter(state, pending.afterId, { sha256: uploaded.sha256, alt }, { replaceEmpty: true }),
+      { focusNew: true },
+    );
+    return null;
+  };
 
   const insertAfterActive = (kind: InsertItemId): void => {
     requestInsert(activeBlockId, kind);
@@ -2577,6 +2606,16 @@ export function DocV2EditorPage({
           onInsert={submitTableDialog}
           onCancel={() => {
             setTableDialog(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+        />
+      ) : null}
+      {imageDialog !== null && !readOnlyView ? (
+        <DocV2InsertImageDialog
+          onInsert={submitImageDialog}
+          onCancel={() => {
+            setImageDialog(null);
             const currentEditor = editorRef.current;
             if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
           }}

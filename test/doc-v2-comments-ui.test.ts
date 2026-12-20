@@ -12,7 +12,11 @@ import {
   relinkComment,
   updateComment,
 } from "../apps/dashboard/src/comments-api.ts";
-import { docV2AnchorAtSelection } from "../apps/dashboard/src/doc-v2/doc-v2-comment-anchors.ts";
+import {
+  docV2AnchorAtSelection,
+  docV2ImageAssetOf,
+  docV2ImageRegionAnchor,
+} from "../apps/dashboard/src/doc-v2/doc-v2-comment-anchors.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -171,6 +175,30 @@ test("doc-v2 selection finds text, repeated occurrence, line, cell and image anc
   assert.equal(block?.anchor.targetKind, "block");
 });
 
+test("image region anchors are built from a validated normalized rectangle", () => {
+  const state = stateOf();
+  const context = docV2ImageRegionAnchor({
+    state,
+    tabId: "main",
+    nodeId: ids.image,
+    region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+  });
+  assert.equal(context?.anchor.targetKind, "image");
+  assert.deepEqual(context?.anchor.region, { x: 0.1, y: 0.2, width: 0.3, height: 0.4 });
+  assert.equal(context?.targetLabel, "Image region");
+  assert.equal(
+    docV2ImageRegionAnchor({
+      state,
+      tabId: "main",
+      nodeId: ids.image,
+      region: { x: 0.9, y: 0.2, width: 0.3, height: 0.4 },
+    }),
+    null,
+  );
+  assert.deepEqual(docV2ImageAssetOf(state, ids.image), { sha256: "c".repeat(64), alt: "Cafeteria" });
+  assert.equal(docV2ImageAssetOf(state, ids.paragraph), null);
+});
+
 test("comment client parses doc-v2 anchors, thread metadata and sends extended mutations", async () => {
   const anchor = {
     kind: "doc-v2" as const,
@@ -269,6 +297,8 @@ test("the doc-v2 editor mounts the isolated comments module with the expected us
   const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
   const component = read("../apps/dashboard/src/doc-v2/doc-v2-comments.tsx");
   const anchors = read("../apps/dashboard/src/doc-v2/doc-v2-comment-anchors.ts");
+  const picker = read("../apps/dashboard/src/doc-v2/doc-v2-image-region.tsx");
+  const ui = read("../apps/dashboard/src/doc-v2/doc-v2-editor-ui.tsx");
   assert.match(page, /import \{ DocV2Comments \} from "\.\/doc-v2-comments\.tsx"/);
   assert.match(page, /<DocV2Comments/);
   assert.match(page, /state=\{localState\}/);
@@ -286,4 +316,16 @@ test("the doc-v2 editor mounts the isolated comments module with the expected us
   assert.match(anchors, /targetKind: "line"/);
   assert.match(anchors, /targetKind: "cell"/);
   assert.match(anchors, /blockAnchor\(state, tabId, nodeId, "image"\)/);
+  assert.match(component, /Pick image region/);
+  assert.match(component, /Custom emoji/);
+  assert.match(component, /documentSeq/);
+  assert.match(component, /<DocV2ImageRegionPicker/);
+  assert.match(picker, /aria-label="Pick image region"/);
+  assert.match(picker, /data-docv2-region-box=""/);
+  assert.match(picker, /onPointerDown/);
+  assert.match(page, /<DocV2InsertImageDialog/);
+  assert.match(page, /insertImageBlockAfter\(/);
+  assert.match(page, /uploadDocV2ImageAsset\(/);
+  assert.match(ui, /aria-label="Insert image"/);
+  assert.match(ui, /aria-label="Image file"/);
 });

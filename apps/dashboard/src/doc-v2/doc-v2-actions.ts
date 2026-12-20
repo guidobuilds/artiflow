@@ -352,13 +352,12 @@ const buildInsertNode = (kind: BlockActionKind | "divider" | "table", mint: () =
 const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
   node !== undefined && node.type === "paragraph" && textContent(node) === "" && (node.content?.length ?? 0) === 0;
 
-export function insertBlockAfter(
+const insertPreparedNode = (
   state: DocV2State,
   afterNodeId: string | null,
-  kind: BlockActionKind | "divider" | "table",
+  node: LooseNode,
   options: { replaceEmpty?: boolean } = {},
-): BlockActionResult {
-  const mint = createDocV2NodeMint(state);
+): BlockActionResult => {
   const blocks = topBlocks(state);
   let insertAt = blocks.length;
   let replace = false;
@@ -370,12 +369,47 @@ export function insertBlockAfter(
       replace = true;
     } else insertAt = index + 1;
   }
-  const node = buildInsertNode(kind, mint);
   const newNodeId = idOf(node);
   if (replace) blocks.splice(insertAt, 1, node);
   else blocks.splice(insertAt, 0, node);
   const result = finish(blocks);
   return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
+};
+
+export function insertBlockAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  kind: BlockActionKind | "divider" | "table",
+  options: { replaceEmpty?: boolean } = {},
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
+  return insertPreparedNode(state, afterNodeId, buildInsertNode(kind, mint), options);
+}
+
+export function insertImageBlockAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  image: { sha256: string; alt: string },
+  options: { replaceEmpty?: boolean } = {},
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
+  return insertPreparedNode(
+    state,
+    afterNodeId,
+    {
+      type: "image",
+      attrs: {
+        nodeId: mint(),
+        kind: "asset",
+        sha256: image.sha256,
+        alt: image.alt,
+        caption: null,
+        width: null,
+        alignment: null,
+      },
+    },
+    options,
+  );
 }
 
 const remapCopy = (node: LooseNode, mint: () => string, map: Map<string, string>): LooseNode => {

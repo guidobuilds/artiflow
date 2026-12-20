@@ -56,9 +56,35 @@ const blockAnchor = (
   };
   const validation = validateDocV2CommentAnchor(state, candidate);
   if (!validation.ok) return null;
-  const targetLabel = targetKind === "cell" ? "Table cell" : targetKind === "image" ? "Image" : "Block";
+  const targetLabel =
+    targetKind === "cell"
+      ? "Table cell"
+      : targetKind === "image"
+        ? region === undefined
+          ? "Image"
+          : "Image region"
+        : "Block";
   return { anchor: validation.value, label: `Comment on ${targetLabel.toLowerCase()}`, targetLabel };
 };
+
+export function docV2ImageRegionAnchor(input: {
+  state: DocV2State;
+  tabId: string;
+  nodeId: string;
+  region: NonNullable<DocV2CommentAnchor["region"]>;
+}): DocV2AnchorContext | null {
+  return blockAnchor(input.state, input.tabId, input.nodeId, "image", input.region);
+}
+
+export function docV2ImageAssetOf(state: DocV2State, nodeId: string): { sha256: string; alt: string } | null {
+  const node = findStateNode(state, nodeId);
+  if (node === null || node.type !== "image") return null;
+  const attrs = node.attrs;
+  if (!isRecord(attrs)) return null;
+  const sha256 = typeof attrs.sha256 === "string" ? attrs.sha256 : "";
+  const alt = typeof attrs.alt === "string" ? attrs.alt : "";
+  return { sha256, alt };
+}
 
 const lineAnchor = (state: DocV2State, tabId: string, nodeId: string, line: number): DocV2AnchorContext | null => {
   const node = findStateNode(state, nodeId);

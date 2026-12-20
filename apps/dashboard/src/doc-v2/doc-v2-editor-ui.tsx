@@ -758,6 +758,89 @@ export function DocV2InsertTableDialog({ onInsert, onCancel }: DocV2InsertTableD
   );
 }
 
+export type DocV2InsertImageDialogProps = {
+  onInsert: (file: File, alt: string) => Promise<string | null>;
+  onCancel: () => void;
+};
+
+export function DocV2InsertImageDialog({ onInsert, onCancel }: DocV2InsertImageDialogProps) {
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (): Promise<void> => {
+    if (file === null || busy) return;
+    setBusy(true);
+    setError(null);
+    const failure = await onInsert(file, alt.trim());
+    if (failure !== null) {
+      setError(failure);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="docv2-table-dialog-backdrop">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Insert image"
+        className="docv2-table-dialog docv2-image-dialog"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      >
+        <p className="docv2-table-dialog-title">Insert image</p>
+        <label className="docv2-table-dialog-field" htmlFor="docv2-image-file">
+          <span>Image file</span>
+          <input
+            id="docv2-image-file"
+            aria-label="Image file"
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            autoFocus
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null);
+              setError(null);
+            }}
+          />
+        </label>
+        <label className="docv2-table-dialog-field" htmlFor="docv2-image-alt">
+          <span>Alt text</span>
+          <input
+            id="docv2-image-alt"
+            aria-label="Alt text"
+            type="text"
+            value={alt}
+            onChange={(event) => setAlt(event.target.value)}
+          />
+        </label>
+        {error === null ? null : (
+          <p role="alert" className="text-[12px] text-danger-text">
+            {error}
+          </p>
+        )}
+        <div className="docv2-table-dialog-actions">
+          <button type="button" className="docv2-secondary-button" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="docv2-primary-button"
+            disabled={file === null || busy}
+            onClick={() => void submit()}
+          >
+            {busy ? "Uploading…" : "Insert image"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export type DocV2TableMenuProps = {
   x: number;
   y: number;

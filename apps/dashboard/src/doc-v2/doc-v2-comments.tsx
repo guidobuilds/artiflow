@@ -21,7 +21,13 @@ import {
 import { commentErrorMessage } from "@/components/comments/comment-errors.ts";
 import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
 import { readCommentsVisible, writeCommentsVisible, browserCommentStorage } from "@/comment-visibility.ts";
-import { docV2AnchorAtSelection, docV2AnchorTargetLabel } from "./doc-v2-comment-anchors.ts";
+import {
+  docV2AnchorAtSelection,
+  docV2AnchorTargetLabel,
+  docV2ImageAssetOf,
+  docV2ImageRegionAnchor,
+} from "./doc-v2-comment-anchors.ts";
+import { DocV2ImageRegionPicker } from "./doc-v2-image-region.tsx";
 
 const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀"];
 
@@ -80,6 +86,7 @@ export function DocV2Comments({
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({});
   const [reactionDrafts, setReactionDrafts] = useState<Record<string, string>>({});
+  const [regionPickerOpen, setRegionPickerOpen] = useState(false);
   const lastDocumentSeq = useRef<number | null>(null);
   const participantsQuery = useQuery({
     queryKey: ["artifact", artifactId, "comment-participants"],
@@ -156,7 +163,24 @@ export function DocV2Comments({
     setDraftAssignee("");
     setDraftMentions([]);
     setDraftError(null);
+    setRegionPickerOpen(false);
     setActiveId(null);
+  };
+
+  const pickImageRegion = (region: NonNullable<DocV2CommentAnchor["region"]>): void => {
+    if (draft === null || draft.anchor.targetKind !== "image") return;
+    const context = docV2ImageRegionAnchor({
+      state,
+      tabId,
+      nodeId: draft.anchor.nodeId,
+      region,
+    });
+    if (context === null) {
+      notice("The image region could not be placed on the current image.");
+      return;
+    }
+    setDraft(context);
+    setRegionPickerOpen(false);
   };
 
   const submitDraft = async () => {
@@ -180,6 +204,7 @@ export function DocV2Comments({
     setDraftBody("");
     setDraftAssignee("");
     setDraftMentions([]);
+    setRegionPickerOpen(false);
     setActiveId(result.value);
     setSubmitting(false);
   };
@@ -357,6 +382,36 @@ export function DocV2Comments({
               <blockquote className="mt-1 border-l-2 border-line pl-2 text-[12px] text-fg-muted">
                 {draft.anchor.quotedText || "(no text)"}
               </blockquote>
+              {draft.anchor.targetKind === "image" ? (
+                <div className="mt-1 flex flex-col gap-1">
+                  {draft.anchor.region === undefined ? null : (
+                    <p className="m-0 text-[11px] text-fg-muted">
+                      Region {Math.round(draft.anchor.region.x * 100)}%, {Math.round(draft.anchor.region.y * 100)}% ·{" "}
+                      {Math.round(draft.anchor.region.width * 100)}% × {Math.round(draft.anchor.region.height * 100)}%
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="self-start rounded border border-line px-2 py-0.5 text-[11px]"
+                    onClick={() => setRegionPickerOpen(true)}
+                  >
+                    {draft.anchor.region === undefined ? "Pick image region" : "Change image region"}
+                  </button>
+                  {regionPickerOpen ? (
+                    <DocV2ImageRegionPicker
+                      imageSrc={(() => {
+                        const asset = docV2ImageAssetOf(state, draft.anchor.nodeId);
+                        return asset === null || asset.sha256 === ""
+                          ? null
+                          : `/artifact/${encodeURIComponent(artifactId)}/asset/${asset.sha256}`;
+                      })()}
+                      initialRegion={draft.anchor.region}
+                      onPick={pickImageRegion}
+                      onCancel={() => setRegionPickerOpen(false)}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
               <textarea
                 id="docv2-comment-draft"
                 aria-label="New comment"
