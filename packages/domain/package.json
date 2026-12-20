@@ -32,6 +32,7 @@
     "./doc-v2": "./src/doc-v2.ts",
     "./doc-v2-formula": "./src/doc-v2-formula.ts",
     "./doc-v2-markdown": "./src/doc-v2-markdown.ts",
+    "./doc-v2-render": "./src/doc-v2-render.ts",
     "./doc-v2-operations": "./src/doc-v2-operations.ts",
     "./doc-v2-sync": "./src/doc-v2-sync.ts",
     "./doc-v2-permissions": "./src/doc-v2-permissions.ts",

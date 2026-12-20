@@ -1,5 +1,7 @@
 import MarkdownIt from "markdown-it";
 
+import { DOC_V2_READING_CSS } from "@artiflow/domain/doc-v2-render";
+
 import { assetsHead, assetsScripts } from "../assets.ts";
 import { DOCUMENT_HEADERS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
 import { artifactBar, publicShell, type ArtifactBarIdentity } from "../chrome/bar.ts";
@@ -151,6 +153,7 @@ export function markdownViewerPage(
   shellInput?: ShellFacts | ArtifactBarIdentity,
 ): ArtifactPage {
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
+  const docV2Css = fragment.includes('class="docv2"') ? `\n${DOC_V2_READING_CSS}` : "";
   const liveBar =
     live === undefined
       ? ""
@@ -198,7 +201,7 @@ ${assets.length === 0 ? "" : assetsHead(...assets)}
 ${VIEWER_CHROME_CSS}
 </style><style id="doc-styles">
 ${DOCUMENT_CSS}
-${DOCUMENT_SHELL_CSS}${shareCss}
+${DOCUMENT_SHELL_CSS}${shareCss}${docV2Css}
 </style></head>
 <body>${bar}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
