@@ -50,13 +50,23 @@ type BrowserDocument = {
   body: BrowserElement;
   activeElement: BrowserElement | null;
   documentElement: { scrollWidth: number; clientWidth: number };
+  addEventListener: (type: string, listener: (event: BrowserPointerEvent) => void) => void;
 };
+type BrowserPointerEvent = { pointerType?: string };
 declare const document: BrowserDocument;
 declare const window: {
   innerWidth: number;
   innerHeight: number;
   getSelection: () => { anchorNode: BrowserElement | null; anchorOffset: number } | null;
+  getComputedStyle: (element: BrowserElement) => {
+    display: string;
+    visibility: string;
+    opacity: string;
+    pointerEvents: string;
+  };
+  matchMedia: (query: string) => { matches: boolean };
 };
+declare const navigator: { maxTouchPoints: number };
 declare const MutationObserver: new (callback: () => void) => {
   observe: (target: BrowserElement, options: Record<string, unknown>) => void;
 };
@@ -2631,6 +2641,286 @@ test(
       await oa.context.close();
       await ob.context.close();
       await or.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1b touch + button stays visible on the active block and inserts directly without hover or mouse",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Plus Touch Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const viewports = [
+        { name: "320x568", width: 320, height: 568 },
+        { name: "390x844", width: 390, height: 844 },
+        { name: "844x390", width: 844, height: 390 },
+      ];
+      const labels = ["Uno", "Dos", "Tres", "Cuatro"];
+      for (const viewport of viewports) {
+        const ids = labels.map((_, index) => nodeIdOf(900 + index));
+        const state = okState(rawState(labels.map((label, index) => paragraph(ids[index]!, label))));
+        const artifactId = await seedArtifact(database.pool, {
+          ownerId: ownerAccount.userId,
+          editorId: ownerAccount.userId,
+          state,
+          title: `C1b plus touch ${viewport.name}`,
+        });
+        const { context, page } = await openEditor({
+          browser,
+          origin: uiUrl,
+          artifactId,
+          cookie: ownerCookie,
+          viewport: { width: viewport.width, height: viewport.height },
+          touch: true,
+        });
+        try {
+          const tapBox = async (box: { x: number; y: number; width: number; height: number }): Promise<void> => {
+            await page.touchscreen.tap(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+          };
+          const tapBlock = async (nodeId: string): Promise<void> => {
+            const block = page.locator(`.docv2-editor-content [data-node-id="${nodeId}"]`);
+            const box = await block.boundingBox();
+            assert.ok(box, `${viewport.name}: block ${nodeId} has a box`);
+            await page.touchscreen.tap(
+              Math.round(box.x + Math.min(12, box.width / 2)),
+              Math.round(box.y + box.height / 2),
+            );
+            await page.waitForFunction(
+              (id) => {
+                const target = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+                const plus = document.querySelector(".docv2-gutter-insert button");
+                if (target === null || plus === null) return false;
+                const blockRect = target.getBoundingClientRect();
+                const plusRect = plus.getBoundingClientRect();
+                return plusRect.width > 0 && Math.abs(plusRect.top - blockRect.top) < 24;
+              },
+              nodeId,
+              { timeout: 5_000 },
+            );
+          };
+          const plusMetrics = () =>
+            page.evaluate(() => {
+              const plus = document.querySelector(".docv2-gutter-insert button");
+              const firstButton = document.querySelector(".docv2-gutter-button");
+              const block = document.querySelector(".docv2-editor-content > *");
+              if (plus === null || block === null) return null;
+              const rect = plus.getBoundingClientRect();
+              const blockRect = block.getBoundingClientRect();
+              const style = window.getComputedStyle(plus);
+              const buttons = Array.from(document.querySelectorAll(".docv2-gutter-button"));
+              const gutterRight = Math.max(...buttons.map((button) => button.getBoundingClientRect().right));
+              return {
+                display: style.display,
+                visibility: style.visibility,
+                opacity: Number(style.opacity),
+                pointerEvents: style.pointerEvents,
+                ariaLabel: plus.getAttribute("aria-label"),
+                top: rect.top,
+                bottom: rect.bottom,
+                left: rect.left,
+                right: rect.right,
+                width: rect.width,
+                height: rect.height,
+                blockLeft: blockRect.left,
+                gutterRight,
+                vw: window.innerWidth,
+                vh: window.innerHeight,
+                hoverNone: window.matchMedia("(hover: none)").matches,
+                maxTouchPoints: navigator.maxTouchPoints,
+                firstButtonLabel: firstButton?.getAttribute("aria-label") ?? null,
+              };
+            });
+          type TouchAudit = {
+            mousePointerMoves: number;
+            mousePointerDowns: number;
+            mousePointerOvers: number;
+            touchPointerDowns: number;
+          };
+          const auditEvents = await page.evaluate(() => {
+            const host = globalThis as unknown as { __plusTouchAudit?: TouchAudit };
+            const audit: TouchAudit = {
+              mousePointerMoves: 0,
+              mousePointerDowns: 0,
+              mousePointerOvers: 0,
+              touchPointerDowns: 0,
+            };
+            host.__plusTouchAudit = audit;
+            document.addEventListener("pointermove", (event) => {
+              if (event.pointerType === "mouse") audit.mousePointerMoves += 1;
+            });
+            document.addEventListener("pointerover", (event) => {
+              if (event.pointerType === "mouse") audit.mousePointerOvers += 1;
+            });
+            document.addEventListener("pointerdown", (event) => {
+              if (event.pointerType === "mouse") audit.mousePointerDowns += 1;
+              if (event.pointerType === "touch") audit.touchPointerDowns += 1;
+            });
+            return audit;
+          });
+          assert.ok(auditEvents, `${viewport.name}: audit installed`);
+
+          const initial = await plusMetrics();
+          assert.ok(initial, `${viewport.name}: initial + button exists`);
+          assert.equal(initial!.hoverNone, true, `${viewport.name}: emulated context has no hover`);
+          assert.ok(initial!.maxTouchPoints > 0, `${viewport.name}: emulated context reports touch points`);
+          assert.equal(
+            initial!.ariaLabel,
+            "Insert block below",
+            `${viewport.name}: initial + is the insert-block button`,
+          );
+          assert.notEqual(initial!.display, "none", `${viewport.name}: + is rendered without hover`);
+          assert.equal(initial!.visibility, "visible", `${viewport.name}: + is visible without hover`);
+          assert.ok(initial!.opacity > 0.9, `${viewport.name}: + opacity is visible without hover`);
+          assert.notEqual(initial!.pointerEvents, "none", `${viewport.name}: + accepts touch without hover`);
+          assert.ok(
+            initial!.width >= 24 && initial!.height >= 24,
+            `${viewport.name}: + touch target is at least 24px (${initial!.width}x${initial!.height})`,
+          );
+          assert.ok(
+            initial!.top >= -0.5 &&
+              initial!.bottom <= viewport.height + 0.5 &&
+              initial!.left >= -0.5 &&
+              initial!.right <= viewport.width + 0.5,
+            `${viewport.name}: initial + is inside the viewport`,
+          );
+          assert.ok(
+            initial!.gutterRight <= initial!.blockLeft + 0.5,
+            `${viewport.name}: + and gutter do not overlap block text (${initial!.gutterRight} <= ${initial!.blockLeft})`,
+          );
+
+          await tapBlock(ids[0]!);
+          const firstActive = await plusMetrics();
+          assert.ok(firstActive, `${viewport.name}: + exists on the first active block`);
+          assert.notEqual(firstActive!.display, "none", `${viewport.name}: + visible after tapping the first block`);
+          const firstPlusBox = await page.getByRole("button", { name: "Insert block below" }).boundingBox();
+          assert.ok(firstPlusBox, `${viewport.name}: first + has a touch box`);
+          await tapBox(firstPlusBox!);
+          const plusMenu = page.getByRole("menu", { name: "Insert block below" });
+          await plusMenu.waitFor({ state: "visible", timeout: 5_000 });
+          const headingItemBox = await plusMenu.getByRole("menuitem", { name: "Heading 2" }).boundingBox();
+          assert.ok(headingItemBox, `${viewport.name}: + menu item has a touch box`);
+          await tapBox(headingItemBox!);
+          await page.waitForFunction(() => document.querySelector(".docv2-editor-content h2") !== null, null, {
+            timeout: 5_000,
+          });
+          await page.keyboard.type("Nuevo primero");
+          await page.waitForFunction(
+            () => document.querySelector(".docv2-editor-content h2")?.textContent === "Nuevo primero",
+            null,
+            { timeout: 5_000 },
+          );
+          const afterFirstInsert = await page.evaluate(() =>
+            Array.from(document.querySelectorAll(".docv2-editor-content > *")).map(
+              (node) => `${node.getAttribute("data-node-id") ?? node.tagName}:${node.textContent ?? ""}`,
+            ),
+          );
+          assert.equal(
+            afterFirstInsert[afterFirstInsert.length > 1 ? 1 : 0]?.endsWith(":Nuevo primero"),
+            true,
+            `${viewport.name}: tapping + on the first active block inserts after it (${JSON.stringify(afterFirstInsert)})`,
+          );
+
+          await tapBlock(ids[1]!);
+          const secondActive = await plusMetrics();
+          assert.ok(secondActive, `${viewport.name}: + exists on the tapped active block`);
+          assert.notEqual(secondActive!.display, "none", `${viewport.name}: + remains visible on active block`);
+          assert.equal(secondActive!.visibility, "visible", `${viewport.name}: + visibility on active block`);
+          assert.ok(
+            secondActive!.width >= 24 && secondActive!.height >= 24,
+            `${viewport.name}: + keeps its touch target`,
+          );
+          assert.ok(
+            secondActive!.gutterRight <= secondActive!.blockLeft + 0.5,
+            `${viewport.name}: + does not overlap the active block text`,
+          );
+          const secondPlusBox = await page.getByRole("button", { name: "Insert block below" }).boundingBox();
+          assert.ok(secondPlusBox, `${viewport.name}: second + has a touch box`);
+          await tapBox(secondPlusBox!);
+          await plusMenu.waitFor({ state: "visible", timeout: 5_000 });
+          const quoteItemBox = await plusMenu.getByRole("menuitem", { name: "Quote" }).boundingBox();
+          assert.ok(quoteItemBox, `${viewport.name}: second + menu item has a touch box`);
+          await tapBox(quoteItemBox!);
+          await page.waitForFunction(() => document.querySelector(".docv2-editor-content blockquote") !== null, null, {
+            timeout: 5_000,
+          });
+          await page.keyboard.type("Cita tactil");
+          await page.waitForFunction(
+            () => document.querySelector(".docv2-editor-content blockquote")?.textContent === "Cita tactil",
+            null,
+            { timeout: 5_000 },
+          );
+          const afterSecondInsert = await page.evaluate(() =>
+            Array.from(document.querySelectorAll(".docv2-editor-content > *")).map(
+              (node) =>
+                `${node.getAttribute("data-node-id") ?? node.tagName}:${node.tagName}:${node.textContent ?? ""}`,
+            ),
+          );
+          const segundoIndex = afterSecondInsert.findIndex((entry) => entry.startsWith(`${ids[1]}:`));
+          assert.ok(segundoIndex >= 0, `${viewport.name}: source block remains after direct + insert`);
+          assert.equal(
+            afterSecondInsert[segundoIndex + 1]?.endsWith(":BLOCKQUOTE:Cita tactil"),
+            true,
+            `${viewport.name}: tapping + on the active block inserts and writes there (${JSON.stringify(afterSecondInsert)})`,
+          );
+          const focusedAfterInsert = await page.evaluate(() => {
+            const editor = document.querySelector(".docv2-editor-content");
+            const selection = window.getSelection();
+            return {
+              editorFocused: document.activeElement === editor,
+              selectionText: selection?.anchorNode?.textContent ?? null,
+            };
+          });
+          assert.equal(
+            focusedAfterInsert.editorFocused,
+            true,
+            `${viewport.name}: focus stays in the editor after + insert`,
+          );
+          assert.ok(
+            (focusedAfterInsert.selectionText ?? "").includes("Cita tactil"),
+            `${viewport.name}: caret stays in the inserted block`,
+          );
+          const finalPlus = await plusMetrics();
+          assert.ok(finalPlus && finalPlus.display !== "none", `${viewport.name}: + is visible again after insert`);
+          const audit = await page.evaluate(() => {
+            const host = globalThis as unknown as { __plusTouchAudit?: TouchAudit };
+            return host.__plusTouchAudit ?? null;
+          });
+          assert.ok(audit, `${viewport.name}: audit readable`);
+          assert.equal(
+            audit!.mousePointerMoves,
+            0,
+            `${viewport.name}: no mouse pointer movement was used (${JSON.stringify(audit)})`,
+          );
+          assert.equal(audit!.mousePointerDowns, 0, `${viewport.name}: no mouse pointer press was used`);
+          assert.equal(audit!.mousePointerOvers, 0, `${viewport.name}: no mouse pointer hover was used`);
+          assert.ok(
+            audit!.touchPointerDowns >= 6,
+            `${viewport.name}: interactions came from touch (${audit!.touchPointerDowns})`,
+          );
+          console.log(
+            `[touch-plus] ${viewport.name} ${JSON.stringify({
+              hoverNone: initial!.hoverNone,
+              maxTouchPoints: initial!.maxTouchPoints,
+              plus: { display: initial!.display, width: initial!.width, height: initial!.height },
+              gutterRight: initial!.gutterRight,
+              blockLeft: initial!.blockLeft,
+              afterFirstInsert,
+              afterSecondInsert,
+              audit,
+            })}`,
+          );
+        } finally {
+          await context.close();
+        }
+      }
     } finally {
       await browser.close();
       await harness.stop();
