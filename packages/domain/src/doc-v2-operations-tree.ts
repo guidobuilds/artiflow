@@ -335,7 +335,7 @@ export const textOfInlineContent = (content: readonly unknown[]): string => {
       text += (candidate as { text: string }).text;
       continue;
     }
-    if (candidate.type === "mathInline" || candidate.type === "internalRef") {
+    if (candidate.type === "mathInline" || candidate.type === "internalRef" || candidate.type === "hardBreak") {
       text += "\uFFFC";
     }
   }

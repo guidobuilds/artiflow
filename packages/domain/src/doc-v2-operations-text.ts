@@ -11,7 +11,7 @@ import {
 
 const projectionLengthOfChild = (child: DocV2InlineNode): number => {
   if (child.type === "text") return child.text.length;
-  if (child.type === "mathInline" || child.type === "internalRef") return 1;
+  if (child.type === "mathInline" || child.type === "internalRef" || child.type === "hardBreak") return 1;
   return fail({
     reason: "invalid_arguments",
     pointer: "/content",
