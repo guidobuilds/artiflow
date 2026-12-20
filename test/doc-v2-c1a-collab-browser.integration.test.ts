@@ -4580,3 +4580,275 @@ test(
     }
   },
 );
+
+test(
+  "C1c undo and redo keep a settled linked rename in step across two sessions and reload without touching independent headings or other changes",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1c] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1c Rename Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1c Rename Editor" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+      const redoKey = process.platform === "darwin" ? "Shift+Meta+z" : "Shift+Control+z";
+      const storedTitleOf = async (artifactId: string): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+
+      const linkedTitleId = nodeIdOf(1301);
+      const linkedParagraphA = nodeIdOf(1302);
+      const linkedParagraphB = nodeIdOf(1303);
+      const linkedState = okState(
+        rawState([
+          heading(linkedTitleId, "Titulo A", 1, { titleLink: true }),
+          paragraph(linkedParagraphA, "Cuerpo uno"),
+          paragraph(linkedParagraphB, "Cuerpo dos"),
+        ]),
+      );
+      const linkedId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: linkedState,
+        title: "Titulo A",
+      });
+      const ownerWrites: string[] = [];
+      const editorWrites: string[] = [];
+      const watchWrites = (page: Page, sink: string[]): void => {
+        page.on("request", (request) => {
+          if (request.method() === "PATCH" && request.url().includes(`/api/artifacts/${linkedId}/metadata`)) {
+            sink.push(request.postData() ?? "");
+          }
+        });
+      };
+      const oa = await openEditor({ browser, origin: uiUrl, artifactId: linkedId, cookie: ownerCookie });
+      const ob = await openEditor({ browser, origin: uiUrl, artifactId: linkedId, cookie: editorCookie });
+      watchWrites(oa.page, ownerWrites);
+      watchWrites(ob.page, editorWrites);
+      try {
+        await placeCaretAtEnd(ob.page, linkedParagraphB);
+        await ob.page.keyboard.type(" editado por B");
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        await waitParagraphs(ob.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+
+        await oa.page.getByLabel("Document title").fill("Titulo B");
+        await oa.page.keyboard.press("Enter");
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo B");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo B");
+        await waitHeaderTitle(oa.page, "Titulo B");
+        await waitHeaderTitle(ob.page, "Titulo B");
+        await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo B");
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+        await oa.page.waitForTimeout(900);
+        assert.equal(ownerWrites.length, 1, `one settled rename write: ${JSON.stringify(ownerWrites)}`);
+        assert.equal(editorWrites.length, 0, "the remote session never writes the title");
+
+        await oa.page.keyboard.press(undoKey);
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo A");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo A");
+        await waitHeaderTitle(oa.page, "Titulo A");
+        await waitHeaderTitle(ob.page, "Titulo A");
+        await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo A");
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        await waitParagraphs(ob.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+
+        await oa.page.keyboard.press(redoKey);
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo B");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo B");
+        await waitHeaderTitle(oa.page, "Titulo B");
+        await waitHeaderTitle(ob.page, "Titulo B");
+        await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo B");
+        await waitSaved(oa.page, 20_000);
+        await waitSaved(ob.page, 20_000);
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+
+        await oa.page.reload({ waitUntil: "domcontentloaded" });
+        await ob.page.reload({ waitUntil: "domcontentloaded" });
+        await oa.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await ob.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await oa.page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        await waitHeadingText(oa.page, linkedTitleId, "Titulo B");
+        await waitHeadingText(ob.page, linkedTitleId, "Titulo B");
+        await waitHeaderTitle(oa.page, "Titulo B");
+        await waitHeaderTitle(ob.page, "Titulo B");
+        await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+
+        const secondOwner = await openEditor({ browser, origin: uiUrl, artifactId: linkedId, cookie: ownerCookie });
+        try {
+          await oa.page.getByLabel("Document title").fill("Titulo C");
+          await oa.page.keyboard.press("Enter");
+          await waitHeadingText(oa.page, linkedTitleId, "Titulo C");
+          await waitHeadingText(ob.page, linkedTitleId, "Titulo C");
+          await waitHeadingText(secondOwner.page, linkedTitleId, "Titulo C");
+          await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo C");
+          await waitSaved(oa.page, 20_000);
+
+          await secondOwner.page.getByLabel("Document title").fill("Titulo D");
+          await secondOwner.page.keyboard.press("Enter");
+          await waitHeadingText(secondOwner.page, linkedTitleId, "Titulo D");
+          await waitHeadingText(oa.page, linkedTitleId, "Titulo D");
+          await waitHeadingText(ob.page, linkedTitleId, "Titulo D");
+          await waitHeaderTitle(oa.page, "Titulo D");
+          await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo D");
+          await waitSaved(oa.page, 20_000);
+          await waitSaved(secondOwner.page, 20_000);
+          const writesBeforeUndo = ownerWrites.length;
+
+          await oa.page.keyboard.press(undoKey);
+          await oa.page.waitForTimeout(900);
+          assert.equal(
+            await oa.page.locator(`.docv2-editor-content [data-node-id="${linkedTitleId}"]`).textContent(),
+            "Titulo D",
+            "undo does not roll back another session's concurrent rename",
+          );
+          await waitHeaderTitle(oa.page, "Titulo D");
+          await waitHeaderTitle(secondOwner.page, "Titulo D");
+          await waitStoredTitleValue(() => storedTitleOf(linkedId), "Titulo D");
+          assert.equal(
+            ownerWrites.length,
+            writesBeforeUndo,
+            `the skipped undo does not write metadata: ${JSON.stringify(ownerWrites)}`,
+          );
+          await waitParagraphs(oa.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+          await waitParagraphs(ob.page, ["Cuerpo uno", "Cuerpo dos editado por B"], 20_000);
+        } finally {
+          await secondOwner.context.close();
+        }
+      } finally {
+        await oa.context.close();
+        await ob.context.close();
+      }
+
+      const h1TitleId = nodeIdOf(1311);
+      const h1BodyId = nodeIdOf(1312);
+      const h1State = okState(
+        rawState([heading(h1TitleId, "H1 A", 1, { titleLink: true }), paragraph(h1BodyId, "Cuerpo H1")]),
+      );
+      const h1Id = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: h1State,
+        title: "H1 A",
+      });
+      const h1Owner = await openEditor({ browser, origin: uiUrl, artifactId: h1Id, cookie: ownerCookie });
+      const h1Editor = await openEditor({ browser, origin: uiUrl, artifactId: h1Id, cookie: editorCookie });
+      try {
+        await h1Owner.page.locator(`.docv2-editor-content [data-node-id="${h1TitleId}"]`).click();
+        await h1Owner.page.keyboard.press("End");
+        await h1Owner.page.keyboard.type(" B");
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A B");
+        await waitHeadingText(h1Editor.page, h1TitleId, "H1 A B");
+        await waitHeaderTitle(h1Owner.page, "H1 A B");
+        await waitHeaderTitle(h1Editor.page, "H1 A B");
+        await waitStoredTitleValue(() => storedTitleOf(h1Id), "H1 A B");
+        await waitSaved(h1Owner.page, 20_000);
+        await h1Owner.page.waitForTimeout(900);
+
+        await h1Owner.page.keyboard.press(undoKey);
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A");
+        await waitHeadingText(h1Editor.page, h1TitleId, "H1 A");
+        await waitHeaderTitle(h1Owner.page, "H1 A");
+        await waitHeaderTitle(h1Editor.page, "H1 A");
+        await waitStoredTitleValue(() => storedTitleOf(h1Id), "H1 A");
+        await waitSaved(h1Owner.page, 20_000);
+
+        await h1Owner.page.keyboard.press(redoKey);
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A B");
+        await waitHeadingText(h1Editor.page, h1TitleId, "H1 A B");
+        await waitHeaderTitle(h1Owner.page, "H1 A B");
+        await waitHeaderTitle(h1Editor.page, "H1 A B");
+        await waitStoredTitleValue(() => storedTitleOf(h1Id), "H1 A B");
+        await h1Owner.page.reload({ waitUntil: "domcontentloaded" });
+        await h1Owner.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await waitHeadingText(h1Owner.page, h1TitleId, "H1 A B");
+        await waitHeaderTitle(h1Owner.page, "H1 A B");
+      } finally {
+        await h1Owner.context.close();
+        await h1Editor.context.close();
+      }
+
+      const independentTitleId = nodeIdOf(1321);
+      const independentBodyId = nodeIdOf(1322);
+      const independentState = okState(
+        rawState([
+          heading(independentTitleId, "Independiente", 1),
+          paragraph(independentBodyId, "Cuerpo independiente"),
+        ]),
+      );
+      const independentId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        state: independentState,
+        title: "Nombre propio",
+      });
+      const independent = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId: independentId,
+        cookie: ownerCookie,
+      });
+      try {
+        await independent.page.getByLabel("Document title").fill("Nombre nuevo");
+        await independent.page.keyboard.press("Enter");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitStoredTitleValue(() => storedTitleOf(independentId), "Nombre nuevo");
+        await waitHeadingText(independent.page, independentTitleId, "Independiente");
+        await independent.page.keyboard.press(undoKey);
+        await independent.page.waitForTimeout(300);
+        assert.equal(
+          await independent.page.locator(`.docv2-editor-content [data-node-id="${independentTitleId}"]`).textContent(),
+          "Independiente",
+          "undo never rewrites an independent heading",
+        );
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitHeadingText(independent.page, independentTitleId, "Independiente");
+        await independent.page.locator(`.docv2-editor-content [data-node-id="${independentTitleId}"]`).click();
+        await independent.page.keyboard.press("End");
+        await independent.page.keyboard.type(" propio");
+        await waitHeadingText(independent.page, independentTitleId, "Independiente propio");
+        await independent.page.waitForTimeout(900);
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitStoredTitleValue(() => storedTitleOf(independentId), "Nombre nuevo");
+        await independent.page.keyboard.press(undoKey);
+        await waitHeadingText(independent.page, independentTitleId, "Independiente");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await independent.page.keyboard.press(redoKey);
+        await waitHeadingText(independent.page, independentTitleId, "Independiente propio");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+        await waitStoredTitleValue(() => storedTitleOf(independentId), "Nombre nuevo");
+        await independent.page.reload({ waitUntil: "domcontentloaded" });
+        await independent.page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await waitHeadingText(independent.page, independentTitleId, "Independiente propio");
+        await waitHeaderTitle(independent.page, "Nombre nuevo");
+      } finally {
+        await independent.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
