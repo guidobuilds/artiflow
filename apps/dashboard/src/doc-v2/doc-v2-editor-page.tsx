@@ -70,7 +70,7 @@ import {
   type InsertItemId,
 } from "./doc-v2-controls.ts";
 import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar, useTouchInput } from "./doc-v2-editor-ui.tsx";
-import { changeBetween, DocV2LocalHistory } from "./doc-v2-history.ts";
+import { changeBetween, DocV2LocalHistory, linkedHeadingTitle, type HistoryEntry } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
 import { captureReaderScroll, restoreReaderScroll } from "./doc-v2-reader-scroll.ts";
@@ -828,12 +828,7 @@ export function DocV2EditorPage({
   }, []);
 
   const applyHistoryEntry = useCallback(
-    (entry: {
-      state: DocV2State;
-      selection?: SavedSelection | null;
-      forward?: DocV2State;
-      reservationId?: string;
-    }): void => {
+    (entry: HistoryEntry, direction: "undo" | "redo"): void => {
       const current = localStateRef.current;
       const selection = entry.selection ?? null;
       pendingHistorySelectionRef.current = selection;
@@ -856,22 +851,74 @@ export function DocV2EditorPage({
         generationActive: reservationInfoRef.current.generationActive,
         lockedCompletedId: entry.reservationId ?? null,
       });
-      if (docV2StatesSemanticallyEqual(current, target)) {
-        pendingHistorySelectionRef.current = null;
-        const currentEditor = editorRef.current;
-        if (currentEditor !== null && !currentEditor.isDestroyed) restoreSelection(currentEditor, selection);
+
+      let titleToCommit: string | null = null;
+      let titleRollback: string | null = null;
+      const rename = entry.titleRename;
+      if (rename !== undefined && role === "owner") {
+        const expectedFrom = direction === "undo" ? rename.afterTitle : rename.beforeTitle;
+        const desiredTo = direction === "undo" ? rename.beforeTitle : rename.afterTitle;
+        const currentHeading = linkedHeadingTitle(current);
+        const targetHeading = linkedHeadingTitle(target);
+        const displayed = displayTitleRef.current.trim();
+        const currentMatches =
+          currentHeading !== null && currentHeading.nodeId === rename.nodeId && currentHeading.text === expectedFrom;
+        const displayMatches = displayed === expectedFrom || displayed === desiredTo;
+        const targetMatches =
+          targetHeading !== null && targetHeading.nodeId === rename.nodeId && targetHeading.text === desiredTo;
+        if (!currentMatches || !displayMatches || !targetMatches) {
+          pendingHistorySelectionRef.current = null;
+          setNotice("The title or heading changed in another session, so that step was left as it is.");
+          setHistoryTick((tick) => tick + 1);
+          return;
+        }
+        if (titleRenameTimerRef.current !== null) {
+          window.clearTimeout(titleRenameTimerRef.current);
+          titleRenameTimerRef.current = null;
+        }
+        titleRenamePendingRef.current = null;
+        titleRenameSeqRef.current += 1;
+        if (desiredTo !== "" && desiredTo.length <= ARTIFACT_TITLE_LIMIT && displayed !== desiredTo) {
+          titleToCommit = desiredTo;
+          titleRollback = displayTitleRef.current;
+        }
+      }
+
+      const applyTarget = (): void => {
+        if (docV2StatesSemanticallyEqual(current, target)) {
+          pendingHistorySelectionRef.current = null;
+          const currentEditor = editorRef.current;
+          if (currentEditor !== null && !currentEditor.isDestroyed) restoreSelection(currentEditor, selection);
+          setHistoryTick((tick) => tick + 1);
+          return;
+        }
+        historyApplyingRef.current = true;
+        try {
+          commitLocalState(target, { selectionBefore: selection });
+        } finally {
+          historyApplyingRef.current = false;
+        }
         setHistoryTick((tick) => tick + 1);
+      };
+
+      if (titleToCommit === null) {
+        applyTarget();
         return;
       }
-      historyApplyingRef.current = true;
-      try {
-        commitLocalState(target, { selectionBefore: selection });
-      } finally {
-        historyApplyingRef.current = false;
-      }
-      setHistoryTick((tick) => tick + 1);
+      setDocTitle(titleToCommit);
+      applyTarget();
+      void renameArtifact(artifactId, titleToCommit).then((result) => {
+        if (!result.ok) {
+          setDocTitle(titleRollback ?? displayTitleRef.current);
+          setNotice(result.error);
+          return;
+        }
+        setDocTitle(result.value.title);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+      });
     },
-    [commitLocalState, tabId],
+    [artifactId, commitLocalState, queryClient, role, setDocTitle, tabId],
   );
 
   const undoTarget = useCallback((): void => {
@@ -881,7 +928,7 @@ export function DocV2EditorPage({
       selection: captureSelection(editorRef.current),
     });
     if (entry === null) return;
-    applyHistoryEntry(entry);
+    applyHistoryEntry(entry, "undo");
   }, [applyHistoryEntry, editableNow]);
 
   const redoTarget = useCallback((): void => {
@@ -891,7 +938,7 @@ export function DocV2EditorPage({
       selection: captureSelection(editorRef.current),
     });
     if (entry === null) return;
-    applyHistoryEntry(entry);
+    applyHistoryEntry(entry, "redo");
   }, [applyHistoryEntry, editableNow]);
 
   callbacksRef.current.undo = undoTarget;

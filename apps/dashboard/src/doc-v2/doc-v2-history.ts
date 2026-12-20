@@ -8,11 +8,17 @@ export type HistorySelection = {
 };
 
 export type HistoryChange = { action: "text" | "format" | "block" | "structure"; key: string };
+export type HistoryTitleRename = {
+  nodeId: string;
+  beforeTitle: string;
+  afterTitle: string;
+};
 export type HistoryEntry = {
   state: DocV2State;
   selection?: HistorySelection | null;
   forward?: DocV2State;
   reservationId?: string;
+  titleRename?: HistoryTitleRename;
 };
 
 type LooseNode = Record<string, unknown> & { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
@@ -40,6 +46,32 @@ const plain = (value: unknown): PlainJson => {
   }
   return null;
 };
+
+const textOf = (node: LooseNode): string => {
+  const content = node.content;
+  if (!Array.isArray(content)) return typeof node.text === "string" ? node.text : "";
+  return content
+    .map((child) =>
+      typeof child === "string" ? child : typeof child === "object" && child !== null ? textOf(loose(child)) : "",
+    )
+    .join("");
+};
+
+export function linkedHeadingTitle(state: DocV2State): { nodeId: string; text: string } | null {
+  const first = loose((state.doc.content ?? [])[0]);
+  if (first.type !== "heading") return null;
+  const attrs = first.attrs ?? {};
+  if (attrs.level !== 1 || attrs.titleLink !== true || typeof attrs.nodeId !== "string") return null;
+  return { nodeId: attrs.nodeId, text: textOf(first).trim() };
+}
+
+export function titleRenameBetween(previous: DocV2State, next: DocV2State): HistoryTitleRename | null {
+  const before = linkedHeadingTitle(previous);
+  const after = linkedHeadingTitle(next);
+  if (before === null || after === null) return null;
+  if (before.nodeId !== after.nodeId || before.text === after.text) return null;
+  return { nodeId: before.nodeId, beforeTitle: before.text, afterTitle: after.text };
+}
 
 export function changeBetween(previous: DocV2State, next: DocV2State): HistoryChange | null {
   if (JSON.stringify(previous.doc) === JSON.stringify(next.doc)) return null;
@@ -114,15 +146,20 @@ export class DocV2LocalHistory {
       currentGroup.lastAt = now;
       const last = this.past[this.past.length - 1];
       if (last !== undefined) {
-        this.past = [...this.past.slice(0, -1), { ...last, forward: afterState }];
+        const nextLast: HistoryEntry = { ...last, forward: afterState };
+        const coalescedRename = titleRenameBetween(last.state, afterState);
+        if (coalescedRename === null) delete nextLast.titleRename;
+        else nextLast.titleRename = coalescedRename;
+        this.past = [...this.past.slice(0, -1), nextLast];
       }
       return false;
     }
     const reservationId = options.keepGroup === true && change.action === "text" ? change.key : undefined;
-    this.past = [
-      ...this.past.slice(-(this.maxEntries - 1)),
-      { ...before, forward: afterState, ...(reservationId === undefined ? {} : { reservationId }) },
-    ];
+    const rename = titleRenameBetween(before.state, afterState);
+    const entry: HistoryEntry = { state: before.state, selection: before.selection, forward: afterState };
+    if (reservationId !== undefined) entry.reservationId = reservationId;
+    if (rename !== null) entry.titleRename = rename;
+    this.past = [...this.past.slice(-(this.maxEntries - 1)), entry];
     this.future = [];
     this.group = {
       key: change.key,
@@ -138,7 +175,9 @@ export class DocV2LocalHistory {
   undo(current: HistoryEntry): HistoryEntry | null {
     const entry = this.past.pop();
     if (entry === undefined) return null;
-    const carried = entry.reservationId === undefined ? current : { ...current, reservationId: entry.reservationId };
+    const carried: HistoryEntry = { ...current };
+    if (entry.reservationId !== undefined) carried.reservationId = entry.reservationId;
+    if (entry.titleRename !== undefined) carried.titleRename = entry.titleRename;
     this.future = [...this.future.slice(-(this.maxEntries - 1)), carried];
     this.group = null;
     return entry;
@@ -147,7 +186,9 @@ export class DocV2LocalHistory {
   redo(current: HistoryEntry): HistoryEntry | null {
     const entry = this.future.pop();
     if (entry === undefined) return null;
-    this.past = [...this.past.slice(-(this.maxEntries - 1)), current];
+    const carried: HistoryEntry = { ...current };
+    if (entry.titleRename !== undefined) carried.titleRename = entry.titleRename;
+    this.past = [...this.past.slice(-(this.maxEntries - 1)), carried];
     this.group = null;
     return entry;
   }
