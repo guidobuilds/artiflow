@@ -231,7 +231,18 @@ export const artifactComments = pgTable(
     tabId: text("tabId"),
     revisionId: text("revisionId").references((): AnyPgColumn => artifactRevisions.id, { onDelete: "set null" }),
     resolvedBy: text("resolvedBy").references(() => user.id, { onDelete: "set null" }),
+    assigneeId: text("assigneeId").references(() => user.id, { onDelete: "set null" }),
     body: text("body").notNull(),
+    mentions: jsonb("mentions")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    reactions: jsonb("reactions")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    readBy: jsonb("readBy")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    editedAt: date("editedAt"),
     resolvedAt: date("resolvedAt"),
     createdAt: date("createdAt").notNull().defaultNow(),
     updatedAt: date("updatedAt").notNull().defaultNow(),
@@ -251,7 +262,7 @@ export const artifactComments = pgTable(
     ),
     check(
       "artifactComments_anchor_kind_check",
-      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')`,
+      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('text-range', 'doc-v2', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')`,
     ),
     check(
       "artifactComments_body_cap_check",
@@ -260,6 +271,13 @@ export const artifactComments = pgTable(
     check(
       "artifactComments_quote_cap_check",
       sql`${sql.identifier("anchor")} is null or char_length(${sql.identifier("anchor")} ->> 'quotedText') <= ${sql.raw(String(MAX_COMMENT_QUOTE))}`,
+    ),
+    check("artifactComments_mentions_array_check", sql`jsonb_typeof(${sql.identifier("mentions")}) = 'array'`),
+    check("artifactComments_reactions_array_check", sql`jsonb_typeof(${sql.identifier("reactions")}) = 'array'`),
+    check("artifactComments_readBy_array_check", sql`jsonb_typeof(${sql.identifier("readBy")}) = 'array'`),
+    check(
+      "artifactComments_reply_assignee_check",
+      sql`${sql.identifier("parentId")} is null or ${sql.identifier("assigneeId")} is null`,
     ),
   ],
 );
