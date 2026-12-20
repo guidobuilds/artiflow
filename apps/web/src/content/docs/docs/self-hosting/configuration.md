@@ -151,19 +151,22 @@ and [Administer accounts and sign-in](/docs/self-hosting/administration/).
 These are read by repository scripts, the container definitions or the viewer itself, not by the API
 configuration:
 
-| Variable                         | Read by                               | Default                 | Purpose                                                                                  |
-| -------------------------------- | ------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| `ARTIFLOW_DEV_RUNTIME`           | `scripts/dev.mjs`                     | `bun`                   | Runtime for the API in development; `node` is the declared fallback                      |
-| `ARTIFLOW_API_PROXY_TARGET`      | `apps/dashboard/vite.config.ts`       | `http://127.0.0.1:8787` | API upstream for the Vite dev server proxy                                               |
-| `ARTIFLOW_ALLOW_REMOTE_MIGRATE`  | migration script                      | off                     | `1` is required to migrate a non-loopback database; a loopback target needs nothing      |
-| `ARTIFLOW_VERSION`               | `docker-compose.prod.yml` services    | none (**required**)     | Release tag without the leading `v`; pins both GHCR images                               |
-| `ARTIFLOW_PROD_ENV_FILE`         | `docker-compose.prod.yml`             | `.env.prod`             | Which env file the production stack loads                                                |
-| `ARTIFLOW_SITE_ADDRESS`          | `docker-compose.prod.yml` web service | none (**required**)     | Public DNS name Caddy serves with TLS; `:80` for a smoke test without DNS                |
-| `ARTIFLOW_DASHBOARD_DIST`        | `apps/api/src/viewer/assets.ts`       | `apps/dashboard/dist`   | Directory the API reads `.vite/manifest.json` from, to find the viewer's browser bundles |
-| `ARTIFLOW_VIEWER_COMMENTS_ASSET` | `apps/api/src/viewer/assets.ts`       | unset                   | Serve this one script URL as the comments bundle; the manifest is not read               |
-| `ARTIFLOW_VIEWER_ACTIONS_ASSET`  | `apps/api/src/viewer/assets.ts`       | unset                   | Serve this one script URL as the owner's management bundle; the manifest is not read     |
-| `ARTIFLOW_BUILD_VERSION`         | `apps/api/src/routes/version.ts`      | `dev`                   | Release the API image was built from; `/api/version` reports it                          |
-| `ARTIFLOW_BUILD_REVISION`        | `apps/api/src/routes/version.ts`      | `unknown`               | Git commit the API image was built from; `/api/version` reports it                       |
+| Variable                           | Read by                                   | Default                       | Purpose                                                                                  |
+| ---------------------------------- | ----------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `ARTIFLOW_DEV_RUNTIME`             | `scripts/dev.mjs`                         | `bun`                         | Runtime for the API in development; `node` is the declared fallback                      |
+| `ARTIFLOW_API_PROXY_TARGET`        | `apps/dashboard/vite.config.ts`           | `http://127.0.0.1:8787`       | API upstream for the Vite dev server proxy                                               |
+| `ARTIFLOW_ALLOW_REMOTE_MIGRATE`    | migration script                          | off                           | `1` is required to migrate a non-loopback database; a loopback target needs nothing      |
+| `ARTIFLOW_VERSION`                 | `docker-compose.prod.yml` services        | none (**required**)           | Release tag without the leading `v`; pins both GHCR images                               |
+| `ARTIFLOW_PROD_ENV_FILE`           | `docker-compose.prod.yml`                 | `.env.prod`                   | Which env file the production stack loads                                                |
+| `ARTIFLOW_SITE_ADDRESS`            | `docker-compose.prod.yml` web service     | none (**required**)           | Public DNS name Caddy serves with TLS; `:80` for a smoke test without DNS                |
+| `ARTIFLOW_DASHBOARD_DIST`          | `apps/api/src/viewer/assets.ts`           | `apps/dashboard/dist`         | Directory the API reads `.vite/manifest.json` from, to find the viewer's browser bundles |
+| `ARTIFLOW_VIEWER_COMMENTS_ASSET`   | `apps/api/src/viewer/assets.ts`           | unset                         | Serve this one script URL as the comments bundle; the manifest is not read               |
+| `ARTIFLOW_VIEWER_ACTIONS_ASSET`    | `apps/api/src/viewer/assets.ts`           | unset                         | Serve this one script URL as the owner's management bundle; the manifest is not read     |
+| `ARTIFLOW_BUILD_VERSION`           | `apps/api/src/routes/version.ts`          | `dev`                         | Release the API image was built from; `/api/version` reports it                          |
+| `ARTIFLOW_BUILD_REVISION`          | `apps/api/src/routes/version.ts`          | `unknown`                     | Git commit the API image was built from; `/api/version` reports it                       |
+| `ARTIFLOW_PDF_CHROMIUM_EXECUTABLE` | `apps/api/src/adapters/print/chromium.ts` | unset                         | Absolute path to a Chromium binary for the optional HTML-to-PDF print adapter            |
+| `ARTIFLOW_PDF_CHROMIUM_SANDBOX`    | `apps/api/src/adapters/print/html-pdf.ts` | `1` (`0` in the API image)    | `0` disables the Chromium namespace sandbox; the API image sets it for Docker seccomp    |
+| `PLAYWRIGHT_BROWSERS_PATH`         | `playwright-core` in the API image        | `/ms-playwright` in the image | Directory where the API image provisions the pinned Chromium build                       |
 
 Nothing here fails a page. When the manifest names no comment bundle, the viewer logs `[viewer] no
 comment bundle in <path>; production serves the viewer without comments` and serves the page anyway:
@@ -183,6 +186,56 @@ The local integration stack (`docker-compose.yml`, PostgreSQL plus a Garage buck
 credentials that are only ever valid on loopback. Garage is the `s3` driver for that stack: the
 integration suites read the bucket it creates. The credentials are for the repository's tests, not a
 starting point for a deployment.
+
+## HTML to PDF print runtime
+
+The API image (`docker/api.Dockerfile`) provisions Chromium and fonts for the optional HTML-to-PDF
+print adapter. The browser is installed at build time from the `playwright-core` version pinned in
+`bun.lock` into `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`), together with the system libraries it
+needs and the `fontconfig`, `fonts-noto-core`, `fonts-noto-cjk`, `fonts-dejavu-core`,
+`fonts-liberation`, `fonts-noto-color-emoji` and `fonts-unifont` font packages. Rebuilding the image
+reproduces the same Chromium build until `playwright-core` changes; the container still runs as the
+unprivileged `bun` user and the existing PDF export is unchanged. No route calls this adapter yet.
+
+The adapter resolves Chromium in this order: an explicit `executablePath`, the
+`ARTIFLOW_PDF_CHROMIUM_EXECUTABLE` variable, the Playwright cache, then system paths. If no executable
+is found the print call fails with `unavailable` and no browser starts. On a host or image that
+already ships Chromium, either point `ARTIFLOW_PDF_CHROMIUM_EXECUTABLE` at it or build a derived image
+that adds the font packages your documents need.
+
+The API image sets `ARTIFLOW_PDF_CHROMIUM_SANDBOX=0` because the default Docker seccomp profile
+blocks the Chromium namespace sandbox. Chromium still runs without privileges, with JavaScript,
+network, downloads, service workers and file-system access disabled, with all requests outside
+`about:blank` and `data:` aborted, with a whitelisted child environment and with one new browser per
+print that is closed and killed on timeout. Set the variable to `1` (or pass `chromiumSandbox: true`)
+only where the runtime allows unprivileged user namespaces or a seccomp profile that permits them.
+
+Defaults and ceilings enforced per printer:
+
+| Limit           | Default | Ceiling | Notes                                               |
+| --------------- | ------- | ------- | --------------------------------------------------- |
+| `maxHtmlBytes`  | 4 MiB   | 16 MiB  | Checked before Chromium starts                      |
+| `maxPdfBytes`   | 32 MiB  | 64 MiB  | Checked after rendering; larger output is discarded |
+| `timeoutMs`     | 15 s    | 120 s   | Covers queue wait, browser start, render and close  |
+| `maxConcurrent` | 1       | 4       | One Chromium process per active print               |
+| `maxQueue`      | 4       | 16      | `0` rejects waiting prints instead of queuing       |
+
+There is no hard per-process RSS cap in the adapter: memory is bounded by concurrency, the input and
+output caps, the timeout and the container's cgroup limits, so give the API container a memory limit
+on constrained hosts. Cleanup after a timeout is bounded to a short graceful close followed by a
+forced kill, and the queue slot is always released. Text outside the installed fonts falls back or
+renders with missing glyphs; install the font packages your documents need.
+
+Verify the provisioned image without touching a deployment or mounting host paths:
+
+```sh
+bun run check:print-runtime
+```
+
+The script builds `docker/api.Dockerfile` into a disposable tag, runs a disposable `--network none`
+container as the image's unprivileged user, prints a Unicode, multi-page table document with a URI
+link, checks input, output, timeout and concurrency limits and cleanup, then removes the container
+and image. Run `node scripts/verify-print-runtime.mjs --image <tag>` to check an already-built image.
 
 ## Secret handling
 

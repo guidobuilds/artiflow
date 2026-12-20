@@ -33,10 +33,22 @@ LABEL org.opencontainers.image.title="Artiflow API" \
   org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production \
   ARTIFLOW_BUILD_VERSION="${ARTIFLOW_VERSION}" \
-  ARTIFLOW_BUILD_REVISION="${ARTIFLOW_GIT_SHA}"
+  ARTIFLOW_BUILD_REVISION="${ARTIFLOW_GIT_SHA}" \
+  PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
+RUN export DEBIAN_FRONTEND=noninteractive \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends nodejs ca-certificates \
+  && node node_modules/playwright-core/cli.js install --with-deps chromium \
+  && apt-get install -y --no-install-recommends fontconfig fonts-noto-core fonts-noto-cjk fonts-dejavu-core \
+  && apt-get purge -y --auto-remove nodejs \
+  && rm -rf /var/lib/apt/lists/* \
+  && chmod -R a+rX /ms-playwright
+# Default Docker seccomp blocks the Chromium namespace sandbox; the engine stays
+# isolated by its unprivileged user, request policy and the container boundary.
+ENV ARTIFLOW_PDF_CHROMIUM_SANDBOX=0
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY brand ./brand

@@ -225,17 +225,60 @@ const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number): Promise<T
   }
 };
 
+const isCallable = (value: unknown): value is (...args: unknown[]) => unknown => typeof value === "function";
+
+const browserKill = (browser: Browser): (() => Promise<void>) | null => {
+  const connection: unknown = Reflect.get(browser, "_connection");
+  if (typeof connection !== "object" || connection === null) return null;
+  const toImpl: unknown = Reflect.get(connection, "toImpl");
+  if (!isCallable(toImpl)) return null;
+  const implementation: unknown = toImpl.call(connection, browser);
+  if (typeof implementation !== "object" || implementation === null) return null;
+  const options: unknown = Reflect.get(implementation, "options");
+  if (typeof options !== "object" || options === null) return null;
+  const browserProcess: unknown = Reflect.get(options, "browserProcess");
+  if (typeof browserProcess !== "object" || browserProcess === null) return null;
+  const kill: unknown = Reflect.get(browserProcess, "kill");
+  if (!isCallable(kill)) return null;
+  return async () => {
+    await kill.call(browserProcess);
+  };
+};
+
+const forceKillBrowser = async (browser: Browser): Promise<void> => {
+  const kill = browserKill(browser);
+  if (kill === null) return;
+  await kill().catch(() => undefined);
+};
+
 const closeBrowser = async (browser: Browser): Promise<void> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const closed = browser.close().catch(() => undefined);
   try {
     await Promise.race([
-      browser.close().catch(() => undefined),
+      closed,
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, 2_000);
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve();
+        }, 2_000);
       }),
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+  }
+  if (!timedOut) return;
+  let killTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      forceKillBrowser(browser),
+      new Promise<void>((resolve) => {
+        killTimer = setTimeout(resolve, 500);
+      }),
+    ]);
+  } finally {
+    if (killTimer !== undefined) clearTimeout(killTimer);
   }
 };
 
@@ -347,7 +390,7 @@ export function createHtmlPdfPrinter(options: HtmlPdfPrinterOptions = {}): HtmlP
     HTML_PDF_LIMIT_CEILINGS.maxQueue,
     0,
   );
-  const chromiumSandbox = options.chromiumSandbox ?? true;
+  const chromiumSandbox = options.chromiumSandbox ?? process.env.ARTIFLOW_PDF_CHROMIUM_SANDBOX !== "0";
 
   let active = 0;
   let closed = false;
