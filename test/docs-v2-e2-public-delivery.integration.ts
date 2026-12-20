@@ -209,8 +209,11 @@ const seedV2Draft = async (artifactId: string, tabId: string, state: DocV2State)
   );
 };
 
+const pngBytes = (marker: number): Uint8Array =>
+  new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, marker, marker, marker, marker]);
+
 const seedPng = async (artifactId: string, marker: number): Promise<string> => {
-  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, marker, marker, marker, marker]);
+  const bytes = pngBytes(marker);
   const stored = await storeArtifactAsset({
     db: database.db,
     artifactStore: store,
@@ -459,8 +462,14 @@ test(
       state: mainState,
       position: 0,
     });
+    const mainPng = pngBytes(1);
+    const notasPng = pngBytes(2);
+    const mainDataUrl = `data:image/png;base64,${Buffer.from(mainPng).toString("base64")}`;
+    const notasDataUrl = `data:image/png;base64,${Buffer.from(notasPng).toString("base64")}`;
+    assert.notEqual(mainDataUrl, notasDataUrl, "the two image fixtures are distinguishable");
     const shaMain = await seedPng(artifactId, 1);
     const shaNotas = await seedPng(artifactId, 2);
+    assert.notEqual(shaMain, shaNotas, "the two image digests are distinguishable");
     const mainDraftState = stateOf([
       heading(node(10), 1, "V2 Main"),
       paragraph(mainNode, [textNode("Visible main content.")]),
@@ -526,9 +535,23 @@ test(
     assert.equal(legacyPdfHtml.includes("Visible main content."), true);
     assert.equal(legacyPdfHtml.includes("SECRET-NOTAS-TARGET"), false);
     assert.equal(legacyPdfHtml.includes("SECRET-V2-PENDING"), false);
-    assert.equal(legacyPdfHtml.includes(shaNotas), false, "unauthorized tab asset never enters the public PDF");
-    assert.equal(legacyPdfHtml.includes(shaMain), true, "authorized asset is materialized for print");
-    assert.equal(legacyPdfHtml.includes("data:image/png;base64,"), true);
+    assert.equal(legacyPdfHtml.includes(mainDataUrl), true, "authorized asset bytes are materialized for print");
+    assert.equal(legacyPdfHtml.includes(notasDataUrl), false, "excluded tab asset bytes never enter the public PDF");
+    const embeddedPngs = [...legacyPdfHtml.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((match) =>
+      Buffer.from(match[1] ?? "", "base64"),
+    );
+    assert.equal(embeddedPngs.length, 1, "exactly one authorized image data URL is materialized");
+    assert.equal(
+      embeddedPngs[0]?.equals(Buffer.from(mainPng)),
+      true,
+      "the embedded data URL carries the authorized main-tab image bytes",
+    );
+    assert.equal(
+      embeddedPngs.some((bytes) => bytes.equals(Buffer.from(notasPng))),
+      false,
+      "the excluded tab image bytes are never embedded",
+    );
+    assert.equal(legacyPdfHtml.includes(shaNotas), false, "no excluded tab digest appears in print HTML");
     assert.equal((await read(`/api/share/${legacy.token}/export?format=pdf&tab=notas`)).status, 404);
 
     const gen = await read(`/api/share/${legacy.token}/generation`);
