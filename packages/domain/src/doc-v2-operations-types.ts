@@ -256,7 +256,17 @@ export type DocV2SplitTableCellOperation = {
   readonly guards?: readonly DocV2Guard[];
 };
 
+export type DocV2RestoreStateOperation = {
+  readonly op: "restore_state";
+  readonly state: DocV2State;
+  readonly restoredFromVersionId?: string;
+  readonly restoreScope?: "document" | "tab" | "section" | "block" | "cell";
+  readonly restoreTabId?: string;
+  readonly restoreNodeId?: string;
+};
+
 export type DocV2TabOperation =
+  | DocV2RestoreStateOperation
   | DocV2InsertNodesOperation
   | DocV2MoveNodeOperation
   | DocV2CopyNodeOperation

@@ -33,6 +33,7 @@
     "./doc-v2": "./src/doc-v2.ts",
     "./doc-v2-collab": "./src/doc-v2-collab.ts",
     "./doc-v2-editor": "./src/doc-v2-editor.ts",
+    "./doc-v2-history": "./src/doc-v2-history.ts",
     "./doc-v2-formula": "./src/doc-v2-formula.ts",
     "./doc-v2-markdown": "./src/doc-v2-markdown.ts",
     "./doc-v2-render": "./src/doc-v2-render.ts",

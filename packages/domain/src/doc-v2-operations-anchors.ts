@@ -312,6 +312,75 @@ export const remapAnchorsForMerge = (
   return result;
 };
 
+const boundaryBefore = (text: string, position: number): number => {
+  let cursor = 0;
+  let last = 0;
+  while (cursor < text.length && cursor < position) {
+    const code = text.codePointAt(cursor) ?? 0;
+    cursor += code > 0xffff ? 2 : 1;
+    last = cursor;
+  }
+  return last;
+};
+
+const boundaryAfter = (text: string, position: number): number => {
+  let cursor = 0;
+  while (cursor < text.length && cursor < position) {
+    const code = text.codePointAt(cursor) ?? 0;
+    cursor += code > 0xffff ? 2 : 1;
+  }
+  return cursor;
+};
+
+export const preserveAnchorsForRestore = (
+  anchors: readonly DocV2Anchor[],
+  state: DocV2State,
+): DocV2Anchor[] => {
+  const result: DocV2Anchor[] = [];
+  for (const anchor of anchors) {
+    const located = findNodeById(state, anchor.target.nodeId);
+    if (located === null) continue;
+    const cloned = cloneAnchor(anchor);
+    if (cloned.target.kind === "node") {
+      result.push(cloned);
+      continue;
+    }
+    const target = cloned.target;
+    const node = located.node;
+    if (!isTextBlockNode(node)) {
+      result.push({ ...cloned, target: { kind: "node", nodeId: target.nodeId } });
+      continue;
+    }
+    const text = textOfNode(node);
+    if (
+      target.start >= 0 &&
+      target.end > target.start &&
+      target.end <= text.length &&
+      isTextBoundary(text, target.start) &&
+      isTextBoundary(text, target.end)
+    ) {
+      result.push(cloned);
+      continue;
+    }
+    if (text.length === 0) {
+      result.push({ ...cloned, target: { kind: "node", nodeId: target.nodeId } });
+      continue;
+    }
+    let start = boundaryBefore(text, Math.min(Math.max(target.start, 0), text.length));
+    let end = boundaryAfter(text, Math.min(Math.max(target.end, 0), text.length));
+    if (end <= start) {
+      end = boundaryAfter(text, Math.min(start + 1, text.length));
+      if (end <= start) start = boundaryBefore(text, Math.max(end - 1, 0));
+    }
+    if (start >= 0 && end > start && end <= text.length) {
+      result.push({ ...cloned, target: { kind: "text", nodeId: target.nodeId, start, end } });
+    } else {
+      result.push({ ...cloned, target: { kind: "node", nodeId: target.nodeId } });
+    }
+  }
+  return result;
+};
+
 export const remapAnchorsForRange = (
   anchors: readonly DocV2Anchor[],
   input: { nodeId: string; start: number; end: number; delta: number },
