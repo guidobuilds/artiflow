@@ -24,11 +24,13 @@ import { postgresDocV2Store } from "../apps/api/src/adapters/postgres/doc-v2-sto
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createDocV2V1App } from "../apps/api/src/routes/v1/doc-v2.ts";
+import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import {
   createDocV2ReadPort,
   createDocV2WriteTransport,
-  type DocV2RoomSerializer,
+  wrapDocV2PersistenceMetadata,
 } from "../apps/api/src/domain/documents/doc-v2-tool-transport.ts";
+import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -153,31 +155,6 @@ const insertShare = async (
   );
 };
 
-const serializer = () => {
-  const queues = new Map<string, Promise<void>>();
-  const active = { current: 0, max: 0 };
-  const serialize: DocV2RoomSerializer = async (room, run) => {
-    const key = `${room.artifactId}:${room.tabId}`;
-    const previous = queues.get(key) ?? Promise.resolve();
-    const next = previous.then(async () => {
-      active.current += 1;
-      active.max = Math.max(active.max, active.current);
-      try {
-        return await run();
-      } finally {
-        active.current -= 1;
-      }
-    });
-    const tail = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    queues.set(key, tail);
-    return next;
-  };
-  return { serialize, active };
-};
-
 type ToolResult = { isError?: boolean; content?: unknown };
 
 const connectMcp = async (input: {
@@ -253,19 +230,25 @@ test(
 
         const store = postgresDocV2Store(database);
         const documents = drizzleDocumentStore(database);
-        const mcpRoom = serializer();
-        const pluginRoom = serializer();
+        const rooms = createRooms({
+          store: documents,
+          artifactStore: memoryStore().store,
+          docV2Persistence: wrapDocV2PersistenceMetadata(store),
+          log: () => undefined,
+        });
+        const applyExternal = (external: Parameters<typeof rooms.applyExternalDocV2>[0]) =>
+          rooms.applyExternalDocV2(external);
         const writeTransport = createDocV2WriteTransport({
           store,
           documents,
           surface: "mcp",
-          serialize: mcpRoom.serialize,
+          applyExternal,
         });
         const pluginWriteTransport = createDocV2WriteTransport({
           store,
           documents,
-          surface: "plugin",
-          serialize: pluginRoom.serialize,
+          surface: "api",
+          applyExternal,
         });
         const ownerMcp = await connectMcp({
           database,
@@ -466,7 +449,7 @@ test(
         );
 
         await t.test(
-          "plugin REST route reads and writes with plugin provenance and fails closed without a transport",
+          "plugin REST route reads and writes with API provenance and fails closed without a transport",
           async () => {
             const routeWithWrite = createDocV2V1App({
               database,
@@ -515,7 +498,7 @@ test(
               [artifactId],
             );
             assert.equal(pluginProvenance.rows[0]?.authorId, ownerId);
-            assert.equal(pluginProvenance.rows[0]?.surface, "plugin");
+            assert.equal(pluginProvenance.rows[0]?.surface, "api");
             assert.equal(pluginProvenance.rows[0]?.seq, 3);
 
             const noTransportRoute = createDocV2V1App({ database, store: {} as never });
@@ -553,20 +536,19 @@ test(
         );
 
         await t.test(
-          "the same room serializer serializes MCP and plugin writers and the loser gets concurrent_edit",
+          "the shared room authority serializes MCP and API writers and the loser gets concurrent_edit",
           async () => {
-            const shared = serializer();
             const sharedMcp = createDocV2WriteTransport({
               store,
               documents,
               surface: "mcp",
-              serialize: shared.serialize,
+              applyExternal,
             });
             const sharedPlugin = createDocV2WriteTransport({
               store,
               documents,
-              surface: "plugin",
-              serialize: shared.serialize,
+              surface: "api",
+              applyExternal,
             });
             const mcp = await connectMcp({
               database,
@@ -610,7 +592,6 @@ test(
               routeResponse.ok ? "applied" : String(routeBody.error),
             ].sort();
             assert.deepEqual(statuses, ["applied", "concurrent_edit"]);
-            assert.equal(shared.active.max, 1);
             const finalRow = await pool.query(
               `select "seq" from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main'`,
               [artifactId],

@@ -1,6 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 
+import type { DocV2SyncAck } from "@artiflow/contracts/document-sync";
 import { validateDocV2State } from "@artiflow/domain/doc-v2";
+import { docV2OperationBases } from "@artiflow/domain/doc-v2-sync";
 import {
   authorizeDocV2Access,
   normalizeDocV2Role,
@@ -21,10 +24,9 @@ import {
   derivePluginDocV2Actor,
   type DocV2IdentityResult,
 } from "../../identity/doc-v2-actor.ts";
+import type { DocV2SyncExternalInput } from "../../collab/doc-v2-sync.ts";
 import {
-  persistDocV2DocumentBatch,
   readDocV2DocumentAuthorized,
-  readDocV2RequestAuthorized,
   type DocV2Access,
   type DocV2Actor,
   type DocV2PersistFailure,
@@ -35,7 +37,27 @@ import type { DocumentStore } from "./service.ts";
 
 export type DocV2ToolSurface = "mcp" | "plugin" | "api";
 
-export type DocV2RoomSerializer = <T>(room: { artifactId: string; tabId: string }, run: () => Promise<T>) => Promise<T>;
+export type DocV2ToolMetadata = { toolInputDigest?: string; appliedOps?: number };
+
+const docV2ToolMetadata = new AsyncLocalStorage<DocV2ToolMetadata>();
+
+export function wrapDocV2PersistenceMetadata(store: DocV2PersistenceStore): DocV2PersistenceStore {
+  return {
+    ...store,
+    commitDocV2Batch: (input) => {
+      const metadata = docV2ToolMetadata.getStore();
+      if (metadata === undefined) return store.commitDocV2Batch(input);
+      return store.commitDocV2Batch({
+        ...input,
+        summary: {
+          ...input.summary,
+          ...(metadata.toolInputDigest === undefined ? {} : { toolInputDigest: metadata.toolInputDigest }),
+          ...(metadata.appliedOps === undefined ? {} : { appliedOps: metadata.appliedOps }),
+        },
+      });
+    },
+  };
+}
 
 type TabVersionSource = Pick<DocumentStore, "readTabs">;
 
@@ -250,11 +272,35 @@ export function createDocV2ReadPort(input: {
   };
 }
 
+const authorizeWriteActor = async (input: {
+  store: DocV2PersistenceStore;
+  artifactId: string;
+  actor: DocV2Actor;
+}): Promise<McpResult<never> | null> => {
+  const access = await input.store.readDocV2Access({
+    artifactId: input.artifactId,
+    authorId: input.actor.authorId,
+  });
+  if (access === null || !access.exists) return { ok: false, kind: "not_found", reason: "artifact_not_found" };
+  if (access.active === false || !access.canWrite)
+    return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
+  const role = access.role ?? (access.canWrite ? "owner" : "none");
+  if (normalizeDocV2Role(role) === null) return { ok: false, kind: "validation", reason: "unknown_role" };
+  const decision = authorizeDocV2Access({
+    actor: input.actor,
+    role,
+    mode: "write",
+    ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
+  });
+  if (!decision.ok) return permissionFailureToMcp(decision);
+  return null;
+};
+
 export function createDocV2WriteTransport(input: {
   store: DocV2PersistenceStore;
   documents?: TabVersionSource;
   surface: DocV2ToolSurface;
-  serialize: DocV2RoomSerializer;
+  applyExternal: (external: DocV2SyncExternalInput) => Promise<DocV2SyncAck>;
 }): DocV2WriteTransport {
   const readForWrite = async (call: McpDocV2ReadCall): Promise<McpResult<McpDocV2Draft>> => {
     const actor = deriveActorForCaller(input.surface, call.caller, "write");
@@ -267,53 +313,155 @@ export function createDocV2WriteTransport(input: {
       actor: actor.actor,
     });
   };
+  const ackValue = (
+    ack: Extract<DocV2SyncAck, { status: "applied" }>,
+    call: DocV2WriteTransportInput,
+  ): DocV2WriteTransportValue => ({
+    artifactId: call.artifactId,
+    requestKey: call.requestKey,
+    replayed: ack.replayed,
+    tabs: ack.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
+    affectedTabIds: [call.tabId],
+    documentDigest: ack.documentDigest,
+    appliedOps: call.appliedOps,
+  });
+  const ackFailure = (
+    ack: Exclude<DocV2SyncAck, { status: "applied" }>,
+    call: DocV2WriteTransportInput,
+  ): McpResult<DocV2WriteTransportValue> => {
+    if (ack.status === "conflict") {
+      if (ack.reason === "concurrent_edit")
+        return {
+          ok: false,
+          kind: "concurrent_edit",
+          reason: "concurrent_edit",
+          tabId: ack.failedTabId ?? call.tabId,
+          ...(ack.currentSeq === undefined ? {} : { currentSeq: ack.currentSeq }),
+          ...(ack.currentSourceSeq === undefined ? {} : { currentSourceSeq: ack.currentSourceSeq }),
+          ...(ack.currentTargetSeq === undefined ? {} : { currentTargetSeq: ack.currentTargetSeq }),
+          ...(ack.detail === undefined ? {} : { detail: ack.detail }),
+        };
+      return {
+        ok: false,
+        kind: "operation_rejected",
+        reason: ack.reason,
+        tabId: ack.failedTabId ?? call.tabId,
+        ...(ack.detail === undefined ? {} : { detail: ack.detail }),
+      };
+    }
+    return {
+      ok: false,
+      kind: ack.kind,
+      reason: ack.reason,
+      tabId: ack.failedTabId ?? call.tabId,
+      ...(ack.opIndex === undefined ? {} : { opIndex: ack.opIndex }),
+      ...(ack.nodeId === undefined ? {} : { nodeId: ack.nodeId }),
+      ...(ack.pointer === undefined ? {} : { pointer: ack.pointer }),
+      ...(ack.detail === undefined ? {} : { detail: ack.detail }),
+    };
+  };
   const replay = async (call: DocV2WriteReplayInput): Promise<McpResult<DocV2WriteTransportValue | null>> => {
     const actor = deriveActorForCaller(input.surface, call.caller, call.requestKey);
     if (!actor.ok) return identityFailureToMcp(actor);
-    const access = await input.store.readDocV2Access({
-      artifactId: call.artifactId,
-      authorId: actor.actor.authorId,
-    });
-    if (access === null || !access.exists) return { ok: false, kind: "not_found", reason: "artifact_not_found" };
-    if (access.active === false || !access.canWrite)
-      return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
-    const role = access.role ?? (access.canWrite ? "owner" : "none");
-    if (normalizeDocV2Role(role) === null) return { ok: false, kind: "validation", reason: "unknown_role" };
-    const decision = authorizeDocV2Access({
-      actor: actor.actor,
-      role,
-      mode: "write",
-      ...(actor.actor.scopes === undefined ? {} : { scopes: actor.actor.scopes }),
-    });
-    if (!decision.ok) return permissionFailureToMcp(decision);
-    const existing = await readDocV2RequestAuthorized({
+    const denied = await authorizeWriteActor({
       store: input.store,
-      requestKey: call.requestKey,
+      artifactId: call.artifactId,
       actor: actor.actor,
-      scopes: actor.actor.scopes,
-      mode: "write",
     });
-    if (!existing.ok) {
-      if (existing.kind === "not_found" && existing.reason === "request_not_found") return { ok: true, value: null };
-      return persistFailureToMcp(existing);
-    }
-    const record = existing.value.record;
-    if (record.artifactId !== call.artifactId || record.result.toolInputDigest !== call.inputDigest)
+    if (denied !== null) return denied;
+    const record = await input.store.readDocV2Request(call.requestKey);
+    if (record === null) return { ok: true, value: null };
+    if (record.artifactId !== call.artifactId)
       return {
         ok: false,
         kind: "operation_rejected",
         reason: "request_payload_mismatch",
         detail: { requestKey: call.requestKey },
       };
+    if (
+      record.authorId !== actor.actor.authorId ||
+      record.authorKind !== actor.actor.authorKind ||
+      record.surface !== actor.actor.surface ||
+      record.sessionId !== actor.actor.sessionId
+    )
+      return { ok: false, kind: "forbidden", reason: "request_actor_mismatch" };
+    if (record.result.toolInputDigest !== undefined && record.result.toolInputDigest !== call.toolInputDigest)
+      return {
+        ok: false,
+        kind: "operation_rejected",
+        reason: "request_payload_mismatch",
+        detail: { requestKey: call.requestKey },
+      };
+    if (record.result.toolInputDigest === undefined) return { ok: true, value: null };
+    const logs = (await input.store.readDocV2Log?.({ artifactId: call.artifactId })) ?? [];
+    const resultLog = record.result.logs.find((entry) => entry.tabId === call.tabId) ?? record.result.logs[0];
+    const logEntry =
+      resultLog === undefined
+        ? undefined
+        : logs.find(
+            (entry) =>
+              entry.tabId === resultLog.tabId &&
+              entry.idempotencyKey === resultLog.idempotencyKey &&
+              record.transactionIds.includes(entry.transactionId),
+          );
+    if (logEntry === undefined || typeof logEntry.ops !== "object" || logEntry.ops === null)
+      return { ok: true, value: null };
+    const payload = logEntry.ops as { opFormat?: unknown; schemaVersion?: unknown; ops?: unknown };
+    if (payload.opFormat !== "doc-v2" || payload.schemaVersion !== 1 || !Array.isArray(payload.ops))
+      return { ok: true, value: null };
+    const operations = [
+      {
+        kind: "tab_batch" as const,
+        tabId: logEntry.tabId,
+        baseSeq: logEntry.baseSeq,
+        operations: payload.ops as never[],
+      },
+    ];
+    const bases = docV2OperationBases(operations);
+    if (!bases.ok) return { ok: false, kind: "validation", reason: bases.reason };
+    const replayActor = {
+      authorId: record.authorId,
+      authorKind: record.authorKind,
+      surface: record.surface,
+      sessionId: record.sessionId,
+      incarnation: record.incarnation,
+      ...(actor.actor.scopes === undefined ? {} : { scopes: actor.actor.scopes }),
+    };
+    const ack = await docV2ToolMetadata.run(
+      {
+        toolInputDigest: call.toolInputDigest,
+        ...(record.result.appliedOps === undefined ? {} : { appliedOps: record.result.appliedOps }),
+      },
+      () =>
+        input.applyExternal({
+          artifactId: call.artifactId,
+          tabId: call.tabId,
+          requestKey: call.requestKey,
+          actor: replayActor,
+          bases: bases.bases,
+          operations,
+        }),
+    );
+    if (ack.status !== "applied")
+      return ackFailure(ack, {
+        artifactId: call.artifactId,
+        tabId: call.tabId,
+        baseSeq: call.baseSeq,
+        requestKey: call.requestKey,
+        toolInputDigest: call.toolInputDigest,
+        appliedOps: record.result.appliedOps ?? 0,
+        operations: [],
+        caller: call.caller,
+      });
     return {
       ok: true,
       value: {
         artifactId: call.artifactId,
         requestKey: call.requestKey,
         replayed: true,
-        tabs: record.result.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
-        affectedTabIds: [...record.result.affectedTabIds],
-        documentDigest: record.result.documentDigest,
+        tabs: ack.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
+        affectedTabIds: [call.tabId],
+        documentDigest: ack.documentDigest,
         ...(record.result.appliedOps === undefined ? {} : { appliedOps: record.result.appliedOps }),
       },
     };
@@ -336,32 +484,25 @@ export function createDocV2WriteTransport(input: {
       },
     });
     if (!derived.ok) return identityFailureToMcp(derived);
-    const persisted = await persistDocV2DocumentBatch({
-      store: input.store,
-      artifactId: call.artifactId,
-      requestKey: call.requestKey,
-      actor: derived.actor,
-      operations: call.operations,
-      toolInputDigest: call.inputDigest,
-      appliedOps: call.appliedOps,
-    });
-    if (!persisted.ok) return persistFailureToMcp(persisted);
-    return {
-      ok: true,
-      value: {
-        artifactId: call.artifactId,
-        requestKey: call.requestKey,
-        replayed: persisted.value.replayed,
-        tabs: persisted.value.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
-        affectedTabIds: [...persisted.value.affectedTabIds],
-        documentDigest: persisted.value.documentDigest,
-        ...(persisted.value.appliedOps === undefined ? {} : { appliedOps: persisted.value.appliedOps }),
-      },
-    };
+    const bases = docV2OperationBases(call.operations);
+    if (!bases.ok) return { ok: false, kind: "validation", reason: bases.reason };
+    const ack = await docV2ToolMetadata.run(
+      { toolInputDigest: call.toolInputDigest, appliedOps: call.appliedOps },
+      () =>
+        input.applyExternal({
+          artifactId: call.artifactId,
+          tabId: call.tabId,
+          requestKey: call.requestKey,
+          actor: derived.actor,
+          bases: bases.bases,
+          operations: call.operations,
+        }),
+    );
+    if (ack.status !== "applied") return ackFailure(ack, call);
+    return { ok: true, value: ackValue(ack, call) };
   };
   return {
     surface: input.surface,
-    serialize: input.serialize,
     readForWrite,
     replay,
     write,

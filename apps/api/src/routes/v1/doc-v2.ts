@@ -87,7 +87,7 @@ export function createDocV2V1App({ database, docV2WriteTransport }: Options): Ho
   const readPort = createDocV2ReadPort({
     store: postgresDocV2Store(database),
     documents: drizzleDocumentStore(database),
-    surface: "plugin",
+    surface: "api",
   });
   const ports: DocV2ReadPorts = { readDraft: (call) => readPort(call) };
   const app = new Hono();

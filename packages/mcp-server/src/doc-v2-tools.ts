@@ -4,9 +4,9 @@ import {
   DOC_V2_FORMAT_VERSION,
   DOC_V2_LIMITS,
   DOC_V2_SCHEMA_VERSION,
+  canonicalJsonValue,
   createDocV2SubtreeGuard,
   docV2Digest,
-  generateUniqueDocV2NodeId,
   validateDocV2State,
   type DocV2State,
 } from "@artiflow/domain/doc-v2";
@@ -23,7 +23,6 @@ import {
 import { convertGfmMarkdownToDocV2, projectMarkdown, type DocV2ConversionLoss } from "@artiflow/domain/doc-v2-markdown";
 import { buildStructuredDoc } from "@artiflow/domain/doc-readers";
 import { sha256HexOfUtf8 } from "@artiflow/domain/sha256";
-import { canonicalJsonValue } from "@artiflow/domain/doc-v2";
 
 import { versionStateOf, type VersionState } from "./constants.ts";
 import type { McpDocV2Draft, McpDocV2ReadCall, McpResult } from "./ports.ts";
@@ -126,7 +125,7 @@ export type DocV2WriteTransportInput = {
   tabId: string;
   baseSeq: number;
   requestKey: string;
-  inputDigest: string;
+  toolInputDigest: string;
   appliedOps: number;
   operations: readonly DocV2DocumentOperation[];
   caller: DocV2ToolCaller;
@@ -147,13 +146,12 @@ export type DocV2WriteReplayInput = {
   tabId: string;
   baseSeq: number;
   requestKey: string;
-  inputDigest: string;
+  toolInputDigest: string;
   caller: DocV2ToolCaller;
 };
 
 export type DocV2WriteTransport = {
   readonly surface: "mcp" | "plugin" | "api";
-  serialize<T>(room: { artifactId: string; tabId: string }, run: () => Promise<T>): Promise<T>;
   readForWrite(input: McpDocV2ReadCall): Promise<McpResult<McpDocV2Draft>>;
   replay(input: DocV2WriteReplayInput): Promise<McpResult<DocV2WriteTransportValue | null>>;
   write(input: DocV2WriteTransportInput): Promise<McpResult<DocV2WriteTransportValue>>;
@@ -830,6 +828,7 @@ const convertMarkdownSnippet = (
   artifactId: string,
   tabId: string,
   markdown: string,
+  seed: string,
 ):
   | { ok: true; blocks: Record<string, unknown>[]; losses: DocV2ConversionLoss[] }
   | { ok: false; refusal: DocV2RefusalBody } => {
@@ -844,13 +843,20 @@ const convertMarkdownSnippet = (
       },
     };
   const taken = new Set(indexStateNodes(state).map((entry) => entry.nodeId));
+  let minted = 0;
   const converted = convertGfmMarkdownToDocV2(
     { artifactId, tabId, document: { formatVersion: 1, text: markdown } },
     {
       mintNodeId: () => {
-        const id = generateUniqueDocV2NodeId(taken);
-        taken.add(id);
-        return id;
+        for (;;) {
+          const digest = sha256HexOfUtf8(`${seed}:${minted}`);
+          minted += 1;
+          const id = `n_${digest.slice(0, 32)}`;
+          if (!taken.has(id)) {
+            taken.add(id);
+            return id;
+          }
+        }
       },
     },
   );
@@ -885,11 +891,12 @@ export type PreparedDocV2Operations = {
 
 export function prepareDocV2TabOperations(
   initialState: DocV2State,
-  input: { artifactId: string; tabId: string; ops: readonly unknown[] },
+  input: { artifactId: string; tabId: string; ops: readonly unknown[]; requestKey?: string },
 ): { ok: true; value: PreparedDocV2Operations } | { ok: false; refusal: DocV2RefusalBody } {
   let state = initialState;
   const prepared: DocV2TabOperation[] = [];
   const losses: DocV2ConversionLoss[] = [];
+  const seedBase = `${input.requestKey ?? `${input.artifactId}:${input.tabId}`}:${input.artifactId}:${input.tabId}`;
   for (let opIndex = 0; opIndex < input.ops.length; opIndex += 1) {
     const raw = input.ops[opIndex];
     if (!isRecord(raw) || typeof raw.op !== "string")
@@ -936,7 +943,13 @@ export function prepareDocV2TabOperations(
             expected: "parent and non-negative index",
           },
         };
-      const converted = convertMarkdownSnippet(state, input.artifactId, input.tabId, markdown);
+      const converted = convertMarkdownSnippet(
+        state,
+        input.artifactId,
+        input.tabId,
+        markdown,
+        `${seedBase}:${opIndex}:${markdown}`,
+      );
       if (!converted.ok) return { ok: false, refusal: { ...converted.refusal, opIndex } };
       losses.push(...converted.losses);
       derived = [
@@ -977,7 +990,13 @@ export function prepareDocV2TabOperations(
             ...(located?.nodeId === null || located?.nodeId === undefined ? {} : { nodeId: located.nodeId }),
           },
         };
-      const converted = convertMarkdownSnippet(state, input.artifactId, input.tabId, markdown);
+      const converted = convertMarkdownSnippet(
+        state,
+        input.artifactId,
+        input.tabId,
+        markdown,
+        `${seedBase}:${opIndex}:${markdown}`,
+      );
       if (!converted.ok) return { ok: false, refusal: { ...converted.refusal, opIndex } };
       losses.push(...converted.losses);
       const [first, ...rest] = converted.blocks;
@@ -1147,8 +1166,7 @@ export async function docV2ApplyOf(
         scope: "artifacts:write",
       },
     };
-  const room = { artifactId: input.artifactId, tabId };
-  const inputDigest = sha256HexOfUtf8(
+  const toolInputDigest = sha256HexOfUtf8(
     canonicalJsonValue({
       artifactId: input.artifactId,
       tabId,
@@ -1157,77 +1175,16 @@ export async function docV2ApplyOf(
       ops: input.ops,
     }),
   );
-  return transport.serialize(room, async () => {
-    const replayed = await transport.replay({
-      artifactId: input.artifactId,
-      tabId,
-      baseSeq: input.baseSeq,
-      requestKey: input.idempotencyKey,
-      inputDigest,
-      caller: input.caller,
-    });
-    if (!replayed.ok) return { ok: false, refusal: failureRefusal(replayed, input.artifactId, tabId) };
-    if (replayed.value !== null)
-      return {
-        ok: true,
-        value: {
-          artifactId: input.artifactId,
-          tabId,
-          formatVersion: DOC_V2_FORMAT_VERSION,
-          schemaVersion: DOC_V2_SCHEMA_VERSION,
-          baseSeq: input.baseSeq,
-          requestKey: input.idempotencyKey,
-          replayed: true,
-          appliedOps: replayed.value.appliedOps ?? 0,
-          tabs: replayed.value.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
-          affectedTabIds: [...replayed.value.affectedTabIds],
-          documentDigest: replayed.value.documentDigest,
-          losses: [],
-        },
-      };
-    const draft = await transport.readForWrite({
-      artifactId: input.artifactId,
-      tabId,
-      caller: input.caller,
-    });
-    if (!draft.ok) return { ok: false, refusal: failureRefusal(draft, input.artifactId, tabId) };
-    if (draft.value.seq !== input.baseSeq)
-      return {
-        ok: false,
-        refusal: {
-          error: "concurrent_edit",
-          message: "concurrent_edit",
-          artifactId: input.artifactId,
-          tabId,
-          currentSeq: draft.value.seq,
-          baseSeq: input.baseSeq,
-        },
-      };
-    const prepared = prepareDocV2TabOperations(draft.value.state, {
-      artifactId: input.artifactId,
-      tabId,
-      ops: input.ops,
-    });
-    if (!prepared.ok) return prepared;
-    const operations: DocV2DocumentOperation[] = [
-      {
-        kind: "tab_batch",
-        tabId,
-        baseSeq: input.baseSeq,
-        operations: prepared.value.operations,
-      },
-    ];
-    const written = await transport.write({
-      artifactId: input.artifactId,
-      tabId,
-      baseSeq: input.baseSeq,
-      requestKey: input.idempotencyKey,
-      inputDigest,
-      appliedOps: prepared.value.operations.length,
-      operations,
-      caller: input.caller,
-    });
-    if (!written.ok) return { ok: false, refusal: failureRefusal(written, input.artifactId, tabId) };
+  const replay = await transport.replay({
+    artifactId: input.artifactId,
+    tabId,
+    baseSeq: input.baseSeq,
+    requestKey: input.idempotencyKey,
+    toolInputDigest,
+    caller: input.caller,
+  });
+  if (!replay.ok) return { ok: false, refusal: failureRefusal(replay, input.artifactId, tabId) };
+  if (replay.value !== null)
     return {
       ok: true,
       value: {
@@ -1237,15 +1194,75 @@ export async function docV2ApplyOf(
         schemaVersion: DOC_V2_SCHEMA_VERSION,
         baseSeq: input.baseSeq,
         requestKey: input.idempotencyKey,
-        replayed: written.value.replayed,
-        appliedOps: written.value.appliedOps ?? prepared.value.operations.length,
-        tabs: written.value.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
-        affectedTabIds: [...written.value.affectedTabIds],
-        documentDigest: written.value.documentDigest,
-        losses: prepared.value.losses,
+        replayed: true,
+        appliedOps: replay.value.appliedOps ?? 0,
+        tabs: replay.value.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
+        affectedTabIds: [...replay.value.affectedTabIds],
+        documentDigest: replay.value.documentDigest,
+        losses: [],
       },
     };
+  const draft = await transport.readForWrite({
+    artifactId: input.artifactId,
+    tabId,
+    caller: input.caller,
   });
+  if (!draft.ok) return { ok: false, refusal: failureRefusal(draft, input.artifactId, tabId) };
+  if (draft.value.seq !== input.baseSeq)
+    return {
+      ok: false,
+      refusal: {
+        error: "concurrent_edit",
+        message: "concurrent_edit",
+        artifactId: input.artifactId,
+        tabId,
+        currentSeq: draft.value.seq,
+        baseSeq: input.baseSeq,
+      },
+    };
+  const prepared = prepareDocV2TabOperations(draft.value.state, {
+    artifactId: input.artifactId,
+    tabId,
+    ops: input.ops,
+    requestKey: input.idempotencyKey,
+  });
+  if (!prepared.ok) return prepared;
+  const operations: DocV2DocumentOperation[] = [
+    {
+      kind: "tab_batch",
+      tabId,
+      baseSeq: input.baseSeq,
+      operations: prepared.value.operations,
+    },
+  ];
+  const written = await transport.write({
+    artifactId: input.artifactId,
+    tabId,
+    baseSeq: input.baseSeq,
+    requestKey: input.idempotencyKey,
+    toolInputDigest,
+    appliedOps: prepared.value.operations.length,
+    operations,
+    caller: input.caller,
+  });
+  if (!written.ok) return { ok: false, refusal: failureRefusal(written, input.artifactId, tabId) };
+  return {
+    ok: true,
+    value: {
+      artifactId: input.artifactId,
+      tabId,
+      formatVersion: DOC_V2_FORMAT_VERSION,
+      schemaVersion: DOC_V2_SCHEMA_VERSION,
+      baseSeq: input.baseSeq,
+      requestKey: input.idempotencyKey,
+      replayed: written.value.replayed,
+      appliedOps: written.value.appliedOps ?? prepared.value.operations.length,
+      tabs: written.value.tabs.map((tab) => ({ tabId: tab.tabId, seq: tab.seq, digest: tab.digest })),
+      affectedTabIds: [...written.value.affectedTabIds],
+      documentDigest: written.value.documentDigest,
+      losses: prepared.value.losses,
+    },
+  };
 }
 
 export const validateDocV2DraftState = (input: unknown, tabId?: string): McpResult<DocV2State> => {

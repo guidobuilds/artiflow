@@ -1281,9 +1281,12 @@ advancing sequences; a different payload answers `request_payload_mismatch`. The
 
 Writes use the scopes of the authenticated credential (`artifacts:write` for writes and replays,
 `artifacts:read` for reads and the write-side draft read), never client authorship, and run only through
-an injected authorized room transport that serializes writers per room and calls the B4 persistence
-contract. If no authorized transport is configured, `document_v2_apply` refuses with `unavailable` /
-`doc_v2_write_transport_required` and writes nothing.
+the shared room authority that serializes writers per artifact, persists once through the B4
+persistence contract and broadcasts the new draft state to open authenticated web clients. The server
+wires that authorized room transport by default; when a deployment omits it, `document_v2_apply`
+refuses with `unavailable` / `doc_v2_write_transport_required` and writes nothing. Only existing format
+2 drafts are writable, and creating new Docs v2 artifacts stays behind its separate controlled
+activation.
 
 ## Scene tools
 

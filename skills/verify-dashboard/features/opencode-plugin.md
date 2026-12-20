@@ -16,7 +16,8 @@ GUI needs a real OpenCode session.
 - `plugin-parity` proves the plugin's tool surface matches the MCP tools it mirrors.
 - `plugin-rest` runs the plugin's own REST client against a live instance with an API token.
 - `plugin-doc-v2` exposes `document_v2_read` and `document_v2_apply` over the same REST routes,
-  reads a synthetic format 2 draft and keeps the typed fail-closed write refusal.
+  reads a synthetic format 2 draft, writes through the authorized room transport and replays the
+  same key without duplicating the draft.
 - `plugin-gui` is the in-OpenCode panel; covered by unit tests, not by this driver.
 
 ## How to get to it (user POV)
@@ -65,10 +66,13 @@ Preconditions:
     node scripts/smoke-plugin-parity.mjs
   ```
 
-  The two extra steps (`docs v2 read returns structured outline with version and digest` and
-  `docs v2 write fails closed until an authorized transport is configured`) pass and the script
-  prints `smoke-plugin-parity: all steps passed`. The plugin tool surface and schemas are also
-  checked by `node --test test/opencode-plugin-doc-v2.test.ts test/opencode-plugin-parity.test.ts`.
+  The two extra steps (`docs v2 read returns structured outline with version and digest`,
+  `docs v2 write persists through the authorized room transport and replays once`) pass and the
+  script prints `smoke-plugin-parity: all steps passed`. The write mutates only the synthetic
+  fixture; re-run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` afterwards to restore
+  it. The plugin tool surface and schemas are also checked by
+  `node --test test/opencode-plugin-doc-v2.test.ts test/opencode-plugin-parity.test.ts`; the
+  fail-closed deployment without a transport is covered by the MCP and disposable Postgres suites.
 
 - **Token for the plugin.** `node scripts/verify-dashboard.mjs token` prints an access token for the
   `/api/v1` resource the plugin uses. The same token is accepted by

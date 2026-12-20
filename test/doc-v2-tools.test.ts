@@ -13,9 +13,11 @@ import {
 } from "@artiflow/domain/doc-v2";
 import { buildAnchorMap, type DocV2Anchor } from "@artiflow/domain/doc-v2-operations";
 import type { McpBackend, McpDocV2Draft, McpResult } from "@artiflow/mcp-server/ports";
+import { createDocV2SyncAuthority } from "../apps/api/src/collab/doc-v2-sync.ts";
 import {
   createDocV2ReadPort,
   createDocV2WriteTransport,
+  wrapDocV2PersistenceMetadata,
 } from "../apps/api/src/domain/documents/doc-v2-tool-transport.ts";
 import type {
   DocV2CommitInput,
@@ -110,6 +112,24 @@ type Access = {
   active?: boolean;
 };
 
+type StoredLog = {
+  artifactId: string;
+  tabId: string;
+  seq: number;
+  baseSeq: number;
+  authorId: string;
+  authorKind: "agent" | "person";
+  surface: "web" | "mcp" | "plugin" | "api";
+  transactionId: string;
+  sessionId: string;
+  incarnation: string;
+  payloadDigest: string;
+  idempotencyKey: string;
+  ops: unknown;
+  result: string;
+  createdAt: Date;
+};
+
 function fakeStore(initial: {
   drafts: DocV2StoredDraft[];
   access?: Record<string, Access>;
@@ -120,6 +140,7 @@ function fakeStore(initial: {
     drafts: new Map<string, DocV2StoredDraft>(initial.drafts.map((draft) => [draft.tabId, draft] as const)),
     requests: new Map<string, DocV2RequestRecord>(),
     commits: [] as DocV2CommitInput[],
+    logs: [] as StoredLog[],
     access: new Map<string, Access>(
       Object.entries(initial.access ?? { [OWNER]: { exists: true, canWrite: true, canRead: true, role: "owner" } }),
     ),
@@ -163,6 +184,25 @@ function fakeStore(initial: {
           if (left !== right) return { status: "concurrent_edit", currentSeqs };
         }
       }
+      for (const entry of input.logs) {
+        state.logs.push({
+          artifactId: input.artifactId,
+          tabId: entry.tabId,
+          seq: entry.seq,
+          baseSeq: entry.baseSeq,
+          authorId: input.actor.authorId,
+          authorKind: input.actor.authorKind,
+          surface: input.actor.surface,
+          transactionId: entry.transactionId,
+          sessionId: input.actor.sessionId,
+          incarnation: input.actor.incarnation,
+          payloadDigest: entry.payloadDigest,
+          idempotencyKey: entry.idempotencyKey,
+          ops: entry.payload,
+          result: "applied",
+          createdAt: input.now,
+        });
+      }
       for (const tab of input.affectedTabs) {
         state.drafts.set(tab.tabId, {
           tabId: tab.tabId,
@@ -188,6 +228,11 @@ function fakeStore(initial: {
         createdAt: input.now,
       });
       return { status: "committed" };
+    },
+    async readDocV2Log({ artifactId, tabId }) {
+      return state.logs.filter(
+        (entry) => entry.artifactId === artifactId && (tabId === undefined || entry.tabId === tabId),
+      );
     },
   };
   const documents = {
@@ -246,13 +291,14 @@ const connect = async (input: {
     documents: input.fake.documents,
     surface: "mcp",
   });
+  const authority = createDocV2SyncAuthority({ store: wrapDocV2PersistenceMetadata(input.fake.store) });
   const transport =
     input.withWrite === true
       ? createDocV2WriteTransport({
           store: input.fake.store,
           documents: input.fake.documents,
           surface: "mcp",
-          serialize: (input.serializer ?? roomSerializer()).serialize,
+          applyExternal: (external) => authority.applyExternal(external),
         })
       : undefined;
   const backend = {
@@ -335,10 +381,11 @@ test("document_v2_read answers compact outline, selective nodes, sections, range
     nodeIds: [nodeIdOf(2)],
   });
   const idEntries = byId.entries as Record<string, unknown>[];
-  assert.equal(idEntries[0]?.nodeId, nodeIdOf(2));
-  assert.equal(idEntries[0]?.type, "paragraph");
-  assert.equal((idEntries[0]?.attrs as Record<string, unknown>).nodeId, nodeIdOf(2));
-  assert.equal((idEntries[0]?.guard as Record<string, unknown>).kind, "id");
+  const first = idEntries[0] as Record<string, unknown>;
+  assert.equal(first.nodeId, nodeIdOf(2));
+  assert.equal(first.type, "paragraph");
+  assert.equal((first.attrs as Record<string, unknown>).nodeId, nodeIdOf(2));
+  assert.equal((first.guard as Record<string, unknown>).kind, "id");
   assert.equal(
     idEntries.some((entry) => entry.type === "text" && entry.text === "First paragraph."),
     true,
@@ -495,8 +542,6 @@ test("document_v2_apply preserves omitted attributes and node identity on partia
   assert.equal(imageNode.attrs.caption, "Caption");
   assert.equal(imageNode.attrs.width, 640);
   assert.equal(imageNode.attrs.alignment, "center");
-  assert.deepEqual(serializer.rooms, [`${ARTIFACT}:main`]);
-  assert.equal(serializer.active.max, 1);
 });
 
 test("document_v2_apply rejects invalid partial attributes typed and writes nothing", async () => {
@@ -688,10 +733,9 @@ test("document_v2_apply enforces guards, conflicts, replay idempotency and revoc
   assert.equal(revokedRead.error, "forbidden");
 });
 
-test("document_v2_apply serializes concurrent batches per room and refuses scope changes", async () => {
+test("document_v2_apply serializes concurrent batches through the authority and refuses scope changes", async () => {
   const fake = fakeStore({ drafts: [initialDraft()] });
-  const serializer = roomSerializer();
-  const client = await connect({ fake, withWrite: true, serializer });
+  const client = await connect({ fake, withWrite: true });
   const make = (key: string, level: number) => ({
     artifactId: ARTIFACT,
     baseSeq: 0,
@@ -706,7 +750,6 @@ test("document_v2_apply serializes concurrent batches per room and refuses scope
   const rightPayload = jsonPayloadOf(right);
   const statuses = [leftPayload.error ?? "applied", rightPayload.error ?? "applied"].sort();
   assert.deepEqual(statuses, ["applied", "concurrent_edit"]);
-  assert.equal(serializer.active.max, 1);
   assert.equal(fake.state.commits.length, 1);
   assert.equal(fake.state.drafts.get("main")?.seq, 1);
 

@@ -56,7 +56,7 @@ const recordSeed = (artifactId) => {
   const seed = existsSync(seedPath)
     ? JSON.parse(readFileSync(seedPath, "utf8"))
     : { owner: OWNER_EMAIL, artifacts: {} };
-  seed.artifacts = { ...(seed.artifacts ?? {}), [TITLE]: artifactId };
+  seed.artifacts = { ...seed.artifacts, [TITLE]: artifactId };
   writeFileSync(seedPath, `${JSON.stringify(seed, null, 2)}\n`);
 };
 
@@ -71,15 +71,16 @@ try {
     `select "id" from artifacts where "ownerId" = $1 and "title" = $2 and "deletedAt" is null limit 1`,
     [ownerId, TITLE],
   );
-  let artifactId = existing.rows[0]?.id;
-  if (typeof artifactId !== "string") {
-    artifactId = randomUUID();
-    await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
-      artifactId,
-      ownerId,
-      TITLE,
-    ]);
+  const previousId = existing.rows[0]?.id;
+  if (typeof previousId === "string") {
+    await pool.query(`delete from artifacts where "id" = $1`, [previousId]);
   }
+  const artifactId = typeof previousId === "string" ? previousId : randomUUID();
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+    artifactId,
+    ownerId,
+    TITLE,
+  ]);
 
   await pool.query(
     `insert into "documentTabs" ("artifactId", "tabId", "name", "position") values ($1, 'main', 'Main', 0)
