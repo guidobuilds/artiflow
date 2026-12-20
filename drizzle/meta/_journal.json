@@ -274,6 +274,13 @@
       "when": 1797759000000,
       "tag": "0038_public_link_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797810000000,
+      "tag": "0042_docs_v2_history",
+      "breakpoints": true
     }
   ]
 }
