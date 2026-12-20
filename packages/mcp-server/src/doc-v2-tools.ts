@@ -1074,6 +1074,18 @@ export function prepareDocV2TabOperations(
     const opName = raw.op;
     const guards = Array.isArray(raw.guards) ? (raw.guards as DocV2Guard[]) : undefined;
     let derived: DocV2TabOperation[];
+    if (opName === "restore_state")
+      return {
+        ok: false,
+        refusal: {
+          error: "validation",
+          message: "invalid_operation",
+          artifactId: input.artifactId,
+          tabId: input.tabId,
+          opIndex,
+          pointer: `/ops/${opIndex}/op`,
+        },
+      };
     if (opName === "insert_markdown") {
       const markdown = raw.markdown;
       if (typeof markdown !== "string")
