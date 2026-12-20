@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 
@@ -25,6 +25,11 @@ import { docV2AnchorAtSelection, docV2AnchorTargetLabel } from "./doc-v2-comment
 
 const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀"];
 
+const reactionEmojisOf = (reactions: readonly { emoji: string }[] | undefined): string[] => [
+  ...REACTIONS,
+  ...(reactions ?? []).map((entry) => entry.emoji).filter((emoji) => !REACTIONS.includes(emoji)),
+];
+
 export type DocV2CommentsProps = {
   artifactId: string;
   tabId: string;
@@ -33,6 +38,7 @@ export type DocV2CommentsProps = {
   commentLocked: boolean;
   editor: Editor | null;
   state: DocV2State;
+  documentSeq?: number;
   currentUserId: string | null;
   onNotice?: (message: string) => void;
 };
@@ -56,6 +62,7 @@ export function DocV2Comments({
   commentLocked,
   editor,
   state,
+  documentSeq,
   currentUserId,
   onNotice,
 }: DocV2CommentsProps) {
@@ -72,6 +79,8 @@ export function DocV2Comments({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({});
+  const [reactionDrafts, setReactionDrafts] = useState<Record<string, string>>({});
+  const lastDocumentSeq = useRef<number | null>(null);
   const participantsQuery = useQuery({
     queryKey: ["artifact", artifactId, "comment-participants"],
     queryFn: () => listCommentParticipants(artifactId),
@@ -88,6 +97,17 @@ export function DocV2Comments({
     commentLocked: commentLocked || !canCreate,
   });
   const canWrite = canCreate && !commentLocked && canComment;
+
+  useEffect(() => {
+    if (documentSeq === undefined) return;
+    if (lastDocumentSeq.current === null) {
+      lastDocumentSeq.current = documentSeq;
+      return;
+    }
+    if (lastDocumentSeq.current === documentSeq) return;
+    lastDocumentSeq.current = documentSeq;
+    refetch();
+  }, [documentSeq, refetch]);
 
   const threads = useMemo(
     () => list.comments.filter((thread) => showResolved || thread.resolvedAt === null),
@@ -475,7 +495,7 @@ export function DocV2Comments({
                     </ol>
                   ) : null}
                   <div className="mt-1 flex flex-wrap gap-1">
-                    {REACTIONS.map((emoji) => {
+                    {reactionEmojisOf(thread.reactions).map((emoji) => {
                       const summary = thread.reactions?.find((entry) => entry.emoji === emoji);
                       return (
                         <button
@@ -502,6 +522,38 @@ export function DocV2Comments({
                       Copy link
                     </button>
                   </div>
+                  {canWrite ? (
+                    <form
+                      aria-label="Add reaction"
+                      className="mt-1 flex gap-1"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const emoji = (reactionDrafts[thread.id] ?? "").trim();
+                        if (emoji === "") return;
+                        void runMutation(thread.id, () => reactToComment(artifactId, thread.id, emoji)).then((ok) => {
+                          if (ok)
+                            setReactionDrafts((current) => {
+                              const next = { ...current };
+                              delete next[thread.id];
+                              return next;
+                            });
+                        });
+                      }}
+                    >
+                      <input
+                        aria-label="Custom emoji"
+                        placeholder="Emoji"
+                        className="w-20 rounded border border-line bg-bg px-1 text-[12px]"
+                        value={reactionDrafts[thread.id] ?? ""}
+                        onChange={(event) =>
+                          setReactionDrafts((current) => ({ ...current, [thread.id]: event.target.value }))
+                        }
+                      />
+                      <button type="submit" className="rounded border border-line px-2 text-[11px]">
+                        Add reaction
+                      </button>
+                    </form>
+                  ) : null}
                   <div className="mt-1 flex flex-wrap gap-1">
                     {canWrite ? (
                       <>

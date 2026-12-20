@@ -433,6 +433,7 @@ const defaultCoordinatorSnapshot = (state: DocV2State): DocV2CoordinatorSnapshot
   rejected: false,
   rejectedReason: null,
   localState: state,
+  serverSeq: 0,
   synced: false,
 });
 
@@ -2602,6 +2603,7 @@ export function DocV2EditorPage({
         commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
         editor={editor}
         state={localState}
+        documentSeq={coordinatorSnapshot.serverSeq}
         currentUserId={sessionUser?.id ?? null}
         onNotice={setNotice}
       />
