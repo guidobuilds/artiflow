@@ -75,8 +75,7 @@ const failureResponse = (
   headers: Record<string, string> = liveJsonHeaders,
 ): Response => {
   const versionReason = failure.reason === "unsupported_document_version" || failure.reason === "version_mismatch";
-  if (versionReason)
-    return c.json({ error: failure.reason, message: failure.reason }, 409, headers);
+  if (versionReason) return c.json({ error: failure.reason, message: failure.reason }, 409, headers);
   return c.json(
     { error: failure.kind === "not_found" ? "generation_not_found" : failure.kind, message: failure.reason },
     STATUS_BY_KIND[failure.kind] ?? 500,

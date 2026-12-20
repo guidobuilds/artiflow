@@ -79,9 +79,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 
 const cloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-const failure = (
-  error: DocumentVersionError,
-): { ok: false; error: DocumentVersionError } => ({ ok: false, error });
+const failure = (error: DocumentVersionError): { ok: false; error: DocumentVersionError } => ({ ok: false, error });
 
 const unsupported = (
   formatVersion: unknown,
@@ -138,7 +136,7 @@ const validationFailure = (
         reason: validation.reason,
         formatVersion: validation.detail?.formatVersion,
         pointer: validation.pointer,
-        ...(validation.tabId ?? tabId) === undefined ? {} : { tabId: validation.tabId ?? tabId },
+        ...((validation.tabId ?? tabId) === undefined ? {} : { tabId: validation.tabId ?? tabId }),
         detail: validation.detail,
         validation,
       },
@@ -162,7 +160,8 @@ export function readVersionedDocument(
   input: unknown,
   options: { tabId?: string; limits?: Partial<DocV2Limits>; formatVersion?: unknown } = {},
 ): DocumentVersionResult<VersionedDocumentContent> {
-  if (!isPlainObject(input)) return invalidDocument("invalid_document", { pointer: "", ...(options.tabId ? { tabId: options.tabId } : {}) });
+  if (!isPlainObject(input))
+    return invalidDocument("invalid_document", { pointer: "", ...(options.tabId ? { tabId: options.tabId } : {}) });
   const rawVersion = input.formatVersion ?? options.formatVersion;
   const parsed = parseDocumentFormatVersion(rawVersion, options.tabId);
   if (!parsed.ok) return parsed;
@@ -355,8 +354,7 @@ export function parseOperationLog(
       ...withTab,
     });
   }
-  if (!Array.isArray(input.ops))
-    return invalidDocument("invalid_operation_log", { pointer: "/ops", ...withTab });
+  if (!Array.isArray(input.ops)) return invalidDocument("invalid_operation_log", { pointer: "/ops", ...withTab });
   if (!input.ops.every(validOperationItem))
     return invalidDocument("invalid_operation_log", { pointer: "/ops", ...withTab });
   return {
