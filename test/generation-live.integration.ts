@@ -665,8 +665,21 @@ test(
     assert.equal(created.status, 201);
     const link = (await created.json()) as { id: string; token: string };
     const publicRead = await snapshotOf(app, `/api/share/${link.token}/generation`);
-    assert.deepEqual(publicRead.snapshot, ownerRead.snapshot);
     assert.equal(publicRead.response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(publicRead.snapshot.generation?.reservations, [], "public snapshots hide the private plan");
+    assert.equal(publicRead.snapshot.generation?.currentIntent, null, "the private intent is never public");
+    const publicShareable = publicRead.snapshot.shareable;
+    assert.ok(
+      publicShareable !== null && publicShareable.kind === "markdown",
+      "the public snapshot keeps the confirmed shareable",
+    );
+    assert.equal(publicShareable.text.includes("Contenido B compartido"), true);
+    assert.equal(publicShareable.text.includes("[!pending]"), false, "pending notes never appear publicly");
+    assert.equal(
+      publicShareable.blocks.some((block) => block.kind === "pending"),
+      false,
+    );
+    assert.equal(JSON.stringify(publicRead.snapshot).includes("PRIVADO HUMANO A"), false);
     assert.equal(publicRead.response.headers.get("x-content-type-options"), "nosniff");
     assert.equal(JSON.stringify(publicRead.snapshot).includes("PRIVADO HUMANO A"), false);
     const fragment = await call(app, `/api/share/${link.token}/generation/fragment`);
@@ -705,7 +718,9 @@ test(
     assert.equal((await call(app, `/api/share/${link.token}/generation`)).status, 404);
     assert.equal((await call(app, `/api/share/${link.token}/generation/fragment`)).status, 404);
     const rotatedRead = await snapshotOf(app, `/api/share/${rotatedLink.token}/generation`);
-    assert.deepEqual(rotatedRead.snapshot, ownerRead.snapshot);
+    assert.deepEqual(rotatedRead.snapshot.generation?.reservations, []);
+    assert.equal(rotatedRead.snapshot.generation?.currentIntent, null);
+    assert.equal(JSON.stringify(rotatedRead.snapshot).includes("[!pending]"), false);
     const revoked = await call(sharing, `/api/artifacts/${started.artifactId}/links/${rotatedLink.id}`, {
       method: "DELETE",
       principal: { userId: ownerId, scopes: ["shares:manage"] },

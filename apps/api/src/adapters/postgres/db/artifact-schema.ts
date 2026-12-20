@@ -278,12 +278,25 @@ export const artifactPublicLinks = pgTable(
     }),
     showComments: boolean("showComments").notNull().default(false),
     pinnedRevisionId: text("pinnedRevisionId").references(() => artifactRevisions.id, { onDelete: "cascade" }),
+    tabs: jsonb("tabs"),
+    pinnedRevisions: jsonb("pinnedRevisions"),
+    pinnedTitle: text("pinnedTitle"),
+    downloads: boolean("downloads").notNull().default(false),
+    showGeneration: boolean("showGeneration").notNull().default(true),
     createdAt: date("createdAt").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("artifactPublicLinks_tokenHash_unique").on(table.tokenHash),
     index("artifactPublicLinks_artifactId_idx").on(table.artifactId),
     check("artifactPublicLinks_tokenHash_hex_check", hexSha256("tokenHash")),
+    check(
+      "artifactPublicLinks_tabs_array_check",
+      sql`${sql.identifier("tabs")} is null or jsonb_typeof(${sql.identifier("tabs")}) = 'array'`,
+    ),
+    check(
+      "artifactPublicLinks_pinnedRevisions_object_check",
+      sql`${sql.identifier("pinnedRevisions")} is null or jsonb_typeof(${sql.identifier("pinnedRevisions")}) = 'object'`,
+    ),
   ],
 );
 

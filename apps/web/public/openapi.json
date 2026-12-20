@@ -6759,6 +6759,41 @@
                     "string",
                     "null"
                   ]
+                },
+                "tabs": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pinnedRevisions": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "downloads": {
+                  "type": "boolean"
+                },
+                "showGeneration": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -6788,6 +6823,42 @@
                 "type": "null"
               }
             ]
+          },
+          "pinnedRevisions": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "downloads": {
+            "type": "boolean"
+          },
+          "allowDownloads": {
+            "type": "boolean"
+          },
+          "showGeneration": {
+            "type": "boolean"
+          },
+          "showComments": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -6824,6 +6895,41 @@
                 "type": "null"
               }
             ]
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pinnedRevisions": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "downloads": {
+            "type": "boolean"
+          },
+          "showGeneration": {
+            "type": "boolean"
           }
         },
         "required": [

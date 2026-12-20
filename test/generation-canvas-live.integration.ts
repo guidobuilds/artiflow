@@ -201,7 +201,8 @@ test("readers and the public link see deliveries and never the private draft", {
   const html = await page.text();
   assert.equal(page.status, 200);
   assert.match(html, /id="share-live-config"/);
-  assert.equal(html.includes(second.id), true, "the placeholder is in the first paint");
+  assert.equal(html.includes(first.id), true, "the delivered screen is in the first paint");
+  assert.equal(html.includes(second.id), false, "a pending reservation is never disclosed publicly");
   assert.equal(html.includes(String(PRIVATE_X)), false);
 
   const fragment = await live.request(`/api/share/${token}/generation/fragment`);
@@ -210,9 +211,9 @@ test("readers and the public link see deliveries and never the private draft", {
   assert.equal(parts.current, true);
   assert.equal(parts.shareableSeq, 1);
   assert.equal(parts.surface.includes(`data-frame-id="${first.id}"`), true);
-  assert.equal(parts.surface.includes(`data-reservation-id="${second.id}"`), true);
+  assert.equal(parts.surface.includes(`data-reservation-id="${second.id}"`), false, "reservations stay private");
+  assert.equal(parts.surface.includes("data-reservation-id"), false, "no reservation placeholder is delivered");
   assert.equal(parts.surface.includes(HOSTILE), false);
-  assert.match(parts.surface, /data-reservation-id="[^"]+"[^>]*style="left:1400px/, "the private move shifts nothing");
   assert.equal(parts.surface.includes(String(PRIVATE_X)), false);
 });
 

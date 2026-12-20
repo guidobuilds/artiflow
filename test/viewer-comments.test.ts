@@ -380,7 +380,10 @@ test("the public viewer only reads comments while the link option is on", () => 
     /if \(!request\.showComments \|\| viewerFor\(artifact\.kind\) === "scene"\) return \{ kind: "none" \}/,
     "no option, no plan: the rows are never read",
   );
-  assert.match(prepare, /const rows = commentsOnTab\(await listComments\(input\.db, artifactId, true\), MAIN_TAB_ID\)/);
+  assert.match(
+    prepare,
+    /const rows = commentsOnTab\(await listComments\(input\.db, artifactId, true\), input\.commentsTabId \?\? MAIN_TAB_ID\)/,
+  );
   assert.match(prepare, /canComment: false/);
   assert.match(prepare, /comments: `\/share\/\$\{token\}\/comments`/);
   const sharing = read("../apps/api/src/routes/sharing.ts");
