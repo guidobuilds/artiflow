@@ -221,18 +221,32 @@ const V2_EXPORT_DOC = JSON.stringify({
   },
 });
 
-test("a v2 revision refuses every export format typed instead of projecting silently", async () => {
+test("a v2 revision renders html from the shared reader and refuses other formats typed", async () => {
   for (const format of ["markdown", "text", "html", "docx", "pdf"]) {
     const scoped = world({ mainFormatVersion: 2, mainBody: V2_EXPORT_DOC });
-    const bytesBefore = Buffer.from(scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array());
+    const bytesBefore = Buffer.from(
+      scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array(),
+    );
     const response = await exportOf(scoped, `?format=${format}`);
-    assert.equal(response.status, 409, format);
-    assert.deepEqual(await response.json(), {
-      error: "version_mismatch",
-      expectedFormatVersion: 1,
-      actualFormatVersion: 2,
-      format,
-    });
+    if (format === "html") {
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.match(response.headers.get("content-disposition") ?? "", /name="release-notes\.html"/i);
+      const html = await response.text();
+      assert.ok(html.startsWith("<!doctype html>"));
+      assert.match(html, /<article class="docv2" data-format-version="2"/);
+      assert.match(html, /Documento v2/);
+      assert.match(html, /@media print/);
+    } else {
+      assert.equal(response.status, 409, format);
+      assert.deepEqual(await response.json(), {
+        error: "version_mismatch",
+        expectedFormatVersion: 1,
+        actualFormatVersion: 2,
+        format,
+      });
+    }
     assert.deepEqual(
       Buffer.from(scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array()),
       bytesBefore,
@@ -247,6 +261,45 @@ test("a v2 revision refuses every export format typed instead of projecting sile
     actualFormatVersion: 2,
     format: "markdown",
   });
+});
+
+test("v2 html export escapes content and leaves unauthorized resources unmaterialized", async () => {
+  const hostile = JSON.stringify({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 1, nodeId: "n_00000000000000000000000000000001" },
+          content: [{ type: "text", text: "Título <script>alert(1)</script> & 🎯" }],
+        },
+        {
+          type: "image",
+          attrs: {
+            nodeId: "n_00000000000000000000000000000002",
+            kind: "asset",
+            sha256: "b".repeat(64),
+            alt: "Portada <sintética>",
+            caption: null,
+            width: null,
+            alignment: "center",
+          },
+        },
+      ],
+    },
+  });
+  const scoped = world({ mainFormatVersion: 2, mainBody: hostile, title: "Notas <v2>" });
+  const response = await exportOf(scoped, "?format=html");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /<title>Notas &lt;v2&gt;<\/title>/);
+  assert.match(html, /Título &lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; 🎯/);
+  assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
+  assert.equal(html.includes("<img"), false, "an unapproved asset is never materialized by export");
+  assert.match(html, /Portada &lt;sintética&gt;/);
 });
 
 test("an unknown revision version refuses export typed on main and tab", async () => {
