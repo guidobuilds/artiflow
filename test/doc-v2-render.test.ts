@@ -313,7 +313,11 @@ test("rendering emits semantic, escaped markup with stable ids for the whole cat
   );
   assert.equal(html.includes("<script"), false, "raw html never survives");
   assert.equal(html.includes('alert("x")'), false, "raw script text never reaches markup unescaped");
-  assert.ok(html.includes('<a href="https://example.test/docs?a=1&amp;b=2" title="Título &lt;b&gt;">'));
+  assert.ok(
+    html.includes(
+      '<a href="https://example.test/docs?a=1&amp;b=2" title="Título &lt;b&gt;" target="_blank" rel="noopener noreferrer">',
+    ),
+  );
   assert.ok(html.includes("<strong><em><s><code>"));
   assert.ok(html.includes("<br>"));
   assert.ok(

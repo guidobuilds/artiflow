@@ -3,6 +3,10 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["test/editor-reservation-focus.test.ts", "test/doc-v2-reservations.test.ts"],
+  "include": [
+    "test/editor-reservation-focus.test.ts",
+    "test/doc-v2-reservations.test.ts",
+    "test/document-links.test.ts"
+  ],
   "exclude": []
 }
