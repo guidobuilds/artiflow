@@ -58,6 +58,7 @@ import {
   textAt,
   type TabRecord,
 } from "../domain/documents/service.ts";
+import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import {
   generationSessionView,
@@ -396,7 +397,14 @@ export function createMcpBackend(
     documentTextAt: async (ownerId: string, artifactId: string, seq: number, tabId?: string) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
-      const resolved = await textAt({ store: documents, artifactStore, artifactId, seq, tabId });
+      const resolved = await textAt({
+        store: documents,
+        artifactStore,
+        artifactId,
+        seq,
+        tabId,
+        applyDocV2Operations: docV2OperationApplier,
+      });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       if ("doc" in resolved.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };

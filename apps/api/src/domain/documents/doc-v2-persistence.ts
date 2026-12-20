@@ -563,3 +563,5 @@ export const createDocV2OperationApplier = (options: DocV2PersistOptions = {}) =
     }
   };
 };
+
+export const docV2OperationApplier = createDocV2OperationApplier();

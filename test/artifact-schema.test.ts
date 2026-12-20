@@ -465,6 +465,7 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentOperations_authorKind_check",
     "documentOperations_result_check",
     "documentOperations_ops_log_check",
+    "documentOperations_doc_v2_provenance_check",
     "documentOperations_surface_check",
     "documentOperations_transactionId_check",
     "documentOperations_sessionId_check",
@@ -841,7 +842,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 36, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 37, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -849,7 +850,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [35, "0035_docs_v2_persistence"],
+    [36, "0036_docs_v2_constraints_hardening"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -1282,4 +1283,30 @@ test("the 0034 migration adds only the docs v2 reader constraints and chains its
       `${table} snapshot carries ${expected}`,
     );
   }
+});
+
+test("the 0036 migration hardens docs v2 provenance, kind and map checks without NULL gaps", () => {
+  const migration = readFileSync(new URL("0036_docs_v2_constraints_hardening.sql", drizzleDir), "utf8");
+  assert.ok(
+    migration.includes(
+      `ADD CONSTRAINT "documentOperations_doc_v2_provenance_check" CHECK (not (jsonb_typeof("ops") = 'object' and coalesce("ops" ->> 'opFormat', '') = 'doc-v2') or ("surface" is not null and "transactionId" is not null and "sessionId" is not null and "incarnation" is not null and "payloadDigest" is not null));`,
+    ),
+    "v2 logs require non-null provenance and payloadDigest",
+  );
+  assert.ok(
+    migration.includes(
+      `ADD CONSTRAINT "documentDrafts_kind_doc_check" CHECK (((("state" ->> 'kind') is null) and ("formatVersion" = 1 or ("formatVersion" = 2 and "state" ? 'scene'))) or (coalesce("state" ->> 'kind', '') = 'doc' and "formatVersion" = 2 and "state" ? 'doc'));`,
+    ),
+    "v2 doc drafts require kind while v1 and scenes stay valid",
+  );
+  assert.equal(
+    (migration.match(/coalesce\(/g) ?? []).length >= 6,
+    true,
+    "map and envelope checks reject missing fields instead of passing NULL",
+  );
+  assert.equal(
+    /^(DELETE|UPDATE|INSERT|TRUNCATE)\b/im.test(migration),
+    false,
+    "constraint hardening only, no data migration",
+  );
 });

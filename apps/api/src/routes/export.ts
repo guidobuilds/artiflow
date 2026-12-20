@@ -16,6 +16,7 @@ import {
 
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
+import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
 
@@ -103,6 +104,7 @@ export function createDocumentExportApp(options: EditingOptions) {
       artifactId: row.id,
       seq: draft.seq,
       tabId,
+      applyDocV2Operations: docV2OperationApplier,
     });
     if (!resolved.ok) {
       if (resolved.reason === "unsupported_document_version")
@@ -115,9 +117,7 @@ export function createDocumentExportApp(options: EditingOptions) {
       return { ok: false, status: 500, error: "artifact_unavailable" };
     }
     const document: VersionedDocumentContent =
-      "doc" in resolved.value
-        ? resolved.value.doc
-        : { formatVersion: 1, text: resolved.value.text };
+      "doc" in resolved.value ? resolved.value.doc : { formatVersion: 1, text: resolved.value.text };
     return { ok: true, document };
   };
 

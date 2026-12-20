@@ -335,7 +335,7 @@ export const documentDrafts = pgTable(
     check("documentDrafts_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
     check(
       "documentDrafts_kind_doc_check",
-      sql`(${sql.identifier("state")} ->> 'kind') is null or ((${sql.identifier("state")} ->> 'kind') = 'doc' and ${sql.identifier("formatVersion")} = 2)`,
+      sql`(((${sql.identifier("state")} ->> 'kind') is null) and (${sql.identifier("formatVersion")} = 1 or (${sql.identifier("formatVersion")} = 2 and ${sql.identifier("state")} ? 'scene'))) or (coalesce(${sql.identifier("state")} ->> 'kind', '') = 'doc' and ${sql.identifier("formatVersion")} = 2 and ${sql.identifier("state")} ? 'doc')`,
     ),
     check("documentDrafts_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
     check("documentDrafts_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
@@ -375,7 +375,11 @@ export const documentOperations = pgTable(
     check("documentOperations_result_check", sql`${sql.identifier("result")} in ('applied', 'rejected')`),
     check(
       "documentOperations_ops_log_check",
-      sql`jsonb_typeof(${sql.identifier("ops")}) = 'array' or (jsonb_typeof(${sql.identifier("ops")}) = 'object' and ${sql.identifier("ops")} ->> 'opFormat' = 'doc-v2' and ${sql.identifier("ops")} ->> 'schemaVersion' = '1' and jsonb_typeof(${sql.identifier("ops")} -> 'ops') = 'array')`,
+      sql`jsonb_typeof(${sql.identifier("ops")}) = 'array' or (jsonb_typeof(${sql.identifier("ops")}) = 'object' and coalesce(${sql.identifier("ops")} ->> 'opFormat', '') = 'doc-v2' and coalesce(${sql.identifier("ops")} ->> 'schemaVersion', '') = '1' and coalesce(jsonb_typeof(${sql.identifier("ops")} -> 'ops'), '') = 'array')`,
+    ),
+    check(
+      "documentOperations_doc_v2_provenance_check",
+      sql`not (jsonb_typeof(${sql.identifier("ops")}) = 'object' and coalesce(${sql.identifier("ops")} ->> 'opFormat', '') = 'doc-v2') or (${sql.identifier("surface")} is not null and ${sql.identifier("transactionId")} is not null and ${sql.identifier("sessionId")} is not null and ${sql.identifier("incarnation")} is not null and ${sql.identifier("payloadDigest")} is not null)`,
     ),
     check(
       "documentOperations_surface_check",
@@ -461,15 +465,15 @@ export const documentConversionMaps = pgTable(
     check("documentConversionMaps_map_object_check", sql`jsonb_typeof(${sql.identifier("map")}) = 'object'`),
     check(
       "documentConversionMaps_map_envelope_check",
-      sql`${sql.identifier("map")} ->> 'formatVersion' = '1' and ${sql.identifier("map")} ->> 'kind' = 'doc-v2-conversion-map' and ${sql.identifier("map")} ->> 'schemaVersion' = '1'`,
+      sql`coalesce(${sql.identifier("map")} ->> 'formatVersion', '') = '1' and coalesce(${sql.identifier("map")} ->> 'kind', '') = 'doc-v2-conversion-map' and coalesce(${sql.identifier("map")} ->> 'schemaVersion', '') = '1'`,
     ),
     check(
       "documentConversionMaps_map_artifactId_check",
-      sql`${sql.identifier("map")} ->> 'artifactId' = ${sql.identifier("artifactId")}`,
+      sql`coalesce(${sql.identifier("map")} ->> 'artifactId', '') = ${sql.identifier("artifactId")}`,
     ),
     check(
       "documentConversionMaps_map_tabs_object_check",
-      sql`jsonb_typeof(${sql.identifier("map")} -> 'tabs') = 'object'`,
+      sql`coalesce(jsonb_typeof(${sql.identifier("map")} -> 'tabs'), '') = 'object'`,
     ),
   ],
 );

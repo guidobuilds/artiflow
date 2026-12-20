@@ -30,6 +30,7 @@ import {
   type SuggestionVerdict,
   type TabRecord,
 } from "../domain/documents/service.ts";
+import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
 import type { createAuth } from "../auth.ts";
 import { canEdit, docGateFor, editingSession, requireEditor, tabIdFromBody, tabIdFromQuery } from "./editing.ts";
 
@@ -210,8 +211,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       formatVersion?: number | null;
     };
   }): Promise<
-    | { ok: true; view: DocumentViewWire }
-    | { ok: false; status: 409 | 500; error: string; formatVersion?: unknown }
+    { ok: true; view: DocumentViewWire } | { ok: false; status: 409 | 500; error: string; formatVersion?: unknown }
   > => {
     const { revision } = input;
     if (revision.id === null || revision.storageKey === null || revision.sha256 === null)
@@ -327,7 +327,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
             sha256: row.sha256,
           };
           if (tabId !== MAIN_TAB_ID) {
-                  const head =
+            const head =
               tab?.currentRevisionId === null || tab === null
                 ? undefined
                 : await revisionRow(db, row.id, tab.currentRevisionId);
@@ -352,9 +352,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
             return c.json(
               {
                 error: publishedView.error,
-                ...(publishedView.formatVersion === undefined
-                  ? {}
-                  : { formatVersion: publishedView.formatVersion }),
+                ...(publishedView.formatVersion === undefined ? {} : { formatVersion: publishedView.formatVersion }),
               },
               publishedView.status,
             );
@@ -425,6 +423,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
       artifactId: row.id,
       seq: sourceSeq,
       tabId,
+      applyDocV2Operations: docV2OperationApplier,
     });
     if (!resolved.ok) {
       if (resolved.reason === "unsupported_document_version")
@@ -524,9 +523,7 @@ export function createSuggestionsApp(options: SuggestionsOptions) {
             ...(decided.expectedFormatVersion === undefined
               ? {}
               : { expectedFormatVersion: decided.expectedFormatVersion }),
-            ...(decided.actualFormatVersion === undefined
-              ? {}
-              : { actualFormatVersion: decided.actualFormatVersion }),
+            ...(decided.actualFormatVersion === undefined ? {} : { actualFormatVersion: decided.actualFormatVersion }),
           },
           409,
         );

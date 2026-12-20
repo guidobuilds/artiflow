@@ -64,11 +64,7 @@ import {
   parseOperationLog,
   readRevisionBytes,
 } from "@artiflow/domain/doc-readers";
-import {
-  DOC_V2_FORMAT_VERSION,
-  validateDocV2State,
-  type DocV2State as DocV2StateValue,
-} from "@artiflow/domain/doc-v2";
+import { DOC_V2_FORMAT_VERSION, validateDocV2State, type DocV2State as DocV2StateValue } from "@artiflow/domain/doc-v2";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
@@ -441,8 +437,7 @@ export type DocV2OperationReplayInput = {
   tabId?: string;
 };
 export type DocV2OperationReplayResult =
-  | { ok: true; state: DocV2StateValue }
-  | { ok: false; reason: string; opIndex?: number };
+  { ok: true; state: DocV2StateValue } | { ok: false; reason: string; opIndex?: number };
 export type DocV2OperationApplier = (
   input: DocV2OperationReplayInput,
 ) => DocV2OperationReplayResult | Promise<DocV2OperationReplayResult>;
@@ -752,7 +747,7 @@ const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftConten
   }
   if (rawVersion === DOC_V2_FORMAT_VERSION) {
     if (state.kind !== "doc") return fail("error", "draft_state_invalid");
-    const validated = validateDocV2State(state, { ...(record.tabId === undefined ? {} : { tabId: record.tabId }) });
+    const validated = validateDocV2State(state, record.tabId === undefined ? {} : { tabId: record.tabId });
     if (!validated.ok) {
       if (validated.error.code === "unsupported_document_version")
         return fail("error", "unsupported_document_version", {
@@ -781,10 +776,10 @@ async function materialise(input: {
     if (!read.ok) return fail(storageKind(read.kind), read.reason);
     const formatVersion = tab.latestSnapshot.formatVersion;
     const parsedVersion = parseDocumentFormatVersion(formatVersion, tab.tabId);
-    if (!parsedVersion.ok)
-      return fail("error", "unsupported_document_version", {
-        ...(parsedVersion.error.formatVersion === undefined ? {} : { formatVersion: parsedVersion.error.formatVersion }),
-      });
+    if (!parsedVersion.ok) {
+      const formatVersion = parsedVersion.error.formatVersion;
+      return fail("error", "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
+    }
     if (rendersScene(kind)) {
       const decoded = decodeMarkdownText(read.value.bytes);
       if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
@@ -799,14 +794,9 @@ async function materialise(input: {
           decoded.error.code === "unsupported_document_version"
             ? "unsupported_document_version"
             : "snapshot_is_not_valid_document",
-          {
-            ...(decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion }),
-          },
+          decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion },
         );
-      content =
-        decoded.value.formatVersion === 1
-          ? { formatVersion: 1, text: decoded.value.text }
-          : decoded.value;
+      content = decoded.value.formatVersion === 1 ? { formatVersion: 1, text: decoded.value.text } : decoded.value;
     }
   } else if (rendersScene(kind)) {
     content = {
@@ -890,10 +880,10 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
     if (!read.ok) return fail(storageKind(read.kind), read.reason);
     formatVersion = snapshot.formatVersion;
     const parsedVersion = parseDocumentFormatVersion(formatVersion, tab.value.tabId);
-    if (!parsedVersion.ok)
-      return fail("error", "unsupported_document_version", {
-        ...(parsedVersion.error.formatVersion === undefined ? {} : { formatVersion: parsedVersion.error.formatVersion }),
-      });
+    if (!parsedVersion.ok) {
+      const formatVersion = parsedVersion.error.formatVersion;
+      return fail("error", "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
+    }
     if (sceneDocument) {
       const decoded = decodeMarkdownText(read.value.bytes);
       if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
@@ -906,9 +896,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
           decoded.error.code === "unsupported_document_version"
             ? "unsupported_document_version"
             : "snapshot_is_not_valid_document",
-          {
-            ...(decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion }),
-          },
+          decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion },
         );
       if (decoded.value.formatVersion === 1) {
         text = decoded.value.text;
@@ -917,8 +905,15 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
       }
     }
   }
-  const contentNow = (): DocumentDraftContent =>
-    doc !== null ? doc : { formatVersion, text };
+  if (seq === 0 && snapshot === null && !sceneDocument) {
+    const historyVersion = draft?.formatVersion ?? tab.value.latestSnapshot?.formatVersion;
+    if (historyVersion !== undefined && historyVersion !== DOCUMENT_FORMAT_VERSION) {
+      if (!isSupportedDocumentFormatVersion(historyVersion))
+        return fail("error", "unsupported_document_version", { formatVersion: historyVersion });
+      return fail("validation", "sequence_not_recorded", { currentSeq: current });
+    }
+  }
+  const contentNow = (): DocumentDraftContent => (doc !== null ? doc : { formatVersion, text });
   let cursor = snapshot?.seqTo ?? 0;
   if (cursor === seq) return ok(openedOf(artifactId, seq, publishedSeq, kind, contentNow()));
   for (const row of await store.readAppliedOperations(artifactId, cursor, seq, tab.value.tabId)) {
@@ -937,16 +932,16 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
         parsedLog.error.code === "unsupported_document_version"
           ? "unsupported_document_version"
           : "recorded_operation_log_invalid",
-        {
-          ...(parsedLog.error.formatVersion === undefined ? {} : { formatVersion: parsedLog.error.formatVersion }),
-        },
+        parsedLog.error.formatVersion === undefined ? {} : { formatVersion: parsedLog.error.formatVersion },
       );
     if (doc !== null) {
       if (parsedLog.value.formatVersion !== 2)
-        return fail("error", "recorded_operation_version_mismatch", { expectedFormatVersion: 2, actualFormatVersion: 1 });
+        return fail("error", "recorded_operation_version_mismatch", {
+          expectedFormatVersion: 2,
+          actualFormatVersion: 1,
+        });
       if (parsedLog.value.ops.length > 0) {
-        if (input.applyDocV2Operations === undefined)
-          return fail("error", "doc_v2_operation_applier_unavailable");
+        if (input.applyDocV2Operations === undefined) return fail("error", "doc_v2_operation_applier_unavailable");
         const replayed = await input.applyDocV2Operations({
           state: doc,
           ops: parsedLog.value.ops,
@@ -954,18 +949,20 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
           ...(tab.value.tabId === undefined ? {} : { tabId: tab.value.tabId }),
         });
         if (!replayed.ok)
-          return fail("error", "recorded_operation_no_longer_applies", {
-            ...(replayed.opIndex === undefined ? {} : { opIndex: replayed.opIndex }),
-          });
+          return fail(
+            "error",
+            "recorded_operation_no_longer_applies",
+            replayed.opIndex === undefined ? {} : { opIndex: replayed.opIndex },
+          );
         doc = replayed.state;
       }
     } else {
       if (parsedLog.value.formatVersion !== 1)
-        return fail("error", "recorded_operation_version_mismatch", { expectedFormatVersion: 1, actualFormatVersion: 2 });
-      const applied = applyDocumentOperations(
-        { formatVersion, text },
-        parsedLog.value.ops as DocumentOperation[],
-      );
+        return fail("error", "recorded_operation_version_mismatch", {
+          expectedFormatVersion: 1,
+          actualFormatVersion: 2,
+        });
+      const applied = applyDocumentOperations({ formatVersion, text }, parsedLog.value.ops as DocumentOperation[]);
       if (!applied.ok) return fail("error", "recorded_operation_no_longer_applies");
       text = applied.value.text;
     }
@@ -2393,10 +2390,10 @@ export async function restoreDocument(input: RestoreDocumentInput): Promise<Docu
   if (!artifact) return fail("not_found", "artifact_not_found");
   if (input.formatVersion !== undefined) {
     const parsed = parseDocumentFormatVersion(input.formatVersion, tabIdOf(input));
-    if (!parsed.ok)
-      return fail("validation", "unsupported_document_version", {
-        ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
-      });
+    if (!parsed.ok) {
+      const formatVersion = parsed.error.formatVersion;
+      return fail("validation", "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
+    }
     if (!rendersScene(kindOf(artifact)) && parsed.value !== DOCUMENT_FORMAT_VERSION)
       return fail("operation_rejected", "version_mismatch", {
         expectedFormatVersion: DOCUMENT_FORMAT_VERSION,

@@ -27,10 +27,16 @@ const stagedMigrations = (): string => {
   cpSync(MIGRATIONS, folder, { recursive: true });
   const journalPath = join(folder, "meta", "_journal.json");
   const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
-  journal.entries = journal.entries.filter((entry) => entry.idx !== 34);
+  journal.entries = journal.entries.filter((entry) => entry.idx < 34);
   writeFileSync(journalPath, JSON.stringify(journal));
-  rmSync(join(folder, "0034_docs_v2_readers_constraints.sql"), { force: true });
-  rmSync(join(folder, "meta", "0034_snapshot.json"), { force: true });
+  for (const [sqlName, snapshotName] of [
+    ["0034_docs_v2_readers_constraints.sql", "0034_snapshot.json"],
+    ["0035_docs_v2_persistence.sql", "0035_snapshot.json"],
+    ["0036_docs_v2_constraints_hardening.sql", "0036_snapshot.json"],
+  ] as const) {
+    rmSync(join(folder, sqlName), { force: true });
+    rmSync(join(folder, "meta", snapshotName), { force: true });
+  }
   return folder;
 };
 
@@ -196,9 +202,12 @@ test(
         "23514",
       );
       await pool.query(
-        `insert into "documentOperations" ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey")
-         values ($1, 'main', 5, 1, 'agent', $2, '{"opFormat":"doc-v2","schemaVersion":1,"ops":[]}'::jsonb, 'applied', 'b3-v2-envelope')`,
-        [artifactId, ownerId],
+        `insert into "documentOperations"
+           ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey",
+            "payloadDigest", "surface", "transactionId", "sessionId", "incarnation")
+         values ($1, 'main', 5, 1, 'agent', $2, '{"opFormat":"doc-v2","schemaVersion":1,"ops":[]}'::jsonb, 'applied', 'b3-v2-envelope',
+                 $3, 'mcp', 'doc2-tx:b3', 'b3-session', 'b3-incarnation')`,
+        [artifactId, ownerId, "b".repeat(64)],
       );
     } finally {
       rmSync(staged, { recursive: true, force: true });

@@ -16,6 +16,7 @@ import { readDocStructured } from "@artiflow/domain/doc-readers";
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocV2Store } from "../apps/api/src/adapters/postgres/doc-v2-store.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
+import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import {
   createDocV2OperationApplier,
   persistDocV2DocumentBatch,
@@ -62,10 +63,15 @@ const stagedBeforePersistence = (): string => {
   cpSync(MIGRATIONS, folder, { recursive: true });
   const journalPath = join(folder, "meta", "_journal.json");
   const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
-  journal.entries = journal.entries.filter((entry) => entry.idx !== 35);
+  journal.entries = journal.entries.filter((entry) => entry.idx < 35);
   writeFileSync(journalPath, JSON.stringify(journal));
-  rmSync(join(folder, "0035_docs_v2_persistence.sql"), { force: true });
-  rmSync(join(folder, "meta", "0035_snapshot.json"), { force: true });
+  for (const [sqlName, snapshotName] of [
+    ["0035_docs_v2_persistence.sql", "0035_snapshot.json"],
+    ["0036_docs_v2_constraints_hardening.sql", "0036_snapshot.json"],
+  ] as const) {
+    rmSync(join(folder, sqlName), { force: true });
+    rmSync(join(folder, "meta", snapshotName), { force: true });
+  }
   return folder;
 };
 
@@ -247,12 +253,6 @@ test(
           [artifactId, ownerId, JSON.stringify([{ op: "replace_document", text: "# Documento v1\n" }])],
         );
         await database.pool.query(
-          `insert into "documentOperations"
-             ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey")
-           values ($1, 't2', 2, 1, 'agent', $2, $3::jsonb, 'applied', 'b4-v2-envelope')`,
-          [artifactId, ownerId, JSON.stringify({ opFormat: "doc-v2", schemaVersion: 1, ops: [] })],
-        );
-        await database.pool.query(
           `insert into "documentBlocks"
              ("artifactId", "tabId", "blockId", "kind", "ordinal", "line", "endLine", "hash", "seq", "rev")
            values ($1, 'main', 'b_12345678', 'paragraph', 0, 1, 1, '0123456789abcdef', 1, 1)`,
@@ -278,12 +278,10 @@ test(
            from "documentOperations" where "artifactId" = $1 order by "idempotencyKey"`,
           [artifactId],
         );
-        assert.equal(operations.rows.length, 2);
+        assert.equal(operations.rows.length, 1);
         assert.deepEqual(operations.rows[0]?.ops, [{ op: "replace_document", text: "# Documento v1\n" }]);
         assert.equal(operations.rows[0]?.surface, null);
         assert.equal(operations.rows[0]?.transactionId, null);
-        assert.equal(operations.rows[1]?.surface, null);
-        assert.equal(operations.rows[1]?.sessionId, null);
         const block = await database.pool.query(
           `select "blockId", "hash" from "documentBlocks" where "artifactId" = $1`,
           [artifactId],
@@ -317,6 +315,63 @@ test(
         );
         await expectSqlState(
           database.pool.query(
+            `insert into "documentOperations"
+               ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey")
+             values ($1, 't2', 2, 1, 'agent', $2, '{"opFormat":"doc-v2","schemaVersion":1,"ops":[]}'::jsonb, 'applied', 'b4-v2-missing-provenance')`,
+            [artifactId, ownerId],
+          ),
+          "23514",
+        );
+        await expectSqlState(
+          database.pool.query(
+            `insert into "documentOperations"
+               ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey",
+                "surface", "transactionId", "sessionId", "incarnation")
+             values ($1, 't2', 3, 1, 'agent', $2, '{"opFormat":"doc-v2","schemaVersion":1,"ops":[]}'::jsonb, 'applied', 'b4-v2-missing-digest',
+                     'mcp', 'doc2-tx:x', 'sess', 'inc')`,
+            [artifactId, ownerId],
+          ),
+          "23514",
+        );
+        await expectSqlState(
+          database.pool.query(
+            `insert into "documentOperations"
+               ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey",
+                "payloadDigest", "surface", "transactionId", "sessionId", "incarnation")
+             values ($1, 't2', 4, 1, 'agent', $2, '{"schemaVersion":1,"ops":[]}'::jsonb, 'applied', 'b4-missing-format',
+                     $3, 'mcp', 'doc2-tx:y', 'sess', 'inc')`,
+            [artifactId, ownerId, "c".repeat(64)],
+          ),
+          "23514",
+        );
+        await database.pool.query(
+          `insert into "documentOperations"
+             ("artifactId", "tabId", "seq", "baseSeq", "authorKind", "authorId", "ops", "result", "idempotencyKey",
+              "payloadDigest", "surface", "transactionId", "sessionId", "incarnation")
+           values ($1, 't2', 2, 1, 'agent', $2, '{"opFormat":"doc-v2","schemaVersion":1,"ops":[]}'::jsonb, 'applied', 'b4-v2-valid',
+                   $3, 'mcp', 'doc2-tx:valid', 'sess', 'inc')`,
+          [artifactId, ownerId, "d".repeat(64)],
+        );
+        await expectSqlState(
+          database.pool.query(
+            `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state")
+             values ($1, 'missing-kind', 0, 2, '{"formatVersion":2,"doc":{"type":"doc","attrs":{"schemaVersion":1},"content":[]}}'::jsonb)`,
+            [artifactId],
+          ),
+          "23514",
+        );
+        await database.pool.query(
+          `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state")
+           values ($1, 'design-v2', 0, 2, '{"formatVersion":2,"scene":{"formatVersion":2,"pages":[],"frames":[]}}'::jsonb)`,
+          [artifactId],
+        );
+        await database.pool.query(
+          `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state")
+           values ($1, 'v1-extra', 0, 1, '{"text":"v1"}'::jsonb)`,
+          [artifactId],
+        );
+        await expectSqlState(
+          database.pool.query(
             `insert into "documentV2Requests"
                ("requestKey", "artifactId", "requestDigest", "authorId", "authorKind", "surface", "sessionId", "incarnation", "transactionIds", "result")
              values ('bad-digest', $1, 'not-hex', $2, 'person', 'web', 'sess', 'inc', '[]'::jsonb, '{}'::jsonb)`,
@@ -343,6 +398,26 @@ test(
             },
           },
         };
+        await expectSqlState(
+          database.pool.query(`insert into "documentConversionMaps" ("artifactId", "map") values ($1, '{}'::jsonb)`, [
+            artifactId,
+          ]),
+          "23514",
+        );
+        await expectSqlState(
+          database.pool.query(`insert into "documentConversionMaps" ("artifactId", "map") values ($1, $2::jsonb)`, [
+            artifactId,
+            JSON.stringify({ ...conversionMap, artifactId: undefined }),
+          ]),
+          "23514",
+        );
+        await expectSqlState(
+          database.pool.query(`insert into "documentConversionMaps" ("artifactId", "map") values ($1, $2::jsonb)`, [
+            artifactId,
+            JSON.stringify({ ...conversionMap, tabs: undefined }),
+          ]),
+          "23514",
+        );
         await expectSqlState(
           database.pool.query(`insert into "documentConversionMaps" ("artifactId", "map") values ($1, $2::jsonb)`, [
             artifactId,
@@ -1072,6 +1147,24 @@ test(
                 structured.value.nodes.some((entry) => entry.nodeId === mainId),
                 true,
               );
+            }
+            const backend = createMcpBackend(database, storage.store);
+            const mcpMain = await backend.documentTextAt(ownerId, artifactId, 2, "main");
+            assert.deepEqual(mcpMain, { ok: false, kind: "validation", reason: "version_mismatch" });
+            const mcpTarget = await backend.documentTextAt(ownerId, artifactId, 2, "t2");
+            assert.deepEqual(mcpTarget, { ok: false, kind: "validation", reason: "version_mismatch" });
+            const zeroWithoutSnapshot = await textAt({
+              store: documents,
+              artifactStore: storage.store,
+              artifactId,
+              tabId: "main",
+              seq: 0,
+              applyDocV2Operations: applier,
+            });
+            assert.equal(zeroWithoutSnapshot.ok, false);
+            if (!zeroWithoutSnapshot.ok) {
+              assert.equal(zeroWithoutSnapshot.reason, "sequence_not_recorded");
+              assert.equal(zeroWithoutSnapshot.currentSeq, 2);
             }
             const beforeRestore = await pool.query(
               `select "tabId", "seq", "state", "anchors", "anchorMap" from "documentDrafts" where "artifactId" = $1 order by "tabId"`,

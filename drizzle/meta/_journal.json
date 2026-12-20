@@ -253,6 +253,13 @@
       "when": 1797752487655,
       "tag": "0035_docs_v2_persistence",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797753696381,
+      "tag": "0036_docs_v2_constraints_hardening",
+      "breakpoints": true
     }
   ]
 }
