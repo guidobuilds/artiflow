@@ -8,10 +8,19 @@ import StarterKit from "@tiptap/starter-kit";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
 
+import { isAllowedDocumentHref } from "./document-links.ts";
+
 export const MARKDOWN_DOC_FIELD = "markdown";
 
 export const markdownExtensions = [
-  StarterKit.configure({ underline: false, link: { openOnClick: false } }),
+  StarterKit.configure({
+    underline: false,
+    link: {
+      openOnClick: true,
+      markdownLinks: true,
+      isAllowedUri: (url: string) => isAllowedDocumentHref(url),
+    },
+  }),
   TableKit,
   TaskList,
   TaskItem.configure({ nested: true }),

@@ -97,6 +97,8 @@ import {
 } from "./components/editor/document-reading.ts";
 import { DocumentEmptyPlaceholder, DocumentLoadingColumn } from "./components/editor/document-states.tsx";
 import { linkShortcut } from "./components/editor/editor-actions.ts";
+import { documentLinkNavigation } from "./components/editor/document-link-navigation.ts";
+import { markdownClipboard } from "./components/editor/markdown-clipboard.ts";
 import {
   PENDING_PRESENCE_META,
   PendingBlocks,
@@ -1030,6 +1032,11 @@ function DocumentEditor({
       RevealBlocks,
       SuggestionMarks.configure({ blocks: () => suggestionMarkers.current, widget: suggestionWidget }),
       linkShortcut(),
+      documentLinkNavigation({
+        editable: () => !readOnlyRef.current,
+        onCommentMarkerClick: selectThread,
+      }),
+      markdownClipboard({ editable: () => !readOnlyRef.current }),
       selectionCommentShortcut(() => commentShortcut.current()),
       Extension.create({
         name: "commentMarkers",

@@ -44,6 +44,9 @@ import {
   loadDocV2SyncIdentity,
 } from "./doc-v2-local-storage.ts";
 import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
+import { docV2Clipboard } from "./doc-v2-clipboard.ts";
+import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
+import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,
   createDocV2NodeMint,
@@ -528,6 +531,8 @@ export function DocV2EditorPage({
         redo: () => callbacksRef.current.redo(),
         link: () => callbacksRef.current.openLink(),
       }),
+      docV2LinkNavigation({ editable: () => editableNowRef.current }),
+      docV2Clipboard({ editable: () => editableNowRef.current }),
       protectionExtension,
       reservationExtension,
     ],
@@ -1391,6 +1396,20 @@ export function DocV2EditorPage({
     openLinkEditor();
   };
 
+  const openCurrentLink = (): void => {
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return;
+    const href = normalizeLinkHref(linkValue);
+    if (href === null) {
+      setLinkError("Use a relative URL or http, https, or mailto without spaces.");
+      return;
+    }
+    followDocumentLink(currentEditor.view, href);
+    setLinkOpen(false);
+    setLinkError("");
+    currentEditor.view.focus();
+  };
+
   const activeConflict = coordinatorSnapshot.conflicts[0] ?? null;
 
   const onPermissionCheckRef = useRef(onPermissionCheck);
@@ -1851,6 +1870,11 @@ export function DocV2EditorPage({
               }
             }}
           />
+          {normalizeLinkHref(linkValue) === null ? null : (
+            <button type="button" className="docv2-secondary-button" onClick={openCurrentLink}>
+              Open link
+            </button>
+          )}
           <button type="button" className="docv2-primary-button" onClick={() => applyLink(false)}>
             Apply link
           </button>

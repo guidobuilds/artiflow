@@ -29,6 +29,7 @@
     "./document-block-resolve": "./src/document-block-resolve.ts",
     "./document-export": "./src/document-export.ts",
     "./document-operations": "./src/document-operations.ts",
+    "./document-links": "./src/document-links.ts",
     "./doc-v2": "./src/doc-v2.ts",
     "./doc-v2-collab": "./src/doc-v2-collab.ts",
     "./doc-v2-editor": "./src/doc-v2-editor.ts",

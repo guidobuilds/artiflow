@@ -442,7 +442,8 @@ const renderTextMarks = (text: string, marks: readonly DocV2ReadingMark[], ctx: 
     const target = resolveLinkTarget(link.attrs.href, link.attrs.title, text, ctx);
     if (target !== null) {
       const title = link.attrs.title === null ? "" : ` title="${escapeHtml(link.attrs.title)}"`;
-      html = `<a href="${escapeHtml(target)}"${title}>${html}</a>`;
+      const safe = /^(?:https?:\/\/|mailto:)/i.test(target) ? ' target="_blank" rel="noopener noreferrer"' : "";
+      html = `<a href="${escapeHtml(target)}"${title}${safe}>${html}</a>`;
     }
   }
   return html;

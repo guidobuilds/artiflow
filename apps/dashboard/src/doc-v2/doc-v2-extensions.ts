@@ -3,6 +3,8 @@ import { createParagraphNear, newlineInCode, splitBlock } from "@tiptap/pm/comma
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 
+import { DOC_V2_LINK_REL, DOC_V2_LINK_TARGET, docV2LinkHrefAllowed } from "./doc-v2-link-navigation.ts";
+
 const nodeIdAttribute = {
   default: null,
   parseHTML: (element: HTMLElement) => element.getAttribute("data-node-id"),
@@ -497,10 +499,22 @@ const DocV2Link = Mark.create({
     };
   },
   parseHTML() {
-    return [{ tag: "a[href]" }];
+    return [
+      {
+        tag: "a[href]",
+        getAttrs: (element) => {
+          const href = element instanceof HTMLElement ? element.getAttribute("href") : null;
+          return href !== null && docV2LinkHrefAllowed(href) ? null : false;
+        },
+      },
+    ];
   },
   renderHTML({ HTMLAttributes }) {
-    return ["a", mergeAttributes(HTMLAttributes, { rel: "noopener noreferrer nofollow" }), 0];
+    const href = typeof HTMLAttributes.href === "string" ? HTMLAttributes.href : null;
+    if (href === null || !docV2LinkHrefAllowed(href)) {
+      return ["span", mergeAttributes(HTMLAttributes, { href: undefined }), 0];
+    }
+    return ["a", mergeAttributes(HTMLAttributes, { target: DOC_V2_LINK_TARGET, rel: DOC_V2_LINK_REL }), 0];
   },
 });
 
