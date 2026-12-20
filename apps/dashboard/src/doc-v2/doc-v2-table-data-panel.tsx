@@ -225,8 +225,7 @@ export function DocV2TableDataPanel({
     setPasteAnchor(activeCellId);
   }, [activeCellId]);
 
-  const sort: DocV2TableSort | null =
-    sortColumn === "" ? null : { columnKey: sortColumn, direction: sortDirection };
+  const sort: DocV2TableSort | null = sortColumn === "" ? null : { columnKey: sortColumn, direction: sortDirection };
   const activeFilters: DocV2TableFilter[] = filters.map((filter) => ({
     columnKey: filter.columnKey,
     operator: filter.operator,
@@ -301,10 +300,7 @@ export function DocV2TableDataPanel({
     );
   };
 
-  const cellErrorOf = (
-    reason: string | null,
-    message: string | null,
-  ): ReactElement | null =>
+  const cellErrorOf = (reason: string | null, message: string | null): ReactElement | null =>
     reason === null ? null : (
       <span role="alert" data-cell-error={reason} title={message ?? ""} className="docv2-table-panel-cell-error">
         {message}
@@ -319,30 +315,21 @@ export function DocV2TableDataPanel({
         {data.columns.map((column, index) => {
           const entry = entries[index];
           const hasAggregate = entry !== undefined && entry.aggregate !== "none";
-          const content = !hasAggregate
-            ? null
-            : entry.error !== null
-              ? (
-                  <span
-                    role="alert"
-                    data-aggregate-error={entry.error.reason}
-                    title={entry.error.message}
-                    className="docv2-table-panel-cell-error"
-                  >
-                    #ERROR
-                  </span>
-                )
-              : (
-                  <span data-aggregate-value="true">{entry.display}</span>
-                );
+          const content = !hasAggregate ? null : entry.error !== null ? (
+            <span
+              role="alert"
+              data-aggregate-error={entry.error.reason}
+              title={entry.error.message}
+              className="docv2-table-panel-cell-error"
+            >
+              #ERROR
+            </span>
+          ) : (
+            <span data-aggregate-value="true">{entry.display}</span>
+          );
           if (index === 0) {
             return (
-              <th
-                key={column.key}
-                scope="row"
-                data-column-key={column.key}
-                data-aggregate={entry?.aggregate ?? "none"}
-              >
+              <th key={column.key} scope="row" data-column-key={column.key} data-aggregate={entry?.aggregate ?? "none"}>
                 <span className="docv2-table-total-label">{label}</span>
                 {content}
               </th>
@@ -608,9 +595,7 @@ export function DocV2TableDataPanel({
                             value={value}
                             disabled={disabled}
                             onFocus={() => setPasteAnchor(cellId)}
-                            onChange={(event) =>
-                              setDrafts((current) => ({ ...current, [cellId]: event.target.value }))
-                            }
+                            onChange={(event) => setDrafts((current) => ({ ...current, [cellId]: event.target.value }))}
                             onBlur={() => commitCell(cellId, value)}
                             onKeyDown={(event) => commitOnEnter(event, cellId, value)}
                             onPaste={(event) => handleCellPaste(event, cellId)}

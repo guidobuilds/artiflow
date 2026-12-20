@@ -7,22 +7,10 @@ import {
   type DocV2TableNode,
 } from "./doc-v2.ts";
 import { parseDocV2Formula, type DocV2FormulaAst } from "./doc-v2-formula.ts";
-import {
-  buildDocV2TableGrid,
-  docV2TableGridCellAt,
-  type DocV2TableGrid,
-} from "./doc-v2-table-grid.ts";
+import { buildDocV2TableGrid, docV2TableGridCellAt, type DocV2TableGrid } from "./doc-v2-table-grid.ts";
 
 export type DocV2TableFilterOperator =
-  | "contains"
-  | "equals"
-  | "not_equals"
-  | "gt"
-  | "gte"
-  | "lt"
-  | "lte"
-  | "is_empty"
-  | "is_not_empty";
+  "contains" | "equals" | "not_equals" | "gt" | "gte" | "lt" | "lte" | "is_empty" | "is_not_empty";
 
 export type DocV2TableFilter = {
   readonly columnKey: string;
@@ -227,7 +215,8 @@ export const formatDocV2Number = (value: number): string => {
 
 const formatFormulaDisplay = (value: number | null): string => (value === null ? "" : formatDocV2Number(value));
 
-type FormulaResult = { readonly ok: true; readonly value: number | null } | { readonly ok: false; readonly error: DocV2TableDataError };
+type FormulaResult =
+  { readonly ok: true; readonly value: number | null } | { readonly ok: false; readonly error: DocV2TableDataError };
 
 const numericColumnTypes = new Set<DocV2ColumnType>(["number", "formula"]);
 
@@ -268,13 +257,11 @@ const makeEvaluationContext = (
 };
 
 type CellLookup = {
-  readonly entry:
-    | {
-        readonly nodeId: string;
-        readonly isOrigin: boolean;
-        readonly rawText: string;
-      }
-    | null;
+  readonly entry: {
+    readonly nodeId: string;
+    readonly isOrigin: boolean;
+    readonly rawText: string;
+  } | null;
 };
 
 const lookupBaseCell = (context: EvaluationContext, rowIndex: number, columnIndex: number): CellLookup => {
@@ -391,7 +378,7 @@ const evalAst = (context: EvaluationContext, ast: DocV2FormulaAst, rowIndex: num
       const operand = evalAst(context, ast.operand, rowIndex);
       if (!operand.ok) return operand;
       if (operand.value === null) return { ok: true, value: null };
-      return { ok: true, value: ast.op === "-" ? normalizeNumber(-operand.value) ?? 0 : operand.value };
+      return { ok: true, value: ast.op === "-" ? (normalizeNumber(-operand.value) ?? 0) : operand.value };
     }
     case "binary": {
       const left = evalAst(context, ast.left, rowIndex);
@@ -432,7 +419,9 @@ const evalAst = (context: EvaluationContext, ast: DocV2FormulaAst, rowIndex: num
         const scaled = Math.abs(first.value) * factor;
         const roundedValue = (Math.round(scaled + Number.EPSILON) / factor) * Math.sign(first.value);
         const normalized = normalizeNumber(roundedValue);
-        return normalized === null ? { ok: false, error: makeError("invalid_result") } : { ok: true, value: normalized };
+        return normalized === null
+          ? { ok: false, error: makeError("invalid_result") }
+          : { ok: true, value: normalized };
       }
       const reference = ast.args[0];
       if (reference === undefined || reference.kind !== "reference") {
@@ -666,20 +655,13 @@ export function computeDocV2TableData(table: DocV2TableNode, options: DocV2Table
 
   const allRowOffsets = rows.map((_, index) => index);
   const visibleRowIndexSet = new Set(visibleRows.map((row) => row.rowIndex));
-  const visibleRowOffsets = rows
-    .filter((row) => visibleRowIndexSet.has(row.rowIndex))
-    .map((row) => row.rowIndex - 1);
+  const visibleRowOffsets = rows.filter((row) => visibleRowIndexSet.has(row.rowIndex)).map((row) => row.rowIndex - 1);
   const aggregateFor = (rowOffsets: readonly number[]): DocV2TableAggregateResult[] =>
     columns.map((column) => {
       if (column.aggregate === "none") {
         return { columnKey: column.key, aggregate: "none", value: null, display: "", error: null };
       }
-      const outcome = aggregateColumn(
-        context,
-        column.key,
-        column.aggregate as AggregateMode,
-        rowOffsets,
-      );
+      const outcome = aggregateColumn(context, column.key, column.aggregate as AggregateMode, rowOffsets);
       const display =
         outcome.error !== null
           ? "#ERROR"

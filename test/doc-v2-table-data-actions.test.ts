@@ -204,12 +204,20 @@ test("pasting TSV expands rows and columns atomically, skips formula cells and p
   assert.equal(row4?.cells.find((entry) => entry.columnKey === lastColumn.key)?.rawText, "2");
   assert.equal(values.totals.find((entry) => entry.columnKey === "price")?.value, 22);
   const headerText = next.content[0]?.content[3]?.content[0];
-  assert.equal(headerText?.type === "paragraph" && headerText.content[0]?.type === "text" ? headerText.content[0].text : "", lastColumn.label);
+  assert.equal(
+    headerText?.type === "paragraph" && headerText.content[0]?.type === "text" ? headerText.content[0].text : "",
+    lastColumn.label,
+  );
 
   const empty = applyTablePaste(state, tableId, anchor.attrs.nodeId, "");
   assert.equal(empty.ok, false);
   if (!empty.ok) assert.equal(empty.reason, "empty_clipboard");
-  const tooWide = applyTablePaste(state, tableId, anchor.attrs.nodeId, Array.from({ length: 35 }, () => "1").join("\t"));
+  const tooWide = applyTablePaste(
+    state,
+    tableId,
+    anchor.attrs.nodeId,
+    Array.from({ length: 35 }, () => "1").join("\t"),
+  );
   assert.equal(tooWide.ok, false);
   if (!tooWide.ok) assert.equal(tooWide.reason, "limit_exceeded");
 });
@@ -310,9 +318,7 @@ test("MCP set_attrs can update table column aggregates and formulas under valida
         node: { nodeId: table.attrs.nodeId },
         attrs: {
           nodeId: table.attrs.nodeId,
-          columns: columns.map((column) =>
-            column.key === "total" ? { ...column, formula: "[missing] + 1" } : column,
-          ),
+          columns: columns.map((column) => (column.key === "total" ? { ...column, formula: "[missing] + 1" } : column)),
         },
       },
     ],

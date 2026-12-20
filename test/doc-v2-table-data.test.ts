@@ -9,11 +9,7 @@ import {
   type DocV2State,
   type DocV2TableNode,
 } from "@artiflow/domain/doc-v2";
-import {
-  computeDocV2TableData,
-  parseDocV2Tsv,
-  type DocV2TableData,
-} from "@artiflow/domain/doc-v2-table-data";
+import { computeDocV2TableData, parseDocV2Tsv, type DocV2TableData } from "@artiflow/domain/doc-v2-table-data";
 import { renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
 
 let counter = 0;
@@ -34,7 +30,9 @@ const cell = (kind: "tableHeader" | "tableCell", text: string, attrs: Record<str
 const tableState = (
   columns: Record<string, unknown>[],
   rows: string[][],
-  options: { merges?: { row: number; col: number; colSpan?: number; rowSpan?: number; text: string; skip: number }[] } = {},
+  options: {
+    merges?: { row: number; col: number; colSpan?: number; rowSpan?: number; text: string; skip: number }[];
+  } = {},
 ): DocV2State => {
   const merged = new Map<string, { colSpan?: number; rowSpan?: number; text: string }>();
   const skipped = new Set<string>();
@@ -157,19 +155,7 @@ test("evaluates row and column formulas, aggregates, recalculates and reports ev
       column("qty_max", "formula", { formula: "MAX([qty])" }),
     ],
     [
-      [
-        "Item",
-        "Price",
-        "Qty",
-        "Total",
-        "Share",
-        "Ratio",
-        "Items",
-        "Sum",
-        "Avg",
-        "Min",
-        "Max",
-      ],
+      ["Item", "Price", "Qty", "Total", "Share", "Ratio", "Items", "Sum", "Avg", "Min", "Max"],
       ["Café", "10", "2", "", "", "", "", "", "", "", ""],
       ["Té", "5", "4", "", "", "", "", "", "", "", ""],
       ["Agua", "3", "0", "", "", "", "", "", "", "", ""],
@@ -267,11 +253,7 @@ test("filters and sorts rows while subtotals and totals recalculate over the vie
 
 test("sorts typed values deterministically keeping blanks and errors last", () => {
   const state = tableState(
-    [
-      column("n", "number"),
-      column("d", "date"),
-      column("b", "checkbox"),
-    ],
+    [column("n", "number"), column("d", "date"), column("b", "checkbox")],
     [
       ["N", "D", "B"],
       ["2", "2026-01-02", "true"],
@@ -365,13 +347,7 @@ test("parses tab separated clipboard data including quotes and ragged rows", () 
 });
 
 test("schema accepts local column aggregates and rejects unknown ones", () => {
-  const valid = tableState(
-    [column("a", "number", { aggregate: "sum", label: "A" })],
-    [
-      ["A"],
-      ["1"],
-    ],
-  );
+  const valid = tableState([column("a", "number", { aggregate: "sum", label: "A" })], [["A"], ["1"]]);
   assert.equal(tableOf(valid).attrs.columns[0]?.aggregate, "sum");
   const raw = {
     formatVersion: DOC_V2_FORMAT_VERSION,
@@ -382,7 +358,10 @@ test("schema accepts local column aggregates and rejects unknown ones", () => {
       content: [
         {
           type: "table",
-          attrs: { nodeId: id(), columns: [{ key: "a", label: "A", type: "number", formula: null, aggregate: "median" }] },
+          attrs: {
+            nodeId: id(),
+            columns: [{ key: "a", label: "A", type: "number", formula: null, aggregate: "median" }],
+          },
           content: [
             {
               type: "tableRow",
@@ -427,13 +406,7 @@ test("reading output shows computed formula values, errors and total aggregates"
   assert.ok(html.includes('<tfoot><tr class="doc-table-total">'));
   assert.ok(html.includes('data-column-key="amount" data-aggregate="sum"'));
   assert.ok(html.includes('<span data-aggregate-value="true">15</span>'));
-  const typedError = tableState(
-    [column("amount", "number")],
-    [
-      ["Amount"],
-      ["nope"],
-    ],
-  );
+  const typedError = tableState([column("amount", "number")], [["Amount"], ["nope"]]);
   const typedRendered = renderDocV2Reading(typedError);
   assert.equal(typedRendered.ok, true);
   if (typedRendered.ok) assert.ok(typedRendered.value.html.includes('data-cell-error="invalid_number"'));

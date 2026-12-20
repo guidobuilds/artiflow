@@ -416,10 +416,7 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
                     {
                       kind: "paragraph",
                       nodeId: firstNodeId === undefined ? entry.nodeId : register(firstNodeId),
-                      inlines:
-                        dataCell.display === ""
-                          ? []
-                          : [{ kind: "text", text: dataCell.display, marks: [] }],
+                      inlines: dataCell.display === "" ? [] : [{ kind: "text", text: dataCell.display, marks: [] }],
                     },
                   ]
                 : null;

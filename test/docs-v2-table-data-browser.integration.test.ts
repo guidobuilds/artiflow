@@ -461,13 +461,16 @@ const formulaValueInCell = (page: Page, cellId: string) =>
 
 const dispatchPaste = async (page: Page, selector: string, text: string): Promise<void> => {
   await page.locator(selector).focus();
-  await page.evaluate((payload) => {
-    const target = document.querySelector(payload.selector);
-    if (target === null) throw new Error("paste target missing");
-    const data = new DataTransfer();
-    data.setData("text/plain", payload.text);
-    target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-  }, { selector, text });
+  await page.evaluate(
+    (payload) => {
+      const target = document.querySelector(payload.selector);
+      if (target === null) throw new Error("paste target missing");
+      const data = new DataTransfer();
+      data.setData("text/plain", payload.text);
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    },
+    { selector, text },
+  );
 };
 
 test(
@@ -489,8 +492,7 @@ test(
       try {
         await page.locator(`table[data-node-id="${ids.table}"]`).waitFor({ state: "visible", timeout: 10_000 });
         await page.waitForFunction(
-          (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "20",
+          (cellId) => document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "20",
           ids.cTotalA,
           { timeout: 10_000 },
         );
@@ -526,8 +528,7 @@ test(
           assert.equal(cellTextOf(tableOf(state).content[1]?.content[2] as TableCellNode), "4");
         });
         await page.waitForFunction(
-          (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "40",
+          (cellId) => document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "40",
           ids.cTotalA,
           { timeout: 10_000 },
         );
@@ -540,7 +541,10 @@ test(
         await panel.getByLabel("Filter 1 value").fill("20");
         await panel.locator("tbody tr[data-row-node-id]").nth(1).waitFor({ state: "detached", timeout: 5_000 });
         assert.equal(await panel.locator("tbody tr[data-row-node-id]").count(), 1);
-        assert.equal(await panel.locator("tbody tr[data-row-node-id]").first().getAttribute("data-row-node-id"), ids.rowA);
+        assert.equal(
+          await panel.locator("tbody tr[data-row-node-id]").first().getAttribute("data-row-node-id"),
+          ids.rowA,
+        );
         const subtotalRow = panel.locator("tr[data-aggregate-row='subtotal']");
         await subtotalRow.waitFor({ state: "visible", timeout: 5_000 });
         assert.equal(await subtotalRow.locator("[data-column-key='total'] [data-aggregate-value]").textContent(), "40");
@@ -555,18 +559,18 @@ test(
         await panel.getByLabel("Sort direction").selectOption("desc");
         await page.waitForFunction(
           (rowA) =>
-            document.querySelector("table[aria-label='Table data grid'] tbody tr[data-row-node-id]")?.getAttribute(
-              "data-row-node-id",
-            ) === rowA,
+            document
+              .querySelector("table[aria-label='Table data grid'] tbody tr[data-row-node-id]")
+              ?.getAttribute("data-row-node-id") === rowA,
           ids.rowA,
           { timeout: 5_000 },
         );
         await panel.getByLabel("Sort direction").selectOption("asc");
         await page.waitForFunction(
           (rowB) =>
-            document.querySelector("table[aria-label='Table data grid'] tbody tr[data-row-node-id]")?.getAttribute(
-              "data-row-node-id",
-            ) === rowB,
+            document
+              .querySelector("table[aria-label='Table data grid'] tbody tr[data-row-node-id]")
+              ?.getAttribute("data-row-node-id") === rowB,
           ids.rowB,
           { timeout: 5_000 },
         );
@@ -591,9 +595,9 @@ test(
         });
         await page.waitForFunction(
           (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.getAttribute(
-              "data-formula-error",
-            ) === "invalid_number",
+            document
+              .querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)
+              ?.getAttribute("data-formula-error") === "invalid_number",
           ids.cTotalB,
           { timeout: 10_000 },
         );
@@ -602,8 +606,9 @@ test(
         await errorSummary.waitFor({ state: "visible", timeout: 5_000 });
         assert.ok((await errorSummary.textContent())?.includes("calculation error"));
         assert.ok(
-          await totalRow.locator("[data-column-key='total'] [data-aggregate-error]").getAttribute("data-aggregate-error") ===
-            "invalid_number",
+          (await totalRow
+            .locator("[data-column-key='total'] [data-aggregate-error]")
+            .getAttribute("data-aggregate-error")) === "invalid_number",
         );
 
         await panel.getByLabel("Price row 2").fill("5");
@@ -614,8 +619,7 @@ test(
         });
         await errorSummary.waitFor({ state: "detached", timeout: 5_000 });
         await page.waitForFunction(
-          (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "15",
+          (cellId) => document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "15",
           ids.cTotalB,
           { timeout: 10_000 },
         );
@@ -641,8 +645,7 @@ test(
         await notice.waitFor({ state: "visible", timeout: 5_000 });
         assert.ok((await notice.textContent())?.includes("Pasted 6 cells"));
         await page.waitForFunction(
-          (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "8",
+          (cellId) => document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "8",
           ids.cTotalB,
           { timeout: 10_000 },
         );
@@ -666,8 +669,7 @@ test(
           { timeout: 20_000 },
         );
         await page.waitForFunction(
-          (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "40",
+          (cellId) => document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "40",
           ids.cTotalA,
           { timeout: 10_000 },
         );
@@ -683,7 +685,9 @@ test(
           await reopenedTotal.locator("[data-column-key='total'] [data-aggregate-value]").textContent(),
           "54",
         );
-        await reopened.locator(`tr[data-row-node-id="${ids.rowB}"] input[aria-label='Item row 2']`).waitFor({ state: "visible" });
+        await reopened
+          .locator(`tr[data-row-node-id="${ids.rowB}"] input[aria-label='Item row 2']`)
+          .waitFor({ state: "visible" });
         const persisted = await draftState(database, artifactId);
         assert.equal(tableOf(persisted.state).attrs.columns[1]?.aggregate, "sum");
         assert.equal(tableOf(persisted.state).attrs.columns[3]?.formula, "[price] * [qty]");
@@ -706,12 +710,17 @@ test(
           assert.equal(cellTextOf(table.content[1]?.content[3] as TableCellNode), "");
         });
         await page.waitForFunction(
-          (cellId) =>
-            document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "90",
+          (cellId) => document.querySelector(`td[data-node-id="${cellId}"] .docv2-formula-value`)?.textContent === "90",
           ids.cTotalA,
           { timeout: 10_000 },
         );
-        assert.equal(await page.locator(".docv2-notice").textContent().then((value) => value?.includes("skipped 1 formula cell")), true);
+        assert.equal(
+          await page
+            .locator(".docv2-notice")
+            .textContent()
+            .then((value) => value?.includes("skipped 1 formula cell")),
+          true,
+        );
         await waitSaved(page);
       } finally {
         await context.close();

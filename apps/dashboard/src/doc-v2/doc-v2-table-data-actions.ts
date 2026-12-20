@@ -40,7 +40,11 @@ export function findDocV2Table(state: DocV2State, tableId: string): DocV2TableNo
 export function locateDocV2TableCell(
   state: DocV2State,
   cellId: string,
-): { table: DocV2TableNode; grid: ReturnType<typeof buildDocV2TableGrid>; entry: ReturnType<typeof buildDocV2TableGrid>["cells"][number] } | null {
+): {
+  table: DocV2TableNode;
+  grid: ReturnType<typeof buildDocV2TableGrid>;
+  entry: ReturnType<typeof buildDocV2TableGrid>["cells"][number];
+} | null {
   const visit = (node: unknown): DocV2TableNode | null => {
     if (typeof node !== "object" || node === null) return null;
     const entry = node as LooseNode;
@@ -75,11 +79,7 @@ const validateState = (state: DocV2State): BlockActionResult => {
   return { ok: true, value: validated.value };
 };
 
-const setCellText = (
-  cell: DocV2TableCellNode | DocV2TableHeaderNode,
-  text: string,
-  mint: () => string,
-): void => {
+const setCellText = (cell: DocV2TableCellNode | DocV2TableHeaderNode, text: string, mint: () => string): void => {
   const first = cell.content[0] as { attrs?: { nodeId?: string } } | undefined;
   const paragraphId =
     typeof first?.attrs?.nodeId === "string" && first.attrs.nodeId !== "" ? first.attrs.nodeId : mint();
@@ -121,8 +121,7 @@ export function applyTableColumnUpdate(
   const label = patch.label !== undefined ? patch.label : current.label;
   let aggregate: DocV2ColumnAggregate | undefined = current.aggregate;
   if (patch.aggregate !== undefined) {
-    aggregate =
-      patch.aggregate === null || patch.aggregate === "none" ? undefined : patch.aggregate;
+    aggregate = patch.aggregate === null || patch.aggregate === "none" ? undefined : patch.aggregate;
   }
   let alignment = current.alignment;
   if (patch.alignment !== undefined) {
@@ -217,8 +216,7 @@ export function applyTablePaste(
   const emptyParagraph = () => ({ type: "paragraph" as const, attrs: { nodeId: mint() }, content: [] });
   const newCell = (kind: "tableHeader" | "tableCell"): DocV2TableCellNode | DocV2TableHeaderNode =>
     ({ type: kind, attrs: { nodeId: mint() }, content: [emptyParagraph()] }) as
-      | DocV2TableCellNode
-      | DocV2TableHeaderNode;
+      DocV2TableCellNode | DocV2TableHeaderNode;
   const columns = table.attrs.columns.slice();
   const addedColumnDefs: DocV2Column[] = [];
   for (let index = 0; index < addedColumns; index += 1) {
@@ -279,8 +277,11 @@ export function applyTablePaste(
 export function tablePasteNotice(result: Extract<TablePasteResult, { ok: true }>): string {
   const parts = [`Pasted ${result.wrote} cell${result.wrote === 1 ? "" : "s"}`];
   if (result.addedRows > 0 || result.addedColumns > 0) {
-    parts.push(`added ${result.addedRows} row${result.addedRows === 1 ? "" : "s"} and ${result.addedColumns} column${result.addedColumns === 1 ? "" : "s"}`);
+    parts.push(
+      `added ${result.addedRows} row${result.addedRows === 1 ? "" : "s"} and ${result.addedColumns} column${result.addedColumns === 1 ? "" : "s"}`,
+    );
   }
-  if (result.skippedFormula > 0) parts.push(`skipped ${result.skippedFormula} formula cell${result.skippedFormula === 1 ? "" : "s"}`);
+  if (result.skippedFormula > 0)
+    parts.push(`skipped ${result.skippedFormula} formula cell${result.skippedFormula === 1 ? "" : "s"}`);
   return `${parts.join("; ")}.`;
 }
