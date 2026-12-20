@@ -359,6 +359,8 @@ export type DocV2ToolbarProps = {
   tableCellActive?: boolean;
   tableActionDisabled?: (id: TableActionId) => string | undefined;
   onTableAction?: (id: TableActionId) => void;
+  tablePanelOpen?: boolean;
+  onToggleTableData?: () => void;
   returnFocus?: RefObject<HTMLElement | null>;
 };
 
@@ -379,6 +381,8 @@ export function DocV2Toolbar({
   tableCellActive = false,
   tableActionDisabled,
   onTableAction,
+  tablePanelOpen = false,
+  onToggleTableData,
   returnFocus,
 }: DocV2ToolbarProps) {
   const stop = (event: ReactMouseEvent): void => event.preventDefault();
@@ -506,25 +510,35 @@ export function DocV2Toolbar({
       />
       <ToolbarSeparator />
       {tableCellActive ? (
-        <DropdownMenu
-          label="Table actions"
-          className="docv2-scroll-menu"
-          returnFocus={returnFocus}
-          trigger={<ToolbarButton label="Table actions" icon="grid" chevron disabledReason={disabledReason} />}
-        >
-          {TABLE_ACTION_ITEMS.map((item) => (
-            <DropdownMenuItem
-              key={item.id}
-              disabledReason={disabledReason ?? tableActionDisabled?.(item.id)}
-              onSelect={() => {
-                if (disabledReason !== undefined) return;
-                onTableAction?.(item.id);
-              }}
-            >
-              {item.label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenu>
+        <>
+          <DropdownMenu
+            label="Table actions"
+            className="docv2-scroll-menu"
+            returnFocus={returnFocus}
+            trigger={<ToolbarButton label="Table actions" icon="grid" chevron disabledReason={disabledReason} />}
+          >
+            {TABLE_ACTION_ITEMS.map((item) => (
+              <DropdownMenuItem
+                key={item.id}
+                disabledReason={disabledReason ?? tableActionDisabled?.(item.id)}
+                onSelect={() => {
+                  if (disabledReason !== undefined) return;
+                  onTableAction?.(item.id);
+                }}
+              >
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenu>
+          <ToolbarButton
+            label="Table data"
+            icon="list"
+            pressed={tablePanelOpen}
+            disabledReason={disabledReason}
+            onMouseDown={stop}
+            onClick={onToggleTableData}
+          />
+        </>
       ) : null}
       <div className="docv2-toolbar-insert">
         <DropdownMenu
