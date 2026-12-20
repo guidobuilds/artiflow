@@ -76,6 +76,12 @@ import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
 import { DocV2SyncCoordinator, type DocV2CoordinatorSnapshot } from "./doc-v2-sync-coordinator.ts";
 import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
 import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
+import { useGenerationLive } from "../components/editor/agent-presence.tsx";
+import {
+  DOC_V2_RESERVATION_REFRESH_META,
+  docV2ReservationExtension,
+  type DocV2ReservationInfo,
+} from "./doc-v2-reservations.ts";
 
 const openDocV2SyncClient = (input: Parameters<typeof createDocV2SyncClient>[0]): DocV2SyncClient =>
   createDocV2SyncClient(input);
@@ -264,6 +270,22 @@ export function DocV2EditorPage({
   const titleRenameTimerRef = useRef<number | null>(null);
   const titleRenamePendingRef = useRef<string | null>(null);
   const titleRenameSeqRef = useRef(0);
+  const generationLive = useGenerationLive({
+    artifactId,
+    tabId,
+    enabled: canEdit && !embed,
+    probe: 0,
+    kind: "markdown",
+  });
+  const liveSnapshot = generationLive?.snapshot ?? null;
+  const pendingReservations: readonly DocV2ReservationInfo[] = useMemo(
+    () =>
+      (liveSnapshot?.generation?.reservations ?? [])
+        .filter((entry) => entry.state === "pending")
+        .map((entry) => ({ id: entry.id, label: entry.label, state: entry.state })),
+    [liveSnapshot],
+  );
+  const activeReservationId = liveSnapshot?.generation?.currentIntent?.reservationId ?? null;
   const [initialDocument] = useState<DocumentV2>(initial);
   const editorRef = useRef<Editor | null>(null);
   const editorFocusRef = useRef<HTMLElement | null>(null);
@@ -282,6 +304,12 @@ export function DocV2EditorPage({
   const historyApplyingRef = useRef(false);
   const lastAnnouncementRef = useRef<string | null>(null);
   const protectedNodesRef = useRef<string[]>(initialDocument.protectedNodes);
+  const reservationInfoRef = useRef<{
+    pending: readonly DocV2ReservationInfo[];
+    activeReservationId: string | null;
+  }>({ pending: [], activeReservationId: null });
+  reservationInfoRef.current = { pending: pendingReservations, activeReservationId };
+  const reservationSignature = `${pendingReservations.map((entry) => `${entry.id}:${entry.label}`).join("|")}|${activeReservationId ?? ""}`;
   const selectedBlocksRef = useRef<string[]>([]);
   const editableNowRef = useRef(false);
   const slashStateRef = useRef<SlashState | null>(null);
@@ -433,6 +461,17 @@ export function DocV2EditorPage({
     [],
   );
 
+  const reservationExtension = useMemo(
+    () =>
+      docV2ReservationExtension({
+        reservations: () => reservationInfoRef.current.pending,
+        activeReservationId: () => reservationInfoRef.current.activeReservationId,
+        editable: () => editableNowRef.current,
+        applying: () => applyingEditorRef.current,
+      }),
+    [],
+  );
+
   const extensions = useMemo(
     () => [
       ...docV2EditorExtensions({
@@ -441,8 +480,9 @@ export function DocV2EditorPage({
         link: () => callbacksRef.current.openLink(),
       }),
       protectionExtension,
+      reservationExtension,
     ],
-    [protectionExtension],
+    [protectionExtension, reservationExtension],
   );
 
   const initialEditorContent = useMemo(() => docV2StateToEditorJson(initialDocument.doc), [initialDocument.doc]);
@@ -578,6 +618,12 @@ export function DocV2EditorPage({
       applyingEditorRef.current = false;
     }
   }, [selectedBlocks, protectedNodes, editableNow]);
+
+  useEffect(() => {
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return;
+    currentEditor.view.dispatch(currentEditor.state.tr.setMeta(DOC_V2_RESERVATION_REFRESH_META, true));
+  }, [reservationSignature]);
 
   useEffect(() => {
     if (!readOnlyView) return;
