@@ -1964,6 +1964,14 @@ const serializeImage = (node: DocV2ImageNode, losses: DocV2ConversionLoss[]): st
       detail: { width: attrs.width },
     });
   }
+  if (attrs.link !== undefined && attrs.link !== null) {
+    losses.push({
+      nodeId: attrs.nodeId,
+      kind: "image_link",
+      reason: "link_not_represented_in_gfm",
+      detail: { link: attrs.link },
+    });
+  }
   const alt = escapeInlineTextState(attrs.alt, false, false).text;
   const title = attrs.caption === null ? "" : ` "${escapeTitle(attrs.caption)}"`;
   return `![${alt}](${DOC_V2_IMAGE_LOCATOR_PREFIX}${attrs.sha256}${title})`;
@@ -2096,9 +2104,27 @@ const serializeList = (
     .join("\n");
 };
 
+const serializeTextAlignment = (
+  nodeId: string,
+  alignment: DocV2BlockNode extends infer _T ? "left" | "center" | "right" | undefined : never,
+  losses: DocV2ConversionLoss[],
+): void => {
+  if (alignment === undefined || alignment === "left") return;
+  losses.push({
+    nodeId,
+    kind: "text_alignment",
+    reason: "alignment_not_represented_in_gfm",
+    detail: { alignment },
+  });
+};
+
 const serializeBlock = (node: DocV2BlockNode, losses: DocV2ConversionLoss[]): string => {
-  if (node.type === "paragraph") return serializeInline(node.content, node.attrs.nodeId, losses, false);
+  if (node.type === "paragraph") {
+    serializeTextAlignment(node.attrs.nodeId, node.attrs.alignment, losses);
+    return serializeInline(node.content, node.attrs.nodeId, losses, false);
+  }
   if (node.type === "heading") {
+    serializeTextAlignment(node.attrs.nodeId, node.attrs.alignment, losses);
     const text = serializeInline(node.content, node.attrs.nodeId, losses, false);
     return `${"#".repeat(node.attrs.level)} ${text}`.trimEnd();
   }

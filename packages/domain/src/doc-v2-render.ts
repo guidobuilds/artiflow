@@ -65,8 +65,19 @@ export type DocV2ReadingTableRow = {
 };
 
 export type DocV2ReadingBlock =
-  | { kind: "paragraph"; nodeId: string; inlines: readonly DocV2ReadingInline[] }
-  | { kind: "heading"; nodeId: string; level: number; inlines: readonly DocV2ReadingInline[] }
+  | {
+      kind: "paragraph";
+      nodeId: string;
+      alignment: DocV2ReadingAlignment | null;
+      inlines: readonly DocV2ReadingInline[];
+    }
+  | {
+      kind: "heading";
+      nodeId: string;
+      level: number;
+      alignment: DocV2ReadingAlignment | null;
+      inlines: readonly DocV2ReadingInline[];
+    }
   | { kind: "blockquote"; nodeId: string; blocks: readonly DocV2ReadingBlock[] }
   | { kind: "bulletList"; nodeId: string; items: readonly DocV2ReadingListItem[] }
   | { kind: "orderedList"; nodeId: string; start: number; items: readonly DocV2ReadingListItem[] }
@@ -88,6 +99,7 @@ export type DocV2ReadingBlock =
       caption: string | null;
       width: number | null;
       alignment: DocV2ReadingAlignment | null;
+      link: string | null;
     }
   | { kind: "horizontalRule"; nodeId: string };
 
@@ -318,9 +330,21 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
 
   const blockOf = (node: DocV2BlockNode): DocV2ReadingBlock => {
     const nodeId = register(node.attrs.nodeId);
-    if (node.type === "paragraph") return { kind: "paragraph", nodeId, inlines: inlinesOf(node.content) };
+    if (node.type === "paragraph")
+      return {
+        kind: "paragraph",
+        nodeId,
+        alignment: node.attrs.alignment ?? null,
+        inlines: inlinesOf(node.content),
+      };
     if (node.type === "heading")
-      return { kind: "heading", nodeId, level: node.attrs.level, inlines: inlinesOf(node.content) };
+      return {
+        kind: "heading",
+        nodeId,
+        level: node.attrs.level,
+        alignment: node.attrs.alignment ?? null,
+        inlines: inlinesOf(node.content),
+      };
     if (node.type === "blockquote") return { kind: "blockquote", nodeId, blocks: node.content.map(blockOf) };
     if (node.type === "bulletList")
       return {
@@ -399,6 +423,7 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
         caption: attrs.caption,
         width: attrs.width,
         alignment: attrs.alignment,
+        link: attrs.link ?? null,
       };
     }
     return { kind: "horizontalRule", nodeId };
@@ -518,14 +543,24 @@ const renderImage = (block: Extract<DocV2ReadingBlock, { kind: "image" }>, ctx: 
     return `<figure${nodeAttrs(block.nodeId)} class="doc-image doc-align-${alignment} doc-image-unavailable" data-image-state="unavailable"><span class="doc-image-placeholder" role="img" aria-label="${escapeHtml(label)}">${escapeHtml(label)}</span>${caption}</figure>`;
   }
   const width = block.width === null ? "" : ` width="${block.width}"`;
-  return `<figure${nodeAttrs(block.nodeId)} class="doc-image doc-align-${alignment}" data-image-state="authorized"><img src="${escapeHtml(src)}" alt="${escapeHtml(block.alt)}"${width}>${caption}</figure>`;
+  const image = `<img src="${escapeHtml(src)}" alt="${escapeHtml(block.alt)}"${width}>`;
+  const linkTarget = block.link === null ? null : safeLinkTarget(block.link, ctx.mode);
+  const linked =
+    linkTarget === null
+      ? image
+      : `<a href="${escapeHtml(linkTarget)}"${/^(?:https?:\/\/|mailto:)/i.test(linkTarget) ? ' target="_blank" rel="noopener noreferrer"' : ""}>${image}</a>`;
+  return `<figure${nodeAttrs(block.nodeId)} class="doc-image doc-align-${alignment}" data-image-state="authorized">${linked}${caption}</figure>`;
 };
 
+const textAlignmentAttrs = (alignment: DocV2ReadingAlignment | null): string =>
+  alignment === null || alignment === "left" ? "" : ` class="doc-align-${alignment}"`;
+
 const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
-  if (block.kind === "paragraph") return `<p${nodeAttrs(block.nodeId)}>${renderInlines(block.inlines, ctx)}</p>`;
+  if (block.kind === "paragraph")
+    return `<p${nodeAttrs(block.nodeId)}${textAlignmentAttrs(block.alignment)}>${renderInlines(block.inlines, ctx)}</p>`;
   if (block.kind === "heading") {
     const tag = `h${block.level}`;
-    return `<${tag}${nodeAttrs(block.nodeId)}>${renderInlines(block.inlines, ctx)}</${tag}>`;
+    return `<${tag}${nodeAttrs(block.nodeId)}${textAlignmentAttrs(block.alignment)}>${renderInlines(block.inlines, ctx)}</${tag}>`;
   }
   if (block.kind === "blockquote")
     return `<blockquote${nodeAttrs(block.nodeId)}>${block.blocks.map((child) => renderBlock(child, ctx)).join("")}</blockquote>`;

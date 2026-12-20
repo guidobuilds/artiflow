@@ -78,6 +78,7 @@ export type DocV2Column = {
 };
 
 export type DocV2ImageAlignment = "left" | "center" | "right";
+export type DocV2TextAlignment = DocV2ImageAlignment;
 
 export type DocV2TextNode = { type: "text"; text: string; marks?: DocV2Mark[] };
 export type DocV2MathInlineNode = { type: "mathInline"; attrs: { nodeId: string; source: string } };
@@ -88,10 +89,14 @@ export type DocV2InternalRefNode = {
 export type DocV2HardBreakNode = { type: "hardBreak" };
 export type DocV2InlineNode = DocV2TextNode | DocV2MathInlineNode | DocV2InternalRefNode | DocV2HardBreakNode;
 
-export type DocV2ParagraphNode = { type: "paragraph"; attrs: { nodeId: string }; content: DocV2InlineNode[] };
+export type DocV2ParagraphNode = {
+  type: "paragraph";
+  attrs: { nodeId: string; alignment?: DocV2TextAlignment };
+  content: DocV2InlineNode[];
+};
 export type DocV2HeadingNode = {
   type: "heading";
-  attrs: { nodeId: string; level: number; titleLink?: boolean };
+  attrs: { nodeId: string; level: number; titleLink?: boolean; alignment?: DocV2TextAlignment };
   content: DocV2InlineNode[];
 };
 export type DocV2BlockquoteNode = { type: "blockquote"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
@@ -146,6 +151,7 @@ export type DocV2ImageNode = {
     caption: string | null;
     width: number | null;
     alignment: DocV2ImageAlignment | null;
+    link?: string;
   };
 };
 
@@ -651,6 +657,19 @@ const BLOCK_NODE_TYPES = new Set([
 ]);
 const CONTEXT_NODE_TYPES = new Set(["listItem", "taskItem", "tableRow", "tableCell", "tableHeader"]);
 
+const parseTextAlignment = (
+  context: ValidationContext,
+  raw: unknown,
+  pointer: string,
+  nodeId: string,
+): DocV2TextAlignment | undefined => {
+  if (raw === undefined || raw === null || raw === "left") return undefined;
+  if (raw !== "center" && raw !== "right") {
+    fail(context, "invalid_attribute", pointer, { nodeId, expected: "left|center|right|null" });
+  }
+  return raw as DocV2TextAlignment;
+};
+
 const parseParagraph = (
   context: ValidationContext,
   node: Record<string, unknown>,
@@ -659,9 +678,14 @@ const parseParagraph = (
 ): DocV2ParagraphNode => {
   checkNodeBudget(context, pointer, undefined, depth);
   assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
-  const { nodeId } = parseAttrs(context, node, pointer, ["nodeId"], true);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "alignment"], true);
+  const alignment = parseTextAlignment(context, attrs.alignment, pointerOf(attrsPointer, "alignment"), nodeId);
   const content = parseInlineContent(context, node.content, pointerOf(pointer, "content"), depth + 1);
-  return { type: "paragraph", attrs: { nodeId }, content };
+  return {
+    type: "paragraph",
+    attrs: { nodeId, ...(alignment === undefined ? {} : { alignment }) },
+    content,
+  };
 };
 
 const parseHeading = (
@@ -672,7 +696,13 @@ const parseHeading = (
 ): DocV2HeadingNode => {
   checkNodeBudget(context, pointer, undefined, depth);
   assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
-  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "level", "titleLink"], true);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(
+    context,
+    node,
+    pointer,
+    ["nodeId", "level", "titleLink", "alignment"],
+    true,
+  );
   const level = attrs.level === undefined ? 1 : attrs.level;
   if (!Number.isSafeInteger(level) || (level as number) < 1 || (level as number) > 6) {
     fail(context, "invalid_attribute", pointerOf(attrsPointer, "level"), { nodeId, expected: "integer 1..6" });
@@ -680,10 +710,16 @@ const parseHeading = (
   if (attrs.titleLink !== undefined && typeof attrs.titleLink !== "boolean") {
     fail(context, "invalid_attribute", pointerOf(attrsPointer, "titleLink"), { nodeId, expected: "boolean" });
   }
+  const alignment = parseTextAlignment(context, attrs.alignment, pointerOf(attrsPointer, "alignment"), nodeId);
   const content = parseInlineContent(context, node.content, pointerOf(pointer, "content"), depth + 1);
   return {
     type: "heading",
-    attrs: { nodeId, level: level as number, ...(attrs.titleLink === true ? { titleLink: true } : {}) },
+    attrs: {
+      nodeId,
+      level: level as number,
+      ...(attrs.titleLink === true ? { titleLink: true } : {}),
+      ...(alignment === undefined ? {} : { alignment }),
+    },
     content,
   };
 };
@@ -928,7 +964,7 @@ const parseImage = (
     context,
     node,
     pointer,
-    ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment"],
+    ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment", "link"],
     true,
   );
   const kind = attrs.kind === undefined ? "asset" : attrs.kind;
@@ -974,9 +1010,66 @@ const parseImage = (
     });
   }
   const alignment = rawAlignment as DocV2ImageAlignment | null;
+  const rawLink = attrs.link;
+  let link: string | null = null;
+  if (rawLink !== undefined && rawLink !== null) {
+    if (typeof rawLink !== "string") {
+      fail(context, "invalid_attribute", pointerOf(attrsPointer, "link"), {
+        nodeId,
+        expected: "relative, http, https or mailto link without whitespace",
+      });
+    }
+    const value = rawLink as string;
+    if (
+      value.length === 0 ||
+      value.length > context.limits.maxLinkBytes ||
+      value !== value.trim() ||
+      /\s/.test(value) ||
+      value.includes("\\") ||
+      value.startsWith("//")
+    ) {
+      fail(context, "invalid_attribute", pointerOf(attrsPointer, "link"), {
+        nodeId,
+        expected: "relative, http, https or mailto link without whitespace",
+      });
+    }
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code <= 0x1f || code === 0x7f) {
+        fail(context, "invalid_attribute", pointerOf(attrsPointer, "link"), {
+          nodeId,
+          expected: "relative, http, https or mailto link without whitespace",
+        });
+      }
+    }
+    const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(value);
+    if (scheme !== null) {
+      const name = (scheme[1] as string).toLowerCase();
+      if (name !== "http" && name !== "https" && name !== "mailto") {
+        fail(context, "invalid_attribute", pointerOf(attrsPointer, "link"), {
+          nodeId,
+          expected: "relative, http, https or mailto link",
+          detail: { scheme: name },
+        });
+      }
+    }
+    link = value;
+  }
   context.images += 1;
   assertLimit(context, "maxImages", context.images, pointer, nodeId);
-  return { type: "image", attrs: { nodeId, kind: "asset", sha256, alt, caption, width, alignment } };
+  return {
+    type: "image",
+    attrs: {
+      nodeId,
+      kind: "asset",
+      sha256,
+      alt,
+      caption,
+      width,
+      alignment,
+      ...(link === null ? {} : { link }),
+    },
+  };
 };
 
 type ParsedFormulaColumn = {
