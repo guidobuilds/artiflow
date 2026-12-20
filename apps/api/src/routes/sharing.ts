@@ -38,7 +38,7 @@ import {
   normalizedLinkOf,
   publicRenderOptionsOf,
   readPublicLinkRow,
-  resolvePublicTab,
+  resolvePublicLinkTab,
   revisionRowForTab,
   selectPublicTab,
   type NormalizedLink,
@@ -829,7 +829,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (!tabSelection.ok) return c.json({ error: "not_found" }, 404, publicHeaders);
     const format = documentExportFormatSchema.safeParse(c.req.query("format"));
     if (!format.success) return c.json({ error: "unknown_format" }, 400, publicHeaders);
-    const result = await resolvePublicTab(deps, link, tabSelection.tabId, { readBytes: true });
+    const result = await resolvePublicLinkTab(deps, link, tabSelection.tabId, { readBytes: true });
     if (!result.ok) return versionRefusal(c, result);
     const title = link.title === null || link.title.trim().length === 0 ? "document" : link.title;
     const publicPdf = async (): Promise<Uint8Array> => {
@@ -921,7 +921,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       return c.json({ error: "not_found" }, 404, publicHeaders);
     const tabSelection = tabOfRequest(c, link);
     if (!tabSelection.ok) return c.json({ error: "not_found" }, 404, publicHeaders);
-    const resolved = await resolvePublicTab(deps, link, tabSelection.tabId, { metaOnly: true });
+    const resolved = await resolvePublicLinkTab(deps, link, tabSelection.tabId, { metaOnly: true });
     if (!resolved.ok) {
       if (resolved.reason === "unsupported_document_version") return versionRefusal(c, resolved);
       return c.json({ error: "not_found" }, 404, publicHeaders);
@@ -963,7 +963,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (wrongKind) return wrongKind;
     const tabSelection = tabOfRequest(c, link);
     if (!tabSelection.ok) return c.json({ error: "not_found" }, 404, publicHeaders);
-    const result = await resolvePublicTab(deps, link, tabSelection.tabId, { metaOnly: true });
+    const result = await resolvePublicLinkTab(deps, link, tabSelection.tabId, { metaOnly: true });
     if (!result.ok) return versionRefusal(c, result);
     if (result.revisionId === null || result.storageKey === null)
       return c.json({ error: "no_current_revision" }, 409, publicHeaders);
@@ -994,7 +994,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const tabSelection = tabOfRequest(c, link);
     if (!tabSelection.ok) return missingRefusal();
     const tabId = tabSelection.tabId;
-    const result = await resolvePublicTab(
+    const result = await resolvePublicLinkTab(
       deps,
       link,
       tabId,

@@ -36,8 +36,10 @@ import {
   publicDocumentOf,
   publicRenderOptionsOf,
   readPublicLinkRow,
+  resolvePublicLinkTab,
   selectPublicTab,
   type NormalizedLink,
+  type PublicTabResult,
 } from "./public-access.ts";
 import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
@@ -494,6 +496,24 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     };
   };
 
+  const publicShareableFromResult = (
+    result: Extract<PublicTabResult, { ok: true }>,
+  ): GenerationLiveSnapshot["shareable"] => {
+    if (result.formatVersion === 2 && result.doc !== undefined) {
+      return {
+        kind: "markdown",
+        formatVersion: 2,
+        doc: result.doc.doc,
+        text: projectMarkdown(result.doc).markdown,
+        blocks: [],
+      };
+    }
+    if (result.formatVersion === 1 && typeof result.text === "string") {
+      return { kind: "markdown", formatVersion: 1, text: result.text, blocks: publicBlocksOf(result.text) };
+    }
+    return null;
+  };
+
   const readPublicSnapshot = async (access: PublicGenerationAccess, tabId: string): Promise<GenerationLiveResult> => {
     const read = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
@@ -506,10 +526,9 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     if (read.value.generation === null) return generationOk(snapshot);
     const kind = read.value.generation.kind;
     if (kind === "markdown") {
-      const projection = await publicMarkdownProjectionOf(access.artifactId, tabId, read.value.generation.reservations);
-      if (projection.kind === "diverged") return generationFailure("error", "public_projection_unavailable");
-      if (projection.kind === "ok") return generationOk({ ...snapshot, shareable: projection.shareable });
-      const shareable = publicMarkdownFallbackOf(read.value);
+      const resolved = await resolvePublicLinkTab({ db, store, documents }, access.link, tabId, { readBytes: true });
+      if (!resolved.ok) return generationFailure("error", "public_projection_unavailable");
+      const shareable = publicShareableFromResult(resolved);
       if (shareable === null) return generationFailure("error", "public_projection_unavailable");
       return generationOk({ ...snapshot, shareable });
     }

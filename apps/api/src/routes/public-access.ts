@@ -26,7 +26,13 @@ import {
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
-import { MAIN_TAB_ID, isTabId, type DocumentStore, type TabRecord } from "../domain/documents/service.ts";
+import {
+  MAIN_TAB_ID,
+  isTabId,
+  type BlockRecord,
+  type DocumentStore,
+  type TabRecord,
+} from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 
 const TOKEN_BYTES = 32;
@@ -309,6 +315,17 @@ export async function revisionRowForTab(
   }
 }
 
+const reservationsOfPlan = (plan: unknown): readonly GenerationReservation[] => {
+  if (!Array.isArray(plan)) return [];
+  return plan.filter(
+    (entry): entry is GenerationReservation =>
+      isRecord(entry) &&
+      typeof entry.id === "string" &&
+      typeof entry.label === "string" &&
+      (entry.state === "pending" || entry.state === "completed" || entry.state === "withdrawn"),
+  );
+};
+
 export async function readGenerationPlanForTab(
   db: AppDb,
   artifactId: string,
@@ -321,18 +338,93 @@ export async function readGenerationPlanForTab(
       .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, tabId)))
       .limit(1);
     const plan = Array.isArray(rows) ? (rows[0] as { plan?: unknown } | undefined)?.plan : undefined;
-    if (!Array.isArray(plan)) return [];
-    return plan.filter(
-      (entry): entry is GenerationReservation =>
-        isRecord(entry) &&
-        typeof entry.id === "string" &&
-        typeof entry.label === "string" &&
-        (entry.state === "pending" || entry.state === "completed" || entry.state === "withdrawn"),
-    );
+    return reservationsOfPlan(plan);
   } catch {
     return [];
   }
 }
+
+export type PublicGenerationSession = {
+  kind: string;
+  status: string;
+  closedAt: Date | null;
+  updatedAt: Date;
+  shareable: unknown;
+  reservations: readonly GenerationReservation[];
+};
+
+export async function readPublicGenerationSession(
+  db: AppDb,
+  artifactId: string,
+  tabId: string,
+): Promise<PublicGenerationSession | null> {
+  try {
+    const rows = await db
+      .select({
+        kind: generationSessions.kind,
+        status: generationSessions.status,
+        closedAt: generationSessions.closedAt,
+        updatedAt: generationSessions.updatedAt,
+        shareable: generationSessions.shareable,
+        plan: generationSessions.plan,
+      })
+      .from(generationSessions)
+      .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, tabId)))
+      .limit(1);
+    const row = Array.isArray(rows)
+      ? (rows[0] as
+          | {
+              kind?: unknown;
+              status?: unknown;
+              closedAt?: Date | null;
+              updatedAt?: Date;
+              shareable?: unknown;
+              plan?: unknown;
+            }
+          | undefined)
+      : undefined;
+    if (row === undefined || typeof row.kind !== "string" || typeof row.status !== "string") return null;
+    return {
+      kind: row.kind,
+      status: row.status,
+      closedAt: row.closedAt ?? null,
+      updatedAt: row.updatedAt ?? new Date(0),
+      shareable: row.shareable,
+      reservations: reservationsOfPlan(row.plan),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const publishedAfterDate = async (db: AppDb, artifactId: string, since: Date): Promise<boolean> => {
+  try {
+    const rows = await db
+      .select({ createdAt: artifactRevisions.createdAt })
+      .from(artifacts)
+      .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
+      .where(eq(artifacts.id, artifactId))
+      .limit(1);
+    const createdAt = Array.isArray(rows)
+      ? (rows[0] as { createdAt?: Date | string | null } | undefined)?.createdAt
+      : undefined;
+    if (createdAt === undefined || createdAt === null) return false;
+    return new Date(createdAt).getTime() > since.getTime();
+  } catch {
+    return false;
+  }
+};
+
+export const publicGenerationSessionCurrent = async (
+  db: AppDb,
+  artifactId: string,
+  session: PublicGenerationSession,
+): Promise<boolean> => {
+  if (session.kind !== "markdown") return false;
+  if (session.status === "active") return true;
+  const since = session.closedAt ?? session.updatedAt;
+  return !(await publishedAfterDate(db, artifactId, since));
+};
 
 const normalizeDocV2ForPublic = (doc: unknown, reservations: readonly GenerationReservation[]): DocV2State | null => {
   const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc });
@@ -376,6 +468,86 @@ export const publicDocumentOf = (
   if (content.formatVersion === 1) return { formatVersion: 1, text: withoutPendingBlocks(content.text) };
   const projected = normalizeDocV2ForPublic(content.doc, reservations);
   return projected === null ? null : projected;
+};
+
+export type PublicGenerationProjectionContext = {
+  reservations: readonly GenerationReservation[];
+  shareable: unknown;
+};
+
+const collectBlockNodeIds = (node: unknown, into: Set<string>): void => {
+  if (!isRecord(node)) return;
+  const attrs = isRecord(node.attrs) ? node.attrs : null;
+  if (attrs !== null && typeof attrs.nodeId === "string") into.add(attrs.nodeId);
+  if (Array.isArray(node.content)) for (const child of node.content) collectBlockNodeIds(child, into);
+};
+
+const topLevelNodeIdOf = (node: unknown): string | null => {
+  if (!isRecord(node) || !isRecord(node.attrs) || typeof node.attrs.nodeId !== "string") return null;
+  return node.attrs.nodeId;
+};
+
+const projectPublicGenerationDocV2 = (
+  draft: DocV2State,
+  context: PublicGenerationProjectionContext,
+): DocV2State | null => {
+  const shareable = context.shareable;
+  if (!isRecord(shareable) || shareable.formatVersion !== 2 || !isRecord(shareable.doc)) return null;
+  const manifest = validateDocV2State({ formatVersion: 2, kind: "doc", doc: shareable.doc });
+  if (!manifest.ok) return null;
+  const authorized = new Set<string>();
+  collectBlockNodeIds(manifest.value.doc, authorized);
+  const blocked = new Set<string>();
+  for (const reservation of context.reservations) {
+    if (reservation.state === "completed") authorized.add(reservation.id);
+    else blocked.add(reservation.id);
+  }
+  const content: DocV2BlockNode[] = [];
+  for (const node of draft.doc.content) {
+    const nodeId = topLevelNodeIdOf(node);
+    if (nodeId === null) return null;
+    if (blocked.has(nodeId) || !authorized.has(nodeId)) continue;
+    content.push(node);
+  }
+  const stripped = stripPendingDocV2({ content });
+  const checked = validateDocV2State({ formatVersion: 2, kind: "doc", doc: stripped });
+  return checked.ok ? checked.value : null;
+};
+
+const projectPublicGenerationDocV1 = (
+  draft: { formatVersion: 1; text: string },
+  context: PublicGenerationProjectionContext,
+  blocks: readonly BlockRecord[] | null,
+): VersionedDocumentContent | null => {
+  const shareable = context.shareable;
+  if (!isRecord(shareable) || !Array.isArray(shareable.blocks) || blocks === null) return null;
+  const authorized = new Set<string>();
+  for (const entry of shareable.blocks) {
+    if (!isRecord(entry) || typeof entry.blockId !== "string") return null;
+    if (entry.kind !== "pending") authorized.add(entry.blockId);
+  }
+  const blocked = new Set<string>();
+  for (const reservation of context.reservations) {
+    if (reservation.state === "completed") authorized.add(reservation.id);
+    else blocked.add(reservation.id);
+  }
+  const lines = draft.text.split("\n");
+  const rows = blocks
+    .filter((row) => (row.deletedAt ?? null) === null && authorized.has(row.blockId) && !blocked.has(row.blockId))
+    .sort((left, right) => left.ordinal - right.ordinal || left.line - right.line);
+  const parts = rows.map((row) => lines.slice(Math.max(0, row.line - 1), Math.max(row.line, row.endLine)).join("\n"));
+  const text = parts.length === 0 ? "" : `${parts.join("\n\n")}\n`;
+  return { formatVersion: 1, text };
+};
+
+export const publicGenerationDocumentOf = (
+  content: VersionedDocumentContent,
+  context: PublicGenerationProjectionContext,
+  blocks: readonly BlockRecord[] | null = null,
+): VersionedDocumentContent | null => {
+  if (content.formatVersion === 1)
+    return projectPublicGenerationDocV1({ formatVersion: 1, text: content.text }, context, blocks);
+  return projectPublicGenerationDocV2(content, context);
 };
 
 export const publicContentBytesOf = (content: VersionedDocumentContent): Uint8Array =>
@@ -491,7 +663,24 @@ export type ResolveTabDeps = {
   maxBytes?: number;
 };
 
-export type ResolveTabOptions = { readBytes?: boolean; metaOnly?: boolean };
+export type ResolveTabOptions = {
+  readBytes?: boolean;
+  metaOnly?: boolean;
+  publicGeneration?: PublicGenerationProjectionContext;
+};
+
+const readBlocksSafe = async (
+  documents: Pick<DocumentStore, "readDraft" | "readTabs"> & { readBlocks?: DocumentStore["readBlocks"] },
+  artifactId: string,
+  tabId: string,
+): Promise<readonly BlockRecord[] | null> => {
+  if (documents.readBlocks === undefined) return null;
+  try {
+    return (await documents.readBlocks(artifactId, tabId)) ?? null;
+  } catch {
+    return null;
+  }
+};
 
 export async function resolvePublicTab(
   deps: ResolveTabDeps,
@@ -545,7 +734,15 @@ export async function resolvePublicTab(
       if (decoded !== null && decoded.ok) {
         const reservations =
           decoded.value.formatVersion === 2 ? await readGenerationPlanForTab(deps.db, link.artifactId, tabId) : [];
-        const projected = publicDocumentOf(decoded.value, reservations);
+        const projected =
+          options.publicGeneration !== undefined
+            ? publicGenerationDocumentOf(
+                decoded.value,
+                options.publicGeneration,
+                decoded.value.formatVersion === 1 ? await readBlocksSafe(deps.documents, link.artifactId, tabId) : null,
+              )
+            : publicDocumentOf(decoded.value, reservations);
+        if (projected === null && options.publicGeneration !== undefined) return { ok: false, reason: "unavailable" };
         if (projected !== null) {
           const digest = publicContentDigestOf(projected);
           const published = revision ?? (tabId === MAIN_TAB_ID ? mainPublishedFromRow(link.row) : null);
@@ -654,6 +851,29 @@ export async function resolvePublicTab(
   };
 }
 
+export async function resolvePublicLinkTab(
+  deps: ResolveTabDeps,
+  link: NormalizedLink,
+  tabId: string,
+  options: ResolveTabOptions = {},
+): Promise<PublicTabResult> {
+  if (
+    !link.pinned &&
+    rendersInlineMarkdown(link.kind) &&
+    link.row.generationKind !== null &&
+    link.row.generationKind !== undefined
+  ) {
+    const session = await readPublicGenerationSession(deps.db, link.artifactId, tabId);
+    if (session !== null && (await publicGenerationSessionCurrent(deps.db, link.artifactId, session))) {
+      return resolvePublicTab(deps, link, tabId, {
+        ...options,
+        publicGeneration: { reservations: session.reservations, shareable: session.shareable },
+      });
+    }
+  }
+  return resolvePublicTab(deps, link, tabId, options);
+}
+
 export const assetIdsInPublicText = (text: string, artifactId: string): ReadonlySet<string> => {
   const used = new Set<string>();
   const pattern = new RegExp(`/artifact/${artifactId}/asset/([0-9a-f]{64})`, "g");
@@ -724,7 +944,7 @@ export async function publicRenderOptionsOf(
   const assets = new Set<string>();
   for (const tabId of link.allowedTabs) {
     const result =
-      tabId === selectedTab ? selectedResult : await resolvePublicTab(deps, link, tabId, { readBytes: true });
+      tabId === selectedTab ? selectedResult : await resolvePublicLinkTab(deps, link, tabId, { readBytes: true });
     if (!result.ok || result.formatVersion !== 2 || result.doc === undefined) continue;
     const nodeIds = new Set<string>();
     collectDocNodeIds(result.doc, nodeIds);

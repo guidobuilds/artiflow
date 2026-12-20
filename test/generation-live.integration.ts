@@ -691,8 +691,8 @@ test(
     );
     assert.equal(
       publicShareable.text.includes("PRIVADO HUMANO A"),
-      true,
-      "a live public link follows saved human text",
+      false,
+      "public generation stays on delivered sections",
     );
     assert.equal(publicRead.response.headers.get("x-content-type-options"), "nosniff");
     const fragment = await call(app, `/api/share/${link.token}/generation/fragment`);
@@ -702,7 +702,11 @@ test(
     assert.equal(fragmentBody.shareableSeq, publicRead.snapshot.shareableSeq);
     assert.equal((fragmentBody as { current?: boolean }).current, true, "an active session's shareable is current");
     assert.equal(fragmentBody.html.includes("Contenido B compartido"), true);
-    assert.equal(fragmentBody.html.includes("PRIVADO HUMANO A"), true, "the fragment follows the saved human draft");
+    assert.equal(
+      fragmentBody.html.includes("PRIVADO HUMANO A"),
+      false,
+      "the fragment keeps undelivered human text out",
+    );
     assert.equal(fragmentBody.html.includes("[!pending]"), false, "pending reservations never render raw");
     assert.equal((await call(app, `/api/share/not-a-token/generation`)).status, 404);
     assert.equal((await call(app, `/api/share/not-a-token/generation/fragment`)).status, 404);

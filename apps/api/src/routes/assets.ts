@@ -29,7 +29,7 @@ import {
   normalizedLinkOf,
   publicDocumentOf,
   readPublicLinkRow,
-  resolvePublicTab,
+  resolvePublicLinkTab,
   type NormalizedLink,
 } from "./public-access.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -191,7 +191,7 @@ export async function collectPublicAssetDigests(input: {
   if (link.state !== "live" || link.artifactId !== artifactId) return digests;
   const deps = { db, store, documents };
   for (const tabId of link.allowedTabs) {
-    const result = await resolvePublicTab(deps, link, tabId, { readBytes: true });
+    const result = await resolvePublicLinkTab(deps, link, tabId, { readBytes: true });
     if (!result.ok) continue;
     if (result.formatVersion === 2 && result.doc !== undefined) {
       for (const digest of docV2AssetDigests(result.doc)) digests.add(digest);
