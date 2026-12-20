@@ -25,6 +25,7 @@ import {
   validateDocV2CommentAnchor,
   type DocV2CommentAnchor,
 } from "@artiflow/domain/doc-v2-comments";
+import { retargetDocV2CommentAnchor } from "../apps/api/src/domain/comments/doc-v2-comment-support.ts";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const ids = {
@@ -498,4 +499,44 @@ test("reactions toggle, read receipts and mentions stay local and never grant ac
   const body = `Hola ${formatMentionToken("Ana", "user-ana")} y @[Luis](mention:user-luis)`;
   assert.deepEqual(mentionIdsOfCommentBody(body), ["user-ana", "user-luis"]);
   assert.deepEqual(mentionIdsOfCommentBody("sin menciones"), []);
+});
+
+test("retargeting a comment anchor follows a relocated doc-v2 draft anchor", () => {
+  const stored = {
+    kind: DOC_V2_COMMENT_ANCHOR_KIND,
+    tabId: "main",
+    nodeId: ids.paragraph,
+    targetKind: "text",
+    start: 19,
+    end: 26,
+    quotedText: "palabra",
+  };
+  const next = retargetDocV2CommentAnchor(stored, {
+    id: "comment-1",
+    type: "comment",
+    tabId: "main",
+    target: { kind: "text", nodeId: ids.paragraph, start: 25, end: 32 },
+  });
+  assert.deepEqual(next, { ...stored, start: 25, end: 32 });
+  const movedTab = retargetDocV2CommentAnchor(stored, {
+    id: "comment-1",
+    type: "comment",
+    tabId: "notes",
+    target: { kind: "node", nodeId: ids.image },
+  });
+  assert.equal(movedTab?.tabId, "notes");
+  assert.equal(movedTab?.nodeId, ids.image);
+  assert.equal(movedTab?.targetKind, "text");
+  assert.equal(
+    retargetDocV2CommentAnchor(
+      { kind: "block" },
+      {
+        id: "comment-1",
+        type: "comment",
+        tabId: "main",
+        target: { kind: "node", nodeId: ids.image },
+      },
+    ),
+    null,
+  );
 });

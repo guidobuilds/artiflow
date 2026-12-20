@@ -1,5 +1,6 @@
 import { validateDocV2State } from "@artiflow/domain/doc-v2";
 import { buildAnchorMap, validateAnchors, type DocV2Anchor } from "@artiflow/domain/doc-v2-operations";
+import { isDocV2Anchor } from "@artiflow/domain/comment-anchors";
 import {
   docV2DocAnchorOf,
   type DocV2CommentAnchor,
@@ -48,6 +49,20 @@ export const addDocV2CommentAnchor = async (
   }
   await writeDocV2CommentDraftAnchors(db, artifactId, tabId, next, buildAnchorMap(next));
   return true;
+};
+
+export const retargetDocV2CommentAnchor = (stored: unknown, docAnchor: DocV2Anchor): DocV2CommentAnchor | null => {
+  if (!isDocV2Anchor(stored)) return null;
+  const base = { ...stored, tabId: docAnchor.tabId, nodeId: docAnchor.target.nodeId };
+  if (stored.targetKind === "text" && docAnchor.target.kind === "text") {
+    return {
+      ...base,
+      targetKind: "text",
+      start: docAnchor.target.start,
+      end: docAnchor.target.end,
+    };
+  }
+  return base;
 };
 
 export const removeDocV2CommentAnchor = async (db: Query, artifactId: string, commentId: string): Promise<void> => {
