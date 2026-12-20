@@ -325,6 +325,9 @@ export const documentDrafts = pgTable(
     anchorMap: jsonb("anchorMap")
       .notNull()
       .default(sql`'{}'::jsonb`),
+    protectedNodes: jsonb("protectedNodes")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     updatedByUserId: text("updatedByUserId").references(() => user.id, { onDelete: "set null" }),
     updatedAt: date("updatedAt").notNull().defaultNow(),
   },
@@ -339,6 +342,10 @@ export const documentDrafts = pgTable(
     ),
     check("documentDrafts_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
     check("documentDrafts_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
+    check(
+      "documentDrafts_protectedNodes_array_check",
+      sql`jsonb_typeof(${sql.identifier("protectedNodes")}) = 'array'`,
+    ),
   ],
 );
 

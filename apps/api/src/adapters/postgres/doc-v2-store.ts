@@ -11,6 +11,11 @@ import {
 } from "./db/artifact-schema.ts";
 import type { AppDb, Database } from "./db/client.ts";
 import { canonicalJsonValue, type DocV2State } from "@artiflow/domain/doc-v2";
+import {
+  authorizeDocV2Access,
+  authorizeDocV2ProtectionChange,
+  normalizeDocV2Role,
+} from "@artiflow/domain/doc-v2-permissions";
 import type {
   DocV2BatchSummary,
   DocV2CommitInput,
@@ -18,9 +23,11 @@ import type {
   DocV2ConversionMap,
   DocV2ConversionMapStore,
   DocV2PersistenceStore,
+  DocV2ProvenanceLogEntry,
   DocV2RequestRecord,
   DocV2StoredDraft,
 } from "../../domain/documents/doc-v2-persistence.ts";
+import { user } from "./db/schema.ts";
 import type {
   DocV2Anchor as DocV2AnchorType,
   DocV2AnchorMap as DocV2AnchorMapType,
@@ -84,22 +91,33 @@ const readAccessOf = async (
   executor: Queryable,
   artifactId: string,
   authorId: string,
-): Promise<{ exists: boolean; canWrite: boolean }> => {
+): Promise<{ exists: boolean; canWrite: boolean; canRead: boolean; role: string; active: boolean }> => {
   const rows = await executor
     .select({
       ownerId: artifacts.ownerId,
       role: artifactShares.role,
+      status: user.status,
+      banned: user.banned,
     })
     .from(artifacts)
     .leftJoin(
       artifactShares,
       and(eq(artifactShares.artifactId, artifacts.id), eq(artifactShares.sharedWithUserId, authorId)),
     )
+    .leftJoin(user, eq(user.id, authorId))
     .where(and(eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)))
     .limit(1);
   const row = rows[0];
-  if (row === undefined) return { exists: false, canWrite: false };
-  return { exists: true, canWrite: row.ownerId === authorId || row.role === "editor" };
+  if (row === undefined) return { exists: false, canWrite: false, canRead: false, role: "none", active: false };
+  const active = row.status === "active" && row.banned !== true;
+  const role = row.ownerId === authorId ? "owner" : row.role !== null && row.role !== undefined ? row.role : "none";
+  return {
+    exists: true,
+    role,
+    active,
+    canRead: active && role !== "none",
+    canWrite: active && (role === "owner" || role === "editor"),
+  };
 };
 
 const draftRowOf = (row: {
@@ -109,6 +127,7 @@ const draftRowOf = (row: {
   state: unknown;
   anchors: unknown;
   anchorMap: unknown;
+  protectedNodes?: unknown;
 }): DocV2StoredDraft => ({
   tabId: row.tabId,
   seq: row.seq,
@@ -119,6 +138,9 @@ const draftRowOf = (row: {
     row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
       ? (row.anchorMap as DocV2AnchorMapType)
       : {},
+  protectedNodes: Array.isArray(row.protectedNodes)
+    ? row.protectedNodes.filter((value): value is string => typeof value === "string").sort()
+    : [],
 });
 
 const LOCKABLE_ORDER = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
@@ -331,6 +353,7 @@ const updateDraftRows = async (tx: Pick<AppDb, "update">, input: DocV2CommitInpu
         state: tab.state as DocV2State,
         anchors: tab.anchors as DocV2AnchorType[],
         anchorMap: tab.anchorMap,
+        ...(tab.protectedNodes === undefined ? {} : { protectedNodes: tab.protectedNodes }),
         updatedByUserId: input.actor.authorId,
         updatedAt: input.now,
       })
@@ -370,6 +393,7 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           state: documentDrafts.state,
           anchors: documentDrafts.anchors,
           anchorMap: documentDrafts.anchorMap,
+          protectedNodes: documentDrafts.protectedNodes,
         })
         .from(documentDrafts)
         .where(eq(documentDrafts.artifactId, artifactId))
@@ -390,7 +414,15 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           if (artifactRows.length === 0) throw new CommitRollback({ status: "not_found" });
           const access = await readAccessOf(tx, input.artifactId, input.actor.authorId);
           if (!access.exists) throw new CommitRollback({ status: "not_found" });
-          if (!access.canWrite) throw new CommitRollback({ status: "forbidden" });
+          const role = normalizeDocV2Role(access.role);
+          if (!access.canWrite || role === null) throw new CommitRollback({ status: "forbidden" });
+          const permission = authorizeDocV2Access({
+            actor: input.actor,
+            role,
+            mode: "write",
+            ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
+          });
+          if (!permission.ok) throw new CommitRollback({ status: "forbidden" });
 
           const tabRows = await tx
             .select({ tabId: documentTabs.tabId })
@@ -414,6 +446,7 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
                 state: documentDrafts.state,
                 anchors: documentDrafts.anchors,
                 anchorMap: documentDrafts.anchorMap,
+                protectedNodes: documentDrafts.protectedNodes,
               })
               .from(documentDrafts)
               .where(and(eq(documentDrafts.artifactId, input.artifactId), eq(documentDrafts.tabId, tabId)))
@@ -432,6 +465,11 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
             if (row === undefined) throw new CommitRollback({ status: "not_found" });
             currentSeqs[expected.tabId] = row.seq;
             if (row.seq !== expected.seq || row.formatVersion !== 2) stale = true;
+            if (expected.protectedNodes !== undefined) {
+              const currentProtected = [...(row.protectedNodes ?? [])].sort();
+              const expectedProtected = [...expected.protectedNodes].sort();
+              if (canonicalJsonValue(currentProtected) !== canonicalJsonValue(expectedProtected)) stale = true;
+            }
           }
           if (stale) throw new CommitRollback({ status: "concurrent_edit", currentSeqs });
 
@@ -460,6 +498,108 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
         if (caught !== null && typeof caught === "object" && "code" in caught && caught.code === "23505")
           return { status: "failed" };
         return { status: "failed" };
+      }
+    },
+    async readDocV2Log({ artifactId, tabId }): Promise<DocV2ProvenanceLogEntry[]> {
+      const rows = await db
+        .select({
+          artifactId: documentOperations.artifactId,
+          tabId: documentOperations.tabId,
+          seq: documentOperations.seq,
+          baseSeq: documentOperations.baseSeq,
+          authorId: documentOperations.authorId,
+          authorKind: documentOperations.authorKind,
+          surface: documentOperations.surface,
+          transactionId: documentOperations.transactionId,
+          sessionId: documentOperations.sessionId,
+          incarnation: documentOperations.incarnation,
+          payloadDigest: documentOperations.payloadDigest,
+          idempotencyKey: documentOperations.idempotencyKey,
+          ops: documentOperations.ops,
+          result: documentOperations.result,
+          createdAt: documentOperations.createdAt,
+        })
+        .from(documentOperations)
+        .where(eq(documentOperations.artifactId, artifactId))
+        .orderBy(asc(documentOperations.tabId), asc(documentOperations.seq));
+      return rows
+        .filter((row) => tabId === undefined || row.tabId === tabId)
+        .filter((row) => isRecord(row.ops) && row.ops.opFormat === "doc-v2")
+        .filter(
+          (row) =>
+            row.surface !== null &&
+            row.transactionId !== null &&
+            row.sessionId !== null &&
+            row.incarnation !== null &&
+            row.payloadDigest !== null,
+        )
+        .map((row) => ({
+          artifactId: row.artifactId,
+          tabId: row.tabId,
+          seq: row.seq,
+          baseSeq: row.baseSeq,
+          authorId: row.authorId,
+          authorKind: row.authorKind as DocV2ProvenanceLogEntry["authorKind"],
+          surface: row.surface as DocV2ProvenanceLogEntry["surface"],
+          transactionId: row.transactionId as string,
+          sessionId: row.sessionId as string,
+          incarnation: row.incarnation as string,
+          payloadDigest: row.payloadDigest as string,
+          idempotencyKey: row.idempotencyKey,
+          ops: row.ops,
+          result: row.result,
+          createdAt: row.createdAt,
+        }));
+    },
+    async updateDocV2Protection(input) {
+      try {
+        return await db.transaction(async (tx) => {
+          const artifactRows = await tx
+            .select({ id: artifacts.id })
+            .from(artifacts)
+            .where(and(eq(artifacts.id, input.artifactId), isNull(artifacts.deletedAt)))
+            .for("update");
+          if (artifactRows.length === 0) return { status: "not_found" as const };
+          const access = await readAccessOf(tx, input.artifactId, input.actor.authorId);
+          if (!access.exists) return { status: "not_found" as const };
+          const role = normalizeDocV2Role(access.role);
+          if (!access.canWrite || !access.active || role === null) return { status: "forbidden" as const };
+          const permission = authorizeDocV2ProtectionChange({
+            actor: input.actor,
+            role,
+            ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
+          });
+          if (!permission.ok) return { status: "forbidden" as const };
+          const rows = await tx
+            .select({
+              seq: documentDrafts.seq,
+              formatVersion: documentDrafts.formatVersion,
+              protectedNodes: documentDrafts.protectedNodes,
+            })
+            .from(documentDrafts)
+            .where(and(eq(documentDrafts.artifactId, input.artifactId), eq(documentDrafts.tabId, input.tabId)))
+            .for("update");
+          const row = rows[0];
+          if (row === undefined) return { status: "not_found" as const };
+          if (row.formatVersion !== 2) return { status: "failed" as const };
+          if (input.expectedSeq !== undefined && row.seq !== input.expectedSeq)
+            return { status: "concurrent_edit" as const, currentSeq: row.seq };
+          const protectedSet = new Set(
+            Array.isArray(row.protectedNodes)
+              ? row.protectedNodes.filter((value): value is string => typeof value === "string")
+              : [],
+          );
+          for (const nodeId of input.add) protectedSet.add(nodeId);
+          for (const nodeId of input.remove) protectedSet.delete(nodeId);
+          const protectedNodes = [...protectedSet].sort();
+          await tx
+            .update(documentDrafts)
+            .set({ protectedNodes })
+            .where(and(eq(documentDrafts.artifactId, input.artifactId), eq(documentDrafts.tabId, input.tabId)));
+          return { status: "updated" as const, seq: row.seq, protectedNodes };
+        });
+      } catch {
+        return { status: "failed" as const };
       }
     },
     async writeConversionMap({ artifactId, map }) {

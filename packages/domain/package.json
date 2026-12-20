@@ -34,6 +34,7 @@
     "./doc-v2-markdown": "./src/doc-v2-markdown.ts",
     "./doc-v2-operations": "./src/doc-v2-operations.ts",
     "./doc-v2-sync": "./src/doc-v2-sync.ts",
+    "./doc-v2-permissions": "./src/doc-v2-permissions.ts",
     "./doc-v2-v1": "./src/doc-v2-v1.ts",
     "./doc-readers": "./src/doc-readers.ts",
     "./sha256": "./src/sha256.ts",
