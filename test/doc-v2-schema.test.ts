@@ -481,7 +481,7 @@ test("rejects invalid attributes, marks and nesting with nodeId and pointer", ()
       {
         type: "paragraph",
         attrs: { nodeId: textParagraphId },
-        content: [{ type: "text", text: "a", marks: [{ type: "underline" }] }],
+        content: [{ type: "text", text: "a", marks: [{ type: "blink" }] }],
       },
     ]),
     "invalid_mark",

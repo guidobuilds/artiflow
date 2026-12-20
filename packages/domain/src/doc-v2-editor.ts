@@ -35,6 +35,8 @@ export type EditorJsonNode = {
 
 const BLOCK_TYPES_WITH_CONTENT = new Set([
   "blockquote",
+  "callout",
+  "toggle",
   "bulletList",
   "orderedList",
   "listItem",
@@ -57,6 +59,8 @@ const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   paragraph: ["nodeId"],
   heading: ["nodeId", "level", "titleLink"],
   blockquote: ["nodeId"],
+  callout: ["nodeId", "kind", "title"],
+  toggle: ["nodeId", "open", "title"],
   bulletList: ["nodeId"],
   orderedList: ["nodeId", "start"],
   listItem: ["nodeId"],
@@ -73,6 +77,9 @@ const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   image: ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment"],
   mathInline: ["nodeId", "source"],
   internalRef: ["nodeId", "targetNodeId", "label"],
+  date: ["nodeId", "start", "end"],
+  mention: ["nodeId", "label", "userId"],
+  localSelect: ["nodeId", "options", "values", "multiple"],
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -91,7 +98,17 @@ const sortedMarks = (marks: readonly DocV2Mark[] | undefined): DocV2Mark[] | und
       unique.set("link", { type: "link", attrs: { href: mark.attrs.href, title: mark.attrs.title } });
     else unique.set(mark.type, { type: mark.type });
   }
-  const order = ["bold", "italic", "strike", "code", "link"] as const;
+  const order = [
+    "bold",
+    "italic",
+    "underline",
+    "strike",
+    "highlight",
+    "subscript",
+    "superscript",
+    "code",
+    "link",
+  ] as const;
   return order.map((type) => unique.get(type)).filter((mark): mark is DocV2Mark => mark !== undefined);
 };
 
@@ -234,7 +251,13 @@ const blockToEditorJson = (node: unknown): EditorJsonNode => {
   if (type === "mermaidBlock" || type === "mathBlock" || type === "image" || type === "horizontalRule") {
     return { type, attrs };
   }
-  if (type === "mathInline" || type === "internalRef") {
+  if (
+    type === "mathInline" ||
+    type === "internalRef" ||
+    type === "date" ||
+    type === "mention" ||
+    type === "localSelect"
+  ) {
     return { type, attrs };
   }
   if (type === "hardBreak") return { type };
@@ -268,7 +291,16 @@ const markFromEditor = (raw: unknown): DocV2Mark | null => {
     const title = typeof attrs.title === "string" ? attrs.title : null;
     return { type: "link", attrs: { href, title } };
   }
-  if (raw.type === "bold" || raw.type === "italic" || raw.type === "strike" || raw.type === "code") {
+  if (
+    raw.type === "bold" ||
+    raw.type === "italic" ||
+    raw.type === "underline" ||
+    raw.type === "strike" ||
+    raw.type === "highlight" ||
+    raw.type === "subscript" ||
+    raw.type === "superscript" ||
+    raw.type === "code"
+  ) {
     return { type: raw.type };
   }
   return null;
@@ -340,6 +372,40 @@ export function editorJsonToDocV2State(
           nodeId: secureNodeId(attrs.nodeId),
           targetNodeId: typeof attrs.targetNodeId === "string" ? attrs.targetNodeId : "",
           label: typeof attrs.label === "string" ? attrs.label : "",
+        },
+      };
+    }
+    if (node.type === "date") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "date",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          start: typeof attrs.start === "string" ? attrs.start : "",
+          end: typeof attrs.end === "string" ? attrs.end : null,
+        },
+      };
+    }
+    if (node.type === "mention") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "mention",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          label: typeof attrs.label === "string" ? attrs.label : "",
+          userId: typeof attrs.userId === "string" ? attrs.userId : null,
+        },
+      };
+    }
+    if (node.type === "localSelect") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "localSelect",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          options: Array.isArray(attrs.options) ? cloneJson(attrs.options) : [],
+          values: Array.isArray(attrs.values) ? cloneJson(attrs.values) : [],
+          multiple: typeof attrs.multiple === "boolean" ? attrs.multiple : false,
         },
       };
     }
@@ -441,6 +507,20 @@ export function editorJsonToDocV2State(
         }
         const checked = typeof rawAttrs.checked === "boolean" ? rawAttrs.checked : false;
         return { type, attrs: { nodeId: attrs.nodeId, checked }, content };
+      }
+      if (type === "callout") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const kind = typeof rawAttrs.kind === "string" ? rawAttrs.kind : "note";
+        const title = typeof rawAttrs.title === "string" && rawAttrs.title !== "" ? rawAttrs.title : null;
+        return { type, attrs: { nodeId: attrs.nodeId, kind, title }, content };
+      }
+      if (type === "toggle") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const open = typeof rawAttrs.open === "boolean" ? rawAttrs.open : true;
+        const title = typeof rawAttrs.title === "string" && rawAttrs.title !== "" ? rawAttrs.title : "Toggle";
+        return { type, attrs: { nodeId: attrs.nodeId, open, title }, content };
       }
       if (BLOCK_TYPES_WITH_CONTENT.has(type)) {
         const content = convertBlocks(`${pointer}/content`);
@@ -784,6 +864,8 @@ export function diffDocV2States(
     }
     if (
       type === "blockquote" ||
+      type === "callout" ||
+      type === "toggle" ||
       type === "bulletList" ||
       type === "orderedList" ||
       type === "listItem" ||
@@ -815,6 +897,9 @@ export function diffDocV2States(
       type === "horizontalRule" ||
       type === "mathInline" ||
       type === "internalRef" ||
+      type === "date" ||
+      type === "mention" ||
+      type === "localSelect" ||
       type === "hardBreak" ||
       type === "text"
     ) {

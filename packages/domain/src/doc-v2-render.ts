@@ -10,6 +10,7 @@ import {
   type DocV2State,
   type DocV2ValidationError,
 } from "./doc-v2.ts";
+import { docV2DateLabel } from "./doc-v2-rich.ts";
 import { buildDocV2TableGrid } from "./doc-v2-table-grid.ts";
 
 export const DOC_V2_READING_KIND = "doc-v2-reading";
@@ -30,7 +31,10 @@ export type DocV2ReadingInline =
   | { kind: "text"; text: string; marks: readonly DocV2ReadingMark[] }
   | { kind: "mathInline"; nodeId: string; source: string }
   | { kind: "hardBreak" }
-  | DocV2ReadingInternalRef;
+  | DocV2ReadingInternalRef
+  | { kind: "date"; nodeId: string; start: string; end: string | null }
+  | { kind: "mention"; nodeId: string; label: string; userId: string | null }
+  | { kind: "localSelect"; nodeId: string; options: readonly string[]; values: readonly string[]; multiple: boolean };
 
 export type DocV2ReadingListItem = { nodeId: string; blocks: readonly DocV2ReadingBlock[] };
 export type DocV2ReadingTaskItem = {
@@ -68,6 +72,8 @@ export type DocV2ReadingBlock =
   | { kind: "paragraph"; nodeId: string; inlines: readonly DocV2ReadingInline[] }
   | { kind: "heading"; nodeId: string; level: number; inlines: readonly DocV2ReadingInline[] }
   | { kind: "blockquote"; nodeId: string; blocks: readonly DocV2ReadingBlock[] }
+  | { kind: "callout"; nodeId: string; calloutKind: string; title: string | null; blocks: readonly DocV2ReadingBlock[] }
+  | { kind: "toggle"; nodeId: string; open: boolean; title: string; blocks: readonly DocV2ReadingBlock[] }
   | { kind: "bulletList"; nodeId: string; items: readonly DocV2ReadingListItem[] }
   | { kind: "orderedList"; nodeId: string; start: number; items: readonly DocV2ReadingListItem[] }
   | { kind: "taskList"; nodeId: string; items: readonly DocV2ReadingTaskItem[] }
@@ -188,6 +194,28 @@ export const DOC_V2_READING_CSS = `.docv2 *{box-sizing:border-box}
 .docv2 .doc-task-content{flex:1 1 auto;min-width:0}
 .docv2 .doc-task-content>p:first-child{margin-top:0}
 .docv2 .doc-task-content>p:last-child{margin-bottom:0}
+.docv2 u{text-decoration:underline;text-underline-offset:2px}
+.docv2 mark{background:color-mix(in srgb,yellow 45%,transparent);color:inherit;padding:0 .1em;border-radius:2px}
+.docv2 sub,.docv2 sup{font-size:.72em;line-height:0}
+.docv2 .doc-callout{margin:1em 0;padding:.75em 1em;border:1px solid var(--line,GrayText);border-left:4px solid var(--accent-text,LinkText);border-radius:8px;background:var(--surface,Canvas)}
+.docv2 .doc-callout-info{border-left-color:var(--accent-text,LinkText)}
+.docv2 .doc-callout-note{border-left-color:var(--fg-muted,GrayText)}
+.docv2 .doc-callout-warning{border-left-color:orange}
+.docv2 .doc-callout-error{border-left-color:red}
+.docv2 .doc-callout-success{border-left-color:green}
+.docv2 .doc-callout-custom{border-left-color:var(--line-strong,GrayText)}
+.docv2 .doc-callout-title{margin:0 0 .35em;font-weight:600;font-size:.95em}
+.docv2 .doc-callout>p:last-child,.docv2 .doc-callout-body>p:last-child{margin-bottom:0}
+.docv2 .doc-toggle{margin:1em 0;border:1px solid var(--line,GrayText);border-radius:8px;padding:.55em .9em;background:var(--surface,Canvas)}
+.docv2 .doc-toggle>summary{cursor:pointer;font-weight:600;list-style-position:inside}
+.docv2 .doc-toggle-content{margin-top:.5em}
+.docv2 .doc-toggle-content>p:first-child{margin-top:0}
+.docv2 .doc-toggle-content>p:last-child{margin-bottom:0}
+.docv2 .doc-date{font-variant-numeric:tabular-nums;border-bottom:1px dotted var(--line-strong,GrayText)}
+.docv2 .doc-mention{display:inline-block;border-radius:4px;background:var(--surface,Canvas);padding:0 .3em;font-weight:600}
+.docv2 .doc-local-select{display:inline-flex;flex-wrap:wrap;gap:.25em;vertical-align:baseline}
+.docv2 .doc-local-select-value{display:inline-block;border:1px solid var(--line,GrayText);border-radius:999px;padding:0 .5em;font-size:.88em}
+.docv2 .doc-local-select-empty{color:var(--fg-muted,GrayText);font-size:.88em}
 .docv2 table{border-collapse:collapse;margin:1em 0;width:100%}
 .docv2 th,.docv2 td{border:1px solid var(--line-strong,GrayText);padding:6px 10px;text-align:left;vertical-align:top}
 .docv2 th{background:var(--surface,Canvas);font-weight:600}
@@ -303,6 +331,24 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
       register(node.attrs.nodeId);
       return { kind: "mathInline", nodeId: node.attrs.nodeId, source: node.attrs.source };
     }
+    if (node.type === "date") {
+      register(node.attrs.nodeId);
+      return { kind: "date", nodeId: node.attrs.nodeId, start: node.attrs.start, end: node.attrs.end };
+    }
+    if (node.type === "mention") {
+      register(node.attrs.nodeId);
+      return { kind: "mention", nodeId: node.attrs.nodeId, label: node.attrs.label, userId: node.attrs.userId };
+    }
+    if (node.type === "localSelect") {
+      register(node.attrs.nodeId);
+      return {
+        kind: "localSelect",
+        nodeId: node.attrs.nodeId,
+        options: node.attrs.options,
+        values: node.attrs.values,
+        multiple: node.attrs.multiple,
+      };
+    }
     register(node.attrs.nodeId);
     const ref: DocV2ReadingInternalRef = {
       kind: "internalRef",
@@ -322,6 +368,22 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
     if (node.type === "heading")
       return { kind: "heading", nodeId, level: node.attrs.level, inlines: inlinesOf(node.content) };
     if (node.type === "blockquote") return { kind: "blockquote", nodeId, blocks: node.content.map(blockOf) };
+    if (node.type === "callout")
+      return {
+        kind: "callout",
+        nodeId,
+        calloutKind: node.attrs.kind,
+        title: node.attrs.title,
+        blocks: node.content.map(blockOf),
+      };
+    if (node.type === "toggle")
+      return {
+        kind: "toggle",
+        nodeId,
+        open: node.attrs.open,
+        title: node.attrs.title,
+        blocks: node.content.map(blockOf),
+      };
     if (node.type === "bulletList")
       return {
         kind: "bulletList",
@@ -448,7 +510,11 @@ const renderTextMarks = (text: string, marks: readonly DocV2ReadingMark[], ctx: 
   for (const mark of [...nonLink].reverse()) {
     if (mark.type === "bold") html = `<strong>${html}</strong>`;
     else if (mark.type === "italic") html = `<em>${html}</em>`;
+    else if (mark.type === "underline") html = `<u>${html}</u>`;
     else if (mark.type === "strike") html = `<s>${html}</s>`;
+    else if (mark.type === "highlight") html = `<mark>${html}</mark>`;
+    else if (mark.type === "subscript") html = `<sub>${html}</sub>`;
+    else if (mark.type === "superscript") html = `<sup>${html}</sup>`;
     else if (mark.type === "code") html = `<code>${html}</code>`;
   }
   if (link !== undefined && link.type === "link") {
@@ -495,6 +561,27 @@ const renderInline = (inline: DocV2ReadingInline, ctx: RenderContext): string =>
   if (inline.kind === "text") return renderTextMarks(inline.text, inline.marks, ctx);
   if (inline.kind === "hardBreak") return "<br>";
   if (inline.kind === "internalRef") return renderInternalRef(inline, ctx);
+  if (inline.kind === "date") {
+    const datetime = inline.end === null ? inline.start : `${inline.start}/${inline.end}`;
+    return `<time${nodeAttrs(inline.nodeId)} class="doc-date" datetime="${escapeHtml(datetime)}">${escapeHtml(docV2DateLabel(inline.start, inline.end))}</time>`;
+  }
+  if (inline.kind === "mention") {
+    const target = inline.userId === null ? "" : ` data-mention-user-id="${escapeHtml(inline.userId)}"`;
+    return `<span${nodeAttrs(inline.nodeId)} class="doc-mention"${target}>@${escapeHtml(inline.label)}</span>`;
+  }
+  if (inline.kind === "localSelect") {
+    const options = inline.options.map((option) => escapeHtml(option)).join(",");
+    const values =
+      inline.values.length === 0
+        ? `<span class="doc-local-select-empty">No selection</span>`
+        : inline.values
+            .map(
+              (value) =>
+                `<span class="doc-local-select-value" data-value="${escapeHtml(value)}">${escapeHtml(value)}</span>`,
+            )
+            .join("");
+    return `<span${nodeAttrs(inline.nodeId)} class="doc-local-select" role="group" aria-label="Local selection" data-multiple="${inline.multiple}" data-options="${options}">${values}</span>`;
+  }
   const specialized = ctx.options.renderSpecializedInline?.(inline);
   const inner = specialized === undefined || specialized === null ? escapeHtml(inline.source) : specialized;
   return `<span${nodeAttrs(inline.nodeId)} class="doc-math-inline" data-specialized="math-inline">${inner}</span>`;
@@ -529,6 +616,15 @@ const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
   }
   if (block.kind === "blockquote")
     return `<blockquote${nodeAttrs(block.nodeId)}>${block.blocks.map((child) => renderBlock(child, ctx)).join("")}</blockquote>`;
+  if (block.kind === "callout") {
+    const title = block.title === null ? "" : `<p class="doc-callout-title">${escapeHtml(block.title)}</p>`;
+    const label = block.title ?? block.calloutKind;
+    return `<aside${nodeAttrs(block.nodeId)} class="doc-callout doc-callout-${escapeHtml(block.calloutKind)}" role="note" aria-label="${escapeHtml(label)}" data-callout-kind="${escapeHtml(block.calloutKind)}">${title}<div class="doc-callout-body">${block.blocks.map((child) => renderBlock(child, ctx)).join("")}</div></aside>`;
+  }
+  if (block.kind === "toggle") {
+    const open = block.open ? " open" : "";
+    return `<details${nodeAttrs(block.nodeId)} class="doc-toggle"${open}><summary class="doc-toggle-title">${escapeHtml(block.title)}</summary><div class="doc-toggle-content">${block.blocks.map((child) => renderBlock(child, ctx)).join("")}</div></details>`;
+  }
   if (block.kind === "bulletList")
     return `<ul${nodeAttrs(block.nodeId)} class="doc-list">${block.items
       .map(
