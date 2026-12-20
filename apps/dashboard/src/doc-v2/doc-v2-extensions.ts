@@ -25,6 +25,7 @@ const INTERNAL_RENDER_ATTRS = new Set([
   "source",
   "targetNodeId",
   "label",
+  "index",
 ]);
 
 const cleanHTMLAttributes = (
@@ -125,7 +126,7 @@ const DocV2BulletList = Node.create({
   group: "block",
   content: "listItem+",
   addAttributes() {
-    return { nodeId: nodeIdAttribute };
+    return { nodeId: nodeIdAttribute, index: { default: null } };
   },
   parseHTML() {
     return [{ tag: "ul" }];

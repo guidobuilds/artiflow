@@ -57,7 +57,7 @@ const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   paragraph: ["nodeId"],
   heading: ["nodeId", "level", "titleLink"],
   blockquote: ["nodeId"],
-  bulletList: ["nodeId"],
+  bulletList: ["nodeId", "index"],
   orderedList: ["nodeId", "start"],
   listItem: ["nodeId"],
   taskList: ["nodeId"],
@@ -433,6 +433,19 @@ export function editorJsonToDocV2State(
         }
         const checked = typeof rawAttrs.checked === "boolean" ? rawAttrs.checked : false;
         return { type, attrs: { nodeId: attrs.nodeId, checked }, content };
+      }
+      if (type === "bulletList") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const index = rawAttrs.index;
+        return {
+          type,
+          attrs: {
+            nodeId: attrs.nodeId,
+            ...(index === undefined || index === null ? {} : { index: cloneJson(index) }),
+          },
+          content,
+        };
       }
       if (BLOCK_TYPES_WITH_CONTENT.has(type)) {
         const content = convertBlocks(`${pointer}/content`);
