@@ -64,15 +64,18 @@ import {
   type BlockActionResult,
 } from "./doc-v2-actions.ts";
 import {
+  BLOCK_INSERT_ITEMS,
   blockLabelOf,
   editorAriaAttributes,
   filterSlashItems,
-  INSERT_ITEMS,
+  isInlineInsertId,
+  isRichInsertId,
   moveSlashIndex,
   normalizeLinkHref,
   STYLE_ITEMS,
   type InsertItemId,
 } from "./doc-v2-controls.ts";
+import { DocV2RichInsertDialog, type RichInsertPayload } from "./doc-v2-rich.tsx";
 import {
   DocV2Header,
   DocV2InsertTableDialog,
@@ -601,6 +604,11 @@ export function DocV2EditorPage({
   }, []);
   const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
+  const [richDialog, setRichDialog] = useState<
+    | { mode: "block"; afterId: string | null; kind: "callout" | "toggle" }
+    | { mode: "inline"; kind: "date" | "mention" | "localSelect" }
+    | null
+  >(null);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -1647,7 +1655,7 @@ export function DocV2EditorPage({
 
   const insertWithFocus = useCallback(
     (afterId: string | null, kind: InsertItemId): void => {
-      if (!editableNow) return;
+      if (!editableNow || isRichInsertId(kind)) return;
       runAction((state) => insertBlockAfter(state, afterId, kind, { replaceEmpty: true }), { focusNew: true });
     },
     [editableNow, runAction],
@@ -1658,6 +1666,14 @@ export function DocV2EditorPage({
       if (!editableNow) return;
       if (kind === "table") {
         setTableDialog({ afterId });
+        return;
+      }
+      if (isInlineInsertId(kind)) {
+        setRichDialog({ mode: "inline", kind });
+        return;
+      }
+      if (kind === "callout" || kind === "toggle") {
+        setRichDialog({ mode: "block", afterId, kind });
         return;
       }
       insertWithFocus(afterId, kind);
@@ -1686,6 +1702,53 @@ export function DocV2EditorPage({
     runAction((state) => insertTableBlockAfter(state, pending.afterId, { rows, columns }, { replaceEmpty: true }), {
       focusNew: true,
     });
+  };
+
+  const submitRichDialog = (payload: RichInsertPayload): void => {
+    const pending = richDialog;
+    setRichDialog(null);
+    if (pending === null || !editableNow) return;
+    if (pending.mode === "block") {
+      if (payload.kind !== "callout" && payload.kind !== "toggle") return;
+      runAction(
+        (state) =>
+          insertBlockAfter(state, pending.afterId, payload.kind, {
+            replaceEmpty: true,
+            ...(payload.kind === "callout"
+              ? { callout: { kind: payload.calloutKind, title: payload.title } }
+              : { toggle: { title: payload.title, open: payload.open } }),
+          }),
+        { focusNew: true },
+      );
+      return;
+    }
+    const current = editorRef.current;
+    if (current === null || current.isDestroyed) return;
+    if (payload.kind === "date") {
+      current
+        .chain()
+        .focus()
+        .insertContent({ type: "date", attrs: { nodeId: null, start: payload.start, end: payload.end } })
+        .run();
+      return;
+    }
+    if (payload.kind === "mention") {
+      current
+        .chain()
+        .focus()
+        .insertContent({ type: "mention", attrs: { nodeId: null, label: payload.label, userId: payload.userId } })
+        .run();
+      return;
+    }
+    if (payload.kind !== "localSelect") return;
+    current
+      .chain()
+      .focus()
+      .insertContent({
+        type: "localSelect",
+        attrs: { nodeId: null, options: payload.options, values: [], multiple: payload.multiple },
+      })
+      .run();
   };
 
   const slashKey = useCallback(
@@ -1952,7 +2015,11 @@ export function DocV2EditorPage({
         return {
           bold: false,
           italic: false,
+          underline: false,
           strike: false,
+          highlight: false,
+          subscript: false,
+          superscript: false,
           code: false,
           link: false,
           bulletList: false,
@@ -1964,7 +2031,11 @@ export function DocV2EditorPage({
       return {
         bold: current.isActive("bold"),
         italic: current.isActive("italic"),
+        underline: current.isActive("underline"),
         strike: current.isActive("strike"),
+        highlight: current.isActive("highlight"),
+        subscript: current.isActive("subscript"),
+        superscript: current.isActive("superscript"),
         code: current.isActive("code"),
         link: current.isActive("link"),
         bulletList: current.isActive("bulletList"),
@@ -2405,7 +2476,7 @@ export function DocV2EditorPage({
                     </button>
                   }
                 >
-                  {INSERT_ITEMS.map((item) => (
+                  {BLOCK_INSERT_ITEMS.map((item) => (
                     <DropdownMenuItem
                       key={item.id}
                       icon={item.icon}
@@ -2570,6 +2641,17 @@ export function DocV2EditorPage({
           ) : null}
         </div>
       </div>
+      {richDialog !== null && !readOnlyView ? (
+        <DocV2RichInsertDialog
+          kind={richDialog.kind}
+          onInsert={submitRichDialog}
+          onCancel={() => {
+            setRichDialog(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+        />
+      ) : null}
       {tableDialog !== null && !readOnlyView ? (
         <DocV2InsertTableDialog
           onInsert={submitTableDialog}

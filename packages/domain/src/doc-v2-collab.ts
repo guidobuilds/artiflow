@@ -68,7 +68,7 @@ const same = (left: unknown, right: unknown): boolean => canonicalJsonValue(left
 
 const sortedMarks = (marks: unknown): unknown[] => {
   if (!Array.isArray(marks)) return [];
-  const order = ["bold", "italic", "strike", "code", "link"];
+  const order = ["bold", "italic", "underline", "strike", "highlight", "subscript", "superscript", "code", "link"];
   return [...marks]
     .filter((mark): mark is Record<string, unknown> => isRecord(mark) && typeof mark.type === "string")
     .sort((left, right) => order.indexOf(String(left.type)) - order.indexOf(String(right.type)))
@@ -149,6 +149,17 @@ const nodeText = (node: unknown): string => {
     if (node.type === "internalRef" && isRecord(node.attrs)) return String(node.attrs.label ?? "");
     return "";
   }
+  if (node.type === "date") {
+    if (!isRecord(node.attrs)) return "";
+    const start = String(node.attrs.start ?? "");
+    const end = typeof node.attrs.end === "string" ? node.attrs.end : null;
+    return end === null || end === start ? start : `${start} – ${end}`;
+  }
+  if (node.type === "mention") return isRecord(node.attrs) ? String(node.attrs.label ?? "") : "";
+  if (node.type === "localSelect") {
+    if (!isRecord(node.attrs) || !Array.isArray(node.attrs.values)) return "";
+    return node.attrs.values.map((value) => String(value)).join(", ");
+  }
   if (node.type === "codeBlock") {
     const content = Array.isArray(node.content) ? node.content : [];
     return content.map((child) => (isRecord(child) && typeof child.text === "string" ? child.text : "")).join("");
@@ -166,6 +177,8 @@ const attrsEqual = (left: LooseNode, right: LooseNode): boolean => same(nodeAttr
 const CONTAINER_TYPES = new Set([
   "doc",
   "blockquote",
+  "callout",
+  "toggle",
   "bulletList",
   "orderedList",
   "listItem",

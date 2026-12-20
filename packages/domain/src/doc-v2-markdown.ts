@@ -23,6 +23,7 @@ import {
   type DocV2TaskItemNode,
   type DocV2ValidationError,
 } from "./doc-v2.ts";
+import { docV2DateLabel, docV2RichMarkerLine, parseDocV2RichMarker } from "./doc-v2-rich.ts";
 import { buildDocV2TableGrid } from "./doc-v2-table-grid.ts";
 import { documentBlocks, type BlockKind, type DocumentBlock } from "./document-operations.ts";
 import { sha256HexOfBytes } from "./sha256.ts";
@@ -680,7 +681,17 @@ const markKey = (marks: readonly DocV2Mark[]): string =>
     .map((mark) => (mark.type === "link" ? `link:${mark.attrs.href}:${mark.attrs.title ?? ""}` : mark.type))
     .join("|");
 
-const markRank: Record<string, number> = { bold: 0, italic: 1, strike: 2, code: 3, link: 4 };
+const markRank: Record<string, number> = {
+  bold: 0,
+  italic: 1,
+  underline: 2,
+  strike: 3,
+  highlight: 4,
+  subscript: 5,
+  superscript: 6,
+  code: 7,
+  link: 8,
+};
 
 const normalizeMarks = (marks: readonly DocV2Mark[]): DocV2Mark[] => {
   const seen = new Set<string>();
@@ -1305,6 +1316,64 @@ const parseBlockToken = (ctx: ConversionContext, tokens: MdToken[], state: { ind
     return blocks;
   }
   if (token.type === "blockquote_open") {
+    const firstOpen = tokens[state.index + 1];
+    const firstInline = tokens[state.index + 2];
+    const firstClose = tokens[state.index + 3];
+    if (
+      firstOpen?.type === "paragraph_open" &&
+      firstInline?.type === "inline" &&
+      firstClose?.type === "paragraph_close"
+    ) {
+      const plain = plainTextOfInline(firstInline).trim();
+      const marker = plain.includes("\n") ? null : parseDocV2RichMarker(plain);
+      if (marker !== null) {
+        const isCallout = marker.kind === "callout";
+        const richId = allocateNodeId(ctx, "/document/text", line);
+        state.index += 1;
+        if (tokens[state.index]?.type === "paragraph_open" && tokens[state.index + 2]?.type === "paragraph_close") {
+          state.index += 3;
+        }
+        ctx.suppressAnchorMeta += 1;
+        const content = parseBlockSequence(ctx, tokens, state, new Set(["blockquote_close"]));
+        ctx.suppressAnchorMeta -= 1;
+        const close = tokens[state.index];
+        if (close === undefined || close.type !== "blockquote_close") {
+          throwFailure("unsupported_markdown_construct", "/document/text", {
+            tabId: ctx.tabId,
+            line,
+            detail: { construct: "blockquote_close" },
+          });
+        }
+        state.index += 1;
+        if (content.length === 0) {
+          content.push({
+            type: "paragraph",
+            attrs: { nodeId: allocateNodeId(ctx, "/document/text", line) },
+            content: [],
+          });
+        }
+        if (isCallout && marker.kind === "callout") {
+          recordMeta(ctx, richId, "callout", token);
+          return [
+            {
+              type: "callout",
+              attrs: { nodeId: richId, kind: marker.calloutKind, title: marker.title },
+              content,
+            },
+          ];
+        }
+        if (marker.kind === "toggle") {
+          recordMeta(ctx, richId, "toggle", token);
+          return [
+            {
+              type: "toggle",
+              attrs: { nodeId: richId, open: marker.open, title: marker.title },
+              content,
+            },
+          ];
+        }
+      }
+    }
     const nodeId = allocateNodeId(ctx, "/document/text", line);
     state.index += 1;
     ctx.suppressAnchorMeta += 1;
@@ -1550,7 +1619,18 @@ const plainTextOfDocNode = (node: unknown): string => {
   if (typeof record.text === "string") return record.text;
   if (record.type === "mathInline" || record.type === "mathBlock")
     return typeof record.attrs?.source === "string" ? record.attrs.source : "";
-  if (record.type === "internalRef") return typeof record.attrs?.label === "string" ? record.attrs.label : "";
+  if (record.type === "internalRef" || record.type === "mention")
+    return typeof record.attrs?.label === "string" ? record.attrs.label : "";
+  if (record.type === "date") {
+    const attrs = record.attrs as { start?: unknown; end?: unknown } | undefined;
+    const start = typeof attrs?.start === "string" ? attrs.start : "";
+    const end = typeof attrs?.end === "string" ? attrs.end : null;
+    return docV2DateLabel(start, end);
+  }
+  if (record.type === "localSelect") {
+    const attrs = record.attrs as { values?: unknown } | undefined;
+    return Array.isArray(attrs?.values) ? attrs.values.join(", ") : "";
+  }
   if (Array.isArray(record.content)) return record.content.map((child) => plainTextOfDocNode(child)).join("");
   return "";
 };
@@ -1897,6 +1977,19 @@ const serializeInline = (
         if (mark.type === "strike") segment = `~~${segment}~~`;
         else if (mark.type === "italic") segment = `*${segment}*`;
         else if (mark.type === "bold") segment = `**${segment}**`;
+        else if (
+          mark.type === "underline" ||
+          mark.type === "highlight" ||
+          mark.type === "subscript" ||
+          mark.type === "superscript"
+        ) {
+          losses.push({
+            nodeId: parentNodeId,
+            kind: "inline_format",
+            reason: "inline_format_not_gfm",
+            detail: { mark: mark.type },
+          });
+        }
       }
       const link = marks.find((mark) => mark.type === "link");
       if (link !== undefined && link.type === "link") {
@@ -1911,6 +2004,27 @@ const serializeInline = (
     if (node.type === "hardBreak") {
       out += "\\\n";
       lineStart = true;
+      continue;
+    }
+    if (node.type === "date") {
+      losses.push({ nodeId: node.attrs.nodeId, kind: "date", reason: "date_not_gfm" });
+      const escaped = escapeInlineTextState(docV2DateLabel(node.attrs.start, node.attrs.end), table, lineStart);
+      out += escaped.text;
+      lineStart = escaped.lineStart;
+      continue;
+    }
+    if (node.type === "mention") {
+      losses.push({ nodeId: node.attrs.nodeId, kind: "mention", reason: "mention_not_gfm" });
+      const escaped = escapeInlineTextState(`@${node.attrs.label}`, table, lineStart);
+      out += escaped.text;
+      lineStart = escaped.lineStart;
+      continue;
+    }
+    if (node.type === "localSelect") {
+      losses.push({ nodeId: node.attrs.nodeId, kind: "local_select", reason: "local_select_not_gfm" });
+      const escaped = escapeInlineTextState(node.attrs.values.join(", "), table, lineStart);
+      out += escaped.text;
+      lineStart = escaped.lineStart;
       continue;
     }
     if (node.type === "mathInline") {
@@ -2108,6 +2222,15 @@ const serializeBlock = (node: DocV2BlockNode, losses: DocV2ConversionLoss[]): st
       .split("\n")
       .map((line) => (line.length === 0 ? ">" : `> ${line}`))
       .join("\n");
+  }
+  if (node.type === "callout" || node.type === "toggle") {
+    const marker =
+      node.type === "callout"
+        ? docV2RichMarkerLine({ kind: "callout", calloutKind: node.attrs.kind, title: node.attrs.title })
+        : docV2RichMarkerLine({ kind: "toggle", open: node.attrs.open, title: node.attrs.title });
+    const inner = serializeBlockList(node.content, losses);
+    const lines = [marker, ...(inner.length === 0 ? [] : ["", ...inner.split("\n")])];
+    return lines.map((line) => (line.length === 0 ? ">" : `> ${line}`)).join("\n");
   }
   if (node.type === "bulletList") {
     return serializeList(

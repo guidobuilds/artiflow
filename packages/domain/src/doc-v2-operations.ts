@@ -356,8 +356,26 @@ const rewriteInternalRefTarget = (state: DocV2State, oldNodeId: string, newNodeI
   visit(state.doc);
 };
 
-const splitTargetTypes = new Set(["paragraph", "heading", "blockquote", "listItem", "bulletList", "orderedList"]);
-const mergeTargetTypes = new Set(["paragraph", "heading", "blockquote", "listItem", "bulletList", "orderedList"]);
+const splitTargetTypes = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "callout",
+  "toggle",
+  "listItem",
+  "bulletList",
+  "orderedList",
+]);
+const mergeTargetTypes = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "callout",
+  "toggle",
+  "listItem",
+  "bulletList",
+  "orderedList",
+]);
 
 const executeTabOperation = (state: DocV2State, anchors: DocV2Anchor[], op: DocV2TabOperation): OperationOutcome => {
   switch (op.op) {
@@ -566,7 +584,7 @@ const executeTabOperation = (state: DocV2State, anchors: DocV2Anchor[], op: DocV
         return fail({
           reason: "invalid_arguments",
           pointer: "/target",
-          expected: "paragraph, heading, blockquote, listItem or list",
+          expected: "paragraph, heading, blockquote, callout, toggle, listItem or list",
         });
       }
       const newNodeId = assertNodeId(split.newNodeId, "/newNodeId");
@@ -635,7 +653,7 @@ const executeTabOperation = (state: DocV2State, anchors: DocV2Anchor[], op: DocV
         return fail({
           reason: "invalid_arguments",
           pointer: "/target",
-          expected: "paragraph, heading, blockquote, listItem or list",
+          expected: "paragraph, heading, blockquote, callout, toggle, listItem or list",
         });
       }
       if (merge.direction !== "next" && merge.direction !== "previous") {

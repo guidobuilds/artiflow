@@ -315,12 +315,37 @@ export function setBlocksType(state: DocV2State, nodeIds: readonly string[], kin
   return finish(next);
 }
 
-const buildInsertNode = (kind: BlockActionKind | "divider" | "table", mint: () => string): LooseNode => {
+const buildInsertNode = (
+  kind: BlockActionKind | "divider" | "table" | "callout" | "toggle",
+  mint: () => string,
+  options: {
+    callout?: { kind: string; title: string | null };
+    toggle?: { title: string; open: boolean };
+  } = {},
+): LooseNode => {
   const paragraph = (): LooseNode => ({ type: "paragraph", attrs: { nodeId: mint() }, content: [] });
   if (kind === "paragraph") return paragraph();
   const headingLevel = headingLevelOf(kind as BlockActionKind);
   if (headingLevel !== null) return { type: "heading", attrs: { nodeId: mint(), level: headingLevel }, content: [] };
   if (kind === "quote") return { type: "blockquote", attrs: { nodeId: mint() }, content: [paragraph()] };
+  if (kind === "callout") {
+    return {
+      type: "callout",
+      attrs: {
+        nodeId: mint(),
+        kind: options.callout?.kind ?? "info",
+        title: options.callout?.title ?? null,
+      },
+      content: [paragraph()],
+    };
+  }
+  if (kind === "toggle") {
+    return {
+      type: "toggle",
+      attrs: { nodeId: mint(), open: options.toggle?.open ?? true, title: options.toggle?.title ?? "Toggle" },
+      content: [paragraph()],
+    };
+  }
   if (kind === "code") return { type: "codeBlock", attrs: { nodeId: mint(), language: null }, content: [] };
   if (kind === "divider") return { type: "horizontalRule", attrs: { nodeId: mint() } };
   if (kind === "table") {
@@ -355,8 +380,12 @@ const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
 export function insertBlockAfter(
   state: DocV2State,
   afterNodeId: string | null,
-  kind: BlockActionKind | "divider" | "table",
-  options: { replaceEmpty?: boolean } = {},
+  kind: BlockActionKind | "divider" | "table" | "callout" | "toggle",
+  options: {
+    replaceEmpty?: boolean;
+    callout?: { kind: string; title: string | null };
+    toggle?: { title: string; open: boolean };
+  } = {},
 ): BlockActionResult {
   const mint = createDocV2NodeMint(state);
   const blocks = topBlocks(state);
@@ -370,7 +399,7 @@ export function insertBlockAfter(
       replace = true;
     } else insertAt = index + 1;
   }
-  const node = buildInsertNode(kind, mint);
+  const node = buildInsertNode(kind, mint, options);
   const newNodeId = idOf(node);
   if (replace) blocks.splice(insertAt, 1, node);
   else blocks.splice(insertAt, 0, node);

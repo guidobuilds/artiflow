@@ -1,6 +1,14 @@
 import { sha256HexOfUtf8 } from "./sha256.ts";
 
 import {
+  DOC_V2_CALLOUT_KINDS,
+  DOC_V2_MENTION_USER_ID_PATTERN,
+  isDocV2CalendarDate,
+  isDocV2CalloutKind,
+  type DocV2CalloutKind,
+} from "./doc-v2-rich.ts";
+
+import {
   DOC_V2_FORMULA_COLUMN_KEY,
   DOC_V2_FORMULA_MAX_DEPTH,
   DOC_V2_FORMULA_MAX_LENGTH,
@@ -47,7 +55,8 @@ export const DOC_V2_LIMITS = {
   maxLabelBytes: 512,
   maxStringBytes: 4_096,
   maxLinkBytes: 2_048,
-  maxMarksPerText: 8,
+  maxMarksPerText: 12,
+  maxLocalSelectOptions: 32,
   maxOpsPerBatch: 50,
   maxImageWidth: 8_192,
   maxListStart: 1_000_000,
@@ -55,15 +64,21 @@ export const DOC_V2_LIMITS = {
 
 export type DocV2Limits = { -readonly [Key in keyof typeof DOC_V2_LIMITS]: number };
 
-export const DOC_V2_MARK_TYPES = ["bold", "italic", "strike", "code", "link"] as const;
+export const DOC_V2_MARK_TYPES = [
+  "bold",
+  "italic",
+  "underline",
+  "strike",
+  "highlight",
+  "subscript",
+  "superscript",
+  "code",
+  "link",
+] as const;
 export type DocV2MarkType = (typeof DOC_V2_MARK_TYPES)[number];
 
-export type DocV2Mark =
-  | { type: "bold" }
-  | { type: "italic" }
-  | { type: "strike" }
-  | { type: "code" }
-  | { type: "link"; attrs: { href: string; title: string | null } };
+export type DocV2SimpleMarkType = Exclude<DocV2MarkType, "link">;
+export type DocV2Mark = { type: DocV2SimpleMarkType } | { type: "link"; attrs: { href: string; title: string | null } };
 
 export const DOC_V2_COLUMN_TYPES = ["text", "number", "checkbox", "date", "select", "formula"] as const;
 export type DocV2ColumnType = (typeof DOC_V2_COLUMN_TYPES)[number];
@@ -86,7 +101,26 @@ export type DocV2InternalRefNode = {
   attrs: { nodeId: string; targetNodeId: string; label: string };
 };
 export type DocV2HardBreakNode = { type: "hardBreak" };
-export type DocV2InlineNode = DocV2TextNode | DocV2MathInlineNode | DocV2InternalRefNode | DocV2HardBreakNode;
+export type DocV2DateNode = {
+  type: "date";
+  attrs: { nodeId: string; start: string; end: string | null };
+};
+export type DocV2MentionNode = {
+  type: "mention";
+  attrs: { nodeId: string; label: string; userId: string | null };
+};
+export type DocV2LocalSelectNode = {
+  type: "localSelect";
+  attrs: { nodeId: string; options: string[]; values: string[]; multiple: boolean };
+};
+export type DocV2InlineNode =
+  | DocV2TextNode
+  | DocV2MathInlineNode
+  | DocV2InternalRefNode
+  | DocV2DateNode
+  | DocV2MentionNode
+  | DocV2LocalSelectNode
+  | DocV2HardBreakNode;
 
 export type DocV2ParagraphNode = { type: "paragraph"; attrs: { nodeId: string }; content: DocV2InlineNode[] };
 export type DocV2HeadingNode = {
@@ -95,6 +129,16 @@ export type DocV2HeadingNode = {
   content: DocV2InlineNode[];
 };
 export type DocV2BlockquoteNode = { type: "blockquote"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
+export type DocV2CalloutNode = {
+  type: "callout";
+  attrs: { nodeId: string; kind: DocV2CalloutKind; title: string | null };
+  content: DocV2BlockNode[];
+};
+export type DocV2ToggleNode = {
+  type: "toggle";
+  attrs: { nodeId: string; open: boolean; title: string };
+  content: DocV2BlockNode[];
+};
 export type DocV2ListItemNode = { type: "listItem"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
 export type DocV2TaskItemNode = {
   type: "taskItem";
@@ -153,6 +197,8 @@ export type DocV2BlockNode =
   | DocV2ParagraphNode
   | DocV2HeadingNode
   | DocV2BlockquoteNode
+  | DocV2CalloutNode
+  | DocV2ToggleNode
   | DocV2BulletListNode
   | DocV2OrderedListNode
   | DocV2CodeBlockNode
@@ -505,7 +551,7 @@ const parseMark = (context: ValidationContext, raw: unknown, pointer: string): D
     return { type: "link", attrs: { href, title } };
   }
   assertAllowedKeys(context, mark, ["type"], pointer, { reason: "invalid_mark" });
-  return { type: markType as "bold" | "italic" | "strike" | "code" };
+  return { type: markType as DocV2SimpleMarkType };
 };
 
 const markOrder = (mark: DocV2Mark): number => DOC_V2_MARK_TYPES.indexOf(mark.type);
@@ -601,6 +647,9 @@ const parseInlineNode = (context: ValidationContext, raw: unknown, pointer: stri
   if (node.type === "text") return parseTextNode(context, node, pointer, depth);
   if (node.type === "mathInline") return parseMathInline(context, node, pointer, depth);
   if (node.type === "internalRef") return parseInternalRef(context, node, pointer, depth);
+  if (node.type === "date") return parseDate(context, node, pointer, depth);
+  if (node.type === "mention") return parseMention(context, node, pointer, depth);
+  if (node.type === "localSelect") return parseLocalSelect(context, node, pointer, depth);
   if (node.type === "hardBreak") return parseHardBreak(context, node, pointer, depth);
   if (typeof node.type !== "string")
     fail(context, "invalid_node_type", pointerOf(pointer, "type"), { expected: "inline node type" });
@@ -609,8 +658,179 @@ const parseInlineNode = (context: ValidationContext, raw: unknown, pointer: stri
     fail(context, "invalid_nesting", pointer, { expected: "inline node" });
   }
   return fail(context, "invalid_node_type", pointerOf(pointer, "type"), {
-    expected: "text|mathInline|internalRef|hardBreak",
+    expected: "text|mathInline|internalRef|date|mention|localSelect|hardBreak",
   });
+};
+
+const parseDate = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+): DocV2DateNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs"], pointer);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "start", "end"], true);
+  if (!isDocV2CalendarDate(attrs.start)) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "start"), {
+      nodeId,
+      expected: "YYYY-MM-DD calendar date",
+    });
+  }
+  let end: string | null = null;
+  if (attrs.end !== undefined && attrs.end !== null) {
+    if (!isDocV2CalendarDate(attrs.end)) {
+      fail(context, "invalid_attribute", pointerOf(attrsPointer, "end"), {
+        nodeId,
+        expected: "YYYY-MM-DD calendar date or null",
+      });
+    }
+    if ((attrs.end as string) < (attrs.start as string)) {
+      fail(context, "invalid_attribute", pointerOf(attrsPointer, "end"), {
+        nodeId,
+        expected: "date on or after start",
+      });
+    }
+    end = attrs.end as string;
+  }
+  countText(context, byteLength(attrs.start as string) + (end === null ? 0 : byteLength(end)), pointer, nodeId);
+  return { type: "date", attrs: { nodeId, start: attrs.start as string, end } };
+};
+
+const parseMention = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+): DocV2MentionNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs"], pointer);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "label", "userId"], true);
+  const label = checkString(context, attrs.label, pointerOf(attrsPointer, "label"), nodeId, "invalid_attribute");
+  if (label.trim().length === 0) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "label"), { nodeId, expected: "non-empty label" });
+  }
+  assertLimit(context, "maxStringBytes", byteLength(label), pointerOf(attrsPointer, "label"), nodeId);
+  let userId: string | null = null;
+  if (attrs.userId !== undefined && attrs.userId !== null) {
+    if (typeof attrs.userId !== "string" || !DOC_V2_MENTION_USER_ID_PATTERN.test(attrs.userId)) {
+      fail(context, "invalid_attribute", pointerOf(attrsPointer, "userId"), {
+        nodeId,
+        expected: "opaque user reference or null",
+      });
+    }
+    userId = attrs.userId as string;
+  }
+  assertLimit(context, "maxStringBytes", byteLength(label), pointer, nodeId);
+  return { type: "mention", attrs: { nodeId, label, userId } };
+};
+
+const parseLocalSelect = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+): DocV2LocalSelectNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs"], pointer);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(
+    context,
+    node,
+    pointer,
+    ["nodeId", "options", "values", "multiple"],
+    true,
+  );
+  if (!Array.isArray(attrs.options) || attrs.options.length === 0) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "options"), {
+      nodeId,
+      expected: "non-empty array of local options",
+    });
+  }
+  assertLimit(
+    context,
+    "maxLocalSelectOptions",
+    (attrs.options as unknown[]).length,
+    pointerOf(attrsPointer, "options"),
+    nodeId,
+  );
+  const options: string[] = [];
+  const seen = new Set<string>();
+  for (const [index, rawOption] of (attrs.options as unknown[]).entries()) {
+    const option = checkString(
+      context,
+      rawOption,
+      pointerOf(pointerOf(attrsPointer, "options"), index),
+      nodeId,
+      "invalid_attribute",
+    );
+    if (option.trim().length === 0) {
+      fail(context, "invalid_attribute", pointerOf(pointerOf(attrsPointer, "options"), index), {
+        nodeId,
+        expected: "non-empty option label",
+      });
+    }
+    assertLimit(
+      context,
+      "maxLabelBytes",
+      byteLength(option),
+      pointerOf(pointerOf(attrsPointer, "options"), index),
+      nodeId,
+    );
+    if (seen.has(option)) {
+      fail(context, "invalid_attribute", pointerOf(pointerOf(attrsPointer, "options"), index), {
+        nodeId,
+        detail: { duplicate: option },
+      });
+    }
+    seen.add(option);
+    options.push(option);
+  }
+  let multiple = false;
+  if (attrs.multiple !== undefined) {
+    if (typeof attrs.multiple !== "boolean") {
+      fail(context, "invalid_attribute", pointerOf(attrsPointer, "multiple"), { nodeId, expected: "boolean" });
+    }
+    multiple = attrs.multiple as boolean;
+  }
+  if (attrs.values !== undefined && !Array.isArray(attrs.values)) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "values"), {
+      nodeId,
+      expected: "array of selected local options",
+    });
+  }
+  const rawValues = (attrs.values ?? []) as unknown[];
+  if (!multiple && rawValues.length > 1) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "values"), {
+      nodeId,
+      expected: "at most one selected option for a single select",
+    });
+  }
+  const values: string[] = [];
+  const selected = new Set<string>();
+  for (const [index, rawValue] of rawValues.entries()) {
+    const value = checkString(
+      context,
+      rawValue,
+      pointerOf(pointerOf(attrsPointer, "values"), index),
+      nodeId,
+      "invalid_attribute",
+    );
+    if (!seen.has(value)) {
+      fail(context, "invalid_attribute", pointerOf(pointerOf(attrsPointer, "values"), index), {
+        nodeId,
+        detail: { unknownOption: value },
+      });
+    }
+    if (selected.has(value)) {
+      fail(context, "invalid_attribute", pointerOf(pointerOf(attrsPointer, "values"), index), {
+        nodeId,
+        detail: { duplicate: value },
+      });
+    }
+    selected.add(value);
+    values.push(value);
+  }
+  return { type: "localSelect", attrs: { nodeId, options, values, multiple } };
 };
 
 const parseHardBreak = (
@@ -639,6 +859,8 @@ const BLOCK_NODE_TYPES = new Set([
   "paragraph",
   "heading",
   "blockquote",
+  "callout",
+  "toggle",
   "bulletList",
   "orderedList",
   "codeBlock",
@@ -707,6 +929,68 @@ const parseBlockquote = (
     parseBlockNode(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
   );
   return { type: "blockquote", attrs: { nodeId }, content };
+};
+
+const parseCallout = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+  tableNesting: number,
+): DocV2CalloutNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "kind", "title"], true);
+  const rawKind: unknown = attrs.kind === undefined ? "note" : attrs.kind;
+  if (!isDocV2CalloutKind(rawKind)) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "kind"), {
+      nodeId,
+      expected: DOC_V2_CALLOUT_KINDS.join("|"),
+    });
+  }
+  let title: string | null = null;
+  if (attrs.title !== undefined && attrs.title !== null) {
+    const parsed = checkString(context, attrs.title, pointerOf(attrsPointer, "title"), nodeId, "invalid_attribute");
+    assertLimit(context, "maxStringBytes", byteLength(parsed), pointerOf(attrsPointer, "title"), nodeId);
+    title = parsed;
+  }
+  const rawContent = node.content;
+  const contentPointer = pointerOf(pointer, "content");
+  if (!Array.isArray(rawContent) || rawContent.length === 0) {
+    fail(context, "invalid_content", contentPointer, { nodeId, expected: "non-empty array of block nodes" });
+  }
+  const content = (rawContent as unknown[]).map((child, index) =>
+    parseBlockNode(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
+  );
+  return { type: "callout", attrs: { nodeId, kind: rawKind as DocV2CalloutKind, title }, content };
+};
+
+const parseToggle = (
+  context: ValidationContext,
+  node: Record<string, unknown>,
+  pointer: string,
+  depth: number,
+  tableNesting: number,
+): DocV2ToggleNode => {
+  checkNodeBudget(context, pointer, undefined, depth);
+  assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "open", "title"], true);
+  const rawOpen = attrs.open === undefined ? true : attrs.open;
+  if (typeof rawOpen !== "boolean") {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, "open"), { nodeId, expected: "boolean" });
+  }
+  const rawTitle = attrs.title === undefined ? "Toggle" : attrs.title;
+  const title = checkString(context, rawTitle, pointerOf(attrsPointer, "title"), nodeId, "invalid_attribute");
+  assertLimit(context, "maxStringBytes", byteLength(title), pointerOf(attrsPointer, "title"), nodeId);
+  const rawContent = node.content;
+  const contentPointer = pointerOf(pointer, "content");
+  if (!Array.isArray(rawContent) || rawContent.length === 0) {
+    fail(context, "invalid_content", contentPointer, { nodeId, expected: "non-empty array of block nodes" });
+  }
+  const content = (rawContent as unknown[]).map((child, index) =>
+    parseBlockNode(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
+  );
+  return { type: "toggle", attrs: { nodeId, open: rawOpen as boolean, title }, content };
 };
 
 const parseListItem = (
@@ -1348,6 +1632,9 @@ const parseBlockNode = (
         type === "text" ||
         type === "mathInline" ||
         type === "internalRef" ||
+        type === "date" ||
+        type === "mention" ||
+        type === "localSelect" ||
         type === "hardBreak" ||
         type === "doc")
     ) {
@@ -1362,6 +1649,10 @@ const parseBlockNode = (
       return parseHeading(context, node, pointer, depth);
     case "blockquote":
       return parseBlockquote(context, node, pointer, depth, tableNesting);
+    case "callout":
+      return parseCallout(context, node, pointer, depth, tableNesting);
+    case "toggle":
+      return parseToggle(context, node, pointer, depth, tableNesting);
     case "bulletList":
     case "orderedList":
       return parseList(context, node, pointer, depth, tableNesting);
