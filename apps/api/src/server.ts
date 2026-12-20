@@ -15,6 +15,7 @@ import { createDatabase } from "./adapters/postgres/db/client.ts";
 import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
+import { postgresDocV2Store } from "./adapters/postgres/doc-v2-store.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
 
@@ -81,7 +82,11 @@ const server = serve(
   },
 );
 
-const rooms = createRooms({ store: drizzleDocumentStore(database), artifactStore: store });
+const rooms = createRooms({
+  store: drizzleDocumentStore(database),
+  artifactStore: store,
+  docV2Persistence: postgresDocV2Store(database),
+});
 const collab = attachCollabServer({
   server,
   rooms,
