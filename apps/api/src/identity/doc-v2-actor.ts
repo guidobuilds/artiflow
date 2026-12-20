@@ -30,7 +30,12 @@ export type DocV2IdentityFailure = {
   ok: false;
   kind: "unauthorized" | "validation";
   reason:
-    "user_required" | "channel_invalid" | "session_invalid" | "incarnation_invalid" | "client_authorship_not_allowed";
+    | "user_required"
+    | "channel_invalid"
+    | "session_invalid"
+    | "incarnation_invalid"
+    | "client_authorship_not_allowed"
+    | "payload_depth_exceeded";
   pointer?: string;
 };
 
@@ -45,24 +50,59 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const pointerOf = (base: string, key: string | number): string =>
   `${base}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
-export const findClientAuthorshipField = (payload: unknown, base = ""): { pointer: string; field: string } | null => {
-  if (Array.isArray(payload)) {
-    for (let index = 0; index < payload.length; index += 1) {
-      const found = findClientAuthorshipField(payload[index], pointerOf(base, index));
-      if (found !== null) return found;
+export const DOC_V2_AUTHORSHIP_SCAN_MAX_DEPTH = 64;
+
+export type ClientAuthorshipScanResult =
+  | { ok: true; field: { pointer: string; field: string } | null }
+  | { ok: false; kind: "validation"; reason: "payload_depth_exceeded"; pointer: string; maxDepth: number };
+
+type ScanVisit =
+  | { found: { pointer: string; field: string }; depthFailure: false }
+  | { found: null; depthFailure: false }
+  | { found: null; depthFailure: true; pointer: string };
+
+export const scanClientAuthorshipField = (payload: unknown): ClientAuthorshipScanResult => {
+  const seen = new WeakSet<object>();
+  const visit = (value: unknown, pointer: string, depth: number): ScanVisit => {
+    if (depth > DOC_V2_AUTHORSHIP_SCAN_MAX_DEPTH)
+      return { found: null, depthFailure: true, pointer: pointer.slice(0, 512) };
+    if (Array.isArray(value)) {
+      if (seen.has(value)) return { found: null, depthFailure: false };
+      seen.add(value);
+      for (let index = 0; index < value.length; index += 1) {
+        const result = visit(value[index], pointerOf(pointer, index), depth + 1);
+        if (result.found !== null || result.depthFailure) return result;
+      }
+      return { found: null, depthFailure: false };
     }
-    return null;
-  }
-  if (!isRecord(payload)) return null;
-  for (const key of Object.keys(payload)) {
-    if (CLIENT_AUTHORSHIP_KEYS.has(key)) return { pointer: pointerOf(base, key), field: key };
-  }
-  for (const key of Object.keys(payload)) {
-    const found = findClientAuthorshipField(payload[key], pointerOf(base, key));
-    if (found !== null) return found;
-  }
-  return null;
+    if (!isRecord(value)) return { found: null, depthFailure: false };
+    if (seen.has(value)) return { found: null, depthFailure: false };
+    seen.add(value);
+    const keys = Object.keys(value);
+    for (const key of keys) {
+      if (CLIENT_AUTHORSHIP_KEYS.has(key))
+        return { found: { pointer: pointerOf(pointer, key), field: key }, depthFailure: false };
+    }
+    for (const key of keys) {
+      const result = visit(value[key], pointerOf(pointer, key), depth + 1);
+      if (result.found !== null || result.depthFailure) return result;
+    }
+    return { found: null, depthFailure: false };
+  };
+  const root = visit(payload, "", 0);
+  if (root.depthFailure)
+    return {
+      ok: false,
+      kind: "validation",
+      reason: "payload_depth_exceeded",
+      pointer: root.pointer,
+      maxDepth: DOC_V2_AUTHORSHIP_SCAN_MAX_DEPTH,
+    };
+  return { ok: true, field: root.found };
 };
+
+export const findClientAuthorshipField = (payload: unknown): ClientAuthorshipScanResult =>
+  scanClientAuthorshipField(payload);
 
 const validateIdentity = (input: {
   userId: unknown;
@@ -154,12 +194,19 @@ export const deriveDocV2ActorFromPayload = (input: {
   payload: unknown;
 }): DocV2IdentityResult => {
   const authorship = findClientAuthorshipField(input.payload);
-  if (authorship !== null)
+  if (!authorship.ok)
+    return {
+      ok: false,
+      kind: "validation",
+      reason: authorship.reason,
+      pointer: authorship.pointer,
+    };
+  if (authorship.field !== null)
     return {
       ok: false,
       kind: "validation",
       reason: "client_authorship_not_allowed",
-      pointer: authorship.pointer,
+      pointer: authorship.field.pointer,
     };
   return deriveDocV2Actor({
     userId: input.authenticated.userId,

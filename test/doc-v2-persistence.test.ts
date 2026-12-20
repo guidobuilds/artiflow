@@ -54,6 +54,7 @@ const actor = {
   surface: "mcp" as const,
   sessionId: "session-1",
   incarnation: "incarnation-1",
+  scopes: ["artifacts:read", "artifacts:write"],
 };
 
 const draftOf = (tabId: string, state: DocV2State, seq: number, anchors: DocV2Anchor[] = []): DocV2StoredDraft => ({

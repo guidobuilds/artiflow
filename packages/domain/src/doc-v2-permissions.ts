@@ -35,6 +35,7 @@ export type DocV2AuthorKind = "person" | "agent";
 export type DocV2PermissionFailureReason =
   | "actor_required"
   | "author_id_required"
+  | "scopes_invalid"
   | "unknown_surface"
   | "unknown_role"
   | "artifact_forbidden"
@@ -139,13 +140,16 @@ const validateActor = (actor: unknown): DocV2PermissionFailure | DocV2Permission
   if (!isSurface(candidate.surface)) return fail("validation", "unknown_surface");
   if (candidate.authorKind !== undefined && candidate.authorKind !== "person" && candidate.authorKind !== "agent")
     return fail("validation", "actor_required");
+  if (
+    candidate.scopes !== undefined &&
+    (!Array.isArray(candidate.scopes) || candidate.scopes.some((scope) => typeof scope !== "string"))
+  )
+    return fail("validation", "scopes_invalid");
   return {
     authorId: candidate.authorId,
     surface: candidate.surface,
     ...(candidate.authorKind === undefined ? {} : { authorKind: candidate.authorKind }),
-    ...(Array.isArray(candidate.scopes) && candidate.scopes.every((scope) => typeof scope === "string")
-      ? { scopes: candidate.scopes as string[] }
-      : {}),
+    ...(candidate.scopes === undefined ? {} : { scopes: candidate.scopes as string[] }),
   };
 };
 
@@ -155,11 +159,19 @@ const checkScopes = (
   scopes: readonly string[] | undefined,
 ): DocV2PermissionFailure | null => {
   const required = requiredDocV2Scope(actor.surface, mode);
-  if (required === null) return null;
   const effective = scopes ?? actor.scopes;
-  if (effective === undefined) return null;
-  if (effective.includes(required)) return null;
-  return fail("forbidden", "insufficient_scope", { detail: { requiredScope: required, surface: actor.surface } });
+  if (effective !== undefined && (!Array.isArray(effective) || effective.some((scope) => typeof scope !== "string")))
+    return fail("validation", "scopes_invalid");
+  if (required === null) return null;
+  if (effective === undefined || !effective.includes(required))
+    return fail("forbidden", "insufficient_scope", {
+      detail: {
+        requiredScope: required,
+        surface: actor.surface,
+        ...(effective === undefined ? { reason: "scopes_required" } : {}),
+      },
+    });
+  return null;
 };
 
 export const authorizeDocV2Access = (input: DocV2AccessAuthorizationInput): DocV2PermissionResult => {

@@ -195,6 +195,7 @@ const actorOf = (authorId: string, overrides: Partial<DocV2Actor> = {}): DocV2Ac
   surface: "mcp",
   sessionId: "session-mcp-1",
   incarnation: "incarnation-1",
+  scopes: ["artifacts:read", "artifacts:write"],
   ...overrides,
 });
 

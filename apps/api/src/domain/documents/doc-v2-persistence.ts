@@ -157,7 +157,7 @@ export type DocV2CommitOutcome =
   | { status: "replayed"; record: DocV2RequestRecord }
   | { status: "payload_mismatch"; record: DocV2RequestRecord }
   | { status: "concurrent_edit"; currentSeqs: Record<string, number> }
-  | { status: "forbidden" }
+  | { status: "forbidden"; reason?: string }
   | { status: "not_found" }
   | { status: "failed" };
 
@@ -191,7 +191,7 @@ export type DocV2ProtectionCommitInput = {
 
 export type DocV2ProtectionCommitOutcome =
   | { status: "updated"; seq: number; protectedNodes: string[] }
-  | { status: "forbidden" }
+  | { status: "forbidden"; reason?: string }
   | { status: "not_found" }
   | { status: "concurrent_edit"; currentSeq: number }
   | { status: "failed" };
@@ -707,7 +707,11 @@ export async function persistDocV2DocumentBatch(
   if (outcome.status === "payload_mismatch")
     return fail("operation_rejected", "request_payload_mismatch", { detail: { requestKey } });
   if (outcome.status === "concurrent_edit") return currentSeqsFailure(input.operations, outcome.currentSeqs);
-  if (outcome.status === "forbidden") return fail("forbidden", "artifact_forbidden");
+  if (outcome.status === "forbidden") {
+    if (outcome.reason === "scopes_invalid") return fail("validation", "scopes_invalid");
+    if (outcome.reason === "insufficient_scope") return fail("forbidden", "insufficient_scope");
+    return fail("forbidden", "artifact_forbidden");
+  }
   if (outcome.status === "not_found") return fail("not_found", "artifact_not_found");
   return fail("error", "doc_v2_commit_failed");
 }
@@ -896,7 +900,10 @@ export async function updateDocV2ProtectedNodes(input: DocV2ProtectionInput): Pr
         protectedNodes: outcome.protectedNodes,
       },
     };
-  if (outcome.status === "forbidden") return fail("forbidden", "artifact_forbidden", { tabId: input.tabId });
+  if (outcome.status === "forbidden") {
+    if (outcome.reason === "scopes_invalid") return fail("validation", "scopes_invalid", { tabId: input.tabId });
+    return fail("forbidden", outcome.reason ?? "artifact_forbidden", { tabId: input.tabId });
+  }
   if (outcome.status === "not_found") return fail("not_found", "draft_not_found", { tabId: input.tabId });
   if (outcome.status === "concurrent_edit")
     return fail("concurrent_edit", "concurrent_edit", { tabId: input.tabId, currentSeq: outcome.currentSeq });

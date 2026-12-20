@@ -212,6 +212,146 @@ test("protection management is reserved to people with write role and scope", ()
   if (!scope.ok) assert.equal(scope.reason, "insufficient_scope");
 });
 
+const editProtectedOperation = (): DocV2TabOperation => ({
+  op: "replace_range",
+  target: { nodeId: passwordNode },
+  start: 0,
+  end: 3,
+  content: [{ type: "text" as const, text: "otro" }],
+});
+
+test("non-web channels fail closed for missing, empty and invalid scopes in every decision", () => {
+  const decisions = [
+    (actor: DocV2PermissionActor) => authorizeDocV2Access({ actor, role: "owner", mode: "write" }),
+    (actor: DocV2PermissionActor) => authorizeDocV2Access({ actor, role: "owner", mode: "read" }),
+    (actor: DocV2PermissionActor) => authorizeDocV2Read({ actor, role: "editor" }),
+    (actor: DocV2PermissionActor) => authorizeDocV2Replay({ actor, role: "editor" }),
+    (actor: DocV2PermissionActor) => authorizeDocV2ProtectionChange({ actor, role: "owner" }),
+    (actor: DocV2PermissionActor) =>
+      authorizeDocV2Operations({ ...writeRequest(editProtectedOperation(), { actor }), actor, role: "owner" }),
+  ];
+  for (const surface of ["mcp", "plugin", "api"] as const) {
+    const base = { authorId: "user-a", authorKind: "agent" as const, surface };
+    const missing: DocV2PermissionActor = base;
+    const explicitUndefined: DocV2PermissionActor = { ...base, scopes: undefined };
+    const empty: DocV2PermissionActor = { ...base, scopes: [] };
+    const readOnly: DocV2PermissionActor = { ...base, scopes: ["artifacts:read"] };
+    for (const actor of [missing, explicitUndefined, empty]) {
+      for (const decide of decisions) {
+        const result = decide(actor);
+        assert.equal(result.ok, false, `${surface} should deny`);
+        if (!result.ok) {
+          assert.equal(result.kind, "forbidden", surface);
+          assert.equal(result.reason, "insufficient_scope", surface);
+        }
+      }
+    }
+    const readOnlyWrite = authorizeDocV2Access({ actor: readOnly, role: "owner", mode: "write" });
+    assert.equal(readOnlyWrite.ok, false);
+    if (!readOnlyWrite.ok) assert.equal(readOnlyWrite.reason, "insufficient_scope");
+    const readOnlyProtection = authorizeDocV2ProtectionChange({ actor: readOnly, role: "owner" });
+    assert.equal(readOnlyProtection.ok, false);
+    if (!readOnlyProtection.ok) assert.equal(readOnlyProtection.reason, "insufficient_scope");
+    const readOnlyRead = authorizeDocV2Read({ actor: readOnly, role: "owner" });
+    assert.deepEqual(readOnlyRead, { ok: true });
+    const readOnlyReplay = authorizeDocV2Replay({ actor: readOnly, role: "owner" });
+    assert.deepEqual(readOnlyReplay, { ok: true });
+    for (const scopes of ["artifacts:write", [42], [null], { write: true }] as unknown[]) {
+      const invalid: DocV2PermissionActor = { ...base, scopes } as never;
+      for (const decide of decisions) {
+        const result = decide(invalid);
+        assert.equal(result.ok, false, `${surface} invalid scopes should deny`);
+        if (!result.ok) {
+          assert.equal(result.kind, "validation", surface);
+          assert.equal(result.reason, "scopes_invalid", surface);
+        }
+      }
+    }
+    const valid: DocV2PermissionActor = { ...base, scopes: ["artifacts:read", "artifacts:write"] };
+    assert.deepEqual(authorizeDocV2Access({ actor: valid, role: "owner", mode: "write" }), { ok: true });
+    assert.deepEqual(authorizeDocV2Read({ actor: valid, role: "reader" }), { ok: true });
+    const validReadOnly: DocV2PermissionActor = { ...base, scopes: ["artifacts:read"] };
+    assert.deepEqual(authorizeDocV2Read({ actor: validReadOnly, role: "owner" }), { ok: true });
+  }
+  assert.deepEqual(
+    authorizeDocV2Access({
+      actor: { authorId: "user-a", authorKind: "person", surface: "web" },
+      role: "editor",
+      mode: "write",
+    }),
+    { ok: true },
+  );
+  assert.deepEqual(
+    authorizeDocV2Access({
+      actor: { authorId: "user-a", authorKind: "person", surface: "web" },
+      role: "reader",
+      mode: "read",
+    }),
+    { ok: true },
+  );
+});
+
+test("client authorship scanning is bounded and typed on excessive depth without accepting hidden fields", () => {
+  let deep: Record<string, unknown> = {};
+  const root = deep;
+  for (let index = 0; index < 5000; index += 1) {
+    const next: Record<string, unknown> = {};
+    deep.next = next;
+    deep = next;
+  }
+  deep.authorId = "hidden";
+  const deepResult = deriveDocV2ActorFromPayload({
+    authenticated: {
+      userId: "user-1",
+      channel: "mcp",
+      scopes: ["artifacts:write"],
+      sessionId: "session-1",
+      incarnation: "incarnation-1",
+    },
+    payload: root,
+  });
+  assert.equal(deepResult.ok, false);
+  if (!deepResult.ok) {
+    assert.equal(deepResult.kind, "validation");
+    assert.equal(deepResult.reason, "payload_depth_exceeded");
+    assert.ok(typeof deepResult.pointer === "string" && deepResult.pointer.length < 2048);
+  }
+  let emptyDeep: Record<string, unknown> = {};
+  const emptyRoot = emptyDeep;
+  for (let index = 0; index < 5000; index += 1) {
+    const next: Record<string, unknown> = {};
+    emptyDeep.next = next;
+    emptyDeep = next;
+  }
+  const emptyResult = deriveDocV2ActorFromPayload({
+    authenticated: { userId: "user-1", channel: "web", sessionId: "session-1", incarnation: "incarnation-1" },
+    payload: emptyRoot,
+  });
+  assert.equal(emptyResult.ok, false);
+  if (!emptyResult.ok) {
+    assert.equal(emptyResult.kind, "validation");
+    assert.equal(emptyResult.reason, "payload_depth_exceeded");
+  }
+  let nested: Record<string, unknown> = {};
+  const nestedRoot = nested;
+  for (let index = 0; index < 5; index += 1) {
+    const next: Record<string, unknown> = {};
+    nested.next = next;
+    nested = next;
+  }
+  nested.surface = "web";
+  const hidden = deriveDocV2ActorFromPayload({
+    authenticated: { userId: "user-1", channel: "web", sessionId: "session-1", incarnation: "incarnation-1" },
+    payload: nestedRoot,
+  });
+  assert.equal(hidden.ok, false);
+  if (!hidden.ok) {
+    assert.equal(hidden.kind, "validation");
+    assert.equal(hidden.reason, "client_authorship_not_allowed");
+    assert.equal(hidden.pointer, "/next/next/next/next/next/surface");
+  }
+});
+
 test("identity is derived from authenticated user and channel, never client authorship", () => {
   assert.equal(deriveDocV2AuthorKind("web"), "person");
   assert.equal(deriveDocV2AuthorKind("mcp"), "agent");
@@ -297,7 +437,7 @@ test("identity is derived from authenticated user and channel, never client auth
 
   assert.deepEqual(
     findClientAuthorshipField({ operations: [{ kind: "tab_batch", tabId: "main", authorId: "forged" }] }),
-    { pointer: "/operations/0/authorId", field: "authorId" },
+    { ok: true, field: { pointer: "/operations/0/authorId", field: "authorId" } },
   );
   const forged = deriveDocV2ActorFromPayload({
     authenticated: { userId: "user-1", channel: "mcp", scopes: ["artifacts:write"] },

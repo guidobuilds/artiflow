@@ -415,6 +415,220 @@ test(
         });
 
         await t.test(
+          "non-web channels with missing, empty or invalid scopes fail closed on writes, reads, replay, protection and transaction revalidation",
+          async () => {
+            const ownerId = await insertUser(pool, "B6 Scope Owner");
+            const artifactId = await insertArtifact(pool, ownerId);
+            await insertTab(pool, artifactId, "main", 0);
+            const baseNode = nodeIdOf(6001);
+            const secondNode = nodeIdOf(6002);
+            const thirdNode = nodeIdOf(6003);
+            await insertDraft(pool, artifactId, "main", okState(rawState([paragraph(baseNode, "Base")])), 1);
+            const actorWithoutScopes = (surface: DocV2Actor["surface"]): DocV2Actor => ({
+              authorId: ownerId,
+              authorKind: "agent",
+              surface,
+              sessionId: `no-scope-${surface}`,
+              incarnation: `no-scope-${surface}-inc`,
+            });
+            const actorWithEmptyScopes = (surface: DocV2Actor["surface"]): DocV2Actor => ({
+              ...actorWithoutScopes(surface),
+              scopes: [],
+            });
+            const actorWithInvalidScopes = (surface: DocV2Actor["surface"]): DocV2Actor =>
+              ({
+                ...actorWithoutScopes(surface),
+                scopes: "artifacts:write",
+              }) as never;
+            for (const surface of ["mcp", "plugin", "api"] as const) {
+              for (const [label, actor] of [
+                ["missing", actorWithoutScopes(surface)],
+                ["empty", actorWithEmptyScopes(surface)],
+              ] as const) {
+                const write = await persistDocV2DocumentBatch({
+                  store,
+                  artifactId,
+                  requestKey: `b6-scope-${surface}-${label}-write`,
+                  actor,
+                  operations: [insertOp(secondNode, "No", 1, 1)],
+                });
+                assert.equal(write.ok, false, `${surface}/${label} write`);
+                if (!write.ok) {
+                  assert.equal(write.kind, "forbidden", `${surface}/${label} write`);
+                  assert.equal(write.reason, "insufficient_scope", `${surface}/${label} write`);
+                }
+                const read = await readDocV2DocumentAuthorized({ store, artifactId, actor });
+                assert.equal(read.ok, false, `${surface}/${label} read`);
+                if (!read.ok) assert.equal(read.reason, "insufficient_scope", `${surface}/${label} read`);
+                const log = await readDocV2LogAuthorized({ store, artifactId, actor });
+                assert.equal(log.ok, false, `${surface}/${label} log`);
+                if (!log.ok) assert.equal(log.reason, "insufficient_scope", `${surface}/${label} log`);
+                const protection = await updateDocV2ProtectedNodes({
+                  store,
+                  artifactId,
+                  actor,
+                  tabId: "main",
+                  add: [baseNode],
+                });
+                assert.equal(protection.ok, false, `${surface}/${label} protection`);
+                if (!protection.ok)
+                  assert.equal(protection.reason, "insufficient_scope", `${surface}/${label} protection`);
+              }
+              const invalidActor = actorWithInvalidScopes(surface);
+              const invalidWrite = await persistDocV2DocumentBatch({
+                store,
+                artifactId,
+                requestKey: `b6-scope-${surface}-invalid-write`,
+                actor: invalidActor,
+                operations: [insertOp(secondNode, "No", 1, 1)],
+              });
+              assert.equal(invalidWrite.ok, false, `${surface}/invalid write`);
+              if (!invalidWrite.ok) {
+                assert.equal(invalidWrite.kind, "validation", `${surface}/invalid write`);
+                assert.equal(invalidWrite.reason, "scopes_invalid", `${surface}/invalid write`);
+              }
+              const invalidRead = await readDocV2DocumentAuthorized({ store, artifactId, actor: invalidActor });
+              assert.equal(invalidRead.ok, false, `${surface}/invalid read`);
+              if (!invalidRead.ok) assert.equal(invalidRead.reason, "scopes_invalid", `${surface}/invalid read`);
+              const invalidProtection = await updateDocV2ProtectedNodes({
+                store,
+                artifactId,
+                actor: invalidActor,
+                tabId: "main",
+                add: [baseNode],
+              });
+              assert.equal(invalidProtection.ok, false, `${surface}/invalid protection`);
+              if (!invalidProtection.ok)
+                assert.equal(invalidProtection.reason, "scopes_invalid", `${surface}/invalid protection`);
+            }
+            const afterDenied = await pool.query(
+              `select
+                 (select count(*)::int from "documentOperations" where "artifactId" = $1) as ops,
+                 (select count(*)::int from "documentV2Requests" where "artifactId" = $1) as requests,
+                 (select "seq" from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main') as seq,
+                 (select "protectedNodes" from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main') as "protectedNodes"`,
+              [artifactId],
+            );
+            assert.deepEqual(afterDenied.rows[0], { ops: 0, requests: 0, seq: 1, protectedNodes: [] });
+
+            const validActor = mcpActor(ownerId, { sessionId: "mcp-scope-valid" });
+            const validWrite = await persistDocV2DocumentBatch({
+              store,
+              artifactId,
+              requestKey: "b6-scope-valid-request",
+              actor: validActor,
+              operations: [insertOp(secondNode, "Valid", 1, 1)],
+            });
+            assert.equal(validWrite.ok, true, validWrite.ok ? "" : `${validWrite.kind}/${validWrite.reason}`);
+            const replayMissing = await persistDocV2DocumentBatch({
+              store,
+              artifactId,
+              requestKey: "b6-scope-valid-request",
+              actor: {
+                ...actorWithoutScopes("mcp"),
+                sessionId: "mcp-scope-valid",
+                incarnation: "mcp-scope-valid-incarnation",
+              },
+              operations: [insertOp(secondNode, "Valid", 1, 1)],
+            });
+            assert.equal(replayMissing.ok, false);
+            if (!replayMissing.ok) {
+              assert.equal(replayMissing.kind, "forbidden");
+              assert.equal(replayMissing.reason, "insufficient_scope");
+            }
+            const authorizedReplayMissing = await readDocV2RequestAuthorized({
+              store,
+              requestKey: "b6-scope-valid-request",
+              actor: {
+                ...actorWithoutScopes("mcp"),
+                sessionId: "mcp-scope-valid",
+                incarnation: "mcp-scope-valid-incarnation",
+              },
+            });
+            assert.equal(authorizedReplayMissing.ok, false);
+            if (!authorizedReplayMissing.ok) assert.equal(authorizedReplayMissing.reason, "insufficient_scope");
+
+            const withoutScopes = (actor: DocV2Actor): DocV2Actor => {
+              const { scopes: _discarded, ...rest } = actor;
+              return rest;
+            };
+            const strippedCommitStore = {
+              ...store,
+              commitDocV2Batch: (input: Parameters<typeof store.commitDocV2Batch>[0]) =>
+                store.commitDocV2Batch({ ...input, actor: withoutScopes(input.actor) }),
+            };
+            const transactionWrite = await persistDocV2DocumentBatch({
+              store: strippedCommitStore,
+              artifactId,
+              requestKey: "b6-scope-transaction-write",
+              actor: validActor,
+              operations: [insertOp(thirdNode, "Tx", 2, 2)],
+            });
+            assert.equal(transactionWrite.ok, false);
+            if (!transactionWrite.ok) {
+              assert.equal(transactionWrite.kind, "forbidden");
+              assert.equal(transactionWrite.reason, "insufficient_scope");
+            }
+            const directProtection = await store.updateDocV2Protection?.({
+              artifactId,
+              actor: actorWithoutScopes("mcp"),
+              now: new Date("2026-12-20T12:00:00.000Z"),
+              tabId: "main",
+              add: [baseNode],
+              remove: [],
+            });
+            assert.deepEqual(directProtection, { status: "forbidden", reason: "insufficient_scope" });
+            const directEmptyProtection = await store.updateDocV2Protection?.({
+              artifactId,
+              actor: actorWithEmptyScopes("api"),
+              now: new Date("2026-12-20T12:00:00.000Z"),
+              tabId: "main",
+              add: [baseNode],
+              remove: [],
+            });
+            assert.deepEqual(directEmptyProtection, { status: "forbidden", reason: "insufficient_scope" });
+            const directInvalidProtection = await store.updateDocV2Protection?.({
+              artifactId,
+              actor: actorWithInvalidScopes("plugin"),
+              now: new Date("2026-12-20T12:00:00.000Z"),
+              tabId: "main",
+              add: [baseNode],
+              remove: [],
+            });
+            assert.deepEqual(directInvalidProtection, { status: "forbidden", reason: "scopes_invalid" });
+            const invalidStrippedStore = {
+              ...store,
+              commitDocV2Batch: (input: Parameters<typeof store.commitDocV2Batch>[0]) =>
+                store.commitDocV2Batch({
+                  ...input,
+                  actor: { ...input.actor, scopes: "artifacts:write" } as never,
+                }),
+            };
+            const transactionInvalid = await persistDocV2DocumentBatch({
+              store: invalidStrippedStore,
+              artifactId,
+              requestKey: "b6-scope-transaction-invalid",
+              actor: validActor,
+              operations: [insertOp(thirdNode, "TxInvalid", 2, 2)],
+            });
+            assert.equal(transactionInvalid.ok, false);
+            if (!transactionInvalid.ok) {
+              assert.equal(transactionInvalid.kind, "validation");
+              assert.equal(transactionInvalid.reason, "scopes_invalid");
+            }
+            const finalState = await pool.query(
+              `select
+                 (select count(*)::int from "documentOperations" where "artifactId" = $1) as ops,
+                 (select count(*)::int from "documentV2Requests" where "artifactId" = $1) as requests,
+                 (select "seq" from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main') as seq,
+                 (select "protectedNodes" from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main') as "protectedNodes"`,
+              [artifactId],
+            );
+            assert.deepEqual(finalState.rows[0], { ops: 1, requests: 1, seq: 2, protectedNodes: [] });
+          },
+        );
+
+        await t.test(
           "protected blocks reject agent direct and indirect changes, including tables and tab moves",
           async () => {
             const ownerId = await insertUser(pool, "B6 Protection Owner");

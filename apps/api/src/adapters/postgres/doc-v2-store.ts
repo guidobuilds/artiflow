@@ -415,14 +415,24 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           const access = await readAccessOf(tx, input.artifactId, input.actor.authorId);
           if (!access.exists) throw new CommitRollback({ status: "not_found" });
           const role = normalizeDocV2Role(access.role);
-          if (!access.canWrite || role === null) throw new CommitRollback({ status: "forbidden" });
+          if (!access.canWrite || !access.active || role === null)
+            throw new CommitRollback({ status: "forbidden", reason: "artifact_forbidden" });
           const permission = authorizeDocV2Access({
             actor: input.actor,
             role,
             mode: "write",
             ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
           });
-          if (!permission.ok) throw new CommitRollback({ status: "forbidden" });
+          if (!permission.ok)
+            throw new CommitRollback({
+              status: "forbidden",
+              reason:
+                permission.reason === "insufficient_scope"
+                  ? "insufficient_scope"
+                  : permission.reason === "scopes_invalid"
+                    ? "scopes_invalid"
+                    : "artifact_forbidden",
+            });
 
           const tabRows = await tx
             .select({ tabId: documentTabs.tabId })
@@ -563,13 +573,14 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           const access = await readAccessOf(tx, input.artifactId, input.actor.authorId);
           if (!access.exists) return { status: "not_found" as const };
           const role = normalizeDocV2Role(access.role);
-          if (!access.canWrite || !access.active || role === null) return { status: "forbidden" as const };
+          if (!access.canWrite || !access.active || role === null)
+            return { status: "forbidden" as const, reason: "artifact_forbidden" };
           const permission = authorizeDocV2ProtectionChange({
             actor: input.actor,
             role,
             ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
           });
-          if (!permission.ok) return { status: "forbidden" as const };
+          if (!permission.ok) return { status: "forbidden" as const, reason: permission.reason };
           const rows = await tx
             .select({
               seq: documentDrafts.seq,
