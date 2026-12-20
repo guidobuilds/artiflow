@@ -27,6 +27,7 @@ import {
   type SharedArtifactListResponse,
 } from "@artiflow/contracts/artifacts";
 import { acceptsHtml } from "@artiflow/domain/artifact-access";
+import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { originOf } from "../viewer/artifact.ts";
 import {
   accessPage,
@@ -349,7 +350,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
       if (!decoded.ok) return failure(500, "artifact_unavailable");
       if (decoded.value.formatVersion === 2) {
-        const rendered = renderDocV2Reading(decoded.value, { mode: "screen" });
+        const rendered = renderDocV2Reading(decoded.value, { mode: "screen", ...docV2SpecializedRenderOptions() });
         if (!rendered.ok) return failure(500, "artifact_unavailable");
         const model = await prepareViewer({ ...shared, source: null });
         const page = markdownView(model, rendered.value.html);
