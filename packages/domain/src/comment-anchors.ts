@@ -93,9 +93,7 @@ export const HIDDEN_INTERIOR_LOCATOR = "(hidden)";
 export const isInteriorAnchor = (anchor: unknown): anchor is InteriorPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "interior-point";
 export const isDocV2Anchor = (anchor: unknown): anchor is DocV2CommentAnchor =>
-  typeof anchor === "object" &&
-  anchor !== null &&
-  (anchor as { kind?: unknown }).kind === DOC_V2_COMMENT_ANCHOR_KIND;
+  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === DOC_V2_COMMENT_ANCHOR_KIND;
 export const redactInteriorAnchor = (anchor: InteriorPointAnchor): InteriorPointAnchor => ({
   ...anchor,
   nodeId: HIDDEN_INTERIOR_LOCATOR,

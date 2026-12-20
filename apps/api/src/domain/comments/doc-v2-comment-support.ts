@@ -50,11 +50,7 @@ export const addDocV2CommentAnchor = async (
   return true;
 };
 
-export const removeDocV2CommentAnchor = async (
-  db: Query,
-  artifactId: string,
-  commentId: string,
-): Promise<void> => {
+export const removeDocV2CommentAnchor = async (db: Query, artifactId: string, commentId: string): Promise<void> => {
   const rows = await readDocV2CommentDraftRows(db, artifactId, true);
   for (const row of rows) {
     if (row.formatVersion !== 2) continue;
@@ -76,9 +72,7 @@ export const setDocV2CommentAnchorResolved = async (
     if (!row.anchors.some((anchor) => anchor.id === commentId)) continue;
     const state = docV2DraftStateOf(row);
     if (state === null) continue;
-    const next = row.anchors.map((anchor) =>
-      anchor.id === commentId ? { ...anchor, resolved } : anchor,
-    );
+    const next = row.anchors.map((anchor) => (anchor.id === commentId ? { ...anchor, resolved } : anchor));
     const validated = validateAnchors(next, state, {
       tabId: row.tabId,
       reason: "anchor_unmappable",

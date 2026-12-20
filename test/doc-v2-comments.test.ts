@@ -65,21 +65,39 @@ const rawState = (): Record<string, unknown> => ({
             type: "tableRow",
             attrs: { nodeId: ids.headerRow },
             content: [
-              { type: "tableHeader", attrs: { nodeId: ids.headerCell }, content: [{ type: "paragraph", attrs: { nodeId: nodeIdOf(11) }, content: [{ type: "text", text: "Price" }] }] },
+              {
+                type: "tableHeader",
+                attrs: { nodeId: ids.headerCell },
+                content: [
+                  { type: "paragraph", attrs: { nodeId: nodeIdOf(11) }, content: [{ type: "text", text: "Price" }] },
+                ],
+              },
             ],
           },
           {
             type: "tableRow",
             attrs: { nodeId: ids.priceRow },
             content: [
-              { type: "tableCell", attrs: { nodeId: ids.priceCell }, content: [{ type: "paragraph", attrs: { nodeId: nodeIdOf(12) }, content: [{ type: "text", text: "$15.000" }] }] },
+              {
+                type: "tableCell",
+                attrs: { nodeId: ids.priceCell },
+                content: [
+                  { type: "paragraph", attrs: { nodeId: nodeIdOf(12) }, content: [{ type: "text", text: "$15.000" }] },
+                ],
+              },
             ],
           },
           {
             type: "tableRow",
             attrs: { nodeId: ids.noteRow },
             content: [
-              { type: "tableCell", attrs: { nodeId: ids.noteCell }, content: [{ type: "paragraph", attrs: { nodeId: nodeIdOf(13) }, content: [{ type: "text", text: "Note" }] }] },
+              {
+                type: "tableCell",
+                attrs: { nodeId: ids.noteCell },
+                content: [
+                  { type: "paragraph", attrs: { nodeId: nodeIdOf(13) }, content: [{ type: "text", text: "Note" }] },
+                ],
+              },
             ],
           },
         ],
@@ -107,11 +125,7 @@ const stateOf = (): DocV2State => {
   return result.value;
 };
 
-const apply = (
-  state: DocV2State,
-  anchors: DocV2Anchor[],
-  operations: DocV2DocumentOperation[],
-) => {
+const apply = (state: DocV2State, anchors: DocV2Anchor[], operations: DocV2DocumentOperation[]) => {
   const outcome = applyDocV2DocumentBatch({
     artifactId: "artifact-1",
     tabs: [{ tabId: "main", state, seq: 1, anchors }],
@@ -138,23 +152,31 @@ test("text anchors distinguish repeated text and remap through the B2 reducer", 
   assert.equal(first.ok, true);
   assert.notEqual(second.ok && second.value.start, first.ok && first.value.start);
 
-  const docAnchor = docV2DocAnchorOf({ id: "comment-1", tabId: "main", anchor: (second as { value: DocV2CommentAnchor }).value });
-  const edited = apply(state, [docAnchor], [
-    {
-      kind: "tab_batch",
-      tabId: "main",
-      baseSeq: 1,
-      operations: [
-        {
-          op: "replace_range",
-          target: { nodeId: ids.paragraph },
-          start: 0,
-          end: 2,
-          content: [{ type: "text", text: "XX" }],
-        },
-      ],
-    },
-  ]);
+  const docAnchor = docV2DocAnchorOf({
+    id: "comment-1",
+    tabId: "main",
+    anchor: (second as { value: DocV2CommentAnchor }).value,
+  });
+  const edited = apply(
+    state,
+    [docAnchor],
+    [
+      {
+        kind: "tab_batch",
+        tabId: "main",
+        baseSeq: 1,
+        operations: [
+          {
+            op: "replace_range",
+            target: { nodeId: ids.paragraph },
+            start: 0,
+            end: 2,
+            content: [{ type: "text", text: "XX" }],
+          },
+        ],
+      },
+    ],
+  );
   const tab = edited.tabs[0]!;
   const shifted = tab.anchors.find((anchor) => anchor.id === "comment-1")!;
   assert.equal(shifted.target.kind, "text");
@@ -169,9 +191,17 @@ test("text anchors distinguish repeated text and remap through the B2 reducer", 
   assert.equal(resolved.anchor.quotedText, "palabra");
 
   const deleted = apply(tab.state, tab.anchors, [
-    { kind: "tab_batch", tabId: "main", baseSeq: 1, operations: [{ op: "delete_node", node: { nodeId: ids.paragraph } }] },
+    {
+      kind: "tab_batch",
+      tabId: "main",
+      baseSeq: 1,
+      operations: [{ op: "delete_node", node: { nodeId: ids.paragraph } }],
+    },
   ]);
-  assert.equal(deleted.tabs[0]!.anchors.some((anchor) => anchor.id === "comment-1"), false);
+  assert.equal(
+    deleted.tabs[0]!.anchors.some((anchor) => anchor.id === "comment-1"),
+    false,
+  );
   const orphan = resolveDocV2CommentAnchor({
     state: deleted.tabs[0]!.state,
     anchor: (second as { value: DocV2CommentAnchor }).value,
@@ -250,7 +280,11 @@ test("line anchors follow the quoted code line when lines move and orphan when i
   if (!line.ok) return;
   assert.equal(line.value.targetKind, "line");
   assert.equal(line.value.quotedText, "const two = 2;");
-  const resolved = resolveDocV2CommentAnchor({ state, anchor: line.value, docAnchor: docV2DocAnchorOf({ id: "c-line", tabId: "main", anchor: line.value }) });
+  const resolved = resolveDocV2CommentAnchor({
+    state,
+    anchor: line.value,
+    docAnchor: docV2DocAnchorOf({ id: "c-line", tabId: "main", anchor: line.value }),
+  });
   assert.equal(resolved.resolved, true);
   assert.equal(resolved.anchor.line, 2);
 
@@ -306,16 +340,18 @@ test("cell anchors follow their cell when a row moves and duplicate never copies
   if (!cell.ok) return;
   assert.equal(cell.value.quotedText, "$15.000");
   const docAnchor = docV2DocAnchorOf({ id: "c-cell", tabId: "main", anchor: cell.value });
-  const moved = apply(state, [docAnchor], [
-    {
-      kind: "tab_batch",
-      tabId: "main",
-      baseSeq: 1,
-      operations: [
-        { op: "move_table_row", table: { nodeId: ids.table }, row: { nodeId: ids.priceRow }, toIndex: 2 },
-      ],
-    },
-  ]);
+  const moved = apply(
+    state,
+    [docAnchor],
+    [
+      {
+        kind: "tab_batch",
+        tabId: "main",
+        baseSeq: 1,
+        operations: [{ op: "move_table_row", table: { nodeId: ids.table }, row: { nodeId: ids.priceRow }, toIndex: 2 }],
+      },
+    ],
+  );
   const tab = moved.tabs[0]!;
   assert.deepEqual(tab.anchors[0]?.target, { kind: "node", nodeId: ids.priceCell });
   const resolved = resolveDocV2CommentAnchor({
@@ -336,12 +372,26 @@ test("cell anchors follow their cell when a row moves and duplicate never copies
           op: "copy_node",
           source: { nodeId: ids.table },
           destination: { after: { nodeId: ids.table } },
-          idMap: { [ids.table]: nodeIdOf(100), [ids.headerRow]: nodeIdOf(101), [ids.headerCell]: nodeIdOf(102), [ids.priceRow]: nodeIdOf(103), [ids.priceCell]: nodeIdOf(104), [ids.noteRow]: nodeIdOf(105), [ids.noteCell]: nodeIdOf(106), [nodeIdOf(11)]: nodeIdOf(111), [nodeIdOf(12)]: nodeIdOf(112), [nodeIdOf(13)]: nodeIdOf(113) },
+          idMap: {
+            [ids.table]: nodeIdOf(100),
+            [ids.headerRow]: nodeIdOf(101),
+            [ids.headerCell]: nodeIdOf(102),
+            [ids.priceRow]: nodeIdOf(103),
+            [ids.priceCell]: nodeIdOf(104),
+            [ids.noteRow]: nodeIdOf(105),
+            [ids.noteCell]: nodeIdOf(106),
+            [nodeIdOf(11)]: nodeIdOf(111),
+            [nodeIdOf(12)]: nodeIdOf(112),
+            [nodeIdOf(13)]: nodeIdOf(113),
+          },
         },
       ],
     },
   ]);
-  assert.deepEqual(duplicated.tabs[0]!.anchors.map((anchor) => anchor.id), ["c-cell"]);
+  assert.deepEqual(
+    duplicated.tabs[0]!.anchors.map((anchor) => anchor.id),
+    ["c-cell"],
+  );
   assert.equal(duplicated.tabs[0]!.anchors[0]?.target.nodeId, ids.priceCell);
 });
 
@@ -367,14 +417,18 @@ test("image region anchors validate ratios and survive node moves while replacem
   });
   assert.equal(invalid.ok, false);
   const docAnchor = docV2DocAnchorOf({ id: "c-image", tabId: "main", anchor: image.value });
-  const moved = apply(state, [docAnchor], [
-    {
-      kind: "tab_batch",
-      tabId: "main",
-      baseSeq: 1,
-      operations: [{ op: "move_node", node: { nodeId: ids.image }, destination: { parent: "doc", index: 0 } }],
-    },
-  ]);
+  const moved = apply(
+    state,
+    [docAnchor],
+    [
+      {
+        kind: "tab_batch",
+        tabId: "main",
+        baseSeq: 1,
+        operations: [{ op: "move_node", node: { nodeId: ids.image }, destination: { parent: "doc", index: 0 } }],
+      },
+    ],
+  );
   const tab = moved.tabs[0]!;
   assert.equal(tab.anchors[0]?.target.nodeId, ids.image);
   const resolved = resolveDocV2CommentAnchor({ state: tab.state, anchor: image.value, docAnchor: tab.anchors[0] });

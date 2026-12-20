@@ -31,7 +31,11 @@ const stateOf = (): DocV2State => ({
     type: "doc",
     attrs: { schemaVersion: 1 },
     content: [
-      { type: "paragraph", attrs: { nodeId: ids.paragraph }, content: [{ type: "text", text: "Una palabra y otra palabra." }] },
+      {
+        type: "paragraph",
+        attrs: { nodeId: ids.paragraph },
+        content: [{ type: "text", text: "Una palabra y otra palabra." }],
+      },
       {
         type: "codeBlock",
         attrs: { nodeId: ids.code, language: "ts" },
@@ -48,7 +52,9 @@ const stateOf = (): DocV2State => ({
               {
                 type: "tableCell",
                 attrs: { nodeId: ids.cell },
-                content: [{ type: "paragraph", attrs: { nodeId: ids.cellP }, content: [{ type: "text", text: "$15.000" }] }],
+                content: [
+                  { type: "paragraph", attrs: { nodeId: ids.cellP }, content: [{ type: "text", text: "$15.000" }] },
+                ],
               },
             ],
           },

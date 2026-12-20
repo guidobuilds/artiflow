@@ -195,7 +195,9 @@ export async function readArtifactCommentParticipants(db: Query, artifactId: str
     if (row.status !== "active" || row.banned === true) continue;
     byId.set(row.id, { id: row.id, name: row.name, image: row.image });
   }
-  return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+  return [...byId.values()].sort(
+    (left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id),
+  );
 }
 
 export async function readCommentUsers(db: Query, ids: readonly string[]) {

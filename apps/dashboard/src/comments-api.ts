@@ -81,7 +81,10 @@ const quotedTextOf = (anchor: AnyCommentAnchor | null): string => {
   return textRangeAnchorOf(anchor)?.quotedText ?? "";
 };
 const authorOf = (value: unknown): CommentAuthor | null =>
-  record(value) && typeof value.id === "string" && typeof value.name === "string" && (value.image === null || typeof value.image === "string")
+  record(value) &&
+  typeof value.id === "string" &&
+  typeof value.name === "string" &&
+  (value.image === null || typeof value.image === "string")
     ? { id: value.id, name: value.name, image: value.image }
     : null;
 const reactionsOf = (value: unknown): CommentReaction[] | null => {

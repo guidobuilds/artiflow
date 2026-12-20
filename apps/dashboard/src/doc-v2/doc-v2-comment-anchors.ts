@@ -2,11 +2,7 @@ import type { Editor } from "@tiptap/react";
 import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 
 import type { DocV2State } from "@artiflow/domain/doc-v2";
-import {
-  docV2NodeText,
-  validateDocV2CommentAnchor,
-  type DocV2CommentAnchor,
-} from "@artiflow/domain/doc-v2-comments";
+import { docV2NodeText, validateDocV2CommentAnchor, type DocV2CommentAnchor } from "@artiflow/domain/doc-v2-comments";
 
 export type DocV2AnchorContext = {
   anchor: DocV2CommentAnchor;
@@ -60,17 +56,11 @@ const blockAnchor = (
   };
   const validation = validateDocV2CommentAnchor(state, candidate);
   if (!validation.ok) return null;
-  const targetLabel =
-    targetKind === "cell" ? "Table cell" : targetKind === "image" ? "Image" : "Block";
+  const targetLabel = targetKind === "cell" ? "Table cell" : targetKind === "image" ? "Image" : "Block";
   return { anchor: validation.value, label: `Comment on ${targetLabel.toLowerCase()}`, targetLabel };
 };
 
-const lineAnchor = (
-  state: DocV2State,
-  tabId: string,
-  nodeId: string,
-  line: number,
-): DocV2AnchorContext | null => {
+const lineAnchor = (state: DocV2State, tabId: string, nodeId: string, line: number): DocV2AnchorContext | null => {
   const node = findStateNode(state, nodeId);
   if (node === null) return null;
   const text = docV2NodeText(node);
@@ -100,11 +90,7 @@ const deepestBlockWithId = ($pos: ResolvedPos): { node: ProseMirrorNode; nodeId:
   return null;
 };
 
-const cellOrImageContext = (
-  state: DocV2State,
-  tabId: string,
-  $pos: ResolvedPos,
-): DocV2AnchorContext | null => {
+const cellOrImageContext = (state: DocV2State, tabId: string, $pos: ResolvedPos): DocV2AnchorContext | null => {
   for (let depth = $pos.depth; depth >= 1; depth -= 1) {
     const node = $pos.node(depth);
     const nodeId = nodeIdOf(node);

@@ -2598,9 +2598,7 @@ export function DocV2EditorPage({
         artifactId={artifactId}
         tabId={tabId}
         revisionId={initialDocument.revisionId}
-        canCreate={
-          (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed
-        }
+        canCreate={(role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed}
         commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
         editor={editor}
         state={localState}

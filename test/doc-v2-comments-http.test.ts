@@ -16,7 +16,11 @@ import {
 import { user } from "../apps/api/src/adapters/postgres/db/schema.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 import type { DocumentStore, DraftRecord } from "../apps/api/src/domain/documents/service.ts";
-import { applyDocV2DocumentBatch, type DocV2Anchor, type DocV2DocumentOperation } from "@artiflow/domain/doc-v2-operations";
+import {
+  applyDocV2DocumentBatch,
+  type DocV2Anchor,
+  type DocV2DocumentOperation,
+} from "@artiflow/domain/doc-v2-operations";
 import type { DocV2State } from "@artiflow/domain/doc-v2";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
@@ -73,7 +77,9 @@ const docState = (): DocV2State => ({
               {
                 type: "tableHeader",
                 attrs: { nodeId: nodes.header },
-                content: [{ type: "paragraph", attrs: { nodeId: nodes.headerP }, content: [{ type: "text", text: "Price" }] }],
+                content: [
+                  { type: "paragraph", attrs: { nodeId: nodes.headerP }, content: [{ type: "text", text: "Price" }] },
+                ],
               },
             ],
           },
@@ -84,7 +90,9 @@ const docState = (): DocV2State => ({
               {
                 type: "tableCell",
                 attrs: { nodeId: nodes.price },
-                content: [{ type: "paragraph", attrs: { nodeId: nodes.priceP }, content: [{ type: "text", text: "$15.000" }] }],
+                content: [
+                  { type: "paragraph", attrs: { nodeId: nodes.priceP }, content: [{ type: "text", text: "$15.000" }] },
+                ],
               },
             ],
           },
@@ -95,7 +103,9 @@ const docState = (): DocV2State => ({
               {
                 type: "tableCell",
                 attrs: { nodeId: nodes.note },
-                content: [{ type: "paragraph", attrs: { nodeId: nodes.noteP }, content: [{ type: "text", text: "Note" }] }],
+                content: [
+                  { type: "paragraph", attrs: { nodeId: nodes.noteP }, content: [{ type: "text", text: "Note" }] },
+                ],
               },
             ],
           },
@@ -170,12 +180,9 @@ const worldOf = (): World => ({
     [readerId, "reader"],
   ]),
   users: new Map(
-    [
-      userOf(ownerId, "Owner"),
-      userOf(anaId, "Ana"),
-      userOf(luisId, "Luis"),
-      userOf(readerId, "Reader"),
-    ].map((entry) => [entry.id, entry]),
+    [userOf(ownerId, "Owner"), userOf(anaId, "Ana"), userOf(luisId, "Luis"), userOf(readerId, "Reader")].map(
+      (entry) => [entry.id, entry],
+    ),
   ),
   drafts: [
     {
@@ -205,8 +212,7 @@ const boundValues = (clause: unknown): string[] => {
     }
     const value = (node as { value?: unknown }).value;
     if (typeof value === "string") found.push(value);
-    else if (Array.isArray(value))
-      for (const entry of value) if (typeof entry === "string") found.push(entry);
+    else if (Array.isArray(value)) for (const entry of value) if (typeof entry === "string") found.push(entry);
     for (const child of (node as { queryChunks?: readonly unknown[] }).queryChunks ?? []) walk(child);
   };
   walk(clause);
@@ -224,7 +230,7 @@ type SelectNode = Promise<unknown[]> & {
 };
 
 function fakeDatabase(world: World) {
-  const clamp = <T,>(value: T): T => value;
+  const clamp = <T>(value: T): T => value;
   const updateComment = (bound: string[], values: Record<string, unknown>): number => {
     const id = bound.find((value) => world.comments.some((row) => row.id === value));
     const row = id === undefined ? undefined : world.comments.find((entry) => entry.id === id);
@@ -394,7 +400,14 @@ function fakeDatabase(world: World) {
 const storeOf = (world: World): DocumentStore => ({
   async readArtifact(id) {
     if (id !== artifactId) return null;
-    return { artifactId, kind: "markdown", publishedSeq: 0, currentRevisionId: null, revisionCount: 1, latestSnapshot: null };
+    return {
+      artifactId,
+      kind: "markdown",
+      publishedSeq: 0,
+      currentRevisionId: null,
+      revisionCount: 1,
+      latestSnapshot: null,
+    };
   },
   async readTabs() {
     return world.drafts.map((draft, position) => ({
@@ -468,13 +481,7 @@ const headersFor = (userId: string) => ({
   origin,
 });
 
-const call = async (
-  world: World,
-  userId: string,
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<Response> => {
+const call = async (world: World, userId: string, method: string, path: string, body?: unknown): Promise<Response> => {
   world.currentUser = userId;
   return appFor(world).request(`/api/artifacts/${artifactId}/comments${path}`, {
     method,
@@ -548,7 +555,10 @@ test("doc-v2 text thread resolves repeated text, mentions, replies, reactions, e
   assert.equal(list.comments[0]?.anchor.start, 19);
   assert.equal(list.comments[0]?.anchor.quotedText, "palabra");
   assert.equal(list.comments[0]?.orphaned, false);
-  assert.deepEqual(list.comments[0]?.mentions.map((entry) => entry.id), [anaId]);
+  assert.deepEqual(
+    list.comments[0]?.mentions.map((entry) => entry.id),
+    [anaId],
+  );
   assert.equal(list.comments[0]?.replies[0]?.body, "Respuesta de Ana");
   assert.equal(list.comments[0]?.unread, true);
   assert.equal(list.comments[0]?.read, false);
@@ -591,14 +601,18 @@ test("doc-v2 text thread resolves repeated text, mentions, replies, reactions, e
 
 test("doc-v2 anchors shift with text edits, follow moved cells and survive repeated text", async () => {
   const world = worldOf();
-  const second = (await (await call(world, ownerId, "POST", "", {
-    anchor: textAnchor(19, 26, "palabra"),
-    body: "segunda",
-  })).json()) as { id: string };
-  const first = (await (await call(world, ownerId, "POST", "", {
-    anchor: textAnchor(4, 11, "palabra"),
-    body: "primera",
-  })).json()) as { id: string };
+  const second = (await (
+    await call(world, ownerId, "POST", "", {
+      anchor: textAnchor(19, 26, "palabra"),
+      body: "segunda",
+    })
+  ).json()) as { id: string };
+  const first = (await (
+    await call(world, ownerId, "POST", "", {
+      anchor: textAnchor(4, 11, "palabra"),
+      body: "primera",
+    })
+  ).json()) as { id: string };
   assert.equal(world.drafts[0]!.anchors.length, 2);
   applyToDraft(world, [
     {
@@ -606,7 +620,13 @@ test("doc-v2 anchors shift with text edits, follow moved cells and survive repea
       tabId: "main",
       baseSeq: 2,
       operations: [
-        { op: "replace_range", target: { nodeId: nodes.paragraph }, start: 0, end: 3, content: [{ type: "text", text: "UNA" }] },
+        {
+          op: "replace_range",
+          target: { nodeId: nodes.paragraph },
+          start: 0,
+          end: 3,
+          content: [{ type: "text", text: "UNA" }],
+        },
       ],
     },
   ]);
@@ -630,9 +650,7 @@ test("doc-v2 anchors shift with text edits, follow moved cells and survive repea
       kind: "tab_batch",
       tabId: "main",
       baseSeq: 3,
-      operations: [
-        { op: "move_table_row", table: { nodeId: nodes.table }, row: { nodeId: nodes.row2 }, toIndex: 2 },
-      ],
+      operations: [{ op: "move_table_row", table: { nodeId: nodes.table }, row: { nodeId: nodes.row2 }, toIndex: 2 }],
     },
   ]);
   const afterMove = (await (await call(world, ownerId, "GET", "?tab=main")).json()) as {

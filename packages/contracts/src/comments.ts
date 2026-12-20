@@ -159,7 +159,8 @@ export const docV2AnchorSchema = z
     if (value.targetKind === "text") {
       if (value.start === undefined || value.end === undefined || value.start >= value.end)
         ctx.addIssue({ code: "custom", message: "doc_v2_text_range_required", path: ["start"] });
-      if (value.quotedText === "") ctx.addIssue({ code: "custom", message: "doc_v2_quote_required", path: ["quotedText"] });
+      if (value.quotedText === "")
+        ctx.addIssue({ code: "custom", message: "doc_v2_quote_required", path: ["quotedText"] });
     }
     if (value.targetKind === "line") {
       if (value.line === undefined) ctx.addIssue({ code: "custom", message: "doc_v2_line_required", path: ["line"] });
@@ -169,7 +170,8 @@ export const docV2AnchorSchema = z
         (value.start >= value.end || !Number.isInteger(value.start) || !Number.isInteger(value.end))
       )
         ctx.addIssue({ code: "custom", message: "doc_v2_line_range_required", path: ["start"] });
-      if (value.quotedText === "") ctx.addIssue({ code: "custom", message: "doc_v2_quote_required", path: ["quotedText"] });
+      if (value.quotedText === "")
+        ctx.addIssue({ code: "custom", message: "doc_v2_quote_required", path: ["quotedText"] });
     }
     if (value.region !== undefined) {
       if (value.region.width <= 0 || value.region.height <= 0)
@@ -252,11 +254,7 @@ export const createCommentRequestSchema = z
   .superRefine((value, ctx) => {
     if (value.parentId === undefined && value.anchor === undefined)
       ctx.addIssue({ code: "custom", message: "root_requires_anchor", path: ["anchor"] });
-    if (
-      value.parentId === undefined &&
-      value.expectedRevisionId === undefined &&
-      value.anchor?.kind !== "doc-v2"
-    )
+    if (value.parentId === undefined && value.expectedRevisionId === undefined && value.anchor?.kind !== "doc-v2")
       ctx.addIssue({ code: "custom", message: "expected_revision_required", path: ["expectedRevisionId"] });
     if (value.parentId !== undefined && value.anchor !== undefined)
       ctx.addIssue({ code: "custom", message: "reply_has_no_anchor", path: ["anchor"] });
