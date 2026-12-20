@@ -73,6 +73,7 @@ import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar, useTouchI
 import { DocV2LocalHistory } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
+import { captureReaderScroll, restoreReaderScroll } from "./doc-v2-reader-scroll.ts";
 import { DocV2SyncCoordinator, type DocV2CoordinatorSnapshot } from "./doc-v2-sync-coordinator.ts";
 import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
 import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
@@ -1420,15 +1421,26 @@ export function DocV2EditorPage({
     const currentEditor = editorRef.current;
     const selectionBefore = captureSelection(currentEditor);
     const scroller = scrollerRef.current;
+    const content = currentEditor !== null && !currentEditor.isDestroyed ? currentEditor.view.dom : null;
+    const anchor =
+      scroller !== null && content !== null
+        ? captureReaderScroll({ scroller, content, stableIds: stateNodeIds(next) })
+        : null;
     const scrollTop = scroller?.scrollTop ?? 0;
     localStateRef.current = next;
     setLocalState(next);
     patchEditorToState(next, { selectionBefore });
-    if (scroller !== null) {
-      scroller.scrollTop = scrollTop;
-      window.requestAnimationFrame(() => {
-        if (scrollerRef.current === scroller) scroller.scrollTop = scrollTop;
-      });
+    if (scroller !== null && content !== null) {
+      const restored = restoreReaderScroll({ scroller, content, anchor });
+      if (restored !== null) {
+        window.requestAnimationFrame(() => {
+          if (scrollerRef.current !== scroller) return;
+          if (Math.abs(scroller.scrollTop - restored) > 1) return;
+          restoreReaderScroll({ scroller, content, anchor });
+        });
+      } else {
+        scroller.scrollTop = scrollTop;
+      }
     }
   }, [browserOnline, localPermissionLost, patchEditorToState, readerDocumentQuery.data, readerRefresh, setDocTitle]);
 
