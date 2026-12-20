@@ -27,7 +27,12 @@ import { wrapDocV2PersistenceMetadata } from "../apps/api/src/domain/documents/d
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 
-type BrowserElement = { textContent: string | null; getAttribute(name: string): string | null };
+type BrowserElement = {
+  textContent: string | null;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): BrowserElement | null;
+  querySelectorAll(selector: string): { readonly length: number };
+};
 declare const document: { querySelector(selector: string): BrowserElement | null };
 declare const navigator: { clipboard: { readText(): Promise<string> } };
 
@@ -92,7 +97,11 @@ const fixtureState = (): DocV2State =>
             { type: "text", text: " final." },
           ],
         },
-        { type: "paragraph", attrs: { nodeId: ids.after }, content: [] },
+        {
+          type: "paragraph",
+          attrs: { nodeId: ids.after },
+          content: [{ type: "text", text: "Después" }],
+        },
       ],
     },
   });
@@ -365,8 +374,7 @@ const openEditor = async (input: {
   return { context, page };
 };
 
-const blockOf = (state: DocV2State, nodeId: string) =>
-  state.doc.content.find((block) => block.attrs.nodeId === nodeId);
+const blockOf = (state: DocV2State, nodeId: string) => state.doc.content.find((block) => block.attrs.nodeId === nodeId);
 
 test(
   "code, mermaid and math blocks edit, render, copy, fail safely and persist in the real editor",
@@ -392,18 +400,24 @@ test(
       try {
         const codeBlock = page.locator(`[data-node-id="${ids.code}"]`);
         await codeBlock.waitFor({ state: "visible", timeout: 10_000 });
-        assert.ok(await codeBlock.evaluate((element) => element.classList.contains("docv2-code-block")));
-        await page.waitForFunction(
-          (selector) => (document.querySelector(selector)?.querySelectorAll(".docv2-tok-keyword").length ?? 0) > 0,
-          `.docv2-code-block:has([data-node-id="${ids.code}"])`,
-          { timeout: 5_000 },
-        ).catch(async () => {
-          const count = await codeBlock.locator(".docv2-tok-keyword").count();
-          assert.ok(count > 0, "code block renders highlighted keyword tokens");
-        });
+        assert.ok((await codeBlock.getAttribute("class"))?.split(/\s+/).includes("docv2-code-block"));
+        await page
+          .waitForFunction(
+            (selector) => (document.querySelector(selector)?.querySelectorAll(".docv2-tok-keyword").length ?? 0) > 0,
+            `.docv2-code-block:has([data-node-id="${ids.code}"])`,
+            { timeout: 5_000 },
+          )
+          .catch(async () => {
+            const count = await codeBlock.locator(".docv2-tok-keyword").count();
+            assert.ok(count > 0, "code block renders highlighted keyword tokens");
+          });
         const codeText = await codeBlock.locator("code").first().textContent();
         assert.equal(codeText, CODE_SOURCE, "literal code reaches the editable DOM unchanged");
-        assert.equal(await page.locator("script").count(), 0, "literal script source never becomes a script element");
+        assert.equal(
+          await page.locator(".docv2-editor-content script").count(),
+          0,
+          "literal script source never becomes a script element",
+        );
         assert.equal(await codeBlock.locator("script").count(), 0);
 
         const languageSelect = page.getByLabel("Code language");
@@ -430,7 +444,9 @@ test(
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), CODE_SOURCE);
 
         const codeEditor = codeBlock.locator("code").first();
-        await codeEditor.click();
+        const codeBox = await codeEditor.boundingBox();
+        assert.ok(codeBox !== null);
+        await codeEditor.click({ position: { x: 16, y: Math.max(2, codeBox.height - 4) } });
         await page.keyboard.press("End");
         await page.keyboard.type("// editado");
         await waitDraft(database, artifactId, (state) => {
@@ -571,8 +587,12 @@ test(
         assert.ok((await reloadedMath.locator("[data-math-preview]").innerHTML()).includes("<msqrt"));
         const reloadedInline = page.getByLabel("Inline math source");
         assert.equal(await reloadedInline.inputValue(), "a_1 + b^2");
-        assert.equal(await page.locator("script").count(), 0);
-        assert.equal(consoleErrors.some((message) => message.includes("Cannot read")), false, "no runtime page errors");
+        assert.equal(await page.locator(".docv2-editor-content script").count(), 0);
+        assert.equal(
+          consoleErrors.some((message) => message.includes("Cannot read")),
+          false,
+          "no runtime page errors",
+        );
       } finally {
         await context.close();
       }

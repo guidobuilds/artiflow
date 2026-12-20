@@ -766,6 +766,9 @@ export function DocV2EditorPage({
           if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const { $from, empty } = view.state.selection;
             if (!empty) return false;
+            const anchor = window.getSelection()?.anchorNode ?? null;
+            const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+            if (anchorElement?.closest(".docv2-code-block, [data-block-type]") !== null) return false;
             const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
             if (textBefore.trim() !== "" || $from.parent.type.name === "codeBlock") return false;
             if (!callbacksRef.current.canEditNow()) return false;

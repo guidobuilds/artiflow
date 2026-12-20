@@ -4,6 +4,13 @@ import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-lis
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 
 import { DOC_V2_LINK_REL, DOC_V2_LINK_TARGET, docV2LinkHrefAllowed } from "./doc-v2-link-navigation.ts";
+import {
+  codeBlockNodeView,
+  docV2SpecializedHighlights,
+  mathBlockNodeView,
+  mathInlineNodeView,
+  mermaidBlockNodeView,
+} from "./doc-v2-specialized-ui.ts";
 
 const nodeIdAttribute = {
   default: null,
@@ -263,6 +270,9 @@ const DocV2CodeBlock = Node.create({
     const language = typeof node.attrs.language === "string" ? node.attrs.language : "";
     return ["pre", cleanHTMLAttributes(HTMLAttributes, node, { "data-language": language }), ["code", 0]];
   },
+  addNodeView() {
+    return codeBlockNodeView;
+  },
 });
 
 const sourceBlock = (name: "mermaidBlock" | "mathBlock", label: string, blockLabel: string) =>
@@ -290,6 +300,9 @@ const sourceBlock = (name: "mermaidBlock" | "mathBlock", label: string, blockLab
         ["span", { class: "docv2-source-label", contenteditable: "false" }, blockLabel],
         ["pre", { class: "docv2-source-text" }, source],
       ];
+    },
+    addNodeView() {
+      return name === "mermaidBlock" ? mermaidBlockNodeView : mathBlockNodeView;
     },
   });
 
@@ -483,6 +496,9 @@ const DocV2MathInline = Node.create({
       }),
       source || "∅",
     ];
+  },
+  addNodeView() {
+    return mathInlineNodeView;
   },
 });
 
@@ -712,6 +728,7 @@ export const docV2EditorExtensions = (options: { undo: () => void; redo: () => v
   DocV2TableCell,
   DocV2HardBreak,
   DocV2MathInline,
+  docV2SpecializedHighlights,
   DocV2InternalRef,
   DocV2Bold,
   DocV2Italic,
