@@ -35,6 +35,8 @@ const PRODUCT_TABLES = [
   "artifactComments",
   "documentDrafts",
   "documentV2Requests",
+  "documentV2Versions",
+  "documentV2ProtectionEvents",
   "documentConversionMaps",
   "documentTabs",
   "documentOperations",

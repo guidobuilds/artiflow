@@ -278,6 +278,7 @@ export type DocV2PersistenceStore = {
   commitDocV2Batch(input: DocV2CommitInput): Promise<DocV2CommitOutcome>;
   readDocV2Log?(input: { artifactId: string; tabId?: string }): Promise<DocV2ProvenanceLogEntry[]>;
   updateDocV2Protection?(input: DocV2ProtectionCommitInput): Promise<DocV2ProtectionCommitOutcome>;
+  readConversionMap?(input: { artifactId: string }): Promise<DocV2ConversionMap | null>;
   listDocV2Versions?(input: { artifactId: string; limit?: number }): Promise<DocV2VersionSummaryRow[]>;
   getDocV2Version?(input: { artifactId: string; versionId: string }): Promise<DocV2VersionRow[]>;
   createDocV2NamedVersion?(input: {

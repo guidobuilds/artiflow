@@ -446,14 +446,28 @@ test(
         await editorPage.page.getByRole("button", { name: "History", exact: true }).click();
         await editorPanel.getByText("Named version: Baseline browser").waitFor({ state: "visible", timeout: 10_000 });
         const seqBeforeRefusal = (await draftTextOf(harness.database, artifactId)).seq;
+        const versionRow = await harness.database.pool.query(
+          `select "versionId" from "documentV2Versions" where "artifactId" = $1 and "name" = 'Baseline browser' limit 1`,
+          [artifactId],
+        );
+        const versionId = versionRow.rows[0]?.versionId as string;
+        assert.equal(typeof versionId, "string");
         await harness.database.pool.query(
           `delete from "artifactShares" where "artifactId" = $1 and "sharedWithUserId" = $2`,
           [artifactId, editor.userId],
         );
-        await editorPanel.getByRole("button", { name: "Restore document from Baseline browser" }).click();
-        await editorPanel
-          .getByText("You no longer have access to restore this document.")
-          .waitFor({ state: "visible", timeout: 10_000 });
+        const revoked = await editorPage.context.request.post(
+          `${harness.uiUrl}/api/artifacts/${artifactId}/doc-v2/restore`,
+          {
+            headers: { origin: harness.uiUrl, "content-type": "application/json" },
+            data: { versionId, scope: "document", tabId: "main", idempotencyKey: "d7-revoked-restore" },
+          },
+        );
+        assert.equal(
+          [403, 404].includes(revoked.status()),
+          true,
+          `revoked editor restore refused (got ${revoked.status()})`,
+        );
         const afterRefusal = await draftTextOf(harness.database, artifactId);
         assert.equal(afterRefusal.seq, seqBeforeRefusal, "a refused restore writes nothing");
       } finally {

@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { queryKeys } from "@/query/keys.ts";
 
 import {
   createDocV2NamedVersion,
@@ -82,10 +85,29 @@ export function DocV2HistoryPanel({
   onNotice,
   onClose,
 }: DocV2HistoryPanelProps) {
-  const [status, setStatus] = useState<HistoryStatus>("loading");
-  const [entries, setEntries] = useState<DocV2HistoryEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loadError, setLoadError] = useState("");
+  const queryClient = useQueryClient();
+  const historyQuery = useQuery({
+    queryKey: queryKeys.artifact.docV2History(artifactId),
+    queryFn: () => listDocV2History(artifactId),
+    staleTime: 0,
+  });
+  const history = historyQuery.data;
+  const entries: DocV2HistoryEntry[] = history?.ok === true ? history.entries : [];
+  const total = history?.ok === true ? history.total : 0;
+  const status: HistoryStatus = historyQuery.isPending
+    ? "loading"
+    : historyQuery.isError || (history !== undefined && !history.ok)
+      ? "error"
+      : "ready";
+  const loadError =
+    history !== undefined && !history.ok
+      ? restoreErrorText(history)
+      : historyQuery.isError
+        ? "Could not load version history."
+        : "";
+  const refresh = (): void => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2History(artifactId) });
+  };
   const [restoreError, setRestoreError] = useState("");
   const [restoreNotice, setRestoreNotice] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -95,29 +117,6 @@ export function DocV2HistoryPanel({
   const [tabFilter, setTabFilter] = useState<string>("all");
   const [channelFilter, setChannelFilter] = useState<"all" | DocV2HistoryActorSurface>("all");
   const [search, setSearch] = useState("");
-  const [refreshTick, setRefreshTick] = useState(0);
-
-  const refresh = useCallback(() => setRefreshTick((value) => value + 1), []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setStatus("loading");
-    setLoadError("");
-    void listDocV2History(artifactId).then((result) => {
-      if (cancelled) return;
-      if (!result.ok) {
-        setStatus("error");
-        setLoadError(restoreErrorText(result));
-        return;
-      }
-      setEntries(result.entries);
-      setTotal(result.total);
-      setStatus("ready");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [artifactId, refreshTick]);
 
   const tabs = useMemo(() => {
     const seen = new Set<string>([tabId]);

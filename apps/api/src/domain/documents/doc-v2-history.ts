@@ -7,7 +7,11 @@ import {
   type DocV2RestorePlanResult,
   type DocV2RestoreSelection,
 } from "@artiflow/domain/doc-v2-history";
-import { convertGfmMarkdownToDocV2, type DocV2ConversionLoss } from "@artiflow/domain/doc-v2-markdown";
+import {
+  convertGfmMarkdownToDocV2,
+  validateDocV2ConversionMap,
+  type DocV2ConversionLoss,
+} from "@artiflow/domain/doc-v2-markdown";
 import { readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { documentBlocks } from "@artiflow/domain/document-operations";
 import { docV2OperationBases } from "@artiflow/domain/doc-v2-sync";
@@ -42,7 +46,6 @@ import {
   createDocV2NamedVersion,
   readDocV2DocumentAuthorized,
   type DocV2Actor,
-  type DocV2ConversionMap,
   type DocV2PersistFailure,
   type DocV2PersistenceStore,
   type DocV2VersionRow,
@@ -271,15 +274,12 @@ const resolveRevisionVersion = async (input: {
     };
   }
   const blocks = v1BlocksOf(decoded.value.text, detail.blockIndex);
-  const mapReader = (
-    input.store as Partial<{ readConversionMap: (call: { artifactId: string }) => Promise<DocV2ConversionMap | null> }>
-  ).readConversionMap;
   const existingMap =
-    blocks === undefined || typeof mapReader !== "function"
+    blocks === undefined || typeof input.store.readConversionMap !== "function"
       ? null
-      : await mapReader.call(input.store, { artifactId: input.artifactId });
-  // SAFETY: the stored conversion map uses the same doc-v2-markdown envelope that convertGfmMarkdownToDocV2 validates before use.
-  const map = existingMap === null ? undefined : (existingMap as never);
+      : await input.store.readConversionMap({ artifactId: input.artifactId });
+  const validatedMap = existingMap === null ? null : validateDocV2ConversionMap(existingMap);
+  const map = validatedMap !== null && validatedMap.ok ? validatedMap.value : undefined;
   const converted = convertGfmMarkdownToDocV2(
     {
       artifactId: input.artifactId,
