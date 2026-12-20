@@ -1,5 +1,6 @@
 import type { VersionedDocumentContent } from "@artiflow/domain/doc-readers";
 import { renderDocV2HtmlDocument, type DocV2ReadingRenderOptions } from "@artiflow/domain/doc-v2-render";
+import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { renderPrintHtml, withoutPendingBlocks } from "@artiflow/domain/document-export";
 
 import { HTML_PDF_LIMITS, HtmlPdfError, type HtmlPdfPrinter } from "./client.ts";
@@ -41,6 +42,7 @@ export function renderDocumentHtmlForPrint(input: DocumentPdfHtmlInput): Documen
     ...(input.resolveImage === undefined ? {} : { resolveImage: input.resolveImage }),
     ...(input.resolveInternalRef === undefined ? {} : { resolveInternalRef: input.resolveInternalRef }),
     ...(input.resolveLink === undefined ? {} : { resolveLink: input.resolveLink }),
+    ...docV2SpecializedRenderOptions(),
   });
   if (!rendered.ok) {
     return {

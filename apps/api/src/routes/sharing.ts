@@ -18,6 +18,7 @@ import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderDocV2HtmlDocument, renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
+import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import {
   documentExportFormatSchema,
@@ -886,6 +887,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           title,
           mode: "screen",
           ...options,
+          ...docV2SpecializedRenderOptions(),
         });
         bytes = rendered.ok ? new TextEncoder().encode(rendered.value.html) : null;
       }
@@ -1052,7 +1054,11 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         fragment = renderShareMarkdown(source);
       } else if (result.formatVersion === 2 && result.doc !== undefined) {
         const renderOptions = await publicRenderOptionsOf(deps, link, token, tabId, result);
-        const rendered = renderDocV2Reading(result.doc, { mode: "screen", ...renderOptions });
+        const rendered = renderDocV2Reading(result.doc, {
+          mode: "screen",
+          ...renderOptions,
+          ...docV2SpecializedRenderOptions(),
+        });
         if (!rendered.ok) return missingRefusal();
         source = projectMarkdown(result.doc).markdown;
         fragment = rendered.value.html;

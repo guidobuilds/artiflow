@@ -27,6 +27,8 @@ export type BlockActionKind =
   | "orderedList"
   | "taskList";
 
+export type BlockInsertKind = BlockActionKind | "divider" | "table" | "mermaid" | "math";
+
 export type BlockActionResult =
   { ok: true; value: DocV2State; newNodeId?: string; focusNodeId?: string } | { ok: false; reason: string };
 
@@ -316,7 +318,7 @@ export function setBlocksType(state: DocV2State, nodeIds: readonly string[], kin
 }
 
 const buildInsertNode = (
-  kind: BlockActionKind | "divider" | "table" | "callout" | "toggle",
+  kind: BlockInsertKind | "callout" | "toggle",
   mint: () => string,
   options: {
     callout?: { kind: string; title: string | null };
@@ -347,6 +349,8 @@ const buildInsertNode = (
     };
   }
   if (kind === "code") return { type: "codeBlock", attrs: { nodeId: mint(), language: null }, content: [] };
+  if (kind === "mermaid") return { type: "mermaidBlock", attrs: { nodeId: mint(), source: "" } };
+  if (kind === "math") return { type: "mathBlock", attrs: { nodeId: mint(), source: "" } };
   if (kind === "divider") return { type: "horizontalRule", attrs: { nodeId: mint() } };
   if (kind === "table") {
     const columns: DocV2Column[] = [
@@ -380,7 +384,7 @@ const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
 export function insertBlockAfter(
   state: DocV2State,
   afterNodeId: string | null,
-  kind: BlockActionKind | "divider" | "table" | "callout" | "toggle",
+  kind: BlockInsertKind | "callout" | "toggle",
   options: {
     replaceEmpty?: boolean;
     callout?: { kind: string; title: string | null };

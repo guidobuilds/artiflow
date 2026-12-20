@@ -1,7 +1,6 @@
-import type { BlockActionKind } from "./doc-v2-actions.ts";
+import type { BlockActionKind, BlockInsertKind } from "./doc-v2-actions.ts";
 
-export type InsertItemId =
-  BlockActionKind | "divider" | "table" | "callout" | "toggle" | "date" | "mention" | "localSelect";
+export type InsertItemId = BlockInsertKind | "callout" | "toggle" | "date" | "mention" | "localSelect";
 export type RichInsertId = "callout" | "toggle" | "date" | "mention" | "localSelect";
 
 export const isRichInsertId = (id: InsertItemId): id is RichInsertId =>
@@ -45,6 +44,8 @@ export const INSERT_ITEMS: ReadonlyArray<InsertItem> = [
   { id: "mention", label: "Mention", icon: "at", hint: "Inline person mention; never grants access" },
   { id: "localSelect", label: "Local select", icon: "check", hint: "Local options, single or multiple" },
   { id: "code", label: "Code block", icon: "code" },
+  { id: "mermaid", label: "Mermaid diagram", icon: "code", hint: "Static diagram block" },
+  { id: "math", label: "Math block", icon: "text", hint: "LaTeX display formula" },
   { id: "table", label: "Table", icon: "grid", hint: "2 × 2 starter table" },
   { id: "divider", label: "Divider", icon: "divider" },
 ];

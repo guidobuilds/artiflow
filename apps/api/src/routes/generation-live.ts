@@ -23,6 +23,7 @@ import {
   type GenerationResult,
 } from "../domain/generation/model.ts";
 import { readVersionedDocument } from "@artiflow/domain/doc-readers";
+import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { withoutPendingBlocks } from "@artiflow/domain/document-export";
 import { documentBlocks } from "@artiflow/domain/document-operations";
 import { blockHash } from "@artiflow/domain/document-blocks";
@@ -738,7 +739,11 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         doc: { formatVersion: 2 as const, kind: "doc" as const, doc: shareable.doc },
       };
       const options = await publicRenderOptionsOf({ db, store, documents }, access.link, token, tabId, selectedResult);
-      const rendered = renderDocV2Reading(selectedResult.doc, { mode: "screen", ...options });
+      const rendered = renderDocV2Reading(selectedResult.doc, {
+        mode: "screen",
+        ...options,
+        ...docV2SpecializedRenderOptions(),
+      });
       if (!rendered.ok) return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
       return c.json(
         {
