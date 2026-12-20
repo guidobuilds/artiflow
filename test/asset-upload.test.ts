@@ -305,6 +305,50 @@ test("a refused content type names the refusal and writes nothing", async () => 
   }
 });
 
+test("an image URL import stores the fetched raster once and refuses unsafe URLs", async () => {
+  const state = world();
+  const bytes = png(120);
+  const sha256 = digestOf(bytes);
+  const importApp = (userId: string): Hono => {
+    const app = new Hono();
+    app.route(
+      "/",
+      createAssetsApp({
+        database: databaseOf(state),
+        auth: sessionAuth(userId),
+        store: state.store,
+        publicOrigin: ORIGIN,
+        imageImportFetch: async () =>
+          new Response(bytes, {
+            status: 200,
+            headers: { "content-type": "image/png", "content-length": String(bytes.length) },
+          }),
+      }),
+    );
+    return app;
+  };
+  const request = (url: string, app = importApp(OWNER_ID)) =>
+    app.request(`/api/artifacts/${ARTIFACT_ID}/assets/from-url`, {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+  const imported = await request(`${ORIGIN}/remote.png`);
+  assert.deepEqual(
+    [imported.status, await json(imported)],
+    [201, { id: sha256, sizeBytes: bytes.length, contentType: "image/png" }],
+  );
+  assert.equal(state.puts.length, 1);
+  assert.equal(state.references[0]?.assetSha256, sha256);
+  for (const unsafe of ["javascript:alert(1)", "https://user:pass@example.test/a.png", "data:image/png;base64,AA=="]) {
+    const refused = await request(unsafe);
+    assert.deepEqual([refused.status, await json(refused)], [400, { error: "invalid_url" }], unsafe);
+  }
+  state.shares.push({ artifactId: ARTIFACT_ID, userId: READER_ID, role: "reader" });
+  const readerAttempt = await request(`${ORIGIN}/remote.png`, importApp(READER_ID));
+  assert.equal(readerAttempt.status, 403, "non-editors can never import");
+});
+
 test("a cross-origin upload is refused by name and writes nothing", async () => {
   const state = world();
   const response = await upload(state, { origin: "https://evil.example" });

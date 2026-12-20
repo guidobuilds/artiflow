@@ -882,10 +882,30 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     } else if (result.formatVersion === 2) {
       if (format.data === "html") {
         const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
+        const allowedAssets = await collectPublicAssetDigests({
+          db,
+          store,
+          documents,
+          link,
+          artifactId: link.artifactId,
+        });
+        const images = new Map<string, string>();
+        for (const sha256 of docV2AssetDigests(result.doc)) {
+          if (!allowedAssets.has(sha256)) continue;
+          const asset = await artifactAsset(db, link.artifactId, sha256);
+          if (asset === undefined) continue;
+          const read = await store.getAsset(asset.storageKey, sha256);
+          if (!read.ok) continue;
+          images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
+        }
         const rendered = renderDocV2HtmlDocument(result.doc, {
           title,
           mode: "screen",
           ...options,
+          resolveImage: (image) => {
+            const src = images.get(image.sha256);
+            return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+          },
         });
         bytes = rendered.ok ? new TextEncoder().encode(rendered.value.html) : null;
       }
