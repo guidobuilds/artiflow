@@ -833,6 +833,7 @@ export function DocV2EditorPage({
       const selection = entry.selection ?? null;
       pendingHistorySelectionRef.current = selection;
       let target = entry.state;
+      let skippedRemoteConflict = false;
       if (entry.forward !== undefined && !docV2StatesSemanticallyEqual(current, entry.forward)) {
         const merged = mergeDocV2States({
           base: entry.forward,
@@ -841,16 +842,24 @@ export function DocV2EditorPage({
           tabId,
         });
         if (merged.ok) {
-          target = merged.value.conflicts.length === 0 ? merged.value.remotePreference : merged.value.localPreference;
+          if (merged.value.conflicts.length === 0) target = merged.value.remotePreference;
+          else {
+            target = merged.value.localPreference;
+            skippedRemoteConflict = true;
+          }
         }
       }
-      target = docV2SanitizeReservationUndoTarget({
+      const sanitized = docV2SanitizeReservationUndoTarget({
         current,
         target,
         reservations: reservationInfoRef.current.all,
         generationActive: reservationInfoRef.current.generationActive,
         lockedCompletedId: entry.reservationId ?? null,
       });
+      const blockedByRemote =
+        !docV2StatesSemanticallyEqual(target, current) && docV2StatesSemanticallyEqual(sanitized, current);
+      target = sanitized;
+      const blocked = skippedRemoteConflict || blockedByRemote;
 
       let titleToCommit: string | null = null;
       let titleRollback: string | null = null;
@@ -884,20 +893,34 @@ export function DocV2EditorPage({
         }
       }
 
+      const settleHistory = (appliedState: DocV2State, applied: boolean): void => {
+        if (blocked) setNotice("The section changed in another session, so that step was left as it is.");
+        if (blocked && !applied) {
+          if (direction === "undo") historyRef.current.discardFutureTail();
+          else historyRef.current.discardPastTail();
+          return;
+        }
+        if (direction === "undo") historyRef.current.settleFutureBase(appliedState);
+        else historyRef.current.settlePastBase(appliedState);
+      };
+
       const applyTarget = (): void => {
         if (docV2StatesSemanticallyEqual(current, target)) {
           pendingHistorySelectionRef.current = null;
           const currentEditor = editorRef.current;
           if (currentEditor !== null && !currentEditor.isDestroyed) restoreSelection(currentEditor, selection);
+          settleHistory(current, false);
           setHistoryTick((tick) => tick + 1);
           return;
         }
         historyApplyingRef.current = true;
+        let applied = false;
         try {
-          commitLocalState(target, { selectionBefore: selection });
+          applied = commitLocalState(target, { selectionBefore: selection });
         } finally {
           historyApplyingRef.current = false;
         }
+        settleHistory(applied ? target : localStateRef.current, applied);
         setHistoryTick((tick) => tick + 1);
       };
 

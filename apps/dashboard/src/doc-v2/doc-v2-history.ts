@@ -175,7 +175,7 @@ export class DocV2LocalHistory {
   undo(current: HistoryEntry): HistoryEntry | null {
     const entry = this.past.pop();
     if (entry === undefined) return null;
-    const carried: HistoryEntry = { ...current };
+    const carried: HistoryEntry = { ...current, forward: entry.state };
     if (entry.reservationId !== undefined) carried.reservationId = entry.reservationId;
     if (entry.titleRename !== undefined) carried.titleRename = entry.titleRename;
     this.future = [...this.future.slice(-(this.maxEntries - 1)), carried];
@@ -186,11 +186,32 @@ export class DocV2LocalHistory {
   redo(current: HistoryEntry): HistoryEntry | null {
     const entry = this.future.pop();
     if (entry === undefined) return null;
-    const carried: HistoryEntry = { ...current };
+    const carried: HistoryEntry = { ...current, forward: entry.state };
+    if (entry.reservationId !== undefined) carried.reservationId = entry.reservationId;
     if (entry.titleRename !== undefined) carried.titleRename = entry.titleRename;
     this.past = [...this.past.slice(-(this.maxEntries - 1)), carried];
     this.group = null;
     return entry;
+  }
+
+  settleFutureBase(base: DocV2State): void {
+    const last = this.future[this.future.length - 1];
+    if (last === undefined) return;
+    this.future = [...this.future.slice(0, -1), { ...last, forward: base }];
+  }
+
+  settlePastBase(base: DocV2State): void {
+    const last = this.past[this.past.length - 1];
+    if (last === undefined) return;
+    this.past = [...this.past.slice(0, -1), { ...last, forward: base }];
+  }
+
+  discardFutureTail(): void {
+    this.future = this.future.slice(0, -1);
+  }
+
+  discardPastTail(): void {
+    this.past = this.past.slice(0, -1);
   }
 
   breakGroup(): void {

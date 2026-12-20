@@ -158,6 +158,7 @@ export function docV2SanitizeReservationUndoTarget(input: {
   for (const node of looseDocNodes(input.target.doc.content)) {
     const id = node.attrs?.nodeId;
     const nodeId = typeof id === "string" ? id : null;
+    const reservation = nodeId === null ? undefined : byId.get(nodeId);
     if (nodeId !== null && nodeId === lockedId) {
       const lockedCurrent = currentById.get(nodeId);
       if (lockedCurrent === undefined) {
@@ -170,10 +171,22 @@ export function docV2SanitizeReservationUndoTarget(input: {
         continue;
       }
     }
-    const reservation = nodeId === null ? undefined : byId.get(nodeId);
-    if (reservation !== undefined) {
+    if (reservation !== undefined && nodeId !== null) {
       const placeholder = placeholderTextOf(reservation.label);
-      if (docNodeHoldsPlaceholder(node, placeholder)) {
+      const targetHoldsPlaceholder = docNodeHoldsPlaceholder(node, placeholder);
+      if (reservation.id === input.lockedCompletedId && !targetHoldsPlaceholder) {
+        const lockedCurrent = currentById.get(nodeId);
+        if (
+          lockedCurrent !== undefined &&
+          !docNodeHoldsPlaceholder(lockedCurrent, placeholder) &&
+          JSON.stringify(lockedCurrent) !== JSON.stringify(node)
+        ) {
+          changed = true;
+          nextContent.push(lockedCurrent);
+          continue;
+        }
+      }
+      if (targetHoldsPlaceholder) {
         const revivable =
           reservation.state === "pending" ||
           (reservation.state === "withdrawn" && input.generationActive && reservation.withdrawnExplicitly !== true);

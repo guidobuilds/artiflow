@@ -5472,3 +5472,197 @@ test(
     }
   },
 );
+
+test(
+  "C1f immediate redo after MCP delivery never overwrites the delivered reservation and preserves independent history",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const databaseNameRow = await database.pool.query<{ name: string }>(`select current_database() as name`);
+      const disposableName = databaseNameRow.rows[0]?.name ?? "";
+      assert.match(disposableName, /^artiflow_c1a_browser_[0-9a-f]+$/, "browser harness owns a disposable database");
+      assert.notEqual(new URL(apiUrl).port, "8787", "browser test does not use the shared API port");
+      assert.notEqual(new URL(uiUrl).port, "5173", "browser test does not use the shared UI port");
+      assert.notEqual(new URL(apiUrl).port, new URL(uiUrl).port, "API and UI use distinct ephemeral ports");
+      console.log("[c1f] isolation", JSON.stringify({ database: disposableName, apiUrl, uiUrl }));
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1f Redo Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1f Redo Editor" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Carrera",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }, { label: "Cierre" }],
+        idempotencyKey: `redo-race-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string }[];
+      const resumen = reservations[0];
+      const alcance = reservations[1];
+      const cierre = reservations[2];
+      assert.ok(resumen !== undefined && alcance !== undefined && cierre !== undefined);
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'editor')`,
+        [artifactId, editorAccount.userId, ownerAccount.userId],
+      );
+      const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+      const redoKey = process.platform === "darwin" ? "Shift+Meta+z" : "Shift+Control+z";
+      const owner = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        blockGenerationStream: true,
+      });
+      const second = await openEditor({ browser, origin: uiUrl, artifactId, cookie: editorCookie });
+      const page = owner.page;
+      const secondPage = second.page;
+      try {
+        await page.route("**/generation/**", (route) => route.abort());
+        await waitReservationPendingBadge(page, resumen.id, "Resumen");
+        await waitReservationPendingBadge(page, alcance.id, "Alcance");
+        await waitReservationPendingBadge(page, cierre.id, "Cierre");
+        await waitReservationPendingBadge(secondPage, resumen.id, "Resumen");
+        const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+        await page.mouse.click(resumenCenter.x, resumenCenter.y);
+        await page.keyboard.type("Humano A");
+        await waitDraftBlockText(database, artifactId, resumen.id, "Humano A");
+        await waitSaved(page, 20_000);
+        const alcanceCenter = await reservationBadgeCenter(page, alcance.id);
+        await page.mouse.click(alcanceCenter.x, alcanceCenter.y);
+        await page.keyboard.type("Humano B");
+        await waitDraftBlockText(database, artifactId, alcance.id, "Humano B");
+        await waitSaved(page, 20_000);
+
+        await page.keyboard.press(undoKey);
+        await waitReservationPendingBadge(page, alcance.id, "Alcance");
+        await waitDraftBlockText(database, artifactId, alcance.id, "[!pending] Alcance");
+        await waitSaved(page, 20_000);
+        await page.keyboard.press(undoKey);
+        await waitReservationPendingBadge(page, resumen.id, "Resumen");
+        const restored = await waitDraftBlockText(database, artifactId, resumen.id, "[!pending] Resumen");
+        await waitSaved(page, 20_000);
+        assert.equal(draftBlockTextOf(restored.state, alcance.id), "[!pending] Alcance");
+        await waitReservationPendingBadge(secondPage, alcance.id, "Alcance");
+
+        const delivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: restored.seq,
+          idempotencyKey: `redo-race-delivery-${randomUUID()}`,
+          ops: [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Entrega agente MCP.\n" }],
+          generation: { sessionId },
+        });
+        assert.equal(delivery.error, undefined, JSON.stringify(delivery));
+        await page.waitForFunction(
+          (id) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent ===
+            "Entrega agente MCP.",
+          resumen.id,
+          { timeout: 20_000 },
+        );
+        await page.keyboard.press(redoKey);
+        await page.waitForFunction(
+          () => {
+            const notice = document.querySelector(".docv2-notice")?.textContent ?? "";
+            const text = document.querySelector(".docv2-editor-content p[data-node-id]")?.textContent ?? "";
+            return notice.includes("changed in another session") || text === "Humano A";
+          },
+          null,
+          { timeout: 5_000 },
+        );
+        assert.equal(
+          await page.locator(`.docv2-editor-content [data-node-id="${resumen.id}"]`).textContent(),
+          "Entrega agente MCP.",
+          "immediate redo never replaces the delivered reservation",
+        );
+        const noticeText = await page.locator(".docv2-notice").textContent();
+        assert.equal(
+          noticeText?.includes("changed in another session"),
+          true,
+          `the skipped redo is not silent: ${JSON.stringify(noticeText)}`,
+        );
+        await waitDraftBlockText(database, artifactId, resumen.id, "Entrega agente MCP.");
+        await secondPage.waitForFunction(
+          (id) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent ===
+            "Entrega agente MCP.",
+          resumen.id,
+          { timeout: 20_000 },
+        );
+
+        await page.keyboard.press(redoKey);
+        await page.waitForFunction(
+          (id) => document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Humano B",
+          alcance.id,
+          { timeout: 20_000 },
+        );
+        const afterHistoryRedo = await waitDraftBlockText(database, artifactId, alcance.id, "Humano B");
+        assert.equal(draftBlockTextOf(afterHistoryRedo.state, resumen.id), "Entrega agente MCP.");
+        await secondPage.waitForFunction(
+          ({ resumenId, alcanceId }) =>
+            document.querySelector(`.docv2-editor-content [data-node-id="${resumenId}"]`)?.textContent ===
+              "Entrega agente MCP." &&
+            document.querySelector(`.docv2-editor-content [data-node-id="${alcanceId}"]`)?.textContent === "Humano B",
+          { resumenId: resumen.id, alcanceId: alcance.id },
+          { timeout: 20_000 },
+        );
+
+        const cierreCenter = await reservationBadgeCenter(page, cierre.id);
+        await page.mouse.click(cierreCenter.x, cierreCenter.y);
+        await page.keyboard.type("Humano C");
+        await waitDraftBlockText(database, artifactId, cierre.id, "Humano C");
+        await waitSaved(page, 20_000);
+        await page.keyboard.press(undoKey);
+        await waitReservationPendingBadge(page, cierre.id, "Cierre");
+        await waitDraftBlockText(database, artifactId, cierre.id, "[!pending] Cierre");
+        await waitSaved(page, 20_000);
+        await page.keyboard.press(redoKey);
+        await page.waitForFunction(
+          (id) => document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Humano C",
+          cierre.id,
+          { timeout: 20_000 },
+        );
+        const finalDraft = await waitDraftBlockText(database, artifactId, cierre.id, "Humano C");
+        assert.equal(draftBlockTextOf(finalDraft.state, resumen.id), "Entrega agente MCP.");
+        assert.equal(draftBlockTextOf(finalDraft.state, alcance.id), "Humano B");
+        assert.equal(JSON.stringify(finalDraft.state).includes("[!pending]"), false);
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await secondPage.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        await secondPage.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+        for (const current of [page, secondPage]) {
+          await current.waitForFunction(
+            ({ resumenId, alcanceId, cierreId }) =>
+              document.querySelector(`.docv2-editor-content [data-node-id="${resumenId}"]`)?.textContent ===
+                "Entrega agente MCP." &&
+              document.querySelector(`.docv2-editor-content [data-node-id="${alcanceId}"]`)?.textContent ===
+                "Humano B" &&
+              document.querySelector(`.docv2-editor-content [data-node-id="${cierreId}"]`)?.textContent === "Humano C",
+            { resumenId: resumen.id, alcanceId: alcance.id, cierreId: cierre.id },
+            { timeout: 20_000 },
+          );
+          const inner = await current.locator(".docv2-editor-content").innerText();
+          assert.equal(inner.includes("[!pending]"), false);
+        }
+      } finally {
+        await owner.context.close();
+        await second.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
