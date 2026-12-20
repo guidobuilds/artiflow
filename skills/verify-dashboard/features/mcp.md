@@ -16,6 +16,15 @@ directly instead of through Playwright.
 - `mcp-read` reads one artifact's metadata or bytes for its owner.
 - `mcp-refusal` refuses an unknown artifact or an insufficient scope with a named guide.
 - `mcp-rename` renames an artifact without creating a revision.
+- `mcp-doc-v2-read` reads a format 2 Docs draft by tab, section, node ids, range, pagination and
+  guards, or requests the explicit Markdown projection with its declared losses.
+- `mcp-doc-v2-version` refuses a format 1 draft with `version_mismatch` and keeps v1 tools on v1.
+- `mcp-doc-v2-write` applies a partial `set_attrs` to the synthetic format 2 draft through the
+  authorized room transport, advances `seq` once and replays the same key without writing again.
+- `mcp-doc-v2-write-guard` refuses `document_v2_apply` with
+  `unavailable/doc_v2_write_transport_required` when no authorized room transport is configured and
+  leaves the draft unchanged; the unit and disposable Postgres suites cover the fail-closed
+  deployment without a transport.
 
 ## How to get to it (user POV)
 
@@ -56,8 +65,35 @@ Preconditions:
   `node scripts/verify-dashboard.mjs token --resource mcp --scope "artifacts:read"` into a variable,
   then `mcp call artifact_update_metadata --token "<token>" --args '{"artifactId":"<Scratch doc id>","title":"nope"}'`.
   The reply is `insufficient_scope` naming `artifacts:write`.
+- **Docs v2 fixture.** With the local database reachable and the seed done, run
+  `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` to create the synthetic
+  `Synthetic Docs v2` format 2 draft and record its id in `.runtime/e2e-seed.json`. Resolve it with
+  `node scripts/verify-dashboard.mjs id "Synthetic Docs v2"`. Only synthetic local data is used.
+- **Docs v2 selective read.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_read --args '{"artifactId":"<Synthetic Docs v2 id>","mode":"outline","includeGuards":true}'`.
+  The reply carries `formatVersion: 2`, `blockCount: 5`, `seq: 0`, a `digest` and per-block `guard`
+  objects. Run it again with `{"artifactId":"<id>","mode":"nodes","section":"Details"}` and expect
+  entries beginning at heading `Details`, and with `mode: "markdown"` and expect `markdown` plus a
+  non-empty `losses` array because the fixture contains a math block.
+- **Docs v2 version refusal.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_read --args '{"artifactId":"<Scratch doc id>"}'`.
+  The reply is `validation` / `version_mismatch` with `expectedFormatVersion: 2` and
+  `actualFormatVersion: 1`, never silently converted Markdown. The v1 `document_read` call on
+  `Scratch doc` still answers its block index.
+- **Docs v2 write and replay.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_apply --args '{"artifactId":"<Synthetic Docs v2 id>","baseSeq":0,"idempotencyKey":"verify-doc-v2-1","ops":[{"op":"set_attrs","node":{"nodeId":"n_00000000000000000000000000000001"},"attrs":{"level":2}}]}'`.
+  On the default instance the reply carries `formatVersion: 2`, `replayed: false`, `appliedOps: 1`,
+  `tabs` with `main` at `seq: 1` and a `documentDigest`. Run the identical command again: the reply
+  carries `replayed: true` and the same `seq: 1`, and `document_v2_read` keeps the same digest, so no
+  node ids or sequences duplicated. The write runs only through the shared room authority, which
+  broadcasts the new state to open authenticated web clients; the MCP and plugin suites and the
+  disposable Postgres room test cover authorization, revocation, conflicts and disconnect/replay.
+- **Restore the Docs v2 fixture.** Re-run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs`
+  after write checks so `Synthetic Docs v2` returns to `seq: 0` and the stored baseline digest. This
+  recipe never creates a format 2 document; activation of new Docs remains controlled and off by
+  default, and only synthetic local fixtures are written.
 - **Proof.** Capture the command output in `.runtime/verify/evidence/`; the rename/restore pair is the
-  mutation proof.
+  mutation proof and the Docs v2 read, write, replay and restored read is the Docs v2 proof.
 
 ## Gotchas
 
@@ -70,3 +106,5 @@ Preconditions:
   substitution rather than retyping a UUID.
 - A refusal is an assertion, not an error: the reply names the refusal code and its guide, and the
   driver exits `1` so a scripted run can tell it from success.
+- The Docs v2 write mutates the synthetic fixture: re-run the fixture seed afterwards, and do not point
+  this recipe at real documents or set activation flags in production.

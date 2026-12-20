@@ -59,6 +59,8 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
+import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
+import { createDocV2ReadPort } from "../domain/documents/doc-v2-tool-transport.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import {
   generationSessionView,
@@ -96,6 +98,11 @@ export function createMcpBackend(
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
+  const docV2Read = createDocV2ReadPort({
+    store: postgresDocV2Store(database),
+    documents,
+    surface: "mcp",
+  });
   const generationStore = drizzleGenerationStore(database);
   const announcementStore = drizzleEditAnnouncementStore(database);
   const generationPorts: GenerationPorts = {
@@ -307,6 +314,7 @@ export function createMcpBackend(
         },
       };
     },
+    docV2Read: (input) => docV2Read(input),
     documentOpen: async (ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
@@ -316,8 +324,25 @@ export function createMcpBackend(
         artifactId,
         tabId,
       });
-      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
-      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
+      if (!opened.ok)
+        return {
+          ok: false,
+          kind: opened.kind,
+          reason: opened.reason,
+          ...(opened.formatVersion === undefined ? {} : { formatVersion: opened.formatVersion }),
+          ...(opened.expectedFormatVersion === undefined
+            ? {}
+            : { expectedFormatVersion: opened.expectedFormatVersion }),
+          ...(opened.actualFormatVersion === undefined ? {} : { actualFormatVersion: opened.actualFormatVersion }),
+        };
+      if ("doc" in opened.value)
+        return {
+          ok: false,
+          kind: "validation",
+          reason: "version_mismatch",
+          expectedFormatVersion: 1,
+          actualFormatVersion: 2,
+        };
       return {
         ok: true,
         value: {
@@ -381,8 +406,25 @@ export function createMcpBackend(
       )[0];
       if (!titled) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" };
       const opened = await openDraft({ store: documents, artifactStore, artifactId, tabId });
-      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
-      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
+      if (!opened.ok)
+        return {
+          ok: false,
+          kind: opened.kind,
+          reason: opened.reason,
+          ...(opened.formatVersion === undefined ? {} : { formatVersion: opened.formatVersion }),
+          ...(opened.expectedFormatVersion === undefined
+            ? {}
+            : { expectedFormatVersion: opened.expectedFormatVersion }),
+          ...(opened.actualFormatVersion === undefined ? {} : { actualFormatVersion: opened.actualFormatVersion }),
+        };
+      if ("doc" in opened.value)
+        return {
+          ok: false,
+          kind: "validation",
+          reason: "version_mismatch",
+          expectedFormatVersion: 1,
+          actualFormatVersion: 2,
+        };
       return {
         ok: true,
         value: {
@@ -508,12 +550,17 @@ export function createMcpBackend(
           ok: false,
           kind: applied.kind,
           reason: applied.reason,
-          currentSeq: applied.currentSeq,
-          opIndex: applied.opIndex,
-          blockId: applied.blockId,
-          currentHash: applied.currentHash,
-          currentRev: applied.currentRev,
-          nearest: applied.nearest,
+          ...(applied.currentSeq === undefined ? {} : { currentSeq: applied.currentSeq }),
+          ...(applied.opIndex === undefined ? {} : { opIndex: applied.opIndex }),
+          ...(applied.blockId === undefined ? {} : { blockId: applied.blockId }),
+          ...(applied.currentHash === undefined ? {} : { currentHash: applied.currentHash }),
+          ...(applied.currentRev === undefined ? {} : { currentRev: applied.currentRev }),
+          ...(applied.nearest === undefined ? {} : { nearest: applied.nearest }),
+          ...(applied.formatVersion === undefined ? {} : { formatVersion: applied.formatVersion }),
+          ...(applied.expectedFormatVersion === undefined
+            ? {}
+            : { expectedFormatVersion: applied.expectedFormatVersion }),
+          ...(applied.actualFormatVersion === undefined ? {} : { actualFormatVersion: applied.actualFormatVersion }),
         };
       const notices = [...applied.value.notices];
       if (!applied.value.replayed && activeAnnouncement !== null) await clearAnnouncement();

@@ -32,6 +32,7 @@ import {
   updateShareRoleResponseSchema,
 } from "@artiflow/contracts/shares";
 import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
+import { docV2ApplyInput } from "@artiflow/mcp-server/doc-v2-tools";
 import {
   documentApplyRequestSchema,
   generationStartInputSchema,
@@ -199,6 +200,30 @@ const generationLiveResponseSchema = z.looseObject({
     kind: z.enum(["markdown", "canvas"]),
   }),
 });
+const docV2ReadSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  formatVersion: z.number().int(),
+  schemaVersion: z.number().int(),
+  seq: z.number().int(),
+  digest: z.string(),
+  mode: z.string(),
+});
+const docV2ApplySchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  formatVersion: z.number().int(),
+  schemaVersion: z.number().int(),
+  baseSeq: z.number().int(),
+  requestKey: z.string(),
+  replayed: z.boolean(),
+  appliedOps: z.number().int(),
+  tabs: z.array(z.record(z.string(), z.unknown())),
+  affectedTabIds: z.array(z.string()),
+  documentDigest: z.string(),
+  losses: z.array(z.record(z.string(), z.unknown())),
+});
+const docV2ApplyRequestSchema = docV2ApplyInput.omit({ artifactId: true });
 const documentApplyResponseSchema = z.looseObject({
   artifactId: z.string(),
   tabId: z.string(),
@@ -259,6 +284,9 @@ const schemas: Record<string, JsonObject> = {
   GenerationUpdateResponse: jsonSchema(generationUpdateResponseSchema),
   DocumentApplyRequest: jsonSchema(documentApplyRequestSchema),
   DocumentApply: jsonSchema(documentApplyResponseSchema),
+  DocV2Read: jsonSchema(docV2ReadSchema),
+  DocV2ApplyRequest: jsonSchema(docV2ApplyRequestSchema),
+  DocV2Apply: jsonSchema(docV2ApplySchema),
   Ok: jsonSchema(okResponseSchema),
 };
 
@@ -287,6 +315,8 @@ const insufficientScope = (): JsonObject => ({
 
 const internalError = (): JsonObject =>
   jsonResponse("The instance could not complete the request; the body carries a stable error code.", "Error");
+
+const serviceUnavailable = (description: string): JsonObject => jsonResponse(description, "Error");
 
 const notFound = (description = "The artifact is unknown, deleted or not visible to this account."): JsonObject =>
   jsonResponse(description, "Error");
@@ -663,6 +693,70 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           ),
           "413": tooLarge(),
           "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/doc-v2/read":
+      return {
+        operationId: "readDocV2Draft",
+        summary: "Read a Docs v2 draft selectively",
+        description:
+          "Reads a format 2 document draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A v1 draft refuses with version_mismatch and an unknown version with unsupported_document_version.",
+        tags: ["Revisions and bytes"],
+        parameters: [
+          queryParameter("tabId", "Tab id to read. Defaults to main."),
+          queryParameter("mode", "outline, nodes or markdown. Defaults to outline.", {
+            type: "string",
+            enum: ["outline", "nodes", "markdown"],
+          }),
+          queryParameter("section", "Heading title or nodeId selecting a section."),
+          queryParameter("nodeIds", "Comma-separated node ids selecting their subtrees."),
+          queryParameter(
+            "rangeStart",
+            "Inclusive range start: node ordinal in nodes mode or top-level block index in outline and markdown modes.",
+          ),
+          queryParameter("rangeEnd", "Exclusive range end paired with rangeStart."),
+          queryParameter("offset", "Pagination offset over the selected entries or blocks."),
+          queryParameter("limit", "Pagination limit, 1 to 50 entries or blocks."),
+          queryParameter("includeGuards", "Set to false to omit subtree guards."),
+          queryParameter("includeAttrs", "Set to false to omit node attributes."),
+        ],
+        responses: {
+          "200": jsonResponse("The selected structured entries or Markdown projection.", "DocV2Read"),
+          "400": invalidRequest("A selector, version or range is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact, tab, node or section is unknown."),
+          "409": conflict("The draft is not format 2 or its stored tree is invalid."),
+          "413": tooLarge(),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/doc-v2/apply":
+      return {
+        operationId: "applyDocV2Operations",
+        summary: "Apply granular Docs v2 operations",
+        description:
+          "Applies one atomic batch of granular Docs v2 operations under baseSeq and idempotencyKey: JSON Doc v2 operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc_v2_write_transport_required and writes nothing.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocV2ApplyRequest",
+          required: true,
+          description: "The base sequence, idempotency key and granular operations, including Markdown operations.",
+        },
+        responses: {
+          "200": jsonResponse("The compact applied batch summary.", "DocV2Apply"),
+          "400": invalidRequest("The body or an operation is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact, tab or node is unknown."),
+          "409": conflict(
+            "The base sequence is stale, the guard does not match, the key conflicts or the document version differs.",
+          ),
+          "413": tooLarge(),
+          "500": internalError(),
+          "503": serviceUnavailable(
+            "Docs v2 writes need an authorized transport that is not configured on this instance.",
+          ),
         },
       };
     case "PUT /api/artifacts/:id/document":

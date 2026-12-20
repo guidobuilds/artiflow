@@ -77,6 +77,16 @@ export const recoveryFor = (
       );
     return undefined;
   }
+  if (tool === "document_v2_apply") {
+    if (named(SEQUENCE_REFUSALS)) return recovery("document_v2_read", tabbed(request), SEQUENCE_RECOVERY_STEP);
+    if (is("node_not_found") || is("guard_mismatch"))
+      return recovery(
+        "document_v2_read",
+        tabbed(request),
+        "Read the current nodes and guards with document_v2_read, then rebuild the operation against what it answers.",
+      );
+    return undefined;
+  }
   if (ARTIFACT_CAS_TOOLS.has(tool) && ARTIFACT_CAS_REFUSALS.has(refusal.error) && request.artifactId !== "")
     return recovery("artifact_get", { artifactId: request.artifactId }, REVISION_RECOVERY_STEP);
   return undefined;

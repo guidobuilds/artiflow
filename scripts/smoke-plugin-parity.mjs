@@ -7,6 +7,7 @@ const token = process.env.ARTIFLOW_TOKEN ?? "";
 const artifactId = process.env.ARTIFLOW_ARTIFACT ?? "";
 const link = process.env.ARTIFLOW_LINK ?? "";
 const document = process.env.ARTIFLOW_DOCUMENT ?? "";
+const docV2 = process.env.ARTIFLOW_DOC_V2 ?? "";
 const write = process.env.ARTIFLOW_SMOKE_WRITE === "1";
 
 if (base === "" || token === "") {
@@ -49,6 +50,42 @@ await step("viewer link resolves to artifact, revision, page and artboard", asyn
     missing: resolved.missing,
   };
 });
+
+if (docV2 !== "") {
+  await step("docs v2 read returns structured outline with version and digest", async () => {
+    const outline = await api.docV2Read({ artifactId: docV2, mode: "outline", includeGuards: true });
+    if (outline.formatVersion !== 2 || typeof outline.digest !== "string")
+      throw new Error("unexpected docs v2 read payload");
+    return { blockCount: outline.blockCount, seq: outline.seq, mode: outline.mode };
+  });
+  await step("docs v2 write persists through the authorized room transport and replays once", async () => {
+    const outline = await api.docV2Read({ artifactId: docV2, mode: "outline" });
+    const baseSeq = typeof outline.seq === "number" ? outline.seq : 0;
+    const input = {
+      artifactId: docV2,
+      baseSeq,
+      idempotencyKey: `smoke-doc-v2-${Date.now()}`,
+      ops: [{ op: "set_attrs", node: { nodeId: "n_00000000000000000000000000000001" }, attrs: { level: 2 } }],
+    };
+    const written = await api.docV2Apply(input);
+    if (written.replayed !== false || typeof written.documentDigest !== "string")
+      throw new Error("unexpected docs v2 write payload");
+    const tabs = Array.isArray(written.tabs) ? written.tabs : [];
+    const mainTab = tabs.find((tab) => tab?.tabId === "main");
+    const nextSeq = mainTab?.seq;
+    const tabDigest = mainTab?.digest;
+    if (typeof nextSeq !== "number" || nextSeq <= baseSeq || typeof tabDigest !== "string")
+      throw new Error("docs v2 write did not advance the draft sequence");
+    const reread = await api.docV2Read({ artifactId: docV2, mode: "outline" });
+    if (reread.seq !== nextSeq || reread.digest !== tabDigest) throw new Error("docs v2 write was not persisted");
+    const replayed = await api.docV2Apply(input);
+    if (replayed.replayed !== true) throw new Error("docs v2 replay was not recognised");
+    const afterReplay = await api.docV2Read({ artifactId: docV2, mode: "outline" });
+    if (afterReplay.seq !== nextSeq || afterReplay.digest !== tabDigest)
+      throw new Error("docs v2 replay changed the draft");
+    return { baseSeq, seq: nextSeq, replayed: replayed.replayed, digest: written.documentDigest };
+  });
+}
 
 if (write) {
   const quote = async () => {

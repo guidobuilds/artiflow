@@ -1,10 +1,27 @@
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
+import type { DocV2State } from "@artiflow/domain/doc-v2";
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
 export type McpExecutor = object | undefined;
+
+export type McpDocV2Draft = {
+  artifactId: string;
+  tabId: string;
+  seq: number;
+  publishedSeq: number;
+  revisionId: string | null;
+  state: DocV2State;
+  protectedNodes: readonly string[];
+};
+
+export type McpDocV2ReadCall = {
+  artifactId: string;
+  tabId?: string;
+  caller: { userId: string; scopes: readonly string[] };
+};
 
 export type McpCaps = {
   maxArtifactBytes: number;
@@ -22,6 +39,7 @@ export type McpResult<T> =
       currentRevisionId?: string | null;
       currentSeq?: number;
       opIndex?: number;
+      tabId?: string;
       blockId?: string;
       currentHash?: string;
       currentRev?: number;
@@ -42,6 +60,13 @@ export type McpResult<T> =
       formatVersion?: unknown;
       expectedFormatVersion?: number;
       actualFormatVersion?: number;
+      nodeId?: string;
+      pointer?: string;
+      expected?: string;
+      detail?: Record<string, unknown>;
+      validation?: unknown;
+      currentSourceSeq?: number;
+      currentTargetSeq?: number;
     };
 
 export type McpGenerationPlacement = {
@@ -538,6 +563,7 @@ export type McpBackend = {
   documentBlocks(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentBlockRow[]>>;
   documentSource(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentSource>>;
   documentApply(input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>>;
+  docV2Read?(input: McpDocV2ReadCall): Promise<McpResult<McpDocV2Draft>>;
   documentSuggest(input: McpDocumentSuggestInput): Promise<McpResult<McpDocumentSuggested>>;
   documentSuggestions(
     ownerId: string,
