@@ -511,7 +511,6 @@ test(
           "https://example.test/destino",
         );
 
-        // Authorized asset picker
         await page.locator(`[data-node-id="${ids.empty}"]`).click();
         await page.getByRole("button", { name: "Image", exact: true }).click();
         const assetDialog = page.getByRole("dialog", { name: "Insert image" });
@@ -530,7 +529,6 @@ test(
         });
         const secondImage = imagesOf(withSecond)[1] as ImageNode;
 
-        // Replace keeps identity and layout, review alt/caption/link in dialog
         await page.locator(`figure[data-node-id="${secondImage.attrs.nodeId}"] .docv2-image-frame`).click();
         const panel = page.getByRole("region", { name: "Image settings" });
         await panel.waitFor({ state: "visible", timeout: 5_000 });
@@ -558,7 +556,6 @@ test(
         });
         assert.ok(replaced);
 
-        // Details panel update
         await panel.getByLabel("Image alt text").fill("Alt editada");
         await panel.getByLabel("Image caption").fill("Pie editado");
         await panel.getByLabel("Image link").fill("https://example.test/nuevo");
@@ -570,7 +567,6 @@ test(
           assert.equal(node?.attrs.link, "https://example.test/nuevo");
         });
 
-        // Resize by input and visible handle keyboard
         await panel.getByLabel("Image width").fill("320");
         await panel.getByRole("button", { name: "Apply width" }).click();
         await waitDraft(database, artifactId, (state) => {
@@ -587,7 +583,6 @@ test(
         });
         assert.ok(resizedWidth);
 
-        // Text and image alignment
         await page.locator(`[data-node-id="${ids.paragraph}"]`).click();
         await page.getByRole("button", { name: "Align center", exact: true }).click();
         await waitDraft(database, artifactId, (state) => {
@@ -601,7 +596,6 @@ test(
         });
         await waitSaved(page);
 
-        // Reload preserves alignment and image
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
         await waitConnectedSaved(page);
@@ -617,7 +611,6 @@ test(
           { timeout: 8_000 },
         );
 
-        // Second client sees persisted state and subsequent remote alignment change
         const secondClient = await openEditor({ browser, origin: uiUrl, artifactId, cookie });
         try {
           const secondPage = secondClient.page;
@@ -642,7 +635,6 @@ test(
           await secondClient.context.close();
         }
 
-        // Rich HTML export embeds authorized image data and keeps alignment
         const exported = await fetchExportHtml(uiUrl, cookie, artifactId);
         assert.ok(exported.includes("doc-align-right"));
         assert.ok(exported.includes('data-image-state="authorized"'));
@@ -650,7 +642,6 @@ test(
         assert.ok(exported.includes('href="https://example.test/destino"'));
         assert.ok(exported.includes("Pie visible"));
 
-        // Clipboard paste inserts an image
         await page.locator(`[data-node-id="${ids.final}"]`).click();
         const beforePaste = imagesOf(await waitDraft(database, artifactId, () => undefined)).length;
         await dispatchImagePaste(page, PNG_A);
@@ -658,14 +649,12 @@ test(
           assert.equal(imagesOf(state).length, beforePaste + 1);
         });
 
-        // Drag and drop inserts an image
         const beforeDrop = imagesOf(await waitDraft(database, artifactId, () => undefined)).length;
         await dispatchImageDrop(page, `[data-node-id="${ids.final}"]`, PNG_B);
         await waitDraft(database, artifactId, (state) => {
           assert.equal(imagesOf(state).length, beforeDrop + 1);
         });
 
-        // Safe URL import via raster data URL and unsafe URL refusal
         await page.locator(`[data-node-id="${ids.final}"]`).click();
         await page.getByRole("button", { name: "Image", exact: true }).click();
         const urlDialog = page.getByRole("dialog", { name: "Insert image" });
@@ -681,7 +670,6 @@ test(
           assert.equal(imagesOf(state).length, beforeUrl + 1);
         });
 
-        // Failed upload leaves document untouched
         await page.getByRole("button", { name: "Image", exact: true }).click();
         const failDialog = page.getByRole("dialog", { name: "Insert image" });
         await failDialog.getByLabel("Image file").setInputFiles({
@@ -699,7 +687,6 @@ test(
         await context.close();
       }
 
-      // Inaccessible asset: stored digest not attached to the artifact never renders
       const missingSha = "f".repeat(64);
       const missingArtifactId = await seedV2Artifact(database.pool, {
         ownerId: owner.userId,

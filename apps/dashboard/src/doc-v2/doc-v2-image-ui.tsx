@@ -48,6 +48,8 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const [assets, setAssets] = useState<DocV2AssetInfo[]>([]);
+  const [assetsLoaded, setAssetsLoaded] = useState(false);
+  const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsError, setAssetsError] = useState("");
   const [selectedAsset, setSelectedAsset] = useState("");
   const [alt, setAlt] = useState(initial?.alt ?? "");
@@ -56,10 +58,12 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
+  const loadAssets = (): void => {
+    if (assetsLoaded || assetsLoading) return;
+    setAssetsLoading(true);
     void listDocV2Assets(artifactId).then((result) => {
-      if (!active) return;
+      setAssetsLoading(false);
+      setAssetsLoaded(true);
       if (result.ok) {
         setAssets(result.assets);
         setAssetsError("");
@@ -67,10 +71,7 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
         setAssetsError(result.error);
       }
     });
-    return () => {
-      active = false;
-    };
-  }, [artifactId]);
+  };
 
   const title = mode === "insert" ? "Insert image" : "Replace image";
 
@@ -158,6 +159,7 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
               onClick={() => {
                 setSource(kind);
                 setError("");
+                if (kind === "asset") loadAssets();
               }}
             >
               {sourceLabel(kind)}
@@ -217,12 +219,17 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
                 </option>
               ))}
             </select>
-            {assetsError === "" ? null : (
+            {assetsLoading ? (
+              <span role="status" className="docv2-image-dialog-status">
+                Loading authorized assets…
+              </span>
+            ) : null}
+            {!assetsLoading && assetsError !== "" ? (
               <span role="status" className="docv2-image-dialog-status">
                 Authorized assets could not be loaded ({assetsError}).
               </span>
-            )}
-            {assets.length === 0 && assetsError === "" ? (
+            ) : null}
+            {!assetsLoading && assetsLoaded && assets.length === 0 && assetsError === "" ? (
               <span className="docv2-image-dialog-status">No authorized assets yet.</span>
             ) : null}
           </label>

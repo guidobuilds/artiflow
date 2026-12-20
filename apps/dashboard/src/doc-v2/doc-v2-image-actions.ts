@@ -83,8 +83,7 @@ export function findDocV2Node(state: DocV2State, nodeId: string): DocV2BlockNode
   const visit = (node: unknown): DocV2BlockNode | null => {
     if (!record(node)) return null;
     if (record(node.attrs) && node.attrs.nodeId === nodeId && typeof node.type === "string")
-      // SAFETY: findDocV2Node only returns nodes reached from a validated DocV2State document.
-      return node as unknown as DocV2BlockNode;
+      return node as DocV2BlockNode;
     if (!Array.isArray(node.content)) return null;
     for (const child of node.content) {
       const found = visit(child);
@@ -95,21 +94,8 @@ export function findDocV2Node(state: DocV2State, nodeId: string): DocV2BlockNode
   return visit(state.doc);
 }
 
-const topById = (state: DocV2State, nodeId: string): { index: number; node: LooseNode } | null => {
-  // SAFETY: DocV2 block nodes are plain JSON objects with optional attrs and content.
-  const blocks = state.doc.content as unknown as LooseNode[];
-  for (let index = 0; index < blocks.length; index += 1) {
-    const node = blocks[index];
-    if (node !== undefined && record(node.attrs) && node.attrs.nodeId === nodeId) return { index, node };
-  }
-  return null;
-};
-
-const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
-  node !== undefined &&
-  node.type === "paragraph" &&
-  (node.content?.length ?? 0) === 0 &&
-  (!Array.isArray(node.content) || node.content.length === 0);
+const isEmptyParagraph = (node: unknown): boolean =>
+  record(node) && node.type === "paragraph" && (!Array.isArray(node.content) || node.content.length === 0);
 
 const validatedResult = (content: unknown[]): BlockActionResult => {
   const validated = validateDocV2State({
@@ -123,20 +109,14 @@ const validatedResult = (content: unknown[]): BlockActionResult => {
 
 const normalizedInput = (
   input: DocV2ImageInput,
-):
-  | {
-      ok: true;
-      attrs: Omit<DocV2ImageNode["attrs"], "nodeId">;
-    }
-  | { ok: false; reason: string } => {
+): { ok: true; attrs: Omit<DocV2ImageNode["attrs"], "nodeId"> } | { ok: false; reason: string } => {
   const sha256 = typeof input.sha256 === "string" ? input.sha256 : "";
   if (!HEX_SHA256.test(sha256)) return { ok: false, reason: "invalid_sha256" };
   const alt = typeof input.alt === "string" ? input.alt : "";
   const caption = typeof input.caption === "string" && input.caption !== "" ? input.caption : null;
-  const rawLink = input.link;
   let link: string | undefined;
-  if (rawLink !== undefined && rawLink !== null && rawLink !== "") {
-    const safe = safeImageLink(rawLink);
+  if (input.link !== undefined && input.link !== null && input.link !== "") {
+    const safe = safeImageLink(input.link);
     if (safe === null) return { ok: false, reason: "invalid_link" };
     link = safe;
   }
@@ -186,29 +166,29 @@ export function insertImageBlockAfter(
   return result.ok ? { ...result, newNodeId: nodeId } : result;
 }
 
+type MutableNode = { type?: unknown; attrs?: unknown; content?: unknown };
+
 const locateParent = (
-  node: LooseNode,
+  node: unknown,
   nodeId: string,
-): { content: unknown[]; index: number; node: LooseNode } | null => {
-  if (!Array.isArray(node.content)) return null;
+): { content: unknown[]; index: number; node: MutableNode } | null => {
+  if (!record(node) || !Array.isArray(node.content)) return null;
   for (let index = 0; index < node.content.length; index += 1) {
     const child = node.content[index];
     if (!record(child)) continue;
-    if (record(child.attrs) && child.attrs.nodeId === nodeId)
-      return { content: node.content, index, node: child as LooseNode };
-    const nested = locateParent(child as LooseNode, nodeId);
+    if (record(child.attrs) && child.attrs.nodeId === nodeId) return { content: node.content, index, node: child };
+    const nested = locateParent(child, nodeId);
     if (nested !== null) return nested;
   }
   return null;
 };
 
 export function updateImageBlock(state: DocV2State, nodeId: string, patch: DocV2ImagePatch): BlockActionResult {
-  // SAFETY: clone(state) keeps the validated document shape and is edited then revalidated.
-  const copy = clone(state) as unknown as LooseNode;
-  const located = locateParent(copy.doc as LooseNode, nodeId);
+  const copy: DocV2State = clone(state);
+  const located = locateParent(copy.doc, nodeId);
   if (located === null) return { ok: false, reason: "selection_missing" };
   if (located.node.type !== "image") return { ok: false, reason: "unsupported_type" };
-  const attrs = { ...located.node.attrs };
+  const attrs = { ...(record(located.node.attrs) ? located.node.attrs : {}) };
   if (patch.alt !== undefined) attrs.alt = patch.alt;
   if (patch.caption !== undefined)
     attrs.caption = patch.caption === null || patch.caption === "" ? null : patch.caption;
@@ -230,12 +210,11 @@ export function updateImageBlock(state: DocV2State, nodeId: string, patch: DocV2
 
 export function replaceImageBlockAsset(state: DocV2State, nodeId: string, sha256: string): BlockActionResult {
   if (!HEX_SHA256.test(sha256)) return { ok: false, reason: "invalid_sha256" };
-  // SAFETY: clone(state) keeps the validated document shape and is edited then revalidated.
-  const copy = clone(state) as unknown as LooseNode;
-  const located = locateParent(copy.doc as LooseNode, nodeId);
+  const copy: DocV2State = clone(state);
+  const located = locateParent(copy.doc, nodeId);
   if (located === null) return { ok: false, reason: "selection_missing" };
   if (located.node.type !== "image") return { ok: false, reason: "unsupported_type" };
-  located.node.attrs = { ...located.node.attrs, sha256 };
+  located.node.attrs = { ...(record(located.node.attrs) ? located.node.attrs : {}), sha256 };
   const validated = validateDocV2State(copy);
   if (!validated.ok) return { ok: false, reason: validated.error.reason };
   return { ok: true, value: validated.value };
@@ -250,10 +229,10 @@ export function setTextAlignment(
     return { ok: false, reason: "invalid_alignment" };
   if (nodeIds.length === 0) return { ok: false, reason: "selection_required" };
   const wanted = new Set(nodeIds);
-  // SAFETY: clone(state) keeps the validated document shape and is edited then revalidated.
-  const copy = clone(state) as unknown as LooseNode;
+  const copy: DocV2State = clone(state);
   let changed = 0;
-  const visit = (node: LooseNode): void => {
+  const visit = (node: unknown): void => {
+    if (!record(node)) return;
     if (record(node.attrs)) {
       const nodeId = node.attrs.nodeId;
       if (typeof nodeId === "string" && wanted.has(nodeId) && (node.type === "paragraph" || node.type === "heading")) {
@@ -263,11 +242,10 @@ export function setTextAlignment(
       }
     }
     if (Array.isArray(node.content)) {
-      for (const child of node.content) if (record(child)) visit(child as LooseNode);
+      for (const child of node.content) visit(child);
     }
   };
-  // SAFETY: DocV2 document nodes are plain JSON objects with optional attrs and content arrays.
-  visit(copy.doc as LooseNode);
+  visit(copy.doc);
   if (changed === 0) return { ok: false, reason: "selection_missing" };
   const validated = validateDocV2State(copy);
   if (!validated.ok) return { ok: false, reason: validated.error.reason };
@@ -283,5 +261,7 @@ export const docV2ImageNodeOf = (state: DocV2State, nodeId: string | null): DocV
   return node !== null && node.type === "image" ? node : null;
 };
 
-export const docV2TopBlockIndex = (state: DocV2State, nodeId: string): number | null =>
-  topById(state, nodeId)?.index ?? null;
+export const docV2TopBlockIndex = (state: DocV2State, nodeId: string): number | null => {
+  const index = state.doc.content.findIndex((node) => record(node.attrs) && node.attrs.nodeId === nodeId);
+  return index === -1 ? null : index;
+};
