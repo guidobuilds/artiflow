@@ -104,12 +104,11 @@ const freePort = (): Promise<number> =>
 const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
-      if (response.ok) return;
-    } catch {
-      // keep waiting for the dev server
-    }
+    const ready = await fetch(url, { signal: AbortSignal.timeout(2000) }).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (ready) return;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error(`timed out waiting for ${url}`);
@@ -424,6 +423,7 @@ const startHarness = async (): Promise<Harness> => {
     apiPort,
     publicOrigin: uiUrl,
     internalOrigin: apiUrl,
+    docV2NewDocs: true,
   };
   const workspace = memoryStore();
   const databaseRef: { current: Database | null } = { current: null };
@@ -592,7 +592,7 @@ test(
         resource: publicResource({ publicOrigin: uiUrl }),
       });
       const seqBefore = stored.seq;
-      const mcpNodeId = nodeIdOf(0xabc); // must stay unique; seed uses 1..3
+      const mcpNodeId = nodeIdOf(0xabc);
       const mcpArgs = {
         artifactId,
         baseSeq: seqBefore,
@@ -616,7 +616,6 @@ test(
       assert.equal(afterMcp.seq, seqBefore + 1);
       assert.deepEqual(paragraphTexts(afterMcp.state), [finalA, finalB, "MCP concurrent proof"]);
 
-      // 2. Same-block overlap must surface both versions and keep both together at the conflict location.
       const sameBlockState = okState(
         rawState([
           heading(nodeIdOf(11), "Conflicto"),
@@ -678,7 +677,6 @@ test(
       await sa.context.close();
       await sb.context.close();
 
-      // 3. Offline typing, status coherence and reconnect.
       const offlineState = okState(
         rawState([
           heading(nodeIdOf(21), "Reconexión"),
@@ -771,7 +769,6 @@ test(
       await offlineContext.close();
       await onlinePage.context.close();
 
-      // 4. Saving state bursts and live-region announcements stay bounded.
       const statusState = okState(rawState([heading(nodeIdOf(31), "Estados"), paragraph(nodeIdOf(32), "Status: ")]));
       const statusId = await seedArtifact(database.pool, {
         ownerId: ownerAccount.userId,
@@ -830,7 +827,6 @@ test(
       );
       await statusPage.context.close();
 
-      // 5. Combined C1b controls and C1a sync: identity, slash focus, undo keeping remote edits.
       const controlsState = okState(
         rawState([
           heading(nodeIdOf(41), "Controles"),
@@ -928,6 +924,74 @@ test(
       );
       await ca.context.close();
       await cb.context.close();
+
+      const startKey = `d2-start-${randomUUID()}`;
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "D2 desde MCP",
+        kind: "markdown",
+        outline: [{ label: "Reserva humana" }, { label: "Entrega posterior" }],
+        idempotencyKey: startKey,
+      });
+      const d2ArtifactId = String(started.artifactId);
+      const d2SessionId = String(started.sessionId);
+      const d2Reservations = started.reservations as { id: string; label: string }[];
+      assert.equal(d2Reservations.length, 2);
+      const d2 = await openEditor({ browser, origin: uiUrl, artifactId: d2ArtifactId, cookie: ownerCookie });
+      await d2.page.waitForFunction(
+        (reservationId) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${reservationId}"]`)?.textContent ===
+          "[!pending] Reserva humana",
+        d2Reservations[0]!.id,
+        { timeout: 20_000 },
+      );
+      const reservationParagraph = d2.page.locator(`.docv2-editor-content [data-node-id="${d2Reservations[0]!.id}"]`);
+      await reservationParagraph.click();
+      await d2.page.keyboard.press("End");
+      await d2.page.keyboard.type(" editable a mano");
+      await waitSaved(d2.page, 20_000);
+      const afterHumanEdit = await draftState(database, d2ArtifactId);
+      const humanEditedState = JSON.stringify(afterHumanEdit.state);
+      assert.equal(humanEditedState.includes("editable a mano"), true);
+      const delivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId: d2ArtifactId,
+        baseSeq: afterHumanEdit.seq,
+        idempotencyKey: `d2-delivery-${randomUUID()}`,
+        ops: [
+          {
+            op: "replace_markdown",
+            node: { nodeId: d2Reservations[1]!.id },
+            markdown: "Entrega posterior desde MCP.\n",
+          },
+        ],
+        generation: { sessionId: d2SessionId, close: true },
+      });
+      assert.equal(delivery.replayed, false);
+      await d2.page.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll(".docv2-editor-content > p")).some(
+            (node) => node.textContent === "Entrega posterior desde MCP.",
+          ),
+        null,
+        { timeout: 20_000 },
+      );
+      await d2.page.reload({ waitUntil: "domcontentloaded" });
+      await d2.page.waitForSelector(".docv2-editor-content");
+      await d2.page.waitForFunction(
+        (reservationId) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${reservationId}"]`)?.textContent ===
+            "[!pending] Reserva humana editable a mano" &&
+          Array.from(document.querySelectorAll(".docv2-editor-content > p")).some(
+            (node) => node.textContent === "Entrega posterior desde MCP.",
+          ),
+        d2Reservations[0]!.id,
+        { timeout: 20_000 },
+      );
+      const afterDelivery = await draftState(database, d2ArtifactId);
+      const deliveredState = JSON.stringify(afterDelivery.state);
+      assert.equal(deliveredState.includes("editable a mano"), true);
+      assert.equal(deliveredState.includes("Entrega posterior desde MCP."), true);
+      assert.equal(deliveredState.includes("[!pending] Entrega posterior"), false);
+      await d2.context.close();
     } finally {
       await browser.close();
       await harness.stop();

@@ -64,10 +64,17 @@ test("gutter drags move blocks with a drop indicator and opens actions on releas
 test("local undo history survives remote state and groups edits", () => {
   const page = read(PAGE);
   const eventStart = page.indexOf('if (event.type === "state")');
-  const eventEnd = page.indexOf("setOutboxTick((tick) => tick + 1);", eventStart);
+  assert.ok(eventStart >= 0);
+  const eventEnd = page.indexOf('if (event.type === "ack")', eventStart);
   const stateHandler = page.slice(eventStart, eventEnd);
+  assert.match(stateHandler, /coordinator\.handleStateEvent\(event\.state\)/);
   assert.equal(stateHandler.includes("historyRef.current.clear()"), false);
   assert.equal(stateHandler.includes("pastRef"), false);
+  const remoteStart = page.indexOf("onEditorState: (next) => {");
+  assert.ok(remoteStart >= 0);
+  const remoteHandler = page.slice(remoteStart, page.indexOf("onChange:", remoteStart));
+  assert.equal(remoteHandler.includes("historyRef.current.clear()"), false);
+  assert.equal(page.includes("pastRef"), false);
   assert.match(page, /new DocV2LocalHistory\(\)/);
   assert.match(page, /historyRef\.current\.record\(/);
 });

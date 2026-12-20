@@ -590,15 +590,11 @@ export function DocV2EditorPage({
       }
       const accepted = coordinator.syncFromEditor(next);
       if (!accepted) {
-        patchEditorToState(coordinator.editorSnapshot(), {
-          ...(options.selectionBefore === undefined ? {} : { selectionBefore: options.selectionBefore }),
-        });
+        patchEditorToState(coordinator.editorSnapshot(), { selectionBefore: options.selectionBefore });
         return false;
       }
       if (options.fromEditor !== true) {
-        patchEditorToState(next, {
-          ...(options.selectionBefore === undefined ? {} : { selectionBefore: options.selectionBefore }),
-        });
+        patchEditorToState(next, { selectionBefore: options.selectionBefore });
       }
       localStateRef.current = next;
       setLocalState(next);
