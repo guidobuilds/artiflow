@@ -30,7 +30,7 @@ import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact } from "../artifact-api.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { createDocV2SyncClient, type DocV2SyncClient } from "../doc-v2-sync-client.ts";
-import type { DocumentV2 } from "../editor-api.ts";
+import { getArtifactDetail, type DocumentV2 } from "../editor-api.ts";
 import { useSession } from "../query/session.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -674,6 +674,7 @@ export function DocV2EditorPage({
 
   const scheduleTitleRename = useCallback(
     (nextTitle: string): void => {
+      if (role !== "owner") return;
       if (nextTitle === "" || nextTitle.length > ARTIFACT_TITLE_LIMIT) return;
       if (nextTitle === displayTitleRef.current.trim()) return;
       titleRenamePendingRef.current = nextTitle;
@@ -701,7 +702,7 @@ export function DocV2EditorPage({
         });
       }, 400);
     },
-    [artifactId, queryClient, setDocTitle],
+    [artifactId, queryClient, role, setDocTitle],
   );
 
   const focusEditorFromTitle = useCallback((): void => {
@@ -840,23 +841,24 @@ export function DocV2EditorPage({
         if (previousHeading !== null && nextHeading !== null && previousHeading.nodeId === nextHeading.nodeId) {
           const previousText = previousHeading.text;
           const nextText = nextHeading.text;
-          const wasLinked = titleLinkRef.current.linked || previousText.trim() === displayTitleRef.current.trim();
-          if (nextText !== previousText && wasLinked) {
+          const wasLinked = titleLinkRef.current.linked;
+          if (nextText !== previousText && wasLinked && role === "owner") {
             const candidate = nextText.trim();
-            if (
-              candidate !== "" &&
-              candidate !== displayTitleRef.current.trim() &&
-              candidate.length <= ARTIFACT_TITLE_LIMIT
-            ) {
+            const candidateValid = candidate !== "" && candidate.length <= ARTIFACT_TITLE_LIMIT;
+            if (candidateValid && candidate !== displayTitleRef.current.trim()) {
               scheduleTitleRename(candidate);
             }
+            titleLinkRef.current = { linked: candidateValid, lastText: nextText };
+          } else if (nextText !== previousText) {
+            titleLinkRef.current = { linked: false, lastText: nextText };
+          } else {
+            titleLinkRef.current = { linked: wasLinked, lastText: nextText };
           }
-          titleLinkRef.current = { linked: wasLinked, lastText: nextText };
         } else if (nextHeading === null) {
           titleLinkRef.current = { linked: false, lastText: "" };
         } else {
           titleLinkRef.current = {
-            linked: nextHeading.text.trim() === displayTitleRef.current.trim(),
+            linked: nextHeading.text.trim() !== "" && nextHeading.text.trim() === displayTitleRef.current.trim(),
             lastText: nextHeading.text,
           };
         }
@@ -871,7 +873,7 @@ export function DocV2EditorPage({
       }
       syncActiveBlockFromEditor(updated, { followHover: true });
     },
-    [commitLocalState, editableNow, patchEditorToState, scheduleTitleRename, tabId, syncActiveBlockFromEditor],
+    [commitLocalState, editableNow, patchEditorToState, role, scheduleTitleRename, tabId, syncActiveBlockFromEditor],
   );
 
   callbacksRef.current.onUpdate = handleEditorUpdate;
@@ -1221,9 +1223,22 @@ export function DocV2EditorPage({
       mintNodeId: () => createDocV2NodeMint(coordinator.editorSnapshot())(),
       draftStore,
       onEditorState: (next) => {
+        const previousState = localStateRef.current;
         patchEditorToState(next);
         localStateRef.current = next;
         setLocalState(next);
+        const previousHeading = firstHeadingTitle(previousState);
+        const nextHeading = firstHeadingTitle(next);
+        const headingChanged =
+          (previousHeading?.nodeId ?? null) !== (nextHeading?.nodeId ?? null) ||
+          (previousHeading?.text ?? "") !== (nextHeading?.text ?? "");
+        if (headingChanged) {
+          const headingText = nextHeading?.text.trim() ?? "";
+          titleLinkRef.current = {
+            linked: headingText !== "" && headingText === displayTitleRef.current.trim(),
+            lastText: nextHeading?.text ?? "",
+          };
+        }
       },
       onChange: () => setSyncTick((tick) => tick + 1),
       onNotice: (text) => setNotice(text),
@@ -1241,6 +1256,17 @@ export function DocV2EditorPage({
     const unsubscribe = client.subscribe((event) => {
       if (event.type === "connection") {
         coordinator.handleConnection(event.status);
+        return;
+      }
+      if (event.type === "title") {
+        setDocTitle(event.title);
+        const heading = firstHeadingTitle(localStateRef.current);
+        const headingText = heading?.text.trim() ?? "";
+        if (headingText !== "" && headingText === event.title.trim()) {
+          titleLinkRef.current = { linked: true, lastText: heading?.text ?? "" };
+        } else if (role !== "owner") {
+          titleLinkRef.current = { linked: false, lastText: heading?.text ?? "" };
+        }
         return;
       }
       if (event.type === "state") {
@@ -1267,7 +1293,25 @@ export function DocV2EditorPage({
       if (clientRef.current === client) clientRef.current = null;
       client.close();
     };
-  }, [sessionKey, artifactId, tabId, canEdit, initialDocument, patchEditorToState]);
+  }, [sessionKey, artifactId, tabId, canEdit, initialDocument, patchEditorToState, role, setDocTitle]);
+
+  useEffect(() => {
+    if (canEdit || embed) return;
+    let cancelled = false;
+    const refreshTitle = async (): Promise<void> => {
+      const result = await getArtifactDetail(artifactId);
+      if (cancelled || !result.ok) return;
+      const nextTitle = result.value.title;
+      if (typeof nextTitle !== "string" || nextTitle.trim() === "") return;
+      setDocTitle(nextTitle);
+    };
+    void refreshTitle();
+    const timer = window.setInterval(() => void refreshTitle(), 750);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [artifactId, canEdit, embed, setDocTitle]);
 
   const activeTools = useEditorState({
     editor,
@@ -1500,14 +1544,23 @@ export function DocV2EditorPage({
         onNotice={setNotice}
         onTitleEnter={focusEditorFromTitle}
         onTitleRenamed={(nextTitle) => {
-          const previousTitle = displayTitleRef.current;
+          if (role !== "owner") return;
           setDocTitle(nextTitle);
           const headingNow = firstHeadingTitle(localStateRef.current);
-          if (headingNow !== null && headingNow.text.trim() === previousTitle.trim()) {
+          const lastHeading = titleLinkRef.current.lastText.trim();
+          const linkedToPrevious =
+            titleLinkRef.current.linked &&
+            headingNow !== null &&
+            lastHeading !== "" &&
+            headingNow.text.trim() === lastHeading;
+          if (linkedToPrevious && headingNow !== null) {
             runAction((state) => setBlockPlainText(state, headingNow.nodeId, nextTitle), {
               focusNew: false,
             });
             titleLinkRef.current = { linked: true, lastText: nextTitle };
+          } else {
+            titleLinkRef.current = { linked: false, lastText: headingNow?.text ?? "" };
+            setNotice("The document name changed. The heading is independent and keeps its own text.");
           }
         }}
       />

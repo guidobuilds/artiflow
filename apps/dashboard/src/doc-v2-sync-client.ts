@@ -3,6 +3,7 @@ import {
   DOC_V2_SYNC_PROTOCOL_VERSION,
   docV2SyncAckSchema,
   docV2SyncOutboxSchema,
+  docV2SyncTitleSchema,
   docV2SyncRequestSchema,
   type DocV2SyncAck,
   type DocV2SyncActor,
@@ -58,7 +59,8 @@ export type DocV2SyncClientEvent =
   | { type: "status"; status: DocV2SyncSaveStatus }
   | { type: "ack"; ack: DocV2SyncAck; requestKey: string }
   | { type: "conflict"; ack: DocV2SyncAck; requestKey: string }
-  | { type: "state"; state: DocV2YStateRead };
+  | { type: "state"; state: DocV2YStateRead }
+  | { type: "title"; title: string };
 
 export type DocV2SyncClientInput = {
   origin: string;
@@ -413,6 +415,11 @@ export class DocV2SyncClient {
       try {
         raw = JSON.parse(payload) as unknown;
       } catch {
+        return;
+      }
+      const title = docV2SyncTitleSchema.safeParse(raw);
+      if (title.success) {
+        if (title.data.artifactId === this.artifactId) this.emit({ type: "title", title: title.data.title });
         return;
       }
       this.handleAck(raw);

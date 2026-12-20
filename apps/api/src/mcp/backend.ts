@@ -95,7 +95,10 @@ export function createMcpBackend(
   database: Database,
   artifactStore: ArtifactStore,
   caps?: Partial<McpCaps>,
-  options: { docV2Generation?: GenerationDocV2Support } = {},
+  options: {
+    docV2Generation?: GenerationDocV2Support;
+    onArtifactTitleRenamed?: (artifactId: string, title: string) => void;
+  } = {},
 ): McpBackend {
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
@@ -267,7 +270,11 @@ export function createMcpBackend(
     },
     putStagingChunk: async (sha256, bytes) => (await artifactStore.putStagingChunk(sha256, bytes)).ok,
     getCurrentState: (artifactId, ownerId) => getCurrentState(db, artifactId, ownerId),
-    renameArtifact: (input) => renameArtifact(db, input),
+    renameArtifact: async (input) => {
+      const result = await renameArtifact(db, input);
+      if (result.ok) options.onArtifactTitleRenamed?.(result.value.artifactId, result.value.title);
+      return result;
+    },
     setRevisionCas: (input) => setRevisionCas(db, input),
     selectReadRevision: async (executor, ownerId, artifactId, revisionId) =>
       (await selectReadRevision(executorOf(executor), ownerId, artifactId, revisionId)) ?? null,

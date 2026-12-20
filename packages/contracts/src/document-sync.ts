@@ -109,6 +109,16 @@ export const docV2SyncAckSchema = z.discriminatedUnion("status", [
 ]);
 export type DocV2SyncAck = z.infer<typeof docV2SyncAckSchema>;
 
+export const docV2SyncTitleSchema = z
+  .object({
+    type: z.literal("title"),
+    protocolVersion: z.literal(DOC_V2_SYNC_PROTOCOL_VERSION),
+    artifactId: z.string().min(1).max(200),
+    title: z.string().min(1).max(200),
+  })
+  .strict();
+export type DocV2SyncTitle = z.infer<typeof docV2SyncTitleSchema>;
+
 export const docV2SyncClientMessageSchema = z.discriminatedUnion("type", [
   docV2SyncHelloSchema,
   docV2SyncRequestSchema,

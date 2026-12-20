@@ -61,7 +61,7 @@ export type ApiAppDeps = {
   auth?: AuthHolder;
   build?: BuildInfo;
   docV2WriteTransport?: DocV2WriteTransport;
-  docV2Rooms?: Pick<Rooms, "applyExternalDocV2">;
+  docV2Rooms?: Pick<Rooms, "applyExternalDocV2" | "broadcastArtifactTitle">;
 };
 
 export function createApiApp({
@@ -75,6 +75,10 @@ export function createApiApp({
 }: ApiAppDeps) {
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database;
+  const onArtifactRenamed =
+    docV2Rooms === undefined
+      ? undefined
+      : (artifactId: string, title: string): void => docV2Rooms.broadcastArtifactTitle(artifactId, title);
   type AppEnv = { Variables: { requestId: string } };
   const app = new Hono<AppEnv>();
 
@@ -244,6 +248,7 @@ export function createApiApp({
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      ...(onArtifactRenamed === undefined ? {} : { onArtifactRenamed }),
     }),
   );
 
@@ -296,12 +301,10 @@ export function createApiApp({
   const mcpDocV2Apply = docV2ApplyOfTransport(docV2WriteTransports.mcp);
   const apiDocV2Apply = docV2ApplyOfTransport(docV2WriteTransports.api);
   const artifactTools = createArtifactTools({
-    backend: createMcpBackend(
-      databaseView,
-      store,
-      undefined,
-      mcpDocV2Generation === undefined ? {} : { docV2Generation: mcpDocV2Generation },
-    ),
+    backend: createMcpBackend(databaseView, store, undefined, {
+      ...(mcpDocV2Generation === undefined ? {} : { docV2Generation: mcpDocV2Generation }),
+      ...(onArtifactRenamed === undefined ? {} : { onArtifactTitleRenamed: onArtifactRenamed }),
+    }),
     database: databaseView,
     store,
     publicOrigin: config.publicOrigin,
@@ -389,6 +392,7 @@ export function createApiApp({
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,
       principal: true,
+      ...(onArtifactRenamed === undefined ? {} : { onArtifactRenamed }),
     }),
   );
   const apiVerifier = createMcpBearerVerifier(auth, apiAuthOptions);

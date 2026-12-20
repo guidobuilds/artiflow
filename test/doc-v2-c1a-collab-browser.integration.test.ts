@@ -132,7 +132,7 @@ const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
 
 const seedArtifact = async (
   pool: Pool,
-  input: { ownerId: string; editorId: string; state: DocV2State; title: string },
+  input: { ownerId: string; editorId?: string; readerId?: string; state: DocV2State; title: string },
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
@@ -160,10 +160,18 @@ const seedArtifact = async (
      values ($1, 'main', 0, 2, $2::jsonb, '[]'::jsonb, $3::jsonb, '[]'::jsonb)`,
     [artifactId, JSON.stringify(input.state), JSON.stringify(buildAnchorMap([]))],
   );
-  await pool.query(
-    `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'editor')`,
-    [artifactId, input.editorId, input.ownerId],
-  );
+  if (input.editorId !== undefined) {
+    await pool.query(
+      `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'editor')`,
+      [artifactId, input.editorId, input.ownerId],
+    );
+  }
+  if (input.readerId !== undefined) {
+    await pool.query(
+      `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+      [artifactId, input.readerId, input.ownerId],
+    );
+  }
   return artifactId;
 };
 
@@ -279,6 +287,7 @@ const openEditor = async (input: {
   cookie: string;
   viewport?: { width: number; height: number };
   touch?: boolean;
+  readOnly?: boolean;
 }): Promise<{ context: BrowserContext; page: Page }> => {
   const context = await input.browser.newContext({
     viewport: input.viewport ?? { width: 1440, height: 900 },
@@ -322,10 +331,11 @@ const openEditor = async (input: {
     throw error;
   }
   await page.waitForFunction(
-    () =>
-      document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+    (readOnly) =>
+      document.querySelector('[data-testid="docv2-connection"]')?.textContent ===
+        (readOnly ? "Read-only" : "Connected") &&
       document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
-    null,
+    input.readOnly === true,
     { timeout: 20_000 },
   );
   return { context, page };
@@ -395,6 +405,29 @@ const waitHeadingText = async (page: Page, nodeId: string, expected: string, tim
   await page.waitForFunction(
     ({ id, text }) => document.querySelector(`.docv2-editor-content h1[data-node-id="${id}"]`)?.textContent === text,
     { id: nodeId, text: expected },
+    { timeout },
+  );
+};
+
+const readHeaderTitle = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const input = document.querySelector('input[aria-label="Document title"]') as unknown as {
+      value?: string;
+    } | null;
+    if (input !== null) return input.value ?? "";
+    return (document.querySelector("#docv2-title")?.textContent ?? "").trim();
+  });
+
+const waitHeaderTitle = async (page: Page, expected: string, timeout = 15_000): Promise<void> => {
+  await page.waitForFunction(
+    (text) => {
+      const input = document.querySelector('input[aria-label="Document title"]') as unknown as {
+        value?: string;
+      } | null;
+      if (input !== null) return (input.value ?? "") === text;
+      return (document.querySelector("#docv2-title")?.textContent ?? "").trim() === text;
+    },
+    expected,
     { timeout },
   );
 };
@@ -2042,6 +2075,241 @@ test(
       assert.deepEqual(paragraphTexts(finalStored.state), [formattedA, textB, "Mover", "Ultimo!"]);
       await oa.context.close();
       await ob.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1 title contract keeps rename to the owner, lets editor H1 stay independent, shows authorized renames in remote headers and surfaces errors without writes",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1 Title Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1 Title Editor" });
+      const readerAccount = await seedTrustedAccount(database, { name: "C1 Title Reader" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, editorAccount);
+      const readerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, readerAccount);
+      const titleId = nodeIdOf(1101);
+      const bodyId = nodeIdOf(1102);
+      const initialState = okState(rawState([heading(titleId, "Titulo inicial", 1), paragraph(bodyId, "Cuerpo")]));
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        readerId: readerAccount.userId,
+        state: initialState,
+        title: "Titulo inicial",
+      });
+      const storedTitle = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const waitStoredTitle = async (expected: string): Promise<void> => {
+        const deadline = Date.now() + 8_000;
+        let current = await storedTitle();
+        while (current !== expected && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          current = await storedTitle();
+        }
+        assert.equal(current, expected, `stored artifact title becomes "${expected}"`);
+      };
+      const titleWrites: { page: string; body: string }[] = [];
+      const watchTitleWrites = (page: Page, label: string): void => {
+        page.on("request", (request) => {
+          if (request.method() === "PATCH" && request.url().includes(`/api/artifacts/${artifactId}/metadata`)) {
+            titleWrites.push({ page: label, body: request.postData() ?? "" });
+          }
+        });
+      };
+      const oa = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const ob = await openEditor({ browser, origin: uiUrl, artifactId, cookie: editorCookie });
+      const or = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: readerCookie,
+        readOnly: true,
+      });
+      watchTitleWrites(oa.page, "owner");
+      watchTitleWrites(ob.page, "editor");
+      watchTitleWrites(or.page, "reader");
+      const writesOf = (label: string): number => titleWrites.filter((entry) => entry.page === label).length;
+
+      assert.equal(await readHeaderTitle(or.page), "Titulo inicial");
+      assert.equal(await or.page.getByLabel("Document title").count(), 0, "reader has no title input");
+      const readerState = await or.page.evaluate(() => {
+        const content = document.querySelector(".docv2-editor-content");
+        return {
+          ariaReadOnly: content?.getAttribute("aria-readonly") ?? null,
+          editable: content?.getAttribute("contenteditable") ?? null,
+        };
+      });
+      assert.equal(readerState.ariaReadOnly, "true", "reader content is exposed as read-only");
+      assert.notEqual(readerState.editable, "true", "reader content is not editable");
+      assert.equal(await ob.page.getByLabel("Document title").isEditable(), false, "editor cannot edit the name");
+      assert.equal(await oa.page.getByLabel("Document title").isEditable(), true, "owner edits the name");
+
+      await placeCaretAtEnd(ob.page, bodyId);
+      await oa.page.getByLabel("Document title").fill("Nombre autorizado");
+      await oa.page.keyboard.press("Enter");
+      await waitHeaderTitle(oa.page, "Nombre autorizado");
+      await waitHeaderTitle(ob.page, "Nombre autorizado");
+      await waitHeaderTitle(or.page, "Nombre autorizado");
+      await waitHeadingText(oa.page, titleId, "Nombre autorizado");
+      await waitHeadingText(ob.page, titleId, "Nombre autorizado");
+      await waitStoredTitle("Nombre autorizado");
+      assert.equal(writesOf("owner"), 1, `one authorized owner write: ${JSON.stringify(titleWrites)}`);
+      assert.equal(writesOf("editor"), 0);
+      assert.equal(writesOf("reader"), 0);
+      const editorFocused = await ob.page.evaluate(
+        () => document.activeElement === document.querySelector(".docv2-editor-content"),
+      );
+      assert.equal(editorFocused, true, "remote title update keeps the editor focused");
+      await ob.page.keyboard.type(" sigue");
+      await waitParagraphs(oa.page, ["Cuerpo sigue"], 20_000);
+      await waitParagraphs(ob.page, ["Cuerpo sigue"], 20_000);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+
+      await placeCaretAtEnd(oa.page, titleId);
+      await oa.page.keyboard.type(" H1");
+      await waitHeadingText(oa.page, titleId, "Nombre autorizado H1");
+      await waitHeadingText(ob.page, titleId, "Nombre autorizado H1");
+      await waitStoredTitle("Nombre autorizado H1");
+      await waitHeaderTitle(ob.page, "Nombre autorizado H1");
+      await waitHeaderTitle(or.page, "Nombre autorizado H1");
+      await oa.page.waitForTimeout(900);
+      assert.equal(writesOf("owner"), 2, `authorized H1 link renames once: ${JSON.stringify(titleWrites)}`);
+      assert.equal(writesOf("editor"), 0, "remote H1 rename never writes from the editor session");
+      assert.equal(writesOf("reader"), 0, "reader never writes metadata");
+
+      await placeCaretAtEnd(ob.page, titleId);
+      await ob.page.keyboard.type(" editado");
+      await waitHeadingText(oa.page, titleId, "Nombre autorizado H1 editado");
+      await waitHeadingText(ob.page, titleId, "Nombre autorizado H1 editado");
+      await ob.page.waitForTimeout(1_000);
+      assert.equal(await storedTitle(), "Nombre autorizado H1", "collaborator H1 edit does not rename the artifact");
+      assert.equal(await readHeaderTitle(oa.page), "Nombre autorizado H1");
+      assert.equal(await readHeaderTitle(ob.page), "Nombre autorizado H1");
+      assert.equal(await readHeaderTitle(or.page), "Nombre autorizado H1");
+      assert.equal(writesOf("owner"), 2, `editor H1 edit sends no metadata write: ${JSON.stringify(titleWrites)}`);
+      assert.equal(writesOf("editor"), 0, `editor H1 edit sends no forbidden PATCH: ${JSON.stringify(titleWrites)}`);
+      assert.equal(await ob.page.locator(".docv2-notice").count(), 0, "editor H1 edit shows no rename error");
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+
+      await placeCaretAtEnd(oa.page, titleId);
+      await oa.page.keyboard.type("!");
+      await waitHeadingText(oa.page, titleId, "Nombre autorizado H1 editado!");
+      await waitHeadingText(ob.page, titleId, "Nombre autorizado H1 editado!");
+      await oa.page.waitForTimeout(900);
+      assert.equal(await storedTitle(), "Nombre autorizado H1", "independent heading does not rename the artifact");
+      assert.equal(await readHeaderTitle(oa.page), "Nombre autorizado H1");
+      assert.equal(writesOf("owner"), 2, `independent heading edit sends no write: ${JSON.stringify(titleWrites)}`);
+
+      await oa.page.getByLabel("Document title").fill("");
+      await oa.page.keyboard.press("Enter");
+      await oa.page.waitForFunction(
+        () => (document.querySelector(".docv2-notice")?.textContent ?? "").includes("Enter a title to save"),
+        null,
+        { timeout: 4_000 },
+      );
+      assert.equal(await readHeaderTitle(oa.page), "Nombre autorizado H1");
+      assert.equal(writesOf("owner"), 2, "empty title never sends a PATCH");
+
+      const tooLong = "x".repeat(201);
+      await oa.page.getByLabel("Document title").fill(tooLong);
+      await oa.page.keyboard.press("Enter");
+      await oa.page.waitForFunction(
+        () =>
+          (document.querySelector(".docv2-notice")?.textContent ?? "").includes("Titles are limited to 200 characters"),
+        null,
+        { timeout: 4_000 },
+      );
+      assert.equal(await readHeaderTitle(oa.page), "Nombre autorizado H1");
+      assert.equal(writesOf("owner"), 2, "too long title never sends a PATCH");
+
+      const metadataPattern = `**/api/artifacts/${artifactId}/metadata`;
+      await oa.page.route(metadataPattern, async (route) => {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "rename_failed" }),
+        });
+      });
+      await oa.page.getByLabel("Document title").fill("Nombre caido");
+      await oa.page.keyboard.press("Enter");
+      await oa.page.waitForFunction(
+        () => (document.querySelector(".docv2-notice")?.textContent ?? "").includes("did not confirm"),
+        null,
+        { timeout: 4_000 },
+      );
+      assert.equal(await readHeaderTitle(oa.page), "Nombre autorizado H1");
+      assert.equal(await storedTitle(), "Nombre autorizado H1");
+      assert.equal(await readHeaderTitle(ob.page), "Nombre autorizado H1");
+      assert.equal(await readHeaderTitle(or.page), "Nombre autorizado H1");
+      assert.equal(writesOf("owner"), 3, "failed rename attempted once and did not repeat");
+      assert.equal(writesOf("editor"), 0);
+      assert.equal(writesOf("reader"), 0);
+      await oa.page.unroute(metadataPattern);
+
+      await oa.page.getByLabel("Document title").fill("Nombre final");
+      await oa.page.keyboard.press("Enter");
+      await waitHeaderTitle(oa.page, "Nombre final");
+      await waitHeaderTitle(ob.page, "Nombre final");
+      await waitHeaderTitle(or.page, "Nombre final");
+      await waitStoredTitle("Nombre final");
+      await oa.page.waitForTimeout(900);
+      assert.equal(writesOf("owner"), 4, `retry after error writes once: ${JSON.stringify(titleWrites)}`);
+      assert.equal(writesOf("editor"), 0);
+      assert.equal(writesOf("reader"), 0);
+      await oa.page.waitForFunction(
+        () => (document.querySelector(".docv2-notice")?.textContent ?? "").includes("independent"),
+        null,
+        { timeout: 4_000 },
+      );
+      const noticeLocator = oa.page.locator(".docv2-notice");
+      assert.equal(await noticeLocator.getAttribute("role"), "status", "independent heading hint is a status");
+      assert.equal(
+        await noticeLocator.getAttribute("aria-live"),
+        "polite",
+        "independent heading hint is a polite live region",
+      );
+      await waitHeadingText(oa.page, titleId, "Nombre autorizado H1 editado!");
+      await waitHeadingText(ob.page, titleId, "Nombre autorizado H1 editado!");
+
+      await oa.page.reload({ waitUntil: "domcontentloaded" });
+      await ob.page.reload({ waitUntil: "domcontentloaded" });
+      await or.page.reload({ waitUntil: "domcontentloaded" });
+      await oa.page.waitForSelector(".docv2-editor-content");
+      await ob.page.waitForSelector(".docv2-editor-content");
+      await or.page.waitForSelector(".docv2-editor-content");
+      await waitHeaderTitle(oa.page, "Nombre final", 20_000);
+      await waitHeaderTitle(ob.page, "Nombre final", 20_000);
+      await waitHeaderTitle(or.page, "Nombre final", 20_000);
+      await waitHeadingText(oa.page, titleId, "Nombre autorizado H1 editado!");
+      await waitHeadingText(ob.page, titleId, "Nombre autorizado H1 editado!");
+      await waitHeadingText(or.page, titleId, "Nombre autorizado H1 editado!");
+      await waitParagraphs(oa.page, ["Cuerpo sigue"], 20_000);
+      await waitParagraphs(ob.page, ["Cuerpo sigue"], 20_000);
+      await waitParagraphs(or.page, ["Cuerpo sigue"], 20_000);
+      assert.equal(await ob.page.getByLabel("Document title").isEditable(), false, "editor name stays read-only");
+      assert.equal(await readHeaderTitle(or.page), "Nombre final");
+      assert.equal(await storedTitle(), "Nombre final");
+      assert.equal(writesOf("owner"), 4);
+      assert.equal(writesOf("editor"), 0);
+      assert.equal(writesOf("reader"), 0);
+      await oa.context.close();
+      await ob.context.close();
+      await or.context.close();
     } finally {
       await browser.close();
       await harness.stop();

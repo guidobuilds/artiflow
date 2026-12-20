@@ -18,6 +18,7 @@ import {
   DOC_V2_SYNC_PROTOCOL_VERSION,
   docV2SyncClientMessageSchema,
   type DocV2SyncAck,
+  type DocV2SyncTitle,
 } from "@artiflow/contracts/document-sync";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 
@@ -173,7 +174,7 @@ const rejectedSyncAck = (input: {
   reason: input.reason,
 });
 
-function connectionFor(ws: WebSocket, userId: string): RoomConnection {
+function connectionFor(ws: WebSocket, userId: string, artifactId: string): RoomConnection {
   return {
     userId,
     sendUpdate: (update: Uint8Array): void =>
@@ -186,6 +187,19 @@ function connectionFor(ws: WebSocket, userId: string): RoomConnection {
         encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
         encoding.writeVarUint8Array(encoder, update);
       }),
+    sendTitle: (title: string): void => {
+      const message: DocV2SyncTitle = {
+        type: "title",
+        protocolVersion: DOC_V2_SYNC_PROTOCOL_VERSION,
+        artifactId,
+        title,
+      };
+      const payload = encoder.encode(JSON.stringify(message));
+      send(ws, (output) => {
+        encoding.writeVarUint(output, DOC_V2_SYNC_MESSAGE_TYPE);
+        encoding.writeVarUint8Array(output, payload);
+      });
+    },
   };
 }
 
@@ -257,7 +271,7 @@ async function serveSocket(input: {
     return;
   }
 
-  const connection = connectionFor(ws, authorization.userId);
+  const connection = connectionFor(ws, authorization.userId, artifactId);
   const joined = await rooms.join({ artifactId, tabId, connection });
   if (!joined.ok) {
     if (!closed) ws.close(COLLAB_CLOSE_NOT_FOUND, joined.reason);

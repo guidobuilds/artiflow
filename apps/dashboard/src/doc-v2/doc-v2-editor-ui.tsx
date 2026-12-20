@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import { renameArtifact } from "../artifact-api.ts";
+import { renameArtifact, renameNotice, renameState } from "../artifact-api.ts";
 import { ShareWindow } from "../ShareModal.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -113,13 +113,14 @@ export function DocV2Header({
   const shareRef = useRef<HTMLButtonElement>(null);
   const didAutoFocus = useRef(false);
   const cancelRename = useRef(false);
+  const canRename = role === "owner" && canEdit && !embed && !localPermissionLost;
 
   useEffect(() => {
     setDraftTitle(title);
   }, [title]);
 
   useEffect(() => {
-    if (didAutoFocus.current || !autoFocusTitle || !canEdit || embed) return;
+    if (didAutoFocus.current || !autoFocusTitle || !canRename) return;
     didAutoFocus.current = true;
     const input = titleInputRef.current;
     if (input === null) return;
@@ -130,13 +131,15 @@ export function DocV2Header({
   const commitTitle = async (value: string): Promise<void> => {
     if (renaming) return;
     const next = value.trim();
-    if (next === title || next === "") {
+    if (!canRename) {
       setDraftTitle(title);
-      if (next === "") onNotice("Enter a title to save.");
       return;
     }
-    if (!canEdit || embed) {
+    const state = renameState(title, next);
+    if (state !== "ready") {
       setDraftTitle(title);
+      const notice = renameNotice(state);
+      if (notice !== null) onNotice(notice);
       return;
     }
     setRenaming(true);
@@ -162,9 +165,12 @@ export function DocV2Header({
         aria-label="Document title"
         className="docv2-title-input"
         value={draft}
-        readOnly={renaming}
+        readOnly={renaming || !canRename}
+        aria-readonly={renaming || !canRename ? true : undefined}
         spellCheck={false}
-        onChange={(event) => setDraftTitle(event.target.value)}
+        onChange={(event) => {
+          if (canRename) setDraftTitle(event.target.value);
+        }}
         onBlur={(event) => {
           if (cancelRename.current) {
             cancelRename.current = false;

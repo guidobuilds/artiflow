@@ -78,6 +78,7 @@ export type LibraryOptions = {
   deletion?: DeletionWiring;
   publicOrigin?: string;
   principal?: true;
+  onArtifactRenamed?: (artifactId: string, title: string) => void;
 };
 const columns = {
   id: artifacts.id,
@@ -617,7 +618,10 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       })();
       const title = typeof body?.title === "string" ? body.title.trim() : "";
       const renamed = await renameArtifact(db, { artifactId, ownerId, title });
-      if (renamed.ok) return c.json(renamed.value satisfies ArtifactMetadataUpdateResponse, 200);
+      if (renamed.ok) {
+        options.onArtifactRenamed?.(artifactId, renamed.value.title);
+        return c.json(renamed.value satisfies ArtifactMetadataUpdateResponse, 200);
+      }
       if (renamed.kind === "validation") return jsonError(c, renamed.reason, 400);
       if (renamed.kind === "not_found" || renamed.kind === "gone") return jsonError(c, "not_found", 404);
       return jsonError(c, "rename_failed", 500);

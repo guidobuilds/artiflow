@@ -215,6 +215,7 @@ export type RoomConnection = {
   readonly userId: string;
   sendUpdate(update: Uint8Array): void;
   sendAwareness(update: Uint8Array): void;
+  sendTitle?(title: string): void;
 };
 
 export type Room = {
@@ -255,6 +256,7 @@ export type Rooms = {
   leave(input: { room: Room; connection: RoomConnection }): Promise<void>;
   invalidate(artifactId: string, tabId: string): Promise<InvalidateOutcome>;
   invalidateArtifact(artifactId: string): Promise<void>;
+  broadcastArtifactTitle(artifactId: string, title: string): void;
   room(artifactId: string, tabId: string): Room | undefined;
   size(): number;
   closeAll(): Promise<void>;
@@ -690,6 +692,13 @@ export function createRooms(input: RoomsInput): Rooms {
     for (const tabId of tabIds) await invalidate(artifactId, tabId);
   }
 
+  function broadcastArtifactTitle(artifactId: string, title: string): void {
+    for (const room of rooms.values()) {
+      if (room.artifactId !== artifactId || room.mode !== "v2") continue;
+      for (const connection of room.clients) connection.sendTitle?.(title);
+    }
+  }
+
   async function closeAll(): Promise<void> {
     const open = [...rooms.values()];
     for (const room of open) {
@@ -775,6 +784,7 @@ export function createRooms(input: RoomsInput): Rooms {
     leave,
     invalidate,
     invalidateArtifact,
+    broadcastArtifactTitle,
     room: (artifactId: string, tabId: string): Room | undefined => rooms.get(roomKey(artifactId, tabId)),
     size: (): number => rooms.size,
     closeAll,
