@@ -57,6 +57,8 @@ import {
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
 import { readGenerationLiveSnapshot } from "../domain/generation/live.ts";
+import { projectDocV2Shareable } from "../domain/generation/doc-v2.ts";
+import { validateDocV2State } from "@artiflow/domain/doc-v2";
 
 type EditingAuth = ReturnType<typeof createAuth>;
 export type EditingOptions = {
@@ -397,6 +399,29 @@ export function createEditingApp(options: EditingOptions) {
           }
         }
         const head = await tabHeadOf(row.id, row, tabId, tab);
+        const draft = await documents.readDraft(row.id, tabId);
+        if (draft?.formatVersion === 2) {
+          const validated = validateDocV2State(draft.state, { tabId });
+          if (!validated.ok) return c.json({ error: "artifact_unavailable" }, 500);
+          const projected = projectDocV2Shareable({
+            state: validated.value,
+            reservations: live.value.generation.reservations,
+          });
+          if (!projected.ok) return c.json({ error: "artifact_unavailable" }, 500);
+          return c.json(
+            documentPayload(
+              row,
+              { revisionId: head?.revisionId ?? null, revisionNumber: head?.revisionNumber ?? 0 },
+              { formatVersion: 2, kind: "doc", doc: projected.value.doc },
+              {
+                seq: draft.seq,
+                publishedSeq: publishedSeqOf(row, tabId, tab),
+                readOnly: true,
+                ...(draft.protectedNodes === undefined ? {} : { protectedNodes: draft.protectedNodes }),
+              },
+            ),
+          );
+        }
         return c.json({
           artifactId: row.id,
           title: row.title,

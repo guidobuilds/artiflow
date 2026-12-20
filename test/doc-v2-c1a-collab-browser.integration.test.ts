@@ -31,6 +31,7 @@ import { createPkce } from "./helpers/oauth.ts";
 
 type BrowserElement = {
   textContent: string | null;
+  innerText: string | null;
   getAttribute: (name: string) => string | null;
   click: () => void;
 };
@@ -282,7 +283,8 @@ const openEditor = async (input: {
     if (response.status() >= 400)
       void response
         .text()
-        .then((text) => console.log("[browser response]", response.status(), response.url(), text.slice(0, 300)));
+        .then((text) => console.log("[browser response]", response.status(), response.url(), text.slice(0, 300)))
+        .catch(() => undefined);
   });
   await page.goto(`${input.origin}/edit/${input.artifactId}`, { waitUntil: "domcontentloaded" });
   try {
@@ -938,20 +940,25 @@ test(
       assert.equal(d2Reservations.length, 2);
       const d2 = await openEditor({ browser, origin: uiUrl, artifactId: d2ArtifactId, cookie: ownerCookie });
       await d2.page.waitForFunction(
-        (reservationId) =>
-          document.querySelector(`.docv2-editor-content [data-node-id="${reservationId}"]`)?.textContent ===
-          "[!pending] Reserva humana",
+        (reservationId) => {
+          const node = document.querySelector(`.docv2-editor-content [data-node-id="${reservationId}"]`);
+          return (
+            node?.getAttribute("data-reservation-state") === "pending" &&
+            (node.textContent ?? "").includes("Agent is working: Reserva humana")
+          );
+        },
         d2Reservations[0]!.id,
         { timeout: 20_000 },
       );
       const reservationParagraph = d2.page.locator(`.docv2-editor-content [data-node-id="${d2Reservations[0]!.id}"]`);
       await reservationParagraph.click();
       await d2.page.keyboard.press("End");
-      await d2.page.keyboard.type(" editable a mano");
+      await d2.page.keyboard.type("editable a mano");
       await waitSaved(d2.page, 20_000);
       const afterHumanEdit = await draftState(database, d2ArtifactId);
       const humanEditedState = JSON.stringify(afterHumanEdit.state);
       assert.equal(humanEditedState.includes("editable a mano"), true);
+      assert.equal(humanEditedState.includes("[!pending] Reserva humana"), false);
       const delivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
         artifactId: d2ArtifactId,
         baseSeq: afterHumanEdit.seq,
@@ -979,7 +986,7 @@ test(
       await d2.page.waitForFunction(
         (reservationId) =>
           document.querySelector(`.docv2-editor-content [data-node-id="${reservationId}"]`)?.textContent ===
-            "[!pending] Reserva humana editable a mano" &&
+            "editable a mano" &&
           Array.from(document.querySelectorAll(".docv2-editor-content > p")).some(
             (node) => node.textContent === "Entrega posterior desde MCP.",
           ),
@@ -991,6 +998,320 @@ test(
       assert.equal(deliveredState.includes("editable a mano"), true);
       assert.equal(deliveredState.includes("Entrega posterior desde MCP."), true);
       assert.equal(deliveredState.includes("[!pending] Entrega posterior"), false);
+      assert.equal(deliveredState.includes("[!pending] Reserva humana"), false);
+      await d2.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "D2 reservations render accessible state, human edits replace placeholders, and readers see the updated authorized document",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "D2 Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "D2 Editor" });
+      const readerAccount = await seedTrustedAccount(database, { name: "D2 Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+
+      const waitDraft = async (
+        artifactId: string,
+        predicate: (state: DocV2State) => boolean,
+        timeout = 20_000,
+      ): Promise<{ seq: number; state: DocV2State }> => {
+        const deadline = Date.now() + timeout;
+        for (;;) {
+          const row = await draftState(database, artifactId);
+          if (predicate(row.state)) return row;
+          if (Date.now() > deadline)
+            throw new Error(
+              `draft state did not converge for ${artifactId}: ${JSON.stringify(row.state).slice(0, 900)}`,
+            );
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      };
+      const manualState = okState(
+        rawState([
+          heading(nodeIdOf(61), "Manual"),
+          paragraph(nodeIdOf(62), "[!pending] Reserva humana"),
+          paragraph(nodeIdOf(63), "Borrador manual visible"),
+        ]),
+      );
+      const manualId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: manualState,
+        title: "Manual literal",
+      });
+      const manualEditor = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId: manualId,
+        cookie: ownerCookie,
+      });
+      const literalSelector = `.docv2-editor-content [data-node-id="${nodeIdOf(62)}"]`;
+      await manualEditor.page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent === "[!pending] Reserva humana",
+        literalSelector,
+        { timeout: 20_000 },
+      );
+      const literalBefore = await manualEditor.page.evaluate((selector) => {
+        const node = document.querySelector(selector);
+        return {
+          state: node?.getAttribute("data-reservation-state") ?? null,
+          reservation: node?.getAttribute("data-reservation-id") ?? null,
+          inner: node?.innerText ?? "",
+        };
+      }, literalSelector);
+      assert.deepEqual(literalBefore, { state: null, reservation: null, inner: "[!pending] Reserva humana" });
+      await manualEditor.page.locator(literalSelector).click();
+      await manualEditor.page.keyboard.press("End");
+      await manualEditor.page.keyboard.type(" x");
+      await waitSaved(manualEditor.page, 20_000);
+      await waitDraft(manualId, (state) => paragraphTexts(state).includes("[!pending] Reserva humana x"));
+      const manualAfter = await draftState(database, manualId);
+      assert.equal(paragraphTexts(manualAfter.state).includes("[!pending] Reserva humana x"), true);
+      await manualEditor.context.close();
+
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Reservas D2",
+        kind: "markdown",
+        outline: [{ label: "Reserva humana" }, { label: "Entrega posterior" }, { label: "SECRETO-PENDIENTE" }],
+        idempotencyKey: `reservations-start-${randomUUID()}`,
+      });
+      const d2ArtifactId = String(started.artifactId);
+      const d2SessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string }[];
+      assert.equal(reservations.length, 3);
+      const intent = await callMcp(apiUrl, mcpToken, "artifact_generation_update", {
+        artifactId: d2ArtifactId,
+        idempotencyKey: `reservations-intent-${randomUUID()}`,
+        mutation: { kind: "intent", intent: { label: "NOTA-PRIVADA", reservationId: reservations[0]!.id } },
+      });
+      assert.equal(intent.error, undefined);
+
+      const d2 = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId: d2ArtifactId,
+        cookie: ownerCookie,
+      });
+      const reservationId = reservations[0]!.id;
+      await d2.page.waitForFunction(
+        (id) => {
+          const node = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+          return (
+            node?.getAttribute("data-reservation-state") === "pending" &&
+            node?.getAttribute("data-reservation-id") === id &&
+            (node.innerText ?? "").includes("Agent is writing: Reserva humana") &&
+            (node.innerText ?? "").includes("[!pending]") === false
+          );
+        },
+        reservationId,
+        { timeout: 20_000 },
+      );
+      const reservationNode = d2.page.locator(`.docv2-editor-content [data-node-id="${reservationId}"]`);
+      await reservationNode.click();
+      await d2.page.keyboard.press("End");
+      await d2.page.keyboard.type("Notas humanas");
+      await waitSaved(d2.page, 20_000);
+      await d2.page.waitForFunction(
+        (id) => document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Notas humanas",
+        reservationId,
+        { timeout: 20_000 },
+      );
+      const humanEdit = await d2.page.evaluate((id) => {
+        const node = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+        return {
+          state: node?.getAttribute("data-reservation-state") ?? null,
+          text: node?.textContent ?? "",
+          inner: node?.innerText ?? "",
+        };
+      }, reservationId);
+      assert.deepEqual(humanEdit, { state: null, text: "Notas humanas", inner: "Notas humanas" });
+
+      const deadline = Date.now() + 20_000;
+      let reconciled: Record<string, unknown> = {};
+      while (Date.now() < deadline) {
+        const liveResponse = await fetch(`${apiUrl}/api/artifacts/${d2ArtifactId}/generation/live?tab=main`, {
+          headers: { cookie: ownerCookie },
+          signal: AbortSignal.timeout(10_000),
+        });
+        assert.equal(liveResponse.status, 200);
+        const live = (await liveResponse.json()) as {
+          generation?: { currentIntent?: unknown; reservations?: { id: string; state: string }[] };
+        };
+        const row = live.generation?.reservations?.find((entry) => entry.id === reservationId);
+        reconciled = { state: row?.state ?? null, intent: live.generation?.currentIntent ?? null };
+        if (row?.state === "withdrawn" && live.generation?.currentIntent === null) break;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert.deepEqual(reconciled, { state: "withdrawn", intent: null });
+
+      const nodeTextOf = (state: DocV2State, nodeId: string): string => {
+        const node = state.doc.content.find((entry) => entry.attrs.nodeId === nodeId);
+        if (node === undefined || !("content" in node) || !Array.isArray(node.content)) return "";
+        return node.content.map((child) => (child.type === "text" ? child.text : "")).join("");
+      };
+      const humanEdited = await waitDraft(
+        d2ArtifactId,
+        (state) => nodeTextOf(state, reservationId) === "Notas humanas",
+      );
+      assert.equal(nodeTextOf(humanEdited.state, reservationId), "Notas humanas");
+      assert.equal(nodeTextOf(humanEdited.state, reservationId).includes("[!pending]"), false);
+
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader'), ($4, $2, $3, 'reader')`,
+        [d2ArtifactId, readerAccount.userId, ownerAccount.userId, manualId],
+      );
+      const readerDocument = async (artifactId: string): Promise<Record<string, unknown>> => {
+        const response = await fetch(`${apiUrl}/api/artifacts/${artifactId}/document`, {
+          headers: { cookie: readerCookie },
+          signal: AbortSignal.timeout(10_000),
+        });
+        assert.equal(response.status, 200);
+        return (await response.json()) as Record<string, unknown>;
+      };
+      const d2ReaderBody = await readerDocument(d2ArtifactId);
+      const d2ReaderJson = JSON.stringify(d2ReaderBody);
+      assert.equal(d2ReaderBody.formatVersion, 2);
+      assert.equal(d2ReaderBody.readOnly, true);
+      assert.equal(d2ReaderJson.includes("Notas humanas"), true);
+      assert.equal(d2ReaderJson.includes("Entrega posterior"), false);
+      assert.equal(d2ReaderJson.includes("SECRETO-PENDIENTE"), false);
+      assert.equal(d2ReaderJson.includes("NOTA-PRIVADA"), false);
+      const manualReaderBody = await readerDocument(manualId);
+      assert.equal(manualReaderBody.formatVersion, 2);
+      const manualReaderDoc = manualReaderBody.doc as {
+        content: { attrs?: { nodeId?: string }; content?: { type?: string; text?: string }[] }[];
+      };
+      const manualLiteralReader = manualReaderDoc.content.find((node) => node.attrs?.nodeId === nodeIdOf(62));
+      assert.equal(
+        (manualLiteralReader?.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join(""),
+        "[!pending] Reserva humana x",
+      );
+      assert.equal(
+        manualReaderDoc.content.some((node) =>
+          (node.content ?? []).some((child) => child.text === "Borrador manual visible"),
+        ),
+        true,
+      );
+
+      const linkResponse = await fetch(`${apiUrl}/api/artifacts/${d2ArtifactId}/links`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: uiUrl, cookie: ownerCookie },
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(linkResponse.status, 201);
+      const link = (await linkResponse.json()) as { id: string; token: string };
+      const publicLiveResponse = await fetch(`${apiUrl}/api/share/${link.token}/generation`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(publicLiveResponse.status, 200);
+      const publicLiveText = await publicLiveResponse.text();
+      assert.equal(publicLiveText.includes("Notas humanas"), false);
+      assert.equal(publicLiveText.includes("SECRETO-PENDIENTE"), false);
+      assert.equal(publicLiveText.includes("NOTA-PRIVADA"), false);
+      const revoked = await fetch(`${apiUrl}/api/artifacts/${d2ArtifactId}/links/${link.id}`, {
+        method: "DELETE",
+        headers: { origin: uiUrl, cookie: ownerCookie, "content-type": "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(revoked.status, 200);
+
+      const readerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const separator = readerCookie.indexOf("=");
+      await readerContext.addCookies([
+        {
+          name: readerCookie.slice(0, separator),
+          value: readerCookie.slice(separator + 1),
+          domain: "127.0.0.1",
+          path: "/",
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+      const readerPage = await readerContext.newPage();
+      const failedStatuses: number[] = [];
+      readerPage.on("response", (response) => {
+        if (response.status() >= 400) failedStatuses.push(response.status());
+      });
+      await readerPage.goto(`${uiUrl}/edit/${d2ArtifactId}`, { waitUntil: "domcontentloaded" });
+      await readerPage.waitForSelector(".docv2-editor-content", { timeout: 20_000 });
+      await readerPage.waitForFunction(
+        () => {
+          const editor = document.querySelector(".docv2-editor-content");
+          return (
+            editor?.getAttribute("role") === "document" &&
+            editor?.getAttribute("aria-readonly") === "true" &&
+            (editor.textContent ?? "").includes("Notas humanas")
+          );
+        },
+        null,
+        { timeout: 20_000 },
+      );
+      const readerView = await readerPage.evaluate(() => {
+        const editor = document.querySelector(".docv2-editor-content");
+        return {
+          shell: document.querySelector("[data-doc-v2-editor]") !== null,
+          text: editor?.textContent ?? "",
+          inner: editor?.innerText ?? "",
+        };
+      });
+      assert.equal(readerView.shell, true);
+      assert.equal(readerView.inner.includes("Notas humanas"), true);
+      assert.equal(readerView.inner.includes("[!pending]"), false);
+      assert.equal(readerView.inner.includes("SECRETO-PENDIENTE"), false);
+      assert.equal(readerView.inner.includes("Entrega posterior"), false);
+      assert.deepEqual(failedStatuses, []);
+      await readerContext.close();
+
+      const delivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId: d2ArtifactId,
+        baseSeq: humanEdited.seq,
+        idempotencyKey: `reservations-delivery-${randomUUID()}`,
+        ops: [
+          {
+            op: "replace_markdown",
+            node: { nodeId: reservations[1]!.id },
+            markdown: "Entrega posterior desde MCP.\n",
+          },
+        ],
+        generation: { sessionId: d2SessionId, close: true },
+      });
+      assert.equal(delivery.replayed, false);
+      const closed = await draftState(database, d2ArtifactId);
+      const closedJson = JSON.stringify(closed.state);
+      assert.equal(closedJson.includes("Notas humanas"), true);
+      assert.equal(closedJson.includes("Entrega posterior desde MCP."), true);
+      assert.equal(closedJson.includes("SECRETO-PENDIENTE"), false);
+      assert.equal(closedJson.includes("[!pending] Reserva humana"), false);
+      await d2.page.reload({ waitUntil: "domcontentloaded" });
+      await d2.page.waitForSelector(".docv2-editor-content");
+      await d2.page.waitForFunction(
+        (id) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Notas humanas" &&
+          Array.from(document.querySelectorAll(".docv2-editor-content > p")).some(
+            (node) => node.textContent === "Entrega posterior desde MCP.",
+          ),
+        reservationId,
+        { timeout: 20_000 },
+      );
       await d2.context.close();
     } finally {
       await browser.close();
