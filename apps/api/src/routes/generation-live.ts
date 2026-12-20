@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-import { artifacts, artifactPublicLinks } from "../adapters/postgres/db/artifact-schema.ts";
+import { artifacts } from "../adapters/postgres/db/artifact-schema.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import type { Database } from "../adapters/postgres/db/client.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import type { createAuth } from "../auth.ts";
 import { isActiveAccount } from "../identity/account-status.ts";
@@ -17,7 +18,14 @@ import type { SceneV2 } from "@artiflow/domain/scene";
 import { updateGeneration } from "../domain/generation/service.ts";
 import type { GenerationResult } from "../domain/generation/model.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
-import { hashLinkToken } from "./sharing.ts";
+import {
+  hashLinkToken,
+  normalizedLinkOf,
+  publicRenderOptionsOf,
+  readPublicLinkRow,
+  selectPublicTab,
+  type NormalizedLink,
+} from "./public-access.ts";
 import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
@@ -90,11 +98,14 @@ const parseTab = (c: Context): string | null => {
   return isTabId(tab) ? tab : null;
 };
 
-const publicTabOf = (c: Context): string | Response => {
-  const tabId = parseTab(c);
-  if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
-  if (tabId !== MAIN_TAB_ID) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-  return tabId;
+const publicTabOf = (c: Context, link: NormalizedLink): string | Response => {
+  const raw = c.req.query("tab") ?? c.req.query("tabId");
+  const selection = selectPublicTab(link, raw);
+  if (!selection.ok) {
+    if (selection.reason === "invalid") return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+  }
+  return selection.tabId;
 };
 
 const sseFrameOf = (snapshot: GenerationLiveSnapshot): string =>
@@ -194,6 +205,17 @@ function openEventStream(input: {
       closeStream();
       return;
     }
+    let allowedAfterRead = false;
+    try {
+      allowedAfterRead = await input.authorize();
+    } catch {
+      allowedAfterRead = false;
+    }
+    if (closed) return;
+    if (!allowedAfterRead) {
+      closeStream();
+      return;
+    }
     const key = snapshotKey(snapshot);
     if (key === lastKey) return;
     lastKey = key;
@@ -240,6 +262,7 @@ function openEventStream(input: {
 export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   const { database, store, auth } = options;
   const db = database.db;
+  const documents = drizzleDocumentStore(database);
   const ports = postgresGenerationPorts({ database, artifactStore: store });
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
@@ -260,33 +283,27 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     return row.ownerId;
   };
 
-  const publicOwner = async (token: string): Promise<{ ownerId: string; artifactId: string } | null> => {
+  const publicOwner = async (
+    token: string,
+  ): Promise<{ ownerId: string; artifactId: string; link: NormalizedLink } | null> => {
     if (!LINK_TOKEN_RE.test(token)) return null;
-    const row = (
-      await db
-        .select({
-          artifactId: artifactPublicLinks.artifactId,
-          ownerId: artifacts.ownerId,
-          pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-          ownerStatus: user.status,
-          renewed: sql<boolean>`exists (select 1 from ${artifactPublicLinks} renewed_link where renewed_link."rotatedFromId" = ${artifactPublicLinks.id})`,
-        })
-        .from(artifactPublicLinks)
-        .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
-        .innerJoin(user, eq(user.id, artifacts.ownerId))
-        .where(
-          and(
-            eq(artifactPublicLinks.tokenHash, hashLinkToken(token)),
-            isNull(artifactPublicLinks.revokedAt),
-            isNull(artifacts.deletedAt),
-          ),
-        )
-        .limit(1)
-    )[0];
-    if (!row || !isActiveAccount(row.ownerStatus)) return null;
-    if (row.renewed === true) return null;
-    if (typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId.length > 0) return null;
-    return { ownerId: row.ownerId, artifactId: row.artifactId };
+    const row = await readPublicLinkRow(db, hashLinkToken(token));
+    if (row === undefined) return null;
+    const link = normalizedLinkOf(row);
+    if (link.state !== "live") return null;
+    if (link.ownerId === null) return null;
+    if (link.ownerStatus !== null && !isActiveAccount(link.ownerStatus)) return null;
+    if (link.pinned) return null;
+    if (!link.showGeneration) return null;
+    if (link.allowedTabs.length === 0) return null;
+    return { ownerId: link.ownerId, artifactId: link.artifactId, link };
+  };
+
+  const publicStillAllowed = async (token: string, tabId: string): Promise<boolean> => {
+    const current = await publicOwner(token);
+    if (current === null) return false;
+    const selection = selectPublicTab(current.link, tabId);
+    return selection.ok && selection.tabId === tabId;
   };
 
   const withDashboardViewer = (c: Context, respond: (userId: string) => Promise<Response>): Promise<Response> => {
@@ -444,7 +461,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = publicTabOf(c);
+    const tabId = publicTabOf(c, access.link);
     if (tabId instanceof Response) return tabId;
     const snapshot = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
@@ -453,7 +470,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       publicView: true,
     });
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
-    if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
   });
 
@@ -461,7 +478,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = publicTabOf(c);
+    const tabId = publicTabOf(c, access.link);
     if (tabId instanceof Response) return tabId;
     const snapshot = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
@@ -498,7 +515,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         page,
         { reservations: liveReservationsOf(snapshot.value, scene, page) },
       );
-      if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+      if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
       return c.json(
         {
           progressSeq: snapshot.value.progressSeq,
@@ -510,9 +527,26 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         liveJsonHeaders,
       );
     }
-    if ((await publicOwner(token)) === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     if (shareable.formatVersion === 2 && "doc" in shareable) {
-      const rendered = renderDocV2Reading({ formatVersion: 2, kind: "doc", doc: shareable.doc }, { mode: "screen" });
+      const selectedResult = {
+        ok: true as const,
+        tabId,
+        kind: "markdown",
+        pinned: false,
+        title: access.link.title,
+        revisionId: null,
+        revisionNumber: 0,
+        sha256: "",
+        sizeBytes: 0,
+        formatVersion: 2 as const,
+        storageKey: null,
+        createdAt: null,
+        fromDraft: false,
+        doc: { formatVersion: 2 as const, kind: "doc" as const, doc: shareable.doc },
+      };
+      const options = await publicRenderOptionsOf({ db, store, documents }, access.link, token, tabId, selectedResult);
+      const rendered = renderDocV2Reading(selectedResult.doc, { mode: "screen", ...options });
       if (!rendered.ok) return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
       return c.json(
         {
@@ -530,7 +564,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         progressSeq: snapshot.value.progressSeq,
         shareableSeq: snapshot.value.shareableSeq,
         current,
-        html: renderShareMarkdown(shareable.text, shareable.blocks),
+        html: renderShareMarkdown(shareable.text),
       },
       200,
       liveJsonHeaders,
@@ -541,7 +575,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = publicTabOf(c);
+    const tabId = publicTabOf(c, access.link);
     if (tabId instanceof Response) return tabId;
     return openAuthorizedStream(c, {
       ownerId: access.ownerId,
@@ -549,9 +583,8 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       tabId,
       includeAnnouncement: announcementVisibleTo(null, access.ownerId),
       publicView: true,
-      authorize: async () => (await publicOwner(token)) !== null,
+      authorize: async () => publicStillAllowed(token, tabId),
     });
   });
-
   return app;
 }

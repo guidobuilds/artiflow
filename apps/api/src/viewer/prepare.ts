@@ -67,6 +67,8 @@ export type ViewerPreparation = {
   readonly publishedScene?: () => Promise<Scene | SceneV2 | null>;
   readonly pinned?: boolean;
   readonly banner?: ViewerBanner | undefined;
+  readonly commentsTabId?: string | undefined;
+  readonly refreshMetaUrl?: string | undefined;
 };
 
 const DENIED: ViewerActions = { comment: false, resolve: false, deleteOwn: false, deleteAny: false };
@@ -220,7 +222,7 @@ async function publicCommentsPlan(input: ViewerPreparation, request: PublicReque
   const { id: artifactId, sha256 } = artifact;
   const { token } = request;
   const nonce = bridgeNonce(artifactId, sha256);
-  const rows = commentsOnTab(await listComments(input.db, artifactId, true), MAIN_TAB_ID);
+  const rows = commentsOnTab(await listComments(input.db, artifactId, true), input.commentsTabId ?? MAIN_TAB_ID);
   const config = viewerCommentsConfig({
     artifactId,
     ...(source === null ? { mode: "element" as const, bridgeNonce: nonce } : {}),
@@ -241,7 +243,12 @@ const refreshOf = (input: ViewerPreparation, commentsShown: boolean): ViewerRefr
   const sha256 = artifact.sha256;
   if (input.pinned === true) return { plan: { kind: "none" }, revisionNumber, sha256 };
   return request.kind === "public"
-    ? { plan: refreshPlan(`/share/${request.token}?meta=1`), revisionNumber, sha256, comments: commentsShown }
+    ? {
+        plan: refreshPlan(input.refreshMetaUrl ?? `/share/${request.token}?meta=1`),
+        revisionNumber,
+        sha256,
+        comments: commentsShown,
+      }
     : { plan: refreshPlan(`/api/artifacts/${artifact.id}`), revisionNumber, sha256 };
 };
 

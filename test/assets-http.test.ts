@@ -56,7 +56,16 @@ type LinkRecord = {
   pinnedRevisionId: string | null;
   renewed: boolean;
 };
-type RevisionRecord = { id: string; artifactId: string; storageKey: string; sha256: string };
+type RevisionRecord = {
+  id: string;
+  artifactId: string;
+  storageKey: string;
+  sha256: string;
+  formatVersion: number;
+  revisionNumber: number;
+  sizeBytes: number;
+  createdAt: Date;
+};
 type World = {
   artifacts: Record<string, ArtifactRecord>;
   revisions: Record<string, RevisionRecord>;
@@ -192,7 +201,16 @@ const seedRevisionBytes = (state: World, bytes: Uint8Array, artifactId = ARTIFAC
   const storageKey = newRevisionStorageKey();
   const id = randomUUID();
   state.driver.seed(storageKey, bytes);
-  state.revisions[id] = { id, artifactId, storageKey, sha256: digestOf(bytes) };
+  state.revisions[id] = {
+    id,
+    artifactId,
+    storageKey,
+    sha256: digestOf(bytes),
+    formatVersion: 1,
+    revisionNumber: 1,
+    sizeBytes: bytes.length,
+    createdAt: new Date(),
+  };
   const artifact = state.artifacts[artifactId];
   assert.ok(artifact, "the seeded artifact exists");
   artifact.currentRevisionId = id;
@@ -257,13 +275,36 @@ const rowsFor = (state: World, table: unknown, statement: Statement): unknown[] 
         revokedAt: link.revokedAt,
         renewed: link.renewed,
         deletedAt: artifact.deletedAt,
+        ownerId: artifact.ownerId,
         kind: artifact.kind,
+        title: null,
+        showComments: false,
         pinnedRevisionId: link.pinnedRevisionId,
+        pinnedRevisions: null,
+        pinnedTitle: null,
+        tabs: null,
+        downloads: false,
+        showGeneration: true,
         currentRevisionId: artifact.currentRevisionId,
+        storageKey: current?.storageKey ?? null,
+        sha256: current?.sha256 ?? null,
+        revisionNumber: current?.revisionNumber ?? null,
+        revisionId: current?.id ?? null,
+        sizeBytes: current?.sizeBytes ?? null,
+        formatVersion: current?.formatVersion ?? null,
+        revisionCreatedAt: current?.createdAt ?? null,
         currentStorageKey: current?.storageKey ?? null,
         currentSha256: current?.sha256 ?? null,
+        currentRevisionNumber: current?.revisionNumber ?? null,
+        currentSizeBytes: current?.sizeBytes ?? null,
+        currentFormatVersion: current?.formatVersion ?? null,
+        currentRevisionCreatedAt: current?.createdAt ?? null,
         pinnedStorageKey: pinned?.storageKey ?? null,
         pinnedSha256: pinned?.sha256 ?? null,
+        pinnedRevisionNumber: pinned?.revisionNumber ?? null,
+        pinnedSizeBytes: pinned?.sizeBytes ?? null,
+        pinnedFormatVersion: pinned?.formatVersion ?? null,
+        pinnedRevisionCreatedAt: pinned?.createdAt ?? null,
       },
     ];
   }

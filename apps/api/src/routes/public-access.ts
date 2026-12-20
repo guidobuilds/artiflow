@@ -1,0 +1,759 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { and, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+
+import {
+  parseDocumentFormatVersion,
+  readRevisionBytes,
+  readVersionedDocument,
+  type VersionedDocumentContent,
+} from "@artiflow/domain/doc-readers";
+import { canonicalDocV2Bytes, validateDocV2State, type DocV2BlockNode, type DocV2State } from "@artiflow/domain/doc-v2";
+import { withoutPendingBlocks } from "@artiflow/domain/document-export";
+import { projectDocV2Shareable } from "../domain/generation/doc-v2.ts";
+import type { GenerationReservation } from "../domain/generation/model.ts";
+import { rendersInlineMarkdown } from "@artiflow/domain/kinds";
+import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
+
+import {
+  artifactPublicLinks,
+  artifactRevisions,
+  artifacts,
+  documentDrafts,
+  generationSessions,
+  MAX_ARTIFACT_BYTES,
+} from "../adapters/postgres/db/artifact-schema.ts";
+import type { AppDb } from "../adapters/postgres/db/client.ts";
+import { user } from "../adapters/postgres/db/schema.ts";
+import { MAIN_TAB_ID, isTabId, type DocumentStore, type TabRecord } from "../domain/documents/service.ts";
+import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+
+const TOKEN_BYTES = 32;
+export const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+export const PUBLIC_DOC_HEADERS = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex",
+} as const;
+
+export function hashLinkToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function generateLinkToken(): { token: string; tokenHash: string } {
+  const token = randomBytes(TOKEN_BYTES).toString("base64url");
+  return { token, tokenHash: hashLinkToken(token) };
+}
+
+export type PublicLinkState = "live" | "link" | "missing";
+
+export function publicLinkState(
+  row: { revokedAt?: Date | null; renewed?: boolean | null; deletedAt?: Date | null } | undefined,
+): PublicLinkState {
+  if (row === undefined) return "missing";
+  if ((row.revokedAt !== null && row.revokedAt !== undefined) || row.renewed === true) return "link";
+  if (row.deletedAt !== null && row.deletedAt !== undefined) return "missing";
+  return "live";
+}
+
+export type PublicLinkRow = {
+  artifactId?: string;
+  linkId?: string | null;
+  ownerId?: string | null;
+  title?: string | null;
+  kind?: string | null;
+  showComments?: boolean | null;
+  pinnedRevisionId?: string | null;
+  pinnedRevisions?: unknown;
+  pinnedTitle?: string | null;
+  tabs?: unknown;
+  downloads?: boolean | null;
+  showGeneration?: boolean | null;
+  revokedAt?: Date | null;
+  renewed?: boolean | null;
+  deletedAt?: Date | null;
+  storageKey?: string | null;
+  sha256?: string | null;
+  revisionNumber?: number | null;
+  revisionId?: string | null;
+  sizeBytes?: number | null;
+  formatVersion?: number | null;
+  revisionCreatedAt?: Date | null;
+  currentRevisionId?: string | null;
+  currentStorageKey?: string | null;
+  currentSha256?: string | null;
+  currentRevisionNumber?: number | null;
+  currentSizeBytes?: number | null;
+  currentFormatVersion?: number | null;
+  currentRevisionCreatedAt?: Date | null;
+  pinnedStorageKey?: string | null;
+  pinnedSha256?: string | null;
+  pinnedRevisionNumber?: number | null;
+  pinnedSizeBytes?: number | null;
+  pinnedFormatVersion?: number | null;
+  pinnedRevisionCreatedAt?: Date | null;
+  generationKind?: string | null;
+  ownerStatus?: string | null;
+  draftState?: unknown;
+  draftFormatVersion?: number | null;
+  draftSeq?: number | null;
+};
+
+export type NormalizedLink = {
+  row: PublicLinkRow;
+  artifactId: string;
+  ownerId: string | null;
+  title: string | null;
+  kind: string;
+  showComments: boolean;
+  downloads: boolean;
+  showGeneration: boolean;
+  tabs: readonly string[] | null;
+  allowedTabs: readonly string[];
+  pinnedRevisions: Record<string, string> | null;
+  pinnedRevisionId: string | null;
+  pinnedTitle: string | null;
+  pinned: boolean;
+  ownerStatus: string | null;
+  state: PublicLinkState;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const normalizeTabs = (value: unknown): string[] | null => {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const tabs: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string" || !isTabId(entry) || seen.has(entry)) continue;
+    seen.add(entry);
+    tabs.push(entry);
+  }
+  return tabs;
+};
+
+export const normalizePinnedRevisions = (
+  value: unknown,
+  pinnedRevisionId: string | null,
+): Record<string, string> | null => {
+  if (isRecord(value)) {
+    const entries = Object.entries(value).filter(
+      (entry): entry is [string, string] => isTabId(entry[0]) && typeof entry[1] === "string" && entry[1].length > 0,
+    );
+    if (entries.length > 0) return Object.fromEntries(entries);
+  }
+  if (typeof pinnedRevisionId === "string" && pinnedRevisionId.length > 0) return { main: pinnedRevisionId };
+  return null;
+};
+
+export function normalizedLinkOf(row: PublicLinkRow): NormalizedLink {
+  const tabs = normalizeTabs(row.tabs);
+  const allowedTabs = tabs === null ? [MAIN_TAB_ID] : tabs;
+  const pinnedRevisionId =
+    typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId.length > 0 ? row.pinnedRevisionId : null;
+  const pinnedRevisions = normalizePinnedRevisions(row.pinnedRevisions, pinnedRevisionId);
+  const pinned = pinnedRevisions !== null && Object.keys(pinnedRevisions).length > 0;
+  const pinnedTitle =
+    pinned && typeof row.pinnedTitle === "string" && row.pinnedTitle.length > 0 ? row.pinnedTitle : null;
+  return {
+    row,
+    artifactId: row.artifactId ?? "",
+    ownerId: row.ownerId ?? null,
+    title: pinnedTitle ?? row.title ?? null,
+    kind: row.kind ?? "markdown",
+    showComments: row.showComments === true,
+    downloads: row.downloads === true,
+    showGeneration: row.showGeneration !== false,
+    tabs,
+    allowedTabs,
+    pinnedRevisions,
+    pinnedRevisionId,
+    pinnedTitle,
+    pinned,
+    ownerStatus: typeof row.ownerStatus === "string" ? row.ownerStatus : null,
+    state: publicLinkState(row),
+  };
+}
+
+const currentRevision = alias(artifactRevisions, "currentRevision");
+const pinnedRevision = alias(artifactRevisions, "pinnedRevision");
+
+export async function readPublicLinkRow(db: AppDb, tokenHash: string): Promise<PublicLinkRow | undefined> {
+  try {
+    const rows = await db
+      .select({
+        artifactId: artifactPublicLinks.artifactId,
+        linkId: artifactPublicLinks.id,
+        revokedAt: artifactPublicLinks.revokedAt,
+        renewed: sql<boolean>`exists (select 1 from ${artifactPublicLinks} renewed_link where renewed_link."rotatedFromId" = ${artifactPublicLinks.id})`,
+        deletedAt: artifacts.deletedAt,
+        ownerId: artifacts.ownerId,
+        ownerStatus: user.status,
+        title: artifacts.title,
+        showComments: artifactPublicLinks.showComments,
+        pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
+        pinnedRevisions: artifactPublicLinks.pinnedRevisions,
+        pinnedTitle: artifactPublicLinks.pinnedTitle,
+        tabs: artifactPublicLinks.tabs,
+        downloads: artifactPublicLinks.downloads,
+        showGeneration: artifactPublicLinks.showGeneration,
+        currentRevisionId: artifacts.currentRevisionId,
+        kind: artifacts.kind,
+        storageKey: currentRevision.storageKey,
+        sha256: currentRevision.sha256,
+        revisionNumber: currentRevision.revision,
+        revisionId: currentRevision.id,
+        sizeBytes: currentRevision.sizeBytes,
+        formatVersion: currentRevision.formatVersion,
+        revisionCreatedAt: currentRevision.createdAt,
+        currentStorageKey: currentRevision.storageKey,
+        currentSha256: currentRevision.sha256,
+        currentRevisionNumber: currentRevision.revision,
+        currentSizeBytes: currentRevision.sizeBytes,
+        currentFormatVersion: currentRevision.formatVersion,
+        currentRevisionCreatedAt: currentRevision.createdAt,
+        pinnedStorageKey: pinnedRevision.storageKey,
+        pinnedSha256: pinnedRevision.sha256,
+        pinnedRevisionNumber: pinnedRevision.revision,
+        pinnedSizeBytes: pinnedRevision.sizeBytes,
+        pinnedFormatVersion: pinnedRevision.formatVersion,
+        pinnedRevisionCreatedAt: pinnedRevision.createdAt,
+        draftState: documentDrafts.state,
+        draftFormatVersion: documentDrafts.formatVersion,
+        draftSeq: documentDrafts.seq,
+        generationKind: generationSessions.kind,
+      })
+      .from(artifactPublicLinks)
+      .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
+      .leftJoin(user, eq(user.id, artifacts.ownerId))
+      .leftJoin(currentRevision, eq(currentRevision.id, artifacts.currentRevisionId))
+      .leftJoin(
+        documentDrafts,
+        and(eq(documentDrafts.artifactId, artifactPublicLinks.artifactId), eq(documentDrafts.tabId, MAIN_TAB_ID)),
+      )
+      .leftJoin(
+        generationSessions,
+        and(
+          eq(generationSessions.artifactId, artifactPublicLinks.artifactId),
+          eq(generationSessions.tabId, MAIN_TAB_ID),
+        ),
+      )
+      .leftJoin(pinnedRevision, eq(pinnedRevision.id, artifactPublicLinks.pinnedRevisionId))
+      .where(eq(artifactPublicLinks.tokenHash, tokenHash));
+    if (!Array.isArray(rows)) return undefined;
+    return rows[0] as PublicLinkRow | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export type PublicTabSelection = { ok: true; tabId: string } | { ok: false; reason: "invalid" | "not_found" };
+
+export function selectPublicTab(link: NormalizedLink, raw: unknown): PublicTabSelection {
+  const value = typeof raw === "string" && raw.length > 0 ? raw : undefined;
+  if (value === undefined) {
+    const fallback = link.allowedTabs[0];
+    return fallback === undefined ? { ok: false, reason: "not_found" } : { ok: true, tabId: fallback };
+  }
+  if (!isTabId(value)) return { ok: false, reason: "invalid" };
+  if (!link.allowedTabs.includes(value)) return { ok: false, reason: "not_found" };
+  return { ok: true, tabId: value };
+}
+
+export function tabAllowedByLink(link: NormalizedLink, tabId: string): boolean {
+  return link.allowedTabs.includes(tabId);
+}
+
+export type TabRevision = {
+  id: string | null;
+  revisionNumber: number;
+  sizeBytes: number;
+  storageKey: string;
+  sha256: string;
+  formatVersion: number;
+  createdAt: Date | null;
+};
+
+export async function revisionRowForTab(
+  db: AppDb,
+  artifactId: string,
+  tabId: string,
+  revisionId: string,
+): Promise<TabRevision | undefined> {
+  try {
+    const rows = await db
+      .select({
+        id: artifactRevisions.id,
+        revisionNumber: artifactRevisions.revision,
+        sizeBytes: artifactRevisions.sizeBytes,
+        storageKey: artifactRevisions.storageKey,
+        sha256: artifactRevisions.sha256,
+        formatVersion: artifactRevisions.formatVersion,
+        createdAt: artifactRevisions.createdAt,
+      })
+      .from(artifactRevisions)
+      .where(
+        and(
+          eq(artifactRevisions.id, revisionId),
+          eq(artifactRevisions.artifactId, artifactId),
+          eq(artifactRevisions.tabId, tabId),
+        ),
+      );
+    if (!Array.isArray(rows)) return undefined;
+    return rows[0] as TabRevision | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readGenerationPlanForTab(
+  db: AppDb,
+  artifactId: string,
+  tabId: string,
+): Promise<readonly GenerationReservation[]> {
+  try {
+    const rows = await db
+      .select({ plan: generationSessions.plan })
+      .from(generationSessions)
+      .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, tabId)))
+      .limit(1);
+    const plan = Array.isArray(rows) ? (rows[0] as { plan?: unknown } | undefined)?.plan : undefined;
+    if (!Array.isArray(plan)) return [];
+    return plan.filter(
+      (entry): entry is GenerationReservation =>
+        isRecord(entry) &&
+        typeof entry.id === "string" &&
+        typeof entry.label === "string" &&
+        (entry.state === "pending" || entry.state === "completed" || entry.state === "withdrawn"),
+    );
+  } catch {
+    return [];
+  }
+}
+
+const normalizeDocV2ForPublic = (doc: unknown, reservations: readonly GenerationReservation[]): DocV2State | null => {
+  const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc });
+  if (!validated.ok) return null;
+  const projected = projectDocV2Shareable({ state: validated.value, reservations });
+  if (!projected.ok) return null;
+  const stripped = stripPendingDocV2(projected.value.doc);
+  const checked = validateDocV2State({ formatVersion: 2, kind: "doc", doc: stripped });
+  return checked.ok ? checked.value : null;
+};
+
+const textOfNode = (node: unknown): string => {
+  if (!isRecord(node)) return "";
+  if (typeof node.text === "string") return node.text;
+  if (!Array.isArray(node.content)) return "";
+  return node.content.map(textOfNode).join("");
+};
+
+const stripPendingDocV2 = (doc: { content?: readonly DocV2BlockNode[] }): Record<string, unknown> => {
+  const walk = (node: Record<string, unknown>): Record<string, unknown> => {
+    const copy: Record<string, unknown> = { ...node };
+    if (Array.isArray(node.content)) {
+      const next: unknown[] = [];
+      for (const child of node.content) {
+        if (isRecord(child) && typeof child.type === "string" && child.type !== "doc") {
+          if (textOfNode(child).trimStart().startsWith("[!pending]")) continue;
+          next.push(walk(child));
+        } else next.push(child);
+      }
+      copy.content = next;
+    }
+    return copy;
+  };
+  return walk({ ...doc, type: "doc", attrs: { schemaVersion: 1 } });
+};
+
+export const publicDocumentOf = (
+  content: VersionedDocumentContent,
+  reservations: readonly GenerationReservation[],
+): VersionedDocumentContent | null => {
+  if (content.formatVersion === 1) return { formatVersion: 1, text: withoutPendingBlocks(content.text) };
+  const projected = normalizeDocV2ForPublic(content.doc, reservations);
+  return projected === null ? null : projected;
+};
+
+export const publicContentBytesOf = (content: VersionedDocumentContent): Uint8Array =>
+  content.formatVersion === 1 ? new TextEncoder().encode(content.text) : canonicalDocV2Bytes(content);
+
+export const publicContentDigestOf = (content: VersionedDocumentContent): { sha256: string; sizeBytes: number } => {
+  const bytes = publicContentBytesOf(content);
+  return { sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.length };
+};
+
+const normalizeRevision = (source: {
+  storageKey?: string | null;
+  sha256?: string | null;
+  revisionNumber?: number | null;
+  sizeBytes?: number | null;
+  formatVersion?: number | null;
+  revisionId?: string | null;
+  createdAt?: Date | null;
+}): TabRevision | null => {
+  const storageKey = source.storageKey;
+  const sha256 = source.sha256;
+  if (typeof storageKey !== "string" || storageKey.length === 0) return null;
+  if (typeof sha256 !== "string" || sha256.length === 0) return null;
+  const revisionNumber =
+    typeof source.revisionNumber === "number" && Number.isFinite(source.revisionNumber) ? source.revisionNumber : 1;
+  return {
+    id: source.revisionId ?? null,
+    revisionNumber,
+    sizeBytes: typeof source.sizeBytes === "number" && Number.isFinite(source.sizeBytes) ? source.sizeBytes : 0,
+    storageKey,
+    sha256,
+    formatVersion: typeof source.formatVersion === "number" ? source.formatVersion : 1,
+    createdAt: source.createdAt ?? null,
+  };
+};
+
+const mainPublishedFromRow = (row: PublicLinkRow): TabRevision | null => {
+  const direct = normalizeRevision({
+    storageKey: row.storageKey ?? row.currentStorageKey,
+    sha256: row.sha256 ?? row.currentSha256,
+    revisionNumber: row.revisionNumber ?? row.currentRevisionNumber,
+    sizeBytes: row.sizeBytes ?? row.currentSizeBytes,
+    formatVersion: row.formatVersion ?? row.currentFormatVersion,
+    revisionId: row.revisionId ?? row.currentRevisionId,
+    createdAt: row.revisionCreatedAt ?? row.currentRevisionCreatedAt,
+  });
+  return direct;
+};
+
+const pinnedFromRow = (row: PublicLinkRow, pinnedRevisionId: string): TabRevision | null => {
+  if (row.pinnedStorageKey === null || row.pinnedStorageKey === undefined) return null;
+  if (row.pinnedSha256 === null || row.pinnedSha256 === undefined) return null;
+  if (row.pinnedFormatVersion === null || row.pinnedFormatVersion === undefined) return null;
+  if (row.pinnedRevisionNumber === null || row.pinnedRevisionNumber === undefined) return null;
+  return {
+    id: pinnedRevisionId,
+    revisionNumber: row.pinnedRevisionNumber,
+    sizeBytes: row.pinnedSizeBytes ?? 0,
+    storageKey: row.pinnedStorageKey,
+    sha256: row.pinnedSha256,
+    formatVersion: row.pinnedFormatVersion,
+    createdAt: row.pinnedRevisionCreatedAt ?? null,
+  };
+};
+
+export type PublicTabResult =
+  | {
+      ok: true;
+      tabId: string;
+      kind: string;
+      pinned: boolean;
+      title: string | null;
+      revisionId: string | null;
+      revisionNumber: number;
+      sha256: string;
+      sizeBytes: number;
+      formatVersion: number;
+      storageKey: string | null;
+      createdAt: Date | null;
+      fromDraft: boolean;
+      text?: string;
+      doc?: DocV2State;
+      document?: VersionedDocumentContent;
+      bytes?: Uint8Array;
+    }
+  | { ok: false; reason: "not_found" | "unavailable" | "unsupported_document_version"; formatVersion?: unknown };
+
+const findTab = async (
+  documents: Pick<DocumentStore, "readTabs">,
+  artifactId: string,
+  tabId: string,
+): Promise<TabRecord | null> => {
+  try {
+    const tabs = await documents.readTabs?.(artifactId);
+    return (Array.isArray(tabs) ? tabs : []).find((tab) => tab.tabId === tabId) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const readDraftSafe = async (documents: Pick<DocumentStore, "readDraft">, artifactId: string, tabId: string) => {
+  try {
+    return (await documents.readDraft(artifactId, tabId)) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export type ResolveTabDeps = {
+  db: AppDb;
+  store: ArtifactStore;
+  documents: Pick<DocumentStore, "readDraft" | "readTabs">;
+  maxBytes?: number;
+};
+
+export type ResolveTabOptions = { readBytes?: boolean; metaOnly?: boolean };
+
+export async function resolvePublicTab(
+  deps: ResolveTabDeps,
+  link: NormalizedLink,
+  tabId: string,
+  options: ResolveTabOptions = {},
+): Promise<PublicTabResult> {
+  if (!tabAllowedByLink(link, tabId)) return { ok: false, reason: "not_found" };
+  const kind = link.kind;
+  const markdown = rendersInlineMarkdown(kind);
+  const pinnedId = link.pinnedRevisions?.[tabId];
+  if (link.pinned && pinnedId === undefined) return { ok: false, reason: "not_found" };
+
+  let revision: TabRevision | null = null;
+  if (link.pinned && pinnedId !== undefined) {
+    const joinedMain = tabId === MAIN_TAB_ID && pinnedId === link.row.pinnedRevisionId;
+    revision =
+      (joinedMain ? pinnedFromRow(link.row, pinnedId) : null) ??
+      (await revisionRowForTab(deps.db, link.artifactId, tabId, pinnedId)) ??
+      null;
+    if (revision === null) return { ok: false, reason: "not_found" };
+  } else if (tabId === MAIN_TAB_ID) {
+    revision = mainPublishedFromRow(link.row);
+  } else {
+    const tab = await findTab(deps.documents, link.artifactId, tabId);
+    if (tab === null) return { ok: false, reason: "not_found" };
+    if (tab.currentRevisionId !== null) {
+      revision = (await revisionRowForTab(deps.db, link.artifactId, tabId, tab.currentRevisionId)) ?? null;
+    }
+  }
+
+  if (markdown && !link.pinned) {
+    const joinedDraft =
+      tabId === MAIN_TAB_ID && link.row.draftState !== undefined && link.row.draftState !== null
+        ? {
+            state: link.row.draftState,
+            formatVersion: link.row.draftFormatVersion ?? 1,
+            seq: link.row.draftSeq ?? 0,
+          }
+        : null;
+    const draft = tabId === MAIN_TAB_ID ? joinedDraft : await readDraftSafe(deps.documents, link.artifactId, tabId);
+    if (draft !== null) {
+      const rawState = isRecord(draft.state) ? draft.state : null;
+      const stateWithVersion =
+        rawState === null
+          ? null
+          : rawState.formatVersion === undefined
+            ? { ...rawState, formatVersion: draft.formatVersion }
+            : rawState;
+      const decoded = stateWithVersion === null ? null : readVersionedDocument(stateWithVersion, { tabId });
+      if (decoded !== null && decoded.ok) {
+        const reservations =
+          decoded.value.formatVersion === 2 ? await readGenerationPlanForTab(deps.db, link.artifactId, tabId) : [];
+        const projected = publicDocumentOf(decoded.value, reservations);
+        if (projected !== null) {
+          const digest = publicContentDigestOf(projected);
+          const published = revision ?? (tabId === MAIN_TAB_ID ? mainPublishedFromRow(link.row) : null);
+          const parsedDraft = parseDocumentFormatVersion(projected.formatVersion, tabId);
+          if (!parsedDraft.ok)
+            return {
+              ok: false,
+              reason: "unsupported_document_version",
+              formatVersion: parsedDraft.error.formatVersion,
+            };
+          return {
+            ok: true,
+            tabId,
+            kind,
+            pinned: false,
+            title: link.title,
+            revisionId: published?.id ?? null,
+            revisionNumber: published?.revisionNumber ?? 0,
+            sha256: digest.sha256,
+            sizeBytes: digest.sizeBytes,
+            formatVersion: projected.formatVersion,
+            storageKey: published?.storageKey ?? null,
+            createdAt: published?.createdAt ?? null,
+            fromDraft: true,
+            ...(projected.formatVersion === 1
+              ? { text: projected.text, document: projected }
+              : { doc: projected, document: projected }),
+          };
+        }
+      }
+    }
+  }
+
+  if (revision === null) return { ok: false, reason: "not_found" };
+  const parsed = parseDocumentFormatVersion(revision.formatVersion ?? 1, tabId);
+  if (!parsed.ok)
+    return { ok: false, reason: "unsupported_document_version", formatVersion: parsed.error.formatVersion };
+
+  const needsBytes = options.readBytes === true || markdown;
+  if (!needsBytes) {
+    return {
+      ok: true,
+      tabId,
+      kind,
+      pinned: link.pinned,
+      title: link.title,
+      revisionId: revision.id,
+      revisionNumber: revision.revisionNumber,
+      sha256: revision.sha256,
+      sizeBytes: revision.sizeBytes,
+      formatVersion: parsed.value,
+      storageKey: revision.storageKey,
+      createdAt: revision.createdAt,
+      fromDraft: false,
+    };
+  }
+
+  const read = await deps.store.getRevision(revision.storageKey, revision.sha256, deps.maxBytes ?? MAX_ARTIFACT_BYTES);
+  if (!read.ok) return { ok: false, reason: "not_found" };
+  if (!markdown) {
+    return {
+      ok: true,
+      tabId,
+      kind,
+      pinned: link.pinned,
+      title: link.title,
+      revisionId: revision.id,
+      revisionNumber: revision.revisionNumber,
+      sha256: revision.sha256,
+      sizeBytes: revision.sizeBytes,
+      formatVersion: parsed.value,
+      storageKey: revision.storageKey,
+      createdAt: revision.createdAt,
+      fromDraft: false,
+      bytes: read.value.bytes,
+    };
+  }
+  const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
+  if (!decoded.ok) {
+    if (decoded.error.code === "unsupported_document_version")
+      return { ok: false, reason: "unsupported_document_version", formatVersion: decoded.error.formatVersion };
+    return { ok: false, reason: "unavailable" };
+  }
+  const reservations =
+    decoded.value.formatVersion === 2 ? await readGenerationPlanForTab(deps.db, link.artifactId, tabId) : [];
+  const projected = publicDocumentOf(decoded.value, reservations);
+  if (projected === null) return { ok: false, reason: "unavailable" };
+  const digest = publicContentDigestOf(projected);
+  return {
+    ok: true,
+    tabId,
+    kind,
+    pinned: link.pinned,
+    title: link.title,
+    revisionId: revision.id,
+    revisionNumber: revision.revisionNumber,
+    sha256: digest.sha256,
+    sizeBytes: digest.sizeBytes,
+    formatVersion: projected.formatVersion,
+    storageKey: revision.storageKey,
+    createdAt: revision.createdAt,
+    fromDraft: false,
+    ...(projected.formatVersion === 1
+      ? { text: projected.text, document: projected }
+      : { doc: projected, document: projected }),
+  };
+}
+
+export const assetIdsInPublicText = (text: string, artifactId: string): ReadonlySet<string> => {
+  const used = new Set<string>();
+  const pattern = new RegExp(`/artifact/${artifactId}/asset/([0-9a-f]{64})`, "g");
+  for (const match of text.matchAll(pattern)) if (match[1] !== undefined) used.add(match[1]);
+  return used;
+};
+
+export const docV2AssetDigests = (doc: DocV2State): ReadonlySet<string> => {
+  const used = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (!isRecord(node)) return;
+    if (node.type === "image" && isRecord(node.attrs) && typeof node.attrs.sha256 === "string")
+      used.add(node.attrs.sha256);
+    if (Array.isArray(node.content)) for (const child of node.content) walk(child);
+  };
+  walk(doc.doc);
+  return used;
+};
+
+export const sceneAssetDigestsOf = (scene: Scene | SceneV2, artifactId: string): ReadonlySet<string> => {
+  const used = new Set<string>();
+  for (const frame of scene.frames) {
+    const frameAny = frame as { nodes?: unknown[]; html?: unknown };
+    if (Array.isArray(frameAny.nodes)) {
+      for (const node of frameAny.nodes) {
+        if (isRecord(node) && node.type === "image" && typeof node.assetId === "string") used.add(node.assetId);
+      }
+    }
+    if (typeof frameAny.html === "string")
+      for (const digest of assetIdsInPublicText(frameAny.html, artifactId)) used.add(digest);
+  }
+  for (const node of scene.nodes ?? []) {
+    if (isRecord(node) && node.type === "image" && typeof node.assetId === "string") used.add(node.assetId);
+  }
+  return used;
+};
+
+export const decodeSceneBytes = (bytes: Uint8Array): Scene | SceneV2 | null => {
+  const parsed = readScene(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes));
+  return parsed.ok ? parsed.value : null;
+};
+
+const collectDocNodeIds = (doc: unknown, into: Set<string>): void => {
+  if (!isRecord(doc)) return;
+  if (isRecord(doc.doc)) {
+    collectDocNodeIds(doc.doc, into);
+    return;
+  }
+  const attrs = isRecord(doc.attrs) ? doc.attrs : null;
+  if (attrs !== null && typeof attrs.nodeId === "string") into.add(attrs.nodeId);
+  if (Array.isArray(doc.content)) for (const child of doc.content) collectDocNodeIds(child, into);
+};
+
+export type PublicDocRenderOptions = {
+  resolveImage: (image: { sha256: string }) => { kind: "authorized"; src: string } | { kind: "unavailable" };
+  resolveInternalRef: (ref: { targetNodeId: string }) => { kind: "link"; href: string } | { kind: "out-of-scope" };
+  resolveLink: (linkRef: { href: string }) => { kind: "link"; href?: string } | { kind: "plain" };
+};
+
+export async function publicRenderOptionsOf(
+  deps: ResolveTabDeps,
+  link: NormalizedLink,
+  token: string,
+  selectedTab: string,
+  selectedResult: Extract<PublicTabResult, { ok: true }>,
+): Promise<PublicDocRenderOptions> {
+  const nodeOwner = new Map<string, string>();
+  const assets = new Set<string>();
+  for (const tabId of link.allowedTabs) {
+    const result =
+      tabId === selectedTab ? selectedResult : await resolvePublicTab(deps, link, tabId, { readBytes: true });
+    if (!result.ok || result.formatVersion !== 2 || result.doc === undefined) continue;
+    const nodeIds = new Set<string>();
+    collectDocNodeIds(result.doc, nodeIds);
+    for (const nodeId of nodeIds) nodeOwner.set(nodeId, tabId);
+    for (const digest of docV2AssetDigests(result.doc)) assets.add(digest);
+  }
+  const base = `/share/${encodeURIComponent(token)}`;
+  return {
+    resolveImage: (image) =>
+      assets.has(image.sha256)
+        ? {
+            kind: "authorized",
+            src: `/artifact/${link.artifactId}/asset/${image.sha256}?token=${encodeURIComponent(token)}`,
+          }
+        : { kind: "unavailable" },
+    resolveInternalRef: (ref) => {
+      const owner = nodeOwner.get(ref.targetNodeId);
+      if (owner === undefined) return { kind: "out-of-scope" };
+      const href =
+        owner === selectedTab ? `#${ref.targetNodeId}` : `${base}?tab=${encodeURIComponent(owner)}#${ref.targetNodeId}`;
+      return { kind: "link", href };
+    },
+    resolveLink: (linkRef) => {
+      if (!linkRef.href.startsWith("#n_")) return { kind: "link" };
+      const nodeId = linkRef.href.slice(1);
+      const owner = nodeOwner.get(nodeId);
+      if (owner === undefined) return { kind: "plain" };
+      if (owner === selectedTab) return { kind: "link", href: `#${nodeId}` };
+      return { kind: "link", href: `${base}?tab=${encodeURIComponent(owner)}#${nodeId}` };
+    },
+  };
+}

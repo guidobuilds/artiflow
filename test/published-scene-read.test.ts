@@ -441,7 +441,7 @@ const V2_SHARE_DOC = JSON.stringify({
   },
 });
 
-test("a public link to a v2 markdown revision refuses the page and comments without leaking content", async () => {
+test("a public link renders a v2 markdown revision with the shared reader", async () => {
   const world = worldOf({
     kind: "markdown",
     link: "valid",
@@ -450,12 +450,12 @@ test("a public link to a v2 markdown revision refuses the page and comments with
     showComments: true,
   });
   const page = await get(shareApp(world), `/share/${TOKEN}`);
-  assert.equal(page.status, 409);
-  assert.deepEqual(page.json, { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 });
-  assert.equal(page.text.includes("Contenido v2 privado"), false, "no structured content is degraded into markdown");
+  assert.equal(page.status, 200);
+  assert.equal(page.text.includes("Contenido v2 privado"), true, "the structured document renders publicly");
+  assert.ok(page.text.includes('class="docv2"'), "through the shared doc-v2 reading renderer");
   const comments = await get(shareApp(world), `/share/${TOKEN}/comments`);
-  assert.equal(comments.status, 409);
-  assert.deepEqual(comments.json, { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 });
+  assert.equal(comments.status, 200);
+  assert.deepEqual(comments.json, { comments: [] });
   assert.deepEqual(publicHeaders(page), ["no-store", "noindex", "nosniff"]);
   assert.deepEqual(publicHeaders(comments), ["no-store", "noindex", "nosniff"]);
 });

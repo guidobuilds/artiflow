@@ -477,7 +477,7 @@ test(
 );
 
 test(
-  "a public markdown link serves the published text and never the pending draft",
+  "a live public markdown link delivers the latest saved draft below the freeze threshold",
   { skip: SKIP, timeout: 60_000 },
   async () => {
     if (!baselineCanvasSeeded) assert.fail("the fixtures did seed");
@@ -486,14 +486,14 @@ test(
     const link = await createLink(documentArtifact.artifactId);
     const page = await publicPage(link.token);
     assert.equal(page.status, 200);
-    assert.equal(page.text.includes(PUBLISHED_TEXT), true, "the page delivers the published document text");
-    assert.equal(page.text.includes(DRAFT_TEXT), false, "the page never delivers the draft text");
+    assert.equal(page.text.includes(DRAFT_TEXT), true, "the live link follows the saved draft below the threshold");
+    assert.equal(page.text.includes(PUBLISHED_TEXT), false, "and no longer serves only the stale revision");
     const meta = await publicMeta(link.token);
     const metaBody = meta.json ?? {};
-    assert.deepEqual(
-      [metaBody.kind, metaBody.revisionNumber, metaBody.sha256],
-      ["markdown", 1, documentArtifact.sha256],
-    );
+    assert.equal(metaBody.kind, "markdown");
+    assert.equal(metaBody.revisionNumber, 1, "the displayed revision stays the last published one");
+    assert.notEqual(metaBody.sha256, documentArtifact.sha256, "meta exposes a content token for the rendered draft");
+    assert.equal(metaBody.sizeBytes, Buffer.byteLength(`# Borrador\n\n${DRAFT_TEXT}\n`));
     const content = await publishedContent(link.token);
     assert.deepEqual(
       [content.status, content.json],
@@ -504,7 +504,7 @@ test(
     assert.equal(revoked.status, 200);
     const after = await publicPage(link.token);
     assert.deepEqual([after.status, after.text], [404, LINK_PAGE]);
-    assert.equal(after.text.includes(PUBLISHED_TEXT), false, "revocation stops the published document delivery");
+    assert.equal(after.text.includes(DRAFT_TEXT), false, "revocation stops the public document delivery");
   },
 );
 

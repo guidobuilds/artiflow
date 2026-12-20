@@ -1,30 +1,39 @@
 import { Hono, type Context } from "hono";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { frameHtmlOf, frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
-import { rendersScene } from "@artiflow/domain/kinds";
+import type { DocV2Document } from "@artiflow/domain/doc-v2";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
 import type { createAuth } from "../auth.ts";
 import {
-  MAX_ARTIFACT_BYTES,
   MAX_ASSET_BYTES,
   artifactAssets,
-  artifactPublicLinks,
-  artifactRevisions,
   artifactShares,
   artifacts,
   assets,
   generationSessions,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { isRasterType, storeArtifactAsset } from "../adapters/postgres/asset-store.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
-import { hashLinkToken, publicLinkState } from "./sharing.ts";
+import {
+  LINK_TOKEN_RE,
+  PUBLIC_DOC_HEADERS,
+  assetIdsInPublicText,
+  decodeSceneBytes,
+  docV2AssetDigests,
+  hashLinkToken,
+  normalizedLinkOf,
+  publicDocumentOf,
+  readPublicLinkRow,
+  resolvePublicTab,
+  type NormalizedLink,
+} from "./public-access.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
+import { withoutPendingBlocks } from "@artiflow/domain/document-export";
 
 type AssetsAuth = ReturnType<typeof createAuth>;
 export type AssetsOptions = {
@@ -36,13 +45,11 @@ export type AssetsOptions = {
 };
 
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
-const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const MISSING_HEADERS = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
   "x-robots-tag": "noindex",
 };
-const REVOCABLE_HEADERS = MISSING_HEADERS;
 const IMMUTABLE_HEADERS = {
   "cache-control": "public, max-age=31536000, immutable",
   "x-content-type-options": "nosniff",
@@ -74,16 +81,6 @@ async function editableArtifact(db: AppDb, userId: string, artifactId: string) {
 const canEdit = (access: string): boolean => access === "owner" || access === "editor";
 
 type ReadableAsset = { storageKey: string; contentType: string; sizeBytes: number };
-type PublicAssetTarget = {
-  artifactId: string;
-  kind: string;
-  pinnedRevisionId: string | null;
-  storageKey: string;
-  sha256: string;
-};
-
-const currentRevision = alias(artifactRevisions, "currentRevision");
-const pinnedRevision = alias(artifactRevisions, "pinnedRevision");
 
 async function deliverableAsset(
   db: AppDb,
@@ -123,93 +120,112 @@ async function artifactAsset(db: AppDb, artifactId: string, sha256: string): Pro
       .where(and(eq(artifactAssets.artifactId, artifactId), eq(assets.sha256, sha256), isNull(artifacts.deletedAt)))
   )[0];
 }
-
-async function livePublicAssetTarget(
-  db: AppDb,
-  artifactId: string,
-  tokenHash: string,
-): Promise<PublicAssetTarget | undefined> {
-  const row = (
-    await db
-      .select({
-        artifactId: artifactPublicLinks.artifactId,
-        revokedAt: artifactPublicLinks.revokedAt,
-        renewed: sql<boolean>`exists (select 1 from ${artifactPublicLinks} renewed_link where renewed_link."rotatedFromId" = ${artifactPublicLinks.id})`,
-        deletedAt: artifacts.deletedAt,
-        kind: artifacts.kind,
-        pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-        currentRevisionId: artifacts.currentRevisionId,
-        currentStorageKey: currentRevision.storageKey,
-        currentSha256: currentRevision.sha256,
-        pinnedStorageKey: pinnedRevision.storageKey,
-        pinnedSha256: pinnedRevision.sha256,
-      })
-      .from(artifactPublicLinks)
-      .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
-      .leftJoin(currentRevision, eq(currentRevision.id, artifacts.currentRevisionId))
-      .leftJoin(pinnedRevision, eq(pinnedRevision.id, artifactPublicLinks.pinnedRevisionId))
-      .where(and(eq(artifactPublicLinks.tokenHash, tokenHash), eq(artifactPublicLinks.artifactId, artifactId)))
-  )[0];
-  if (row === undefined || publicLinkState(row) !== "live") return undefined;
-  const pinned = typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId !== "";
-  const storageKey = pinned ? row.pinnedStorageKey : row.currentStorageKey;
-  const sha256 = pinned ? row.pinnedSha256 : row.currentSha256;
-  if (!storageKey || !sha256) return undefined;
-  return {
-    artifactId: row.artifactId,
-    kind: row.kind,
-    pinnedRevisionId: pinned ? row.pinnedRevisionId : null,
-    storageKey,
-    sha256,
-  };
-}
-
-const assetIdsInText = (text: string, artifactId: string): ReadonlySet<string> => {
-  const used = new Set<string>();
-  const pattern = new RegExp(`/artifact/${artifactId}/asset/([0-9a-f]{64})`, "g");
-  for (const match of text.matchAll(pattern)) if (match[1] !== undefined) used.add(match[1]);
-  return used;
-};
-
 const sceneAssetIdsOf = (scene: Scene | SceneV2, artifactId: string): ReadonlySet<string> => {
   const used = new Set<string>();
   for (const frame of scene.frames) {
     for (const node of frameNodesOf(frame)) if (node.type === "image") used.add(node.assetId);
     const html = frameHtmlOf(frame);
-    if (html !== null) for (const digest of assetIdsInText(html, artifactId)) used.add(digest);
+    if (html !== null) for (const digest of assetIdsInPublicText(html, artifactId)) used.add(digest);
   }
   for (const node of scene.nodes ?? []) if (node.type === "image") used.add(node.assetId);
   return used;
 };
 
-async function deliveredAssetIds(store: ArtifactStore, target: PublicAssetTarget): Promise<ReadonlySet<string> | null> {
-  const read = await store.getRevision(target.storageKey, target.sha256, MAX_ARTIFACT_BYTES);
-  if (!read.ok) return null;
-  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(read.value.bytes);
-  if (!rendersScene(target.kind)) return assetIdsInText(text, target.artifactId);
-  const scene = readScene(text);
-  if (!scene.ok) return null;
-  return sceneAssetIdsOf(scene.value, target.artifactId);
-}
+const publicLinkSignature = (link: NormalizedLink): string =>
+  JSON.stringify({
+    state: link.state,
+    artifactId: link.artifactId,
+    tabs: link.allowedTabs,
+    pinned: link.pinned,
+    pinnedRevisions: link.pinnedRevisions,
+    downloads: link.downloads,
+    showGeneration: link.showGeneration,
+  });
 
-async function shareableSceneAssetIds(db: AppDb, artifactId: string): Promise<ReadonlySet<string>> {
-  const row = (
-    await db
-      .select({ shareable: generationSessions.shareable })
-      .from(generationSessions)
-      .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, MAIN_TAB_ID)))
-  )[0];
-  const shareable = row?.shareable;
-  if (typeof shareable !== "object" || shareable === null) return new Set();
-  const scene = (shareable as { scene?: unknown }).scene;
-  if (scene === undefined) return new Set();
-  const parsed = readScene(JSON.stringify(scene));
-  return parsed.ok ? sceneAssetIdsOf(parsed.value, artifactId) : new Set();
+type GenerationShareableRow = {
+  kind?: unknown;
+  shareable?: unknown;
+  plan?: unknown;
+};
+
+const publicGenerationDigests = (row: GenerationShareableRow, artifactId: string): Set<string> => {
+  const digests = new Set<string>();
+  const shareable = row.shareable;
+  if (typeof shareable !== "object" || shareable === null) return digests;
+  const record = shareable as Record<string, unknown>;
+  if (row.kind === "canvas" || (typeof record.scene === "object" && record.scene !== null)) {
+    const parsed = readScene(JSON.stringify(record.scene));
+    if (parsed.ok) for (const digest of sceneAssetIdsOf(parsed.value, artifactId)) digests.add(digest);
+    return digests;
+  }
+  if (record.formatVersion === 2 && record.doc !== undefined) {
+    const plan = Array.isArray(row.plan)
+      ? (row.plan as { id?: unknown; label?: unknown; state?: unknown; guard?: unknown }[]).filter(
+          (
+            entry,
+          ): entry is { id: string; label: string; state: "pending" | "completed" | "withdrawn"; guard?: string } =>
+            typeof entry.id === "string" &&
+            typeof entry.label === "string" &&
+            (entry.state === "pending" || entry.state === "completed" || entry.state === "withdrawn"),
+        )
+      : [];
+    const content = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: record.doc as DocV2Document }, plan);
+    if (content !== null && content.formatVersion === 2)
+      for (const digest of docV2AssetDigests(content)) digests.add(digest);
+    return digests;
+  }
+  if (typeof record.text === "string")
+    for (const digest of assetIdsInPublicText(withoutPendingBlocks(record.text), artifactId)) digests.add(digest);
+  return digests;
+};
+
+async function collectPublicAssetDigests(input: {
+  db: AppDb;
+  store: ArtifactStore;
+  documents: Pick<import("../domain/documents/service.ts").DocumentStore, "readDraft" | "readTabs">;
+  link: NormalizedLink;
+  artifactId: string;
+}): Promise<Set<string>> {
+  const { db, store, documents, link, artifactId } = input;
+  const digests = new Set<string>();
+  if (link.state !== "live" || link.artifactId !== artifactId) return digests;
+  const deps = { db, store, documents };
+  for (const tabId of link.allowedTabs) {
+    const result = await resolvePublicTab(deps, link, tabId, { readBytes: true });
+    if (!result.ok) continue;
+    if (result.formatVersion === 2 && result.doc !== undefined) {
+      for (const digest of docV2AssetDigests(result.doc)) digests.add(digest);
+    } else if (result.formatVersion === 1 && result.text !== undefined) {
+      for (const digest of assetIdsInPublicText(result.text, artifactId)) digests.add(digest);
+    } else if (result.bytes !== undefined) {
+      const scene = decodeSceneBytes(result.bytes);
+      if (scene !== null) for (const digest of sceneAssetIdsOf(scene, artifactId)) digests.add(digest);
+    }
+  }
+  if (!link.pinned && link.showGeneration) {
+    for (const tabId of link.allowedTabs) {
+      const rows = await db
+        .select({
+          kind: generationSessions.kind,
+          shareable: generationSessions.shareable,
+          plan: generationSessions.plan,
+        })
+        .from(generationSessions)
+        .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, tabId)))
+        .limit(1)
+        .catch(() => [] as GenerationShareableRow[]);
+      const row = Array.isArray(rows) ? (rows[0] as GenerationShareableRow | undefined) : undefined;
+      if (row === undefined) continue;
+      for (const digest of publicGenerationDigests(row, artifactId)) digests.add(digest);
+    }
+  }
+  return digests;
 }
 
 export function createAssetsApp(options: AssetsOptions): Hono {
   const { database, auth, store, publicOrigin } = options;
   const db = database.db;
+  const documents = drizzleDocumentStore(database);
   const app = new Hono();
 
   const missing = (c: Context): Response => c.json({ error: "not_found" }, 404, MISSING_HEADERS);
@@ -255,35 +271,32 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     const tokenHash = token !== undefined && LINK_TOKEN_RE.test(token) ? hashLinkToken(token) : null;
     const userId = await sessionUserId(auth, c.req.raw.headers);
     if (userId === null && tokenHash === null) return jsonError(c, "unauthorized", 401);
-    if (userId !== null) {
-      const row = await deliverableAsset(db, { artifactId, sha256, userId });
+    if (tokenHash !== null) {
+      const publicRow = await readPublicLinkRow(db, tokenHash);
+      const link = publicRow === undefined ? null : normalizedLinkOf(publicRow);
+      if (link === null || link.state !== "live" || link.artifactId !== artifactId) return missing(c);
+      const row = await artifactAsset(db, artifactId, sha256);
       if (!row) return missing(c);
+      const signature = publicLinkSignature(link);
+      const allowed = await collectPublicAssetDigests({ db, store, documents, link, artifactId });
+      if (!allowed.has(sha256)) return missing(c);
       const read = await store.getAsset(row.storageKey, sha256);
       if (!read.ok) return missing(c);
-      return c.body(read.value.bytes, 200, { ...IMMUTABLE_HEADERS, "content-type": row.contentType });
+      const stillRow = await readPublicLinkRow(db, tokenHash);
+      const still = stillRow === undefined ? null : normalizedLinkOf(stillRow);
+      if (still === null || still.state !== "live" || still.artifactId !== artifactId) return missing(c);
+      if (publicLinkSignature(still) !== signature) {
+        const stillAllowed = await collectPublicAssetDigests({ db, store, documents, link: still, artifactId });
+        if (!stillAllowed.has(sha256)) return missing(c);
+      }
+      return c.body(read.value.bytes, 200, { ...PUBLIC_DOC_HEADERS, "content-type": row.contentType });
     }
-    const target = await livePublicAssetTarget(db, artifactId, tokenHash as string);
-    if (target === undefined) return missing(c);
-    const row = await artifactAsset(db, artifactId, sha256);
+    if (userId === null) return jsonError(c, "unauthorized", 401);
+    const row = await deliverableAsset(db, { artifactId, sha256, userId });
     if (!row) return missing(c);
-    const delivered = await deliveredAssetIds(store, target);
-    if (delivered === null) return missing(c);
-    let allowed = delivered.has(sha256);
-    if (!allowed && target.pinnedRevisionId === null && target.kind === "canvas") {
-      allowed = (await shareableSceneAssetIds(db, artifactId)).has(sha256);
-    }
-    if (!allowed) return missing(c);
     const read = await store.getAsset(row.storageKey, sha256);
     if (!read.ok) return missing(c);
-    const still = await livePublicAssetTarget(db, artifactId, tokenHash as string);
-    if (
-      still === undefined ||
-      still.pinnedRevisionId !== target.pinnedRevisionId ||
-      still.storageKey !== target.storageKey ||
-      still.sha256 !== target.sha256
-    )
-      return missing(c);
-    return c.body(read.value.bytes, 200, { ...REVOCABLE_HEADERS, "content-type": row.contentType });
+    return c.body(read.value.bytes, 200, { ...IMMUTABLE_HEADERS, "content-type": row.contentType });
   });
 
   return app;

@@ -39,6 +39,10 @@ export const linkRowSchema = z.object({
   pinnedRevisionId: z.string().nullable().optional(),
   pinnedRevisionNumber: z.number().int().positive().nullable().optional(),
   pinnedPublishedAt: z.string().nullable().optional(),
+  tabs: z.array(z.string()).nullable().optional(),
+  pinnedRevisions: z.record(z.string(), z.string()).nullable().optional(),
+  downloads: z.boolean().optional(),
+  showGeneration: z.boolean().optional(),
 });
 export type LinkRow = z.infer<typeof linkRowSchema>;
 
@@ -52,10 +56,20 @@ export const linkRevealSchema = z.object({
   showComments: z.boolean().optional(),
   pinnedRevisionId: z.string().nullable().optional(),
   pinnedRevisionNumber: z.number().int().positive().nullable().optional(),
+  tabs: z.array(z.string()).nullable().optional(),
+  pinnedRevisions: z.record(z.string(), z.string()).nullable().optional(),
+  downloads: z.boolean().optional(),
+  showGeneration: z.boolean().optional(),
 });
 
 export const createLinkRequestSchema = z.object({
   pinnedRevisionId: z.string().min(1).nullable().optional(),
+  pinnedRevisions: z.record(z.string(), z.string().min(1)).nullable().optional(),
+  tabs: z.array(z.string().min(1)).optional(),
+  downloads: z.boolean().optional(),
+  allowDownloads: z.boolean().optional(),
+  showGeneration: z.boolean().optional(),
+  showComments: z.boolean().optional(),
 });
 export type CreateLinkRequest = z.infer<typeof createLinkRequestSchema>;
 export type LinkReveal = z.infer<typeof linkRevealSchema>;

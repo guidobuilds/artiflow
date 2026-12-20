@@ -5,6 +5,7 @@ import type {
   ShareableScene,
 } from "@artiflow/domain/generation-projection";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
+import { withoutPendingBlocks } from "@artiflow/domain/document-export";
 import type { SceneAnyDocument } from "@artiflow/domain/scene";
 import { validateDocV2State, type DocV2Document } from "@artiflow/domain/doc-v2";
 import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
@@ -24,7 +25,6 @@ import {
   type GenerationResult,
   type GenerationSessionRecord,
   type GenerationStatus,
-  type ShareableDocV2,
   isShareableDocV2,
 } from "./model.ts";
 import { readGeneration, type GenerationPorts } from "./service.ts";
@@ -120,9 +120,52 @@ const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable 
   };
 };
 
+const publicShareableOf = (session: GenerationSessionRecord): GenerationLiveShareable => {
+  if (session.kind === "markdown") {
+    if (isShareableDocV2(session.shareable)) {
+      const view = session.shareable;
+      const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc: view.doc });
+      const projected = validated.ok ? pruneShareableDocV2State(view, session.reservations) : view;
+      const checked = validateDocV2State({ formatVersion: 2, kind: "doc", doc: projected.doc });
+      const doc = checked.ok ? checked.value.doc : view.doc;
+      const text = checked.ok ? projectMarkdown(checked.value).markdown : "";
+      return { kind: "markdown", formatVersion: 2, doc, text, blocks: [] };
+    }
+    const view = session.shareable as ShareableDocument;
+    const text = withoutPendingBlocks(view.text);
+    return {
+      kind: "markdown",
+      formatVersion: view.formatVersion,
+      text,
+      blocks: view.blocks.filter((row) => row.kind !== "pending").map((row) => ({ ...row })),
+    };
+  }
+  const view = session.shareable as ShareableScene;
+  const excluded = new Set(
+    session.reservations
+      .filter((reservation) => reservation.state !== "completed")
+      .map((reservation) => reservation.id),
+  );
+  const scene = view.scene as SceneAnyDocument;
+  const sceneRecord = scene as { frames?: readonly { id?: string }[] };
+  const filteredScene =
+    excluded.size === 0 || !Array.isArray(sceneRecord.frames)
+      ? scene
+      : ({
+          ...sceneRecord,
+          frames: sceneRecord.frames.filter((frame) => frame.id === undefined || !excluded.has(frame.id)),
+        } as SceneAnyDocument);
+  return {
+    kind: "canvas",
+    scene: filteredScene,
+    frames: view.frames.filter((row) => !excluded.has(row.frameId)).map((row) => ({ ...row })),
+  };
+};
+
 export const buildGenerationLiveSnapshot = (
   session: GenerationSessionRecord,
   announcement: EditAnnouncementRecord | null = null,
+  publicView = false,
 ): GenerationLiveSnapshot => {
   const snap = snapshotOf(session);
   return {
@@ -146,7 +189,7 @@ export const buildGenerationLiveSnapshot = (
       lastActivityAt: snap.lastActivityAt,
       closedAt: snap.closedAt,
     },
-    shareable: shareableOf(session),
+    shareable: publicView ? publicShareableOf(session) : shareableOf(session),
     announcement: announcement === null ? null : liveAnnouncementOf(announcement),
   };
 };
@@ -208,24 +251,22 @@ export async function readGenerationLiveSnapshot(
       const view = session.shareable;
       const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc: view.doc });
       if (!validated.ok) return generationFailure("error", "generation_shareable_unavailable");
-      const rawShareable: ShareableDocV2 = { formatVersion: 2, doc: validated.value.doc };
-      const shareable =
-        input.publicView === true ? pruneShareableDocV2State(rawShareable, session.reservations) : rawShareable;
-      const snapshot = buildGenerationLiveSnapshot(session, announcement);
+      const snapshot = buildGenerationLiveSnapshot(session, announcement, input.publicView === true);
+      if (input.publicView === true) {
+        return generationOk({
+          ...snapshot,
+          generation:
+            snapshot.generation === null ? null : { ...snapshot.generation, currentIntent: null, reservations: [] },
+        });
+      }
       const liveShareable: GenerationLiveDocV2Shareable = {
         kind: "markdown",
         formatVersion: 2,
-        doc: shareable.doc,
+        doc: validated.value.doc,
         text: projectMarkdown(validated.value).markdown,
         blocks: [],
       };
-      if (input.publicView !== true) return generationOk({ ...snapshot, shareable: liveShareable });
-      return generationOk({
-        ...snapshot,
-        generation:
-          snapshot.generation === null ? null : { ...snapshot.generation, currentIntent: null, reservations: [] },
-        shareable: liveShareable,
-      });
+      return generationOk({ ...snapshot, shareable: liveShareable });
     }
     if (!("text" in session.shareable) || !Array.isArray(session.shareable.blocks))
       return generationFailure("error", "generation_shareable_unavailable");
@@ -242,5 +283,10 @@ export async function readGenerationLiveSnapshot(
     if (typeof view.scene !== "object" || view.scene === null)
       return generationFailure("error", "generation_shareable_unavailable");
   }
-  return generationOk(buildGenerationLiveSnapshot(session, announcement));
+  const snapshot = buildGenerationLiveSnapshot(session, announcement, input.publicView === true);
+  if (input.publicView !== true) return generationOk(snapshot);
+  return generationOk({
+    ...snapshot,
+    generation: snapshot.generation === null ? null : { ...snapshot.generation, currentIntent: null, reservations: [] },
+  });
 }

@@ -1,0 +1,666 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { after, before, test } from "node:test";
+
+import { serve } from "@hono/node-server";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Hono } from "hono";
+import { escapeIdentifier, Pool } from "pg";
+
+import { canonicalDocV2Bytes, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
+import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
+import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { loadConfig } from "../apps/api/src/config.ts";
+import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
+import { applyOperationsAndFreeze, createTab } from "../apps/api/src/domain/documents/service.ts";
+import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
+import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { createLibraryApp } from "../apps/api/src/routes/library.ts";
+import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
+import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
+import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
+import { trustedSession } from "./helpers/trusted-accounts.ts";
+
+const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
+const DATABASE_URL = process.env.DATABASE_URL ?? "";
+const S3_VARS = [
+  "ARTIFLOW_S3_ENDPOINT",
+  "ARTIFLOW_S3_BUCKET",
+  "ARTIFLOW_S3_ACCESS_KEY_ID",
+  "ARTIFLOW_S3_SECRET_ACCESS_KEY",
+];
+const ENV_READY = Boolean(DATABASE_URL) && S3_VARS.every((name) => process.env[name]);
+const SKIP = ENV_READY ? false : "DATABASE_URL or S3 missing; run with a disposable loopback environment";
+const DB_PREFIX = "artiflow_e2_delivery_test_";
+const ORIGIN = ENV_READY ? loadConfig(process.env).publicOrigin : "";
+const MUTATION = { origin: ORIGIN, "content-type": "application/json" };
+const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const textBytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+const node = (n: number): string => `n_${n.toString(16).padStart(32, "0")}`;
+
+type Owner = { cookie: string; userId: string; email: string };
+type Reply = { status: number; text: string; json: Record<string, unknown> | null; headers: Headers };
+
+let admin: Pool;
+let database: Database;
+let storage: Storage;
+let store: ArtifactStore;
+let server: ReturnType<typeof serve>;
+let baseUrl = "";
+let databaseName = "";
+let owner: Owner;
+
+const read = async (path: string, init: RequestInit = {}, cookie?: string): Promise<Reply> => {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...init,
+    headers: { ...init.headers, ...(cookie === undefined ? {} : { cookie }) },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    text,
+    json: text.startsWith("{") ? (JSON.parse(text) as Record<string, unknown>) : null,
+    headers: response.headers,
+  };
+};
+
+const createLink = async (
+  artifactId: string,
+  body: unknown = {},
+): Promise<{ id: string; token: string; tabs?: unknown }> => {
+  const created = await read(
+    `/api/artifacts/${artifactId}/links`,
+    { method: "POST", headers: MUTATION, body: JSON.stringify(body) },
+    owner.cookie,
+  );
+  assert.equal(created.status, 201, created.text);
+  return { id: String(created.json?.id), token: String(created.json?.token), tabs: created.json?.tabs };
+};
+
+const patchLink = async (artifactId: string, linkId: string, body: unknown): Promise<Reply> =>
+  read(
+    `/api/artifacts/${artifactId}/links/${linkId}`,
+    { method: "PATCH", headers: MUTATION, body: JSON.stringify(body) },
+    owner.cookie,
+  );
+
+const insertComment = async (artifactId: string, tabId: string | null, body: string): Promise<void> => {
+  await database.db.insert(artifactComments).values({
+    artifactId,
+    authorId: owner.userId,
+    parentId: null,
+    tabId,
+    anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 1, quotedText: "x" },
+    body,
+  });
+};
+
+const seedMarkdown = async (title: string, text: string) => {
+  const written = await writeArtifact({
+    database,
+    artifactStore: store,
+    ownerId: owner.userId,
+    bytes: textBytes(text),
+    title,
+    kind: "markdown",
+  });
+  assert.equal(written.ok, true, JSON.stringify(written));
+  if (!written.ok) assert.fail("unreachable");
+  return written.value;
+};
+
+type V2Block = Record<string, unknown>;
+
+const paragraph = (id: string, content: unknown[]): V2Block => ({
+  type: "paragraph",
+  attrs: { nodeId: id },
+  content,
+});
+const textNode = (text: string): unknown => ({ type: "text", text });
+const heading = (id: string, level: number, text: string): V2Block => ({
+  type: "heading",
+  attrs: { nodeId: id, level },
+  content: [textNode(text)],
+});
+const image = (id: string, sha256: string, alt: string): V2Block => ({
+  type: "image",
+  attrs: { nodeId: id, kind: "asset", sha256, alt, caption: null, width: null, alignment: "left" },
+});
+const ref = (id: string, targetNodeId: string, label: string): unknown => ({
+  type: "internalRef",
+  attrs: { nodeId: id, targetNodeId, label },
+});
+const stateOf = (content: V2Block[]): DocV2State => {
+  const validated = validateDocV2State({
+    formatVersion: 2,
+    kind: "doc",
+    doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
+  });
+  assert.equal(validated.ok, true, JSON.stringify(validated));
+  if (!validated.ok) assert.fail("unreachable");
+  return validated.value;
+};
+
+const insertV2Revision = async (input: {
+  artifactId: string;
+  tabId: string;
+  title: string;
+  state: DocV2State;
+  position: number;
+  isCurrentRevision?: boolean;
+}) => {
+  const bytes = canonicalDocV2Bytes(input.state);
+  const digest = sha(bytes);
+  const revisionId = randomUUID();
+  const storageKey = newRevisionStorageKey();
+  const stored = await store.putRevisionAtKey(storageKey, bytes, digest);
+  assert.equal(stored.ok, true, JSON.stringify(stored));
+  if (input.position === 0) {
+    await database.pool.query(
+      `insert into "artifacts" ("id","ownerId","title","kind","observedSizeBytes","publishedSeq")
+       values ($1,$2,$3,'markdown',$4,1)`,
+      [input.artifactId, owner.userId, input.title, bytes.length],
+    );
+  }
+  await database.pool.query(
+    `insert into "artifactRevisions" ("id","artifactId","tabId","revision","formatVersion","seqFrom","seqTo","sizeBytes","sha256","storageKey")
+     values ($1,$2,$3,1,2,0,0,$4,$5,$6)`,
+    [revisionId, input.artifactId, input.tabId, bytes.length, digest, storageKey],
+  );
+  if (input.position === 0) {
+    await database.pool.query(`update "artifacts" set "currentRevisionId" = $1 where "id" = $2`, [
+      revisionId,
+      input.artifactId,
+    ]);
+  }
+  await database.pool.query(
+    `insert into "documentTabs" ("artifactId","tabId","name","position","publishedSeq","currentRevisionId")
+     values ($1,$2,$3,$4,1,$5)`,
+    [input.artifactId, input.tabId, input.title, input.position, revisionId],
+  );
+  return { revisionId, bytes, digest };
+};
+
+const seedV2Draft = async (artifactId: string, tabId: string, state: DocV2State): Promise<void> => {
+  await database.pool.query(
+    `insert into "documentDrafts" ("artifactId","tabId","seq","formatVersion","state","anchors","anchorMap","protectedNodes","updatedByUserId")
+     values ($1,$2,0,2,$3::jsonb,'[]'::jsonb,'{}'::jsonb,'[]'::jsonb,$4)`,
+    [artifactId, tabId, JSON.stringify(state), owner.userId],
+  );
+};
+
+const seedPng = async (artifactId: string, marker: number): Promise<string> => {
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, marker, marker, marker, marker]);
+  const stored = await storeArtifactAsset({
+    db: database.db,
+    artifactStore: store,
+    artifactId,
+    contentType: "image/png",
+    bytes,
+  });
+  assert.equal(stored.ok, true, JSON.stringify(stored));
+  if (!stored.ok) assert.fail("unreachable");
+  return stored.value.sha256;
+};
+
+before(async () => {
+  if (!ENV_READY) return;
+  const raw = new URL(DATABASE_URL);
+  assert.equal(
+    ["127.0.0.1", "localhost", "::1"].includes(raw.hostname) || process.env.ARTIFLOW_TEST_DB === "1",
+    true,
+    "the integration test needs a disposable loopback database",
+  );
+  admin = new Pool({ connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
+  databaseName = `${DB_PREFIX}${randomUUID().replaceAll("-", "")}`;
+  await admin.query("CREATE DATABASE " + escapeIdentifier(databaseName));
+  const own = new URL(DATABASE_URL);
+  own.pathname = `/${databaseName}`;
+  database = createDatabase(own.toString());
+  await migrate(drizzle(database.pool), { migrationsFolder: MIGRATIONS });
+  const config = loadConfig(process.env);
+  const endpoint = new URL(process.env.ARTIFLOW_S3_ENDPOINT ?? "");
+  assert.equal(
+    ["127.0.0.1", "localhost"].includes(endpoint.hostname) || process.env.ARTIFLOW_TEST_S3 === "1",
+    true,
+    "test storage must be loopback or ARTIFLOW_TEST_S3=1",
+  );
+  storage = createStorage({
+    endpoint: endpoint.origin,
+    region: (process.env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
+    bucket: process.env.ARTIFLOW_S3_BUCKET ?? "",
+    accessKeyId: process.env.ARTIFLOW_S3_ACCESS_KEY_ID ?? "",
+    secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
+    forcePathStyle: true,
+  });
+  store = new ArtifactStore(new S3Driver(storage));
+  const auth = createAuth(config, database);
+  const app = new Hono();
+  app.route("/", createAuthApp(auth, config));
+  app.route("/", createSharingApp({ database, auth, publicOrigin: config.publicOrigin }));
+  app.route("/", createShareViewerApp({ database, store }));
+  app.route("/", createAssetsApp({ database, auth, store, publicOrigin: config.publicOrigin }));
+  app.route(
+    "/",
+    createGenerationLiveApp({
+      database,
+      store,
+      auth,
+      publicOrigin: config.publicOrigin,
+    }),
+  );
+  app.route("/", createLibraryApp({ database, auth, store, publicOrigin: config.publicOrigin }));
+  server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
+    const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(started));
+    started.once("error", reject);
+  });
+  baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const session = await trustedSession(
+    { database, baseUrl, origin: config.publicOrigin },
+    { name: "E2 Delivery Owner", email: `e2-delivery-${randomUUID()}@example.test` },
+  );
+  owner = { cookie: session.cookie, userId: session.userId, email: session.email };
+});
+
+after(async () => {
+  if (!ENV_READY) return;
+  storage.destroy();
+  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  await database.close();
+  await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName));
+  const leftover = await admin.query<{ count: number }>(
+    "select count(*)::int as count from pg_database where datname like $1",
+    [`${DB_PREFIX}%`],
+  );
+  assert.equal(leftover.rows[0]?.count, 0, "no throwaway database remains");
+  await admin.end();
+});
+
+test(
+  "explicit tabs isolate pages, comments, downloads and old links never widen",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const documents = drizzleDocumentStore(database);
+    const mainText = "# Main\n\nMain public paragraph.\n\n> [!pending] SECRET-V1-NOTE\n";
+    const seeded = await seedMarkdown("Tabs document", mainText);
+    const artifactId = seeded.artifactId;
+    const tab = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
+    assert.equal(tab.ok, true, JSON.stringify(tab));
+    const notasText = "# Notas\n\nNotas secret paragraph.\n";
+    const saveTab = await applyOperationsAndFreeze({
+      store: documents,
+      artifactStore: store,
+      artifactId,
+      tabId: "notas",
+      authorKind: "person",
+      authorId: owner.userId,
+      baseSeq: 0,
+      idempotencyKey: `notas-${randomUUID()}`,
+      ops: [{ op: "replace_document", text: notasText }],
+      now: new Date(),
+    });
+    assert.equal(saveTab.ok, true, JSON.stringify(saveTab));
+    await insertComment(artifactId, null, "MAIN-COMMENT");
+    await insertComment(artifactId, "notas", "NOTAS-COMMENT");
+
+    const legacy = await createLink(artifactId, {});
+    assert.deepEqual(legacy.tabs, ["main"], "new links persist an explicit tab list");
+    await database.pool.query(`update "artifactPublicLinks" set "tabs" = null where "id" = $1`, [legacy.id]);
+    const legacyPage = await read(`/share/${legacy.token}`);
+    assert.equal(legacyPage.status, 200);
+    assert.equal(legacyPage.text.includes("Main public paragraph."), true);
+    assert.equal(legacyPage.text.includes("SECRET-V1-NOTE"), false, "private pending notes are not public");
+    assert.equal(legacyPage.text.includes("Notas secret paragraph."), false);
+    assert.equal((await read(`/share/${legacy.token}?tab=notas`)).status, 404, "old links stay on main only");
+    const legacyTabs = await patchLink(artifactId, legacy.id, { tabs: ["main", "notas"] });
+    assert.deepEqual([legacyTabs.status, legacyTabs.json], [403, { error: "tabs_not_allowed" }]);
+    const legacyNarrowed = await patchLink(artifactId, legacy.id, { tabs: ["main"] });
+    assert.equal(legacyNarrowed.status, 200);
+    const legacyWidenedAfter = await patchLink(artifactId, legacy.id, { tabs: ["main", "notas"] });
+    assert.deepEqual([legacyWidenedAfter.status, legacyWidenedAfter.json], [403, { error: "tabs_not_allowed" }]);
+    assert.equal((await read(`/share/${legacy.token}?tab=notas`)).status, 404, "a legacy link never widens later");
+
+    const explicit = await createLink(artifactId, { tabs: ["main", "notas"], showComments: true });
+    const mainPage = await read(`/share/${explicit.token}`);
+    assert.equal(mainPage.status, 200);
+    assert.equal(mainPage.text.includes("MAIN-COMMENT"), true);
+    assert.equal(mainPage.text.includes("NOTAS-COMMENT"), false, "comments stay scoped to the selected tab");
+    assert.equal(mainPage.text.includes("Notas secret paragraph."), false);
+    const notasPage = await read(`/share/${explicit.token}?tab=notas`);
+    assert.equal(notasPage.status, 200);
+    assert.equal(notasPage.text.includes("Notas secret paragraph."), true);
+    assert.equal(notasPage.text.includes("NOTAS-COMMENT"), true);
+    assert.equal(notasPage.text.includes("MAIN-COMMENT"), false);
+    assert.equal(notasPage.text.includes("Main public paragraph."), false);
+    assert.equal((await read(`/share/${explicit.token}?tab=other`)).status, 404);
+
+    const mainComments = await read(`/share/${explicit.token}/comments`);
+    assert.equal(mainComments.status, 200);
+    assert.equal(JSON.stringify(mainComments.json).includes("MAIN-COMMENT"), true);
+    assert.equal(JSON.stringify(mainComments.json).includes("NOTAS-COMMENT"), false);
+    const notasComments = await read(`/share/${explicit.token}/comments?tab=notas`);
+    assert.equal(notasComments.status, 200);
+    assert.equal(JSON.stringify(notasComments.json).includes("NOTAS-COMMENT"), true);
+    assert.equal(JSON.stringify(notasComments.json).includes("MAIN-COMMENT"), false);
+    assert.equal((await read(`/share/${explicit.token}/comments?tab=other`)).status, 404);
+    const legacyNotasComments = await read(`/share/${legacy.token}/comments?tab=notas`);
+    assert.equal(legacyNotasComments.status, 404);
+
+    const pinned = await createLink(artifactId, {
+      tabs: ["main", "notas"],
+      showComments: true,
+      pinnedRevisions: {
+        main: seeded.revisionId,
+        notas: (
+          await database.pool.query<{ id: string }>(
+            `select "currentRevisionId" as id from "documentTabs" where "artifactId" = $1 and "tabId" = 'notas'`,
+            [artifactId],
+          )
+        ).rows[0]?.id as string,
+      },
+    });
+    assert.equal((await read(`/share/${pinned.token}/comments`)).status, 404, "pinned links hide comments");
+    const pinnedMain = await read(`/share/${pinned.token}`);
+    assert.equal(pinnedMain.status, 200);
+    assert.equal(pinnedMain.text.includes("Main public paragraph."), true);
+    assert.equal(pinnedMain.text.includes("Notas secret paragraph."), false);
+    const pinnedPage = await read(`/share/${pinned.token}?tab=notas`);
+    assert.equal(pinnedPage.status, 200);
+    assert.equal(pinnedPage.text.includes("Notas secret paragraph."), true, "a multi-tab pin serves each tab revision");
+    assert.equal(pinnedPage.text.includes("Main public paragraph."), false, "a pinned tab never serves another tab");
+    assert.equal(pinnedPage.text.includes('id="viewer-comments"'), false);
+
+    const downloadsOff = await read(`/api/share/${explicit.token}/export?format=markdown`);
+    assert.equal(downloadsOff.status, 404, "public downloads are disabled by default");
+    const enabled = await patchLink(artifactId, explicit.id, { downloads: true });
+    assert.deepEqual([enabled.status, enabled.json?.downloads], [200, true]);
+    const download = await read(`/api/share/${explicit.token}/export?format=markdown`);
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get("cache-control"), "no-store");
+    assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
+    assert.equal(download.text.includes("Main public paragraph."), true);
+    assert.equal(download.text.includes("SECRET-V1-NOTE"), false, "downloads drop private pending notes");
+    assert.equal(download.text.includes("Notas secret paragraph."), false, "default tab stays scoped");
+    const notasDownload = await read(`/api/share/${explicit.token}/export?format=markdown&tab=notas`);
+    assert.equal(notasDownload.status, 200);
+    assert.equal(notasDownload.text.includes("Notas secret paragraph."), true);
+    assert.equal(notasDownload.text.includes("Main public paragraph."), false);
+    assert.equal((await read(`/api/share/${explicit.token}/export?format=markdown&tab=other`)).status, 404);
+  },
+);
+
+test(
+  "v2 references, images, pending reservations and generation stay inside the authorized tabs",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const mainNode = node(1);
+    const refNode = node(2);
+    const imageMainNode = node(3);
+    const notasNode = node(4);
+    const imageNotasNode = node(5);
+    const pendingNode = node(6);
+    const mainState = stateOf([
+      heading(node(10), 1, "V2 Main"),
+      paragraph(mainNode, [textNode("Visible main content.")]),
+      image(imageMainNode, "0".repeat(64), "Main image"),
+      paragraph(refNode, [ref(node(11), notasNode, "Notas reference")]),
+      paragraph(pendingNode, [textNode("[!pending] SECRET-V2-PENDING")]),
+    ]);
+    const revision = await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "V2 public",
+      state: mainState,
+      position: 0,
+    });
+    const shaMain = await seedPng(artifactId, 1);
+    const shaNotas = await seedPng(artifactId, 2);
+    const mainDraftState = stateOf([
+      heading(node(10), 1, "V2 Main"),
+      paragraph(mainNode, [textNode("Visible main content.")]),
+      image(imageMainNode, shaMain, "Main image"),
+      paragraph(refNode, [ref(node(11), notasNode, "Notas reference")]),
+      paragraph(pendingNode, [textNode("[!pending] SECRET-V2-PENDING")]),
+    ]);
+    const notasState = stateOf([
+      heading(node(20), 1, "V2 Notas"),
+      paragraph(notasNode, [textNode("SECRET-NOTAS-TARGET")]),
+      image(imageNotasNode, shaNotas, "Notas image"),
+    ]);
+    const notasRevision = await insertV2Revision({
+      artifactId,
+      tabId: "notas",
+      title: "V2 Notas",
+      state: notasState,
+      position: 1,
+    });
+    await seedV2Draft(artifactId, "main", mainDraftState);
+    await seedV2Draft(artifactId, "notas", notasState);
+    await database.pool.query(
+      `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","currentIntent","plan","progressSeq","shareableSeq","shareable")
+       values ($1,$2,$3,'main','markdown','active','working',$4::jsonb,$5::jsonb,1,1,$6::jsonb)`,
+      [
+        randomUUID(),
+        artifactId,
+        owner.userId,
+        JSON.stringify({ label: "NOTA-PRIVADA", reservationId: pendingNode }),
+        JSON.stringify([{ id: pendingNode, label: "SECRET-V2-PENDING", state: "pending" }]),
+        JSON.stringify({ formatVersion: 2, doc: mainDraftState.doc }),
+      ],
+    );
+
+    const legacy = await createLink(artifactId, { downloads: true });
+    const legacyPage = await read(`/share/${legacy.token}`);
+    assert.equal(legacyPage.status, 200);
+    assert.equal(legacyPage.text.includes("Visible main content."), true);
+    assert.equal(legacyPage.text.includes("SECRET-NOTAS-TARGET"), false, "references never leak an unauthorized tab");
+    assert.equal(legacyPage.text.includes(`?tab=notas#${notasNode}`), false);
+    assert.equal(legacyPage.text.includes("SECRET-V2-PENDING"), false, "pending reservations stay private");
+    assert.equal(legacyPage.text.includes('data-image-state="authorized"'), true, "the authorized image renders");
+    const legacyGh = legacyPage.text.includes(shaMain);
+    assert.equal(legacyGh, true);
+    assert.equal(legacyPage.text.includes(shaNotas), false, "the unauthorized tab image is not referenced");
+    const mainAsset = await read(`/artifact/${artifactId}/asset/${shaMain}?token=${legacy.token}`);
+    assert.equal(mainAsset.status, 200);
+    assert.equal(mainAsset.headers.get("cache-control"), "no-store");
+    const notasAssetDenied = await read(`/artifact/${artifactId}/asset/${shaNotas}?token=${legacy.token}`);
+    assert.equal(notasAssetDenied.status, 404, "an unauthorized tab image cannot be fetched");
+    const legacyExport = await read(`/api/share/${legacy.token}/export?format=html`);
+    assert.equal(legacyExport.status, 200);
+    assert.equal(legacyExport.text.includes("Visible main content."), true);
+    assert.equal(legacyExport.text.includes("SECRET-NOTAS-TARGET"), false);
+    assert.equal(legacyExport.text.includes(`#${notasNode}`), false, "downloads do not reveal the hidden target");
+    assert.equal(legacyExport.text.includes("SECRET-V2-PENDING"), false);
+
+    const gen = await read(`/api/share/${legacy.token}/generation`);
+    assert.equal(gen.status, 200, gen.text);
+    assert.equal(gen.text.includes("NOTA-PRIVADA"), false);
+    assert.equal(gen.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(gen.text.includes("SECRET-NOTAS-TARGET"), false);
+    assert.deepEqual((gen.json?.generation as { reservations?: unknown[] })?.reservations, []);
+    assert.equal((gen.json?.generation as { currentIntent?: unknown })?.currentIntent, null);
+
+    const explicit = await createLink(artifactId, { tabs: ["main", "notas"] });
+    const mainPage = await read(`/share/${explicit.token}`);
+    assert.equal(mainPage.status, 200);
+    assert.equal(mainPage.text.includes(`?tab=notas#${notasNode}`), true, "an authorized reference links across tabs");
+    const notasPage = await read(`/share/${explicit.token}?tab=notas`);
+    assert.equal(notasPage.status, 200);
+    assert.equal(notasPage.text.includes("SECRET-NOTAS-TARGET"), true);
+    const notasAsset = await read(`/artifact/${artifactId}/asset/${shaNotas}?token=${explicit.token}`);
+    assert.equal(notasAsset.status, 200);
+    const reduced = await patchLink(artifactId, explicit.id, { tabs: ["main"] });
+    assert.equal(reduced.status, 200);
+    assert.equal((await read(`/share/${explicit.token}?tab=notas`)).status, 404);
+    const assetAfterReduce = await read(`/artifact/${artifactId}/asset/${shaNotas}?token=${explicit.token}`);
+    assert.equal(assetAfterReduce.status, 404, "reducing scope revokes access to the removed tab assets");
+    assert.equal((await read(`/artifact/${artifactId}/asset/${shaMain}?token=${explicit.token}`)).status, 200);
+
+    const revoked = await read(
+      `/api/artifacts/${artifactId}/links/${explicit.id}`,
+      { method: "DELETE", headers: MUTATION, body: "{}" },
+      owner.cookie,
+    );
+    assert.equal(revoked.status, 200);
+    assert.equal((await read(`/artifact/${artifactId}/asset/${shaMain}?token=${explicit.token}`)).status, 404);
+    assert.equal((await read(`/api/share/${explicit.token}/export?format=html`)).status, 404);
+    assert.equal(notasRevision.revisionId.length > 0, true);
+    assert.equal(revision.bytes.length > 0, true);
+  },
+);
+
+test(
+  "a v2 revision without a draft reports the same projected digest to page and meta",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const pendingNode = node(31);
+    const revision = await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "V2 digest",
+      state: stateOf([
+        paragraph(node(30), [textNode("V2 meta content.")]),
+        paragraph(pendingNode, [textNode("[!pending] SECRET-META-PENDING")]),
+      ]),
+      position: 0,
+    });
+    const link = await createLink(artifactId, { tabs: ["main"] });
+    const page = await read(`/share/${link.token}`);
+    assert.equal(page.status, 200);
+    assert.equal(page.text.includes("V2 meta content."), true);
+    assert.equal(page.text.includes("SECRET-META-PENDING"), false);
+    assert.equal(page.text.includes("?meta=1?"), false);
+    const meta = await read(`/share/${link.token}?meta=1&tab=main`);
+    assert.equal(meta.status, 200);
+    assert.equal(typeof meta.json?.sha256, "string");
+    const refresh = page.text.match(/const refresh = \{metaUrl:"([^"]+)",revisionNumber:(\d+),sha256:"([^"]+)"/);
+    assert.ok(refresh, "the page embeds the refresh contract");
+    assert.equal(refresh[1], `/share/${link.token}?meta=1&tab=main`);
+    assert.equal(refresh[3], meta.json?.sha256, "page and meta agree on the projected digest");
+    assert.notEqual(meta.json?.sha256, revision.digest, "meta reports the projection, not the raw revision bytes");
+  },
+);
+
+test(
+  "reducing link tabs closes an open public stream before late generation events",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const documents = drizzleDocumentStore(database);
+    const seeded = await seedMarkdown("Stream document", "# Stream\n\nInitial.\n");
+    const artifactId = seeded.artifactId;
+    const tab = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
+    assert.equal(tab.ok, true);
+    const link = await createLink(artifactId, { tabs: ["main", "notas"] });
+    await database.pool.query(
+      `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","plan","progressSeq","shareableSeq","shareable")
+       values ($1,$2,$3,'main','markdown','active','working','[]'::jsonb,1,1,$4::jsonb)`,
+      [
+        randomUUID(),
+        artifactId,
+        owner.userId,
+        JSON.stringify({ formatVersion: 1, text: "# Stream\n\nInitial.\n", blocks: [] }),
+      ],
+    );
+    const controller = new AbortController();
+    const stream = await fetch(`${baseUrl}/api/share/${link.token}/generation/events?tab=main`, {
+      headers: { accept: "text/event-stream" },
+      signal: controller.signal,
+    });
+    assert.equal(stream.status, 200);
+    const reader = stream.body?.getReader();
+    assert.ok(reader);
+    const decoder = new TextDecoder();
+    let received = "";
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    received += decoder.decode(first.value, { stream: true });
+    assert.match(received, /data:/);
+
+    const reduced = await patchLink(artifactId, link.id, { tabs: ["notas"] });
+    assert.equal(reduced.status, 200);
+    await database.pool.query(
+      `update "generationSessions" set "progressSeq" = 2, "shareable" = $1::jsonb where "artifactId" = $2 and "tabId" = 'main'`,
+      [JSON.stringify({ formatVersion: 1, text: "# Stream\n\nSECRET-LATE-EVENT\n", blocks: [] }), artifactId],
+    );
+    const deadline = Date.now() + 4000;
+    let closed = false;
+    while (Date.now() < deadline) {
+      const next = await Promise.race([
+        reader.read(),
+        new Promise<{ done: boolean; value?: Uint8Array }>((resolve) =>
+          setTimeout(() => resolve({ done: false }), 100),
+        ),
+      ]);
+      if (next.value !== undefined) received += decoder.decode(next.value, { stream: true });
+      if (next.done === true) {
+        closed = true;
+        break;
+      }
+    }
+    assert.equal(closed, true, "the next tick closes the stream after the tab leaves the link");
+    assert.equal(received.includes("SECRET-LATE-EVENT"), false, "no late event is delivered");
+    const refused = await read(`/api/share/${link.token}/generation?tab=main`);
+    assert.equal(refused.status, 404);
+    assert.equal((await read(`/share/${link.token}?tab=main`)).status, 404);
+    assert.equal((await read(`/share/${link.token}?tab=notas`)).status, 200);
+    await reader.cancel().catch(() => undefined);
+  },
+);
+
+test(
+  "pinning a Design captures a stable title while a live link follows renames",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const scene: Scene = {
+      formatVersion: 2,
+      pages: [{ id: "page-1", name: "Page 1" }],
+      frames: [
+        {
+          id: "f1",
+          name: "Home",
+          x: 0,
+          y: 0,
+          w: 300,
+          h: 200,
+          page: "page-1",
+          nodes: [{ id: "n1", type: "text", x: 10, y: 10, w: 200, h: 30, text: "Design content" }],
+        },
+      ],
+    } as unknown as Scene;
+    const written = await writeArtifact({
+      database,
+      artifactStore: store,
+      ownerId: owner.userId,
+      bytes: textBytes(canonicalScene(scene)),
+      title: "Design original",
+      kind: "canvas",
+    });
+    assert.equal(written.ok, true, JSON.stringify(written));
+    if (!written.ok) return;
+    const pinned = await createLink(written.value.artifactId, { pinnedRevisionId: written.value.revisionId });
+    const live = await createLink(written.value.artifactId, {});
+    const renamed = await read(
+      `/api/artifacts/${written.value.artifactId}/metadata`,
+      { method: "PATCH", headers: MUTATION, body: JSON.stringify({ title: "Design renamed" }) },
+      owner.cookie,
+    );
+    assert.equal(renamed.status, 200, renamed.text);
+    const pinnedPage = await read(`/share/${pinned.token}`);
+    assert.equal(pinnedPage.status, 200);
+    assert.equal(pinnedPage.text.includes("Design original"), true, "the pinned Design keeps its title");
+    assert.equal(pinnedPage.text.includes("Design renamed"), false);
+    const livePage = await read(`/share/${live.token}`);
+    assert.equal(livePage.status, 200);
+    assert.equal(livePage.text.includes("Design renamed"), true, "the live Design follows the rename");
+  },
+);

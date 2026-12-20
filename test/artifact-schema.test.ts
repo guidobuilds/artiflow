@@ -144,6 +144,11 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["rotatedFromId", false],
       ["showComments", true],
       ["pinnedRevisionId", false],
+      ["tabs", false],
+      ["pinnedRevisions", false],
+      ["pinnedTitle", false],
+      ["downloads", true],
+      ["showGeneration", true],
       ["createdAt", true],
     ],
     artifactComments: [
@@ -845,7 +850,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 38, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 39, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -853,7 +858,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [37, "0037_docs_v2_block_protections"],
+    [38, "0038_public_link_scope"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
