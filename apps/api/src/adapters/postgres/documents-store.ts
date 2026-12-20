@@ -25,6 +25,7 @@ import {
   documentOperations,
   documentSuggestionOps as documentSuggestionRows,
   documentSuggestions,
+  documentTabTrash,
   documentTabs,
 } from "./db/artifact-schema.ts";
 import type { AppDb, Database } from "./db/client.ts";
@@ -172,11 +173,41 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
     deleteTab: ({ artifactId, tabId }) =>
       db.transaction(async (tx) => {
         const tabRows = await tx
-          .select({ tabId: documentTabs.tabId })
+          .select({
+            tabId: documentTabs.tabId,
+            name: documentTabs.name,
+            position: documentTabs.position,
+          })
           .from(documentTabs)
           .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
           .for("update");
         if (tabRows.length === 0) return { deleted: false, storageKeys: [] };
+        const draftRows = await tx
+          .select({
+            seq: documentDrafts.seq,
+            formatVersion: documentDrafts.formatVersion,
+            state: documentDrafts.state,
+            anchors: documentDrafts.anchors,
+            anchorMap: documentDrafts.anchorMap,
+            protectedNodes: documentDrafts.protectedNodes,
+          })
+          .from(documentDrafts)
+          .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
+          .limit(1);
+        const tabRow = tabRows[0]!;
+        const draftRow = draftRows[0];
+        await tx.insert(documentTabTrash).values({
+          artifactId,
+          tabId: tabRow.tabId,
+          name: tabRow.name,
+          position: tabRow.position,
+          formatVersion: draftRow?.formatVersion ?? 1,
+          seq: draftRow?.seq ?? 0,
+          state: draftRow?.state ?? { formatVersion: 1, text: "" },
+          anchors: draftRow?.anchors ?? [],
+          anchorMap: draftRow?.anchorMap ?? {},
+          protectedNodes: draftRow?.protectedNodes ?? [],
+        });
         const revisions = await tx
           .select({ storageKey: artifactRevisions.storageKey })
           .from(artifactRevisions)
@@ -201,6 +232,114 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)));
         return { deleted: true, storageKeys: revisions.map((row) => row.storageKey) };
       }),
+    insertTabWithDraft: async ({ tab, draft }) => {
+      try {
+        return await db.transaction(async (tx) => {
+          const insertedTab = await tx
+            .insert(documentTabs)
+            .values({
+              artifactId: tab.artifactId,
+              tabId: tab.tabId,
+              name: tab.name,
+              position: tab.position,
+              publishedSeq: tab.publishedSeq,
+              currentRevisionId: tab.currentRevisionId,
+            })
+            .onConflictDoNothing({ target: [documentTabs.artifactId, documentTabs.tabId] })
+            .returning({ tabId: documentTabs.tabId });
+          if (insertedTab.length === 0) return { inserted: false };
+          const insertedDraft = await tx
+            .insert(documentDrafts)
+            .values({
+              artifactId: tab.artifactId,
+              tabId: draft.tabId,
+              seq: draft.seq,
+              formatVersion: draft.formatVersion,
+              state: draft.state,
+              anchors: draft.anchors ?? [],
+              anchorMap: draft.anchorMap ?? {},
+              protectedNodes: draft.protectedNodes ?? [],
+              updatedByUserId: null,
+              updatedAt: new Date(),
+            })
+            .onConflictDoNothing({ target: [documentDrafts.artifactId, documentDrafts.tabId] })
+            .returning({ tabId: documentDrafts.tabId });
+          if (insertedDraft.length === 0) throw new Error("draft_conflict");
+          return { inserted: true };
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "draft_conflict") return { inserted: false };
+        throw error;
+      }
+    },
+    listTabTrash: async (artifactId) => {
+      const rows = await db
+        .select({
+          id: documentTabTrash.id,
+          artifactId: documentTabTrash.artifactId,
+          tabId: documentTabTrash.tabId,
+          name: documentTabTrash.name,
+          position: documentTabTrash.position,
+          formatVersion: documentTabTrash.formatVersion,
+          seq: documentTabTrash.seq,
+          deletedAt: documentTabTrash.deletedAt,
+        })
+        .from(documentTabTrash)
+        .where(eq(documentTabTrash.artifactId, artifactId))
+        .orderBy(desc(documentTabTrash.deletedAt), desc(documentTabTrash.id))
+        .limit(20);
+      return rows;
+    },
+    restoreTabFromTrash: async ({ artifactId, trashId, tab }) => {
+      try {
+        return await db.transaction(async (tx) => {
+          const rows = await tx
+            .select()
+            .from(documentTabTrash)
+            .where(and(eq(documentTabTrash.id, trashId), eq(documentTabTrash.artifactId, artifactId)))
+            .limit(1);
+          const trash = rows[0];
+          if (trash === undefined) return { restored: false, reason: "trash_missing" as const };
+          const existing = await tx
+            .select({ tabId: documentTabs.tabId })
+            .from(documentTabs)
+            .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tab.tabId)))
+            .for("update");
+          if (existing.length > 0) return { restored: false, reason: "tab_exists" as const };
+          await tx.insert(documentTabs).values({
+            artifactId: tab.artifactId,
+            tabId: tab.tabId,
+            name: tab.name,
+            position: tab.position,
+            publishedSeq: 0,
+            currentRevisionId: null,
+          });
+          const insertedDraft = await tx
+            .insert(documentDrafts)
+            .values({
+              artifactId,
+              tabId: tab.tabId,
+              seq: 0,
+              formatVersion: trash.formatVersion,
+              state: trash.state,
+              anchors: trash.anchors,
+              anchorMap: trash.anchorMap,
+              protectedNodes: trash.protectedNodes,
+              updatedByUserId: null,
+              updatedAt: new Date(),
+            })
+            .onConflictDoNothing({ target: [documentDrafts.artifactId, documentDrafts.tabId] })
+            .returning({ tabId: documentDrafts.tabId });
+          if (insertedDraft.length === 0) throw new Error("draft_conflict");
+          await tx.delete(documentTabTrash).where(eq(documentTabTrash.id, trashId));
+          return { restored: true as const };
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "draft_conflict")
+          return { restored: false, reason: "tab_exists" as const };
+        throw error;
+      }
+    },
     async readDraft(artifactId, tabId) {
       const rows = await db
         .select({

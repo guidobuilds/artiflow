@@ -931,6 +931,8 @@ export type PublicDocRenderOptions = {
   resolveImage: (image: { sha256: string }) => { kind: "authorized"; src: string } | { kind: "unavailable" };
   resolveInternalRef: (ref: { targetNodeId: string }) => { kind: "link"; href: string } | { kind: "out-of-scope" };
   resolveLink: (linkRef: { href: string }) => { kind: "link"; href?: string } | { kind: "plain" };
+  tabs: readonly { tabId: string; state: DocV2State }[];
+  allowedTabIds: readonly string[];
 };
 
 export async function publicRenderOptionsOf(
@@ -942,10 +944,12 @@ export async function publicRenderOptionsOf(
 ): Promise<PublicDocRenderOptions> {
   const nodeOwner = new Map<string, string>();
   const assets = new Set<string>();
+  const tabs: { tabId: string; state: DocV2State }[] = [];
   for (const tabId of link.allowedTabs) {
     const result =
       tabId === selectedTab ? selectedResult : await resolvePublicLinkTab(deps, link, tabId, { readBytes: true });
     if (!result.ok || result.formatVersion !== 2 || result.doc === undefined) continue;
+    tabs.push({ tabId, state: result.doc });
     const nodeIds = new Set<string>();
     collectDocNodeIds(result.doc, nodeIds);
     for (const nodeId of nodeIds) nodeOwner.set(nodeId, tabId);
@@ -975,5 +979,7 @@ export async function publicRenderOptionsOf(
       if (owner === selectedTab) return { kind: "link", href: `#${nodeId}` };
       return { kind: "link", href: `${base}?tab=${encodeURIComponent(owner)}#${nodeId}` };
     },
+    tabs,
+    allowedTabIds: link.allowedTabs,
   };
 }

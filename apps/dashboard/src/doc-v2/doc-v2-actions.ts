@@ -6,9 +6,11 @@ import {
   isDocV2NodeId,
   validateDocV2State,
   type DocV2Column,
+  type DocV2IndexConfig,
   type DocV2Mark,
   type DocV2State,
 } from "@artiflow/domain/doc-v2";
+import { createDocV2IndexBlock, docV2IndexEntries } from "@artiflow/domain/doc-v2-navigation";
 
 type LooseRecord = Record<string, unknown>;
 type LooseNode = LooseRecord & { type: string; attrs?: LooseRecord; content?: LooseNode[] };
@@ -354,7 +356,7 @@ const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
 export function insertBlockAfter(
   state: DocV2State,
   afterNodeId: string | null,
-  kind: BlockActionKind | "divider" | "table",
+  kind: BlockActionKind | "divider" | "table" | "index",
   options: { replaceEmpty?: boolean } = {},
 ): BlockActionResult {
   const mint = createDocV2NodeMint(state);
@@ -369,7 +371,78 @@ export function insertBlockAfter(
       replace = true;
     } else insertAt = index + 1;
   }
-  const node = buildInsertNode(kind, mint);
+  const node: LooseNode =
+    kind === "index"
+      ? createDocV2IndexBlock({
+          nodeId: mint(),
+          config: { levels: [1, 2, 3], scope: "tab" },
+          entries: docV2IndexEntries(state, { levels: [1, 2, 3], scope: "tab" }),
+          mintNodeId: mint,
+        })
+      : buildInsertNode(kind, mint);
+  const newNodeId = idOf(node);
+  if (replace) blocks.splice(insertAt, 1, node);
+  else blocks.splice(insertAt, 0, node);
+  const result = finish(blocks);
+  return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
+}
+
+export function insertReferenceAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  targetNodeId: string,
+  label: string,
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
+  const blocks = topBlocks(state);
+  let insertAt = blocks.length;
+  if (afterNodeId !== null) {
+    const index = blocks.findIndex((block) => idOf(block) === afterNodeId);
+    insertAt = index === -1 ? blocks.length : index + 1;
+  }
+  const ref = {
+    type: "internalRef",
+    attrs: { nodeId: mint(), targetNodeId, label },
+  };
+  const paragraph = {
+    type: "paragraph",
+    attrs: { nodeId: mint() },
+    content: [ref],
+  };
+  const newNodeId = idOf(paragraph);
+  blocks.splice(insertAt, 0, paragraph);
+  const result = finish(blocks);
+  return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
+}
+
+export function insertIndexAfter(
+  state: DocV2State,
+  afterNodeId: string | null,
+  config: DocV2IndexConfig,
+  options: { replaceEmpty?: boolean; tabs?: readonly { tabId: string; state: DocV2State }[]; tabId?: string } = {},
+): BlockActionResult {
+  const mint = createDocV2NodeMint(state);
+  const blocks = topBlocks(state);
+  let insertAt = blocks.length;
+  let replace = false;
+  if (afterNodeId !== null) {
+    const index = blocks.findIndex((block) => idOf(block) === afterNodeId);
+    if (index === -1) insertAt = blocks.length;
+    else if (options.replaceEmpty === true && isEmptyParagraph(blocks[index])) {
+      insertAt = index;
+      replace = true;
+    } else insertAt = index + 1;
+  }
+  const entries = docV2IndexEntries(state, config, {
+    ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
+    ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
+  });
+  const node: LooseNode = createDocV2IndexBlock({
+    nodeId: mint(),
+    config,
+    entries,
+    mintNodeId: mint,
+  });
   const newNodeId = idOf(node);
   if (replace) blocks.splice(insertAt, 1, node);
   else blocks.splice(insertAt, 0, node);

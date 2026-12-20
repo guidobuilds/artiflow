@@ -4,8 +4,11 @@ import {
   DOC_V2_SCHEMA_VERSION,
   validateDocV2State,
   type DocV2BulletListNode,
+  type DocV2BlockNode,
   type DocV2IndexConfig,
   type DocV2InlineNode,
+  type DocV2ListItemNode,
+  type DocV2ParagraphNode,
   type DocV2State,
 } from "./doc-v2.ts";
 import { applyDocV2Operations, type DocV2Anchor, type DocV2TabOperation } from "./doc-v2-operations.ts";
@@ -48,9 +51,9 @@ export type DocV2OutlineEntry = {
   nodeId: string;
   level: number;
   title: string;
-  /** Path of the heading node relative to the document content. */
+
   path: readonly number[];
-  /** Index of the top-level block that contains the heading. */
+
   topLevelIndex: number;
 };
 
@@ -108,7 +111,7 @@ export type DocV2Section = {
   level: number;
   title: string;
   startIndex: number;
-  /** Exclusive end index in the document's top-level content. */
+
   endIndex: number;
   blockNodeIds: readonly string[];
 };
@@ -175,7 +178,6 @@ const siblingSectionsOf = (sections: readonly DocV2Section[], target: DocV2Secti
   });
 };
 
-/** Target top-level node order after swapping a complete section with its sibling. */
 export function docV2SectionOrderAfterMove(
   state: DocV2State,
   headingNodeId: string,
@@ -203,10 +205,6 @@ export function docV2SectionOrderAfterMove(
   return [...before, ...middle, ...after];
 }
 
-/**
- * Structured B2 operations that move a complete top-level section, preserving node identity.
- * Replaying the operations keeps every moved nodeId and any anchors attached to it.
- */
 export function docV2SectionMoveOperations(
   state: DocV2State,
   headingNodeId: string,
@@ -287,11 +285,6 @@ export type DocV2IndexScopeOptions = {
   tabs?: readonly { tabId: string; state: DocV2State }[];
 };
 
-/**
- * Entries an index block lists. Scope "tab" reads only the provided document;
- * scope "document" reads every supplied tab in order and keeps each heading's nodeId,
- * which is unique across the artifact.
- */
 export function docV2IndexEntries(
   state: DocV2State,
   config: DocV2IndexConfig,
@@ -324,76 +317,59 @@ export type DocV2IndexBlockInput = {
   mintNodeId: () => string;
 };
 
-type MutableListItem = { type: "listItem"; attrs: { nodeId: string }; content: unknown[] };
-type MutableBulletList = {
-  type: "bulletList";
-  attrs: { nodeId: string; index?: DocV2IndexConfig };
-  content: MutableListItem[];
-};
-
-/**
- * Builds the materialised index block. Entries are literal nested bullet lists whose
- * leaves are internalRef nodes pointing at each heading nodeId, so moving or renaming
- * a heading never breaks the reference identity.
- */
 export function createDocV2IndexBlock(input: DocV2IndexBlockInput): DocV2BulletListNode {
-  const root: MutableBulletList = {
+  const root: DocV2BulletListNode = {
     type: "bulletList",
     attrs: { nodeId: input.nodeId, index: { levels: [...input.config.levels], scope: input.config.scope } },
     content: [],
   };
-  let currentList: MutableBulletList = root;
-  let lastItem: MutableListItem | null = null;
-  const stack: { level: number; list: MutableBulletList }[] = [];
+  const stack: { level: number; item: DocV2ListItemNode }[] = [];
+  let currentList: DocV2BulletListNode = root;
   for (const entry of input.entries) {
     while (stack.length > 0 && (stack[stack.length - 1] as { level: number }).level >= entry.level) stack.pop();
-    if (stack.length === 0) {
+    const parent = stack[stack.length - 1];
+    if (parent === undefined) {
       currentList = root;
     } else {
-      const parent = stack[stack.length - 1] as { level: number; list: MutableBulletList; item: MutableListItem };
-      if (parent.item.content.length < 2) {
-        const nested: MutableBulletList = {
+      const last = parent.item.content[parent.item.content.length - 1];
+      if (last !== undefined && last.type === "bulletList") {
+        currentList = last;
+      } else {
+        const nested: DocV2BulletListNode = {
           type: "bulletList",
           attrs: { nodeId: input.mintNodeId() },
           content: [],
         };
         parent.item.content.push(nested);
+        currentList = nested;
       }
-      currentList = parent.item.content[parent.item.content.length - 1] as MutableBulletList;
     }
     const ref: DocV2InlineNode = {
       type: "internalRef",
       attrs: { nodeId: input.mintNodeId(), targetNodeId: entry.nodeId, label: entry.title },
     };
-    const item: MutableListItem = {
+    const paragraph: DocV2ParagraphNode = {
+      type: "paragraph",
+      attrs: { nodeId: input.mintNodeId() },
+      content: [ref],
+    };
+    const item: DocV2ListItemNode = {
       type: "listItem",
       attrs: { nodeId: input.mintNodeId() },
-      content: [
-        {
-          type: "paragraph",
-          attrs: { nodeId: input.mintNodeId() },
-          content: [ref],
-        },
-      ],
+      content: [paragraph],
     };
     currentList.content.push(item);
-    lastItem = item;
-    stack.push({ level: entry.level, list: currentList, item } as {
-      level: number;
-      list: MutableBulletList;
-      item: MutableListItem;
-    });
+    stack.push({ level: entry.level, item });
   }
   if (root.content.length === 0) {
-    root.content.push({
+    const placeholder: DocV2ListItemNode = {
       type: "listItem",
       attrs: { nodeId: input.mintNodeId() },
       content: [{ type: "paragraph", attrs: { nodeId: input.mintNodeId() }, content: [] }],
-    });
+    };
+    root.content.push(placeholder);
   }
-  void lastItem;
-  // SAFETY: the mutable builder above produces exactly bulletList/listItem/paragraph/internalRef shapes.
-  return root as unknown as DocV2BulletListNode;
+  return root;
 }
 
 export function indexConfigOf(node: unknown): DocV2IndexConfig | null {
@@ -418,11 +394,6 @@ export type DocV2InternalRefState = {
   targetTitle?: string;
 };
 
-/**
- * Resolves every internal reference across tabs. References outside the allowed tab
- * set report "out-of-scope" without exposing the owning tab or heading title, so the
- * public renderer cannot leak private tabs.
- */
 export function docV2InternalRefStates(
   tabs: readonly { tabId: string; state: DocV2State }[],
   options: { allowedTabIds?: readonly string[] } = {},
@@ -493,17 +464,17 @@ const inlineTextOf = (inlines: readonly unknown[]): string =>
     })
     .join("");
 
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const findRanges = (haystack: string, needle: string, caseSensitive: boolean): { start: number; end: number }[] => {
   if (needle === "") return [];
-  const source = caseSensitive ? haystack : haystack.toLowerCase();
-  const query = caseSensitive ? needle : needle.toLowerCase();
+  const pattern = new RegExp(escapeRegExp(needle), caseSensitive ? "g" : "gi");
   const ranges: { start: number; end: number }[] = [];
-  let from = 0;
-  for (;;) {
-    const found = source.indexOf(query, from);
-    if (found === -1) break;
-    ranges.push({ start: found, end: found + needle.length });
-    from = found + Math.max(1, needle.length);
+  for (const match of haystack.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    const text = match[0];
+    if (text.length === 0) continue;
+    ranges.push({ start, end: start + text.length });
   }
   return ranges;
 };
@@ -622,7 +593,6 @@ const replaceInTextRuns = (
   return { content: out, count: consumed.size };
 };
 
-/** Search and replace every unlocked text match in one validated document. */
 export function replaceAllDocV2(state: DocV2State, input: DocV2ReplaceInput): DocV2ReplaceResult {
   if (input.query === "") return { ok: false, reason: "empty_query" };
   const caseSensitive = input.caseSensitive === true;
@@ -697,10 +667,6 @@ export type DocV2TabsReplaceValue = {
 
 export type DocV2TabsReplaceResult = { ok: true; value: DocV2TabsReplaceValue } | { ok: false; reason: string };
 
-/**
- * Replaces across every tab as one all-or-nothing result (so a caller can record a
- * single undo step). Locked blocks are skipped per tab and reported.
- */
 export function replaceAllDocV2Tabs(
   tabs: readonly DocV2TabSearchReplace[],
   input: Omit<DocV2ReplaceInput, "lockedNodeIds">,
@@ -729,21 +695,34 @@ export function replaceAllDocV2Tabs(
   return { ok: true, value: { tabs: nextTabs, replacements, skippedLocked, affectedTabIds: affected } };
 }
 
-/** Clones a document assigning fresh unique nodeIds to every node (used to duplicate a tab). */
 export function cloneDocV2WithFreshIds(
   state: DocV2State,
   mintNodeId: () => string,
 ): { ok: true; value: DocV2State } | { ok: false; reason: string } {
   const copy = clone(state.doc) as LooseNode;
-  const rewrite = (node: unknown): void => {
+  const idMap = new Map<string, string>();
+  const assign = (node: unknown): void => {
     if (!isLooseNode(node)) return;
     if (node.attrs !== undefined && typeof node.attrs.nodeId === "string") {
-      node.attrs = { ...node.attrs, nodeId: mintNodeId() };
+      const previous = node.attrs.nodeId;
+      const next = mintNodeId();
+      idMap.set(previous, next);
+      node.attrs = { ...node.attrs, nodeId: next };
     }
     if (!Array.isArray(node.content)) return;
-    for (const child of node.content) rewrite(child);
+    for (const child of node.content) assign(child);
   };
-  rewrite(copy);
+  assign(copy);
+  const rewriteRefs = (node: unknown): void => {
+    if (!isLooseNode(node)) return;
+    if (node.type === "internalRef" && node.attrs !== undefined && typeof node.attrs.targetNodeId === "string") {
+      const mapped = idMap.get(node.attrs.targetNodeId);
+      if (mapped !== undefined) node.attrs = { ...node.attrs, targetNodeId: mapped };
+    }
+    if (!Array.isArray(node.content)) return;
+    for (const child of node.content) rewriteRefs(child);
+  };
+  rewriteRefs(copy);
   const validated = validateDocV2State({
     formatVersion: DOC_V2_FORMAT_VERSION,
     kind: DOC_V2_KIND,
@@ -751,4 +730,100 @@ export function cloneDocV2WithFreshIds(
   });
   if (!validated.ok) return { ok: false, reason: validated.error.reason };
   return { ok: true, value: validated.value };
+}
+
+const indexSignature = (entries: readonly { nodeId: string; title: string; level: number }[]): string => {
+  const shape: [string, string, number][] = [];
+  const stack: number[] = [];
+  for (const entry of entries) {
+    while (stack.length > 0 && (stack[stack.length - 1] as number) >= entry.level) stack.pop();
+    const depth = stack.length;
+    stack.push(entry.level);
+    shape.push([entry.nodeId, entry.title, depth]);
+  }
+  return JSON.stringify(shape);
+};
+
+const materializedIndexSignature = (node: LooseNode): string => {
+  const shape: [string, string, number][] = [];
+  const visit = (block: LooseNode, depth: number): void => {
+    if (!Array.isArray(block.content)) return;
+    for (const rawItem of block.content) {
+      if (!isLooseNode(rawItem) || !Array.isArray(rawItem.content)) continue;
+      for (const child of rawItem.content) {
+        if (!isLooseNode(child)) continue;
+        if (child.type === "bulletList") {
+          visit(child, depth + 1);
+          continue;
+        }
+        if (child.type !== "paragraph" || !Array.isArray(child.content)) continue;
+        for (const inline of child.content) {
+          if (!isLooseNode(inline) || inline.type !== "internalRef") continue;
+          shape.push([
+            typeof inline.attrs?.targetNodeId === "string" ? inline.attrs.targetNodeId : "",
+            typeof inline.attrs?.label === "string" ? inline.attrs.label : "",
+            depth,
+          ]);
+        }
+      }
+    }
+  };
+  visit(node, 0);
+  return JSON.stringify(shape);
+};
+
+let localIdCounter = 0;
+const mintLocalId = (): string => {
+  localIdCounter += 1;
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === "function") globalThis.crypto.getRandomValues(bytes);
+  else for (let index = 0; index < bytes.length; index += 1) bytes[index] = (localIdCounter + index * 31) & 0xff;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `n_${hex}`;
+};
+
+const collectIdsInOrder = (node: LooseNode, out: string[]): void => {
+  if (node.attrs !== undefined && typeof node.attrs.nodeId === "string") out.push(node.attrs.nodeId);
+  if (!Array.isArray(node.content)) return;
+  for (const child of node.content) if (isLooseNode(child)) collectIdsInOrder(child, out);
+};
+
+export function refreshDocV2IndexBlocks(
+  state: DocV2State,
+  options: DocV2IndexScopeOptions = {},
+): { value: DocV2State; changed: boolean } | { error: string } {
+  let changed = false;
+  const refreshBlock = (block: DocV2BlockNode): DocV2BlockNode => {
+    if (!isLooseNode(block) || block.type !== "bulletList") return block;
+    const config = indexConfigOf(block);
+    if (config === null) return block;
+    const entries = docV2IndexEntries(state, config, options);
+    if (materializedIndexSignature(block) === indexSignature(entries)) return block;
+    const existingIds: string[] = [];
+    collectIdsInOrder(block, existingIds);
+    const ownId = nodeIdOf(block);
+    const pool = existingIds.filter((value) => value !== ownId);
+    let cursor = 0;
+    const mint = (): string => {
+      const reused = pool[cursor];
+      cursor += 1;
+      if (reused !== undefined) return reused;
+      let candidate = mintLocalId();
+      while (existingIds.includes(candidate)) candidate = mintLocalId();
+      existingIds.push(candidate);
+      return candidate;
+    };
+    const rebuilt = createDocV2IndexBlock({ nodeId: ownId ?? mint(), config, entries, mintNodeId: mint });
+    changed = true;
+    return rebuilt;
+  };
+  const content = state.doc.content.map((block) => refreshBlock(block));
+  if (!changed) return { value: state, changed: false };
+  const validated = validateDocV2State({
+    formatVersion: DOC_V2_FORMAT_VERSION,
+    kind: DOC_V2_KIND,
+    doc: { ...state.doc, content },
+  });
+  if (!validated.ok) return { error: validated.error.reason };
+  return { value: validated.value, changed: true };
 }

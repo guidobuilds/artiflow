@@ -58,7 +58,9 @@ const textOf = (node: LooseNode): string => {
 };
 
 export function linkedHeadingTitle(state: DocV2State): { nodeId: string; text: string } | null {
-  const first = loose((state.doc.content ?? [])[0]);
+  const content = state.doc.content ?? [];
+  if (content.length === 0) return null;
+  const first = loose(content[0]);
   if (first.type !== "heading") return null;
   const attrs = first.attrs ?? {};
   if (attrs.level !== 1 || attrs.titleLink !== true || typeof attrs.nodeId !== "string") return null;

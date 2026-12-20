@@ -12,6 +12,7 @@ import {
   cloneDocV2WithFreshIds,
   createDocV2IndexBlock,
   docV2IndexEntries,
+  refreshDocV2IndexBlocks,
   docV2InternalRefStates,
   docV2Outline,
   docV2Section,
@@ -24,6 +25,7 @@ import {
 } from "@artiflow/domain/doc-v2-navigation";
 import { editorJsonToDocV2State, docV2StateToEditorJson } from "@artiflow/domain/doc-v2-editor";
 import { applyDocV2Operations } from "@artiflow/domain/doc-v2-operations";
+import { renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -285,7 +287,7 @@ test("search finds matches across blocks, respects locks and replaces in one val
   if (!replaced.ok) return;
   assert.equal(replaced.value.replacements, 4);
   assert.equal(replaced.value.skippedLocked, 1);
-  assert.deepEqual(replaced.value.affectedNodeIds.sort(), [id(1), id(2)].sort());
+  assert.deepEqual([...replaced.value.affectedNodeIds].sort(), [id(1), id(2)].sort());
   const text = (nodeId: string): string =>
     JSON.stringify(replaced.value.state.doc.content.find((node) => node.attrs.nodeId === nodeId));
   assert.ok(text(id(1)).includes("Roadmap and Roadmap"));
@@ -374,4 +376,115 @@ test("duplicating a document keeps content and gives every node a fresh id", () 
     docV2Outline(result.value).map((entry) => [entry.level, entry.title]),
     docV2Outline(state).map((entry) => [entry.level, entry.title]),
   );
+});
+
+test("rendered document index follows headings dynamically and hides tabs outside the allowed set", () => {
+  const main = okState([
+    heading(id(1), 1, "Main title"),
+    indexBlock(id(2), [1, 2], "document"),
+    heading(id(3), 2, "Main section"),
+  ]);
+  const privateTab = okState([heading(id(4), 1, "Private plan")]);
+  const render = renderDocV2Reading(main, {
+    tabId: "main",
+    tabs: [
+      { tabId: "main", state: main },
+      { tabId: "private", state: privateTab },
+    ],
+    allowedTabIds: ["main"],
+  });
+  assert.equal(render.ok, true);
+  if (!render.ok) return;
+  assert.ok(render.value.html.includes("Main title"));
+  assert.ok(render.value.html.includes("Main section"));
+  assert.ok(!render.value.html.includes("Private plan"));
+  assert.ok(!render.value.html.includes(id(4)));
+  const block = render.value.model.blocks.find((entry) => entry.kind === "index");
+  assert.ok(block !== undefined && block.kind === "index");
+  if (block?.kind === "index") {
+    assert.deepEqual(
+      block.entries.map((entry) => [entry.nodeId, entry.level, entry.label]),
+      [
+        [id(1), 1, "Main title"],
+        [id(3), 2, "Main section"],
+      ],
+    );
+  }
+  const all = renderDocV2Reading(main, {
+    tabId: "main",
+    tabs: [
+      { tabId: "main", state: main },
+      { tabId: "private", state: privateTab },
+    ],
+    allowedTabIds: ["main", "private"],
+    resolveInternalRef: (ref) => {
+      if (ref.targetNodeId === id(4)) return { kind: "link", href: "/share/t?tab=private#n4" };
+      return ref.targetNodeId === id(1) || ref.targetNodeId === id(3)
+        ? { kind: "link", href: `#${ref.targetNodeId}` }
+        : { kind: "out-of-scope" };
+    },
+  });
+  assert.equal(all.ok, true);
+  if (!all.ok) return;
+  assert.ok(all.value.html.includes("Private plan"));
+  assert.ok(all.value.html.includes('href="/share/t?tab=private#n4"'));
+});
+
+test("duplicating a tab remaps internal references to the copied heading ids", () => {
+  let next = 500;
+  const mint = (): string => id(next++);
+  const state = okState([
+    heading(id(1), 1, "Title"),
+    {
+      type: "paragraph",
+      attrs: { nodeId: id(2) },
+      content: [{ type: "internalRef", attrs: { nodeId: id(3), targetNodeId: id(1), label: "Title" } }],
+    },
+  ]);
+  const cloned = cloneDocV2WithFreshIds(state, mint);
+  assert.equal(cloned.ok, true);
+  if (!cloned.ok) return;
+  const newHeading = cloned.value.doc.content[0]!;
+  const ref = JSON.stringify(cloned.value.doc.content[1]);
+  assert.ok(ref.includes(newHeading.attrs.nodeId));
+  assert.ok(!ref.includes(`"targetNodeId":"${id(1)}"`), "internal reference no longer targets the source tab");
+});
+
+test("materialised index blocks refresh from headings while keeping node ids stable", () => {
+  let next = 800;
+  const mint = (): string => id(next++);
+  const entries = docV2IndexEntries(okState([heading(id(1), 1, "Before"), heading(id(2), 2, "Section")]), {
+    levels: [1, 2],
+    scope: "tab",
+  });
+  const block = createDocV2IndexBlock({
+    nodeId: id(700),
+    config: { levels: [1, 2], scope: "tab" },
+    entries,
+    mintNodeId: mint,
+  });
+  const oldState = okState([heading(id(1), 1, "Before"), block, heading(id(2), 2, "Section")]);
+  const rebuilt = okState([heading(id(1), 1, "After"), block, heading(id(2), 2, "Section")]);
+  const unchanged = refreshDocV2IndexBlocks(oldState, { tabId: "main" });
+  assert.equal("changed" in unchanged && unchanged.changed, false);
+  const refreshed = refreshDocV2IndexBlocks(rebuilt, { tabId: "main" });
+  assert.equal("value" in refreshed && refreshed.changed, true);
+  if (!("value" in refreshed)) return;
+  const refreshedBlock = refreshed.value.doc.content[1];
+  assert.equal(refreshedBlock?.attrs.nodeId, id(700));
+  assert.ok(JSON.stringify(refreshedBlock).includes("After"));
+  assert.ok(!JSON.stringify(refreshedBlock).includes("Before"));
+  const again = refreshDocV2IndexBlocks(refreshed.value, { tabId: "main" });
+  assert.equal("changed" in again && again.changed, false);
+});
+
+test("an index whose first heading is deeper than a later heading still renders every entry", () => {
+  const main = okState([heading(id(1), 3, "Deep"), heading(id(2), 2, "Shallower"), indexBlock(id(3), [2, 3], "tab")]);
+  const render = renderDocV2Reading(main, { tabId: "main" });
+  assert.equal(render.ok, true);
+  if (!render.ok) return;
+  assert.ok(render.value.html.includes("Deep"));
+  assert.ok(render.value.html.includes("Shallower"));
+  const links = render.value.html.match(/class="doc-index-link"/g) ?? [];
+  assert.equal(links.length, 2);
 });

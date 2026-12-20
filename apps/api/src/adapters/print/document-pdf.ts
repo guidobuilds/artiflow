@@ -1,5 +1,9 @@
 import type { VersionedDocumentContent } from "@artiflow/domain/doc-readers";
-import { renderDocV2HtmlDocument, type DocV2ReadingRenderOptions } from "@artiflow/domain/doc-v2-render";
+import {
+  renderDocV2HtmlDocument,
+  type DocV2ReadingBuildOptions,
+  type DocV2ReadingRenderOptions,
+} from "@artiflow/domain/doc-v2-render";
 import { renderPrintHtml, withoutPendingBlocks } from "@artiflow/domain/document-export";
 
 import { HTML_PDF_LIMITS, HtmlPdfError, type HtmlPdfPrinter } from "./client.ts";
@@ -10,6 +14,8 @@ export type DocumentPdfHtmlInput = {
   readonly resolveImage?: DocV2ReadingRenderOptions["resolveImage"];
   readonly resolveInternalRef?: DocV2ReadingRenderOptions["resolveInternalRef"];
   readonly resolveLink?: DocV2ReadingRenderOptions["resolveLink"];
+  readonly tabs?: DocV2ReadingBuildOptions["tabs"];
+  readonly allowedTabIds?: DocV2ReadingBuildOptions["allowedTabIds"];
 };
 
 export type DocumentPdfHtmlResult =
@@ -41,6 +47,8 @@ export function renderDocumentHtmlForPrint(input: DocumentPdfHtmlInput): Documen
     ...(input.resolveImage === undefined ? {} : { resolveImage: input.resolveImage }),
     ...(input.resolveInternalRef === undefined ? {} : { resolveInternalRef: input.resolveInternalRef }),
     ...(input.resolveLink === undefined ? {} : { resolveLink: input.resolveLink }),
+    ...(input.tabs === undefined ? {} : { tabs: input.tabs }),
+    ...(input.allowedTabIds === undefined ? {} : { allowedTabIds: input.allowedTabIds }),
   });
   if (!rendered.ok) {
     return {

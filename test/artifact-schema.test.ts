@@ -38,6 +38,7 @@ const TABLES = [
   "artifactComments",
   "documentOperations",
   "documentTabs",
+  "documentTabTrash",
   "documentDrafts",
   "documentV2Requests",
   "documentConversionMaps",
@@ -226,6 +227,21 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["currentRevisionId", false],
       ["createdAt", true],
     ],
+    documentTabTrash: [
+      ["id", true],
+      ["artifactId", true],
+      ["tabId", true],
+      ["name", true],
+      ["position", true],
+      ["formatVersion", true],
+      ["seq", true],
+      ["state", true],
+      ["anchors", true],
+      ["anchorMap", true],
+      ["protectedNodes", true],
+      ["deletedAt", true],
+      ["deletedByUserId", false],
+    ],
     documentBlocks: [
       ["artifactId", true],
       ["tabId", true],
@@ -374,6 +390,7 @@ test("owner, artifact and upload references cascade to their parents", () => {
     artifactAssets: ["artifactId", "artifacts", "id"],
     documentOperations: ["artifactId", "artifacts", "id"],
     documentTabs: ["artifactId", "artifacts", "id"],
+    documentTabTrash: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
     documentV2Requests: ["artifactId", "artifacts", "id"],
     documentConversionMaps: ["artifactId", "artifacts", "id"],
@@ -850,7 +867,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 39, "the journal chains every migration, the branch's included");
+  assert.equal(journal.entries.length, 40, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
@@ -858,7 +875,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   );
   assert.deepEqual(
     [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [38, "0038_public_link_scope"],
+    [39, "0039_docs_v2_tab_trash"],
     "the new migration is the last entry",
   );
   assert.deepEqual(
@@ -1317,4 +1334,15 @@ test("the 0036 migration hardens docs v2 provenance, kind and map checks without
     false,
     "constraint hardening only, no data migration",
   );
+});
+
+test("the 0039 migration only adds the tab trash table, its keys and its index", () => {
+  const sql0039 = readFileSync(new URL("0039_docs_v2_tab_trash.sql", drizzleDir), "utf8");
+  const statements = statementsOf(sql0039);
+  assert.equal(statements.length, 4);
+  assert.ok(statements[0]?.startsWith('CREATE TABLE "documentTabTrash" ('));
+  assert.ok(statements[1]?.includes('ALTER TABLE "documentTabTrash" ADD CONSTRAINT'));
+  assert.ok(statements[2]?.includes('ALTER TABLE "documentTabTrash" ADD CONSTRAINT'));
+  assert.ok(statements[3]?.startsWith('CREATE INDEX "documentTabTrash_artifactId_deletedAt_idx"'));
+  assert.equal(/^(DROP|DELETE|UPDATE|INSERT|TRUNCATE)\b/i.test(sql0039), false);
 });

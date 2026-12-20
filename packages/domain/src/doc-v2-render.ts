@@ -10,6 +10,7 @@ import {
   type DocV2State,
   type DocV2ValidationError,
 } from "./doc-v2.ts";
+import { docV2IndexEntries, indexConfigOf } from "./doc-v2-navigation.ts";
 
 export const DOC_V2_READING_KIND = "doc-v2-reading";
 export const DOC_V2_READING_CLASS = "docv2";
@@ -59,7 +60,21 @@ export type DocV2ReadingTableRow = {
   cells: readonly DocV2ReadingTableCell[];
 };
 
+export type DocV2ReadingIndexEntry = {
+  nodeId: string;
+  level: number;
+  label: string;
+  tabId?: string;
+};
+
 export type DocV2ReadingBlock =
+  | {
+      kind: "index";
+      nodeId: string;
+      levels: readonly number[];
+      scope: "tab" | "document";
+      entries: readonly DocV2ReadingIndexEntry[];
+    }
   | { kind: "paragraph"; nodeId: string; inlines: readonly DocV2ReadingInline[] }
   | { kind: "heading"; nodeId: string; level: number; inlines: readonly DocV2ReadingInline[] }
   | { kind: "blockquote"; nodeId: string; blocks: readonly DocV2ReadingBlock[] }
@@ -109,6 +124,8 @@ export type DocV2ReadingDocument = {
 export type DocV2ReadingBuildOptions = {
   limits?: Partial<DocV2Limits>;
   tabId?: string;
+  tabs?: readonly { tabId: string; state: DocV2State }[];
+  allowedTabIds?: readonly string[];
 };
 
 export type DocV2ReadingBuildResult =
@@ -273,7 +290,7 @@ const safeImageSource = (src: string, mode: DocV2ReadingRenderMode): string | nu
   return null;
 };
 
-const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
+const buildDocument = (state: DocV2State, options: DocV2ReadingBuildOptions): DocV2ReadingDocument => {
   const nodeIds: string[] = [];
   const assets: DocV2ReadingAsset[] = [];
   const internalRefs: DocV2ReadingInternalRef[] = [];
@@ -313,6 +330,32 @@ const buildDocument = (state: DocV2State): DocV2ReadingDocument => {
 
   const blockOf = (node: DocV2BlockNode): DocV2ReadingBlock => {
     const nodeId = register(node.attrs.nodeId);
+    const indexConfig = indexConfigOf(node);
+    if (indexConfig !== null) {
+      const allowed = options.allowedTabIds === undefined ? null : new Set(options.allowedTabIds);
+      const tabs =
+        options.tabs === undefined
+          ? [{ tabId: options.tabId ?? "main", state }]
+          : options.tabs.filter((tab) => allowed === null || allowed.has(tab.tabId));
+      const entries = docV2IndexEntries(state, indexConfig, {
+        ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
+        ...(options.tabs === undefined ? {} : { tabs }),
+      });
+      return {
+        kind: "index",
+        nodeId,
+        levels: indexConfig.levels,
+        scope: indexConfig.scope,
+        entries: entries
+          .filter((entry) => entry.tabId === undefined || allowed === null || allowed.has(entry.tabId))
+          .map((entry) => ({
+            nodeId: entry.nodeId,
+            level: entry.level,
+            label: entry.title,
+            ...(entry.tabId === undefined ? {} : { tabId: entry.tabId }),
+          })),
+      };
+    }
     if (node.type === "paragraph") return { kind: "paragraph", nodeId, inlines: inlinesOf(node.content) };
     if (node.type === "heading")
       return { kind: "heading", nodeId, level: node.attrs.level, inlines: inlinesOf(node.content) };
@@ -413,7 +456,7 @@ export function buildDocV2ReadingModel(
     ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
   });
   if (!validated.ok) return validated;
-  return { ok: true, value: buildDocument(validated.value) };
+  return { ok: true, value: buildDocument(validated.value, options) };
 }
 
 type RenderContext = {
@@ -507,7 +550,64 @@ const renderImage = (block: Extract<DocV2ReadingBlock, { kind: "image" }>, ctx: 
   return `<figure${nodeAttrs(block.nodeId)} class="doc-image doc-align-${alignment}" data-image-state="authorized"><img src="${escapeHtml(src)}" alt="${escapeHtml(block.alt)}"${width}>${caption}</figure>`;
 };
 
+const indexEntryHtml = (entry: DocV2ReadingIndexEntry, ctx: RenderContext): string => {
+  const ref: DocV2ReadingInternalRef = {
+    kind: "internalRef",
+    nodeId: entry.nodeId,
+    targetNodeId: entry.nodeId,
+    label: entry.label,
+  };
+  const explicit = ctx.options.resolveInternalRef?.(ref);
+  const decision: DocV2ReadingRefDecision =
+    explicit ?? (ctx.nodeIds.has(entry.nodeId) ? { kind: "link", href: `#${entry.nodeId}` } : { kind: "missing" });
+  if (decision.kind === "link") {
+    const target = safeLinkTarget(decision.href ?? `#${entry.nodeId}`, ctx.mode);
+    if (target !== null)
+      return `<a class="doc-index-link" href="${escapeHtml(target)}" data-index-target="${entry.nodeId}" data-ref-state="resolved">${escapeHtml(entry.label)}</a>`;
+    return `<span class="doc-index-label doc-ref-broken" data-ref-state="missing">${escapeHtml(entry.label)}</span>`;
+  }
+  if (decision.kind === "out-of-scope") {
+    return `<span class="doc-index-label doc-ref-unavailable" data-ref-state="out-of-scope">${escapeHtml(entry.label)}</span>`;
+  }
+  return `<span class="doc-index-label doc-ref-broken" data-ref-state="${decision.kind}">${escapeHtml(entry.label)}</span>`;
+};
+
+const renderIndexTree = (
+  entries: readonly DocV2ReadingIndexEntry[],
+  start: number,
+  level: number,
+  ctx: RenderContext,
+): { html: string; next: number } => {
+  const items: string[] = [];
+  let index = start;
+  while (index < entries.length) {
+    const entry = entries[index] as DocV2ReadingIndexEntry;
+    if (entry.level < level) break;
+    index += 1;
+    let nested = "";
+    const following = entries[index];
+    if (following !== undefined && following.level > entry.level) {
+      const child = renderIndexTree(entries, index, following.level, ctx);
+      nested = child.html === "" ? "" : `<ul class="doc-index">${child.html}</ul>`;
+      index = child.next;
+    }
+    items.push(
+      `<li class="doc-index-item" data-index-level="${entry.level}">${indexEntryHtml(entry, ctx)}${nested}</li>`,
+    );
+  }
+  return { html: items.join(""), next: index };
+};
+
+const renderIndex = (block: Extract<DocV2ReadingBlock, { kind: "index" }>, ctx: RenderContext): string => {
+  if (block.entries.length === 0) {
+    return `<nav${nodeAttrs(block.nodeId)} class="doc-index doc-index-empty" data-index-scope="${block.scope}"></nav>`;
+  }
+  const rootLevel = Math.min(...block.entries.map((entry) => entry.level));
+  return `<nav${nodeAttrs(block.nodeId)} class="doc-index" data-index-scope="${block.scope}"><ul class="doc-index">${renderIndexTree(block.entries, 0, rootLevel, ctx).html}</ul></nav>`;
+};
+
 const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
+  if (block.kind === "index") return renderIndex(block, ctx);
   if (block.kind === "paragraph") return `<p${nodeAttrs(block.nodeId)}>${renderInlines(block.inlines, ctx)}</p>`;
   if (block.kind === "heading") {
     const tag = `h${block.level}`;

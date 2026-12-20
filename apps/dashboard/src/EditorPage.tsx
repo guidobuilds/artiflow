@@ -249,7 +249,9 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   const keepRetained =
     result === undefined || result.ok || (result.code !== REVISION_NOT_FOUND_CODE && result.code !== "wrong_kind");
   const document = keepRetained ? retainedDocument : null;
-  const docV2 = document !== null && pinnedRevision === null && isDocV2Document(document) ? document : null;
+  const switched = documentQuery.isPlaceholderData;
+  const docV2 =
+    document !== null && !switched && pinnedRevision === null && isDocV2Document(document) ? document : null;
   const legacyDocument = document !== null && !isDocV2Document(document) ? document : null;
   const mode = editorRevisionMode({ kind: document?.kind ?? "", canEdit, pinnedRevision });
   if (document !== null && isDocV2Document(document)) {
@@ -261,7 +263,6 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   const currentRevisionId = detail?.revision?.id ?? null;
   const currentRevisionNumber = detail?.revision?.revisionNumber ?? null;
   const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
-  const switched = documentQuery.isPlaceholderData;
   const failure = result !== undefined && !result.ok ? result : null;
   const particular =
     failure !== null &&

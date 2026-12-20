@@ -16,7 +16,8 @@ import { Plugin, PluginKey, type Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 
-import { validateDocV2State, type DocV2Mark, type DocV2State } from "@artiflow/domain/doc-v2";
+import { validateDocV2State, type DocV2IndexConfig, type DocV2Mark, type DocV2State } from "@artiflow/domain/doc-v2";
+import { moveDocV2Section, refreshDocV2IndexBlocks, replaceAllDocV2 } from "@artiflow/domain/doc-v2-navigation";
 import {
   createInitialDocV2State,
   docV2StateToEditorJson,
@@ -51,6 +52,8 @@ import {
   duplicateBlocks,
   formatBlocks,
   insertBlockAfter,
+  insertIndexAfter,
+  insertReferenceAfter,
   moveBlocks,
   moveBlocksToIndex,
   setBlockPlainText,
@@ -70,6 +73,7 @@ import {
   type InsertItemId,
 } from "./doc-v2-controls.ts";
 import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar, useTouchInput } from "./doc-v2-editor-ui.tsx";
+import { DocV2SidePanel, type DocV2ReplaceOutcome } from "./doc-v2-side-panel.tsx";
 import { changeBetween, DocV2LocalHistory, linkedHeadingTitle, type HistoryEntry } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
@@ -382,6 +386,7 @@ export function DocV2EditorPage({
     undo: () => void;
     redo: () => void;
     openLink: () => void;
+    followRef: (targetNodeId: string) => void;
     canEditNow: () => boolean;
     openSlash: (position: { top: number; left: number }) => void;
     slashKey: (event: KeyboardEvent) => boolean;
@@ -392,6 +397,7 @@ export function DocV2EditorPage({
     undo: () => {},
     redo: () => {},
     openLink: () => {},
+    followRef: () => {},
     canEditNow: () => false,
     openSlash: () => {},
     slashKey: () => false,
@@ -415,6 +421,7 @@ export function DocV2EditorPage({
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
   const [gutterTop, setGutterTop] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
+  const [panelOpen, setPanelOpen] = useState(true);
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
   const [slashState, setSlashStateState] = useState<SlashState | null>(null);
   const setSlashState = useCallback((next: SlashState | null): void => {
@@ -549,6 +556,13 @@ export function DocV2EditorPage({
           role: "textbox",
           "aria-multiline": "true",
           spellcheck: "true",
+        },
+        handleClick: (_view: unknown, _pos: number, event: MouseEvent) => {
+          const target = event.target instanceof Element ? event.target.closest("[data-ref-target]") : null;
+          if (target === null) return false;
+          const targetNodeId = target.getAttribute("data-ref-target") ?? "";
+          if (targetNodeId !== "") callbacksRef.current.followRef(targetNodeId);
+          return false;
         },
         handleKeyDown: (
           view: {
@@ -735,6 +749,8 @@ export function DocV2EditorPage({
     ): boolean => {
       const coordinator = coordinatorRef.current;
       if (coordinator === null) return false;
+      const refreshed = refreshDocV2IndexBlocks(next, { tabId });
+      if ("value" in refreshed && refreshed.changed) next = refreshed.value;
       if (options.recordHistoryFrom !== undefined && !historyApplyingRef.current) {
         historyRef.current.record(
           { state: options.recordHistoryFrom, selection: options.selectionBefore ?? null },
@@ -1031,6 +1047,12 @@ export function DocV2EditorPage({
         syncActiveBlockFromEditor(updated, { followHover: true });
         return;
       }
+      let refreshedIndex = false;
+      const withRefreshedIndex = refreshDocV2IndexBlocks(next, { tabId });
+      if ("value" in withRefreshedIndex && withRefreshedIndex.changed) {
+        next = withRefreshedIndex.value;
+        refreshedIndex = true;
+      }
       const previousChange = changeBetween(previous, next);
       const revealsReservation =
         previousChange !== null &&
@@ -1050,6 +1072,7 @@ export function DocV2EditorPage({
         keepGroupHistory: revealsReservation,
       });
       if (accepted) {
+        if (refreshedIndex) patchEditorToState(next, { selectionBefore });
         if (clearedEditorLinkNodeId !== null) {
           applyingEditorRef.current = true;
           try {
@@ -1316,6 +1339,112 @@ export function DocV2EditorPage({
   const insertSlashItem = (kind: InsertItemId): void => {
     setSlashState(null);
     insertWithFocus(activeBlockId, kind);
+  };
+
+  const followRef = useCallback((targetNodeId: string): void => {
+    const current = editorRef.current;
+    if (current === null || current.isDestroyed) return;
+    const found = positionOfNodeId(current, targetNodeId);
+    if (found === null) {
+      setNotice("That reference target is not in this tab.");
+      return;
+    }
+    const element = current.view.dom.querySelector<HTMLElement>(`[data-node-id="${targetNodeId}"]`);
+    element?.scrollIntoView({ block: "center" });
+    focusBlockById(current, targetNodeId);
+  }, []);
+  callbacksRef.current.followRef = followRef;
+
+  const selectHeading = useCallback((nodeId: string): void => {
+    const current = editorRef.current;
+    if (current === null || current.isDestroyed) return;
+    const element = current.view.dom.querySelector<HTMLElement>(`[data-node-id="${nodeId}"]`);
+    element?.scrollIntoView({ block: "center" });
+    focusBlockById(current, nodeId);
+  }, []);
+
+  const moveSection = (headingNodeId: string, direction: "up" | "down"): void => {
+    if (!editableNow) return;
+    const result = moveDocV2Section(localStateRef.current, headingNodeId, direction, { tabId });
+    if (!result.ok) {
+      setNotice(`The section could not be moved (${result.reason}).`);
+      return;
+    }
+    applyTargetState(result.value, captureSelection(editorRef.current));
+  };
+
+  const insertIndex = (config: DocV2IndexConfig): void => {
+    runAction((state) => insertIndexAfter(state, activeBlockId, config, { tabId }), { focusNew: true });
+  };
+
+  const insertReference = (entry: { nodeId: string; title: string }): void => {
+    if (!editableNow) return;
+    const current = editorRef.current;
+    if (current === null || current.isDestroyed) return;
+    const label = entry.title === "" ? "Untitled section" : entry.title;
+    const parentName = current.state.selection.$from.parent.type.name;
+    if (parentName === "paragraph" || parentName === "heading") {
+      const mint = createDocV2NodeMint(localStateRef.current);
+      const inserted = current
+        .chain()
+        .focus()
+        .insertContent({
+          type: "internalRef",
+          attrs: { nodeId: mint(), targetNodeId: entry.nodeId, label },
+        })
+        .run();
+      if (!inserted) setNotice("The reference could not be inserted here.");
+      return;
+    }
+    runAction((state) => insertReferenceAfter(state, activeBlockId, entry.nodeId, label));
+  };
+
+  const replaceGlobally = (input: {
+    query: string;
+    replacement: string;
+    caseSensitive: boolean;
+  }): DocV2ReplaceOutcome => {
+    if (!editableNow) return { error: "read_only" };
+    const result = replaceAllDocV2(localStateRef.current, {
+      query: input.query,
+      replacement: input.replacement,
+      caseSensitive: input.caseSensitive,
+      lockedNodeIds: protectedNodesRef.current,
+    });
+    if (!result.ok) return { error: result.reason };
+    if (result.value.replacements === 0) {
+      return { replacements: 0, skippedLocked: result.value.skippedLocked };
+    }
+    const beforeTitle = linkedHeadingTitle(localStateRef.current);
+    const accepted = applyTargetState(result.value.state, captureSelection(editorRef.current));
+    if (!accepted) return { error: "unsaved" };
+    const afterTitle = linkedHeadingTitle(result.value.state);
+    if (
+      role === "owner" &&
+      beforeTitle !== null &&
+      afterTitle !== null &&
+      beforeTitle.nodeId === afterTitle.nodeId &&
+      beforeTitle.text !== afterTitle.text
+    ) {
+      const nextTitle = afterTitle.text.trim();
+      if (
+        nextTitle !== "" &&
+        nextTitle.length <= ARTIFACT_TITLE_LIMIT &&
+        nextTitle !== displayTitleRef.current.trim()
+      ) {
+        setDocTitle(nextTitle);
+        void renameArtifact(artifactId, nextTitle).then((renamed) => {
+          if (!renamed.ok) {
+            setNotice(renamed.error);
+            return;
+          }
+          setDocTitle(renamed.value.title);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+        });
+      }
+    }
+    return { replacements: result.value.replacements, skippedLocked: result.value.skippedLocked };
   };
 
   const slashKey = useCallback(
@@ -1804,6 +1933,20 @@ export function DocV2EditorPage({
           }
         }}
       />
+      {readOnlyView && !panelOpen ? (
+        <div className="flex justify-end border-b border-line bg-bg px-3 py-1.5">
+          <button
+            type="button"
+            aria-label="Toggle side panel"
+            aria-pressed={panelOpen}
+            className="docv2-secondary-button"
+            onClick={() => setPanelOpen(true)}
+          >
+            <Icon name="list" className="mr-1 inline size-3.5" />
+            Side panel
+          </button>
+        </div>
+      ) : null}
       {readOnlyView ? null : (
         <div className="docv2-toolbar-row sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-bg px-3 py-1.5">
           <DocV2Toolbar
@@ -1822,6 +1965,16 @@ export function DocV2EditorPage({
             onInsert={insertAfterActive}
             returnFocus={editorFocusRef}
           />
+          <button
+            type="button"
+            aria-label="Toggle side panel"
+            aria-pressed={panelOpen}
+            className="docv2-secondary-button ml-auto shrink-0"
+            onClick={() => setPanelOpen((current) => !current)}
+          >
+            <Icon name="list" className="mr-1 inline size-3.5" />
+            Side panel
+          </button>
         </div>
       )}
       {linkOpen && !readOnlyView ? (
@@ -1956,204 +2109,221 @@ export function DocV2EditorPage({
           {notice}
         </div>
       ) : null}
-      <div
-        ref={scrollerRef}
-        className="docv2-editor-scroller flex-1 overflow-y-auto overflow-x-hidden"
-        onPointerMove={onEditorPointerMove}
-      >
-        <div ref={stageRef} className="docv2-stage relative mx-auto my-8 w-full max-w-[840px] px-4 sm:px-[72px]">
-          {dropIndicator !== null ? (
-            <div
-              className="docv2-drop-indicator"
-              data-testid="docv2-drop-indicator"
-              aria-hidden="true"
-              style={{ top: dropIndicator.top } as CSSProperties}
-            />
-          ) : null}
-          {!readOnlyView && gutterTop !== null && gutterBlockId !== null ? (
-            <div className="docv2-gutter" style={{ top: gutterTop } as CSSProperties}>
-              <div className="docv2-gutter-insert">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div
+          ref={scrollerRef}
+          className="docv2-editor-scroller min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
+          onPointerMove={onEditorPointerMove}
+        >
+          <div ref={stageRef} className="docv2-stage relative mx-auto my-8 w-full max-w-[840px] px-4 sm:px-[72px]">
+            {dropIndicator !== null ? (
+              <div
+                className="docv2-drop-indicator"
+                data-testid="docv2-drop-indicator"
+                aria-hidden="true"
+                style={{ top: dropIndicator.top } as CSSProperties}
+              />
+            ) : null}
+            {!readOnlyView && gutterTop !== null && gutterBlockId !== null ? (
+              <div className="docv2-gutter" style={{ top: gutterTop } as CSSProperties}>
+                <div className="docv2-gutter-insert">
+                  <DropdownMenu
+                    label="Insert block below"
+                    side="bottom"
+                    align="start"
+                    className="docv2-scroll-menu"
+                    returnFocus={touchInput ? editorFocusRef : undefined}
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label="Insert block below"
+                        className="docv2-gutter-button"
+                        disabled={disabledReason !== undefined}
+                      >
+                        <Icon name="plus" className="size-4" />
+                      </button>
+                    }
+                  >
+                    {INSERT_ITEMS.map((item) => (
+                      <DropdownMenuItem
+                        key={item.id}
+                        icon={item.icon}
+                        onSelect={() => {
+                          if (disabledReason !== undefined) return;
+                          insertAfterBlock(gutterBlockId, item.id);
+                        }}
+                      >
+                        {item.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenu>
+                </div>
                 <DropdownMenu
-                  label="Insert block below"
+                  label="Block actions"
                   side="bottom"
                   align="start"
                   className="docv2-scroll-menu"
                   returnFocus={touchInput ? editorFocusRef : undefined}
+                  open={handleMenuOpen}
+                  onOpenChange={setHandleMenuOpen}
                   trigger={
                     <button
                       type="button"
-                      aria-label="Insert block below"
-                      className="docv2-gutter-button"
-                      disabled={disabledReason !== undefined}
+                      aria-label={`Block actions: ${gutterLabel}`}
+                      className="docv2-gutter-button docv2-gutter-handle"
+                      data-dragging={dragBlockId === gutterBlockId ? "true" : undefined}
+                      onPointerDown={onHandlePointerDown}
+                      onPointerMove={onHandlePointerMove}
+                      onPointerUp={(event) => onHandlePointerEnd(event, false)}
+                      onPointerCancel={(event) => onHandlePointerEnd(event, true)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setHandleMenuOpen(true);
+                        }
+                      }}
                     >
-                      <Icon name="plus" className="size-4" />
+                      <span aria-hidden="true" className="docv2-grip">
+                        ⋮⋮
+                      </span>
                     </button>
                   }
                 >
-                  {INSERT_ITEMS.map((item) => (
+                  <DropdownMenuItem
+                    icon="check"
+                    onSelect={() => {
+                      if (gutterBlockId !== null) selectBlock(gutterBlockId, false, true);
+                    }}
+                  >
+                    {selectedBlocks.includes(gutterBlockId ?? "") ? "Deselect block" : "Select block"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem icon="chev-up" onSelect={() => moveSelected(-1, gutterTargetIds)}>
+                    Move block up
+                  </DropdownMenuItem>
+                  <DropdownMenuItem icon="chev" onSelect={() => moveSelected(1, gutterTargetIds)}>
+                    Move block down
+                  </DropdownMenuItem>
+                  <DropdownMenuItem icon="copy" onSelect={() => duplicateSelected(gutterTargetIds)}>
+                    Duplicate block
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {STYLE_ITEMS.map((item) => (
                     <DropdownMenuItem
                       key={item.id}
                       icon={item.icon}
-                      onSelect={() => {
-                        if (disabledReason !== undefined) return;
-                        insertAfterBlock(gutterBlockId, item.id);
-                      }}
+                      onSelect={() => convertSelected(item.id, gutterTargetIds)}
                     >
-                      {item.label}
+                      Turn into {item.label}
                     </DropdownMenuItem>
                   ))}
-                </DropdownMenu>
-              </div>
-              <DropdownMenu
-                label="Block actions"
-                side="bottom"
-                align="start"
-                className="docv2-scroll-menu"
-                returnFocus={touchInput ? editorFocusRef : undefined}
-                open={handleMenuOpen}
-                onOpenChange={setHandleMenuOpen}
-                trigger={
-                  <button
-                    type="button"
-                    aria-label={`Block actions: ${gutterLabel}`}
-                    className="docv2-gutter-button docv2-gutter-handle"
-                    data-dragging={dragBlockId === gutterBlockId ? "true" : undefined}
-                    onPointerDown={onHandlePointerDown}
-                    onPointerMove={onHandlePointerMove}
-                    onPointerUp={(event) => onHandlePointerEnd(event, false)}
-                    onPointerCancel={(event) => onHandlePointerEnd(event, true)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        setHandleMenuOpen(true);
-                      }
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem icon="lock" onSelect={() => toggleProtectionForTarget(gutterTargetIds)}>
+                    {gutterProtected ? "Unprotect from MCP edits" : "Protect from MCP edits"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon="trash"
+                    danger
+                    onSelect={() => {
+                      if (gutterBlockId !== null) deleteSelected(gutterTargetIds);
                     }}
                   >
-                    <span aria-hidden="true" className="docv2-grip">
-                      ⋮⋮
-                    </span>
-                  </button>
-                }
-              >
-                <DropdownMenuItem
-                  icon="check"
-                  onSelect={() => {
-                    if (gutterBlockId !== null) selectBlock(gutterBlockId, false, true);
-                  }}
-                >
-                  {selectedBlocks.includes(gutterBlockId ?? "") ? "Deselect block" : "Select block"}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem icon="chev-up" onSelect={() => moveSelected(-1, gutterTargetIds)}>
-                  Move block up
-                </DropdownMenuItem>
-                <DropdownMenuItem icon="chev" onSelect={() => moveSelected(1, gutterTargetIds)}>
-                  Move block down
-                </DropdownMenuItem>
-                <DropdownMenuItem icon="copy" onSelect={() => duplicateSelected(gutterTargetIds)}>
-                  Duplicate block
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {STYLE_ITEMS.map((item) => (
-                  <DropdownMenuItem
-                    key={item.id}
-                    icon={item.icon}
-                    onSelect={() => convertSelected(item.id, gutterTargetIds)}
-                  >
-                    Turn into {item.label}
+                    Delete block
                   </DropdownMenuItem>
-                ))}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem icon="lock" onSelect={() => toggleProtectionForTarget(gutterTargetIds)}>
-                  {gutterProtected ? "Unprotect from MCP edits" : "Protect from MCP edits"}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon="trash"
-                  danger
-                  onSelect={() => {
-                    if (gutterBlockId !== null) deleteSelected(gutterTargetIds);
+                </DropdownMenu>
+              </div>
+            ) : null}
+            {editor === null ? (
+              <p className="text-[14px] text-fg-muted">Loading editor…</p>
+            ) : (
+              <>
+                <BubbleMenu
+                  editor={editor}
+                  options={{
+                    placement: "top",
+                    offset: 8,
+                    flip: { fallbackPlacements: ["bottom"], boundary: scrollerRef.current ?? undefined, padding: 8 },
+                    shift: { boundary: scrollerRef.current ?? undefined, padding: 8 },
+                    scrollTarget: scrollerRef.current ?? undefined,
                   }}
+                  shouldShow={({ from, to, view, state }) =>
+                    editableNow && view.hasFocus() && from < to && state.doc.textBetween(from, to).trim() !== ""
+                  }
                 >
-                  Delete block
-                </DropdownMenuItem>
-              </DropdownMenu>
-            </div>
-          ) : null}
-          {editor === null ? (
-            <p className="text-[14px] text-fg-muted">Loading editor…</p>
-          ) : (
-            <>
-              <BubbleMenu
-                editor={editor}
-                options={{
-                  placement: "top",
-                  offset: 8,
-                  flip: { fallbackPlacements: ["bottom"], boundary: scrollerRef.current ?? undefined, padding: 8 },
-                  shift: { boundary: scrollerRef.current ?? undefined, padding: 8 },
-                  scrollTarget: scrollerRef.current ?? undefined,
+                  <Toolbar
+                    label="Selection actions"
+                    floating
+                    className="gap-0.5 bg-bg-raised p-1"
+                    onMouseDown={(event) => event.preventDefault()}
+                  >
+                    <ToolbarButton
+                      label="Bold"
+                      icon="bold"
+                      pressed={activeTools?.bold === true}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("bold").run())}
+                    />
+                    <ToolbarButton
+                      label="Italic"
+                      icon="italic"
+                      pressed={activeTools?.italic === true}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("italic").run())}
+                    />
+                    <ToolbarButton
+                      label="Strikethrough"
+                      icon="strike"
+                      pressed={activeTools?.strike === true}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("strike").run())}
+                    />
+                    <ToolbarButton
+                      label="Inline code"
+                      icon="code"
+                      pressed={activeTools?.code === true}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("code").run())}
+                    />
+                    <ToolbarButton
+                      label="Link"
+                      icon="link"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={openLinkInEditorState}
+                    />
+                  </Toolbar>
+                </BubbleMenu>
+                <EditorContent editor={editor} />
+              </>
+            )}
+            {slashState !== null && !readOnlyView ? (
+              <DocV2SlashMenu
+                items={slashItems}
+                activeIndex={slashActiveIndex}
+                top={slashState.top}
+                left={slashState.left}
+                onSelect={insertSlashItem}
+                onHover={(index) => {
+                  if (slashStateRef.current !== null) setSlashState({ ...slashStateRef.current, index });
                 }}
-                shouldShow={({ from, to, view, state }) =>
-                  editableNow && view.hasFocus() && from < to && state.doc.textBetween(from, to).trim() !== ""
-                }
-              >
-                <Toolbar
-                  label="Selection actions"
-                  floating
-                  className="gap-0.5 bg-bg-raised p-1"
-                  onMouseDown={(event) => event.preventDefault()}
-                >
-                  <ToolbarButton
-                    label="Bold"
-                    icon="bold"
-                    pressed={activeTools?.bold === true}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runCommand((current) => current.chain().focus().toggleMark("bold").run())}
-                  />
-                  <ToolbarButton
-                    label="Italic"
-                    icon="italic"
-                    pressed={activeTools?.italic === true}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runCommand((current) => current.chain().focus().toggleMark("italic").run())}
-                  />
-                  <ToolbarButton
-                    label="Strikethrough"
-                    icon="strike"
-                    pressed={activeTools?.strike === true}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runCommand((current) => current.chain().focus().toggleMark("strike").run())}
-                  />
-                  <ToolbarButton
-                    label="Inline code"
-                    icon="code"
-                    pressed={activeTools?.code === true}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => runCommand((current) => current.chain().focus().toggleMark("code").run())}
-                  />
-                  <ToolbarButton
-                    label="Link"
-                    icon="link"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={openLinkInEditorState}
-                  />
-                </Toolbar>
-              </BubbleMenu>
-              <EditorContent editor={editor} />
-            </>
-          )}
-          {slashState !== null && !readOnlyView ? (
-            <DocV2SlashMenu
-              items={slashItems}
-              activeIndex={slashActiveIndex}
-              top={slashState.top}
-              left={slashState.left}
-              onSelect={insertSlashItem}
-              onHover={(index) => {
-                if (slashStateRef.current !== null) setSlashState({ ...slashStateRef.current, index });
-              }}
-            />
-          ) : null}
+              />
+            ) : null}
+          </div>
         </div>
+        {panelOpen ? (
+          <DocV2SidePanel
+            artifactId={artifactId}
+            activeTabId={tabId}
+            state={localState}
+            canEdit={editableNow}
+            protectedNodes={protectedNodes}
+            onSelectHeading={selectHeading}
+            onMoveSection={moveSection}
+            onInsertReference={insertReference}
+            onInsertIndex={insertIndex}
+            onReplaceAll={replaceGlobally}
+            onClose={() => setPanelOpen(false)}
+          />
+        ) : null}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import type { BlockActionKind } from "./doc-v2-actions.ts";
 
-export type InsertItemId = BlockActionKind | "divider" | "table";
+export type InsertItemId = BlockActionKind | "divider" | "table" | "index";
 
 export type ControlIcon = "doc" | "text" | "quote" | "list" | "numbers" | "check" | "code" | "grid" | "divider";
 export type InsertItem = { id: InsertItemId; label: string; icon: ControlIcon; hint?: string };
@@ -20,6 +20,7 @@ export const INSERT_ITEMS: ReadonlyArray<InsertItem> = [
   { id: "taskList", label: "Task list", icon: "check" },
   { id: "code", label: "Code block", icon: "code" },
   { id: "table", label: "Table", icon: "grid", hint: "2 × 2 starter table" },
+  { id: "index", label: "Index", icon: "list", hint: "Headings and sections" },
   { id: "divider", label: "Divider", icon: "divider" },
 ];
 
