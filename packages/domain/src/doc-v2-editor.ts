@@ -68,8 +68,8 @@ const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   horizontalRule: ["nodeId"],
   table: ["nodeId", "columns"],
   tableRow: ["nodeId"],
-  tableCell: ["nodeId"],
-  tableHeader: ["nodeId"],
+  tableCell: ["nodeId", "rowSpan", "colSpan"],
+  tableHeader: ["nodeId", "rowSpan", "colSpan"],
   image: ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment"],
   mathInline: ["nodeId", "source"],
   internalRef: ["nodeId", "targetNodeId", "label"],
@@ -423,6 +423,14 @@ export function editorJsonToDocV2State(
         const content = convertBlocks(`${pointer}/content`);
         if (isConversionFailure(content)) return content;
         return { type, attrs: { nodeId: attrs.nodeId, columns }, content };
+      }
+      if (type === "tableCell" || type === "tableHeader") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const cellAttrs: Record<string, unknown> = { nodeId: attrs.nodeId };
+        if (rawAttrs.rowSpan !== undefined) cellAttrs.rowSpan = rawAttrs.rowSpan;
+        if (rawAttrs.colSpan !== undefined) cellAttrs.colSpan = rawAttrs.colSpan;
+        return { type, attrs: cellAttrs, content };
       }
       if (type === "orderedList" || type === "taskItem") {
         const content = convertBlocks(`${pointer}/content`);

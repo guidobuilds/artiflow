@@ -74,6 +74,7 @@ export type DocV2Column = {
   type: DocV2ColumnType;
   formula: string | null;
   alignment?: DocV2ImageAlignment;
+  width?: number;
 };
 
 export type DocV2ImageAlignment = "left" | "center" | "right";
@@ -127,8 +128,9 @@ export type DocV2TableRowNode = {
   attrs: { nodeId: string };
   content: (DocV2TableCellNode | DocV2TableHeaderNode)[];
 };
-export type DocV2TableCellNode = { type: "tableCell"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
-export type DocV2TableHeaderNode = { type: "tableHeader"; attrs: { nodeId: string }; content: DocV2BlockNode[] };
+export type DocV2TableCellAttrs = { nodeId: string; rowSpan?: number; colSpan?: number };
+export type DocV2TableCellNode = { type: "tableCell"; attrs: DocV2TableCellAttrs; content: DocV2BlockNode[] };
+export type DocV2TableHeaderNode = { type: "tableHeader"; attrs: DocV2TableCellAttrs; content: DocV2BlockNode[] };
 export type DocV2TableNode = {
   type: "table";
   attrs: { nodeId: string; columns: DocV2Column[] };
@@ -1001,7 +1003,7 @@ const parseColumns = (
     if (!isPlainObject(rawColumn))
       fail(context, "invalid_attribute", columnPointer, { nodeId: tableNodeId, expected: "column object" });
     const column = rawColumn as Record<string, unknown>;
-    assertAllowedKeys(context, column, ["key", "label", "type", "formula", "alignment"], columnPointer, {
+    assertAllowedKeys(context, column, ["key", "label", "type", "formula", "alignment", "width"], columnPointer, {
       nodeId: tableNodeId,
       reason: "invalid_attribute",
     });
@@ -1074,7 +1076,25 @@ const parseColumns = (
       }
       alignment = column.alignment as DocV2ImageAlignment;
     }
-    columns.push({ key, label, type, formula, ...(alignment === undefined ? {} : { alignment }) });
+    let width: number | undefined;
+    if (column.width !== undefined && column.width !== null) {
+      const rawWidth = column.width;
+      if (!Number.isSafeInteger(rawWidth) || (rawWidth as number) < 24 || (rawWidth as number) > 4_096) {
+        fail(context, "invalid_attribute", pointerOf(columnPointer, "width"), {
+          nodeId: tableNodeId,
+          expected: "integer column width between 24 and 4096",
+        });
+      }
+      width = rawWidth as number;
+    }
+    columns.push({
+      key,
+      label,
+      type,
+      formula,
+      ...(alignment === undefined ? {} : { alignment }),
+      ...(width === undefined ? {} : { width }),
+    });
   }
   for (const [key, entry] of formulas) {
     for (const reference of docV2FormulaReferences(entry.ast)) {
@@ -1112,6 +1132,25 @@ const parseColumns = (
   return { columns, formulas };
 };
 
+const readCellSpan = (
+  context: ValidationContext,
+  attrs: Record<string, unknown>,
+  attrsPointer: string,
+  nodeId: string,
+  limit: number,
+  name: "rowSpan" | "colSpan",
+): number => {
+  const raw = attrs[name];
+  if (raw === undefined) return 1;
+  if (!Number.isSafeInteger(raw) || (raw as number) < 1 || (raw as number) > limit) {
+    fail(context, "invalid_attribute", pointerOf(attrsPointer, name), {
+      nodeId,
+      expected: `integer between 1 and ${limit}`,
+    });
+  }
+  return raw as number;
+};
+
 const parseTable = (
   context: ValidationContext,
   node: Record<string, unknown>,
@@ -1133,11 +1172,14 @@ const parseTable = (
   }
   const rows = rawContent as unknown[];
   assertLimit(context, "maxTableRows", rows.length, contentPointer, nodeId);
+  const occupancy = new Map<string, string>();
   const content = rows.map((row, index) =>
     parseTableRow(context, row, pointerOf(contentPointer, index), depth + 1, tableNesting, {
       columnsCount: columns.length,
+      rowCount: rows.length,
       rowIndex: index,
       tableNodeId: nodeId,
+      occupancy,
     }),
   );
   return { type: "table", attrs: { nodeId, columns }, content };
@@ -1149,7 +1191,13 @@ const parseTableRow = (
   pointer: string,
   depth: number,
   tableNesting: number,
-  options: { columnsCount: number; rowIndex: number; tableNodeId: string },
+  options: {
+    columnsCount: number;
+    rowCount: number;
+    rowIndex: number;
+    tableNodeId: string;
+    occupancy: Map<string, string>;
+  },
 ): DocV2TableRowNode => {
   if (!isPlainObject(raw))
     fail(context, "invalid_content", pointer, { nodeId: options.tableNodeId, expected: "tableRow node" });
@@ -1168,22 +1216,68 @@ const parseTableRow = (
   const { nodeId } = parseAttrs(context, node, pointer, ["nodeId"], true);
   const rawContent = node.content;
   const contentPointer = pointerOf(pointer, "content");
-  if (!Array.isArray(rawContent) || rawContent.length !== options.columnsCount) {
+  if (!Array.isArray(rawContent)) {
     fail(context, "invalid_content", contentPointer, {
       nodeId,
       detail: {
         expectedCells: options.columnsCount,
-        actualCells: Array.isArray(rawContent) ? rawContent.length : null,
+        actualCells: null,
       },
     });
   }
-  const cells = (rawContent as unknown[]).map((cell, index) =>
-    parseTableCell(context, cell, pointerOf(contentPointer, index), depth + 1, tableNesting + 1, {
+  const cells: (DocV2TableCellNode | DocV2TableHeaderNode)[] = [];
+  let cursor = 0;
+  for (const [index, rawCell] of (rawContent as unknown[]).entries()) {
+    const cellPointer = pointerOf(contentPointer, index);
+    while (cursor < options.columnsCount && options.occupancy.has(`${options.rowIndex}:${cursor}`)) cursor += 1;
+    if (cursor >= options.columnsCount) {
+      fail(context, "invalid_content", cellPointer, {
+        nodeId: options.tableNodeId,
+        detail: { expectedColumns: options.columnsCount, row: options.rowIndex, tooManyCells: true },
+      });
+    }
+    const cell = parseTableCell(context, rawCell, cellPointer, depth + 1, tableNesting + 1, {
       rowIndex: options.rowIndex,
-      colIndex: index,
+      colIndex: cursor,
       tableNodeId: options.tableNodeId,
-    }),
-  );
+    });
+    const rowSpan = cell.attrs.rowSpan ?? 1;
+    const colSpan = cell.attrs.colSpan ?? 1;
+    if (cursor + colSpan > options.columnsCount) {
+      fail(context, "invalid_content", cellPointer, {
+        nodeId: cell.attrs.nodeId,
+        detail: { expectedColumns: options.columnsCount, colSpan, startColumn: cursor },
+      });
+    }
+    if (options.rowIndex + rowSpan > options.rowCount) {
+      fail(context, "invalid_content", cellPointer, {
+        nodeId: cell.attrs.nodeId,
+        detail: { expectedRows: options.rowCount, rowSpan, startRow: options.rowIndex },
+      });
+    }
+    for (let row = options.rowIndex; row < options.rowIndex + rowSpan; row += 1) {
+      for (let column = cursor; column < cursor + colSpan; column += 1) {
+        const key = `${row}:${column}`;
+        if (options.occupancy.has(key)) {
+          fail(context, "invalid_content", cellPointer, {
+            nodeId: cell.attrs.nodeId,
+            detail: { gridOverlap: true, row, column },
+          });
+        }
+        options.occupancy.set(key, cell.attrs.nodeId);
+      }
+    }
+    cells.push(cell);
+    cursor += colSpan;
+  }
+  for (let column = 0; column < options.columnsCount; column += 1) {
+    if (!options.occupancy.has(`${options.rowIndex}:${column}`)) {
+      fail(context, "invalid_content", contentPointer, {
+        nodeId: options.tableNodeId,
+        detail: { gridGap: true, row: options.rowIndex, column },
+      });
+    }
+  }
   return { type: "tableRow", attrs: { nodeId }, content: cells };
 };
 
@@ -1217,7 +1311,9 @@ const parseTableCell = (
     });
   }
   assertAllowedKeys(context, node, ["type", "attrs", "content"], pointer);
-  const { nodeId } = parseAttrs(context, node, pointer, ["nodeId"], true);
+  const { attrs, nodeId, attrsPointer } = parseAttrs(context, node, pointer, ["nodeId", "rowSpan", "colSpan"], true);
+  const rowSpan = readCellSpan(context, attrs, attrsPointer, nodeId, context.limits.maxTableRows, "rowSpan");
+  const colSpan = readCellSpan(context, attrs, attrsPointer, nodeId, context.limits.maxTableColumns, "colSpan");
   const rawContent = node.content;
   const contentPointer = pointerOf(pointer, "content");
   if (!Array.isArray(rawContent) || rawContent.length === 0) {
@@ -1226,8 +1322,13 @@ const parseTableCell = (
   const content = (rawContent as unknown[]).map((child, index) =>
     parseBlockNode(context, child, pointerOf(contentPointer, index), depth + 1, tableNesting),
   );
-  if (expectedType === "tableHeader") return { type: "tableHeader", attrs: { nodeId }, content };
-  return { type: "tableCell", attrs: { nodeId }, content };
+  const cellAttrs: DocV2TableCellAttrs = {
+    nodeId,
+    ...(rowSpan > 1 ? { rowSpan } : {}),
+    ...(colSpan > 1 ? { colSpan } : {}),
+  };
+  if (expectedType === "tableHeader") return { type: "tableHeader", attrs: cellAttrs, content };
+  return { type: "tableCell", attrs: cellAttrs, content };
 };
 
 const parseBlockNode = (

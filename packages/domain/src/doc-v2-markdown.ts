@@ -23,6 +23,7 @@ import {
   type DocV2TaskItemNode,
   type DocV2ValidationError,
 } from "./doc-v2.ts";
+import { buildDocV2TableGrid } from "./doc-v2-table-grid.ts";
 import { documentBlocks, type BlockKind, type DocumentBlock } from "./document-operations.ts";
 import { sha256HexOfBytes } from "./sha256.ts";
 
@@ -2018,18 +2019,40 @@ const serializeTable = (node: DocV2TableNode, losses: DocV2ConversionLoss[]): st
         detail: { key: column.key, type: column.type, formula: column.formula },
       });
     }
+    if (column.width !== undefined) {
+      losses.push({
+        nodeId: node.attrs.nodeId,
+        kind: "table_column",
+        reason: "column_width_not_represented_in_gfm",
+        detail: { key: column.key, width: column.width },
+      });
+    }
   }
-  const rows = node.content;
-  const headerRow = rows[0] as DocV2TableRowNode;
-  const headerCells = headerRow.content.map((cell) => flattenCellContent(cell, losses));
+  const grid = buildDocV2TableGrid(node);
+  const cellsGrid: string[][] = Array.from({ length: grid.rowCount }, () =>
+    Array.from({ length: grid.columnCount }, () => ""),
+  );
+  for (const entry of grid.cells) {
+    if (entry.rowSpan > 1 || entry.colSpan > 1) {
+      losses.push({
+        nodeId: entry.nodeId,
+        kind: "table_cell_span",
+        reason: "merged_cells_not_represented_in_gfm",
+        detail: { rowSpan: entry.rowSpan, colSpan: entry.colSpan },
+      });
+    }
+    const row = cellsGrid[entry.rowIndex];
+    if (row !== undefined) {
+      row[entry.columnIndex] = flattenCellContent(entry.cell as DocV2TableCellNode | DocV2TableHeaderNode, losses);
+    }
+  }
+  const headerCells = cellsGrid[0] ?? Array.from({ length: columns.length }, () => "");
   const lines: string[] = [`| ${headerCells.join(" | ")} |`, `| ${columns.map(columnDelimiter).join(" | ")} |`];
-  for (const row of rows.slice(1)) {
-    const cells = row.content.map((cell) => flattenCellContent(cell, losses));
-    lines.push(`| ${cells.join(" | ")} |`);
+  for (const row of cellsGrid.slice(1)) {
+    lines.push(`| ${row.join(" | ")} |`);
   }
   return lines.join("\n");
 };
-
 const serializeListItemContent = (blocks: readonly DocV2BlockNode[], losses: DocV2ConversionLoss[]): string => {
   let out = "";
   for (const [index, block] of blocks.entries()) {

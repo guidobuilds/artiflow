@@ -232,6 +232,30 @@ export type DocV2MoveTableColumnOperation = {
   readonly guards?: readonly DocV2Guard[];
 };
 
+export type DocV2MergeTableCellsOperation = {
+  readonly op: "merge_table_cells";
+  readonly table: DocV2NodeRef;
+  readonly range: {
+    readonly startRowIndex: number;
+    readonly startColumnIndex: number;
+    readonly endRowIndex: number;
+    readonly endColumnIndex: number;
+  };
+  readonly guards?: readonly DocV2Guard[];
+};
+
+export type DocV2SplitTableCellOperation = {
+  readonly op: "split_table_cell";
+  readonly table: DocV2NodeRef;
+  readonly cell: DocV2NodeRef;
+  readonly newCells: readonly {
+    readonly rowIndex: number;
+    readonly columnIndex: number;
+    readonly cell: DocV2TableCellNode;
+  }[];
+  readonly guards?: readonly DocV2Guard[];
+};
+
 export type DocV2TabOperation =
   | DocV2InsertNodesOperation
   | DocV2MoveNodeOperation
@@ -248,7 +272,9 @@ export type DocV2TabOperation =
   | DocV2MoveTableRowOperation
   | DocV2InsertTableColumnOperation
   | DocV2DeleteTableColumnOperation
-  | DocV2MoveTableColumnOperation;
+  | DocV2MoveTableColumnOperation
+  | DocV2MergeTableCellsOperation
+  | DocV2SplitTableCellOperation;
 
 export type DocV2TextBlockNode = DocV2ParagraphNode | DocV2HeadingNode;
 
