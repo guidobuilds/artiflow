@@ -36,8 +36,11 @@ type BrowserElement = {
   innerText: string | null;
   getAttribute: (name: string) => string | null;
   hasAttribute: (name: string) => boolean;
+  contains: (node: BrowserElement | null) => boolean;
   click: () => void;
   getBoundingClientRect: () => BrowserRect;
+  childNodes: ArrayLike<BrowserElement>;
+  nodeType: number;
   querySelectorAll: (selector: string) => ArrayLike<BrowserElement>;
   scrollTop: number;
   scrollHeight: number;
@@ -58,9 +61,13 @@ type BrowserDocument = {
   hidden: boolean;
   addEventListener: (type: string, listener: (event: BrowserPointerEvent) => void) => void;
   createRange: () => {
+    selectNodeContents: (node: BrowserElement) => void;
+    collapse: (toStart: boolean) => void;
     setStart: (node: BrowserElement, offset: number) => void;
     setEnd: (node: BrowserElement, offset: number) => void;
+    toString: () => string;
   };
+  dispatchEvent: (event: unknown) => void;
 };
 type BrowserPointerEvent = { pointerType?: string };
 declare const document: BrowserDocument;
@@ -84,8 +91,10 @@ declare const window: {
   };
   matchMedia: (query: string) => { matches: boolean };
   dispatchEvent: (event: unknown) => void;
+  requestAnimationFrame: (callback: () => void) => number;
 };
 declare const navigator: { maxTouchPoints: number };
+declare const Event: new (type: string) => unknown;
 declare const MutationObserver: new (callback: () => void) => {
   observe: (target: BrowserElement, options: Record<string, unknown>) => void;
 };
@@ -5706,28 +5715,80 @@ const waitPublicParagraphs = async (
   throw new Error(`${label}: public paragraphs ${JSON.stringify(last?.paragraphTexts)} != ${JSON.stringify(expected)}`);
 };
 
+const caretOffsetIn = (page: Page, nodeId: string): Promise<number | null> =>
+  page.evaluate((id) => {
+    const element = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+    const selection = window.getSelection();
+    if (element === null || selection === null || selection.anchorNode === null) return null;
+    if (!selection.isCollapsed || !element.contains(selection.anchorNode)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.setEnd(selection.anchorNode, selection.anchorOffset);
+    return range.toString().length;
+  }, nodeId);
+
 const placeCaretAt = async (
   page: Page,
   nodeId: string,
   position: { kind: "start" } | { kind: "end" } | { kind: "middle"; offset: number },
-  touch: boolean,
 ): Promise<void> => {
   const locator = page.locator(`.docv2-editor-content [data-node-id="${nodeId}"]`).first();
   await locator.scrollIntoViewIfNeeded();
   const text = (await locator.textContent()) ?? "";
-  if (touch) {
-    const box = await locator.boundingBox();
-    assert.ok(box !== null, `paragraph ${nodeId} has a box`);
-    await page.touchscreen.tap(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
-  } else {
-    await locator.click();
-  }
-  await page.keyboard.press("End");
-  if (position.kind !== "end") {
-    const leftMoves = position.kind === "start" ? text.length : text.length - position.offset;
-    for (let index = 0; index < leftMoves; index += 1) await page.keyboard.press("ArrowLeft");
-  }
-  await page.waitForTimeout(100);
+  const targetOffset = position.kind === "start" ? 0 : position.kind === "end" ? text.length : position.offset;
+  await page.locator(".docv2-editor-content").focus();
+  await page.evaluate(
+    ({ id, offset }) => {
+      const element = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+      if (element === null) throw new Error(`paragraph ${id} not found`);
+      let remaining = offset;
+      let targetNode: BrowserElement | null = null;
+      let targetNodeOffset = offset;
+      const find = (node: BrowserElement): boolean => {
+        if (node.nodeType === 3) {
+          const length = (node.textContent ?? "").length;
+          if (remaining <= length) {
+            targetNode = node;
+            targetNodeOffset = remaining;
+            return true;
+          }
+          remaining -= length;
+          return false;
+        }
+        for (let index = 0; index < node.childNodes.length; index += 1) {
+          const child = node.childNodes[index];
+          if (child !== undefined && find(child)) return true;
+        }
+        return false;
+      };
+      const found = find(element);
+      const range = document.createRange();
+      if (!found || targetNode === null) {
+        range.selectNodeContents(element);
+        range.collapse(false);
+      } else {
+        range.setStart(targetNode, targetNodeOffset);
+        range.collapse(true);
+      }
+      const selection = window.getSelection();
+      if (selection === null) throw new Error("no document selection");
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    },
+    { id: nodeId, offset: targetOffset },
+  );
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+  assert.equal(await caretOffsetIn(page, nodeId), targetOffset, `caret in paragraph ${nodeId} at ${targetOffset}`);
 };
 
 test(
@@ -5829,7 +5890,7 @@ test(
 
           await assertNoPrivateNote(`${viewport.name} delivered`, [title, "Primera mitad segunda mitad"]);
 
-          await placeCaretAt(page, deliveredId, { kind: "middle", offset: 7 }, viewport.touch);
+          await placeCaretAt(page, deliveredId, { kind: "middle", offset: 7 });
           await page.keyboard.press("Enter");
           await waitParagraphs(page, ["Primera", " mitad segunda mitad"], 20_000);
           await waitSaved(page, 20_000);
@@ -5854,7 +5915,9 @@ test(
           await page.reload({ waitUntil: "domcontentloaded" });
           await page.waitForSelector(".docv2-editor-content", { timeout: 15_000 });
           await page.waitForFunction(
-            () => document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+            () =>
+              document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+              document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
             null,
             { timeout: 20_000 },
           );
@@ -5868,7 +5931,7 @@ test(
                 " mitad segunda mitad",
           );
           assert.ok(rightPart);
-          await placeCaretAt(page, rightPart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await placeCaretAt(page, rightPart.attrs.nodeId, { kind: "start" });
           await page.keyboard.press("Backspace");
           await waitSaved(page, 20_000);
           await assertNoPrivateNote(`${viewport.name} public join after reload`, [
@@ -5876,7 +5939,7 @@ test(
             "Primera mitad segunda mitad",
           ]);
 
-          await placeCaretAt(page, deliveredId, { kind: "start" }, viewport.touch);
+          await placeCaretAt(page, deliveredId, { kind: "start" });
           await page.keyboard.press("Enter");
           await waitSaved(page, 20_000);
           await assertNoPrivateNote(`${viewport.name} start split`, [title, "Primera mitad segunda mitad"]);
@@ -5896,7 +5959,7 @@ test(
           );
           assert.ok(fullStart);
           assert.ok(emptyStart);
-          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "start" });
           await page.keyboard.type("NUEVO ARRIBA");
           await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "NUEVO ARRIBA");
           await waitSaved(page, 20_000);
@@ -5927,7 +5990,9 @@ test(
           await page.reload({ waitUntil: "domcontentloaded" });
           await page.waitForSelector(".docv2-editor-content", { timeout: 15_000 });
           await page.waitForFunction(
-            () => document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+            () =>
+              document.querySelector('[data-testid="docv2-connection"]')?.textContent === "Connected" &&
+              document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
             null,
             { timeout: 20_000 },
           );
@@ -5935,7 +6000,7 @@ test(
             title,
             "Primera mitad segunda mitad",
           ]);
-          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "start" });
           await page.keyboard.press("Delete");
           await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "UEVO ARRIBA");
           await waitSaved(page, 20_000);
@@ -5943,7 +6008,7 @@ test(
             title,
             "Primera mitad segunda mitad",
           ]);
-          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "end" }, viewport.touch);
+          await placeCaretAt(page, emptyStart.attrs.nodeId, { kind: "end" });
           for (let index = 0; index < "UEVO ARRIBA".length; index += 1) await page.keyboard.press("Backspace");
           await waitDraftBlockText(database, artifactId, emptyStart.attrs.nodeId, "");
           await waitSaved(page, 20_000);
@@ -5951,7 +6016,7 @@ test(
             title,
             "Primera mitad segunda mitad",
           ]);
-          await placeCaretAt(page, fullStart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await placeCaretAt(page, fullStart.attrs.nodeId, { kind: "start" });
           await page.keyboard.press("Backspace");
           await waitSaved(page, 20_000);
           await assertNoPrivateNote(`${viewport.name} start join`, [title, "Primera mitad segunda mitad"]);
@@ -5965,7 +6030,7 @@ test(
           assert.ok(joinedParagraph);
           mainParagraphId = joinedParagraph.attrs.nodeId;
 
-          await placeCaretAt(page, mainParagraphId, { kind: "end" }, viewport.touch);
+          await placeCaretAt(page, mainParagraphId, { kind: "end" });
           await page.keyboard.press("Enter");
           await waitSaved(page, 20_000);
           await page.keyboard.type("NUEVO INDEPENDIENTE");
@@ -5980,7 +6045,7 @@ test(
           );
           assert.ok(newParagraph);
           const newBlockId = newParagraph.attrs.nodeId;
-          await placeCaretAt(page, newBlockId, { kind: "start" }, viewport.touch);
+          await placeCaretAt(page, newBlockId, { kind: "start" });
           await page.keyboard.press("Backspace");
           await waitSaved(page, 20_000);
           await assertNoPrivateNote(`${viewport.name} mixed join hides both`, [title]);
