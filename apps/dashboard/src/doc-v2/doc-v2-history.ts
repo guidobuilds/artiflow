@@ -8,7 +8,12 @@ export type HistorySelection = {
 };
 
 export type HistoryChange = { action: "text" | "format" | "block" | "structure"; key: string };
-export type HistoryEntry = { state: DocV2State; selection?: HistorySelection | null; forward?: DocV2State };
+export type HistoryEntry = {
+  state: DocV2State;
+  selection?: HistorySelection | null;
+  forward?: DocV2State;
+  reservationId?: string;
+};
 
 type LooseNode = Record<string, unknown> & { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
 
@@ -63,7 +68,14 @@ export function changeBetween(previous: DocV2State, next: DocV2State): HistoryCh
 export class DocV2LocalHistory {
   past: HistoryEntry[] = [];
   future: HistoryEntry[] = [];
-  private group: { key: string; action: string; startedAt: number; lastAt: number } | null = null;
+  private group: {
+    key: string;
+    action: string;
+    startedAt: number;
+    lastAt: number;
+    sticky: boolean;
+    reservationId?: string;
+  } | null = null;
   private readonly maxGroupMs: number;
   private readonly pauseMs: number;
   private readonly maxEntries: number;
@@ -86,18 +98,18 @@ export class DocV2LocalHistory {
     before: HistoryEntry,
     afterState: DocV2State,
     now: number,
-    options: { forceNew?: boolean; change?: HistoryChange | null } = {},
+    options: { forceNew?: boolean; change?: HistoryChange | null; keepGroup?: boolean } = {},
   ): boolean {
     const change = options.change === undefined ? changeBetween(before.state, afterState) : options.change;
     if (change === null) return false;
     const currentGroup = this.group;
+    const sticky = currentGroup?.sticky === true;
     const coalesce =
       options.forceNew !== true &&
       currentGroup !== null &&
       currentGroup.key === change.key &&
       currentGroup.action === change.action &&
-      now - currentGroup.startedAt <= this.maxGroupMs &&
-      now - currentGroup.lastAt <= this.pauseMs;
+      (sticky || (now - currentGroup.startedAt <= this.maxGroupMs && now - currentGroup.lastAt <= this.pauseMs));
     if (coalesce && currentGroup !== null) {
       currentGroup.lastAt = now;
       const last = this.past[this.past.length - 1];
@@ -106,16 +118,28 @@ export class DocV2LocalHistory {
       }
       return false;
     }
-    this.past = [...this.past.slice(-(this.maxEntries - 1)), { ...before, forward: afterState }];
+    const reservationId = options.keepGroup === true && change.action === "text" ? change.key : undefined;
+    this.past = [
+      ...this.past.slice(-(this.maxEntries - 1)),
+      { ...before, forward: afterState, ...(reservationId === undefined ? {} : { reservationId }) },
+    ];
     this.future = [];
-    this.group = { key: change.key, action: change.action, startedAt: now, lastAt: now };
+    this.group = {
+      key: change.key,
+      action: change.action,
+      startedAt: now,
+      lastAt: now,
+      sticky: options.keepGroup === true,
+      ...(reservationId === undefined ? {} : { reservationId }),
+    };
     return true;
   }
 
   undo(current: HistoryEntry): HistoryEntry | null {
     const entry = this.past.pop();
     if (entry === undefined) return null;
-    this.future = [...this.future.slice(-(this.maxEntries - 1)), current];
+    const carried = entry.reservationId === undefined ? current : { ...current, reservationId: entry.reservationId };
+    this.future = [...this.future.slice(-(this.maxEntries - 1)), carried];
     this.group = null;
     return entry;
   }

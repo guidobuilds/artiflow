@@ -178,6 +178,38 @@ test("history cuts groups by paragraph, action kind and maximum duration and res
   assert.equal(after?.selection, selection, "undo restores the selection captured with the group");
 });
 
+test("a reservation reveal stays atomic across pauses until another block cuts the group and redo carries its id", () => {
+  const placeholder = stateOf([paragraph(id(1), "[!pending] Resumen")]);
+  const firstChunk = stateOf([paragraph(id(1), "Humano")]);
+  const laterChunk = stateOf([paragraph(id(1), "Humano mas")]);
+  const otherBlock = stateOf([paragraph(id(1), "Humano mas"), paragraph(id(2), "Otro")]);
+  const history = new DocV2LocalHistory({ maxGroupMs: 1000, pauseMs: 600 });
+  assert.equal(
+    history.record({ state: placeholder }, firstChunk, 100, { keepGroup: true }),
+    true,
+    "the first reservation edit opens a sticky entry",
+  );
+  assert.equal(
+    history.record({ state: firstChunk }, laterChunk, 9000),
+    false,
+    "the same reservation keeps merging beyond the normal pause and group window",
+  );
+  assert.equal(
+    history.record({ state: laterChunk }, otherBlock, 9100),
+    true,
+    "editing another block cuts the sticky group",
+  );
+  const firstUndo = history.undo({ state: otherBlock });
+  assert.equal(firstUndo?.state, laterChunk);
+  assert.equal(firstUndo?.reservationId, undefined);
+  const secondUndo = history.undo({ state: firstUndo!.state });
+  assert.ok(secondUndo !== null);
+  assert.equal(secondUndo?.state, placeholder, "one undo reverts the whole reservation edit atomically");
+  assert.equal(secondUndo?.reservationId, id(1));
+  const redone = history.redo({ state: secondUndo!.state });
+  assert.equal(redone?.reservationId, id(1), "redo keeps the reservation marker");
+});
+
 test("editing mode exposes textbox attributes and reading mode exposes a readonly document", () => {
   assert.equal(editorAriaAttributes(false).role, "textbox");
   assert.equal(editorAriaAttributes(false)["aria-readonly"], undefined);

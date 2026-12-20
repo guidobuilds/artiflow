@@ -13,6 +13,7 @@ import {
   type DocV2InlineNode,
   type DocV2State,
 } from "@artiflow/domain/doc-v2";
+import { normalizeDocV2ForCompare } from "@artiflow/domain/doc-v2-editor";
 import { applyDocV2Operations, type DocV2TabOperation } from "@artiflow/domain/doc-v2-operations";
 
 import {
@@ -187,7 +188,8 @@ export function buildDocV2ProgressiveState(input: {
 }
 
 export function subtreeDigestOf(state: DocV2State, nodeId: string): string | null {
-  const guard = createDocV2SubtreeGuard(state, nodeId);
+  const validated = validateDocV2State(normalizeDocV2ForCompare(state));
+  const guard = createDocV2SubtreeGuard(validated.ok ? validated.value : state, nodeId);
   return guard.ok ? guard.value.digest : null;
 }
 
