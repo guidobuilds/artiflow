@@ -142,6 +142,17 @@ type DocumentRefusal = {
 class RollbackReply extends McpRollback<ToolReply> {}
 
 const refusal = pkgRefusal;
+const versionFailureDetail = (failure: {
+  currentRevisionId?: string | null;
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
+}): Record<string, unknown> => ({
+  ...(failure.currentRevisionId ? { currentRevisionId: failure.currentRevisionId } : {}),
+  ...(failure.formatVersion === undefined ? {} : { formatVersion: failure.formatVersion }),
+  ...(failure.expectedFormatVersion === undefined ? {} : { expectedFormatVersion: failure.expectedFormatVersion }),
+  ...(failure.actualFormatVersion === undefined ? {} : { actualFormatVersion: failure.actualFormatVersion }),
+});
 const markdownVersionRefusal = (
   row: { kind: string; formatVersion?: number | null },
   artifactId: string,
@@ -466,7 +477,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           return refusal(
             committed.kind,
             committed.reason,
-            "currentRevisionId" in committed ? { currentRevisionId: committed.currentRevisionId } : {},
+            versionFailureDetail(committed),
             recoveryFor("artifact_commit", { error: committed.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
@@ -535,7 +546,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           return refusal(
             written.kind,
             written.reason,
-            "currentRevisionId" in written ? { currentRevisionId: written.currentRevisionId } : {},
+            versionFailureDetail(written),
             recoveryFor("artifact_write", { error: written.kind }, { artifactId: input.artifactId ?? "" }),
           );
         const value = {
@@ -824,12 +835,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           expectedRevisionId: input.expectedRevisionId,
           next,
         });
-        if (!advanced.ok)
-          return refusal(
-            advanced.kind,
-            advanced.reason,
-            advanced.currentRevisionId ? { currentRevisionId: advanced.currentRevisionId } : {},
-          );
+        if (!advanced.ok) {
+          const versionRefusal =
+            advanced.reason === "version_mismatch" || advanced.reason === "unsupported_document_version";
+          return refusal(advanced.kind, advanced.reason, {
+            ...(versionRefusal ? { artifactId: input.artifactId } : {}),
+            ...versionFailureDetail(advanced),
+          });
+        }
         return reply({
           artifactId: input.artifactId,
           revisionId: advanced.value.revisionId,

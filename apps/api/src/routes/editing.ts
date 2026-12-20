@@ -10,7 +10,11 @@ import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revis
 import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { diffDocumentOperations } from "@artiflow/domain/document-operations";
-import { parseDocumentFormatVersion, readRevisionBytes, type VersionedDocumentContent } from "@artiflow/domain/doc-readers";
+import {
+  parseDocumentFormatVersion,
+  readRevisionBytes,
+  type VersionedDocumentContent,
+} from "@artiflow/domain/doc-readers";
 import { isJsonContentType, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -294,16 +298,16 @@ export function createEditingApp(options: EditingOptions) {
     const content = await readVersionedRevision(revision);
     if (!content.ok)
       return c.json(
-        { error: content.error, ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }) },
+        {
+          error: content.error,
+          ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }),
+        },
         content.status,
       );
     return c.json(
-      documentPayload(
-        row,
-        { revisionId: revision.id, revisionNumber: revision.revisionNumber },
-        content.document,
-        { readOnly: true },
-      ),
+      documentPayload(row, { revisionId: revision.id, revisionNumber: revision.revisionNumber }, content.document, {
+        readOnly: true,
+      }),
     );
   };
 
@@ -333,16 +337,16 @@ export function createEditingApp(options: EditingOptions) {
     const content = await readVersionedRevision(revision, tabId);
     if (!content.ok)
       return c.json(
-        { error: content.error, ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }) },
+        {
+          error: content.error,
+          ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }),
+        },
         content.status,
       );
     return c.json(
-      documentPayload(
-        row,
-        { revisionId: revision.id, revisionNumber: revision.revisionNumber },
-        content.document,
-        { readOnly: true },
-      ),
+      documentPayload(row, { revisionId: revision.id, revisionNumber: revision.revisionNumber }, content.document, {
+        readOnly: true,
+      }),
     );
   };
 
@@ -418,9 +422,7 @@ export function createEditingApp(options: EditingOptions) {
       }
       const head = await tabHeadOf(row.id, row, tabId, tab);
       const document: VersionedDocumentContent =
-        "doc" in resolved.value
-          ? resolved.value.doc
-          : { formatVersion: 1, text: resolved.value.text };
+        "doc" in resolved.value ? resolved.value.doc : { formatVersion: 1, text: resolved.value.text };
       return c.json(
         documentPayload(
           row,
@@ -441,7 +443,10 @@ export function createEditingApp(options: EditingOptions) {
     );
     if (!content.ok)
       return c.json(
-        { error: content.error, ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }) },
+        {
+          error: content.error,
+          ...(content.formatVersion === undefined ? {} : { formatVersion: content.formatVersion }),
+        },
         content.status,
       );
     return c.json(
@@ -576,6 +581,25 @@ export function createEditingApp(options: EditingOptions) {
         if (advanced.kind === "concurrent_commit")
           return c.json(
             { error: "concurrent_edit", currentSeq: row.publishedSeq, currentRevisionId: advanced.currentRevisionId },
+            409,
+          );
+        if (advanced.reason === "version_mismatch")
+          return c.json(
+            {
+              error: "version_mismatch",
+              expectedFormatVersion: advanced.expectedFormatVersion ?? 1,
+              actualFormatVersion: advanced.actualFormatVersion ?? 2,
+              currentSeq: row.publishedSeq,
+              currentRevisionId: advanced.currentRevisionId,
+            },
+            409,
+          );
+        if (advanced.reason === "unsupported_document_version")
+          return c.json(
+            {
+              error: "unsupported_document_version",
+              ...(advanced.formatVersion === undefined ? {} : { formatVersion: advanced.formatVersion }),
+            },
             409,
           );
         return c.json(
@@ -852,23 +876,22 @@ export function createEditingApp(options: EditingOptions) {
           409,
         );
       if (parsed.value !== 1)
-        return c.json(
-          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsed.value },
-          409,
-        );
+        return c.json({ error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsed.value }, 409);
       const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
       if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
       if (!decoded.ok)
         return c.json(
-          { error: decoded.error.code === "unsupported_document_version" ? "unsupported_document_version" : "artifact_unavailable" },
+          {
+            error:
+              decoded.error.code === "unsupported_document_version"
+                ? "unsupported_document_version"
+                : "artifact_unavailable",
+          },
           decoded.error.code === "unsupported_document_version" ? 409 : 500,
         );
       if (decoded.value.formatVersion !== 1)
-        return c.json(
-          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 },
-          409,
-        );
+        return c.json({ error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2 }, 409);
       content = { text: decoded.value.text, formatVersion: 1 };
     }
     const rewound = await restoreDocument({
@@ -908,9 +931,7 @@ export function createEditingApp(options: EditingOptions) {
             ...(rewound.expectedFormatVersion === undefined
               ? {}
               : { expectedFormatVersion: rewound.expectedFormatVersion }),
-            ...(rewound.actualFormatVersion === undefined
-              ? {}
-              : { actualFormatVersion: rewound.actualFormatVersion }),
+            ...(rewound.actualFormatVersion === undefined ? {} : { actualFormatVersion: rewound.actualFormatVersion }),
           },
           409,
         );

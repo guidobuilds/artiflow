@@ -12,7 +12,14 @@ import { completeUpload, getUpload, listChunks } from "./staging.ts";
 
 export type CommitFlowErrorKind =
   "validation" | "not_found" | "conflict" | "expired" | "forbidden" | "gone" | "too_large" | "storage" | "error";
-export type CommitFlowFailure = { ok: false; kind: CommitFlowErrorKind; reason: string };
+export type CommitFlowFailure = {
+  ok: false;
+  kind: CommitFlowErrorKind;
+  reason: string;
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
+};
 export type ConcurrentCommit = {
   ok: false;
   kind: "concurrent_commit";
@@ -47,7 +54,20 @@ export type CopyRevisionInput = { artifactStore: ArtifactStore; storageKey: stri
 export type CopiedRevision = { storageKey: string; sha256: string; sizeBytes: number };
 
 const ok = (value: CommitOutcome): CommitFlowResult => ({ ok: true, value });
-const fail = (kind: CommitFlowErrorKind, reason: string): CommitFlowFailure => ({ ok: false, kind, reason });
+const fail = (
+  kind: CommitFlowErrorKind,
+  reason: string,
+  detail: { formatVersion?: unknown; expectedFormatVersion?: number; actualFormatVersion?: number } = {},
+): CommitFlowFailure => ({ ok: false, kind, reason, ...detail });
+const versionDetailOf = (failure: {
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
+}): { formatVersion?: unknown; expectedFormatVersion?: number; actualFormatVersion?: number } => ({
+  ...(failure.formatVersion === undefined ? {} : { formatVersion: failure.formatVersion }),
+  ...(failure.expectedFormatVersion === undefined ? {} : { expectedFormatVersion: failure.expectedFormatVersion }),
+  ...(failure.actualFormatVersion === undefined ? {} : { actualFormatVersion: failure.actualFormatVersion }),
+});
 const concurrent = (reason: string, currentRevisionId: string | null): ConcurrentCommit => ({
   ok: false,
   kind: "concurrent_commit",
@@ -105,7 +125,7 @@ async function persistRevision(
   if (!advanced.ok)
     return advanced.kind === "concurrent_commit"
       ? concurrent(advanced.reason, advanced.currentRevisionId)
-      : fail(advanced.kind, advanced.reason);
+      : fail(advanced.kind, advanced.reason, versionDetailOf(advanced));
   return ok({ ...advanced.value, artifactId, storageKey, sizeBytes });
 }
 
