@@ -5666,3 +5666,298 @@ test(
     }
   },
 );
+
+type PublicParagraphSnapshot = {
+  paragraphTexts: string[];
+  text: string;
+};
+
+const readPublicParagraphSnapshot = async (apiUrl: string, token: string): Promise<PublicParagraphSnapshot> => {
+  const response = await fetch(`${apiUrl}/api/share/${token}/generation`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200);
+  const body = (await response.json()) as {
+    shareable?: { text?: string; doc?: { content?: { content?: { type?: string; text?: string }[] }[] } };
+  };
+  const content = body.shareable?.doc?.content ?? [];
+  return {
+    paragraphTexts: content.map((node) =>
+      (node.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join(""),
+    ),
+    text: body.shareable?.text ?? "",
+  };
+};
+
+const waitPublicParagraphs = async (
+  apiUrl: string,
+  token: string,
+  expected: readonly string[],
+  label: string,
+  timeout = 20_000,
+): Promise<PublicParagraphSnapshot> => {
+  const deadline = Date.now() + timeout;
+  let last: PublicParagraphSnapshot | null = null;
+  while (Date.now() < deadline) {
+    last = await readPublicParagraphSnapshot(apiUrl, token);
+    if (JSON.stringify(last.paragraphTexts) === JSON.stringify(expected)) return last;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`${label}: public paragraphs ${JSON.stringify(last?.paragraphTexts)} != ${JSON.stringify(expected)}`);
+};
+
+const placeCaretAt = async (
+  page: Page,
+  nodeId: string,
+  position: { kind: "start" } | { kind: "end" } | { kind: "middle"; offset: number },
+  touch: boolean,
+): Promise<void> => {
+  const locator = page.locator(`.docv2-editor-content [data-node-id="${nodeId}"]`).first();
+  await locator.scrollIntoViewIfNeeded();
+  const text = (await locator.textContent()) ?? "";
+  if (touch) {
+    const box = await locator.boundingBox();
+    assert.ok(box !== null, `paragraph ${nodeId} has a box`);
+    await page.touchscreen.tap(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+  } else {
+    await locator.click();
+  }
+  await page.keyboard.press("End");
+  if (position.kind !== "end") {
+    const leftMoves = position.kind === "start" ? text.length : text.length - position.offset;
+    for (let index = 0; index < leftMoves; index += 1) await page.keyboard.press("ArrowLeft");
+  }
+  await page.waitForTimeout(100);
+};
+
+test(
+  "E2a Enter at the start, middle and end of a delivered paragraph keeps both parts and the private note on desktop and touch, across undo, redo, reload, join and close",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+    const redoKey = process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z";
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      for (const viewport of [
+        { name: "desktop", width: 1440, height: 900, touch: false },
+        { name: "mobile", width: 390, height: 844, touch: true },
+      ] as const) {
+        const ownerAccount = await seedTrustedAccount(database, { name: `E2a Split Owner ${viewport.name}` });
+        const readerAccount = await seedTrustedAccount(database, { name: `E2a Split Reader ${viewport.name}` });
+        const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+        const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+        const mcpToken = await earnToken({
+          baseUrl: apiUrl,
+          origin: uiUrl,
+          cookie: ownerCookie,
+          scope: "artifacts:read artifacts:write",
+          resource: publicResource({ publicOrigin: uiUrl }),
+        });
+        const title = `E2a split ${viewport.name}`;
+        const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+          title,
+          kind: "markdown",
+          outline: [{ label: "Entregada" }, { label: "Nota humana" }],
+          idempotencyKey: `e2a-split-start-${viewport.name}-${randomUUID()}`,
+        });
+        const artifactId = String(started.artifactId);
+        const sessionId = String(started.sessionId);
+        const reservations = started.reservations as { id: string; label: string }[];
+        const deliveredId = reservations[0]!.id;
+        const noteId = reservations[1]!.id;
+        await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+          artifactId,
+          baseSeq: 0,
+          idempotencyKey: `e2a-split-deliver-${viewport.name}-${randomUUID()}`,
+          ops: [{ op: "replace_markdown", node: { nodeId: deliveredId }, markdown: "Primera mitad segunda mitad\n" }],
+          generation: { sessionId },
+        });
+        const revisionRow = await database.pool.query<{ currentRevisionId: string }>(
+          `select "currentRevisionId" from "artifacts" where "id" = $1`,
+          [artifactId],
+        );
+        const initialRevisionId = revisionRow.rows[0]?.currentRevisionId;
+        assert.ok(initialRevisionId);
+        const createLink = async (body: Record<string, unknown> = {}): Promise<{ token: string }> => {
+          const response = await fetch(`${apiUrl}/api/artifacts/${artifactId}/links`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: uiUrl, cookie: ownerCookie },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(response.status, 201);
+          return (await response.json()) as { token: string };
+        };
+        const liveLink = await createLink();
+        const pinnedLink = await createLink({ pinnedRevisionId: initialRevisionId });
+        await database.pool.query(
+          `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", role) values ($1, $2, $3, 'reader')`,
+          [artifactId, readerAccount.userId, ownerAccount.userId],
+        );
+
+        const editor = await openEditor({
+          browser,
+          origin: uiUrl,
+          artifactId,
+          cookie: ownerCookie,
+          ...(viewport.touch ? { touch: true } : {}),
+          viewport: { width: viewport.width, height: viewport.height },
+        });
+        const page = editor.page;
+        let mainParagraphId = deliveredId;
+        try {
+          await waitReservationPendingBadge(page, noteId, "Nota humana");
+          const noteCenter = await reservationBadgeCenter(page, noteId);
+          if (viewport.touch) await page.touchscreen.tap(noteCenter.x, noteCenter.y);
+          else await page.mouse.click(noteCenter.x, noteCenter.y);
+          await page.keyboard.type("NOTA PRIVADA MISMO DOC");
+          await waitDraftBlockText(database, artifactId, noteId, "NOTA PRIVADA MISMO DOC");
+          await waitSaved(page, 20_000);
+
+          const assertNoPrivateNote = async (label: string, expected: readonly string[]): Promise<void> => {
+            const publicSnapshot = await waitPublicParagraphs(apiUrl, liveLink.token, expected, label);
+            assert.equal(publicSnapshot.text.includes("NOTA PRIVADA MISMO DOC"), false, `${label}: snapshot note`);
+            const pageResponse = await fetch(`${apiUrl}/share/${liveLink.token}`, {
+              signal: AbortSignal.timeout(10_000),
+            });
+            assert.equal(pageResponse.status, 200);
+            const pageText = await pageResponse.text();
+            assert.equal(pageText.includes("NOTA PRIVADA MISMO DOC"), false, `${label}: page note`);
+          };
+
+          await assertNoPrivateNote(`${viewport.name} delivered`, [title, "Primera mitad segunda mitad"]);
+
+          await placeCaretAt(page, deliveredId, { kind: "middle", offset: 7 }, viewport.touch);
+          await page.keyboard.press("Enter");
+          await waitParagraphs(page, ["Primera", " mitad segunda mitad"], 20_000);
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} middle split`, [title, "Primera", " mitad segunda mitad"]);
+          await page.keyboard.press(undoKey);
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} keyboard undo split`, [title, "Primera mitad segunda mitad"]);
+          await page.keyboard.press(redoKey);
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} keyboard redo split`, [title, "Primera", " mitad segunda mitad"]);
+
+          const readerResponse = await fetch(`${apiUrl}/api/artifacts/${artifactId}/document?tabId=main`, {
+            headers: { cookie: readerCookie },
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(readerResponse.status, 200);
+          const readerText = await readerResponse.text();
+          assert.equal(readerText.includes("Primera"), true, `${viewport.name}: reader keeps first part`);
+          assert.equal(readerText.includes(" mitad segunda mitad"), true, `${viewport.name}: reader keeps second part`);
+          assert.equal(readerText.includes("NOTA PRIVADA MISMO DOC"), true, `${viewport.name}: reader keeps note`);
+
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForSelector(".docv2-editor-content", { timeout: 15_000 });
+          await page.waitForFunction(
+            () => document.querySelector('[data-testid="docv2-save"]')?.textContent === "Saved",
+            null,
+            { timeout: 20_000 },
+          );
+          await waitParagraphs(page, ["Primera", " mitad segunda mitad"], 20_000);
+          await assertNoPrivateNote(`${viewport.name} after reload`, [title, "Primera", " mitad segunda mitad"]);
+          const splitRows = await draftState(database, artifactId);
+          const rightPart = splitRows.state.doc.content.find(
+            (node) =>
+              node.type === "paragraph" &&
+              (node.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join("") ===
+                " mitad segunda mitad",
+          );
+          assert.ok(rightPart);
+          await placeCaretAt(page, rightPart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await page.keyboard.press("Backspace");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} public join after reload`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
+
+          await placeCaretAt(page, deliveredId, { kind: "start" }, viewport.touch);
+          await page.keyboard.press("Enter");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start split`, [title, "", "Primera mitad segunda mitad"]);
+          const startRows = await draftState(database, artifactId);
+          const startParagraphs = startRows.state.doc.content.filter((node) => node.type === "paragraph") as {
+            attrs: { nodeId: string };
+            content: { type?: string; text?: string }[];
+          }[];
+          const fullStart = startParagraphs.find(
+            (node) =>
+              (node.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join("") ===
+              "Primera mitad segunda mitad",
+          );
+          assert.ok(fullStart);
+          await placeCaretAt(page, fullStart.attrs.nodeId, { kind: "start" }, viewport.touch);
+          await page.keyboard.press("Backspace");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} start join`, [title, "Primera mitad segunda mitad"]);
+          const joinedRows = await draftState(database, artifactId);
+          const joinedParagraph = joinedRows.state.doc.content.find(
+            (node) =>
+              node.type === "paragraph" &&
+              (node.content ?? []).map((child) => (child.type === "text" ? (child.text ?? "") : "")).join("") ===
+                "Primera mitad segunda mitad",
+          );
+          assert.ok(joinedParagraph);
+          mainParagraphId = joinedParagraph.attrs.nodeId;
+
+          await placeCaretAt(page, mainParagraphId, { kind: "end" }, viewport.touch);
+          await page.keyboard.press("Enter");
+          await waitSaved(page, 20_000);
+          await page.keyboard.type("NUEVO INDEPENDIENTE");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} end split with new block`, [
+            title,
+            "Primera mitad segunda mitad",
+          ]);
+          const newBlockRow = await draftState(database, artifactId);
+          const newParagraph = newBlockRow.state.doc.content.find(
+            (node) => node.type === "paragraph" && JSON.stringify(node).includes("NUEVO INDEPENDIENTE"),
+          );
+          assert.ok(newParagraph);
+          const newBlockId = newParagraph.attrs.nodeId;
+          await placeCaretAt(page, newBlockId, { kind: "start" }, viewport.touch);
+          await page.keyboard.press("Backspace");
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} mixed join hides both`, [title]);
+          await page.getByRole("button", { name: "Undo" }).click();
+          await waitSaved(page, 20_000);
+          await assertNoPrivateNote(`${viewport.name} undo mixed join`, [title, "Primera mitad segunda mitad"]);
+
+          const pinnedResponse = await fetch(`${apiUrl}/share/${pinnedLink.token}`, {
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(pinnedResponse.status, 200);
+          const pinnedText = await pinnedResponse.text();
+          assert.equal(pinnedText.includes(title), true, `${viewport.name}: pin keeps title`);
+          assert.equal(pinnedText.includes("NOTA PRIVADA MISMO DOC"), false, `${viewport.name}: pin hides note`);
+          assert.equal(pinnedText.includes("NUEVO INDEPENDIENTE"), false, `${viewport.name}: pin hides new block`);
+
+          const closed = await callMcp(apiUrl, mcpToken, "artifact_generation_update", {
+            artifactId,
+            idempotencyKey: `e2a-split-close-${viewport.name}-${randomUUID()}`,
+            mutation: { kind: "complete" },
+          });
+          assert.equal(closed.status, "completed");
+          await assertNoPrivateNote(`${viewport.name} after close`, [title, "Primera mitad segunda mitad"]);
+          const fragmentResponse = await fetch(`${apiUrl}/api/share/${liveLink.token}/generation/fragment`, {
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(fragmentResponse.status, 200);
+          const fragmentText = await fragmentResponse.text();
+          assert.equal(fragmentText.includes("NOTA PRIVADA MISMO DOC"), false, `${viewport.name}: fragment note`);
+          assert.equal(fragmentText.includes("NUEVO INDEPENDIENTE"), false, `${viewport.name}: fragment new`);
+        } finally {
+          await editor.context.close();
+        }
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);

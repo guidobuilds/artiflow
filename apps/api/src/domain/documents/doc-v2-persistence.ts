@@ -28,6 +28,13 @@ import {
   type DocV2PermissionResult,
 } from "@artiflow/domain/doc-v2-permissions";
 
+import {
+  emptyDocV2Provenance,
+  normalizeDocV2Provenance,
+  updateDocV2Provenance,
+  type DocV2Provenance,
+} from "./doc-v2-provenance.ts";
+
 import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_V2_SURFACES } from "./constants.ts";
 
 export type DocumentAuthorKind = (typeof DOCUMENT_AUTHOR_KINDS)[number];
@@ -53,6 +60,7 @@ export type DocV2StoredDraft = {
   anchors: DocV2Anchor[];
   anchorMap: DocV2AnchorMap;
   protectedNodes?: string[];
+  provenance?: DocV2Provenance;
 };
 
 export type DocV2Access = {
@@ -140,6 +148,7 @@ export type DocV2CommitTab = {
   anchorMap: DocV2AnchorMap;
   digest: string;
   protectedNodes?: string[];
+  provenance?: DocV2Provenance;
 };
 
 export type DocV2CommitInput = {
@@ -660,18 +669,39 @@ export async function persistDocV2DocumentBatch(
   if (!reduced.ok) return mapOperationError(reduced.error);
 
   const snapshotSeqById = new Map(expectedTabs.map((tab) => [tab.tabId, tab.seq] as const));
+  const operationsByTab = new Map<string, DocV2TabOperation[]>();
+  for (const entry of reduced.value.logs) {
+    const list = operationsByTab.get(entry.tabId) ?? [];
+    list.push(...entry.payload.ops);
+    operationsByTab.set(entry.tabId, list);
+  }
   const affectedTabs: DocV2CommitTab[] = sortedTabsOf(
     reduced.value.tabs.filter((tab) => reduced.value.affectedTabIds.includes(tab.tabId)),
-  ).map((tab) => ({
-    tabId: tab.tabId,
-    expectedSeq: snapshotSeqById.get(tab.tabId) ?? -1,
-    seq: tab.seq,
-    state: tab.state,
-    anchors: tab.anchors,
-    anchorMap: tab.anchorMap,
-    digest: tab.digest,
-    protectedNodes: protectedNodesForResult([...allProtected], tab.state),
-  }));
+  ).map((tab) => {
+    const previous = draftById.get(tab.tabId);
+    const previousState = previous?.state as DocV2State | undefined;
+    const operations = operationsByTab.get(tab.tabId) ?? [];
+    const provenance =
+      previous === undefined || previousState === undefined
+        ? emptyDocV2Provenance()
+        : updateDocV2Provenance({
+            provenance: normalizeDocV2Provenance(previous.provenance),
+            state: previousState,
+            tabId: tab.tabId,
+            operations,
+          });
+    return {
+      tabId: tab.tabId,
+      expectedSeq: snapshotSeqById.get(tab.tabId) ?? -1,
+      seq: tab.seq,
+      state: tab.state,
+      anchors: tab.anchors,
+      anchorMap: tab.anchorMap,
+      digest: tab.digest,
+      protectedNodes: protectedNodesForResult([...allProtected], tab.state),
+      provenance,
+    };
+  });
   const logFailure = validateLogs(artifactId, reduced.value.logs, affectedTabs);
   if (logFailure !== null) return logFailure;
 

@@ -13,6 +13,11 @@ import { canonicalDocV2Bytes, validateDocV2State, type DocV2BlockNode, type DocV
 import { withoutPendingBlocks } from "@artiflow/domain/document-export";
 import { projectDocV2Shareable } from "../domain/generation/doc-v2.ts";
 import type { GenerationReservation } from "../domain/generation/model.ts";
+import {
+  docV2ProvenanceRootsOf,
+  normalizeDocV2Provenance,
+  type DocV2Provenance,
+} from "../domain/documents/doc-v2-provenance.ts";
 import { rendersInlineMarkdown } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
@@ -397,6 +402,20 @@ export async function readPublicGenerationSession(
   }
 }
 
+export async function readDocV2Provenance(db: AppDb, artifactId: string, tabId: string): Promise<DocV2Provenance> {
+  try {
+    const rows = await db
+      .select({ provenance: documentDrafts.provenance })
+      .from(documentDrafts)
+      .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
+      .limit(1);
+    const value = Array.isArray(rows) ? (rows[0] as { provenance?: unknown } | undefined)?.provenance : undefined;
+    return normalizeDocV2Provenance(value);
+  } catch {
+    return normalizeDocV2Provenance(undefined);
+  }
+}
+
 const publishedAfterDate = async (db: AppDb, artifactId: string, since: Date): Promise<boolean> => {
   try {
     const rows = await db
@@ -473,6 +492,7 @@ export const publicDocumentOf = (
 export type PublicGenerationProjectionContext = {
   reservations: readonly GenerationReservation[];
   shareable: unknown;
+  provenance?: DocV2Provenance;
 };
 
 const collectBlockNodeIds = (node: unknown, into: Set<string>): void => {
@@ -506,7 +526,9 @@ const projectPublicGenerationDocV2 = (
   for (const node of draft.doc.content) {
     const nodeId = topLevelNodeIdOf(node);
     if (nodeId === null) return null;
-    if (blocked.has(nodeId) || !authorized.has(nodeId)) continue;
+    if (blocked.has(nodeId)) continue;
+    const roots = docV2ProvenanceRootsOf(context.provenance, nodeId);
+    if (!roots.every((root) => authorized.has(root) && !blocked.has(root))) continue;
     content.push(node);
   }
   const stripped = stripPendingDocV2({ content });
@@ -865,9 +887,10 @@ export async function resolvePublicLinkTab(
   ) {
     const session = await readPublicGenerationSession(deps.db, link.artifactId, tabId);
     if (session !== null && (await publicGenerationSessionCurrent(deps.db, link.artifactId, session))) {
+      const provenance = await readDocV2Provenance(deps.db, link.artifactId, tabId);
       return resolvePublicTab(deps, link, tabId, {
         ...options,
-        publicGeneration: { reservations: session.reservations, shareable: session.shareable },
+        publicGeneration: { reservations: session.reservations, shareable: session.shareable, provenance },
       });
     }
   }

@@ -28,6 +28,8 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
+import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { diffDocV2States } from "@artiflow/domain/doc-v2-editor";
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
 import type { createAuth } from "../apps/api/src/auth.ts";
 import type { HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
@@ -510,5 +512,277 @@ test(
     const pinnedAfter = await read(`/share/${pinned.token}`);
     assert.equal(pinnedAfter.status, 200);
     assertPinned(pinnedAfter.text, "pinned page after publish");
+  },
+);
+
+test(
+  "splitting a delivered paragraph keeps both halves in the public projection through undo, redo, reload, close, reader and pin without exposing the private note",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const owner = await connectMcp({ userId: ownerId, scopes: ["artifacts:read", "artifacts:write"] });
+    const started = await owner.ok("artifact_generation_start", {
+      title: "E2a split",
+      kind: "markdown",
+      outline: [{ label: "Entregada" }, { label: "Nota privada" }],
+      idempotencyKey: "e2a-split-start",
+    });
+    const artifactId = String(started.artifactId);
+    const sessionId = String(started.sessionId);
+    const reservations = started.reservations as { id: string; label: string; state: string }[];
+    const delivered = reservations[0]!.id;
+    const note = reservations[1]!.id;
+    await owner.ok("document_v2_apply", {
+      artifactId,
+      baseSeq: 0,
+      idempotencyKey: "e2a-split-deliver",
+      ops: [{ op: "replace_markdown", node: { nodeId: delivered }, markdown: "Primera mitad segunda mitad\n" }],
+      generation: { sessionId },
+    });
+    const initialRevisionId = (
+      await database.pool.query<{ currentRevisionId: string }>(
+        `select "currentRevisionId" from "artifacts" where "id" = $1`,
+        [artifactId],
+      )
+    ).rows[0]?.currentRevisionId;
+    assert.ok(initialRevisionId);
+    const liveLink = await createLink(artifactId, { downloads: true }, ownerId);
+    const withoutGeneration = await createLink(artifactId, { showGeneration: false, downloads: true }, ownerId);
+    const pinned = await createLink(artifactId, { pinnedRevisionId: initialRevisionId }, ownerId);
+    await database.pool.query(
+      `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", role) values ($1, $2, $3, 'reader')`,
+      [artifactId, readerId, ownerId],
+    );
+
+    const readDraft = async (): Promise<{ seq: number; state: DocV2State }> => {
+      const rows = await database.pool.query<{ seq: number; state: unknown }>(
+        `select "seq", "state" from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main'`,
+        [artifactId],
+      );
+      const row = rows.rows[0];
+      assert.ok(row);
+      const validated = validateDocV2State(row.state);
+      assert.equal(validated.ok, true);
+      if (!validated.ok) throw new Error("invalid draft state");
+      return { seq: row.seq, state: validated.value };
+    };
+    const stateOf = (content: unknown[]): DocV2State => {
+      const validated = validateDocV2State({
+        formatVersion: 2,
+        kind: "doc",
+        doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
+      });
+      assert.equal(validated.ok, true, JSON.stringify(validated));
+      if (!validated.ok) throw new Error("invalid fixture");
+      return validated.value;
+    };
+    const paragraph = (nodeId: string, text: string) => ({
+      type: "paragraph",
+      attrs: { nodeId },
+      content: text.length === 0 ? [] : [{ type: "text", text }],
+    });
+    const heading = (nodeId: string) => ({
+      type: "heading",
+      attrs: { nodeId, level: 1, titleLink: true },
+      content: [{ type: "text", text: "E2a split" }],
+    });
+    let requestCounter = 0;
+    const applyTarget = async (target: DocV2State): Promise<DocV2State> => {
+      const current = await readDraft();
+      const diff = diffDocV2States(current.state, target, { tabId: "main" });
+      assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+      if (!diff.ok) throw new Error("diff failed");
+      if (diff.operations.length === 0) return current.state;
+      requestCounter += 1;
+      const edited = await persistDocV2DocumentBatch({
+        store: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+        artifactId,
+        requestKey: `e2a-split-web-${requestCounter}`,
+        actor: {
+          authorId: ownerId,
+          authorKind: "person",
+          surface: "web",
+          sessionId: "e2a-split-web-session",
+          incarnation: "e2a-split-web-incarnation",
+          scopes: ["artifacts:read", "artifacts:write"],
+        },
+        operations: [
+          {
+            kind: "tab_batch",
+            tabId: "main",
+            baseSeq: current.seq,
+            operations: diff.operations,
+          },
+        ],
+      });
+      assert.equal(edited.ok, true, JSON.stringify(edited));
+      return (await readDraft()).state;
+    };
+
+    const draft0 = await readDraft();
+    const headingNode = draft0.state.doc.content[0]!.attrs.nodeId;
+    const noteText = "NOTA PRIVADA MISMO DOC";
+    const withNote = stateOf([
+      heading(headingNode),
+      paragraph(delivered, "Primera mitad segunda mitad"),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(withNote);
+
+    const assertText = async (
+      label: string,
+      expectation: {
+        first?: boolean;
+        second?: boolean;
+        full?: boolean;
+        noteVisible?: boolean;
+        newIndependentVisible?: boolean;
+        projectionHidesDelivered?: boolean;
+      },
+    ) => {
+      const page = await read(`/share/${liveLink.token}`);
+      assert.equal(page.status, 200, page.text);
+      const surfaces: [string, string][] = [["page", page.text]];
+      const meta = await read(`/share/${liveLink.token}?meta=1&tab=main`);
+      assert.equal(meta.status, 200, meta.text);
+      const snapshot = await read(`/api/share/${liveLink.token}/generation`);
+      assert.equal(snapshot.status, 200, snapshot.text);
+      surfaces.push(["generation", snapshot.text]);
+      const fragment = await read(`/api/share/${liveLink.token}/generation/fragment`);
+      assert.equal(fragment.status, 200, fragment.text);
+      surfaces.push(["fragment", String(fragment.json?.html)]);
+      const events = await readSseSnapshot(`/api/share/${liveLink.token}/generation/events`);
+      surfaces.push(["SSE", events.text]);
+      const html = await read(`/api/share/${liveLink.token}/export?format=html`);
+      assert.equal(html.status, 200, html.text);
+      surfaces.push(["HTML export", html.text]);
+      printedHtml.length = 0;
+      const pdf = await read(`/api/share/${liveLink.token}/export?format=pdf`);
+      assert.equal(pdf.status, 200, pdf.text);
+      surfaces.push(["PDF print HTML", printedHtml.at(-1) ?? ""]);
+      const noGenPage = await read(`/share/${withoutGeneration.token}`);
+      assert.equal(noGenPage.status, 200, noGenPage.text);
+      surfaces.push(["showGeneration=false page", noGenPage.text]);
+
+      const expectFull = expectation.full ?? false;
+      const expectFirst = expectation.first ?? expectFull;
+      const expectSecond = expectation.second ?? expectFull;
+      for (const [surface, text] of surfaces) {
+        const where = `${label} ${surface}`;
+        assert.equal(text.includes("Primera mitad"), expectFirst, `${where}: first half`);
+        assert.equal(text.includes("segunda mitad"), expectSecond, `${where}: second half`);
+        assert.equal(text.includes("Primera mitad segunda mitad"), expectFull, `${where}: full text`);
+        assert.equal(text.includes(noteText), expectation.noteVisible ?? false, `${where}: private note stays private`);
+        assert.equal(
+          text.includes("BLOQUE NUEVO"),
+          expectation.newIndependentVisible ?? false,
+          `${where}: new independent text stays private`,
+        );
+        if (expectation.projectionHidesDelivered === true) {
+          assert.equal(text.includes("Primera mitad"), false, `${where}: mixed merge hides delivered side`);
+        }
+        if (surface === "generation" || surface === "SSE") {
+          const generation = (
+            JSON.parse(surface === "SSE" ? events.text.split("\n")[1]!.slice(6) : snapshot.text) as {
+              generation?: { currentIntent?: unknown; reservations?: unknown };
+            }
+          ).generation;
+          assert.equal(generation?.currentIntent, null, `${where}: current intent redacted`);
+          assert.deepEqual(generation?.reservations, [], `${where}: reservations redacted`);
+        }
+      }
+      return { page, snapshot, fragment, events, html };
+    };
+
+    await assertText("delivered with private note", { full: true });
+    await assertText("delivered new link", { full: true });
+    const initialSnapshot = await read(`/api/share/${liveLink.token}/generation`);
+    assert.equal(initialSnapshot.status, 200);
+
+    const splitMiddle = stateOf([
+      heading(headingNode),
+      paragraph(delivered, "Primera mitad "),
+      paragraph("n_000000000000000000000000000000a1", "segunda mitad"),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(splitMiddle);
+    await assertText("Enter in the middle", { first: true, second: true });
+
+    await applyTarget(withNote);
+    await assertText("undo split", { full: true });
+    await applyTarget(splitMiddle);
+    await assertText("redo split", { first: true, second: true });
+    await applyTarget(withNote);
+
+    const splitStart = stateOf([
+      heading(headingNode),
+      paragraph(delivered, ""),
+      paragraph("n_000000000000000000000000000000a2", "Primera mitad segunda mitad"),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(splitStart);
+    await assertText("Enter at the start", { full: true, second: true });
+    await applyTarget(withNote);
+
+    const splitEnd = stateOf([
+      heading(headingNode),
+      paragraph(delivered, "Primera mitad segunda mitad"),
+      paragraph("n_000000000000000000000000000000a3", ""),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(splitEnd);
+    await assertText("Enter at the end", { full: true });
+    const newBlock = "n_000000000000000000000000000000a3";
+    const withNewBlock = stateOf([
+      heading(headingNode),
+      paragraph(delivered, "Primera mitad segunda mitad"),
+      paragraph(newBlock, "BLOQUE NUEVO"),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(withNewBlock);
+    await assertText("new independent block after split end", { full: true });
+    assert.equal(
+      (await read(`/share/${liveLink.token}`)).text.includes("BLOQUE NUEVO"),
+      false,
+      "typing in the new trailing paragraph never exposes it",
+    );
+    const mergedMixed = stateOf([
+      heading(headingNode),
+      paragraph(delivered, "Primera mitad segunda mitadBLOQUE NUEVO"),
+      paragraph(note, noteText),
+    ]);
+    await applyTarget(mergedMixed);
+    await assertText("join public with private", { projectionHidesDelivered: true });
+    await applyTarget(withNewBlock);
+    await assertText("undo join restores delivered side only", { full: true });
+
+    await applyTarget(splitMiddle);
+    const readerDocument = await read(`/api/artifacts/${artifactId}/document?tabId=main`, {}, readerId);
+    assert.equal(readerDocument.status, 200, readerDocument.text);
+    assert.equal(readerDocument.text.includes("Primera mitad"), true, "reader sees first half");
+    assert.equal(readerDocument.text.includes("segunda mitad"), true, "reader sees second half");
+    assert.equal(readerDocument.text.includes(noteText), true, "reader keeps the private note");
+    const readerLive = await read(`/api/artifacts/${artifactId}/generation/live?tabId=main`, {}, readerId);
+    assert.equal(readerLive.status, 200, readerLive.text);
+    assert.equal(readerLive.text.includes("Primera mitad"), true);
+    assert.equal(readerLive.text.includes("segunda mitad"), true);
+    assert.equal(readerLive.text.includes(noteText), true);
+
+    const closed = await owner.ok("artifact_generation_update", {
+      artifactId,
+      idempotencyKey: "e2a-split-close",
+      mutation: { kind: "complete" },
+    });
+    assert.equal(closed.status, "completed");
+    await assertText("after close", { first: true, second: true });
+
+    const pinnedPage = await read(`/share/${pinned.token}`);
+    assert.equal(pinnedPage.status, 200);
+    assert.equal(pinnedPage.text.includes("E2a split"), true);
+    assert.equal(pinnedPage.text.includes("Primera mitad"), false, "pin keeps initial revision");
+    assert.equal(pinnedPage.text.includes("segunda mitad"), false, "pin never follows draft split");
+    assert.equal(pinnedPage.text.includes(noteText), false, "pin never exposes private note");
+    for (const suffix of ["generation", "generation/fragment", "generation/events"]) {
+      assert.equal((await read(`/api/share/${pinned.token}/${suffix}`)).status, 404, `pinned ${suffix}`);
+    }
   },
 );

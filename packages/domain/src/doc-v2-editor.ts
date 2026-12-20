@@ -540,6 +540,128 @@ class DiffFailure extends Error {
 
 export type DocV2DiffResult = { ok: true; operations: DocV2TabOperation[]; state: DocV2State } | DiffError;
 
+const STRUCTURED_SPLIT_MERGE_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "listItem",
+  "bulletList",
+  "orderedList",
+]);
+
+const isTextBlockType = (type: unknown): boolean => type === "paragraph" || type === "heading";
+
+const normalizedChildrenOf = (node: LooseNode): unknown[] =>
+  nodeContent(node).map((child) =>
+    isRecord(child) && typeof child.type === "string" ? normalizeNodeForCompare(child as LooseNode) : child,
+  );
+
+const sameNormalizedContent = (
+  left: LooseNode,
+  leftContent: unknown[],
+  right: LooseNode,
+  rightContent: unknown[],
+): boolean => {
+  const leftNormalized = normalizeNodeForCompare({
+    type: left.type,
+    attrs: {},
+    content: leftContent,
+  });
+  const rightNormalized = normalizeNodeForCompare({
+    type: right.type,
+    attrs: {},
+    content: rightContent,
+  });
+  return canonicalJsonValue(leftNormalized.content) === canonicalJsonValue(rightNormalized.content);
+};
+
+const splitAtInlineUnit = (
+  content: readonly unknown[],
+  unitCount: number,
+): { childIndex: number; offset?: number } | null => {
+  let remaining = unitCount;
+  for (let index = 0; index < content.length; index += 1) {
+    const child = content[index];
+    if (!isRecord(child)) return null;
+    const isText = child.type === "text" && typeof child.text === "string";
+    if (remaining === 0) return isText ? { childIndex: index, offset: 0 } : { childIndex: index };
+    if (isText) {
+      const graphemes = splitGraphemes(child.text as string);
+      if (remaining < graphemes.length) {
+        return { childIndex: index, offset: graphemes.slice(0, remaining).join("").length };
+      }
+      if (remaining === graphemes.length) return { childIndex: index, offset: (child.text as string).length };
+      remaining -= graphemes.length;
+      continue;
+    }
+    remaining -= 1;
+    if (remaining === 0) return { childIndex: Math.min(index + 1, content.length) };
+  }
+  return remaining === 0 ? { childIndex: content.length } : null;
+};
+
+const splitPositionFor = (
+  currentNode: LooseNode,
+  leftTarget: LooseNode,
+  rightTarget: LooseNode,
+): { childIndex: number; offset?: number } | null => {
+  const currentId = nodeIdOf(currentNode);
+  if (currentId === undefined || nodeIdOf(leftTarget) !== currentId || nodeIdOf(rightTarget) === undefined) return null;
+  if (currentNode.type !== leftTarget.type || leftTarget.type !== rightTarget.type) return null;
+  if (typeof currentNode.type !== "string" || !STRUCTURED_SPLIT_MERGE_TYPES.has(currentNode.type)) return null;
+  if (isTextBlockType(currentNode.type)) {
+    const currentUnits = inlineUnits(nodeContent(currentNode));
+    const leftUnits = inlineUnits(nodeContent(leftTarget));
+    const rightUnits = inlineUnits(nodeContent(rightTarget));
+    if (currentUnits.length !== leftUnits.length + rightUnits.length) return null;
+    const expected = [...leftUnits, ...rightUnits];
+    if (currentUnits.some((unit, index) => unit.key !== expected[index]?.key)) return null;
+    return splitAtInlineUnit(nodeContent(currentNode), leftUnits.length);
+  }
+  const currentContent = normalizedChildrenOf(currentNode);
+  const combined = [...normalizedChildrenOf(leftTarget), ...normalizedChildrenOf(rightTarget)];
+  if (canonicalJsonValue(currentContent) !== canonicalJsonValue(combined)) return null;
+  return { childIndex: nodeContent(leftTarget).length };
+};
+
+const mergeTargetMatches = (left: LooseNode, right: LooseNode, survivor: LooseNode): boolean => {
+  if (left.type !== right.type || left.type !== survivor.type) return false;
+  if (typeof left.type !== "string" || !STRUCTURED_SPLIT_MERGE_TYPES.has(left.type)) return false;
+  const combinedContent = [...nodeContent(left), ...nodeContent(right)];
+  if (isTextBlockType(left.type)) {
+    return sameNormalizedContent(survivor, nodeContent(survivor), survivor, combinedContent);
+  }
+  return (
+    canonicalJsonValue(normalizedChildrenOf(survivor)) ===
+    canonicalJsonValue(
+      combinedContent.map((child) =>
+        isRecord(child) && typeof child.type === "string" ? normalizeNodeForCompare(child as LooseNode) : child,
+      ),
+    )
+  );
+};
+
+const mergeOperationForPair = (
+  left: LooseNode,
+  right: LooseNode,
+  targetChildren: readonly unknown[],
+  targetIds: ReadonlySet<string>,
+): { target: { nodeId: string }; direction: "next" | "previous" } | null => {
+  const leftId = nodeIdOf(left);
+  const rightId = nodeIdOf(right);
+  if (leftId === undefined || rightId === undefined || leftId === rightId) return null;
+  const leftSurvives = targetIds.has(leftId);
+  const rightSurvives = targetIds.has(rightId);
+  if (leftSurvives === rightSurvives) return null;
+  const survivorId = leftSurvives ? leftId : rightId;
+  const survivorTarget = targetChildren.find((child) => isRecord(child) && nodeIdOf(child) === survivorId);
+  if (survivorTarget === undefined || !isRecord(survivorTarget)) return null;
+  if (!mergeTargetMatches(left, right, survivorTarget as LooseNode)) return null;
+  return leftSurvives
+    ? { target: { nodeId: leftId }, direction: "next" }
+    : { target: { nodeId: rightId }, direction: "previous" };
+};
+
 export function diffDocV2States(
   previous: DocV2State,
   next: DocV2State,
@@ -793,11 +915,27 @@ export function diffDocV2States(
       if (id === undefined) throw new DiffFailure({ ok: false, reason: "target_child_id_missing" });
       return id;
     });
+    const targetDirectSet = new Set(targetDirectIds);
     let guard = 0;
     for (;;) {
       if (guard++ > 20_000) throw new DiffFailure({ ok: false, reason: "alignment_did_not_converge" });
       const children = nodeContent(currentContainer());
       let fixed = false;
+      for (let pairIndex = 0; pairIndex + 1 < children.length; pairIndex += 1) {
+        const left = children[pairIndex];
+        const right = children[pairIndex + 1];
+        if (!isRecord(left) || !isRecord(right)) continue;
+        const mergePlan = mergeOperationForPair(left as LooseNode, right as LooseNode, targetChildren, targetDirectSet);
+        if (mergePlan === null) continue;
+        apply({
+          op: "merge_nodes",
+          target: mergePlan.target,
+          direction: mergePlan.direction,
+        });
+        fixed = true;
+        break;
+      }
+      if (fixed) continue;
       for (let index = 0; index < targetChildren.length; index += 1) {
         const child = targetChildren[index] as LooseNode;
         const targetId = targetDirectIds[index] as string;
@@ -837,6 +975,31 @@ export function diffDocV2States(
           fixed = true;
           break;
         }
+        if (index > 0) {
+          const leftTarget = targetChildren[index - 1];
+          const leftTargetId = targetDirectIds[index - 1];
+          const currentLeft = children[index - 1];
+          if (
+            leftTargetId !== undefined &&
+            leftTarget !== undefined &&
+            isRecord(leftTarget) &&
+            isRecord(currentLeft) &&
+            nodeIdOf(currentLeft) === leftTargetId &&
+            !collectNodeIds(child).some((id) => locate(id) !== null)
+          ) {
+            const splitPosition = splitPositionFor(currentLeft as LooseNode, leftTarget as LooseNode, child);
+            if (splitPosition !== null) {
+              apply({
+                op: "split_node",
+                target: { nodeId: leftTargetId },
+                at: splitPosition,
+                newNodeId: targetId,
+              });
+              fixed = true;
+              break;
+            }
+          }
+        }
         const existingDescendants = collectNodeIds(child).filter((id) => locate(id) !== null);
         const toInsert = existingDescendants.length > 0 ? stripExistingDescendants(child, "doc") : cloneJson(child);
         apply({
@@ -854,7 +1017,6 @@ export function diffDocV2States(
       if (!isRecord(child)) throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
       syncNode(child as LooseNode);
     }
-    const targetDirectSet = new Set(targetDirectIds);
     const leftovers = nodeContent(currentContainer())
       .map((child, index) => ({ child, index, id: nodeIdOf(child) }))
       .filter((entry) => entry.id === undefined || !targetDirectSet.has(entry.id));
