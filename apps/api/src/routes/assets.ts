@@ -215,7 +215,7 @@ export async function collectPublicAssetDigests(input: {
         .limit(1)
         .catch(() => [] as GenerationShareableRow[]);
       const row = Array.isArray(rows) ? (rows[0] as GenerationShareableRow | undefined) : undefined;
-      if (row === undefined) continue;
+      if (row === undefined || row.kind === "markdown") continue;
       for (const digest of publicGenerationDigests(row, artifactId)) digests.add(digest);
     }
   }

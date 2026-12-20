@@ -78,11 +78,13 @@ writing carries an **Agent** cursor, and the page scrolls to keep it in view. Sc
 the page stops following you; **Follow** in the status window picks it up again. The page never scrolls
 while you are typing, and the cursor never takes focus or changes your selection.
 
-You can keep writing above, between and below the placeholders while the agent works. Readers,
-including anyone with a public link, see only the sections the agent has delivered, each one
-appearing in turn. A delivered batch lands whole, so a section appears when the agent's batch arrives
-rather than character by character; the status window is what reports presence and progress while the
-agent works. A link pinned to a version stays on that version, and a revoked link shows that
+You can keep writing above, between and below the placeholders while the agent works. A live public
+link and signed-in readers see the document as it is saved, with pending placeholders removed: an
+agent's delivered section appears as its batch lands, and saved human edits, including corrections to
+delivered text, are authoritative. Pending labels, private intents and unfinished placeholders never
+appear on a public link. A delivered batch lands whole, so a section appears when the agent's batch
+arrives rather than character by character; the status window is what reports presence and progress
+while the agent works. A link pinned to a version stays on that version, and a revoked link shows that
 it was turned off. With reduced motion turned on, nothing blinks, pulses or animates.
 
 ## What renders

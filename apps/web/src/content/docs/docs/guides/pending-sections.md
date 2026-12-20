@@ -38,9 +38,12 @@ is left.
 ## Why the placeholder is visible
 
 A placeholder is not an empty section. Its marker stays in the document text until the block is
-replaced, so every reader sees that the section is unfinished instead of finding a blank space. A
-public link renders the placeholder as a quote that starts with `[!pending]`. Exports leave a pending
-block out entirely, so a downloaded file never contains a half-written section.
+replaced, so editors working in the artifact see that the section is unfinished instead of finding a
+blank space. Readers and public live links omit pending placeholders along with their labels and
+intents, and exports leave a pending block out entirely, so neither a visitor nor a downloaded file
+ever contains a half-written section. A public live link follows the saved document otherwise: human
+edits and corrections to delivered text appear there as soon as they are saved, while a pinned link
+stays on its version.
 
 ## When a placeholder is withdrawn
 

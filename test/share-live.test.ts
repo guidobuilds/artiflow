@@ -132,8 +132,8 @@ test("the live script parses, never reads a token from the query and stops on a 
   assert.match(SHARE_LIVE_SCRIPT, /if \(at < ownScrollUntil\)/);
   assert.match(
     SHARE_LIVE_SCRIPT,
-    /if \(body\.current === false\) break;/,
-    "a revision published after the session wins over its shareable",
+    /if \(body\.current === false\) \{\s*paused = true;\s*break;/,
+    "a divergent or superseded shareable pauses instead of replacing the page",
   );
   assert.match(
     SHARE_LIVE_SCRIPT,

@@ -307,3 +307,28 @@ for (const kind of ["markdown", "canvas"] as const) {
     assert.equal(run.streams.length, opened + 1, "the cancelled retry does not open a second stream");
   });
 }
+
+test("markdown: a closed session leaves the server-rendered page alone on boot", async () => {
+  const run = await open("markdown", {
+    snapshot: { status: 200, body: generationOf(1, "completed") },
+    fragment: fragmentOf("markdown", 1),
+    meta: { status: 200, body: { revisionNumber: 1, sha256: "x" } },
+  });
+  assert.equal(run.count("fragment"), 0, "a closed session never asks for a replacement fragment");
+  assert.equal(run.page.swaps, 0, "the initial server-rendered document stays untouched");
+  assert.equal(run.streams.length, 0, "a closed session opens no live stream");
+  assert.equal(run.bar.hidden, true);
+});
+
+test("markdown: a divergent fragment pauses live replacement instead of overwriting the page", async () => {
+  const run = await started("markdown");
+  assert.equal(run.page.shown, "seq 1");
+  const before = run.count("fragment");
+  run.replies.fragment = { status: 200, body: { shareableSeq: 2, current: false, html: "stale" } };
+  await run.message(generationOf(2));
+  assert.equal(run.page.shown, "seq 1", "a fragment marked not current never replaces the page");
+  run.replies.fragment = fragmentOf("markdown", 3);
+  await run.message(generationOf(3));
+  assert.equal(run.count("fragment"), before + 1, "the paused page stops asking for fragments");
+  assert.equal(run.page.shown, "seq 1");
+});

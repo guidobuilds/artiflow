@@ -616,12 +616,22 @@ test(
       const read = await snapshotOf(app, `/api/artifacts/${started.artifactId}/generation/live`, {
         cookie: cookieOf(account.userId),
       });
-      assert.deepEqual(read.snapshot, ownerRead.snapshot);
+      if (account === editor) {
+        assert.deepEqual(read.snapshot, ownerRead.snapshot, "an editor keeps the plan and intent");
+      } else {
+        assert.equal(read.snapshot.progressSeq, ownerRead.snapshot.progressSeq);
+        assert.equal(read.snapshot.shareableSeq, ownerRead.snapshot.shareableSeq);
+        assert.deepEqual(read.snapshot.shareable, ownerRead.snapshot.shareable);
+        assert.deepEqual(read.snapshot.generation?.reservations, [], "a reader never sees the private plan");
+        assert.equal(read.snapshot.generation?.currentIntent, null, "a reader never sees the private intent");
+      }
     }
     const bearerRead = await snapshotOf(app, `/api/artifacts/${started.artifactId}/generation/live`, {
       bearer: `${reader.userId}|artifacts:read`,
     });
-    assert.deepEqual(bearerRead.snapshot, ownerRead.snapshot);
+    assert.deepEqual(bearerRead.snapshot.generation?.reservations, []);
+    assert.equal(bearerRead.snapshot.generation?.currentIntent, null);
+    assert.deepEqual(bearerRead.snapshot.shareable, ownerRead.snapshot.shareable);
     const missingScope = await call(app, `/api/artifacts/${started.artifactId}/generation/live`, {
       bearer: `${reader.userId}|artifacts:write`,
     });
@@ -679,9 +689,12 @@ test(
       publicShareable.blocks.some((block) => block.kind === "pending"),
       false,
     );
-    assert.equal(JSON.stringify(publicRead.snapshot).includes("PRIVADO HUMANO A"), false);
+    assert.equal(
+      publicShareable.text.includes("PRIVADO HUMANO A"),
+      true,
+      "a live public link follows saved human text",
+    );
     assert.equal(publicRead.response.headers.get("x-content-type-options"), "nosniff");
-    assert.equal(JSON.stringify(publicRead.snapshot).includes("PRIVADO HUMANO A"), false);
     const fragment = await call(app, `/api/share/${link.token}/generation/fragment`);
     assert.equal(fragment.status, 200);
     assert.equal(fragment.headers.get("cache-control"), "no-store");
@@ -689,7 +702,7 @@ test(
     assert.equal(fragmentBody.shareableSeq, publicRead.snapshot.shareableSeq);
     assert.equal((fragmentBody as { current?: boolean }).current, true, "an active session's shareable is current");
     assert.equal(fragmentBody.html.includes("Contenido B compartido"), true);
-    assert.equal(fragmentBody.html.includes("PRIVADO HUMANO A"), false, "the fragment never carries the private draft");
+    assert.equal(fragmentBody.html.includes("PRIVADO HUMANO A"), true, "the fragment follows the saved human draft");
     assert.equal(fragmentBody.html.includes("[!pending]"), false, "pending reservations never render raw");
     assert.equal((await call(app, `/api/share/not-a-token/generation`)).status, 404);
     assert.equal((await call(app, `/api/share/not-a-token/generation/fragment`)).status, 404);
@@ -802,7 +815,10 @@ test(
     assert.equal(initial1.id, "0");
     assert.equal(initial1.snapshot.progressSeq, 0);
     assert.equal(initial1.snapshot.shareableSeq, 0);
-    assert.deepEqual(initial2.snapshot, initial1.snapshot);
+    assert.equal(initial2.snapshot.progressSeq, initial1.snapshot.progressSeq);
+    assert.deepEqual(initial2.snapshot.shareable, initial1.snapshot.shareable);
+    assert.deepEqual(initial2.snapshot.generation?.reservations, []);
+    assert.equal(initial2.snapshot.generation?.currentIntent, null);
     assert.equal(JSON.stringify(initial1.snapshot).includes("PRIVADO STREAM"), false);
 
     const intent = await call(app2, `/api/artifacts/${started.artifactId}/generation/update`, {
@@ -824,7 +840,10 @@ test(
       label: "Escribiendo A",
       reservationId: a.id,
     });
-    assert.deepEqual(intentEvent2.snapshot, intentEvent1.snapshot);
+    assert.equal(intentEvent2.snapshot.progressSeq, intentEvent1.snapshot.progressSeq);
+    assert.deepEqual(intentEvent2.snapshot.shareable, intentEvent1.snapshot.shareable);
+    assert.deepEqual(intentEvent2.snapshot.generation?.reservations, []);
+    assert.equal(intentEvent2.snapshot.generation?.currentIntent, null);
 
     const ids = [Number(initial1.id), Number(intentEvent1.id)];
     let lastEvent1: { id: string | null; snapshot: GenerationLiveSnapshot } | null = null;
@@ -876,7 +895,11 @@ test(
       assert.equal(Number(event1.id), result.generation.progressSeq);
       assert.equal(event1.snapshot.progressSeq, result.generation.progressSeq);
       assert.equal(event1.snapshot.shareableSeq, result.generation.shareableSeq);
-      assert.deepEqual(event2.snapshot, event1.snapshot);
+      assert.equal(event2.snapshot.progressSeq, event1.snapshot.progressSeq);
+      assert.equal(event2.snapshot.shareableSeq, event1.snapshot.shareableSeq);
+      assert.deepEqual(event2.snapshot.shareable, event1.snapshot.shareable);
+      assert.deepEqual(event2.snapshot.generation?.reservations, []);
+      assert.equal(event2.snapshot.generation?.currentIntent, null);
       assert.equal(JSON.stringify(event1.snapshot).includes("PRIVADO STREAM"), false);
       lastEvent1 = event1;
       lastEvent2 = event2;
@@ -898,7 +921,9 @@ test(
     }
     assert.equal(lastLive.shareable.text.includes("PRIVADO STREAM"), false);
     assert.equal(lastLive.shareable.text.includes("[!pending]"), false);
-    assert.deepEqual(lastEvent2.snapshot, lastEvent1.snapshot);
+    assert.deepEqual(lastEvent2.snapshot.shareable, lastEvent1.snapshot.shareable);
+    assert.deepEqual(lastEvent2.snapshot.generation?.reservations, []);
+    assert.equal(lastEvent2.snapshot.generation?.status, "completed");
     assert.deepEqual(await revisionState(started.artifactId), revisionBefore);
     await stream1.cancel();
     await stream2.cancel();
@@ -2133,6 +2158,8 @@ test(
       cookie: cookieOf(reader.userId),
     });
     assert.equal(readerSessionLive.snapshot.generation?.sessionId, started.sessionId);
+    assert.deepEqual(readerSessionLive.snapshot.generation?.reservations, []);
+    assert.equal(readerSessionLive.snapshot.generation?.currentIntent, null);
     assert.equal(
       readerSessionLive.snapshot.announcement,
       null,
@@ -2155,6 +2182,8 @@ test(
     );
     const readerInitial = await readerSessionStream.next();
     assert.equal(readerInitial.snapshot.generation?.sessionId, started.sessionId);
+    assert.deepEqual(readerInitial.snapshot.generation?.reservations, []);
+    assert.equal(readerInitial.snapshot.generation?.currentIntent, null);
     assert.equal(readerInitial.snapshot.announcement, null);
 
     const renewedSession = requireOk(

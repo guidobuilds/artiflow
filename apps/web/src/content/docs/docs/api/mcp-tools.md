@@ -1299,8 +1299,9 @@ a human-edited or deleted placeholder answers `unavailable` with `withdrawn` and
 content; explicit `withdraw` and reconciliation on `artifact_generation_get` mark reservations withdrawn
 without overwriting them; `artifact_generation_update` with `append` adds typed placeholders through the
 same authorized room transport. Closing a v2 generation (`close: true` or `complete`) withdraws and
-removes pending placeholders from the draft and clears the private intent; public snapshots and
-fragments omit pending reservations and private notes. Repeating the same `idempotencyKey` and payload
+removes pending placeholders from the draft and clears the private intent; public snapshots,
+fragments and events compose the current saved Doc minus pending reservations and never serve pending
+labels, intents or private notes, and a Doc v2 reader receives that same authorized projection. Repeating the same `idempotencyKey` and payload
 replays the committed document and completes any missing session projection after a crash between the
 document commit and the generation projection, without duplicating content or advancing `seq`. With the
 flag unset, new Docs and the v1 generation flow stay exactly as before.

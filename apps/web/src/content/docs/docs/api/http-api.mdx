@@ -118,17 +118,22 @@ the request. Requests go directly from your browser to your instance and need no
 
 ## Live generation stream
 
-`GET /api/artifacts/{artifactId}/generation/live` returns the confirmed generation state for a document
-or canvas: `progressSeq`, `shareableSeq`, the public `generation` snapshot with plan, intent and
-activity, and the confirmed `shareable` view for the current `tab` (default `main`). It reconciles
-pending markdown reservations through the same rules as the MCP generation tools, never exposes the
-private collaborative draft, and never publishes a revision or moves `publishedSeq` or
-`currentRevisionId`. When an agent announced an edit with `artifact_edit_announce`, the authenticated
-snapshot also carries `announcement` with its target and thirty-second expiry, even on an existing
-artifact with no progressive session (`generation` and `shareable` are then `null`); the announcement
-clears when the batch applies and is never served on the public link equivalent
-`GET /api/share/{token}/generation`, which serves only the `main` tab and refuses revoked, renewed,
-pinned, invalid or inactive links.
+`GET /api/artifacts/{artifactId}/generation/live` returns the generation state for a document or
+canvas: `progressSeq`, `shareableSeq`, the `generation` snapshot with activity, and the shareable view
+for the current `tab` (default `main`). The owner and an editor also receive the reservation plan and
+`currentIntent`. A reader or commenter never receives reservation labels or the private intent: those
+fields come back empty and null, and a Doc v2 reader receives the current authorized projection with
+pending reservations removed, matching the document route. It reconciles pending markdown reservations
+through the same rules as the MCP generation tools, never exposes the private collaborative draft, and
+never publishes a revision or moves `publishedSeq` or `currentRevisionId`. When an agent announced an
+edit with `artifact_edit_announce`, the owner's snapshot also carries `announcement` with its target
+and thirty-second expiry, even on an existing artifact with no progressive session (`generation` and
+`shareable` are then `null`); the announcement clears when the batch applies and is never served to
+readers, commenters or the public link equivalent `GET /api/share/{token}/generation`. Public
+generation snapshots, fragments and events serve only an allowed tab, compose the Doc from the current
+saved document minus pending reservations (so human deletions and corrections are authoritative), hide
+the plan and intent, carry `cache-control: no-store`, and refuse revoked, renewed, pinned, invalid or
+inactive links.
 
 `GET /api/artifacts/{artifactId}/generation/events` opens a `text/event-stream` response with
 `cache-control: no-cache, no-store, no-transform` and `x-accel-buffering: no`. It sends the current
@@ -138,7 +143,8 @@ Reconnect with `Last-Event-ID` or `after`: the authoritative current snapshot is
 client drops events whose sequences it already applied. The stream closes on abort and its poll timer is
 cleaned up; every tick rechecks authorization and closes the stream when access is revoked or rotated.
 Dashboard `EventSource` calls authenticate with the existing session cookie; API v1 callers send an
-`Authorization` bearer header with `artifacts:read`, and query tokens are not accepted.
+`Authorization` bearer header with `artifacts:read`, and query tokens are not accepted. Reader and
+commenter streams apply the same redaction as the live snapshot on every event.
 
 A new markdown document or canvas starts with one `POST /api/artifacts/generation` call as soon as its
 title and kind are known, before drafting, researching or waiting for a plan, with the required
@@ -152,9 +158,10 @@ giant final batch; no control call per section is needed. The session routes are
 this API (`GET /api/artifacts/{artifactId}/generation` and
 `POST /api/artifacts/{artifactId}/generation/update`; an update body may also name `sessionId`, which
 must match). Pages, decks, imports and existing revisions keep their existing routes. Readers receive
-the confirmed shareable view once per batch: a delivered section or frame appears when its batch
-lands, a block reveal rather than character streaming, while the live routes carry presence, activity
-and progress.
+the shareable view once per batch: a delivered section or frame appears when its batch lands, a block
+reveal rather than character streaming, while the live routes carry presence, activity and progress.
+For a Doc v2 reader the shareable is projected from the current saved document with pending
+reservations removed, so a correction made by a person is never overwritten by the agent's earlier copy.
 
 With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, `POST /api/artifacts/generation` creates a format 2 Doc through the
 same progressive flow: the start reply carries `formatVersion: 2` and typed pending reservations whose
@@ -163,9 +170,13 @@ placeholder nodes are editable in the tree. Deliver each reservation with
 and `replace_markdown` or `replace_node` operations targeting distinct live reservation node ids, alone
 or grouped; the reply adds `stored: true`, `seq` and `generation`. Persisted Doc v2 requests make
 retries idempotent across a crash between the draft commit and the generation projection. Closing
-withdraws and cleans pending placeholders, keeps human-edited content, and public live snapshots and
-fragments never serve pending reservations, intents or private notes; v1 documents and the v1 flow are
-unchanged when the flag is unset.
+withdraws and cleans pending placeholders and keeps human-edited content. Public live snapshots,
+fragments and events never serve pending reservations, intents or private notes: for a live link they
+are rebuilt from the current saved document projection (a deleted or corrected agent paragraph stays
+corrected, whether the generation session is active or closed), the rendered page is not replaced
+after the session ends, and live updates pause when the projection diverges instead of applying a
+stale copy. The Doc v2 reader route uses the same projection. Pinned links never read the draft, and
+v1 documents and the v1 flow keep their compatible routes and shapes when the flag is unset.
 
 ## Related
 

@@ -56,8 +56,10 @@ link, decides which version it shows, and turns it off again.
 - With **Show comments to visitors** on, a Page or a Doc also shows its existing threads read-only in
   the **Comments** panel, with names but no email addresses. Visitors can never post, edit or
   resolve.
-- A pinned link shows the pinned version, with a banner that says so. It does not follow newer
-  publications and never shows comments.
+- A live Doc link follows the document's saved draft, including pending edits and human corrections to
+  delivered text, with pending placeholders and their labels removed. A pinned link shows the pinned
+  version, with a banner that says so. It does not follow newer publications or the draft and never
+  shows comments.
 - The shell follows the theme stored in the browser. A Design or a Deck stage cannot read that
   storage inside its sandbox, so it follows the system's light or dark preference instead.
 
