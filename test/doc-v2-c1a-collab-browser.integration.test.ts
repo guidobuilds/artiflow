@@ -391,6 +391,25 @@ const waitBlockOrder = async (page: Page, ids: readonly string[], timeout = 15_0
   }
 };
 
+const waitHeadingText = async (page: Page, nodeId: string, expected: string, timeout = 15_000): Promise<void> => {
+  await page.waitForFunction(
+    ({ id, text }) => document.querySelector(`.docv2-editor-content h1[data-node-id="${id}"]`)?.textContent === text,
+    { id: nodeId, text: expected },
+    { timeout },
+  );
+};
+
+const waitForBoldText = async (page: Page, nodeId: string, expected: string, timeout = 15_000): Promise<void> => {
+  await page.waitForFunction(
+    ({ id, text }) =>
+      Array.from(document.querySelectorAll(`.docv2-editor-content [data-node-id="${id}"] strong`)).some(
+        (node) => node.textContent === text,
+      ),
+    { id: nodeId, text: expected },
+    { timeout },
+  );
+};
+
 const moveBlockUp = async (page: Page, nodeId: string): Promise<void> => {
   await page.locator(`.docv2-editor-content [data-node-id="${nodeId}"]`).click();
   await page.waitForSelector(".docv2-gutter-handle", { state: "visible", timeout: 8_000 });
@@ -1815,6 +1834,214 @@ test(
       } finally {
         await context.close();
       }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1 combined two-session regression keeps writing, formatting, block order, undo and reload without duplicate title writes on remote H1",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1 Joint Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "C1 Joint Editor" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, editorAccount);
+      const titleId = nodeIdOf(901);
+      const paragraphA = nodeIdOf(902);
+      const paragraphB = nodeIdOf(903);
+      const movedId = nodeIdOf(904);
+      const lastId = nodeIdOf(905);
+      const orderState = okState(
+        rawState([
+          heading(titleId, "Titulo conjunto", 1),
+          paragraph(paragraphA, "A: "),
+          paragraph(paragraphB, "B: "),
+          paragraph(movedId, "Mover"),
+          paragraph(lastId, "Ultimo"),
+        ]),
+      );
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state: orderState,
+        title: "Titulo conjunto",
+      });
+      const storedTitle = async (): Promise<string> => {
+        const rows = await database.pool.query<{ title: string }>(`select title from artifacts where id = $1`, [
+          artifactId,
+        ]);
+        return rows.rows[0]?.title ?? "";
+      };
+      const waitStoredTitle = async (expected: string): Promise<void> => {
+        const deadline = Date.now() + 8_000;
+        let current = await storedTitle();
+        while (current !== expected && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          current = await storedTitle();
+        }
+        assert.equal(current, expected, `stored artifact title becomes "${expected}"`);
+      };
+      const oa = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const ob = await openEditor({ browser, origin: uiUrl, artifactId, cookie: editorCookie });
+      const titlePatches: { page: string; body: string }[] = [];
+      const watchTitlePatches = (page: Page, label: string): void => {
+        page.on("request", (request) => {
+          if (request.method() === "PATCH" && request.url().includes(`/api/artifacts/${artifactId}/metadata`)) {
+            titlePatches.push({ page: label, body: request.postData() ?? "" });
+          }
+        });
+      };
+      watchTitlePatches(oa.page, "a");
+      watchTitlePatches(ob.page, "b");
+      await watchConflicts(oa.page);
+      await watchConflicts(ob.page);
+      const initialOrder = [titleId, paragraphA, paragraphB, movedId, lastId];
+      const movedOrder = [titleId, paragraphA, movedId, paragraphB, lastId];
+
+      await placeCaretAtEnd(oa.page, paragraphA);
+      await placeCaretAtEnd(ob.page, paragraphB);
+      const expectedA: string[] = [];
+      const expectedB: string[] = [];
+      for (let round = 1; round <= 3; round += 1) {
+        const tokenA = `a${round}; `;
+        const tokenB = `b${round}; `;
+        expectedA.push(tokenA);
+        expectedB.push(tokenB);
+        await Promise.all([typeBurst(oa.page, tokenA, 60, 120), typeBurst(ob.page, tokenB, 60, 120)]);
+      }
+      const textA = `A: ${expectedA.join("")}`;
+      const textB = `B: ${expectedB.join("")}`;
+      await waitParagraphs(oa.page, [textA, textB], 20_000);
+      await waitParagraphs(ob.page, [textA, textB], 20_000);
+      assert.equal(await conflictSeen(oa.page), 0, "session A had no spurious conflict while writing");
+      assert.equal(await conflictSeen(ob.page), 0, "session B had no spurious conflict while writing");
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+
+      await moveBlockUp(oa.page, movedId);
+      await waitBlockOrder(oa.page, movedOrder, 20_000);
+      await waitBlockOrder(ob.page, movedOrder, 20_000);
+      await placeCaretAtEnd(ob.page, lastId);
+      await ob.page.keyboard.type("!");
+      await waitParagraphs(oa.page, ["Ultimo!"], 20_000);
+      await waitParagraphs(ob.page, ["Ultimo!"], 20_000);
+      await waitBlockOrder(oa.page, movedOrder, 20_000);
+      await waitBlockOrder(ob.page, movedOrder, 20_000);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+      const afterMoveAndType = await draftState(database, artifactId);
+      assert.deepEqual(
+        afterMoveAndType.state.doc.content.map((node) => node.attrs.nodeId),
+        movedOrder,
+        "typing after a remote move keeps the moved order",
+      );
+
+      await oa.page.getByRole("button", { name: "Undo" }).click();
+      await waitBlockOrder(oa.page, initialOrder, 20_000);
+      await waitBlockOrder(ob.page, initialOrder, 20_000);
+      await waitParagraphs(oa.page, [textA, textB, "Ultimo!"], 20_000);
+      await waitParagraphs(ob.page, [textA, textB, "Ultimo!"], 20_000);
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+      const afterUndo = await draftState(database, artifactId);
+      assert.deepEqual(
+        afterUndo.state.doc.content.map((node) => node.attrs.nodeId),
+        initialOrder,
+        "undo restores the original order and keeps later text",
+      );
+
+      await placeCaretAtEnd(ob.page, paragraphA);
+      await ob.page.getByRole("button", { name: "Bold" }).click();
+      await ob.page.keyboard.type("negrita");
+      await ob.page.getByRole("button", { name: "Bold" }).click();
+      await ob.page.keyboard.type(" normal");
+      const formattedA = `${textA}negrita normal`;
+      await waitParagraphs(oa.page, [formattedA], 20_000);
+      await waitParagraphs(ob.page, [formattedA], 20_000);
+      await waitForBoldText(oa.page, paragraphA, "negrita");
+      await waitForBoldText(ob.page, paragraphA, "negrita");
+      await waitSaved(oa.page, 20_000);
+      await waitSaved(ob.page, 20_000);
+
+      assert.equal(
+        titlePatches.length,
+        0,
+        `typing, moving and formatting do not write artifact metadata: ${JSON.stringify(titlePatches)}`,
+      );
+      await placeCaretAtEnd(oa.page, titleId);
+      await oa.page.keyboard.type(" A");
+      await waitHeadingText(oa.page, titleId, "Titulo conjunto A");
+      await waitHeadingText(ob.page, titleId, "Titulo conjunto A");
+      await waitStoredTitle("Titulo conjunto A");
+      await oa.page.waitForTimeout(900);
+      assert.equal(
+        titlePatches.filter((patch) => patch.page === "a").length,
+        1,
+        `editing the H1 renames once: ${JSON.stringify(titlePatches)}`,
+      );
+      assert.equal(
+        titlePatches.filter((patch) => patch.page === "b").length,
+        0,
+        `the remote H1 change does not trigger a title write: ${JSON.stringify(titlePatches)}`,
+      );
+      assert.equal(await oa.page.getByLabel("Document title").inputValue(), "Titulo conjunto A");
+
+      await oa.page.getByLabel("Document title").fill("Nombre final");
+      await oa.page.keyboard.press("Enter");
+      await waitHeadingText(oa.page, titleId, "Nombre final");
+      await waitHeadingText(ob.page, titleId, "Nombre final");
+      await waitStoredTitle("Nombre final");
+      await oa.page.waitForTimeout(900);
+      assert.equal(
+        titlePatches.filter((patch) => patch.page === "a").length,
+        2,
+        `renaming from the header writes once: ${JSON.stringify(titlePatches)}`,
+      );
+      assert.equal(
+        titlePatches.filter((patch) => patch.page === "b").length,
+        0,
+        `the remote title and H1 change do not trigger a second session write: ${JSON.stringify(titlePatches)}`,
+      );
+      assert.equal(
+        titlePatches[1]?.body.includes("Nombre final"),
+        true,
+        `the second write carries the new title: ${JSON.stringify(titlePatches)}`,
+      );
+
+      await oa.page.reload({ waitUntil: "domcontentloaded" });
+      await ob.page.reload({ waitUntil: "domcontentloaded" });
+      await oa.page.waitForSelector(".docv2-editor-content");
+      await ob.page.waitForSelector(".docv2-editor-content");
+      await waitBlockOrder(oa.page, initialOrder, 20_000);
+      await waitBlockOrder(ob.page, initialOrder, 20_000);
+      await waitHeadingText(oa.page, titleId, "Nombre final");
+      await waitHeadingText(ob.page, titleId, "Nombre final");
+      await waitParagraphs(oa.page, [formattedA, textB, "Ultimo!"], 20_000);
+      await waitParagraphs(ob.page, [formattedA, textB, "Ultimo!"], 20_000);
+      await waitForBoldText(oa.page, paragraphA, "negrita");
+      await waitForBoldText(ob.page, paragraphA, "negrita");
+      assert.equal(await oa.page.getByLabel("Document title").inputValue(), "Nombre final");
+      assert.equal(await ob.page.getByLabel("Document title").inputValue(), "Nombre final");
+      assert.equal(titlePatches.filter((patch) => patch.page === "b").length, 0);
+      const finalStored = await draftState(database, artifactId);
+      assert.deepEqual(
+        finalStored.state.doc.content.map((node) => node.attrs.nodeId),
+        initialOrder,
+        "reload keeps block order",
+      );
+      const finalText = JSON.stringify(finalStored.state);
+      assert.equal(finalText.includes("negrita"), true);
+      assert.equal(finalText.includes('"type":"bold"'), true);
+      assert.deepEqual(paragraphTexts(finalStored.state), [formattedA, textB, "Mover", "Ultimo!"]);
+      await oa.context.close();
+      await ob.context.close();
     } finally {
       await browser.close();
       await harness.stop();
