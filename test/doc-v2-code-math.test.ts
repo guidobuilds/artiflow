@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { DocV2State } from "@artiflow/domain/doc-v2";
 import { test } from "node:test";
 
 import {
@@ -24,6 +25,7 @@ import {
   renderDocV2SpecializedBlock,
   renderDocV2SpecializedInline,
 } from "@artiflow/domain/doc-v2-specialized";
+import { diffDocV2States } from "@artiflow/domain/doc-v2-editor";
 import {
   buildDocV2ReadingModel,
   renderDocV2HtmlDocument,
@@ -46,17 +48,26 @@ const stripTags = (html: string): string => unescapeHtml(html.replace(/<[^>]*>/g
 
 const noDangerousMarkup = (html: string, label: string): void => {
   assert.equal(/<script\b/i.test(html), false, `${label} emits no script element`);
-  assert.equal(/\son[a-z]+\s*=/i.test(html), false, `${label} emits no event handler attributes`);
-  assert.equal(/javascript:/i.test(html), false, `${label} emits no javascript URLs`);
+  const tags = html.match(/<[A-Za-z][^>]*>/g) ?? [];
+  for (const tag of tags) {
+    const skeleton = tag.replace(/"[^"]*"/g, '""').replace(/'[^']*'/g, "''");
+    const attributes = skeleton.match(/\s([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=/g) ?? [];
+    for (const attribute of attributes) {
+      const name = attribute.trim().replace(/\s*=.*$/, "");
+      assert.equal(/^on/i.test(name), false, `${label} emits no event handler attributes`);
+    }
+    assert.equal(/javascript:/i.test(tag), false, `${label} emits no javascript URLs`);
+  }
   assert.equal(/<foreignObject\b/i.test(html), false, `${label} emits no foreignObject`);
   assert.equal(/<iframe\b/i.test(html), false, `${label} emits no iframes`);
 };
 
-const stateOf = (content: unknown[]) => ({
-  formatVersion: 2,
-  kind: "doc",
-  doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
-});
+const stateOf = (content: unknown[]) =>
+  ({
+    formatVersion: 2 as const,
+    kind: "doc" as const,
+    doc: { type: "doc" as const, attrs: { schemaVersion: 1 as const }, content },
+  }) as unknown as DocV2State;
 
 const CODE = 'const x = "<tag>&";\n// comment\nfunction double(n: number) { return n * 2; }';
 
@@ -103,7 +114,10 @@ test("code language normalization, detection and select options are deterministi
   assert.equal(detectDocV2CodeLanguage("<!doctype html><main></main>"), "html");
   assert.ok(DOC_V2_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "typescript"));
   assert.ok(DOC_V2_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "python"));
-  assert.equal(new Set(DOC_V2_CODE_LANGUAGE_OPTIONS.map((option) => option.id)).size, DOC_V2_CODE_LANGUAGE_OPTIONS.length);
+  assert.equal(
+    new Set(DOC_V2_CODE_LANGUAGE_OPTIONS.map((option) => option.id)).size,
+    DOC_V2_CODE_LANGUAGE_OPTIONS.length,
+  );
 });
 
 test("code rendering enforces size and line limits with typed errors", () => {
@@ -156,7 +170,7 @@ test("math handles environments, text and escaped delimiters", () => {
   const leftRight = renderDocV2Math("\\left\\{ x \\in \\mathbb{R} \\mid x > 0 \\right\\}");
   assert.equal(leftRight.ok, true);
   if (leftRight.ok) {
-    assert.ok(leftRight.html.includes("stretchy=\"true\""));
+    assert.ok(leftRight.html.includes('stretchy="true"'));
     assert.ok(leftRight.html.includes("∈"));
     assert.ok(leftRight.html.includes("ℝ"));
   }
@@ -190,7 +204,7 @@ test("math refuses untrusted content and reports typed errors with positions", (
     { source: "a+b+c+d+e+f", reason: "too_many_nodes", options: { maxNodes: 4 } },
   ];
   for (const expected of cases) {
-    const rendered = renderDocV2Math(expected.source, { ...(expected.options ?? {}) });
+    const rendered = renderDocV2Math(expected.source, { ...expected.options });
     assert.equal(rendered.ok, false, `${expected.source} is refused`);
     if (!rendered.ok) {
       assert.equal(rendered.error.reason, expected.reason, expected.source);
@@ -207,7 +221,9 @@ test("math refuses untrusted content and reports typed errors with positions", (
   const defaultLimit = renderDocV2Math("x".repeat(DOC_V2_MATH_MAX_BYTES + 1));
   assert.equal(defaultLimit.ok, false);
   if (!defaultLimit.ok) assert.equal(defaultLimit.error.reason, "too_long");
-  const defaultDepth = renderDocV2Math(`${"{".repeat(DOC_V2_MATH_MAX_DEPTH + 2)}x${"}".repeat(DOC_V2_MATH_MAX_DEPTH + 2)}`);
+  const defaultDepth = renderDocV2Math(
+    `${"{".repeat(DOC_V2_MATH_MAX_DEPTH + 2)}x${"}".repeat(DOC_V2_MATH_MAX_DEPTH + 2)}`,
+  );
   assert.equal(defaultDepth.ok, false);
   if (!defaultDepth.ok) assert.equal(defaultDepth.error.reason, "too_deep");
 });
@@ -215,7 +231,7 @@ test("math refuses untrusted content and reports typed errors with positions", (
 test("mermaid renders static flowchart SVG with escaped labels and no external or active content", () => {
   const source = [
     "graph TD;",
-    'A[Inicio <b>] --> B{¿Listo?};',
+    "A[Inicio <b>] --> B{¿Listo?};",
     "B -->|sí| C[<script>alert(1)</script>];",
     "B -->|no| D[Espera];",
     'click C "javascript:alert(1)"',
@@ -269,14 +285,18 @@ test("mermaid reports typed errors for syntax, unsupported content and limits", 
     { source: "", reason: "invalid_source" },
     { source: "pie title Nope", reason: "unsupported_diagram" },
     { source: "graph TD; A -->", reason: "syntax_error" },
-    { source: "graph TD\nA --> B\nsubgraph S\nA --> B\nsubgraph T\nA --> B\nend\nend", reason: "too_deep", options: { maxDepth: 1 } },
+    {
+      source: "graph TD\nA --> B\nsubgraph S\nA --> B\nsubgraph T\nA --> B\nend\nend",
+      reason: "too_deep",
+      options: { maxDepth: 1 },
+    },
     { source: "graph TD; A[1] --> B[2] --> C[3]", reason: "too_many_nodes", options: { maxNodes: 2 } },
     { source: "graph TD; A --> B --> C --> D", reason: "too_many_edges", options: { maxEdges: 2 } },
     { source: "graph TD; A[xxxxxxxxxx] --> B", reason: "label_too_long", options: { maxLabelChars: 4 } },
     { source: "graph TD; A --> B", reason: "too_long", options: { maxBytes: 4 } },
   ];
   for (const expected of cases) {
-    const rendered = renderDocV2Mermaid(expected.source, { ...(expected.options ?? {}) });
+    const rendered = renderDocV2Mermaid(expected.source, { ...expected.options });
     assert.equal(rendered.ok, false, `${expected.source} is refused`);
     if (!rendered.ok) {
       assert.equal(rendered.error.reason, expected.reason, expected.source);
@@ -340,7 +360,9 @@ test("specialized hooks render through the shared reader, print and static html 
   noDangerousMarkup(html, "reader with specialized hooks");
 
   const print = renderDocV2ReadingHtml(
-    buildDocV2ReadingModel(state).ok ? (buildDocV2ReadingModel(state) as { ok: true; value: never }).value : ({} as never),
+    buildDocV2ReadingModel(state).ok
+      ? (buildDocV2ReadingModel(state) as { ok: true; value: never }).value
+      : ({} as never),
     { mode: "print", ...options },
   );
   assert.ok(print.includes("<math "));
@@ -410,5 +432,31 @@ test("specialized results expose typed errors and safe fallbacks for untrusted c
     assert.equal(code.error.reason, "too_long");
     assert.ok(code.fallbackHtml.includes("&lt;script&gt;"));
     noDangerousMarkup(code.fallbackHtml, "code fallback");
+  }
+});
+
+test("inline math source edits diff into a syncable set_attrs operation", () => {
+  const inlineState = (source: string) =>
+    stateOf([
+      {
+        type: "paragraph",
+        attrs: { nodeId: id(20) },
+        content: [
+          { type: "text", text: "Inline " },
+          { type: "mathInline", attrs: { nodeId: id(21), source } },
+        ],
+      },
+    ]);
+  const diff = diffDocV2States(inlineState("x^2"), inlineState("a_1 + b^2"), { tabId: "main" });
+  assert.equal(diff.ok, true);
+  if (diff.ok) {
+    assert.equal(diff.operations.length, 1);
+    const operation = diff.operations[0];
+    assert.equal(operation?.op, "set_attrs");
+    if (operation?.op === "set_attrs") {
+      assert.ok("nodeId" in operation.node);
+      if ("nodeId" in operation.node) assert.equal(operation.node.nodeId, id(21));
+      assert.equal(operation.attrs.source, "a_1 + b^2");
+    }
   }
 });

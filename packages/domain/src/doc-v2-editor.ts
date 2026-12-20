@@ -692,10 +692,26 @@ export function diffDocV2States(
 
   const syncInline = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode) as string;
-    const current = locate(targetId);
+    let current = locate(targetId);
+    if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+    const targetInline = nodeContent(targetNode);
+    for (const targetChild of targetInline) {
+      if (!isRecord(targetChild) || targetChild.type === "text") continue;
+      const child = targetChild as LooseNode;
+      const childId = nodeIdOf(child);
+      if (childId === undefined) continue;
+      const locatedChild = locate(childId);
+      if (locatedChild === null || locatedChild.node.type !== child.type) continue;
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(locatedChild.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(child.attrs))
+      ) {
+        apply({ op: "set_attrs", node: { nodeId: childId }, attrs: attrsWithoutNodeId(child.attrs) });
+      }
+    }
+    current = locate(targetId);
     if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
     const workInline = nodeContent(current.node);
-    const targetInline = nodeContent(targetNode);
     const workUnits = inlineUnits(workInline);
     const targetUnits = inlineUnits(targetInline);
     const maxPrefix = Math.min(workUnits.length, targetUnits.length);
@@ -811,13 +827,16 @@ export function diffDocV2States(
       }
       return;
     }
-    if (
-      type === "horizontalRule" ||
-      type === "mathInline" ||
-      type === "internalRef" ||
-      type === "hardBreak" ||
-      type === "text"
-    ) {
+    if (type === "mathInline" || type === "internalRef") {
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({ op: "set_attrs", node: { nodeId: targetId }, attrs: attrsWithoutNodeId(targetNode.attrs) });
+      }
+      return;
+    }
+    if (type === "horizontalRule" || type === "hardBreak" || type === "text") {
       return;
     }
     throw new DiffFailure({ ok: false, reason: "unsupported_node_type", detail: type });

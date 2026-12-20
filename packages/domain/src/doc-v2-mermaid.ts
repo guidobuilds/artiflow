@@ -152,11 +152,6 @@ const splitStatements = (source: string): Statement[] => {
   let line = 1;
   let lineStart = 0;
   let index = 0;
-  const pushStatement = (start: number): void => {
-    // Statements are collected by the scanner below.
-    void start;
-  };
-  void pushStatement;
   while (index < source.length) {
     const char = source[index] as string;
     if (char === "\n") {
@@ -165,7 +160,6 @@ const splitStatements = (source: string): Statement[] => {
       index += 1;
       continue;
     }
-    // Skip leading whitespace.
     while (index < source.length && /\s/.test(source[index] as string) && source[index] !== "\n") index += 1;
     if (index >= source.length) break;
     if (source[index] === "\n") continue;
@@ -202,13 +196,7 @@ const splitStatements = (source: string): Statement[] => {
       else if (current === ")") depthParen = Math.max(0, depthParen - 1);
       else if (current === "{") depthBrace += 1;
       else if (current === "}") depthBrace = Math.max(0, depthBrace - 1);
-      if (
-        current === ";" &&
-        depthSquare === 0 &&
-        depthParen === 0 &&
-        depthBrace === 0 &&
-        quote === null
-      ) {
+      if (current === ";" && depthSquare === 0 && depthParen === 0 && depthBrace === 0 && quote === null) {
         break;
       }
       index += 1;
@@ -232,14 +220,13 @@ const splitStatements = (source: string): Statement[] => {
   return statements;
 };
 
-const cleanLabel = (raw: string): string => raw.trim().replace(/^"(.*)"$/s, "$1").replaceAll('\\"', '"');
+const cleanLabel = (raw: string): string =>
+  raw
+    .trim()
+    .replace(/^"(.*)"$/s, "$1")
+    .replaceAll('\\"', '"');
 
-const validateLabel = (
-  source: string,
-  label: string,
-  limits: Limits,
-  offset: number,
-): string => {
+const validateLabel = (source: string, label: string, limits: Limits, offset: number): string => {
   if ([...label].length > limits.maxLabelChars) {
     fail(
       source,
@@ -312,7 +299,6 @@ const parseNodeExpression = (
         statement.offset + idStart,
         limits.maxNodes,
       );
-      // unreachable
     }
     const resolvedLabel = validateLabel(source, label ?? id, limits, statement.offset + idStart);
     const node: FlowNode = {
@@ -417,7 +403,13 @@ const parseFlowchart = (
     if (text.startsWith("subgraph")) {
       depth += 1;
       if (depth > limits.maxDepth) {
-        fail(source, "too_deep", `Diagram subgraphs exceed ${limits.maxDepth} nested levels.`, statement.offset, limits.maxDepth);
+        fail(
+          source,
+          "too_deep",
+          `Diagram subgraphs exceed ${limits.maxDepth} nested levels.`,
+          statement.offset,
+          limits.maxDepth,
+        );
       }
       continue;
     }
@@ -434,7 +426,6 @@ const parseFlowchart = (
       text.startsWith("linkStyle ") ||
       text.startsWith("click ")
     ) {
-      // Styling and click directives are intentionally dropped: output is static and link-free.
       continue;
     }
     let cursor = 0;
@@ -464,7 +455,13 @@ const parseFlowchart = (
       }
       const target = parseNodeExpression(source, statement, cursor, nodes, limits);
       if (edges.length + 1 > limits.maxEdges) {
-        fail(source, "too_many_edges", `Diagram exceeds ${limits.maxEdges} edges.`, statement.offset + cursor, limits.maxEdges);
+        fail(
+          source,
+          "too_many_edges",
+          `Diagram exceeds ${limits.maxEdges} edges.`,
+          statement.offset + cursor,
+          limits.maxEdges,
+        );
       }
       edges.push({
         from: first.nodeId,
@@ -508,7 +505,13 @@ const parseSequence = (source: string, statements: Statement[], limits: Limits):
     if (/^(?:loop|alt|opt|par|critical|break|rect)\b/.test(text)) {
       depth += 1;
       if (depth > limits.maxDepth) {
-        fail(source, "too_deep", `Sequence blocks exceed ${limits.maxDepth} nested levels.`, statement.offset, limits.maxDepth);
+        fail(
+          source,
+          "too_deep",
+          `Sequence blocks exceed ${limits.maxDepth} nested levels.`,
+          statement.offset,
+          limits.maxDepth,
+        );
       }
       continue;
     }
@@ -531,7 +534,8 @@ const parseSequence = (source: string, statements: Statement[], limits: Limits):
         .split(",")
         .map((entry) => entry.trim())
         .filter((entry) => entry !== "");
-      if (targets.length === 0) fail(source, "syntax_error", "A note needs at least one participant.", statement.offset);
+      if (targets.length === 0)
+        fail(source, "syntax_error", "A note needs at least one participant.", statement.offset);
       for (const target of targets) ensureParticipant(target, null, statement.offset);
       const noteText = validateLabel(source, (noteMatch[3] as string).trim(), limits, statement.offset);
       notes.push({
@@ -550,7 +554,13 @@ const parseSequence = (source: string, statements: Statement[], limits: Limits):
       ensureParticipant(from, null, statement.offset);
       ensureParticipant(to, null, statement.offset);
       if (messages.length + 1 > limits.maxEdges) {
-        fail(source, "too_many_edges", `Diagram exceeds ${limits.maxEdges} messages.`, statement.offset, limits.maxEdges);
+        fail(
+          source,
+          "too_many_edges",
+          `Diagram exceeds ${limits.maxEdges} messages.`,
+          statement.offset,
+          limits.maxEdges,
+        );
       }
       messages.push({
         from,
@@ -610,17 +620,25 @@ const parseDiagram = (source: string, limits: Limits): DiagramModel => {
     "architecture-beta",
     "radar-beta",
   ]);
-  if (knownUnsupported.has(word) || /Diagram$/.test(word)) {
+  if (knownUnsupported.has(word) || word.endsWith("Diagram")) {
     fail(source, "unsupported_diagram", `Unsupported Mermaid diagram type ${word}.`, first.offset);
   }
-  return fail(source, "syntax_error", `Unknown Mermaid statement ${JSON.stringify(first.text.slice(0, 40))}.`, first.offset);
+  return fail(
+    source,
+    "syntax_error",
+    `Unknown Mermaid statement ${JSON.stringify(first.text.slice(0, 40))}.`,
+    first.offset,
+  );
 };
 
 const wrapLabel = (label: string, maxChars = 24, maxLines = 3): string[] => {
   const rawLines = label.split(/\r?\n/);
   const lines: string[] = [];
   for (const rawLine of rawLines) {
-    const words = rawLine.trim().split(/\s+/).filter((word) => word.length > 0);
+    const words = rawLine
+      .trim()
+      .split(/\s+/)
+      .filter((word) => word.length > 0);
     if (words.length === 0) {
       lines.push("");
       continue;
@@ -636,9 +654,7 @@ const wrapLabel = (label: string, maxChars = 24, maxLines = 3): string[] => {
     }
     if (current !== "") lines.push(current);
   }
-  const clipped = lines.slice(0, maxLines).map((line) =>
-    line.length > maxChars ? `${line.slice(0, Math.max(1, maxChars - 1))}…` : line,
-  );
+  const clipped = lines.slice(0, maxLines);
   if (clipped.length === 0) clipped.push(label);
   return clipped;
 };
@@ -700,7 +716,7 @@ const layoutFlowchart = (model: FlowchartModel): { width: number; height: number
       layers.set(next, Math.max(layers.get(next) ?? 0, baseLayer + 1));
     }
   }
-  const maxLayer = Math.max(0, ...[...layers.values()]);
+  const maxLayer = Math.max(0, ...layers.values());
   const layerGroups: FlowNode[][] = Array.from({ length: maxLayer + 1 }, () => []);
   for (const node of model.nodes) layerGroups[layers.get(node.id) ?? 0]?.push(node);
   const horizontal = model.direction === "LR" || model.direction === "RL";
@@ -755,7 +771,8 @@ const shapeSvg = (node: FlowNode): string => {
   const { x, y, width, height } = node;
   const cx = x + width / 2;
   const cy = y + height / 2;
-  const style = 'fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5"';
+  const style =
+    'fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5"';
   switch (node.shape) {
     case "round":
       return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${width.toFixed(1)}" height="${height.toFixed(1)}" rx="12" ry="12" ${style}></rect>`;
@@ -782,8 +799,7 @@ const nodeTextSvg = (node: FlowNode): string => {
   const startY = node.y + node.height / 2 - ((lines.length - 1) * 17) / 2;
   const tspans = lines
     .map(
-      (line, index) =>
-        `<tspan x="${cx.toFixed(1)}" y="${(startY + index * 17).toFixed(1)}">${escapeXml(line)}</tspan>`,
+      (line, index) => `<tspan x="${cx.toFixed(1)}" y="${(startY + index * 17).toFixed(1)}">${escapeXml(line)}</tspan>`,
     )
     .join("");
   return `<text text-anchor="middle" dominant-baseline="middle" fill="currentColor" font-size="13" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${tspans}</text>`;
@@ -856,8 +872,7 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
     }
   }
   const nodeParts = model.nodes.map(
-    (node, index) =>
-      `<g class="doc-mermaid-node" data-node-index="${index}">${shapeSvg(node)}${nodeTextSvg(node)}</g>`,
+    (node, index) => `<g class="doc-mermaid-node" data-node-index="${index}">${shapeSvg(node)}${nodeTextSvg(node)}</g>`,
   );
   const width = Math.max(1, Math.round(size.width));
   const height = Math.max(1, Math.round(size.height));
@@ -899,14 +914,15 @@ const renderSequenceSvg = (model: SequenceModel): { html: string; width: number;
     parts.push(
       `<rect x="${(participant.x - participant.width / 2).toFixed(1)}" y="14" width="${participant.width.toFixed(1)}" height="38" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5"></rect>`,
     );
-    const label =
-      participant.label.length > 32 ? `${participant.label.slice(0, 31)}…` : participant.label;
+    const label = participant.label.length > 32 ? `${participant.label.slice(0, 31)}…` : participant.label;
     parts.push(
       `<text x="${participant.x.toFixed(1)}" y="38" text-anchor="middle" fill="currentColor" font-size="13" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${escapeXml(label)}</text>`,
     );
   }
   for (const note of model.notes) {
-    const targets = note.over.map((id) => byId.get(id)).filter((entry): entry is SequenceParticipant => entry !== undefined);
+    const targets = note.over
+      .map((id) => byId.get(id))
+      .filter((entry): entry is SequenceParticipant => entry !== undefined);
     if (targets.length === 0) continue;
     const minX = Math.min(...targets.map((target) => target.x - target.width / 2));
     const maxX = Math.max(...targets.map((target) => target.x + target.width / 2));
@@ -970,10 +986,7 @@ const renderSequenceSvg = (model: SequenceModel): { html: string; width: number;
   return { html, width: size.width, height: size.height };
 };
 
-export function renderDocV2Mermaid(
-  source: string,
-  options: DocV2MermaidOptions = {},
-): DocV2MermaidRenderResult {
+export function renderDocV2Mermaid(source: string, options: DocV2MermaidOptions = {}): DocV2MermaidRenderResult {
   const limits: Limits = {
     maxBytes: options.maxBytes ?? DOC_V2_MERMAID_MAX_BYTES,
     maxNodes: options.maxNodes ?? DOC_V2_MERMAID_MAX_NODES,

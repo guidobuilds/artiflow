@@ -401,7 +401,11 @@ class Parser {
       this.index += 1;
       this.skipSpaces();
       if (this.index >= this.source.length || this.source[this.index] === "}") {
-        this.fail(char === "^" ? "missing_argument" : "missing_argument", `Script ${char} expects an argument.`, markerOffset);
+        this.fail(
+          char === "^" ? "missing_argument" : "missing_argument",
+          `Script ${char} expects an argument.`,
+          markerOffset,
+        );
       }
       const argument = this.parseArgument();
       if (char === "^") {
@@ -458,7 +462,8 @@ class Parser {
     const start = this.index;
     if (this.source[this.index] === ".") {
       this.index += 1;
-      if (!/[0-9]/.test(this.source[this.index] ?? "")) this.fail("unexpected_token", "Unexpected decimal point.", start);
+      if (!/[0-9]/.test(this.source[this.index] ?? ""))
+        this.fail("unexpected_token", "Unexpected decimal point.", start);
     }
     while (this.index < this.source.length && /[0-9]/.test(this.source[this.index] as string)) this.index += 1;
     if (this.source[this.index] === ".") {
@@ -480,7 +485,15 @@ class Parser {
         void optional;
         return this.node({ kind: "mspace", width: "1em", linebreak: true }, start);
       }
-      if (first === "%" || first === "$" || first === "#" || first === "&" || first === "_" || first === "{" || first === "}") {
+      if (
+        first === "%" ||
+        first === "$" ||
+        first === "#" ||
+        first === "&" ||
+        first === "_" ||
+        first === "{" ||
+        first === "}"
+      ) {
         return this.node({ kind: "mo", text: first }, start);
       }
       if (first === "|") return this.node({ kind: "mo", text: "‖" }, start);
@@ -492,14 +505,16 @@ class Parser {
     while (this.index < this.source.length && /[A-Za-z]/.test(this.source[this.index] as string)) this.index += 1;
     const name = this.source.slice(start + 1, this.index);
     if (GREEK[name] !== undefined) return this.node({ kind: "mi", text: GREEK[name] as string }, start);
-    if (OPERATOR_COMMANDS[name] !== undefined) return this.node({ kind: "mo", text: OPERATOR_COMMANDS[name] as string }, start);
+    if (OPERATOR_COMMANDS[name] !== undefined)
+      return this.node({ kind: "mo", text: OPERATOR_COMMANDS[name] as string }, start);
     if (LARGE_OPERATORS[name] !== undefined) {
       return this.node({ kind: "mo", text: LARGE_OPERATORS[name] as string, largeop: true }, start);
     }
     if (name === "lim") {
       return this.node({ kind: "mo", text: "lim", movablelimits: true }, start);
     }
-    if (SPACE_COMMANDS[name] !== undefined) return this.node({ kind: "mspace", width: SPACE_COMMANDS[name] as string }, start);
+    if (SPACE_COMMANDS[name] !== undefined)
+      return this.node({ kind: "mspace", width: SPACE_COMMANDS[name] as string }, start);
     if (STYLE_COMMANDS[name] !== undefined) {
       const body = this.parseArgument();
       return this.node({ kind: "style", variant: STYLE_COMMANDS[name] as string, body }, start);
@@ -672,7 +687,7 @@ class Parser {
     if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(this.source[this.index + 1] ?? ""))) {
       return this.parseNumber();
     }
-    if (/[A-Za-z]/.test(char) || /[^\u0000-\u007f]/.test(char)) {
+    if (/[A-Za-z]/.test(char) || char.charCodeAt(0) > 0x7f) {
       this.index += 1;
       return this.node({ kind: "mi", text: char }, start);
     }
@@ -683,6 +698,9 @@ class Parser {
     if (char === "~") {
       this.index += 1;
       return this.node({ kind: "mspace", width: "0.3333em" }, start);
+    }
+    if (char === "<" && /^<\/?[A-Za-z]/.test(this.source.slice(start))) {
+      this.fail("unexpected_token", "Raw HTML markup is not allowed in formulas.", start);
     }
     if ("+-=*/<>|!,;:()[]?".includes(char)) {
       this.index += 1;
@@ -789,7 +807,8 @@ const renderMathNode = (node: MathNode, context: RenderContext): string => {
         : `<mroot>${renderMathNode(node.body, context)}${renderMathNode(node.index, context)}</mroot>`;
     case "script": {
       const base = renderMathNode(node.base, context);
-      const limits = context.display && node.base.kind === "mo" && (node.base.largeop === true || node.base.movablelimits === true);
+      const limits =
+        context.display && node.base.kind === "mo" && (node.base.largeop === true || node.base.movablelimits === true);
       if (limits) {
         if (node.sub !== null && node.sup !== null) {
           return `<munderover>${base}${renderMathNode(node.sub, context)}${renderMathNode(node.sup, context)}</munderover>`;

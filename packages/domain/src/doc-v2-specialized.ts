@@ -44,8 +44,15 @@ const errorPosition = (error: { line?: number; column?: number }): string =>
       ? ` (line ${error.line})`
       : ` (line ${error.line}, column ${error.column})`;
 
-const sourceFallback = (kind: "mermaid" | "math", source: string, label: string, error: DocV2SpecializedError): string => {
-  const message = `${label} error: ${error.message}${errorPosition(error)}`;
+const reasonLabel = (reason: string): string => reason.replaceAll("_", " ");
+
+const sourceFallback = (
+  kind: "mermaid" | "math",
+  source: string,
+  label: string,
+  error: DocV2SpecializedError,
+): string => {
+  const message = `${label} error (${reasonLabel(error.reason)}): ${error.message}${errorPosition(error)}`;
   return `<div class="doc-specialized-error" role="alert" data-specialized-state="error" data-error-reason="${escapeHtml(error.reason)}"><p class="doc-specialized-error-message">${escapeHtml(message)}</p><pre class="doc-specialized-source"><code class="language-${kind}">${escapeHtml(source)}</code></pre></div>`;
 };
 
@@ -86,7 +93,7 @@ export function renderDocV2SpecializedBlock(
       html: `<div class="doc-specialized-rendered doc-mermaid-rendered" data-specialized-state="rendered">${rendered.html}</div>`,
     };
   }
-  const rendered = renderDocV2Math(block.source, { ...(options.math ?? {}), display: "block" });
+  const rendered = renderDocV2Math(block.source, { ...options.math, display: "block" });
   if (!rendered.ok) {
     const error: DocV2SpecializedError = {
       kind: "math",
@@ -109,7 +116,7 @@ export function renderDocV2SpecializedInline(
   inline: DocV2ReadingMathInline,
   options: DocV2SpecializedOptions = {},
 ): DocV2SpecializedRenderResult {
-  const rendered = renderDocV2Math(inline.source, { ...(options.math ?? {}), display: "inline" });
+  const rendered = renderDocV2Math(inline.source, { ...options.math, display: "inline" });
   if (!rendered.ok) {
     const error: DocV2SpecializedError = {
       kind: "math-inline",
@@ -120,7 +127,7 @@ export function renderDocV2SpecializedInline(
       column: rendered.error.column,
       ...(rendered.error.limit === undefined ? {} : { limit: rendered.error.limit }),
     };
-    const message = `Math error: ${error.message}${errorPosition(error)}`;
+    const message = `Math error (${reasonLabel(error.reason)}): ${error.message}${errorPosition(error)}`;
     return {
       ok: false,
       error,
