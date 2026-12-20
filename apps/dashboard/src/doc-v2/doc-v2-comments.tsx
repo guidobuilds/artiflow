@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 
 import type { DocV2State } from "@artiflow/domain/doc-v2";
@@ -71,7 +72,15 @@ export function DocV2Comments({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({});
-  const [participants, setParticipants] = useState<CommentAuthor[]>([]);
+  const participantsQuery = useQuery({
+    queryKey: ["artifact", artifactId, "comment-participants"],
+    queryFn: () => listCommentParticipants(artifactId),
+    enabled: visible,
+  });
+  const participants = useMemo<CommentAuthor[]>(
+    () => (participantsQuery.data?.ok === true ? participantsQuery.data.value : []),
+    [participantsQuery.data],
+  );
   const { list, status, canComment, refetch } = useArtifactComments({
     artifactId,
     revisionId: revisionId ?? "v2-draft",
@@ -79,18 +88,6 @@ export function DocV2Comments({
     commentLocked: commentLocked || !canCreate,
   });
   const canWrite = canCreate && !commentLocked && canComment;
-
-  useEffect(() => {
-    if (!visible) return;
-    let cancelled = false;
-    void listCommentParticipants(artifactId).then((result) => {
-      if (cancelled) return;
-      if (result.ok) setParticipants(result.value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [artifactId, visible]);
 
   const threads = useMemo(
     () => list.comments.filter((thread) => showResolved || thread.resolvedAt === null),
@@ -195,9 +192,7 @@ export function DocV2Comments({
       notice("Place the cursor on the new target before relinking.");
       return;
     }
-    const ok = await runMutation(thread.id, () =>
-      relinkComment(artifactId, thread.id, context.anchor),
-    );
+    const ok = await runMutation(thread.id, () => relinkComment(artifactId, thread.id, context.anchor));
     if (ok) notice("Comment relinked to the new target.");
   };
 
@@ -298,12 +293,7 @@ export function DocV2Comments({
           {visible ? "Hide comments" : "Show comments"}
         </button>
         {visible ? (
-          <button
-            type="button"
-            className="rounded px-1.5 py-0.5 underline"
-            disabled={!canWrite}
-            onClick={startDraft}
-          >
+          <button type="button" className="rounded px-1.5 py-0.5 underline" disabled={!canWrite} onClick={startDraft}>
             New comment
           </button>
         ) : null}
@@ -329,11 +319,7 @@ export function DocV2Comments({
           {!canWrite ? (
             <p className="text-[12px] text-fg-muted">Read-only comments</p>
           ) : (
-            <button
-              type="button"
-              className="rounded border border-line px-2 py-1 text-[12px]"
-              onClick={startDraft}
-            >
+            <button type="button" className="rounded border border-line px-2 py-1 text-[12px]" onClick={startDraft}>
               Comment on current selection
             </button>
           )}
@@ -417,9 +403,7 @@ export function DocV2Comments({
               Could not load comments.
             </p>
           ) : null}
-          {status === "empty" && draft === null ? (
-            <p className="text-[12px] text-fg-muted">No open comments</p>
-          ) : null}
+          {status === "empty" && draft === null ? <p className="text-[12px] text-fg-muted">No open comments</p> : null}
           <div className="flex flex-col gap-1">
             {threads.map((thread) => (
               <button
@@ -438,9 +422,7 @@ export function DocV2Comments({
               >
                 <span className="font-medium">{authorName(thread.author)}</span>
                 <span className="ml-1 text-fg-muted">
-                  {thread.anchor.kind === "doc-v2"
-                    ? docV2AnchorTargetLabel(thread.anchor)
-                    : thread.anchor.kind}
+                  {thread.anchor.kind === "doc-v2" ? docV2AnchorTargetLabel(thread.anchor) : thread.anchor.kind}
                   {thread.replies.length > 0 ? ` · ${thread.replies.length} replies` : ""}
                   {thread.resolvedAt !== null ? " · resolved" : ""}
                   {thread.unread === true ? " · unread" : ""}
@@ -464,17 +446,13 @@ export function DocV2Comments({
                       {new Date(thread.createdAt).toLocaleString()}
                     </time>
                     <span className="flex-1" />
-                    {thread.resolvedAt !== null ? (
-                      <span className="text-[11px] text-fg-muted">Resolved</span>
-                    ) : null}
+                    {thread.resolvedAt !== null ? <span className="text-[11px] text-fg-muted">Resolved</span> : null}
                   </header>
                   <blockquote className="mt-1 border-l-2 border-line pl-2 text-[12px] text-fg-muted">
                     {thread.quotedText || "(no text)"}
                   </blockquote>
                   {thread.orphaned === true ? (
-                    <p className="mt-1 text-[12px] text-danger-text">
-                      Target lost. The quote and thread are kept.
-                    </p>
+                    <p className="mt-1 text-[12px] text-danger-text">Target lost. The quote and thread are kept.</p>
                   ) : null}
                   {thread.assignee !== undefined && thread.assignee !== null ? (
                     <p className="mt-1 text-[11px] text-fg-muted">Assigned to {authorName(thread.assignee)}</p>
@@ -507,7 +485,9 @@ export function DocV2Comments({
                           aria-pressed={summary?.reacted === true}
                           disabled={!canWrite}
                           className="rounded border border-line px-1 text-[12px]"
-                          onClick={() => void runMutation(thread.id, () => reactToComment(artifactId, thread.id, emoji))}
+                          onClick={() =>
+                            void runMutation(thread.id, () => reactToComment(artifactId, thread.id, emoji))
+                          }
                         >
                           {emoji}
                           {summary === undefined ? "" : ` ${summary.count}`}
