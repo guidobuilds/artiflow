@@ -222,21 +222,32 @@ export function reconcileGenerationSession(
   current: GenerationSessionRecord,
   staleIds: readonly string[],
   now: Date,
+  revivedIds: readonly string[] = [],
 ): GenerationSessionTransition {
-  if (staleIds.length === 0) return noop();
   const stale = new Set(staleIds);
+  const revivedSet = new Set(revivedIds);
   const pendingStale = current.reservations
     .filter((reservation) => reservation.state === "pending" && stale.has(reservation.id))
     .map((reservation) => reservation.id);
-  if (pendingStale.length === 0) return noop();
-  const removed = withdrawShareableReservations(current.kind, current.shareable, pendingStale);
-  if (!removed.ok) return refuse(removed);
+  const withdrawnRevived = current.reservations
+    .filter((reservation) => reservation.state === "withdrawn" && revivedSet.has(reservation.id))
+    .map((reservation) => reservation.id);
+  if (pendingStale.length === 0 && withdrawnRevived.length === 0) return noop();
+  let shareable = current.shareable;
+  let shareableChanged = false;
+  if (pendingStale.length > 0) {
+    const removed = withdrawShareableReservations(current.kind, current.shareable, pendingStale);
+    if (!removed.ok) return refuse(removed);
+    shareable = removed.value.shareable;
+    shareableChanged = removed.value.changed;
+  }
   const staleSet = new Set(pendingStale);
-  const reservations = current.reservations.map((reservation) =>
-    staleSet.has(reservation.id)
-      ? { ...copyPlacement(reservation), state: "withdrawn" as const }
-      : copyPlacement(reservation),
-  );
+  const revivedOnly = new Set(withdrawnRevived);
+  const reservations = current.reservations.map((reservation) => {
+    if (staleSet.has(reservation.id)) return { ...copyPlacement(reservation), state: "withdrawn" as const };
+    if (revivedOnly.has(reservation.id)) return { ...copyPlacement(reservation), state: "pending" as const };
+    return copyPlacement(reservation);
+  });
   const intent =
     current.currentIntent?.reservationId !== undefined && staleSet.has(current.currentIntent.reservationId)
       ? null
@@ -245,8 +256,8 @@ export function reconcileGenerationSession(
     ...current,
     reservations,
     currentIntent: copyIntent(intent),
-    shareable: removed.value.shareable,
-    shareableSeq: current.shareableSeq + (removed.value.changed ? 1 : 0),
+    shareable,
+    shareableSeq: current.shareableSeq + (shareableChanged ? 1 : 0),
     lastActivityAt: now,
     updatedAt: now,
     progressSeq: current.progressSeq + 1,

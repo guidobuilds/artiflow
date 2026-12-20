@@ -70,7 +70,7 @@ import {
   type InsertItemId,
 } from "./doc-v2-controls.ts";
 import { DocV2Header, DocV2SelectionBar, DocV2SlashMenu, DocV2Toolbar, useTouchInput } from "./doc-v2-editor-ui.tsx";
-import { DocV2LocalHistory } from "./doc-v2-history.ts";
+import { changeBetween, DocV2LocalHistory } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
 import { captureReaderScroll, restoreReaderScroll } from "./doc-v2-reader-scroll.ts";
@@ -81,6 +81,8 @@ import { useGenerationLive } from "../components/editor/agent-presence.tsx";
 import {
   DOC_V2_RESERVATION_REFRESH_META,
   docV2ReservationExtension,
+  docV2SanitizeReservationUndoTarget,
+  docV2StateBlockHoldsPlaceholder,
   type DocV2ReservationInfo,
 } from "./doc-v2-reservations.ts";
 
@@ -313,12 +315,19 @@ export function DocV2EditorPage({
     kind: "markdown",
   });
   const liveSnapshot = generationLive?.snapshot ?? null;
-  const pendingReservations: readonly DocV2ReservationInfo[] = useMemo(
+  const liveReservations: readonly DocV2ReservationInfo[] = useMemo(
     () =>
-      (liveSnapshot?.generation?.reservations ?? [])
-        .filter((entry) => entry.state === "pending")
-        .map((entry) => ({ id: entry.id, label: entry.label, state: entry.state })),
+      (liveSnapshot?.generation?.reservations ?? []).map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        state: entry.state,
+      })),
     [liveSnapshot],
+  );
+  const generationActive = liveSnapshot?.generation?.status === "active";
+  const pendingReservations = useMemo(
+    () => liveReservations.filter((entry) => entry.state === "pending"),
+    [liveReservations],
   );
   const activeReservationId = liveSnapshot?.generation?.currentIntent?.reservationId ?? null;
   const [initialDocument] = useState<DocumentV2>(initial);
@@ -342,10 +351,17 @@ export function DocV2EditorPage({
   const protectedNodesRef = useRef<string[]>(initialDocument.protectedNodes);
   const reservationInfoRef = useRef<{
     pending: readonly DocV2ReservationInfo[];
+    all: readonly DocV2ReservationInfo[];
     activeReservationId: string | null;
-  }>({ pending: [], activeReservationId: null });
-  reservationInfoRef.current = { pending: pendingReservations, activeReservationId };
-  const reservationSignature = `${pendingReservations.map((entry) => `${entry.id}:${entry.label}`).join("|")}|${activeReservationId ?? ""}`;
+    generationActive: boolean;
+  }>({ pending: [], all: [], activeReservationId: null, generationActive: false });
+  reservationInfoRef.current = {
+    pending: pendingReservations,
+    all: liveReservations,
+    activeReservationId,
+    generationActive,
+  };
+  const reservationSignature = `${liveReservations.map((entry) => `${entry.id}:${entry.label}:${entry.state}`).join("|")}|${generationActive ? "active" : "idle"}|${activeReservationId ?? ""}`;
   const selectedBlocksRef = useRef<string[]>([]);
   const editableNowRef = useRef(false);
   const slashStateRef = useRef<SlashState | null>(null);
@@ -495,8 +511,9 @@ export function DocV2EditorPage({
   const reservationExtension = useMemo(
     () =>
       docV2ReservationExtension({
-        reservations: () => reservationInfoRef.current.pending,
+        reservations: () => reservationInfoRef.current.all,
         activeReservationId: () => reservationInfoRef.current.activeReservationId,
+        generationActive: () => reservationInfoRef.current.generationActive,
         editable: () => editableNowRef.current,
         applying: () => applyingEditorRef.current,
       }),
@@ -712,6 +729,7 @@ export function DocV2EditorPage({
         fromEditor?: boolean;
         selectionBefore?: SavedSelection | null;
         forceNewHistory?: boolean;
+        keepGroupHistory?: boolean;
       } = {},
     ): boolean => {
       const coordinator = coordinatorRef.current;
@@ -721,7 +739,10 @@ export function DocV2EditorPage({
           { state: options.recordHistoryFrom, selection: options.selectionBefore ?? null },
           next,
           performance.now(),
-          { forceNew: options.forceNewHistory === true || options.fromEditor !== true },
+          {
+            forceNew: options.forceNewHistory === true || options.fromEditor !== true,
+            keepGroup: options.keepGroupHistory === true,
+          },
         );
       }
       const accepted = coordinator.syncFromEditor(next);
@@ -806,7 +827,12 @@ export function DocV2EditorPage({
   }, []);
 
   const applyHistoryEntry = useCallback(
-    (entry: { state: DocV2State; selection?: SavedSelection | null; forward?: DocV2State }): void => {
+    (entry: {
+      state: DocV2State;
+      selection?: SavedSelection | null;
+      forward?: DocV2State;
+      reservationId?: string;
+    }): void => {
       const current = localStateRef.current;
       const selection = entry.selection ?? null;
       pendingHistorySelectionRef.current = selection;
@@ -822,6 +848,13 @@ export function DocV2EditorPage({
           target = merged.value.conflicts.length === 0 ? merged.value.remotePreference : merged.value.localPreference;
         }
       }
+      target = docV2SanitizeReservationUndoTarget({
+        current,
+        target,
+        reservations: reservationInfoRef.current.all,
+        generationActive: reservationInfoRef.current.generationActive,
+        lockedCompletedId: entry.reservationId ?? null,
+      });
       if (docV2StatesSemanticallyEqual(current, target)) {
         pendingHistorySelectionRef.current = null;
         const currentEditor = editorRef.current;
@@ -927,10 +960,23 @@ export function DocV2EditorPage({
         syncActiveBlockFromEditor(updated, { followHover: true });
         return;
       }
+      const previousChange = changeBetween(previous, next);
+      const revealsReservation =
+        previousChange !== null &&
+        previousChange.action === "text" &&
+        (() => {
+          const reservation = reservationInfoRef.current.all.find((entry) => entry.id === previousChange.key);
+          return (
+            reservation !== undefined &&
+            reservation.state !== "completed" &&
+            docV2StateBlockHoldsPlaceholder(previous, reservation.id, reservation.label)
+          );
+        })();
       const accepted = commitLocalState(next, {
         recordHistoryFrom: previous,
         fromEditor: true,
         selectionBefore,
+        keepGroupHistory: revealsReservation,
       });
       if (accepted) {
         if (clearedEditorLinkNodeId !== null) {

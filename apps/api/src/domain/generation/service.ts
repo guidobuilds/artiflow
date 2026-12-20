@@ -767,7 +767,11 @@ export async function readGeneration(
     if (session === null) return generationFailure("not_found", "generation_not_found");
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (isDocV2GenerationSession(session)) {
-        if (session.status !== "active" || !hasPendingReservations(session)) break;
+        const hasOpenReservations = session.reservations.some(
+          (reservation) =>
+            reservation.state === "pending" || (reservation.state === "withdrawn" && reservation.guard !== undefined),
+        );
+        if (session.status !== "active" || !hasOpenReservations) break;
         const live = await docV2LiveDraft(ports, session);
         if (!live.ok) return live;
         const inFlight = await inFlightReservationIds(ports.store, session.id);
@@ -778,13 +782,21 @@ export async function readGeneration(
             return digest === null || (reservation.guard !== undefined && digest !== reservation.guard);
           })
           .map((reservation) => reservation.id);
-        if (staleIds.length === 0) break;
+        const revivedIds = session.reservations
+          .filter((reservation) => {
+            if (reservation.state !== "withdrawn" || reservation.guard === undefined) return false;
+            if (inFlight.has(reservation.id)) return false;
+            const digest = subtreeDigestOf(live.value.state, reservation.id);
+            return digest !== null && digest === reservation.guard;
+          })
+          .map((reservation) => reservation.id);
+        if (staleIds.length === 0 && revivedIds.length === 0) break;
         const now = ports.now?.() ?? new Date();
         const outcome = await ports.store.mutateSession({
           sessionId: session.id,
           ownerId,
           expectedProgressSeq: session.progressSeq,
-          mutate: (current) => reconcileGenerationSession(current, staleIds, now),
+          mutate: (current) => reconcileGenerationSession(current, staleIds, now, revivedIds),
         });
         if (outcome.outcome === "refused") {
           if (outcome.failure.retryable === true && outcome.failure.reason === "progress_seq_mismatch") {

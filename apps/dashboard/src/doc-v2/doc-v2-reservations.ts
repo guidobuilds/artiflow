@@ -1,8 +1,9 @@
 import { Extension } from "@tiptap/core";
+import type { DocV2State } from "@artiflow/domain/doc-v2";
 import type { Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 const PENDING_MARKER = "[!pending]";
 
@@ -19,6 +20,7 @@ export type DocV2ReservationInfo = {
 export type DocV2ReservationOptions = {
   reservations: () => readonly DocV2ReservationInfo[];
   activeReservationId?: () => string | null;
+  generationActive?: () => boolean;
   editable?: () => boolean;
   applying?: () => boolean;
 };
@@ -43,6 +45,156 @@ const topLevelNodeById = (doc: ProseMirrorNode, nodeId: string): { node: ProseMi
   });
   return found;
 };
+
+type LooseDocNode = Record<string, unknown> & { attrs?: Record<string, unknown>; content?: unknown[] };
+
+const looseDocNodes = (value: unknown): LooseDocNode[] =>
+  Array.isArray(value)
+    ? value.filter((entry): entry is LooseDocNode => typeof entry === "object" && entry !== null)
+    : [];
+
+const docNodeText = (node: LooseDocNode): string => {
+  if (node.type === "text") return typeof node.text === "string" ? node.text : "";
+  return looseDocNodes(node.content).map(docNodeText).join("");
+};
+
+const JSON_TEXTBLOCK_TYPES = new Set(["paragraph", "heading", "codeBlock"]);
+
+const docNodeHoldsPlaceholder = (node: LooseDocNode, placeholder: string): boolean => {
+  const attrs = node.attrs ?? {};
+  if (typeof attrs.source === "string" && attrs.source === placeholder) return true;
+  if (typeof node.type === "string" && JSON_TEXTBLOCK_TYPES.has(node.type) && docNodeText(node) === placeholder)
+    return true;
+  return looseDocNodes(node.content).some((child) => docNodeHoldsPlaceholder(child, placeholder));
+};
+
+const canonicalPlaceholderTextBlock = (node: LooseDocNode, placeholder: string): LooseDocNode | null => {
+  if (typeof node.type === "string" && JSON_TEXTBLOCK_TYPES.has(node.type)) {
+    if (docNodeText(node) !== placeholder) return null;
+    const content = [{ type: "text", text: placeholder }];
+    const current = node.content;
+    if (Array.isArray(current) && current.length === 1) {
+      const only = current[0] as { type?: unknown; text?: unknown } | undefined;
+      if (only?.type === "text" && only.text === placeholder) return null;
+    }
+    return { ...node, content };
+  }
+  if (!Array.isArray(node.content)) return null;
+  let changed = false;
+  const content = node.content.map((child) => {
+    if (typeof child !== "object" || child === null) return child;
+    const normalized = canonicalPlaceholderTextBlock(child as LooseDocNode, placeholder);
+    if (normalized === null) return child;
+    changed = true;
+    return normalized;
+  });
+  return changed ? { ...node, content } : null;
+};
+
+const blockHoldsPlaceholder = (doc: ProseMirrorNode, nodeId: string, label: string): boolean => {
+  const found = topLevelNodeById(doc, nodeId);
+  if (found === null) return false;
+  const placeholder = placeholderTextOf(label);
+  if (typeof found.node.attrs.source === "string" && found.node.attrs.source === placeholder) return true;
+  if (found.node.isTextblock && found.node.textContent === placeholder) return true;
+  let matches = false;
+  found.node.descendants((node) => {
+    if (matches) return false;
+    if (node.isTextblock && node.textContent === placeholder) {
+      matches = true;
+      return false;
+    }
+    return true;
+  });
+  return matches;
+};
+
+export function docV2EffectivePendingReservations(
+  doc: ProseMirrorNode,
+  reservations: readonly DocV2ReservationInfo[],
+  generationActive: boolean,
+): DocV2ReservationInfo[] {
+  const effective: DocV2ReservationInfo[] = [];
+  for (const reservation of reservations) {
+    if (reservation.state === "pending") {
+      effective.push(reservation);
+      continue;
+    }
+    if (reservation.state !== "withdrawn" || !generationActive) continue;
+    if (blockHoldsPlaceholder(doc, reservation.id, reservation.label)) {
+      effective.push({ id: reservation.id, label: reservation.label, state: "pending" });
+    }
+  }
+  return effective;
+}
+
+export function docV2StateBlockHoldsPlaceholder(state: DocV2State, reservationId: string, label: string): boolean {
+  const block = looseDocNodes(state.doc.content).find((node) => node.attrs?.nodeId === reservationId);
+  return block !== undefined && docNodeHoldsPlaceholder(block, placeholderTextOf(label));
+}
+
+export function docV2SanitizeReservationUndoTarget(input: {
+  current: DocV2State;
+  target: DocV2State;
+  reservations: readonly DocV2ReservationInfo[];
+  generationActive: boolean;
+  lockedCompletedId?: string | null;
+}): DocV2State {
+  const byId = new Map(input.reservations.map((reservation) => [reservation.id, reservation] as const));
+  const currentContent = looseDocNodes(input.current.doc.content);
+  const currentById = new Map<string, LooseDocNode>();
+  for (const node of currentContent) {
+    const id = node.attrs?.nodeId;
+    if (typeof id === "string") currentById.set(id, node);
+  }
+  const lockedReservation =
+    input.lockedCompletedId === undefined || input.lockedCompletedId === null
+      ? undefined
+      : byId.get(input.lockedCompletedId);
+  const lockedId = lockedReservation?.state === "completed" ? lockedReservation.id : null;
+  let changed = false;
+  const nextContent: LooseDocNode[] = [];
+  for (const node of looseDocNodes(input.target.doc.content)) {
+    const id = node.attrs?.nodeId;
+    const nodeId = typeof id === "string" ? id : null;
+    if (nodeId !== null && nodeId === lockedId) {
+      const lockedCurrent = currentById.get(nodeId);
+      if (lockedCurrent === undefined) {
+        changed = true;
+        continue;
+      }
+      if (JSON.stringify(lockedCurrent) !== JSON.stringify(node)) {
+        changed = true;
+        nextContent.push(lockedCurrent);
+        continue;
+      }
+    }
+    const reservation = nodeId === null ? undefined : byId.get(nodeId);
+    if (reservation !== undefined) {
+      const placeholder = placeholderTextOf(reservation.label);
+      if (docNodeHoldsPlaceholder(node, placeholder)) {
+        const revivable =
+          reservation.state === "pending" || (reservation.state === "withdrawn" && input.generationActive);
+        if (!revivable) {
+          changed = true;
+          const current = currentById.get(reservation.id);
+          if (current !== undefined) nextContent.push(current);
+          continue;
+        }
+        const canonical = canonicalPlaceholderTextBlock(node, placeholder);
+        if (canonical !== null) {
+          changed = true;
+          nextContent.push(canonical);
+          continue;
+        }
+      }
+    }
+    nextContent.push(node);
+  }
+  if (!changed) return input.target;
+  const content = nextContent as DocV2State["doc"]["content"];
+  return { ...input.target, doc: { ...input.target.doc, content } };
+}
 
 const placeholderRangeIn = (
   doc: ProseMirrorNode,
@@ -107,15 +259,60 @@ export function docV2PendingReservationBlocks(
   return blocks;
 }
 
-const createBadgeDom = (label: string, active: boolean): HTMLElement => {
+const createBadgeDom = (id: string, label: string, active: boolean): HTMLElement => {
   const badge = document.createElement("span");
   badge.className = "docv2-reservation-badge";
   badge.setAttribute("contenteditable", "false");
   badge.setAttribute("role", "note");
   badge.setAttribute("data-reservation-state", "pending");
+  badge.setAttribute("data-reservation-id", id);
+  badge.setAttribute("data-reservation-label", label);
   if (active) badge.setAttribute("data-reservation-active", "true");
   badge.textContent = `${active ? "Agent is writing" : "Agent is working"}: ${label}`;
   return badge;
+};
+
+const badgeReservationId = (target: EventTarget | null): string | null => {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return null;
+  const badge = target.closest(".docv2-reservation-badge");
+  if (badge === null) return null;
+  const id =
+    badge.getAttribute("data-reservation-id") ??
+    badge.closest("[data-reservation-id]")?.getAttribute("data-reservation-id") ??
+    null;
+  return id !== null && id.length > 0 ? id : null;
+};
+
+export function docV2ReservationCaretPosition(doc: ProseMirrorNode, reservationId: string): number | null {
+  const found = topLevelNodeById(doc, reservationId);
+  if (found === null) return null;
+  if (found.node.isTextblock) return found.pos + 1 + found.node.content.size;
+  const blockEnd = found.pos + found.node.nodeSize;
+  let caret: number | null = null;
+  doc.descendants((node, pos) => {
+    if (caret !== null) return false;
+    if (pos <= found.pos) return true;
+    if (pos >= blockEnd) return false;
+    if (!node.isTextblock) return true;
+    caret = pos + 1 + node.content.size;
+    return false;
+  });
+  return caret;
+}
+
+const focusReservationFromBadge = (view: EditorView, event: Event, options: DocV2ReservationOptions): boolean => {
+  if (options.editable?.() === false) return false;
+  const reservationId = badgeReservationId(event.target);
+  if (reservationId === null) return false;
+  const caret = docV2ReservationCaretPosition(view.state.doc, reservationId);
+  if (caret === null) return false;
+  event.preventDefault();
+  if (!view.hasFocus()) view.focus();
+  const selection = TextSelection.create(view.state.doc, caret);
+  if (!view.state.selection.eq(selection)) {
+    view.dispatch(view.state.tr.setSelection(selection).setMeta("pointer", true));
+  }
+  return true;
 };
 
 const sliceTextOf = (slice: Slice): string => slice.content.textBetween(0, slice.content.size, "\n", "");
@@ -140,7 +337,7 @@ export function docV2PendingReservationDecorations(
     decorations.push(Decoration.node(block.from, block.to, nodeAttrs));
     if (block.source || block.placeholderFrom === null || block.placeholderTo === null) {
       decorations.push(
-        Decoration.widget(block.from, () => createBadgeDom(block.label, active), {
+        Decoration.widget(block.from, () => createBadgeDom(block.id, block.label, active), {
           key: `docv2-reservation-badge-${block.id}-${block.label}-${active ? "active" : "idle"}`,
           side: -1,
           ignoreSelection: true,
@@ -155,7 +352,7 @@ export function docV2PendingReservationDecorations(
       }),
     );
     decorations.push(
-      Decoration.widget(block.placeholderFrom, () => createBadgeDom(block.label, active), {
+      Decoration.widget(block.placeholderFrom, () => createBadgeDom(block.id, block.label, active), {
         key: `docv2-reservation-badge-${block.id}-${block.label}-${active ? "active" : "idle"}`,
         side: -1,
         ignoreSelection: true,
@@ -172,12 +369,23 @@ export const docV2ReservationPlugin = (options: DocV2ReservationOptions): Plugin
     key: docV2ReservationKey,
     props: {
       decorations: (state) =>
-        docV2PendingReservationDecorations(state.doc, options.reservations(), options.activeReservationId?.() ?? null),
+        docV2PendingReservationDecorations(
+          state.doc,
+          docV2EffectivePendingReservations(state.doc, options.reservations(), options.generationActive?.() ?? true),
+          options.activeReservationId?.() ?? null,
+        ),
+      handleDOMEvents: {
+        pointerdown: (view, event) => focusReservationFromBadge(view, event, options),
+        mousedown: (view, event) => focusReservationFromBadge(view, event, options),
+      },
     },
     appendTransaction: (transactions, oldState, newState) => {
       if (options.applying?.() === true || options.editable?.() === false) return null;
       if (transactions.some((transaction) => transaction.getMeta(RESERVATION_REWRITE_META) === true)) return null;
-      const pendingBlocks = docV2PendingReservationBlocks(oldState.doc, options.reservations());
+      const pendingBlocks = docV2PendingReservationBlocks(
+        oldState.doc,
+        docV2EffectivePendingReservations(oldState.doc, options.reservations(), options.generationActive?.() ?? true),
+      );
       if (pendingBlocks.length === 0) return null;
       const pendingById = new Map(pendingBlocks.map((block) => [block.id, block] as const));
       const ranges: RangeState[] = pendingBlocks.map((block) => ({

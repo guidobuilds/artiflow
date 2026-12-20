@@ -3336,6 +3336,164 @@ test(
   },
 );
 
+type LiveGenerationView = {
+  status?: string;
+  reservations?: { id: string; label?: string; state: string }[];
+  currentIntent?: unknown;
+};
+
+async function waitLiveReservationState(
+  apiUrl: string,
+  cookie: string,
+  artifactId: string,
+  reservationId: string,
+  expected: string,
+  timeout = 25_000,
+): Promise<LiveGenerationView> {
+  const deadline = Date.now() + timeout;
+  let last: unknown = null;
+  while (Date.now() < deadline) {
+    const response = await fetch(`${apiUrl}/api/artifacts/${artifactId}/generation/live?tab=main`, {
+      headers: { cookie },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 200) {
+      const live = (await response.json()) as { generation?: LiveGenerationView };
+      const row = live.generation?.reservations?.find((entry) => entry.id === reservationId);
+      last = { status: live.generation?.status, state: row?.state };
+      if (row?.state === expected) return live.generation ?? {};
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`reservation ${reservationId} never reached ${expected}: ${JSON.stringify(last)}`);
+}
+
+async function waitLiveGenerationStatus(
+  apiUrl: string,
+  cookie: string,
+  artifactId: string,
+  expected: string,
+  timeout = 25_000,
+): Promise<LiveGenerationView> {
+  const deadline = Date.now() + timeout;
+  let last: unknown = null;
+  while (Date.now() < deadline) {
+    const response = await fetch(`${apiUrl}/api/artifacts/${artifactId}/generation/live?tab=main`, {
+      headers: { cookie },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 200) {
+      const live = (await response.json()) as { generation?: LiveGenerationView };
+      last = live.generation?.status;
+      if (live.generation?.status === expected) return live.generation;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`generation never reached ${expected}: ${JSON.stringify(last)}`);
+}
+
+function draftBlockTextOf(state: DocV2State, nodeId: string): string | null {
+  const node = state.doc.content.find((entry) => (entry.attrs as { nodeId?: string } | undefined)?.nodeId === nodeId);
+  if (node === undefined) return null;
+  const loose = node as unknown as { attrs?: { source?: string }; content?: unknown[] };
+  if (typeof loose.attrs?.source === "string") return loose.attrs.source;
+  if (!Array.isArray(loose.content)) return "";
+  return loose.content
+    .map((child) => {
+      const record = child as { type?: string; text?: string; content?: unknown[] };
+      if (record.type === "text") return record.text ?? "";
+      if (Array.isArray(record.content)) {
+        return record.content
+          .map((inner) => {
+            const innerRecord = inner as { type?: string; text?: string };
+            return innerRecord.type === "text" ? (innerRecord.text ?? "") : "";
+          })
+          .join("");
+      }
+      return "";
+    })
+    .join("");
+}
+
+async function waitDraftBlockText(
+  database: Database,
+  artifactId: string,
+  nodeId: string,
+  expected: string,
+  timeout = 20_000,
+): Promise<{ seq: number; state: DocV2State }> {
+  const deadline = Date.now() + timeout;
+  let last: unknown = null;
+  while (Date.now() < deadline) {
+    const row = await draftState(database, artifactId);
+    const text = draftBlockTextOf(row.state, nodeId);
+    last = text;
+    if (text === expected) return row;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`draft block ${nodeId} never became ${JSON.stringify(expected)}: ${JSON.stringify(last)}`);
+}
+
+async function reservationBadgeCenter(page: Page, reservationId: string): Promise<{ x: number; y: number }> {
+  const badge = page.locator(`.docv2-editor-content [data-node-id="${reservationId}"] .docv2-reservation-badge`);
+  await badge.waitFor({ state: "visible", timeout: 20_000 });
+  await badge.scrollIntoViewIfNeeded();
+  const box = await badge.boundingBox();
+  assert.ok(box !== null, `reservation ${reservationId} badge has a box`);
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+}
+
+async function readerDocumentJson(
+  apiUrl: string,
+  cookie: string,
+  artifactId: string,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${apiUrl}/api/artifacts/${artifactId}/document`, {
+    headers: { cookie },
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as Record<string, unknown>;
+}
+
+async function waitReservationPendingBadge(
+  page: Page,
+  reservationId: string,
+  label: string,
+  timeout = 20_000,
+): Promise<void> {
+  try {
+    await page.waitForFunction(
+      ({ id, text }) => {
+        const node = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+        const inner = node?.innerText ?? "";
+        return (
+          node?.getAttribute("data-reservation-state") === "pending" &&
+          node?.getAttribute("data-reservation-id") === id &&
+          inner.includes(text) &&
+          inner.includes("[!pending]") === false
+        );
+      },
+      { id: reservationId, text: `Agent is working: ${label}` },
+      { timeout },
+    );
+  } catch (error) {
+    const state = await page.evaluate((id) => {
+      const node = document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`);
+      return {
+        editor: document.querySelector(".docv2-editor-content")?.innerText ?? "",
+        nodeState: node?.getAttribute("data-reservation-state") ?? null,
+        nodeText: node?.innerText ?? null,
+        save: document.querySelector('[data-testid="docv2-save"]')?.textContent ?? null,
+        active: document.activeElement?.getAttribute("class") ?? null,
+      };
+    }, reservationId);
+    throw new Error(
+      `reservation ${reservationId} pending badge not restored (${label}): ${JSON.stringify(state)} ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 test(
   "C1 independent H1 never relinks by matching title text across reload, remote edit and owner rename",
   { skip: SKIP_BROWSER, timeout: 180_000 },
@@ -4101,6 +4259,321 @@ test(
           await reader.context.close();
         }
       }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "D2 badge click and touch write into that reservation without touching H1 or title, and keyboard undo restores pending atomically with no marker or reader leak",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "D2 Badge Owner" });
+      const readerAccount = await seedTrustedAccount(database, { name: "D2 Badge Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Propuesta",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }, { label: "Cierre" }],
+        idempotencyKey: `badge-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const reservations = started.reservations as { id: string; label: string }[];
+      const [resumen, alcance, cierre] = reservations;
+      assert.ok(resumen !== undefined && alcance !== undefined && cierre !== undefined);
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+        [artifactId, readerAccount.userId, ownerAccount.userId],
+      );
+      const undoKey = process.platform === "darwin" ? "Meta+z" : "Control+z";
+      const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const page = owner.page;
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      await waitReservationPendingBadge(page, alcance.id, "Alcance");
+      await waitReservationPendingBadge(page, cierre.id, "Cierre");
+      const titleInput = page.locator('input[aria-label="Document title"]');
+      assert.equal(await page.locator(".docv2-editor-content h1").textContent(), "Propuesta");
+      assert.equal(await titleInput.inputValue(), "Propuesta");
+
+      await page.locator(".docv2-editor-content h1").click();
+      await page.keyboard.press("End");
+      const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+      await page.mouse.click(resumenCenter.x, resumenCenter.y);
+      await page.keyboard.type("Humano");
+      await page.waitForTimeout(700);
+      await page.keyboard.type(" más");
+      await waitDraftBlockText(database, artifactId, resumen.id, "Humano más");
+      await waitSaved(page, 20_000);
+      assert.equal(await page.locator(".docv2-editor-content h1").textContent(), "Propuesta", "H1 stays intact");
+      assert.equal(await titleInput.inputValue(), "Propuesta", "document title stays intact");
+      assert.equal(
+        await page.evaluate(
+          (id) => document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent,
+          resumen.id,
+        ),
+        "Humano más",
+        "typing after the badge click lands in that reservation",
+      );
+      await waitReservationPendingBadge(page, alcance.id, "Alcance");
+      await waitReservationPendingBadge(page, cierre.id, "Cierre");
+      assert.equal((await page.locator(".docv2-editor-content").innerText()).includes("[!pending]"), false);
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "withdrawn");
+      const readerBeforeUndo = JSON.stringify(await readerDocumentJson(apiUrl, readerCookie, artifactId));
+      assert.equal(readerBeforeUndo.includes("[!pending]"), false);
+      assert.equal(readerBeforeUndo.includes("Resumen"), false, "reader never sees the pending reservation");
+
+      await page.keyboard.press(undoKey);
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const afterUndoInner = await page.locator(".docv2-editor-content").innerText();
+      assert.equal(afterUndoInner.includes("[!pending]"), false, "undo leaves no literal marker");
+      assert.equal(afterUndoInner.includes("Humano"), false, "undo leaves no stray text");
+      assert.equal(await page.locator(".docv2-editor-content h1").textContent(), "Propuesta", "undo keeps H1");
+      assert.equal(await titleInput.inputValue(), "Propuesta", "undo keeps the title");
+      await waitReservationPendingBadge(page, alcance.id, "Alcance");
+      await waitReservationPendingBadge(page, cierre.id, "Cierre");
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "pending");
+      await waitDraftBlockText(database, artifactId, resumen.id, "[!pending] Resumen");
+      await waitSaved(page, 20_000);
+      const readerAfterUndo = JSON.stringify(await readerDocumentJson(apiUrl, readerCookie, artifactId));
+      assert.equal(readerAfterUndo.includes("[!pending]"), false);
+      assert.equal(readerAfterUndo.includes("Resumen"), false);
+      assert.equal(readerAfterUndo.includes("Humano"), false);
+      assert.equal(readerAfterUndo.includes('"text":"H"'), false, "reader never sees a stray letter");
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const afterReloadInner = await page.locator(".docv2-editor-content").innerText();
+      assert.equal(afterReloadInner.includes("[!pending]"), false);
+      assert.equal(afterReloadInner.includes("Humano"), false);
+      assert.equal(await page.locator(".docv2-editor-content h1").textContent(), "Propuesta");
+      assert.equal(await titleInput.inputValue(), "Propuesta");
+      await owner.context.close();
+
+      const mobile = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        touch: true,
+        viewport: { width: 390, height: 844 },
+      });
+      const mobilePage = mobile.page;
+      await waitReservationPendingBadge(mobilePage, alcance.id, "Alcance");
+      const mobileResumen = await reservationBadgeCenter(mobilePage, alcance.id);
+      await mobilePage.touchscreen.tap(mobileResumen.x, mobileResumen.y);
+      await mobilePage.keyboard.type("Toque");
+      await waitDraftBlockText(database, artifactId, alcance.id, "Toque");
+      await waitSaved(mobilePage, 20_000);
+      assert.equal(await mobilePage.locator(".docv2-editor-content h1").textContent(), "Propuesta", "touch keeps H1");
+      assert.equal(await mobilePage.locator('input[aria-label="Document title"]').inputValue(), "Propuesta");
+      await waitReservationPendingBadge(mobilePage, resumen.id, "Resumen");
+      await waitReservationPendingBadge(mobilePage, cierre.id, "Cierre");
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, alcance.id, "withdrawn");
+      await mobilePage.keyboard.press(undoKey);
+      await waitReservationPendingBadge(mobilePage, alcance.id, "Alcance");
+      const mobileAfterUndo = await mobilePage.locator(".docv2-editor-content").innerText();
+      assert.equal(mobileAfterUndo.includes("[!pending]"), false, "touch undo leaves no literal marker");
+      assert.equal(mobileAfterUndo.includes("Toque"), false, "touch undo leaves no stray text");
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, alcance.id, "pending");
+      await waitDraftBlockText(database, artifactId, alcance.id, "[!pending] Alcance");
+      const readerAfterTouchUndo = JSON.stringify(await readerDocumentJson(apiUrl, readerCookie, artifactId));
+      assert.equal(readerAfterTouchUndo.includes("[!pending]"), false);
+      assert.equal(readerAfterTouchUndo.includes("Toque"), false);
+      assert.equal(readerAfterTouchUndo.includes("Alcance"), false);
+      await mobilePage.reload({ waitUntil: "domcontentloaded" });
+      await mobilePage.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+      await waitReservationPendingBadge(mobilePage, alcance.id, "Alcance");
+      assert.equal((await mobilePage.locator(".docv2-editor-content").innerText()).includes("[!pending]"), false);
+      await mobile.context.close();
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "D2 late MCP delivery lands after undo revival, undo keeps a consumed reservation delivered, and close plus reload stay clean with DB",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "D2 Late Owner" });
+      const readerAccount = await seedTrustedAccount(database, { name: "D2 Late Reader" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const readerCookie = await signInTrustedAccount(apiUrl, uiUrl, readerAccount);
+      const mcpToken = await earnToken({
+        baseUrl: apiUrl,
+        origin: uiUrl,
+        cookie: ownerCookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: uiUrl }),
+      });
+      const started = await callMcp(apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Entrega",
+        kind: "markdown",
+        outline: [{ label: "Resumen" }, { label: "Alcance" }, { label: "Cierre" }],
+        idempotencyKey: `late-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string }[];
+      const [resumen, alcance, cierre] = reservations;
+      assert.ok(resumen !== undefined && alcance !== undefined && cierre !== undefined);
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+        [artifactId, readerAccount.userId, ownerAccount.userId],
+      );
+      const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const page = owner.page;
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      const resumenCenter = await reservationBadgeCenter(page, resumen.id);
+      await page.mouse.click(resumenCenter.x, resumenCenter.y);
+      await page.keyboard.type("Humano");
+      await waitDraftBlockText(database, artifactId, resumen.id, "Humano");
+      await waitSaved(page, 20_000);
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "withdrawn");
+      const refused = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: (await draftState(database, artifactId)).seq,
+        idempotencyKey: `late-refused-${randomUUID()}`,
+        ops: [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Tardia antes de deshacer.\n" }],
+        generation: { sessionId },
+      });
+      assert.notEqual(
+        refused.error,
+        undefined,
+        `late delivery into the human-owned reservation is refused: ${JSON.stringify(refused).slice(0, 400)}`,
+      );
+      assert.equal(JSON.stringify(refused).includes("withdrawn"), true);
+
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await waitReservationPendingBadge(page, resumen.id, "Resumen");
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, resumen.id, "pending");
+
+      const lateDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: (await draftState(database, artifactId)).seq,
+        idempotencyKey: `late-delivery-${randomUUID()}`,
+        ops: [{ op: "replace_markdown", node: { nodeId: resumen.id }, markdown: "Entrega tardia MCP.\n" }],
+        generation: { sessionId },
+      });
+      assert.equal(lateDelivery.error, undefined, JSON.stringify(lateDelivery));
+      await page.waitForFunction(
+        (id) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Entrega tardia MCP.",
+        resumen.id,
+        { timeout: 20_000 },
+      );
+      await waitDraftBlockText(database, artifactId, resumen.id, "Entrega tardia MCP.");
+      const readerAfterDelivery = JSON.stringify(await readerDocumentJson(apiUrl, readerCookie, artifactId));
+      assert.equal(readerAfterDelivery.includes("Entrega tardia MCP."), true);
+      assert.equal(readerAfterDelivery.includes("[!pending]"), false);
+      assert.equal(readerAfterDelivery.includes("Humano"), false);
+
+      const alcanceCenter = await reservationBadgeCenter(page, alcance.id);
+      await page.mouse.click(alcanceCenter.x, alcanceCenter.y);
+      await page.keyboard.type("Alcance humano");
+      await waitDraftBlockText(database, artifactId, alcance.id, "Alcance humano");
+      await waitSaved(page, 20_000);
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, alcance.id, "withdrawn");
+      const consumedDelivery = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: (await draftState(database, artifactId)).seq,
+        idempotencyKey: `consumed-delivery-${randomUUID()}`,
+        ops: [{ op: "replace_markdown", node: { nodeId: cierre.id }, markdown: "Cierre consumido.\n" }],
+        generation: { sessionId },
+      });
+      assert.equal(consumedDelivery.error, undefined, JSON.stringify(consumedDelivery));
+      await waitDraftBlockText(database, artifactId, cierre.id, "Cierre consumido.");
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, cierre.id, "completed");
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await waitReservationPendingBadge(page, alcance.id, "Alcance");
+      assert.equal(
+        await page.evaluate(
+          (id) => document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent,
+          cierre.id,
+        ),
+        "Cierre consumido.",
+        "undo never overwrites a consumed reservation",
+      );
+      assert.equal(
+        await page.evaluate(
+          (id) =>
+            document
+              .querySelector(`.docv2-editor-content [data-node-id="${id}"]`)
+              ?.getAttribute("data-reservation-state"),
+          cierre.id,
+        ),
+        null,
+        "consumed reservation is not decorated as pending",
+      );
+      await waitLiveReservationState(apiUrl, ownerCookie, artifactId, alcance.id, "pending");
+      await waitDraftBlockText(database, artifactId, alcance.id, "[!pending] Alcance");
+      await waitDraftBlockText(database, artifactId, cierre.id, "Cierre consumido.");
+      assert.equal((await page.locator(".docv2-editor-content").innerText()).includes("[!pending]"), false);
+      const readerAfterUndo = JSON.stringify(await readerDocumentJson(apiUrl, readerCookie, artifactId));
+      assert.equal(readerAfterUndo.includes("Cierre consumido."), true);
+      assert.equal(readerAfterUndo.includes("Alcance humano"), false);
+      assert.equal(readerAfterUndo.includes("[!pending]"), false);
+
+      const closing = await callMcp(apiUrl, mcpToken, "document_v2_apply", {
+        artifactId,
+        baseSeq: (await draftState(database, artifactId)).seq,
+        idempotencyKey: `late-close-${randomUUID()}`,
+        ops: [{ op: "replace_markdown", node: { nodeId: alcance.id }, markdown: "Alcance final.\n" }],
+        generation: { sessionId, close: true },
+      });
+      assert.equal(closing.error, undefined, JSON.stringify(closing));
+      await waitLiveGenerationStatus(apiUrl, ownerCookie, artifactId, "completed");
+      await page.waitForFunction(
+        (id) =>
+          document.querySelector(`.docv2-editor-content [data-node-id="${id}"]`)?.textContent === "Alcance final.",
+        alcance.id,
+        { timeout: 20_000 },
+      );
+      const closedInner = await page.locator(".docv2-editor-content").innerText();
+      assert.equal(closedInner.includes("[!pending]"), false);
+      assert.equal(closedInner.includes("Alcance humano"), false);
+      assert.equal(closedInner.includes("Entrega tardia MCP."), true);
+      assert.equal(closedInner.includes("Cierre consumido."), true);
+      assert.equal(closedInner.includes("Alcance final."), true);
+      const closedDraft = await waitDraftBlockText(database, artifactId, alcance.id, "Alcance final.");
+      assert.equal(draftBlockTextOf(closedDraft.state, resumen.id), "Entrega tardia MCP.");
+      assert.equal(draftBlockTextOf(closedDraft.state, cierre.id), "Cierre consumido.");
+      const readerClosed = JSON.stringify(await readerDocumentJson(apiUrl, readerCookie, artifactId));
+      assert.equal(readerClosed.includes("Alcance final."), true);
+      assert.equal(readerClosed.includes("Entrega tardia MCP."), true);
+      assert.equal(readerClosed.includes("Cierre consumido."), true);
+      assert.equal(readerClosed.includes("[!pending]"), false);
+      assert.equal(readerClosed.includes("Alcance humano"), false);
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".docv2-editor-content", { timeout: 10_000 });
+      const reloadedInner = await page.locator(".docv2-editor-content").innerText();
+      assert.equal(reloadedInner.includes("[!pending]"), false);
+      assert.equal(reloadedInner.includes("Entrega tardia MCP."), true);
+      assert.equal(reloadedInner.includes("Alcance final."), true);
+      assert.equal(reloadedInner.includes("Cierre consumido."), true);
+      assert.equal(reloadedInner.includes("Alcance humano"), false);
+      await owner.context.close();
     } finally {
       await browser.close();
       await harness.stop();

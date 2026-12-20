@@ -575,6 +575,113 @@ test("v2 human edits are preserved through reconciliation and late delivery conf
   assert.equal(shareable.text.includes("Riesgo entregado."), true);
 });
 
+test("v2 undo restored placeholder revives a withdrawn reservation and never revives a completed one", async () => {
+  const world = createDocV2World();
+  const snapshot = await start(world, [{ label: "Resumen" }, { label: "Riesgos" }], "start-revive");
+  const [summary, risks] = snapshot.reservations;
+  assert.ok(summary && risks);
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: summary.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: summary.id },
+          content: [{ type: "text", text: "Escrito por la persona." }],
+        },
+      },
+    ],
+    "human-edit-summary",
+  );
+  const withdrawn = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(withdrawn.ok, true, JSON.stringify(withdrawn));
+  if (!withdrawn.ok) return;
+  assert.equal(withdrawn.value.reservations.find((entry) => entry.id === summary.id)?.state, "withdrawn");
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: summary.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: summary.id },
+          content: [
+            { type: "text", text: "[!pending] Res" },
+            { type: "text", text: "umen" },
+          ],
+        },
+      },
+    ],
+    "human-undo-summary",
+  );
+  const revived = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(revived.ok, true, JSON.stringify(revived));
+  if (!revived.ok) return;
+  assert.equal(revived.value.reservations.find((entry) => entry.id === summary.id)?.state, "pending");
+  assert.equal(revived.value.progressSeq, withdrawn.value.progressSeq + 1);
+  const live = await world.live(snapshot.artifactId);
+  assert.equal(live.ok, true);
+  if (!live.ok) return;
+  const shareable = live.value.shareable;
+  assert.ok(shareable !== null && shareable.kind === "markdown" && shareable.formatVersion === 2);
+  if (shareable === null || shareable.kind !== "markdown") return;
+  assert.equal(
+    JSON.stringify(shareable).includes("Resumen"),
+    false,
+    "revived placeholder stays out of the reader view",
+  );
+  const late = ok(
+    await world.deliver({
+      artifactId: snapshot.artifactId,
+      baseSeq: world.draftSeq(snapshot.artifactId),
+      idempotencyKey: "deliver-revived",
+      ops: [{ op: "replace_markdown", node: { nodeId: summary.id }, markdown: "Entrega tardia.\n" }],
+      generation: { sessionId: snapshot.sessionId },
+    }),
+  );
+  assert.notEqual(late, undefined);
+  assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("Entrega tardia."), true);
+  const completedRead = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(completedRead.ok, true, JSON.stringify(completedRead));
+  if (!completedRead.ok) return;
+  assert.equal(completedRead.value.reservations.find((entry) => entry.id === summary.id)?.state, "completed");
+  await world.humanApply(
+    snapshot.artifactId,
+    [
+      {
+        op: "replace_node",
+        node: { nodeId: summary.id },
+        replacement: {
+          type: "paragraph",
+          attrs: { nodeId: summary.id },
+          content: [{ type: "text", text: "[!pending] Resumen" }],
+        },
+      },
+    ],
+    "human-rewrite-completed",
+  );
+  const afterRewrite = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+  });
+  assert.equal(afterRewrite.ok, true, JSON.stringify(afterRewrite));
+  if (!afterRewrite.ok) return;
+  assert.equal(afterRewrite.value.reservations.find((entry) => entry.id === summary.id)?.state, "completed");
+  assert.equal(afterRewrite.value.progressSeq, completedRead.value.progressSeq);
+});
+
 test("v2 delivery conflict refuses atomically and replay is idempotent with payload mismatch detection", async () => {
   const world = createDocV2World();
   const snapshot = await start(world, [{ label: "A" }]);
