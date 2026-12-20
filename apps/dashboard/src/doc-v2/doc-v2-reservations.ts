@@ -348,7 +348,10 @@ export function docV2PendingReservationDecorations(
       "data-reservation-state": "pending",
       "data-reservation-label": block.label,
     };
-    if (active) nodeAttrs["data-reservation-active"] = "true";
+    if (active) {
+      nodeAttrs["data-reservation-active"] = "true";
+      nodeAttrs["data-agent-target"] = "true";
+    }
     decorations.push(Decoration.node(block.from, block.to, nodeAttrs));
     if (block.source || block.placeholderFrom === null || block.placeholderTo === null) {
       decorations.push(

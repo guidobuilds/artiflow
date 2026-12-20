@@ -2848,6 +2848,59 @@ mark.viewer-comment-mark-resolved {
 .docv2-status-bad {
   color: var(--danger-text);
 }
+.docv2-presence-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 30px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-raised);
+  padding: 4px 12px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.docv2-presence-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.docv2-presence-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.docv2-presence-value {
+  color: var(--fg);
+  white-space: nowrap;
+}
+.docv2-presence-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 1px 7px;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.docv2-presence-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+}
+.docv2-presence-empty {
+  color: var(--fg-subtle);
+}
+.docv2-presence-follow {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
 .docv2-mode-button {
   height: 26px;
   border: 0;
@@ -3299,6 +3352,10 @@ mark.viewer-comment-mark-resolved {
   line-height: 1.6;
   vertical-align: baseline;
   user-select: none;
+}
+.docv2-reservation-active {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 48%, transparent);
 }
 .docv2-reservation-active .docv2-reservation-badge,
 .docv2-reservation-badge[data-reservation-active="true"] {

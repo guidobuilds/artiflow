@@ -16,6 +16,9 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-markdown-handoff` sends a Markdown artifact opened in the viewer to the editor.
 - `editor-share` reaches the share dialog from the title menu.
 - `editor-agent-announcement` shows the blinking Agent cursor on the block an agent announced it is about to write.
+- `editor-doc-v2-presence` lists the people in the current tab and the MCP generation session separately from the document save status.
+- `editor-doc-v2-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
+- `editor-doc-v2-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
 
 ## How to get to it (user POV)
 
@@ -63,6 +66,19 @@ Preconditions:
   answers `0`. For the expiry case, announce again and write nothing: after thirty seconds the cursor and
   blink disappear on their own and `eval` answers `0`. Restore `Scratch doc` by deleting the proof block
   with a guarded `document_apply` `delete_block`.
+- **Docs v2 presence and follow.** With the instance started and `ARTIFLOW_DOC_V2_NEW_DOCS=1` for the
+  controlled Docs v2 path, run `node scripts/verify-dashboard.mjs token --resource mcp --scope "artifacts:read artifacts:write"`, create a format 2 document with `node scripts/verify-dashboard.mjs mcp call artifact_generation_start --args '{"title":"<title>","kind":"markdown","outline":[{"label":"Introduction"}],"idempotencyKey":"<unique key>"}'`,
+  resolve `<Presence doc id>`, and set an intent with `node scripts/verify-dashboard.mjs mcp call artifact_generation_update --args '{"artifactId":"<Presence doc id>","idempotencyKey":"<unique key>","mutation":{"kind":"intent","intent":{"label":"<label>","reservationId":"<reservation id>"}}}'`.
+  Run `node scripts/verify-dashboard.mjs goto /edit/<Presence doc id>`, then
+  `node scripts/verify-dashboard.mjs wait --selector '[data-testid="docv2-presence"]'` and
+  `node scripts/verify-dashboard.mjs wait --selector '[data-agent-target="true"]'`. The `Document activity`
+  region shows the signed-in person, `Save: Saved`, the MCP session status as `Agent is writing <label>`
+  and the `Follow` button, and the target block carries `data-agent-target="true"` without taking focus.
+  Run `node scripts/verify-dashboard.mjs click --role button --name "Follow"`: the button becomes
+  `Stop following`; click `.docv2-editor-content` and the button returns to `Follow`. Reload with
+  `node scripts/verify-dashboard.mjs goto /edit/<Presence doc id>` and the same presence, save and target
+  state returns. Capture `node scripts/verify-dashboard.mjs aria doc-v2-presence-ui` and
+  `node scripts/verify-dashboard.mjs shot doc-v2-presence-ui`.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 
@@ -80,3 +96,6 @@ Preconditions:
   text until the artifact is published again.
 - The announcement cursor lives as long as the announcement stays active (thirty seconds); take the
   `aria` and `shot` proof while `[data-agent-cursor]` is present and expect it to vanish on apply or expiry.
+- Docs v2 presence needs a format 2 document with a current revision; a plain legacy Markdown artifact shows
+  the earlier editor instead. The two-session, MCP and permission path is also covered by
+  `node --env-file=.env.local --test test/doc-v2-d3-presence-browser.integration.test.ts`.
