@@ -728,6 +728,20 @@ const collectUnsupportedLinks = (ctx: ConversionContext, text: string, nodeId: s
   }
 };
 
+const decodedImageAlt = (token: MdToken): string => {
+  const children = token.children ?? [];
+  if (children.length === 0) return token.content;
+  let out = "";
+  for (const child of children) {
+    if (child.type === "text" || child.type === "code_inline") out += child.content;
+    else if (child.type === "softbreak" || child.type === "hardbreak") out += "\n";
+    else if (child.type === "image") out += decodedImageAlt(child);
+    else if (child.children !== null) out += decodedImageAlt(child);
+    else out += child.content;
+  }
+  return out;
+};
+
 const convertInlineTokens = (
   ctx: ConversionContext,
   token: MdToken,
@@ -814,7 +828,7 @@ const convertInlineTokens = (
           detail: { reason: "missing_src" },
         });
       }
-      images.push({ src: src as string, alt: child.content, title: attrOf(child, "title"), line });
+      images.push({ src: src as string, alt: decodedImageAlt(child), title: attrOf(child, "title"), line });
       continue;
     }
     if (child.type === "html_inline") {
@@ -1753,13 +1767,18 @@ const escapeInlineText = (text: string, table: boolean): string => {
       index += 1;
       continue;
     }
+    if (lineStart && (char === " " || char === "\t")) {
+      out += char;
+      index += 1;
+      continue;
+    }
     if (char === "\\" || "`*_~[]<>!&".includes(char) || (table && char === "|")) {
       out += `\\${char}`;
       lineStart = false;
       index += 1;
       continue;
     }
-    if (lineStart && (char === "#" || char === ">" || ((char === "-" || char === "+") && text[index + 1] === " "))) {
+    if (lineStart && (char === "#" || char === "-" || char === "=" || char === "+")) {
       out += `\\${char}`;
       lineStart = false;
       index += 1;
@@ -1787,12 +1806,14 @@ const escapeCodeSpanText = (text: string): { text: string; hadNewline: boolean }
   return { text: text.replace(/\n/g, " "), hadNewline };
 };
 
-const formatCodeSpan = (text: string): string => {
+const formatCodeSpan = (text: string, table: boolean): string => {
+  const content = table ? text.replace(/\|/g, "\\|") : text;
   let longest = 0;
-  for (const match of text.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
+  for (const match of content.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
   const fence = "`".repeat(Math.max(1, longest + 1));
-  const needsPadding = text.startsWith("`") || text.endsWith("`") || text.startsWith(" ") || text.endsWith(" ");
-  return needsPadding ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
+  const needsPadding =
+    content.startsWith("`") || content.endsWith("`") || content.startsWith(" ") || content.endsWith(" ");
+  return needsPadding ? `${fence} ${content} ${fence}` : `${fence}${content}${fence}`;
 };
 
 const formatLinkDestination = (href: string): string => (/[()<>]/.test(href) ? `<${href.replace(/>/g, "%3E")}>` : href);
@@ -1816,7 +1837,7 @@ const serializeInline = (
         if (escaped.hadNewline) {
           losses.push({ nodeId: parentNodeId, kind: "code_span", reason: "newline_in_code_span_replaced" });
         }
-        segment = formatCodeSpan(escaped.text);
+        segment = formatCodeSpan(escaped.text, table);
       } else {
         segment = escapeInlineText(node.text, table);
       }
@@ -1882,7 +1903,7 @@ const serializeImage = (node: DocV2ImageNode, losses: DocV2ConversionLoss[]): st
       detail: { width: attrs.width },
     });
   }
-  const alt = attrs.alt.replace(/\\/g, "\\\\").replace(/]/g, "\\]");
+  const alt = attrs.alt.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/]/g, "\\]");
   const title = attrs.caption === null ? "" : ` "${escapeTitle(attrs.caption)}"`;
   return `![${alt}](${DOC_V2_IMAGE_LOCATOR_PREFIX}${attrs.sha256}${title})`;
 };

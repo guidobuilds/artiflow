@@ -24,6 +24,7 @@ import {
 } from "@artiflow/domain/doc-v2-markdown";
 import { applyDocV2Operations } from "@artiflow/domain/doc-v2-operations";
 import { documentBlocks } from "@artiflow/domain/document-operations";
+import { markdown } from "@artiflow/domain/markdown-doc";
 import { docsV2Fixture, docsV2FixtureBytes, docsV2Scenarios } from "./helpers/docs-v2-fixtures.ts";
 
 const ARTIFACT_ID = "7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c";
@@ -831,4 +832,227 @@ test("validates the conversion map contract, inversion and cross-tab identity ru
     true,
   );
   assert.notEqual(repeatedLegacy[0], repeatedLegacy[1]);
+});
+
+test("projects pipe inside table code spans without corrupting GFM tables across cycles", () => {
+  const source = "| `a\\|b` |\n| --- |\n| x |\n";
+  const converted = convertText(source);
+  assert.equal(converted.ok, true, converted.ok ? "" : JSON.stringify(converted.error));
+  if (!converted.ok) return;
+  const projection = projectMarkdown(converted.value.state);
+  assert.equal(projection.markdown, source);
+  assert.deepEqual(projection.losses, []);
+  const gfm = markdown.parse(projection.markdown) as { content?: Array<{ type?: string }> };
+  assert.equal(gfm.content?.[0]?.type, "table");
+  const reparsed = convertText(projection.markdown);
+  assert.equal(reparsed.ok, true, reparsed.ok ? "" : JSON.stringify(reparsed.error));
+  if (!reparsed.ok) return;
+  let state = converted.value.state;
+  let current = projection.markdown;
+  for (let cycle = 0; cycle < 4; cycle += 1) {
+    const next = projectMarkdown(state);
+    assert.equal(next.markdown, current, `cycle ${cycle}`);
+    assert.deepEqual(next.losses, []);
+    const parsed = convertText(next.markdown);
+    assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+    if (!parsed.ok) return;
+    state = parsed.value.state;
+    current = next.markdown;
+  }
+  const table = state.doc.content[0];
+  assert.ok(table !== undefined && table.type === "table");
+  if (table?.type === "table") {
+    const headerCell = table.content[0]?.content[0];
+    const paragraph = headerCell?.content[0];
+    assert.ok(paragraph !== undefined && paragraph.type === "paragraph");
+    if (paragraph?.type === "paragraph") {
+      assert.deepEqual(paragraph.content, [{ type: "text", text: "a|b", marks: [{ type: "code" }] }]);
+    }
+  }
+  const literalBackslash = convertText("| `a\\\\|b` |\n| --- |\n| x |\n");
+  assert.equal(literalBackslash.ok, true, literalBackslash.ok ? "" : JSON.stringify(literalBackslash.error));
+  if (literalBackslash.ok) {
+    let literalState = literalBackslash.value.state;
+    let literalMarkdown = projectMarkdown(literalState).markdown;
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      const parsed = convertText(literalMarkdown);
+      assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+      if (!parsed.ok) return;
+      literalState = parsed.value.state;
+      const next = projectMarkdown(literalState);
+      assert.equal(next.markdown, literalMarkdown, `literal backslash cycle ${cycle}`);
+    }
+    const literalTable = literalState.doc.content[0];
+    assert.ok(literalTable !== undefined && literalTable.type === "table");
+    if (literalTable?.type === "table") {
+      const paragraph = literalTable.content[0]?.content[0]?.content[0];
+      assert.ok(paragraph !== undefined && paragraph.type === "paragraph");
+      if (paragraph?.type === "paragraph") {
+        assert.deepEqual(paragraph.content, [{ type: "text", text: "a\\|b", marks: [{ type: "code" }] }]);
+      }
+    }
+  }
+});
+
+test("escapes literal dash and equals lines so projection does not create rules or setext headings", () => {
+  const ids = deterministicMint(500);
+  const paragraph = (text: string) => ({
+    type: "paragraph" as const,
+    attrs: { nodeId: ids() },
+    content: [{ type: "text" as const, text }],
+  });
+  const state: DocV2State = {
+    formatVersion: DOC_V2_FORMAT_VERSION,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        paragraph("abc"),
+        paragraph("---"),
+        paragraph("==="),
+        {
+          type: "paragraph",
+          attrs: { nodeId: ids() },
+          content: [{ type: "text", text: "abc" }, { type: "hardBreak" }, { type: "text", text: "===" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: ids() },
+          content: [{ type: "text", text: "abc" }, { type: "hardBreak" }, { type: "text", text: "---" }],
+        },
+        { type: "horizontalRule", attrs: { nodeId: ids() } },
+        { type: "heading", attrs: { nodeId: ids(), level: 2 }, content: [{ type: "text", text: "Título" }] },
+      ],
+    },
+  };
+  const projection = projectMarkdown(state);
+  assert.equal(projection.markdown.includes("\n---\n"), true);
+  const gfm = markdown.parse(projection.markdown) as {
+    content?: Array<{ type?: string; attrs?: { level?: number }; content?: Array<{ type?: string; text?: string }> }>;
+  };
+  const types = (gfm.content ?? []).map((node) => node.type);
+  assert.deepEqual(types, [
+    "paragraph",
+    "paragraph",
+    "paragraph",
+    "paragraph",
+    "paragraph",
+    "horizontalRule",
+    "heading",
+  ]);
+  assert.equal(gfm.content?.[1]?.content?.[0]?.text, "---");
+  assert.equal(gfm.content?.[2]?.content?.[0]?.text, "===");
+  assert.deepEqual(
+    gfm.content?.[3]?.content?.map((node) => node.type),
+    ["text", "hardBreak", "text"],
+  );
+  assert.equal(gfm.content?.[3]?.content?.[2]?.text, "===");
+  assert.equal(gfm.content?.[4]?.content?.[2]?.text, "---");
+  assert.equal(gfm.content?.[6]?.attrs?.level, 2);
+  assert.equal(gfm.content?.[6]?.content?.[0]?.text, "Título");
+  let current = projection.markdown;
+  for (let cycle = 0; cycle < 4; cycle += 1) {
+    const parsed = convertText(current);
+    assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+    if (!parsed.ok) return;
+    const next = projectMarkdown(parsed.value.state);
+    assert.equal(next.markdown, current, `cycle ${cycle}`);
+    current = next.markdown;
+  }
+  const reparsed = convertText(current);
+  assert.equal(reparsed.ok, true);
+  if (reparsed.ok) {
+    assert.deepEqual(
+      reparsed.value.state.doc.content.map((node) => node.type),
+      ["paragraph", "paragraph", "paragraph", "paragraph", "paragraph", "horizontalRule", "heading"],
+    );
+  }
+});
+
+test("normalizes image alt escapes and keeps them stable across repeated cycles", () => {
+  const imageSha = sha256(docsV2FixtureBytes("image.png"));
+  const assets = { "image.png": { sha256: imageSha } };
+  const converted = convertText("![a\\]b](image.png)\n", { assets });
+  assert.equal(converted.ok, true, converted.ok ? "" : JSON.stringify(converted.error));
+  if (!converted.ok) return;
+  const image = converted.value.state.doc.content[0];
+  assert.ok(image !== undefined && image.type === "image");
+  if (image?.type !== "image") return;
+  assert.equal(image.attrs.alt, "a]b");
+  const projection = projectMarkdown(converted.value.state);
+  assert.equal(projection.markdown, `![a\\]b](artiflow-asset://${imageSha})\n`);
+  const gfm = markdown.parse(projection.markdown) as { content?: unknown[] };
+  const findImage = (node: unknown): { type?: string; attrs?: { alt?: string } } | null => {
+    if (typeof node !== "object" || node === null) return null;
+    const record = node as { type?: string; attrs?: { alt?: string }; content?: unknown[] };
+    if (record.type === "image") return record;
+    for (const child of record.content ?? []) {
+      const found = findImage(child);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  const gfmImage = (gfm.content ?? []).map(findImage).find((node) => node !== null) ?? null;
+  assert.equal(gfmImage?.attrs?.alt, "a]b");
+  let current = projection.markdown;
+  let state = converted.value.state;
+  for (let cycle = 0; cycle < 4; cycle += 1) {
+    const parsed = convertText(current);
+    assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+    if (!parsed.ok) return;
+    const nextImage = parsed.value.state.doc.content[0];
+    assert.ok(nextImage !== undefined && nextImage.type === "image");
+    if (nextImage?.type === "image") assert.equal(nextImage.attrs.alt, "a]b");
+    const next = projectMarkdown(parsed.value.state);
+    assert.equal(next.markdown, current, `cycle ${cycle}`);
+    state = parsed.value.state;
+    current = next.markdown;
+  }
+  assert.ok(state.doc.content[0]?.type === "image");
+  const literal = convertText("![a\\\\b [x]](image.png)\n", { assets });
+  assert.equal(literal.ok, true, literal.ok ? "" : JSON.stringify(literal.error));
+  if (literal.ok) {
+    const literalImage = literal.value.state.doc.content[0];
+    assert.ok(literalImage !== undefined && literalImage.type === "image");
+    if (literalImage?.type === "image") assert.equal(literalImage.attrs.alt, "a\\b [x]");
+    let literalCurrent = projectMarkdown(literal.value.state).markdown;
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      const parsed = convertText(literalCurrent);
+      assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+      if (!parsed.ok) return;
+      const parsedImage = parsed.value.state.doc.content[0];
+      assert.ok(parsedImage !== undefined && parsedImage.type === "image");
+      if (parsedImage?.type === "image") assert.equal(parsedImage.attrs.alt, "a\\b [x]");
+      const next = projectMarkdown(parsed.value.state).markdown;
+      assert.equal(next, literalCurrent, `literal cycle ${cycle}`);
+      literalCurrent = next;
+    }
+  }
+  const literals = convertText("Texto literal con \\\\ y \\[corchetes\\] y `a|b\\\\c` [x]\n");
+  assert.equal(literals.ok, true, literals.ok ? "" : JSON.stringify(literals.error));
+  if (literals.ok) {
+    let literalText = projectMarkdown(literals.value.state).markdown;
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      const parsed = convertText(literalText);
+      assert.equal(parsed.ok, true, parsed.ok ? "" : JSON.stringify(parsed.error));
+      if (!parsed.ok) return;
+      const next = projectMarkdown(parsed.value.state).markdown;
+      assert.equal(next, literalText, `text literal cycle ${cycle}`);
+      literalText = next;
+    }
+    assert.equal(textContentOf(literals.value.state).includes("[corchetes]"), true);
+    assert.equal(textContentOf(literals.value.state).includes("\\"), true);
+    const gfmLiteral = markdown.parse(projectMarkdown(literals.value.state).markdown) as { content?: unknown[] };
+    const literalTexts: string[] = [];
+    const collectText = (node: unknown): void => {
+      if (typeof node !== "object" || node === null) return;
+      const record = node as { type?: string; text?: string; content?: unknown[] };
+      if (typeof record.text === "string") literalTexts.push(record.text);
+      for (const child of record.content ?? []) collectText(child);
+    };
+    for (const child of gfmLiteral.content ?? []) collectText(child);
+    assert.equal(literalTexts.join("").includes("[corchetes]"), true);
+    assert.equal(literalTexts.join("").includes("\\"), true);
+  }
 });
