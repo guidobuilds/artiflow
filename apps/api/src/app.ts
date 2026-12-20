@@ -38,6 +38,7 @@ import { createDocV2V1App } from "./routes/v1/doc-v2.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { postgresDocV2Store } from "./adapters/postgres/doc-v2-store.ts";
 import { createDocV2WriteTransport } from "./domain/documents/doc-v2-tool-transport.ts";
+import { createDocV2HistoryHandlers } from "./domain/documents/doc-v2-history.ts";
 import { drizzleDocV2GenerationCreate } from "./adapters/postgres/generation-service.ts";
 import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
 import { applyDocV2WithGeneration } from "./domain/generation/doc-v2-delivery.ts";
@@ -165,6 +166,40 @@ export function createApiApp({
     isAccountActive: (userId: string) => accountIsActive(databaseView.db, userId),
   };
 
+  const docV2PersistenceStore = postgresDocV2Store(databaseView);
+  const docV2PersistenceDocuments = drizzleDocumentStore(databaseView);
+  const applyExternalDocV2 =
+    docV2Rooms === undefined
+      ? undefined
+      : (external: Parameters<Rooms["applyExternalDocV2"]>[0]) => docV2Rooms.applyExternalDocV2(external);
+  const docV2WriteTransports =
+    applyExternalDocV2 === undefined
+      ? { mcp: docV2WriteTransport, api: docV2WriteTransport }
+      : {
+          mcp: createDocV2WriteTransport({
+            store: docV2PersistenceStore,
+            documents: docV2PersistenceDocuments,
+            surface: "mcp",
+            applyExternal: applyExternalDocV2,
+          }),
+          api: createDocV2WriteTransport({
+            store: docV2PersistenceStore,
+            documents: docV2PersistenceDocuments,
+            surface: "api",
+            applyExternal: applyExternalDocV2,
+          }),
+        };
+  const historyHandlers = (surface: "web" | "mcp" | "api") =>
+    createDocV2HistoryHandlers({
+      store: docV2PersistenceStore,
+      artifactStore: store,
+      surface,
+      ...(applyExternalDocV2 === undefined ? {} : { applyExternal: applyExternalDocV2 }),
+    });
+  const webDocV2History = historyHandlers("web");
+  const apiDocV2History = historyHandlers("api");
+  const mcpDocV2History = historyHandlers("mcp");
+
   app.route("/", createAdminApp({ database: databaseView, auth, publicOrigin: config.publicOrigin, config }));
   app.route("/", createAccountSessionsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route("/", createSharingApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
@@ -176,6 +211,7 @@ export function createApiApp({
       store,
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      docV2History: webDocV2History,
     }),
   );
   app.route(
@@ -267,29 +303,6 @@ export function createApiApp({
     }),
   );
 
-  const docV2WriteTransports =
-    docV2Rooms === undefined
-      ? { mcp: docV2WriteTransport, api: docV2WriteTransport }
-      : (() => {
-          const docV2Store = postgresDocV2Store(databaseView);
-          const docV2Documents = drizzleDocumentStore(databaseView);
-          const applyExternal = (external: Parameters<Rooms["applyExternalDocV2"]>[0]) =>
-            docV2Rooms.applyExternalDocV2(external);
-          return {
-            mcp: createDocV2WriteTransport({
-              store: docV2Store,
-              documents: docV2Documents,
-              surface: "mcp",
-              applyExternal,
-            }),
-            api: createDocV2WriteTransport({
-              store: docV2Store,
-              documents: docV2Documents,
-              surface: "api",
-              applyExternal,
-            }),
-          };
-        })();
   const generationStore = drizzleGenerationStore(databaseView);
   const generationDocuments = drizzleDocumentStore(databaseView);
   const docV2GenerationOf = (transport: typeof docV2WriteTransport): GenerationDocV2Support | undefined =>
@@ -327,6 +340,7 @@ export function createApiApp({
     readScope: "artifacts:read",
     ...(docV2WriteTransports.mcp === undefined ? {} : { docV2Write: docV2WriteTransports.mcp }),
     ...(mcpDocV2Apply === undefined ? {} : { docV2Apply: mcpDocV2Apply }),
+    docV2History: mcpDocV2History,
     printClient,
   });
 
@@ -361,6 +375,7 @@ export function createApiApp({
       store,
       ...(docV2WriteTransports.api === undefined ? {} : { docV2WriteTransport: docV2WriteTransports.api }),
       ...(apiDocV2Apply === undefined ? {} : { docV2Apply: apiDocV2Apply }),
+      docV2History: apiDocV2History,
     }),
   );
   v1Target.route(
@@ -386,6 +401,7 @@ export function createApiApp({
       store,
       publicOrigin: config.publicOrigin,
       principal: true,
+      docV2History: apiDocV2History,
     }),
   );
   v1Target.route(

@@ -38,6 +38,13 @@ import {
 } from "../domain/documents/doc-v2-persistence.ts";
 import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
 import { deriveApiDocV2Actor, deriveWebDocV2Actor } from "../identity/doc-v2-actor.ts";
+import {
+  docV2HistoryInput,
+  docV2RestoreInput,
+  docV2VersionCreateInput,
+  type DocV2HistoryHandlers,
+  type DocV2RefusalBody,
+} from "@artiflow/mcp-server/doc-v2-tools";
 import type {
   DocumentResponse,
   DocumentV2Response,
@@ -70,6 +77,7 @@ export type EditingOptions = {
   maxArtifactBytes?: number;
   documentStore?: DocumentStore;
   docV2Store?: DocV2PersistenceStore;
+  docV2History?: DocV2HistoryHandlers;
   bearerVerifier?: McpBearerVerifier;
 };
 
@@ -535,6 +543,111 @@ export function createEditingApp(options: EditingOptions) {
       return userId ? documentOf(c, userId) : c.json({ error: "unauthorized" }, 401);
     }
     return serveReadable(c, sessionUserId, options.bearerVerifier, (userId) => documentOf(c, userId));
+  });
+
+  const historyStatusOf = (refusal: DocV2RefusalBody): 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503 => {
+    const status: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503> = {
+      validation: 400,
+      invalid_operation: 400,
+      unauthorized: 401,
+      forbidden: 403,
+      insufficient_scope: 403,
+      not_found: 404,
+      concurrent_edit: 409,
+      request_payload_mismatch: 409,
+      version_mismatch: 409,
+      too_large: 413,
+      unavailable: 503,
+      error: 500,
+    };
+    return status[refusal.error] ?? 400;
+  };
+
+  app.get("/api/artifacts/:id/doc-v2/history", async (c) => {
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const wrongKind = requireMarkdown(c, gate.row);
+    if (wrongKind) return wrongKind;
+    if (options.docV2History === undefined)
+      return c.json({ error: "unavailable", message: "doc_v2_history_unavailable", artifactId: gate.row.id }, 503);
+    const limitRaw = c.req.query("limit");
+    const limit =
+      limitRaw === undefined || limitRaw === "" ? undefined : /^\d+$/.test(limitRaw) ? Number(limitRaw) : -1;
+    if (limit === -1)
+      return c.json(
+        { error: "validation", message: "invalid_history_filter", artifactId: gate.row.id, pointer: "/limit" },
+        400,
+      );
+    const queryText = (name: string): string | undefined => {
+      const value = c.req.query(name);
+      return value === undefined || value === "" ? undefined : value;
+    };
+    const parsed = docV2HistoryInput.omit({ artifactId: true }).safeParse({
+      ...(queryText("kind") === undefined ? {} : { kind: queryText("kind") }),
+      ...(queryText("tabId") === undefined ? {} : { tabId: queryText("tabId") }),
+      ...(queryText("surface") === undefined ? {} : { surface: queryText("surface") }),
+      ...(queryText("authorKind") === undefined ? {} : { authorKind: queryText("authorKind") }),
+      ...(queryText("authorId") === undefined ? {} : { authorId: queryText("authorId") }),
+      ...(queryText("from") === undefined ? {} : { from: queryText("from") }),
+      ...(queryText("to") === undefined ? {} : { to: queryText("to") }),
+      ...(queryText("search") === undefined ? {} : { search: queryText("search") }),
+      ...(queryText("versionId") === undefined ? {} : { versionId: queryText("versionId") }),
+      ...(limit === undefined ? {} : { limit }),
+    });
+    if (!parsed.success) return c.json({ error: "invalid_request", artifactId: gate.row.id }, 400);
+    const outcome = await options.docV2History.list({
+      ...parsed.data,
+      artifactId: gate.row.id,
+      caller: { userId: gate.userId, scopes: [] },
+    });
+    if (!outcome.ok) return c.json({ ...outcome.refusal }, historyStatusOf(outcome.refusal));
+    return c.json(outcome.value, 200);
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/versions", async (c) => {
+    const rejected = guard(c);
+    if (rejected) return rejected;
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const wrongKind = requireMarkdown(c, gate.row);
+    if (wrongKind) return wrongKind;
+    const notEditor = requireEditor(c, gate.row);
+    if (notEditor) return notEditor;
+    if (options.docV2History === undefined)
+      return c.json({ error: "unavailable", message: "doc_v2_history_unavailable", artifactId: gate.row.id }, 503);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = docV2VersionCreateInput.omit({ artifactId: true }).safeParse(body);
+    if (!parsed.success) return c.json({ error: "invalid_request", artifactId: gate.row.id }, 400);
+    const outcome = await options.docV2History.createVersion({
+      ...parsed.data,
+      artifactId: gate.row.id,
+      caller: { userId: gate.userId, scopes: [] },
+    });
+    if (!outcome.ok) return c.json({ ...outcome.refusal }, historyStatusOf(outcome.refusal));
+    return c.json(outcome.value, 200);
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/restore", async (c) => {
+    const rejected = guard(c);
+    if (rejected) return rejected;
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const wrongKind = requireMarkdown(c, gate.row);
+    if (wrongKind) return wrongKind;
+    const notEditor = requireEditor(c, gate.row);
+    if (notEditor) return notEditor;
+    if (options.docV2History === undefined)
+      return c.json({ error: "unavailable", message: "doc_v2_history_unavailable", artifactId: gate.row.id }, 503);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = docV2RestoreInput.omit({ artifactId: true }).safeParse(body);
+    if (!parsed.success) return c.json({ error: "invalid_request", artifactId: gate.row.id }, 400);
+    const outcome = await options.docV2History.restore({
+      ...parsed.data,
+      artifactId: gate.row.id,
+      caller: { userId: gate.userId, scopes: [] },
+    });
+    if (!outcome.ok) return c.json({ ...outcome.refusal }, historyStatusOf(outcome.refusal));
+    return c.json(outcome.value, 200);
   });
 
   app.post("/api/artifacts/:id/doc-v2/protection", async (c) => {

@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 43 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 46 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,12 +10,13 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **43** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **46** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, eighteen work on a Markdown document in
-place (the draft, its tabs, its stored edit proposals, its download and its structured Docs v2 surface), four on a canvas scene, three
+Fourteen tools move artifact bytes, resolve or label an artifact, twenty-one work on a Markdown document in
+place (the draft, its tabs, its stored edit proposals, its download, its structured Docs v2 surface and
+its version history), four on a canvas scene, three
 start, read and update a progressive generation session shared by documents and canvases, one
 announces where an agent is about to edit an existing artifact, one
 draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
@@ -40,10 +41,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                                                                                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the twenty-four mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs v2, tab, scene and asset write                                                                                                                                               |
-| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_v2_read`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts:write` | the mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs v2, version, restore, tab, scene and asset write                                                                                                                                                                |
+| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_v2_read`, `document_v2_history`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -182,7 +183,7 @@ over the live routes tell a person watching that the agent is working, and a gen
 publishes the historical revision, so `published` stays `false` and `publishedSeq` and
 `currentRevisionId` do not move.
 
-## The 43 tools
+## The 46 tools
 
 | Tool                         | Scope             | What it does                                                             |
 | ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -209,6 +210,9 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 | `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                       |
 | `document_v2_read`           | `artifacts:read`  | Read a structured Docs v2 draft by tab, selector, range and page         |
 | `document_v2_apply`          | `artifacts:write` | Apply granular Docs v2 JSON and Markdown operations with guards          |
+| `document_v2_history`        | `artifacts:read`  | List Docs v2 versions, revisions and protection changes with filters     |
+| `document_v2_version_create` | `artifacts:write` | Save every format 2 tab as a named Docs v2 version                       |
+| `document_v2_restore`        | `artifacts:write` | Restore a Docs v2 version at document, tab, section, block or cell scope |
 | `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                        |
 | `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                      |
 | `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |
@@ -1279,12 +1283,23 @@ advancing sequences; a different payload answers `request_payload_mismatch`. The
 `tabs` with `tabId`, `seq` and `digest`, `affectedTabIds`, `appliedOps`, `documentDigest`, `replayed` and
 `losses`.
 
+`document_v2_history` lists automatic and named versions, published revisions and block protection
+changes with actor and channel. Filters narrow by `kind` (`named`, `automatic` or `protection`), `tabId`,
+`surface`, `authorKind`, `authorId`, `from`, `to` and `search`; `versionId` returns that version's tabs
+and states for copying. `document_v2_version_create` saves a named version of every format 2 tab without
+changing content or sequence. `document_v2_restore` restores a named, automatic or published version
+(format 1 revisions convert through their stored conversion map) at `document`, `tab`, `section`,
+`block` or `cell` scope as a new automatic version, keeps anchors on surviving content, never restores
+old permissions or expired block protections, preserves compatible later edits outside the scope and
+replays the same `idempotencyKey` without writing again. A protected agent edit refuses with
+`invalid_operation` / `block_protected`; there is no visual comparison.
+
 Writes use the scopes of the authenticated credential (`artifacts:write` for writes and replays,
 `artifacts:read` for reads and the write-side draft read), never client authorship, and run only through
 the shared room authority that serializes writers per artifact, persists once through the B4
 persistence contract and broadcasts the new draft state to open authenticated web clients. The server
-wires that authorized room transport by default; when a deployment omits it, `document_v2_apply`
-refuses with `unavailable` / `doc_v2_write_transport_required` and writes nothing.
+wires that authorized room transport by default; when a deployment omits it, `document_v2_apply` and
+`document_v2_restore` refuse with `unavailable` / `doc_v2_write_transport_required` and write nothing.
 
 With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, a new Doc created through `artifact_generation_start` (or
 `POST /api/artifacts/generation`) is a format 2 tree with an early canonical link, its title heading and

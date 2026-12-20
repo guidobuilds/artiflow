@@ -4,3 +4,7 @@ export const DOCUMENT_SUGGESTION_STATUSES = ["open", "accepted", "rejected", "wi
 export const DOCUMENT_V2_SURFACES = ["web", "mcp", "plugin", "api"] as const;
 export const DOCUMENT_V2_REQUEST_KEY_MAX_CHARS = 200;
 export const DOCUMENT_V2_CONTEXT_MAX_CHARS = 200;
+export const DOCUMENT_V2_VERSION_NAME_MAX_CHARS = 120;
+export const DOCUMENT_V2_VERSION_KINDS = ["automatic", "named"] as const;
+export const DOCUMENT_V2_VERSION_ACTIONS = ["edit", "restore", "named"] as const;
+export const DOCUMENT_V2_PROTECTION_ACTIONS = ["protect", "unprotect"] as const;

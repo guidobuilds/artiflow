@@ -16,6 +16,11 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-markdown-handoff` sends a Markdown artifact opened in the viewer to the editor.
 - `editor-share` reaches the share dialog from the title menu.
 - `editor-agent-announcement` shows the blinking Agent cursor on the block an agent announced it is about to write.
+- `editor-doc-v2-history` opens **Version history** on a Docs v2 document and lists automatic versions, published revisions and block protection changes with actor and channel.
+- `editor-doc-v2-version-name` saves a named version of every Docs v2 tab without changing its content.
+- `editor-doc-v2-history-filters` narrows the Docs v2 history by **History type**, **History tab**, **History channel** and **Search history**.
+- `editor-doc-v2-granular-restore` restores a Docs v2 version at document, tab, block, section or cell scope as a new automatic version while keeping compatible later edits, comments anchored to surviving content, current permissions and current protections; expired protections are not restored and there is no visual comparison.
+- `editor-doc-v2-protection-history` records protect and unprotect changes with the authenticated user, channel, time, tab, block and action.
 
 ## How to get to it (user POV)
 
@@ -24,6 +29,7 @@ exposes the published version, switches between the artifact's pages and shows t
 - Type in the document body; the status in the top bar moves from `Unsaved` to `Saved`.
 - Choose the artifact title in the top bar for the version menu and `Share…`.
 - Choose a page in the page switcher to change pages.
+- On a Docs v2 document, choose **History** in the top bar to open **Version history**, save a named version, filter entries and restore a scope.
 
 ## Driving it with verify-dashboard
 
@@ -63,6 +69,28 @@ Preconditions:
   answers `0`. For the expiry case, announce again and write nothing: after thirty seconds the cursor and
   blink disappear on their own and `eval` answers `0`. Restore `Scratch doc` by deleting the proof block
   with a guarded `document_apply` `delete_block`.
+- **Docs v2 history panel and named version.** Seed the synthetic format 2 fixture with
+  `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` and resolve it with
+  `node scripts/verify-dashboard.mjs id "Synthetic Docs v2"`. Run
+  `node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs v2 id>`, then
+  `node scripts/verify-dashboard.mjs click --role button --name "History"`. Wait for
+  `[data-doc-v2-history]`; the panel is titled `Version history`. Fill the name with
+  `node scripts/verify-dashboard.mjs fill --selector "#docv2-version-name" --value "Verify D7"` and
+  choose `node scripts/verify-dashboard.mjs click --role button --name "Save version"`. The list shows
+  `Named version: Verify D7`. Capture
+  `node scripts/verify-dashboard.mjs aria editor-doc-v2-history` and
+  `node scripts/verify-dashboard.mjs shot editor-doc-v2-history`.
+- **Docs v2 history filters and restore.** In the open panel set the type filter with
+  `node scripts/verify-dashboard.mjs eval --expr "(() => { const s = document.querySelector('select[aria-label=\'History type\']'); s.value = 'named'; s.dispatchEvent(new Event('change', { bubbles: true })); })()"`
+  and confirm the list keeps `Named version: Verify D7` and hides automatic versions; set it back to
+  `all`. Click a paragraph in `.docv2-editor-shell`, then choose
+  `node scripts/verify-dashboard.mjs click --role button --name "Restore selected block from Verify D7"`.
+  The notice reports the restore, the panel lists a new `Restored version`, and a reload
+  (`node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs v2 id>`) keeps the restored text and
+  the named version. Re-run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` to restore the
+  fixture. Protection changes appear as `Protected block` or `Unprotected block` entries with the
+  actor and channel; changing protection from the block actions menu or the protection route logs the
+  event.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 
@@ -80,3 +108,7 @@ Preconditions:
   text until the artifact is published again.
 - The announcement cursor lives as long as the announcement stays active (thirty seconds); take the
   `aria` and `shot` proof while `[data-agent-cursor]` is present and expect it to vanish on apply or expiry.
+- The Docs v2 history panel is a right overlay; close it with **Close version history** before clicking
+  editor blocks that fall under it. Named versions and restores mutate the synthetic fixture, so
+  re-run `seed-doc-v2-fixture.mjs` afterwards. The filter selects are native HTML selects, so the
+  verify-dashboard `select` command does not change them; dispatch a change event with `eval`.

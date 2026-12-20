@@ -32,6 +32,25 @@ older version back as a new version, so the change is visible and can itself be 
    sees it immediately.**
 5. The content is appended as a new version. Earlier versions stay in the list.
 
+### Restore a Docs v2 version
+
+1. Open the Doc in the editor and choose **History** in the top bar to open **Version history**.
+2. Type a **Version name** and choose **Save version** to keep a named snapshot of every tab. Every
+   edit also records an automatic version with its actor and channel.
+3. Filter the list by **History type** (named versions, automatic versions or protection changes),
+   **History tab**, **History channel** or the **Search history** box.
+4. Choose **Restore document**, **Restore tab**, **Restore block**, **Restore section** or **Restore
+   cell** on a version. Restoring a block, section or cell copies only that scope, so compatible later
+   edits elsewhere stay in place.
+5. The restore appears as a new automatic version. Comments anchored to surviving content stay
+   attached, and current permissions and block protections are kept: an old protection that was removed
+   is never restored. The history panel records protection changes with the person and channel that
+   made them.
+
+The Docs v2 history has no visual comparison. Agents use `document_v2_history`,
+`document_v2_version_create` and `document_v2_restore` for the same versions, filters, granular
+restores and idempotent replays.
+
 ### Restore a Page
 
 1. Open the Page in the viewer and choose the version button in the top bar to show **Version

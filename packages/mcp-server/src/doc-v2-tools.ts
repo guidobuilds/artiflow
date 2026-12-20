@@ -83,6 +83,37 @@ export const docV2ApplyInput = z.object({
     ),
 });
 export type DocV2ApplyToolInput = z.infer<typeof docV2ApplyInput>;
+export const docV2HistoryInput = z.object({
+  artifactId: z.string().min(1).max(100),
+  kind: z.enum(["named", "automatic", "protection"]).optional(),
+  tabId: tabIdSchema.optional(),
+  surface: z.enum(["web", "mcp", "plugin", "api"]).optional(),
+  authorKind: z.enum(["person", "agent"]).optional(),
+  authorId: z.string().min(1).max(200).optional(),
+  from: z.string().min(1).max(40).optional(),
+  to: z.string().min(1).max(40).optional(),
+  search: z.string().max(200).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  versionId: z.string().min(1).max(128).optional(),
+});
+export type DocV2HistoryToolInput = z.infer<typeof docV2HistoryInput>;
+
+export const docV2VersionCreateInput = z.object({
+  artifactId: z.string().min(1).max(100),
+  name: z.string().min(1).max(120),
+});
+export type DocV2VersionCreateToolInput = z.infer<typeof docV2VersionCreateInput>;
+
+export const docV2RestoreInput = z.object({
+  artifactId: z.string().min(1).max(100),
+  versionId: z.string().min(1).max(128),
+  scope: z.enum(["document", "tab", "section", "block", "cell"]),
+  tabId: tabIdSchema.optional(),
+  nodeId: z.string().min(1).max(120).optional(),
+  expectedSeq: z.number().int().min(0).optional(),
+  idempotencyKey: z.string().min(1).max(100).regex(REQUEST_KEY_PATTERN).optional(),
+});
+export type DocV2RestoreToolInput = z.infer<typeof docV2RestoreInput>;
 
 export type DocV2JsonObject = {
   type: "object";
@@ -100,6 +131,9 @@ const objectFragmentOf = (schema: z.ZodType): DocV2JsonObject => {
 
 export const docV2ReadInputSchema = objectFragmentOf(docV2ReadInput);
 export const docV2ApplyInputSchema = objectFragmentOf(docV2ApplyInput);
+export const docV2HistoryInputSchema = objectFragmentOf(docV2HistoryInput);
+export const docV2VersionCreateInputSchema = objectFragmentOf(docV2VersionCreateInput);
+export const docV2RestoreInputSchema = objectFragmentOf(docV2RestoreInput);
 
 export type DocV2RefusalBody = { error: string; message: string } & Record<string, unknown>;
 
@@ -158,6 +192,92 @@ export type DocV2ApplyHandler = (
 ) => Promise<DocV2ApplyOutcome>;
 
 export type DocV2ToolCaller = { userId: string; scopes: readonly string[] };
+export type DocV2HistoryActorWire = {
+  authorId: string;
+  authorKind: "person" | "agent";
+  surface: "web" | "mcp" | "plugin" | "api";
+  authorName: string | null;
+};
+
+export type DocV2HistoryEntryWire =
+  | {
+      type: "version";
+      versionId: string;
+      kind: "automatic" | "named";
+      action: "edit" | "restore" | "named" | "published";
+      name: string | null;
+      formatVersion: 1 | 2;
+      revisionNumber?: number;
+      createdAt: string;
+      actor: DocV2HistoryActorWire | null;
+      tabs: { tabId: string; seq: number }[];
+      restoredFromVersionId: string | null;
+    }
+  | {
+      type: "protection";
+      id: string;
+      tabId: string;
+      nodeId: string;
+      action: "protect" | "unprotect";
+      createdAt: string;
+      actor: DocV2HistoryActorWire;
+    };
+
+export type DocV2HistoryListValue = {
+  artifactId: string;
+  entries: DocV2HistoryEntryWire[];
+  total: number;
+};
+
+export type DocV2VersionDetailValue = {
+  artifactId: string;
+  version: {
+    versionId: string;
+    kind: "automatic" | "named" | "published";
+    action: "edit" | "restore" | "named" | "published";
+    name: string | null;
+    formatVersion: 1 | 2;
+    createdAt: string;
+    actor: DocV2HistoryActorWire | null;
+    restoredFromVersionId: string | null;
+    tabs: { tabId: string; seq: number; state: DocV2State }[];
+  };
+};
+
+export type DocV2VersionCreateValue = {
+  artifactId: string;
+  versionId: string;
+  name: string;
+  createdAt: string;
+  tabs: { tabId: string; seq: number }[];
+};
+
+export type DocV2RestoreValue = {
+  artifactId: string;
+  versionId: string;
+  restoredFromVersionId: string;
+  scope: "document" | "tab" | "section" | "block" | "cell";
+  tabId: string;
+  nodeId?: string;
+  requestKey: string;
+  replayed: boolean;
+  tabs: { tabId: string; seq: number; digest: string }[];
+  affectedTabIds: string[];
+  documentDigest: string;
+  losses?: DocV2ConversionLoss[];
+};
+
+export type DocV2HistoryOutcome<T> = { ok: true; value: T } | { ok: false; refusal: DocV2RefusalBody };
+
+export type DocV2HistoryHandlers = {
+  list(
+    input: DocV2HistoryToolInput & { caller: DocV2ToolCaller },
+  ): Promise<DocV2HistoryOutcome<DocV2HistoryListValue | DocV2VersionDetailValue>>;
+  createVersion(
+    input: DocV2VersionCreateToolInput & { caller: DocV2ToolCaller },
+  ): Promise<DocV2HistoryOutcome<DocV2VersionCreateValue>>;
+  restore(input: DocV2RestoreToolInput & { caller: DocV2ToolCaller }): Promise<DocV2HistoryOutcome<DocV2RestoreValue>>;
+};
 
 export type DocV2WriteTransportInput = {
   artifactId: string;
