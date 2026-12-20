@@ -113,7 +113,7 @@ test("typed local columns parse values and report cell errors without mutating t
       column("item", "text"),
       column("price", "number", { aggregate: "sum" }),
       column("qty", "number"),
-      column("active", "checkbox"),
+      column("active", "checkbox", { aggregate: "count" }),
       column("due", "date"),
     ],
     [
@@ -138,6 +138,7 @@ test("typed local columns parse values and report cell errors without mutating t
   assert.equal(valueAt(data, 3, "active").value, false);
   assert.equal(data.errors.length, 3);
   assert.equal(data.totals.find((entry) => entry.columnKey === "price")?.error?.reason, "invalid_number");
+  assert.equal(data.totals.find((entry) => entry.columnKey === "active")?.error?.reason, "invalid_checkbox");
 });
 
 test("evaluates row and column formulas, aggregates, recalculates and reports evaluation errors", () => {
@@ -446,6 +447,3 @@ test("reading output shows computed formula values, errors and total aggregates"
     assert.equal(table.rows[2]?.cells[3]?.data?.errorReason, "division_by_zero");
   }
 });
-
-// Keep the helper referenced so future fixtures can assert state equality without unused warnings.
-assert.equal(typeof tableOf, "function");

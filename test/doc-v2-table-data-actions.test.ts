@@ -9,6 +9,7 @@ import {
   type DocV2State,
   type DocV2TableNode,
 } from "@artiflow/domain/doc-v2";
+import { docV2StateToEditorJson, editorJsonToDocV2State } from "@artiflow/domain/doc-v2-editor";
 import { applyDocV2Operations } from "@artiflow/domain/doc-v2-operations";
 import { computeDocV2TableData } from "@artiflow/domain/doc-v2-table-data";
 import {
@@ -116,6 +117,10 @@ test("updating column metadata validates formulas and preserves cell identity", 
     beforeCells,
   );
   assert.equal(computeDocV2TableData(nextTable).totals.find((entry) => entry.columnKey === "item")?.value, 2);
+
+  const roundTripped = editorJsonToDocV2State(docV2StateToEditorJson(updated.value));
+  assert.equal(roundTripped.ok, true, roundTripped.ok ? "" : roundTripped.error.reason);
+  if (roundTripped.ok) assert.equal(tableOf(roundTripped.value).attrs.columns[0]?.aggregate, "count");
 
   const changedFormula = applyTableColumnUpdate(state, tableId, 2, { formula: "[price] * 3" });
   assert.equal(changedFormula.ok, true);
@@ -290,7 +295,7 @@ test("MCP set_attrs can update table column aggregates and formulas under valida
     ],
     { tabId: "main" },
   );
-  assert.equal(result.ok, true, result.ok ? "" : result.reason);
+  assert.equal(result.ok, true, result.ok ? "" : result.error.reason);
   if (!result.ok) return;
   const nextTable = findDocV2Table(result.value.state, table.attrs.nodeId);
   assert.ok(nextTable !== null);

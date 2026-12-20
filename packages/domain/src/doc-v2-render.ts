@@ -229,6 +229,9 @@ export const DOC_V2_READING_CSS = `.docv2 *{box-sizing:border-box}
 .docv2 .doc-specialized-source{margin:0}
 .docv2 hr{border:0;border-top:1px solid var(--line,GrayText);margin:2em 0}
 .docv2 .doc-table-wrap{overflow-x:auto}
+.docv2 .doc-table-cell-error{outline:1px solid var(--danger-text,DarkRed);outline-offset:-1px}
+.docv2 .doc-table-total{font-weight:600;background:var(--surface-2,transparent)}
+.docv2 .doc-table-total-label{margin-right:.35em}
 @media print{
 .docv2{width:auto;max-width:none;margin:0;color:black;background:white;font-size:11pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .docv2-page{padding:0;background:white;color:black}

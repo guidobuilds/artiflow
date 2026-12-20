@@ -7,7 +7,11 @@ import {
   type DocV2TableNode,
 } from "./doc-v2.ts";
 import { parseDocV2Formula, type DocV2FormulaAst } from "./doc-v2-formula.ts";
-import { buildDocV2TableGrid, docV2TableGridCellAt } from "./doc-v2-table-grid.ts";
+import {
+  buildDocV2TableGrid,
+  docV2TableGridCellAt,
+  type DocV2TableGrid,
+} from "./doc-v2-table-grid.ts";
 
 export type DocV2TableFilterOperator =
   | "contains"
@@ -231,6 +235,7 @@ type AggregateOutcome = { readonly value: number | null; readonly error: DocV2Ta
 
 type EvaluationContext = {
   readonly table: DocV2TableNode;
+  readonly grid: DocV2TableGrid;
   readonly columns: readonly DocV2Column[];
   readonly columnByKey: ReadonlyMap<string, { column: DocV2Column; index: number }>;
   readonly bodyRowCount: number;
@@ -250,6 +255,7 @@ const makeEvaluationContext = (
   columns.forEach((column, index) => columnByKey.set(column.key, { column, index }));
   return {
     table,
+    grid: buildDocV2TableGrid(table),
     columns,
     columnByKey,
     bodyRowCount: Math.max(0, table.content.length - 1),
@@ -274,8 +280,7 @@ type CellLookup = {
 const lookupBaseCell = (context: EvaluationContext, rowIndex: number, columnIndex: number): CellLookup => {
   const tableRowIndex = rowIndex + 1;
   if (tableRowIndex < 1 || tableRowIndex >= context.table.content.length) return { entry: null };
-  const grid = buildDocV2TableGrid(context.table);
-  const origin = docV2TableGridCellAt(grid, tableRowIndex, columnIndex);
+  const origin = docV2TableGridCellAt(context.grid, tableRowIndex, columnIndex);
   if (origin === undefined) return { entry: null };
   const isOrigin = origin.rowIndex === tableRowIndex && origin.columnIndex === columnIndex;
   return {
@@ -334,7 +339,8 @@ const aggregateColumn = (
       const cell = lookupBaseCell(context, rowIndex, index).entry;
       if (cell === null || !cell.isOrigin) continue;
       const parsed = parseDocV2CellValue(column, cell.rawText);
-      if (parsed.ok && parsed.value !== null) count += 1;
+      if (!parsed.ok) return { value: null, error: { ...parsed.error, columnKey: column.key } };
+      if (parsed.value !== null) count += 1;
     }
     return { value: count, error: null };
   }
