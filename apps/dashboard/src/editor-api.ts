@@ -1,4 +1,5 @@
 import { editsDocumentInApp, isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
+import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
 import { openSurfaceHref, openSurfaceOf } from "./library-access.ts";
@@ -16,6 +17,23 @@ export type Document = {
   seq?: number;
   publishedSeq?: number;
 };
+export type DocumentV2 = {
+  formatVersion: 2;
+  schemaVersion: 1;
+  artifactId: string;
+  title: string;
+  kind: ArtifactKind;
+  revisionId: string | null;
+  revisionNumber: number;
+  seq?: number;
+  publishedSeq?: number;
+  doc: DocV2State;
+  protectedNodes: string[];
+  readOnly?: boolean;
+};
+export type AnyDocument = Document | DocumentV2;
+export const isDocV2Document = (document: AnyDocument): document is DocumentV2 =>
+  "formatVersion" in document && document.formatVersion === 2;
 export type SavedRevision = { revisionId: string; revisionNumber: number; seq?: number };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -62,11 +80,54 @@ export function artifactRoleOf(detail: DetailWire): ArtifactAccess {
   return "reader";
 }
 
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+
+const parseDocumentV2 = (body: Record<string, unknown>): DocumentV2 | null => {
+  const revision = documentRevisionOf(body);
+  const kind = editableKind(body.kind);
+  if (
+    revision === null ||
+    kind === null ||
+    body.formatVersion !== 2 ||
+    body.schemaVersion !== 1 ||
+    typeof body.artifactId !== "string"
+  )
+    return null;
+  if (body.title !== null && typeof body.title !== "string") return null;
+  const rawDoc = body.doc;
+  const stateCandidate =
+    record(rawDoc) && rawDoc.formatVersion === 2 && rawDoc.kind === "doc" && "doc" in rawDoc
+      ? rawDoc
+      : { formatVersion: 2, kind: "doc", doc: rawDoc };
+  const validated = validateDocV2State(stateCandidate);
+  if (!validated.ok) return null;
+  const readOnly = body.readOnly === true;
+  const publishedSeq = readOnly && body.publishedSeq === undefined ? 0 : body.publishedSeq;
+  const seq = readOnly && body.seq === undefined ? publishedSeq : body.seq;
+  if (!sequence(seq) || !sequence(publishedSeq)) return null;
+  return {
+    ...revision,
+    formatVersion: 2,
+    schemaVersion: 1,
+    kind,
+    artifactId: body.artifactId,
+    title: body.title || "Untitled document",
+    seq,
+    publishedSeq,
+    doc: validated.value,
+    protectedNodes: stringList(body.protectedNodes),
+    ...(readOnly ? { readOnly: true } : {}),
+  };
+};
+
 export const getDocument = (id: string, tabId?: string) =>
-  manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
-    const revision = documentRevisionOf(body);
-    const kind = record(body) ? editableKind(body.kind) : null;
+  manageRequest<AnyDocument>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     if (!record(body)) return null;
+    const documentV2 = parseDocumentV2(body);
+    if (documentV2 !== null) return documentV2;
+    const revision = documentRevisionOf(body);
+    const kind = editableKind(body.kind);
     const readOnly = body.readOnly === true;
     const publishedSeq = readOnly && body.publishedSeq === undefined ? 0 : body.publishedSeq;
     const seq = readOnly && body.seq === undefined ? publishedSeq : body.seq;
@@ -161,5 +222,6 @@ export async function openArtifact(
     return;
   }
   const document = await getDocument(artifact.id);
-  target.assign(document.ok ? href : artifact.viewerHref);
+  const readable = document.ok && (isDocV2Document(document.value) || typeof document.value.text === "string");
+  target.assign(readable ? href : artifact.viewerHref);
 }

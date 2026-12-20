@@ -135,6 +135,7 @@ export type DraftRecord = {
   seq: number;
   formatVersion: number;
   state: unknown;
+  protectedNodes?: string[];
   updatedByUserId: string | null;
   updatedAt: Date;
 };

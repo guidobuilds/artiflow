@@ -209,13 +209,22 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           seq: documentDrafts.seq,
           formatVersion: documentDrafts.formatVersion,
           state: documentDrafts.state,
+          protectedNodes: documentDrafts.protectedNodes,
           updatedByUserId: documentDrafts.updatedByUserId,
           updatedAt: documentDrafts.updatedAt,
         })
         .from(documentDrafts)
         .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId ?? MAIN_TAB_ID)))
         .limit(1);
-      return rows[0] ?? null;
+      const row = rows[0];
+      return row === undefined
+        ? null
+        : {
+            ...row,
+            protectedNodes: Array.isArray(row.protectedNodes)
+              ? row.protectedNodes.filter((value): value is string => typeof value === "string")
+              : [],
+          };
     },
     async insertDraftIfAbsent(record) {
       const tabId = record.tabId ?? MAIN_TAB_ID;

@@ -22,6 +22,8 @@ import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/ver
 import { createLibraryApp } from "./routes/library.ts";
 import { createExamplesApp, exampleWriteOf } from "./routes/examples.ts";
 import { createManualArtifactsApp, manualArtifactWriteOf } from "./routes/manual-artifacts.ts";
+import { createDocV2Artifact } from "./domain/documents/doc-v2-create.ts";
+import { DOC_V2_FORMAT_VERSION } from "@artiflow/domain/doc-v2";
 import { createMcpApp, createMcpBearerVerifier, createMultiAudienceBearerVerifier } from "./mcp/mount.ts";
 import { API_RESOURCE_SCOPES, publicApiResource, publicIssuer, publicResource } from "./oauth.ts";
 import { requiredScope, type ApiV1Method } from "./routes/v1/scopes.ts";
@@ -189,6 +191,26 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       auth,
       publicOrigin: config.publicOrigin,
       writer: manualArtifactWriteOf(databaseView, store),
+      ...(config.docV2NewDocs === true
+        ? {
+            docV2Writer: async (input: { ownerId: string; title: string }) => {
+              const created = await createDocV2Artifact({
+                database: databaseView,
+                artifactStore: store,
+                ownerId: input.ownerId,
+                title: input.title,
+              });
+              return created.ok
+                ? {
+                    ok: true as const,
+                    artifactId: created.value.artifactId,
+                    revisionId: created.value.revisionId,
+                    formatVersion: DOC_V2_FORMAT_VERSION,
+                  }
+                : { ok: false as const, kind: created.kind, reason: created.reason };
+            },
+          }
+        : {}),
     }),
   );
 

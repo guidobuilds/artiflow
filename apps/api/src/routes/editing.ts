@@ -31,7 +31,13 @@ import {
   type DocumentStore,
   type TabRecord,
 } from "../domain/documents/service.ts";
-import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
+import {
+  docV2OperationApplier,
+  updateDocV2ProtectedNodes,
+  type DocV2PersistenceStore,
+} from "../domain/documents/doc-v2-persistence.ts";
+import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
+import { deriveApiDocV2Actor, deriveWebDocV2Actor } from "../identity/doc-v2-actor.ts";
 import type {
   DocumentResponse,
   DocumentV2Response,
@@ -61,6 +67,7 @@ export type EditingOptions = {
   principal?: true;
   maxArtifactBytes?: number;
   documentStore?: DocumentStore;
+  docV2Store?: DocV2PersistenceStore;
   bearerVerifier?: McpBearerVerifier;
 };
 
@@ -211,6 +218,7 @@ export function createEditingApp(options: EditingOptions) {
   const db = database.db;
   const cap = maxBytes(options.maxArtifactBytes);
   const documents = options.documentStore ?? drizzleDocumentStore(database);
+  const docV2Store = options.docV2Store ?? postgresDocV2Store(database);
   const generationPorts = { ...postgresGenerationPorts({ database, artifactStore: store }), documents };
   const app = new Hono();
 
@@ -245,7 +253,7 @@ export function createEditingApp(options: EditingOptions) {
     row: DocRow,
     head: { revisionId: string | null; revisionNumber: number },
     document: VersionedDocumentContent,
-    extra: { seq?: number; publishedSeq?: number; readOnly?: boolean } = {},
+    extra: { seq?: number; publishedSeq?: number; readOnly?: boolean; protectedNodes?: string[] } = {},
   ): DocumentResponse | DocumentV2Response => {
     const base = {
       artifactId: row.id,
@@ -430,7 +438,11 @@ export function createEditingApp(options: EditingOptions) {
           row,
           { revisionId: head?.revisionId ?? null, revisionNumber: head?.revisionNumber ?? 0 },
           document,
-          { seq: draft.seq, publishedSeq: resolved.value.publishedSeq },
+          {
+            seq: draft.seq,
+            publishedSeq: resolved.value.publishedSeq,
+            ...(draft.protectedNodes === undefined ? {} : { protectedNodes: draft.protectedNodes }),
+          },
         ),
       );
     }
@@ -477,6 +489,78 @@ export function createEditingApp(options: EditingOptions) {
       return userId ? documentOf(c, userId) : c.json({ error: "unauthorized" }, 401);
     }
     return serveReadable(c, sessionUserId, options.bearerVerifier, (userId) => documentOf(c, userId));
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/protection", async (c) => {
+    const rejected = guard(c);
+    if (rejected) return rejected;
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const { userId, row } = gate;
+    const wrongKind = requireMarkdown(c, row);
+    if (wrongKind) return wrongKind;
+    const notEditor = requireEditor(c, row);
+    if (notEditor) return notEditor;
+    const body = (await c.req.json().catch(() => null)) as {
+      tabId?: unknown;
+      add?: unknown;
+      remove?: unknown;
+      expectedSeq?: unknown;
+    } | null;
+    const tabId = tabIdFromBody(body);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const add = body?.add === undefined ? [] : body.add;
+    const remove = body?.remove === undefined ? [] : body.remove;
+    const invalidList = (value: unknown): value is string[] =>
+      Array.isArray(value) && value.every((entry) => typeof entry === "string");
+    if (!invalidList(add) || !invalidList(remove)) return c.json({ error: "invalid_node_id" }, 400);
+    if (add.length === 0 && remove.length === 0) return c.json({ error: "protection_change_required" }, 400);
+    const expectedSeq = body?.expectedSeq;
+    if (expectedSeq !== undefined && (!Number.isSafeInteger(expectedSeq) || (expectedSeq as number) < 0))
+      return c.json({ error: "expected_seq_invalid" }, 400);
+    const principal = options.principal === true ? readPrincipal(c.req.raw.headers) : null;
+    const actorResult =
+      options.principal === true
+        ? deriveApiDocV2Actor({ userId, scopes: principal?.scopes ?? [] })
+        : deriveWebDocV2Actor({ userId });
+    if (!actorResult.ok) {
+      return c.json({ error: actorResult.reason }, actorResult.kind === "unauthorized" ? 401 : 400);
+    }
+    const updated = await updateDocV2ProtectedNodes({
+      store: docV2Store,
+      artifactId: row.id,
+      actor: actorResult.actor,
+      tabId,
+      add,
+      remove,
+      ...(expectedSeq === undefined ? {} : { expectedSeq: expectedSeq as number }),
+    });
+    if (!updated.ok) {
+      const status =
+        updated.kind === "validation"
+          ? 400
+          : updated.kind === "forbidden"
+            ? 403
+            : updated.kind === "not_found"
+              ? 404
+              : updated.kind === "concurrent_edit" || updated.kind === "operation_rejected"
+                ? 409
+                : 500;
+      return c.json(
+        {
+          error: updated.reason,
+          ...(updated.currentSeq === undefined ? {} : { currentSeq: updated.currentSeq }),
+          ...(updated.nodeId === undefined ? {} : { nodeId: updated.nodeId }),
+          ...(updated.expectedFormatVersion === undefined
+            ? {}
+            : { expectedFormatVersion: updated.expectedFormatVersion }),
+          ...(updated.actualFormatVersion === undefined ? {} : { actualFormatVersion: updated.actualFormatVersion }),
+          ...(updated.pointer === undefined ? {} : { pointer: updated.pointer }),
+        },
+        status,
+      );
+    }
+    return c.json({ ok: true, ...updated.value });
   });
 
   app.put("/api/artifacts/:id/document", async (c) => {

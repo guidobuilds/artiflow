@@ -2749,3 +2749,526 @@ mark.viewer-comment-mark-resolved {
   overflow: hidden;
   background: var(--slide-bg);
 }
+
+/* Doc v2 continuous editor */
+.docv2-editor-shell {
+  font-feature-settings:
+    "ss01" 1,
+    "cv02" 1;
+}
+.docv2-back-link {
+  display: inline-flex;
+  height: 36px;
+  min-width: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: var(--fg);
+  transition: background-color 120ms var(--ease);
+}
+.docv2-back-link:hover {
+  background: var(--surface-3);
+}
+.docv2-role-badge {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.docv2-status-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 4px 8px;
+}
+.docv2-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.docv2-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.docv2-status-ok {
+  color: var(--ins-text);
+}
+.docv2-status-warn {
+  color: var(--accent-text);
+}
+.docv2-status-bad {
+  color: var(--danger-text);
+}
+.docv2-mode-button {
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.docv2-mode-button:hover {
+  color: var(--fg);
+}
+.docv2-mode-button.is-active {
+  background: var(--fg);
+  color: var(--bg);
+}
+.docv2-mode-button[aria-disabled="true"] {
+  cursor: not-allowed;
+  color: var(--fg-disabled);
+}
+.docv2-toolbar {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.docv2-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.docv2-primary-button,
+.docv2-secondary-button {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease);
+}
+.docv2-primary-button {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.docv2-primary-button:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--fg));
+}
+.docv2-secondary-button {
+  border: 1px solid var(--line-strong);
+  background: var(--bg-raised);
+  color: var(--fg);
+}
+.docv2-secondary-button:hover {
+  background: var(--surface-3);
+}
+.docv2-secondary-button:disabled {
+  cursor: not-allowed;
+  color: var(--fg-disabled);
+}
+.docv2-primary-button:focus-visible,
+.docv2-secondary-button:focus-visible,
+.docv2-mode-button:focus-visible,
+.docv2-back-link:focus-visible,
+.docv2-gutter-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.docv2-link-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  padding: 8px 12px;
+}
+.docv2-link-input {
+  min-width: min(360px, 55vw);
+  flex: 1 1 260px;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  padding: 0 9px;
+  font-size: 13px;
+  color: var(--fg);
+}
+.docv2-link-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.docv2-conflict-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg));
+  padding: 10px 12px;
+}
+.docv2-notice {
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-wash);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--accent-text);
+}
+.docv2-editor-scroller {
+  position: relative;
+  scroll-behavior: auto;
+  background-image: radial-gradient(
+    circle at 50% 0%,
+    color-mix(in srgb, var(--accent) 5%, transparent),
+    transparent 55%
+  );
+}
+.docv2-stage {
+  min-height: calc(100% - 64px);
+  padding-top: 36px;
+  padding-bottom: 140px;
+}
+.docv2-editor-content {
+  outline: none;
+  color: var(--fg);
+  caret-color: var(--accent);
+  min-height: 50dvh;
+}
+.docv2-editor-content:focus-visible {
+  outline: none;
+}
+.docv2-editor-content p,
+.docv2-editor-content h1,
+.docv2-editor-content h2,
+.docv2-editor-content h3,
+.docv2-editor-content h4,
+.docv2-editor-content h5,
+.docv2-editor-content h6 {
+  margin: 0 0 12px;
+}
+.docv2-editor-content p.is-editor-empty:first-child::before,
+.docv2-editor-content .is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--fg-subtle);
+  pointer-events: none;
+}
+.docv2-editor-content h1 {
+  font-size: 34px;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  margin-bottom: 18px;
+}
+.docv2-editor-content h2 {
+  font-size: 22px;
+  line-height: 1.25;
+  margin-top: 28px;
+}
+.docv2-editor-content h3 {
+  font-size: 17px;
+  line-height: 1.35;
+  margin-top: 22px;
+}
+.docv2-editor-content blockquote {
+  border-left: 2px solid var(--accent);
+  margin: 0 0 14px;
+  padding: 2px 0 2px 16px;
+  color: var(--fg-muted);
+}
+.docv2-editor-content ul,
+.docv2-editor-content ol {
+  margin: 0 0 12px;
+  padding-left: 1.55em;
+}
+.docv2-editor-content ul {
+  list-style: disc;
+}
+.docv2-editor-content ol {
+  list-style: decimal;
+}
+.docv2-editor-content ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.docv2-editor-content .docv2-task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.docv2-editor-content .docv2-task-item > label {
+  display: inline-flex;
+  align-items: center;
+  height: 1.65em;
+  flex: none;
+}
+.docv2-editor-content .docv2-task-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.docv2-editor-content .docv2-task-item input[type="checkbox"]:disabled {
+  cursor: default;
+}
+.docv2-editor-content .docv2-task-item > .docv2-task-content {
+  min-width: 0;
+  flex: 1;
+}
+.docv2-editor-content .docv2-task-item[data-checked="true"] > .docv2-task-content {
+  color: var(--fg-subtle);
+  text-decoration: line-through;
+}
+.docv2-editor-content .docv2-task-item > .docv2-task-content > p:last-child {
+  margin-bottom: 0;
+}
+.docv2-editor-content li > p:last-child,
+.docv2-editor-content td > p:last-child,
+.docv2-editor-content th > p:last-child,
+.docv2-editor-content blockquote > p:last-child {
+  margin-bottom: 0;
+}
+.docv2-editor-content pre {
+  overflow-x: auto;
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.docv2-editor-content pre code {
+  background: transparent;
+  font-size: inherit;
+}
+.docv2-editor-content code {
+  border-radius: 4px;
+  background: var(--surface-2);
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.docv2-editor-content a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.docv2-editor-content hr {
+  margin: 26px 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+.docv2-editor-content table {
+  width: 100%;
+  margin: 0 0 16px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.docv2-editor-content th,
+.docv2-editor-content td {
+  border: 1px solid var(--line-strong);
+  padding: 8px 10px;
+  vertical-align: top;
+  text-align: left;
+}
+.docv2-editor-content th {
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+}
+.docv2-editor-content figure.docv2-image-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 16px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 14px 16px;
+}
+.docv2-editor-content figure.docv2-image-placeholder[data-alignment="center"] {
+  align-items: center;
+  text-align: center;
+}
+.docv2-editor-content figure.docv2-image-placeholder[data-alignment="right"] {
+  align-items: flex-end;
+  text-align: right;
+}
+.docv2-image-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+.docv2-image-alt {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.docv2-editor-content figcaption {
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+.docv2-source-block {
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 12px;
+}
+.docv2-source-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.docv2-source-text {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+.docv2-math-inline,
+.docv2-internal-ref {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 5px;
+  background: var(--surface-2);
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--fg-muted);
+}
+.docv2-internal-ref {
+  color: var(--accent-text);
+}
+.docv2-gutter {
+  position: absolute;
+  left: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  z-index: 5;
+  transform: translateY(-2px);
+}
+.docv2-gutter-button {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-subtle);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.docv2-gutter-button:hover,
+.docv2-gutter-button[data-state="open"] {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.docv2-gutter-button:disabled {
+  cursor: not-allowed;
+  color: var(--fg-disabled);
+}
+.docv2-gutter-handle {
+  cursor: grab;
+}
+.docv2-gutter-handle:active {
+  cursor: grabbing;
+}
+.docv2-grip {
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: -0.12em;
+}
+.docv2-protected-block {
+  outline: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.docv2-slash-menu {
+  position: fixed;
+  z-index: 40;
+  width: 230px;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  padding: 6px;
+  box-shadow: var(--shadow-pop);
+}
+.docv2-slash-title {
+  margin: 4px 8px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.docv2-slash-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 7px 8px;
+  font-size: 13px;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.docv2-slash-item:hover,
+.docv2-slash-item:focus-visible {
+  background: var(--surface-3);
+  outline: none;
+}
+@media (max-width: 640px) {
+  .docv2-stage {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .docv2-gutter {
+    left: -30px;
+  }
+  .docv2-role-badge {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .docv2-back-link,
+  .docv2-mode-button,
+  .docv2-primary-button,
+  .docv2-secondary-button,
+  .docv2-gutter-button {
+    transition: none;
+  }
+}

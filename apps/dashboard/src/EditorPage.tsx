@@ -27,7 +27,15 @@ import { placeableThreadsOf } from "./comment-anchor-ranges.ts";
 import { mapMarkers, selectionOffset, syncMarkers, type EditorMarker } from "./editor-comment-markers.ts";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import type { PollerVisibility } from "@artiflow/sdk/poll";
-import { artifactRoleOf, getArtifactDetail, getDocument, saveDocument, type Document } from "./editor-api.ts";
+import {
+  artifactRoleOf,
+  getArtifactDetail,
+  getDocument,
+  isDocV2Document,
+  saveDocument,
+  type Document,
+} from "./editor-api.ts";
+import { DocV2EditorPage } from "./doc-v2/doc-v2-editor-page.tsx";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
 import { useOnline } from "./lib/use-online.ts";
@@ -195,7 +203,7 @@ const readRemoteText = (artifactId: string, kind: Document["kind"], tabId: strin
   loadRemoteText({
     document: async () => {
       const result = await getDocument(artifactId, tabId);
-      return result.ok
+      return result.ok && !isDocV2Document(result.value)
         ? {
             text: result.value.text,
             revisionId: result.value.revisionId,
@@ -241,20 +249,36 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   const keepRetained =
     result === undefined || result.ok || (result.code !== REVISION_NOT_FOUND_CODE && result.code !== "wrong_kind");
   const document = keepRetained ? retainedDocument : null;
+  const docV2 = document !== null && pinnedRevision === null && isDocV2Document(document) ? document : null;
+  const legacyDocument = document !== null && !isDocV2Document(document) ? document : null;
   const mode = editorRevisionMode({ kind: document?.kind ?? "", canEdit, pinnedRevision });
+  if (document !== null && isDocV2Document(document)) {
+    mode.collab = false;
+    mode.autosave = false;
+    mode.readOnly = true;
+  }
   const editable = !mode.readOnly;
   const currentRevisionId = detail?.revision?.id ?? null;
   const currentRevisionNumber = detail?.revision?.revisionNumber ?? null;
   const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const switched = documentQuery.isPlaceholderData;
   const failure = result !== undefined && !result.ok ? result : null;
-  const particular = failure !== null && (failure.code === "wrong_kind" || failure.code === "forbidden");
+  const particular =
+    failure !== null &&
+    (failure.code === "wrong_kind" ||
+      failure.code === "forbidden" ||
+      failure.code === "version_mismatch" ||
+      failure.code === "unsupported_document_version");
   const error =
     failure === null || !particular
       ? ""
       : failure.code === "wrong_kind"
         ? "HTML artifacts use the viewer, not the markdown editor."
-        : "Read-only: this document is not available for editing.";
+        : failure.code === "unsupported_document_version"
+          ? "This document uses a newer format that this editor cannot read safely."
+          : failure.code === "version_mismatch"
+            ? "This document version is not compatible with this editor."
+            : "Read-only: this document is not available for editing.";
   const [collab, setCollab] = useState<{ tabId: string; outcome: CollabOutcome } | null>(null);
   const session = useSession();
   const readOnlyViewer = detail !== null && mode.readOnly;
@@ -338,7 +362,24 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
   return (
     <TooltipProvider>
       <div className="min-w-0 flex-1">
-        {document === null || detail === null ? (
+        {detail !== null && docV2 !== null ? (
+          <DocV2EditorPage
+            key={`${artifactId}:${tabId}`}
+            artifactId={artifactId}
+            tabId={tabId}
+            initial={docV2}
+            canEdit={embed ? false : detail.canEdit === true}
+            role={role}
+            title={detail.title ?? docV2.title}
+            reading={reading}
+            onReadingChange={changeReading}
+            onPermissionCheck={() => {
+              void detailQuery.refetch();
+              void documentQuery.refetch();
+            }}
+            embed={embed}
+          />
+        ) : legacyDocument === null || detail === null ? (
           <EditorFallback
             artifactId={artifactId}
             tabId={tabId}
@@ -360,7 +401,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
         ) : (
           <DocumentShell
             key={artifactId}
-            initial={document}
+            initial={legacyDocument}
             tabId={tabId}
             tabs={tabs}
             canEdit={editable}
@@ -1479,8 +1520,8 @@ function DocumentEditor({
     if (!controller.beginReload()) return;
     const result = await getDocument(initial.artifactId, tabId);
     if (session.current !== controller) return;
-    if (!result.ok) {
-      controller.reject(result.code);
+    if (!result.ok || isDocV2Document(result.value)) {
+      controller.reject(result.ok ? "version_mismatch" : result.code);
       return;
     }
     editor?.commands.setContent(result.value.text, { contentType: "markdown", emitUpdate: false });
@@ -1604,7 +1645,14 @@ function DocumentEditor({
       refreshDocument();
       return;
     }
+    if (isDocV2Document(document.value)) {
+      setRestoringId(null);
+      controller.reject("version_mismatch");
+      refreshDocument();
+      return;
+    }
     await finishRestore(version, result.value, () => {
+      if (!document.ok || isDocV2Document(document.value)) return;
       editor?.commands.setContent(document.value.text, { contentType: "markdown", emitUpdate: false });
       controller.replace(document.value, editor?.getMarkdown());
       void adoptApplied();

@@ -311,7 +311,11 @@ const requireModule =
         getDocument: () => Promise.resolve({ ok: false, code: "not_found" }),
         getArtifactDetail: () => Promise.resolve({ ok: false, code: "not_found" }),
         artifactRoleOf: () => "owner",
+        isDocV2Document: () => false,
       };
+    }
+    if (specifier === "./doc-v2/doc-v2-editor-page.tsx") {
+      return { DocV2EditorPage: placeholderComponent };
     }
     if (specifier === "./artifact-status.ts") {
       return {

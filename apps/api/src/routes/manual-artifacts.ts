@@ -18,13 +18,17 @@ export type ManualArtifactWriteInput = {
   bytes: Uint8Array;
 };
 export type ManualArtifactWriteResult =
-  { ok: true; artifactId: string; revisionId: string } | { ok: false; kind: string; reason: string };
+  | { ok: true; artifactId: string; revisionId: string; formatVersion?: number }
+  | { ok: false; kind: string; reason: string };
 export type ManualArtifactWriter = (input: ManualArtifactWriteInput) => Promise<ManualArtifactWriteResult>;
+
+type DocV2ManualArtifactWriter = (input: { ownerId: string; title: string }) => Promise<ManualArtifactWriteResult>;
 
 export type ManualArtifactsOptions = {
   auth: ManualArtifactsAuth;
   publicOrigin: string;
   writer: ManualArtifactWriter;
+  docV2Writer?: DocV2ManualArtifactWriter;
   newId?: () => string;
 };
 
@@ -35,9 +39,11 @@ const failureStatus: Record<string, 400 | 409 | 413 | 500> = {
   too_large: 413,
 };
 
-const parsedBody = (raw: string): unknown => {
+type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+const parsedBody = (raw: string): JsonValue | null => {
   try {
-    return JSON.parse(raw) as unknown;
+    return JSON.parse(raw) as JsonValue;
   } catch {
     return null;
   }
@@ -61,21 +67,27 @@ export function createManualArtifactsApp(options: ManualArtifactsOptions): Hono 
     const parsed = manualArtifactRequestSchema.safeParse(parsedBody(raw));
     if (!parsed.success) return jsonError(c, "invalid_kind", 400);
     const starter = manualArtifactStarter({ kind: parsed.data.kind, newId });
-    const written = await options.writer({
-      ownerId,
-      kind: starter.kind,
-      title: starter.title,
-      bytes: starter.bytes,
-    });
+    const written =
+      starter.kind === "markdown" && options.docV2Writer !== undefined
+        ? await options.docV2Writer({ ownerId, title: starter.title })
+        : await options.writer({
+            ownerId,
+            kind: starter.kind,
+            title: starter.title,
+            bytes: starter.bytes,
+          });
     if (!written.ok) {
       const status = failureStatus[written.kind] ?? 500;
       return c.json({ error: written.kind === "validation" ? written.reason : written.kind }, status);
     }
-    const body: ManualArtifactResponse = {
+    const body: ManualArtifactResponse & { formatVersion?: number } = {
       artifactId: written.artifactId,
       kind: starter.kind,
       title: starter.title,
       revisionId: written.revisionId,
+      ...("formatVersion" in written && typeof written.formatVersion === "number"
+        ? { formatVersion: written.formatVersion }
+        : {}),
     };
     return c.json(body, 201);
   });

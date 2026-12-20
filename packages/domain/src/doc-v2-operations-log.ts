@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-
 import { canonicalJsonValue } from "./doc-v2.ts";
+import { sha256HexOfUtf8 } from "./sha256.ts";
 import type {
   DocV2LogEntry,
   DocV2LogEntryRole,
@@ -13,7 +12,7 @@ export const DOC_V2_OPERATION_SCHEMA_VERSION = 1;
 export const DOC_V2_IDEMPOTENCY_PREFIX = "doc2";
 export const DOC_V2_TRANSACTION_PREFIX = "doc2-tx";
 
-export const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+export const sha256Hex = (text: string): string => sha256HexOfUtf8(text);
 
 export const makeOperationPayload = (ops: readonly DocV2TabOperation[]): DocV2OperationLogPayload => ({
   opFormat: DOC_V2_OPERATION_FORMAT,
