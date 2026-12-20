@@ -82,6 +82,34 @@ jobs:
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
+      - name: Print image metadata
+        id: print-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/artiflow-print
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+
+      - name: Build and push print image
+        id: print-push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/print.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.print-meta.outputs.tags }}
+          labels: ${{ steps.print-meta.outputs.labels }}
+          build-args: |
+            ARTIFLOW_VERSION=${{ steps.print-meta.outputs.version }}
+            ARTIFLOW_GIT_SHA=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=print
+          cache-to: type=gha,mode=max,scope=print
+
       - name: Web image metadata
         id: web-meta
         uses: docker/metadata-action@v6
@@ -113,6 +141,8 @@ jobs:
       - name: Sign images
         run: |
           cosign sign --yes "ghcr.io/${{ github.repository_owner }}/artiflow-api@${{ steps.api-push.outputs.digest }}"
+          cosign sign --yes \
+            "ghcr.io/${{ github.repository_owner }}/artiflow-print@${{ steps.print-push.outputs.digest }}"
           cosign sign --yes "ghcr.io/${{ github.repository_owner }}/artiflow-web@${{ steps.web-push.outputs.digest }}"
 
   release:
@@ -150,13 +180,15 @@ jobs:
           Container images for this release:
 
           - ghcr.io/guidobuilds/artiflow-api:__VERSION__
+          - ghcr.io/guidobuilds/artiflow-print:__VERSION__
           - ghcr.io/guidobuilds/artiflow-web:__VERSION__
 
-          Both are public and multi-arch (linux/amd64, linux/arm64), with an SBOM, provenance and a
+          All three are public and multi-arch (linux/amd64, linux/arm64), with an SBOM, provenance and a
           keyless cosign signature. Pin ARTIFLOW_VERSION=__VERSION__ in .env.prod and follow the upgrade
           steps in the self-hosting documentation.
 
               docker pull ghcr.io/guidobuilds/artiflow-api:__VERSION__
+              docker pull ghcr.io/guidobuilds/artiflow-print:__VERSION__
               docker pull ghcr.io/guidobuilds/artiflow-web:__VERSION__
           EOF
           )

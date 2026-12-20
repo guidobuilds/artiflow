@@ -275,6 +275,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -283,10 +288,30 @@ jobs:
         with:
           context: .
           file: docker/api.Dockerfile
+          load: true
+          tags: artiflow-api:ci
           push: false
           platforms: linux/amd64
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
+
+      - name: Build print image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/print.Dockerfile
+          load: true
+          tags: artiflow-print:ci
+          push: false
+          platforms: linux/amd64
+          cache-from: type=gha,scope=print
+          cache-to: type=gha,mode=max,scope=print
+
+      - name: Verify print runtime
+        run: >-
+          node scripts/verify-print-runtime.mjs
+          --api-image artiflow-api:ci
+          --print-image artiflow-print:ci
 
       - name: Build web image
         uses: docker/build-push-action@v7

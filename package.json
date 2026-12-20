@@ -57,6 +57,7 @@
     "skills:build": "node scripts/build-harness-skills.mjs",
     "skills:dev": "node scripts/dev-skills.mjs",
     "check:comments": "node scripts/check-comments.mjs",
+    "check:print-runtime": "node scripts/verify-print-runtime.mjs",
     "hooks": "git config core.hooksPath .githooks",
     "check:effects": "node scripts/check-effect-fetches.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
