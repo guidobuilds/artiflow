@@ -3,6 +3,7 @@ import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import {
   commentDocument,
   currentRevision,
+  databaseNow,
   deleteComment,
   findComment,
   insertComment,
@@ -496,7 +497,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     const result = await gate(c, db);
     if (result instanceof Response) return result;
     const { doc } = result;
-    const users = await readArtifactCommentParticipants(db, doc.id);
+    const users = await readArtifactCommentParticipants(db, doc.id, doc.ownerId);
     return c.json({ users });
   });
   type Gate = { doc: Doc; userId: string };
@@ -806,14 +807,14 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     );
   }
   app.patch("/api/artifacts/:id/comments/:commentId", (c) =>
-    mutate<{ body: string }>(
+    mutate<{ body: string; mentionIds: string[] }>(
       c,
       async (client, { doc, userId }, prepared) => {
         const id = c.req.param("commentId");
         const row = await findComment(client, doc.id, id);
         if (!row) return c.json({ error: "comment_not_found" }, 404);
         if (row.authorId !== userId) return c.json({ error: "forbidden" }, 403);
-        await updateCommentBody(client, id, prepared.body);
+        await updateCommentBody(client, id, prepared.body, prepared.mentionIds);
         return c.json({ id } satisfies CommentMutationResponse);
       },
       async ({ doc }) => {
@@ -822,7 +823,9 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         if (body === null || typeof body.body !== "string" || !body.body.trim())
           return c.json({ error: "body_required" }, 400);
         if (Array.from(body.body).length > MAX_COMMENT_BODY) return c.json({ error: "too_large" }, 413);
-        return { body: body.body };
+        const mentionIds = await activeMentionIds(db, mentionIdsOfCommentBody(body.body));
+        if (mentionIds === null) return c.json({ error: "unknown_mention" }, 400);
+        return { body: body.body, mentionIds };
       },
     ),
   );
@@ -880,10 +883,11 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
   );
   app.post("/api/artifacts/:id/comments/:commentId/read", (c) =>
     mutate(c, async (client, { doc, userId }) => {
+      if (!canComment(doc)) return c.json({ error: "forbidden" }, 403);
       const id = c.req.param("commentId");
       const row = await findComment(client, doc.id, id);
       if (!row) return c.json({ error: "comment_not_found" }, 404);
-      const readAt = new Date().toISOString();
+      const readAt = (await databaseNow(client)).toISOString();
       const targets =
         row.parentId === null
           ? [...(await listComments(client, doc.id))].filter(

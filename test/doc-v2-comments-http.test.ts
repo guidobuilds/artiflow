@@ -169,6 +169,7 @@ type World = {
   drafts: DraftRow[];
   comments: CommentRow[];
   currentUser: string;
+  clock: number;
 };
 
 const userOf = (id: string, name: string) => ({ id, name, image: null, status: "active", banned: false });
@@ -200,6 +201,7 @@ const worldOf = (): World => ({
   ],
   comments: [],
   currentUser: ownerId,
+  clock: now.getTime(),
 });
 
 const boundValues = (clause: unknown): string[] => {
@@ -236,8 +238,8 @@ function fakeDatabase(world: World) {
     const row = id === undefined ? undefined : world.comments.find((entry) => entry.id === id);
     if (row === undefined) return 0;
     for (const [key, value] of Object.entries(values)) {
-      if (key === "updatedAt") row.updatedAt = new Date();
-      else if (key === "editedAt") row.editedAt = new Date();
+      if (key === "updatedAt") row.updatedAt = new Date(world.clock);
+      else if (key === "editedAt") row.editedAt = new Date(world.clock);
       else (row as Record<string, unknown>)[key] = value;
     }
     return 1;
@@ -392,7 +394,11 @@ function fakeDatabase(world: World) {
     insert,
     update,
     delete: del,
-    transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+    execute: async () => ({ rows: [{ now: new Date(world.clock) }] }),
+    transaction: async (run: (tx: unknown) => Promise<unknown>) => {
+      world.clock += 1000;
+      return run(db);
+    },
   };
   return db as unknown as Database["db"];
 }
@@ -573,8 +579,22 @@ test("doc-v2 text thread resolves repeated text, mentions, replies, reactions, e
 
   const edited = await call(world, ownerId, "PATCH", `/${threadId}`, { body: "Editado por Owner" });
   assert.equal(edited.status, 200);
+  assert.deepEqual(world.comments[0]?.mentions, []);
+  const rementioned = await call(world, ownerId, "PATCH", `/${threadId}`, {
+    body: `Editado @[Ana](mention:${anaId})`,
+  });
+  assert.equal(rementioned.status, 200);
+  assert.deepEqual(world.comments[0]?.mentions, [anaId]);
+  const unknownMention = await call(world, ownerId, "PATCH", `/${threadId}`, {
+    body: "@[Nadie](mention:99999999-9999-4999-8999-999999999999)",
+  });
+  assert.equal(unknownMention.status, 400);
   const forbiddenEdit = await call(world, anaId, "PATCH", `/${threadId}`, { body: "No permitido" });
   assert.equal(forbiddenEdit.status, 403);
+  const participants = await call(world, readerId, "GET", "/participants");
+  assert.equal(participants.status, 200);
+  const participantIds = ((await participants.json()) as { users: Array<{ id: string }> }).users.map((u) => u.id);
+  assert.deepEqual(participantIds, [anaId, ownerId]);
 
   const assigned = await call(world, ownerId, "POST", `/${threadId}/assign`, { assigneeId: anaId });
   assert.equal(assigned.status, 200);
@@ -597,6 +617,14 @@ test("doc-v2 text thread resolves repeated text, mentions, replies, reactions, e
   assert.equal(afterList.comments[0]?.reactions[0]?.reacted, true);
   assert.ok(afterList.comments[0]?.editedAt);
   assert.equal(afterList.comments[0]?.replies[0]?.read, true);
+
+  const laterEdit = await call(world, ownerId, "PATCH", `/${threadId}`, { body: "Actividad posterior" });
+  assert.equal(laterEdit.status, 200);
+  const afterEdit = (await (await call(world, ownerId, "GET", "?tab=main")).json()) as {
+    comments: Array<{ read: boolean; unread: boolean }>;
+  };
+  assert.equal(afterEdit.comments[0]?.read, false);
+  assert.equal(afterEdit.comments[0]?.unread, true);
 });
 
 test("doc-v2 anchors shift with text edits, follow moved cells and survive repeated text", async () => {
@@ -768,7 +796,7 @@ test("doc-v2 read permissions cannot be widened by mention or assignment", async
   const readerAssign = await call(world, readerId, "POST", `/${threadId}/assign`, { assigneeId: readerId });
   assert.equal(readerAssign.status, 403);
   const readerRead = await call(world, readerId, "POST", `/${threadId}/read`);
-  assert.equal(readerRead.status, 200);
+  assert.equal(readerRead.status, 403);
 
   const stale = await call(world, ownerId, "POST", "", {
     anchor: { ...textAnchor(4, 11, "palabra"), quotedText: "otra" },

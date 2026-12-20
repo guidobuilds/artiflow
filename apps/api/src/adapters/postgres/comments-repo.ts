@@ -151,10 +151,10 @@ export async function setCommentAnchorAndTab(
     .where(eq(artifactComments.id, commentId));
 }
 
-export async function updateCommentBody(db: Query, commentId: string, body: string) {
+export async function updateCommentBody(db: Query, commentId: string, body: string, mentions: string[]) {
   await db
     .update(artifactComments)
-    .set({ body, editedAt: sql`now()`, updatedAt: sql`now()` })
+    .set({ body, mentions, editedAt: sql`now()`, updatedAt: sql`now()` })
     .where(eq(artifactComments.id, commentId));
 }
 
@@ -179,25 +179,46 @@ export async function setCommentReadBy(db: Query, commentId: string, readBy: unk
     .where(eq(artifactComments.id, commentId));
 }
 
-export async function readArtifactCommentParticipants(db: Query, artifactId: string) {
-  const ownerRows = await db
-    .select({ id: user.id, name: user.name, image: user.image, status: user.status, banned: user.banned })
-    .from(artifacts)
-    .innerJoin(user, eq(user.id, artifacts.ownerId))
-    .where(eq(artifacts.id, artifactId));
-  const sharedRows = await db
-    .select({ id: user.id, name: user.name, image: user.image, status: user.status, banned: user.banned })
-    .from(artifactShares)
-    .innerJoin(user, eq(user.id, artifactShares.sharedWithUserId))
-    .where(eq(artifactShares.artifactId, artifactId));
-  const byId = new Map<string, { id: string; name: string; image: string | null }>();
-  for (const row of [...ownerRows, ...sharedRows]) {
-    if (row.status !== "active" || row.banned === true) continue;
-    byId.set(row.id, { id: row.id, name: row.name, image: row.image });
+export async function readArtifactCommentParticipants(db: Query, artifactId: string, ownerId: string) {
+  const rows = await db
+    .select({
+      authorId: artifactComments.authorId,
+      assigneeId: artifactComments.assigneeId,
+      mentions: artifactComments.mentions,
+      readBy: artifactComments.readBy,
+    })
+    .from(artifactComments)
+    .where(eq(artifactComments.artifactId, artifactId));
+  const ids = new Set<string>([ownerId]);
+  for (const row of rows) {
+    if (typeof row.authorId === "string" && row.authorId.length > 0) ids.add(row.authorId);
+    if (typeof row.assigneeId === "string" && row.assigneeId.length > 0) ids.add(row.assigneeId);
+    if (Array.isArray(row.mentions))
+      for (const entry of row.mentions) if (typeof entry === "string" && entry.length > 0) ids.add(entry);
+    if (Array.isArray(row.readBy))
+      for (const entry of row.readBy)
+        if (entry !== null && typeof entry === "object") {
+          const userId = (entry as { userId?: unknown }).userId;
+          if (typeof userId === "string" && userId.length > 0) ids.add(userId);
+        }
   }
-  return [...byId.values()].sort(
-    (left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id),
-  );
+  const users = await readCommentUsers(db, [...ids]);
+  return users
+    .filter((row) => row.status === "active" && row.banned !== true)
+    .map((row) => ({ id: row.id, name: row.name, image: row.image }))
+    .sort((left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+}
+
+export async function databaseNow(db: Query): Promise<Date> {
+  const result = (await db.execute(sql`select now() as now`)) as unknown;
+  const rows = Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
+  const value = (rows[0] as { now?: unknown } | undefined)?.now;
+  if (value instanceof Date) return value;
+  if (typeof value === "string") {
+    const parsed = new Date(value);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+  }
+  return new Date();
 }
 
 export async function readCommentUsers(db: Query, ids: readonly string[]) {
