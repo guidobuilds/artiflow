@@ -23,7 +23,7 @@ import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts
 import { revisionRow } from "../domain/revisions.ts";
 import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
 import { deliverableAsset } from "./assets.ts";
-import { docV2AssetDigests } from "./public-access.ts";
+import { docV2AssetDigests, publicDocumentOf, readGenerationPlanForTab } from "./public-access.ts";
 
 const READ_ACCESS = new Set(["owner", "editor", "reader"]);
 
@@ -193,21 +193,28 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
         { error: source.error, ...(source.formatVersion === undefined ? {} : { formatVersion: source.formatVersion }) },
         source.status,
       );
+    let document = source.document;
+    if (row.access === "reader" && document.formatVersion === 2) {
+      const reservations = await readGenerationPlanForTab(db, row.id, tabId);
+      const projected = publicDocumentOf(document, reservations);
+      if (projected === null) return c.json({ error: "artifact_unavailable" }, 500);
+      document = projected;
+    }
     const format = parsed.data;
     const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
-    if (source.document.formatVersion === 2) {
-      if (format === "pdf") return pdfResponse(c, source.document, title, gate.userId, row.id, format);
+    if (document.formatVersion === 2) {
+      if (format === "pdf") return pdfResponse(c, document, title, gate.userId, row.id, format);
       if (format !== "html")
         return c.json(
           {
             error: "version_mismatch",
             expectedFormatVersion: 1,
-            actualFormatVersion: source.document.formatVersion,
+            actualFormatVersion: document.formatVersion,
             format,
           },
           409,
         );
-      const rendered = renderDocV2HtmlDocument(source.document, { title, mode: "screen" });
+      const rendered = renderDocV2HtmlDocument(document, { title, mode: "screen" });
       if (!rendered.ok) return c.json({ error: "artifact_unavailable" }, 500);
       return c.body(new TextEncoder().encode(rendered.value.html), 200, {
         "content-type": documentExportMime[format],
@@ -215,8 +222,8 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
         "cache-control": "no-store",
       });
     }
-    if (format === "pdf") return pdfResponse(c, source.document, title, gate.userId, row.id, format);
-    const rendered = await renderDocumentExport({ text: source.document.text, format, title });
+    if (format === "pdf") return pdfResponse(c, document, title, gate.userId, row.id, format);
+    const rendered = await renderDocumentExport({ text: document.text, format, title });
     return c.body(new Uint8Array(rendered), 200, {
       "content-type": documentExportMime[format],
       "content-disposition": contentDispositionOf(title, format),
