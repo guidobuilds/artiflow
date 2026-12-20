@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+const PAGE = "../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx";
+const UI = "../apps/dashboard/src/doc-v2/doc-v2-editor-ui.tsx";
+const CSS = "../apps/dashboard/src/styles/globals.css";
+
+test("doc v2 header edits the artifact title, shares and focuses new documents", () => {
+  const ui = read(UI);
+  const page = read(PAGE);
+  assert.match(ui, /aria-label="Document title"/);
+  assert.match(ui, /renameArtifact\(artifactId, next\)/);
+  assert.match(ui, /<ShareWindow/);
+  assert.match(ui, /input\.focus\(\{ preventScroll: true \}\);\s*input\.select\(\)/);
+  assert.match(page, /<DocV2Header/);
+  assert.match(page, /autoFocusTitle=\{autoFocusTitle\}/);
+  assert.match(page, /onTitleRenamed=/);
+  assert.match(page, /doc-v2-editor-ui\.tsx/);
+});
+
+test("reading mode hides editing chrome and exposes a readonly document", () => {
+  const page = read(PAGE);
+  assert.match(page, /\{readOnlyView \? null : \(/);
+  assert.match(page, /\{!readOnlyView && gutterTop !== null && gutterBlockId !== null \? \(/);
+  assert.match(page, /editorAriaAttributes\(readOnlyView\)/);
+  assert.match(page, /dom\.setAttribute\("role", attributes\.role \?\? "textbox"\)/);
+});
+
+test("cursor and hover are separate and multiselect stays visible and dismissible", () => {
+  const page = read(PAGE);
+  assert.match(page, /const gutterBlockId = hoverBlockId \?\? activeBlockId;/);
+  assert.match(page, /if \(typeof nodeId === "string" && nodeId !== hoverBlockId\) setHoverBlockId\(nodeId\);/);
+  assert.doesNotMatch(page, /setActiveBlockId\(nodeId\)/);
+  assert.match(page, /data-selected-block/);
+  assert.match(page, /event\.key !== "Escape"/);
+  assert.match(page, /setSelectedBlocks\(\[\]\);\s*setSelectionAnchor\(null\);/);
+});
+
+test("slash menu filters and navigates with the keyboard, replacing the empty paragraph", () => {
+  const page = read(PAGE);
+  assert.match(page, /filterSlashItems\(current\.query\)/);
+  assert.match(page, /event\.key === "ArrowDown" \|\| event\.key === "ArrowUp"/);
+  assert.match(page, /event\.key === "Enter"/);
+  assert.match(page, /event\.key === "Backspace"/);
+  assert.match(page, /insertBlockAfter\(state, afterId, kind, \{ replaceEmpty: true \}\)/);
+  assert.match(page, /<DocV2SlashMenu/);
+  assert.match(page, /focusNew: true/);
+});
+
+test("gutter drags move blocks with a drop indicator and opens actions on release", () => {
+  const page = read(PAGE);
+  assert.match(page, /applyDocV2NodeIds\(updated, next\)/);
+  assert.match(page, /onHandlePointerDown/);
+  assert.match(page, /onHandlePointerMove/);
+  assert.match(page, /onHandlePointerEnd/);
+  assert.match(page, /data-testid="docv2-drop-indicator"/);
+  assert.match(page, /setHandleMenuOpen\(true\)/);
+  assert.match(page, /moveBlocksToIndex\(state, info\.ids, drop\.insertionIndex\)/);
+  assert.doesNotMatch(page, /onDragStart=/);
+});
+
+test("local undo history survives remote state and groups edits", () => {
+  const page = read(PAGE);
+  const eventStart = page.indexOf('if (event.type === "state")');
+  const eventEnd = page.indexOf("setOutboxTick((tick) => tick + 1);", eventStart);
+  const stateHandler = page.slice(eventStart, eventEnd);
+  assert.equal(stateHandler.includes("historyRef.current.clear()"), false);
+  assert.equal(stateHandler.includes("pastRef"), false);
+  assert.match(page, /new DocV2LocalHistory\(\)/);
+  assert.match(page, /historyRef\.current\.record\(/);
+});
+
+test("mobile controls fit the viewport and expose a bottom action panel", () => {
+  const css = read(CSS);
+  assert.equal(css.includes("left: -30px"), false);
+  assert.match(css, /\.docv2-editor-content \{[\s\S]*font-size: 16px;[\s\S]*line-height: 26px;/);
+  assert.match(css, /\.docv2-editor-content h4 \{\s*font-size: 20px;/);
+  assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-gutter-insert \{\s*display: none;/);
+  assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-status-label \{\s*display: none;/);
+  assert.match(
+    css,
+    /@media \(max-width: 640px\) \{[\s\S]*\.docv2-selection-bar \{[\s\S]*position: fixed;[\s\S]*bottom: 0;/,
+  );
+  const ui = read(UI);
+  assert.match(ui, /showLabel/);
+  assert.match(ui, /Editor mode: \$\{modeLabel\}/);
+});
