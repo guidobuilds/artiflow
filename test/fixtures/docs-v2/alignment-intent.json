@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "note": "Intención semántica de alineación; la sintaxis Markdown se define en el contrato de edición.",
+  "blocks": [
+    {
+      "kind": "paragraph",
+      "text": "Párrafo base para alinear a la izquierda.",
+      "alignment": "left"
+    },
+    {
+      "kind": "paragraph",
+      "text": "Segundo párrafo base para alinear al centro.",
+      "alignment": "center"
+    },
+    {
+      "kind": "paragraph",
+      "text": "Tercer párrafo base para alinear a la derecha.",
+      "alignment": "right"
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "text": "Encabezado con imagen",
+      "alignment": "center"
+    },
+    {
+      "kind": "image",
+      "src": "image.png",
+      "alt": "Portada sintética",
+      "alignment": "center"
+    }
+  ]
+}
