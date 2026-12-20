@@ -98,6 +98,8 @@ import { DocV2SyncCoordinator, type DocV2CoordinatorSnapshot } from "./doc-v2-sy
 import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
 import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
 import { useGenerationLive } from "../components/editor/agent-presence.tsx";
+import { docV2PresenceTargetId } from "./doc-v2-presence.ts";
+import { DocV2PresenceBar, useDocV2PresenceFollow } from "./doc-v2-presence-ui.tsx";
 import {
   DOC_V2_RESERVATION_REFRESH_META,
   docV2ReservationExtension,
@@ -354,6 +356,17 @@ const restoreSelection = (editor: Editor, saved: SavedSelection | null): void =>
   }
 };
 
+const mappedSelectionKept = (editor: Editor, saved: SavedSelection | null): boolean => {
+  if (saved === null) return true;
+  const selection = editor.state.selection;
+  const anchor = selectionNodeOf(selection, "from");
+  const head = selectionNodeOf(selection, "to");
+  if (saved.anchorNodeId === null || anchor.nodeId !== saved.anchorNodeId) return false;
+  if (saved.headNodeId === null || head.nodeId !== saved.headNodeId) return false;
+  if (saved.anchorOffset === saved.headOffset) return selection.empty;
+  return !selection.empty;
+};
+
 const focusBlockById = (editor: Editor, nodeId: string): boolean => {
   const found = positionOfNodeId(editor, nodeId);
   if (found === null) return false;
@@ -502,7 +515,7 @@ export function DocV2EditorPage({
     () => liveReservations.filter((entry) => entry.state === "pending"),
     [liveReservations],
   );
-  const activeReservationId = liveSnapshot?.generation?.currentIntent?.reservationId ?? null;
+  const activeReservationId = docV2PresenceTargetId(liveSnapshot);
   const [initialDocument] = useState<DocumentV2>(initial);
   const editorRef = useRef<Editor | null>(null);
   const editorFocusRef = useRef<HTMLElement | null>(null);
@@ -793,6 +806,14 @@ export function DocV2EditorPage({
   const editor = useEditor(editorOptions);
   editorRef.current = editor;
   editorFocusRef.current = editor === null ? null : editor.view.dom;
+  const presenceFollow = useDocV2PresenceFollow({
+    targetId: activeReservationId,
+    contentKey: liveSnapshot?.shareableSeq ?? 0,
+    live: liveSnapshot?.generation?.status === "active",
+    enabled: canEdit && !embed && !localPermissionLost,
+    editor,
+    scrollerRef,
+  });
 
   void syncTick;
   const coordinatorSnapshot = coordinatorRef.current?.snapshot() ?? defaultCoordinatorSnapshot(localState);
@@ -814,7 +835,11 @@ export function DocV2EditorPage({
   const patchEditorToState = useCallback(
     (
       next: DocV2State,
-      options: { selectionBefore?: SavedSelection | null; focusNodeId?: string | null } = {},
+      options: {
+        selectionBefore?: SavedSelection | null;
+        focusNodeId?: string | null;
+        preserveMappedSelection?: boolean;
+      } = {},
     ): void => {
       const currentEditor = editorRef.current;
       if (currentEditor === null || currentEditor.isDestroyed) return;
@@ -826,7 +851,9 @@ export function DocV2EditorPage({
       applyingEditorRef.current = true;
       try {
         applyDocV2StatePatch(currentEditor, next);
-        restoreSelection(currentEditor, saved);
+        if (options.preserveMappedSelection !== true || !mappedSelectionKept(currentEditor, saved)) {
+          restoreSelection(currentEditor, saved);
+        }
         if (focusId !== null) focusBlockById(currentEditor, focusId);
         const active = topNodeAtSelection(currentEditor);
         if (active.nodeId !== null) {
@@ -1818,7 +1845,7 @@ export function DocV2EditorPage({
       mintNodeId: () => createDocV2NodeMint(coordinator.editorSnapshot())(),
       draftStore,
       onEditorState: (next) => {
-        patchEditorToState(next);
+        patchEditorToState(next, { preserveMappedSelection: true });
         localStateRef.current = next;
         setLocalState(next);
       },
@@ -2211,6 +2238,18 @@ export function DocV2EditorPage({
           }
         }}
       />
+      {canEdit && !embed && !localPermissionLost ? (
+        <DocV2PresenceBar
+          artifactId={artifactId}
+          tabId={tabId}
+          client={clientRef.current}
+          snapshot={liveSnapshot}
+          saveLabel={saveLabel}
+          following={presenceFollow.following}
+          onFollow={presenceFollow.follow}
+          onStopFollowing={presenceFollow.stopFollowing}
+        />
+      ) : null}
       {readOnlyView ? null : (
         <div className="docv2-toolbar-row sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-bg px-3 py-1.5">
           <DocV2Toolbar
