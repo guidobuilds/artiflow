@@ -9,6 +9,7 @@ export const MAX_ANCHOR_TARGET = 200;
 
 export const COMMENT_ANCHOR_KINDS = [
   "text-range",
+  "doc-v2",
   "block",
   "element",
   "page-point",
@@ -135,8 +136,53 @@ export const interiorPointAnchorSchema = z.object({
 });
 export type InteriorPointAnchorWire = z.infer<typeof interiorPointAnchorSchema>;
 
+export const docV2ImageRegionSchema = z.object({
+  x: ratio,
+  y: ratio,
+  width: z.number().min(0).max(1),
+  height: z.number().min(0).max(1),
+});
+
+export const docV2AnchorSchema = z
+  .object({
+    kind: z.literal("doc-v2"),
+    tabId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/),
+    nodeId: z.string().regex(/^n_[0-9a-f]{32}$/),
+    targetKind: z.enum(["text", "line", "cell", "image", "block"]),
+    start: z.number().int().min(0).optional(),
+    end: z.number().int().min(0).optional(),
+    line: z.number().int().min(1).optional(),
+    region: docV2ImageRegionSchema.optional(),
+    quotedText: z.string().max(MAX_COMMENT_QUOTE),
+  })
+  .superRefine((value, ctx) => {
+    if (value.targetKind === "text") {
+      if (value.start === undefined || value.end === undefined || value.start >= value.end)
+        ctx.addIssue({ code: "custom", message: "doc_v2_text_range_required", path: ["start"] });
+      if (value.quotedText === "") ctx.addIssue({ code: "custom", message: "doc_v2_quote_required", path: ["quotedText"] });
+    }
+    if (value.targetKind === "line") {
+      if (value.line === undefined) ctx.addIssue({ code: "custom", message: "doc_v2_line_required", path: ["line"] });
+      if (
+        value.start !== undefined &&
+        value.end !== undefined &&
+        (value.start >= value.end || !Number.isInteger(value.start) || !Number.isInteger(value.end))
+      )
+        ctx.addIssue({ code: "custom", message: "doc_v2_line_range_required", path: ["start"] });
+      if (value.quotedText === "") ctx.addIssue({ code: "custom", message: "doc_v2_quote_required", path: ["quotedText"] });
+    }
+    if (value.region !== undefined) {
+      if (value.region.width <= 0 || value.region.height <= 0)
+        ctx.addIssue({ code: "custom", message: "doc_v2_region_size_required", path: ["region"] });
+      if (value.region.x + value.region.width > 1.000001 || value.region.y + value.region.height > 1.000001)
+        ctx.addIssue({ code: "custom", message: "doc_v2_region_outside_image", path: ["region"] });
+    }
+  });
+export type DocV2AnchorWire = z.infer<typeof docV2AnchorSchema>;
+
 export const commentAnchorSchema = z.discriminatedUnion("kind", [
   textRangeAnchorSchema,
+  docV2AnchorSchema,
   blockAnchorSchema,
   elementAnchorSchema,
   pagePointAnchorSchema,
@@ -154,6 +200,13 @@ export const commentAuthorSchema = z.object({
 });
 export type CommentAuthorWire = z.infer<typeof commentAuthorSchema>;
 
+export const commentReactionSchema = z.object({
+  emoji: z.string().min(1).max(32),
+  count: z.number().int().min(1),
+  reacted: z.boolean(),
+});
+export type CommentReactionWire = z.infer<typeof commentReactionSchema>;
+
 export const commentEntrySchema = z.object({
   id: z.string().min(1),
   authorId: z.string(),
@@ -163,12 +216,18 @@ export const commentEntrySchema = z.object({
   resolvedAt: z.string().nullable(),
   createdAt: z.string(),
   canDelete: z.boolean(),
+  editedAt: z.string().nullable().optional(),
+  assignee: commentAuthorSchema.nullable().optional(),
+  mentions: z.array(commentAuthorSchema).optional(),
+  reactions: z.array(commentReactionSchema).optional(),
+  read: z.boolean().optional(),
 });
 export type CommentEntryWire = z.infer<typeof commentEntrySchema>;
 
 export const commentThreadSchema = commentEntrySchema.extend({
   replies: z.array(commentEntrySchema),
   orphaned: z.boolean().optional(),
+  unread: z.boolean().optional(),
   tabId: z.string().nullable(),
 });
 export type CommentThreadWire = z.infer<typeof commentThreadSchema>;
@@ -186,11 +245,17 @@ export const createCommentRequestSchema = z
     parentId: z.string().optional(),
     tabId: z.string().optional(),
     expectedRevisionId: z.string().trim().min(1).optional(),
+    expectedSeq: z.number().int().min(0).optional(),
+    mentionIds: z.array(z.string().min(1)).max(50).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.parentId === undefined && value.anchor === undefined)
       ctx.addIssue({ code: "custom", message: "root_requires_anchor", path: ["anchor"] });
-    if (value.parentId === undefined && value.expectedRevisionId === undefined)
+    if (
+      value.parentId === undefined &&
+      value.expectedRevisionId === undefined &&
+      value.anchor?.kind !== "doc-v2"
+    )
       ctx.addIssue({ code: "custom", message: "expected_revision_required", path: ["expectedRevisionId"] });
     if (value.parentId !== undefined && value.anchor !== undefined)
       ctx.addIssue({ code: "custom", message: "reply_has_no_anchor", path: ["anchor"] });
