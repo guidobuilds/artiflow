@@ -6,6 +6,7 @@ import {
   documentExportMime,
   type DocumentExportFormat,
 } from "@artiflow/contracts/document";
+import { renderDocV2HtmlDocument } from "@artiflow/domain/doc-v2-render";
 import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-export";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import {
@@ -140,17 +141,26 @@ export function createDocumentExportApp(options: EditingOptions) {
         source.status,
       );
     const format = parsed.data;
-    if (source.document.formatVersion !== 1)
-      return c.json(
-        {
-          error: "version_mismatch",
-          expectedFormatVersion: 1,
-          actualFormatVersion: source.document.formatVersion,
-          format,
-        },
-        409,
-      );
     const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
+    if (source.document.formatVersion === 2) {
+      if (format !== "html")
+        return c.json(
+          {
+            error: "version_mismatch",
+            expectedFormatVersion: 1,
+            actualFormatVersion: source.document.formatVersion,
+            format,
+          },
+          409,
+        );
+      const rendered = renderDocV2HtmlDocument(source.document, { title, mode: "screen" });
+      if (!rendered.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      return c.body(new TextEncoder().encode(rendered.value.html), 200, {
+        "content-type": documentExportMime[format],
+        "content-disposition": contentDispositionOf(title, format),
+        "cache-control": "no-store",
+      });
+    }
     const rendered = await renderDocumentExport({ text: source.document.text, format, title });
     return c.body(new Uint8Array(rendered), 200, {
       "content-type": documentExportMime[format],

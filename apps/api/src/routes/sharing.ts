@@ -695,8 +695,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const request = { kind: "public", token, showComments: row.showComments } as const;
     if (rendersInlineMarkdown(row.kind)) {
       const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: MAIN_TAB_ID });
-      if (!decoded.ok || decoded.value.formatVersion !== 1)
-        return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+      if (!decoded.ok || decoded.value.formatVersion !== 1) return c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
       const model = await prepareViewer({
         db,
         artifact,

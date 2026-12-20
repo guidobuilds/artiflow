@@ -45,6 +45,7 @@ import { canEdit, documentFor } from "./editing.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
+import { renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
@@ -344,10 +345,16 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         const formatVersion = parsedVersion.error.formatVersion;
         return failure(409, "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
       }
-      if (parsedVersion.value !== 1)
-        return failure(409, "version_mismatch", { expectedFormatVersion: 1, actualFormatVersion: parsedVersion.value });
       const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
-      if (!decoded.ok || decoded.value.formatVersion !== 1) return failure(500, "artifact_unavailable");
+      if (!decoded.ok) return failure(500, "artifact_unavailable");
+      if (decoded.value.formatVersion === 2) {
+        const rendered = renderDocV2Reading(decoded.value, { mode: "screen" });
+        if (!rendered.ok) return failure(500, "artifact_unavailable");
+        const model = await prepareViewer({ ...shared, source: null });
+        const page = markdownView(model, rendered.value.html);
+        return c.html(page.html, 200, { ...page.headers, vary: "accept" });
+      }
+      if (decoded.value.formatVersion !== 1) return failure(500, "artifact_unavailable");
       const model = await prepareViewer({ ...shared, source: decoded.value.text });
       const page = markdownView(model, renderMarkdownFragment(decoded.value.text));
       return c.html(page.html, 200, { ...page.headers, vary: "accept" });
@@ -567,8 +574,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       const read = await store.getRevision(gate.storageKey, gate.sha256, maxBytes);
       if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
       const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
-      if (!decoded.ok || decoded.value.formatVersion !== 1)
-        return c.json({ error: "artifact_unavailable" }, 500);
+      if (!decoded.ok || decoded.value.formatVersion !== 1) return c.json({ error: "artifact_unavailable" }, 500);
       source = decoded.value.text;
     }
     const model = await prepareViewer({

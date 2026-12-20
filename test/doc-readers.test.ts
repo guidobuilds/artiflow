@@ -174,7 +174,10 @@ test("revision byte reads verify v1 UTF-8 integrity and parse v2 envelopes", () 
   const bytes = UTF8.encode(source);
   const v1 = readRevisionBytes(bytes, 1, { tabId: "main" });
   assert.deepEqual(v1, { ok: true, value: { formatVersion: 1, text: source } });
-  assert.deepEqual(Buffer.from(UTF8.encode((v1 as { ok: true; value: { text: string } }).value.text)), Buffer.from(bytes));
+  assert.deepEqual(
+    Buffer.from(UTF8.encode((v1 as { ok: true; value: { text: string } }).value.text)),
+    Buffer.from(bytes),
+  );
 
   const invalidUtf8 = readRevisionBytes(new Uint8Array([0xff, 0xfe]), 1);
   assert.equal(invalidUtf8.ok, false);
@@ -237,10 +240,8 @@ test("structured reads expose the v2 node index and plain text for drafts and re
 
   const unknown = readStructuredRevision(V2_BYTES, 3);
   assert.equal(unknown.ok, false);
-  if (!unknown.ok) assert.deepEqual([unknown.error.code, unknown.error.formatVersion], [
-    "unsupported_document_version",
-    3,
-  ]);
+  if (!unknown.ok)
+    assert.deepEqual([unknown.error.code, unknown.error.formatVersion], ["unsupported_document_version", 3]);
 });
 
 test("operation log parsing distinguishes v1 arrays from the doc-v2 envelope and refuses unknown grammars", () => {

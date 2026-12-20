@@ -806,7 +806,7 @@ test("ownership is projected, not inferred from the reader", () => {
   assert.equal(/^export type RefreshPlan =/m.test(htmlSource), false, "html no longer declares it");
 });
 
-test("library pages refuse v2 and unknown revisions typed", async () => {
+test("library pages render v2 through the shared reader and refuse unknown revisions typed", async () => {
   const docV2 = JSON.stringify({
     formatVersion: 2,
     kind: "doc",
@@ -817,7 +817,19 @@ test("library pages refuse v2 and unknown revisions typed", async () => {
         {
           type: "paragraph",
           attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
-          content: [{ type: "text", text: "Contenido v2" }],
+          content: [{ type: "text", text: "Contenido v2 <script>alert(1)</script>" }],
+        },
+        {
+          type: "image",
+          attrs: {
+            nodeId: "n_00112233445566778899aabbccddeeff",
+            kind: "asset",
+            sha256: "c".repeat(64),
+            alt: "Imagen sin autorización",
+            caption: null,
+            width: null,
+            alignment: null,
+          },
         },
       ],
     },
@@ -846,12 +858,14 @@ test("library pages refuse v2 and unknown revisions typed", async () => {
     });
   };
   const v2 = await pageFor(2);
-  assert.equal(v2.status, 409);
-  assert.deepEqual(await v2.json(), {
-    error: "version_mismatch",
-    expectedFormatVersion: 1,
-    actualFormatVersion: 2,
-  });
+  assert.equal(v2.status, 200);
+  const html = await v2.text();
+  assert.match(html, /<main class="mdpage" id="document"><article class="docv2" data-format-version="2"/);
+  assert.match(html, /Contenido v2 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
+  assert.match(html, /@media print/, "the shared reading styles travel with the v2 viewer");
+  assert.equal(html.includes("<img"), false, "an unauthorised v2 image stays unmaterialised");
+  assert.match(html, /Imagen sin autorización/);
   const unknown = await pageFor(3);
   assert.equal(unknown.status, 409);
   assert.deepEqual(await unknown.json(), { error: "unsupported_document_version", formatVersion: 3 });

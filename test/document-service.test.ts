@@ -3132,11 +3132,10 @@ test("a v2 draft is read structured and every legacy write is refused without to
   });
   assert.equal(restoredUnknown.ok, false);
   if (!restoredUnknown.ok) {
-    assert.deepEqual([restoredUnknown.kind, restoredUnknown.reason, restoredUnknown.formatVersion], [
-      "validation",
-      "unsupported_document_version",
-      3,
-    ]);
+    assert.deepEqual(
+      [restoredUnknown.kind, restoredUnknown.reason, restoredUnknown.formatVersion],
+      ["validation", "unsupported_document_version", 3],
+    );
   }
   const draftRecord = draftOf(seeded);
   draftRecord.seq = 5;
@@ -3149,7 +3148,10 @@ test("a v2 draft is read structured and every legacy write is refused without to
   assert.equal(seeded.revisions.length, 1, "no v2 snapshot is frozen by the refusal");
   assert.equal(JSON.stringify(draftOf(seeded).state), draftBeforePublish);
   assert.equal(draftRecord.seq, 5, "the refusal leaves the stored sequence alone");
-  assert.deepEqual(Buffer.from(storage.driver.objects.get("artifacts/revision-1")?.bytes ?? new Uint8Array()), beforeBytes);
+  assert.deepEqual(
+    Buffer.from(storage.driver.objects.get("artifacts/revision-1")?.bytes ?? new Uint8Array()),
+    beforeBytes,
+  );
   const at = await textAt({ store: seeded.store, artifactStore: storage.store, artifactId: "a1", seq: 4 });
   assert.equal(at.ok, true);
   if (at.ok) assert.equal("doc" in at.value, true, "textAt returns the discriminated v2 branch");
@@ -3283,7 +3285,12 @@ test("textAt refuses mixed operation grammars and unknown log versions instead o
     idempotencyKey: "unknown-op-format",
     createdAt: NOW,
   });
-  const refused = await textAt({ store: unknownLog.store, artifactStore: unknownStorage.store, artifactId: "a1", seq: 5 });
+  const refused = await textAt({
+    store: unknownLog.store,
+    artifactStore: unknownStorage.store,
+    artifactId: "a1",
+    seq: 5,
+  });
   assert.equal(refused.ok, false);
   if (!refused.ok) {
     assert.equal(refused.reason, "unsupported_document_version");
@@ -3305,11 +3312,8 @@ test("unknown draft and snapshot versions reject typed and v1 revision bytes sta
   const storage = memoryStore();
   const draft = await openDraft({ store: seeded.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(draft.ok, false);
-  if (!draft.ok) assert.deepEqual([draft.kind, draft.reason, draft.formatVersion], [
-    "error",
-    "unsupported_document_version",
-    3,
-  ]);
+  if (!draft.ok)
+    assert.deepEqual([draft.kind, draft.reason, draft.formatVersion], ["error", "unsupported_document_version", 3]);
 
   const snapshots = fakeStore({ artifactId: "a1" });
   snapshots.seedSnapshot(storage.driver, "# v1 intacto\n\nCuerpo.", NOW, MAIN, 1);
@@ -3326,14 +3330,9 @@ test("unknown draft and snapshot versions reject typed and v1 revision bytes sta
   future.seedSnapshot(storage.driver, JSON.stringify(V2_DOC_STATE), NOW, MAIN, 3);
   const refusedDraft = await openDraft({ store: future.store, artifactStore: storage.store, artifactId: "a1" });
   assert.equal(refusedDraft.ok, false);
-  if (!refusedDraft.ok) assert.deepEqual([refusedDraft.reason, refusedDraft.formatVersion], [
-    "unsupported_document_version",
-    3,
-  ]);
+  if (!refusedDraft.ok)
+    assert.deepEqual([refusedDraft.reason, refusedDraft.formatVersion], ["unsupported_document_version", 3]);
   const refusedAt = await textAt({ store: future.store, artifactStore: storage.store, artifactId: "a1", seq: 0 });
   assert.equal(refusedAt.ok, false);
-  if (!refusedAt.ok) assert.deepEqual([refusedAt.reason, refusedAt.formatVersion], [
-    "unsupported_document_version",
-    3,
-  ]);
+  if (!refusedAt.ok) assert.deepEqual([refusedAt.reason, refusedAt.formatVersion], ["unsupported_document_version", 3]);
 });
