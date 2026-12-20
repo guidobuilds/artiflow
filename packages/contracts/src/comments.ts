@@ -265,3 +265,24 @@ export type CreateCommentRequest = z.infer<typeof createCommentRequestSchema>;
 
 export const commentMutationResponseSchema = z.object({ id: z.string().min(1) });
 export type CommentMutationResponse = z.infer<typeof commentMutationResponseSchema>;
+
+export const updateCommentRequestSchema = z.object({ body: z.string().min(1) });
+export type UpdateCommentRequest = z.infer<typeof updateCommentRequestSchema>;
+
+export const assignCommentRequestSchema = z.object({ assigneeId: z.string().min(1).nullable() });
+export type AssignCommentRequest = z.infer<typeof assignCommentRequestSchema>;
+
+export const commentReactionRequestSchema = z.object({ emoji: z.string().min(1).max(32) });
+export type CommentReactionRequest = z.infer<typeof commentReactionRequestSchema>;
+
+export const commentReactionsResponseSchema = z.object({
+  id: z.string().min(1),
+  reactions: z.array(commentReactionSchema),
+});
+export type CommentReactionsResponse = z.infer<typeof commentReactionsResponseSchema>;
+
+export const relinkCommentRequestSchema = z.object({ anchor: docV2AnchorSchema });
+export type RelinkCommentRequest = z.infer<typeof relinkCommentRequestSchema>;
+
+export const commentParticipantsResponseSchema = z.object({ users: z.array(commentAuthorSchema) });
+export type CommentParticipantsResponse = z.infer<typeof commentParticipantsResponseSchema>;
