@@ -1,6 +1,7 @@
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import type { DocV2State } from "@artiflow/domain/doc-v2";
+import type { DocV2NotificationListWire } from "@artiflow/domain/doc-v2-notifications";
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
@@ -192,6 +193,7 @@ export type McpGenerationUpdateCommand = McpGenerationGetInput & {
   expectedProgressSeq?: number;
   mutation: McpGenerationMutation;
   scopes?: readonly string[];
+  channel?: "mcp" | "plugin";
 };
 
 export type McpUploadRow = {
@@ -524,6 +526,8 @@ export type McpArtboardState = {
 
 export type McpDraftVersion = { draftSeq: number; publishedSeq: number; revisionId: string | null };
 
+export type McpNotificationsInput = { userId: string; limit?: number };
+
 export type McpBackend = {
   caps: McpCaps;
   createUpload(input: McpCreateUploadInput): Promise<McpResult<McpUploadRow>>;
@@ -596,6 +600,7 @@ export type McpBackend = {
   generationGet?(input: McpGenerationGetInput): Promise<McpResult<McpGenerationSnapshot>>;
   generationUpdate?(input: McpGenerationUpdateCommand): Promise<McpResult<McpGenerationUpdateResult>>;
   editAnnounce?(input: McpEditAnnounceInput): Promise<McpResult<McpEditAnnouncement>>;
+  listNotifications?(input: McpNotificationsInput): Promise<DocV2NotificationListWire>;
   sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;
   artboardStates(requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]>;
   uploadAsset(input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>>;

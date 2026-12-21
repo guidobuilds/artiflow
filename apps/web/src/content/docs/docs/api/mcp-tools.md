@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 49 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 50 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,7 +10,7 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **49** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **50** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
@@ -19,8 +19,9 @@ place (the draft, its tabs, its stored edit proposals, its download, its structu
 its version history), four on a canvas scene, three
 start, read and update a progressive generation session shared by documents and canvases, one
 announces where an agent is about to edit an existing artifact, one
-draws a canvas or deck for a host viewer, one stores an image by its digest, and one answers the
-rules every other tool depends on, on demand.
+draws a canvas or deck for a host viewer, one stores an image by its digest, one lists the caller's
+internal notifications grouped by intervention, and one answers the rules every other tool depends
+on, on demand.
 
 Configuration, consent and per-client setup are in [Connect an agent](/docs/connect/mcp/).
 
@@ -183,7 +184,7 @@ over the live routes tell a person watching that the agent is working, and a gen
 publishes the historical revision, so `published` stays `false` and `publishedSeq` and
 `currentRevisionId` do not move.
 
-## The 49 tools
+## The 50 tools
 
 | Tool                         | Scope             | What it does                                                             |
 | ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -202,6 +203,7 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 | `artifact_reply_comment`     | `artifacts:write` | Reply to a root comment                                                  |
 | `artifact_resolve_comment`   | `artifacts:write` | Mark a thread resolved                                                   |
 | `artifact_unresolve_comment` | `artifacts:write` | Reopen a thread                                                          |
+| `artifact_list_notifications` | `artifacts:read`  | List the caller's internal notifications grouped by intervention         |
 | `document_create`            | `artifacts:write` | Create a Markdown document and open its draft sequence (legacy, imports) |
 | `document_outline`           | `artifacts:read`  | Outline a document as one entry per block                                |
 | `document_read`              | `artifacts:read`  | Read blocks by id or a numbered line window                              |
@@ -570,6 +572,52 @@ Replying to a reply is refused with `nested_reply` and `{ status: 400 }`; an unk
 
 Input `{ artifactId, commentId }`, returns `{ id }`. Sets or clears `resolvedAt` on a **root**
 comment; a reply answers `reply_is_not_root` with `{ status: 400 }`.
+
+### `artifact_list_notifications`
+
+Input `{ limit? }` (`1..200`, default 200). Returns `{ unreadCount, groups: [...] }` with the
+caller's own internal notifications, newest first, grouped by their artifact and intervention:
+
+```json
+{
+  "unreadCount": 1,
+  "groups": [
+    {
+      "groupKey": "artifact-id\u0000intervention:mcp-batch-1",
+      "artifactId": "…",
+      "artifactTitle": "Budget",
+      "interventionKey": "intervention:mcp-batch-1",
+      "kinds": ["mention", "assignment"],
+      "count": 2,
+      "unreadCount": 1,
+      "latestAt": "2026-12-21T05:02:00.000Z",
+      "readAt": null,
+      "events": [
+        {
+          "id": "…",
+          "kind": "mention",
+          "actorId": "…",
+          "actorKind": "agent",
+          "actorName": "Ana",
+          "surface": "mcp",
+          "target": { "commentId": "…" },
+          "createdAt": "2026-12-21T05:00:00.000Z",
+          "readAt": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+The seven notification kinds are `invitation`, `mention`, `assignment`, `reply`, `suggestion`,
+`decision` and `interruption`: a share grant, a comment mention, a comment assignment, a reply in a
+thread, a stored suggestion, its decision and a generation closed with pending reservations. Events
+from one MCP intervention share `interventionKey` and collapse into one group. A notification only
+reaches a recipient who could read the artifact when it was recorded, and the list re-checks access
+on every call: a revoked share, a deleted artifact or a deleted recipient removes it. `target` holds
+ids only: never a document body, a quote, a note or a reservation. Marking read happens through the
+web session route, not this read-scoped tool.
 
 ## Document tools
 

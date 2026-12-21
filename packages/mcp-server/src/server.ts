@@ -303,6 +303,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     generationGet,
     generationUpdate,
     editAnnounce,
+    listNotifications,
   } = backend;
   const stagingStorageKey = (sha256: string) => `staging/${sha256}`;
   const viewerLink = (artifactId: string): { url?: string } => {
@@ -394,7 +395,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_start_upload",
       {
         title: "Start an artifact upload",
-        description: `Open a bounded staging upload for the owner: uploadId, the final decoded size and its sha256; the same uploadId and declaration is idempotent. Returns the open upload. Requires ${scope}. Continue with artifact_put_chunk. Rules: howto topic "artifacts".`,
+        description: `Open a bounded staging upload for the owner: uploadId, final decoded size and sha256; repeating the uploadId and declaration is idempotent. Returns the open upload. Requires ${scope}. Continue with artifact_put_chunk. Rules: howto topic "artifacts".`,
         inputSchema: {
           declaredSizeBytes: z.number().int().min(1).max(MAX_ARTIFACT_BYTES),
           declaredSha256: z.string().regex(HEX_SHA256),
@@ -427,7 +428,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_put_chunk",
       {
         title: "Stage one artifact chunk",
-        description: `Stage one base64-encoded chunk of an open upload at index 0..${MAX_CHUNK_INDEX}, at most ${MAX_CHUNK_BYTES} decoded bytes each. The server decodes the bytes and computes their sha256 itself. Returns the staged index. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Stage one base64-encoded chunk of an open upload at index 0..${MAX_CHUNK_INDEX}, at most ${MAX_CHUNK_BYTES} decoded bytes each. The server decodes the bytes and computes their sha256. Returns the staged index. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           chunkIndex: z.number().int().min(0).max(MAX_CHUNK_INDEX),
@@ -629,7 +630,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one artifact revision",
         annotations: { readOnlyHint: true },
-        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or that pinned revision, with kind for routing bytes. metadataOnly answers metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
+        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or that pinned revision, with kind for routing. metadataOnly answers metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           revisionId: z.string().min(1).max(100).optional(),
@@ -705,7 +706,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Resume an artifact from its link",
         annotations: { readOnlyHint: true },
-        description: `Turn a pasted viewer link back into a reference: the artifact, pinned revision, artboard and page, reporting missing ones. link accepts the absolute URL or the /artifact/<id> path with its query. Requires ${readScope}. Rules: howto topic "artifacts".`,
+        description: `Turn a pasted viewer link into a reference: the artifact, pinned revision, artboard and page, reporting missing ones. link accepts an absolute URL or the /artifact/<id> path with its query. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           link: z.string().min(1).max(ARTIFACT_LINK_MAX_LENGTH),
         },
@@ -1224,6 +1225,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           ...target.fields,
           idempotencyKey: input.idempotencyKey,
           scopes: claims.scopes,
+          channel: "mcp",
           ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
           mutation: input.mutation,
         });
@@ -1235,7 +1237,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_edit_announce",
       {
         title: "Announce where the agent is about to write",
-        description: `Announce an upcoming agent write in an existing Doc or Design: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId; it expires in 30s and clears when the batch applies; a write without one applies. Requires ${scope}. Rules: howto topic "workflow".`,
+        description: `Announce an agent write in an existing Doc or Design: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId that expires in 30s and clears when the batch applies. Requires ${scope}. Rules: howto topic "workflow".`,
         inputSchema: editAnnounceInputSchema.shape,
         outputSchema: editAnnounceOutputSchema.shape,
       },
@@ -1257,7 +1259,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_create",
       {
         title: "Create a markdown document",
-        description: `Create a markdown document: text or outline builds the first content. For a NEW Doc use artifact_generation_start instead. Returns the artifact identity, baseSeq for document_apply, pending skeleton blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Create a markdown document: text or outline builds the first content. For a NEW Doc use artifact_generation_start instead. Returns the artifact identity, baseSeq for document_apply, pending blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           title: z.string().min(1).max(200),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -1533,7 +1535,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Diff two sequences of a markdown document",
         annotations: { readOnlyHint: true },
-        description: `Compare one markdown document at two sequences and report, per block, whether it was added, removed, changed or moved. Returns ids, lines and the previous id of a changed block, never the text. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `Compare one markdown document at two sequences and report, per block, whether it was added, removed, changed or moved. Returns ids, lines and the previous id of a changed block, never text. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1875,7 +1877,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_suggest",
       {
         title: "Propose operations on a markdown document",
-        description: `Store a proposal against one markdown document without touching its text or sequence: ops takes the four block operations document_apply accepts, each with ifHash. Returns suggestionId, status open, asOf and members. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Store a proposal against one markdown document without touching it: ops takes the four block operations document_apply accepts, each with ifHash. Returns suggestionId, status open, asOf and members. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1918,7 +1920,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List suggestions on a markdown document",
         annotations: { readOnlyHint: true },
-        description: `List the proposals stored against one markdown document, oldest first, without touching its text; status filters open, accepted, rejected or withdrawn. Returns id, status, author, createdAt, asOf and guarded blocks. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `List the proposals stored against one markdown document, oldest first; status filters open, accepted, rejected or withdrawn. Returns id, status, author, createdAt, asOf and blocks. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, status: suggestionStatus.optional() },
         outputSchema: {
           artifactId: z.string(),
@@ -2015,7 +2017,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_publish",
       {
         title: "Publish a markdown document",
-        description: `Snapshot one markdown document's draft and move the published pointer to it in one transaction, so the viewer and public links serve recent edits at once. Returns revisionId and the covered seqFrom through seqTo. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Snapshot one markdown document's draft and move the published pointer to it in one transaction, so the viewer and public links serve recent edits. Returns revisionId and the covered seqFrom through seqTo. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
         outputSchema: {
           artifactId: z.string(),
@@ -2039,7 +2041,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Export a markdown document as a file",
         annotations: { readOnlyHint: true },
-        description: `Hand back one markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Returns the file name, mime type, byte count, sha256 and the bytes base64 encoded. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `Hand back one markdown document's current draft as a file: markdown, text, html, docx or pdf. Returns file name, mime type, byte count, sha256 and base64 bytes. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -2288,7 +2290,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Render a canvas or deck for the host viewer",
         annotations: { readOnlyHint: true },
-        description: `Render one canvas or deck's current draft as a complete HTML document, the same the instance viewer serves: a canvas as one surface with frames and a fit control, a deck as one slide at a time. Requires ${readScope}. Rules: howto topic "scenes".`,
+        description: `Render one canvas or deck's current draft as a complete HTML document, the same the viewer serves: a canvas as one surface with frames and a fit control, a deck as one slide at a time. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: { artifactId: documentIdSchema },
       },
       async ({ artifactId }) => {
@@ -2334,7 +2336,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one canvas frame or the canvas level",
         annotations: { readOnlyHint: true },
-        description: `Read one frame of a canvas draft — its geometry, nodes and delivery mark — or, without frameId, its loose canvas-level nodes; nodeIds narrows either read and includeElements answers an inline artboard's element tree. Requires ${readScope}. Rules: howto topic "scenes".`,
+        description: `Read one frame of a canvas draft — its geometry, nodes and delivery mark — or, without frameId, its loose canvas-level nodes; nodeIds narrows either and includeElements answers an inline artboard's element tree. Requires ${readScope}. Rules: howto topic "scenes".`,
         inputSchema: sceneReadInput.shape,
       },
       async ({ artifactId, frameId, nodeIds, includeHtml, includeElements, elementId }) => {
@@ -2426,7 +2428,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "asset_upload",
       {
         title: "Attach one raster asset to an artifact",
-        description: `Store one raster image once by content address and reference it from one owned artifact: contentBase64 holds the bytes, bounded by the asset cap; the reply's sha256 is the digest a canvas image node names. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Store one raster image once by content address and reference it from one owned artifact: contentBase64 holds the bytes within the asset cap; the reply's sha256 is the digest a canvas image node names. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           contentType: z.string().min(1).max(200),
@@ -2601,10 +2603,31 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
+      "artifact_list_notifications",
+      {
+        title: "List internal notifications",
+        annotations: { readOnlyHint: true },
+        description: `List the caller's notifications grouped by intervention with readable artifact titles. Requires ${readScope}. Rules: howto topic "comments".`,
+        inputSchema: { limit: z.number().int().min(1).max(200).optional() },
+      },
+      async ({ limit }) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (listNotifications === undefined) return refusal("unavailable", "notifications_backend_unavailable");
+        const listed = await listNotifications({
+          userId: access.userId,
+          ...(limit === undefined ? {} : { limit }),
+        });
+        return replyWith(listed as unknown as Record<string, unknown>, {
+          external: ["groups[].artifactTitle", "groups[].events[].actorName"],
+        });
+      },
+    );
+    server.registerTool(
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point for an HTML slide; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Comment on an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,

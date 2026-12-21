@@ -43,6 +43,7 @@
     "./doc-v2-math": "./src/doc-v2-math.ts",
     "./doc-v2-mermaid": "./src/doc-v2-mermaid.ts",
     "./doc-v2-navigation": "./src/doc-v2-navigation.ts",
+    "./doc-v2-notifications": "./src/doc-v2-notifications.ts",
     "./doc-v2-render": "./src/doc-v2-render.ts",
     "./doc-v2-rich": "./src/doc-v2-rich.ts",
     "./doc-v2-specialized": "./src/doc-v2-specialized.ts",

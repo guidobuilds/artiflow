@@ -37,6 +37,7 @@ import {
   findClientAuthorshipField,
   type DocV2IdentityResult,
 } from "../../identity/doc-v2-actor.ts";
+import type { DocV2SuggestionNotifier } from "../notifications/notifications.ts";
 import type { DocV2SyncExternalInput } from "../../collab/doc-v2-sync.ts";
 import {
   readDocV2DocumentAuthorized,
@@ -52,6 +53,7 @@ export type DocV2SuggestionHandlersInput = {
   readonly store: DocV2PersistenceStore;
   readonly surface: DocV2SuggestionSurface;
   readonly applyExternal?: (input: DocV2SyncExternalInput) => Promise<DocV2SyncAck>;
+  readonly notifications?: DocV2SuggestionNotifier;
   readonly now?: () => Date;
 };
 
@@ -536,6 +538,16 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
     if (created.status !== "created")
       return { ok: false, refusal: refusals.validation("doc_v2_suggestion_create_failed", tool.artifactId) };
     const stored = (await store.readDocV2Suggestion?.(id)) ?? suggestion;
+    await input.notifications?.({
+      kind: "created",
+      artifactId: tool.artifactId,
+      tabId,
+      suggestionId: stored.id,
+      intervention: stored.intervention,
+      authorId: stored.authorId,
+      authorKind: stored.authorKind,
+      surface: stored.surface,
+    });
     return { ok: true, value: suggestionEntryOf(stored, validated.state) };
   };
 
@@ -790,6 +802,20 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
       if (outcome.status !== "committed")
         return { ok: false, refusal: refusals.validation("doc_v2_suggestion_commit_failed", tool.artifactId) };
       const rows = await suggestionRowsByIds(store, suggestionIds);
+      await input.notifications?.({
+        kind: "decided",
+        artifactId: tool.artifactId,
+        verdict: tool.verdict,
+        suggestions: rows.map((row) => ({
+          id: row.id,
+          tabId: row.tabId,
+          intervention: row.intervention,
+          authorId: row.authorId,
+        })),
+        deciderId: actor.authorId,
+        deciderKind: actor.authorKind,
+        deciderSurface: actor.surface,
+      });
       return {
         ok: true,
         value: {
@@ -978,6 +1004,21 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
     }
     const appliedTab = ack.tabs.find((tab) => tab.tabId === tabId);
     const rows = await suggestionRowsByIds(store, suggestionIds);
+    if (!ack.replayed)
+      await input.notifications?.({
+        kind: "decided",
+        artifactId: tool.artifactId,
+        verdict: "accept",
+        suggestions: rows.map((row) => ({
+          id: row.id,
+          tabId: row.tabId,
+          intervention: row.intervention,
+          authorId: row.authorId,
+        })),
+        deciderId: actor.authorId,
+        deciderKind: actor.authorKind,
+        deciderSurface: actor.surface,
+      });
     return {
       ok: true,
       value: {

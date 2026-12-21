@@ -114,6 +114,8 @@ export type GenerationDocV2Support = {
   writeTransport?: DocV2WriteTransport;
 };
 
+import type { DocV2GenerationInterruption } from "../notifications/notifications.ts";
+
 export type GenerationPorts = {
   store: GenerationStore;
   documents: DocumentStore;
@@ -121,6 +123,7 @@ export type GenerationPorts = {
   artifacts: GenerationArtifactPort;
   announcements?: EditAnnouncementStore;
   docV2?: GenerationDocV2Support;
+  notifyInterruption?: (event: DocV2GenerationInterruption) => Promise<void>;
   now?: () => Date;
   newId?: () => string;
 };
@@ -171,6 +174,7 @@ export type UpdateGenerationInput = {
   expectedProgressSeq?: number;
   mutation: GenerationMutationInput;
   callerScopes?: readonly string[];
+  surface?: "web" | "mcp" | "plugin" | "api";
 };
 
 export type GenerationUpdateValue = {
@@ -1341,6 +1345,23 @@ export async function updateGeneration(
         ),
     });
     if (outcome.outcome === "refused") return release(outcome.failure);
+    if (
+      (mutationValue.kind === "cancel" || mutationValue.kind === "fail") &&
+      outcome.session.status !== "active" &&
+      outcome.session.ownerId !== null &&
+      ports.notifyInterruption !== undefined
+    ) {
+      const pendingReservations = session.reservations.filter((reservation) => reservation.state === "pending").length;
+      await ports.notifyInterruption({
+        artifactId: outcome.session.artifactId,
+        sessionId: outcome.session.id,
+        tabId: outcome.session.tabId,
+        ownerId: outcome.session.ownerId,
+        status: outcome.session.status === "cancelled" ? "cancelled" : "failed",
+        pendingReservations,
+        surface: input.surface ?? "api",
+      });
+    }
     return success(outcome.session, [], []);
   } catch {
     return release(generationFailure("error", "generation_update_failed"));
