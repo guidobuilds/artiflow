@@ -1,30 +1,8 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
-import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_FORMAT_VERSION, DOCUMENT_SUGGESTION_STATUSES } from "./constants.ts";
+import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_FORMAT_VERSION } from "./constants.ts";
 import type { StorageErrorKind } from "../../adapters/storage/driver.ts";
 import { newRevisionStorageKey, type ArtifactStore } from "../storage/artifact-store.ts";
-import {
-  applyDocumentOperations,
-  canonicalBytes,
-  documentBlocks as documentBlocksFromText,
-  documentOperationEdits,
-  indexBlocks,
-  type DocumentOperation,
-  type NearestBlock,
-  type OperationRefusal,
-  type ResolvedBlockEdit,
-} from "@artiflow/domain/document-operations";
-import {
-  PENDING_KIND,
-  reconcileBlocks,
-  resolveReservations,
-  isReservationRequest,
-  type BlockHints,
-  type IndexedBlockKind,
-  type ReservationRequest,
-  type ReservationUnavailable,
-  type StableBlock,
-} from "@artiflow/domain/document-blocks";
 import {
   SCENE_FORMAT_VERSION,
   canonicalScene,
@@ -45,23 +23,10 @@ import {
   type SceneViolation,
 } from "@artiflow/domain/scene-operations";
 import { COMMENT_MAIN_TAB } from "@artiflow/domain/comment-tabs";
-import {
-  blockAnchorsOf,
-  blockMarkdown,
-  endSeparatorOf,
-  insertBlocksEdit,
-  lineOfOffset,
-  nextBlockStartOf,
-  removeBlockEdit,
-  replaceBlockEdit,
-  shiftAnchors,
-  type BlockAnchor,
-} from "@artiflow/domain/document-block-resolve";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import {
   isSupportedDocumentFormatVersion,
   parseDocumentFormatVersion,
-  parseOperationLog,
   readRevisionBytes,
 } from "@artiflow/domain/doc-readers";
 import {
@@ -72,8 +37,8 @@ import {
 } from "@artiflow/domain/doc";
 import { cloneDocWithFreshIds } from "@artiflow/domain/doc-navigation";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
+import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 
 export const FREEZE_OPERATION_THRESHOLD = 100;
 export const FREEZE_INTERVAL_MS = 600_000;
@@ -90,7 +55,6 @@ export type DocumentErrorKind =
   | "concurrent_edit"
   | "operation_rejected"
   | "nothing_to_publish"
-  | "migration"
   | "storage"
   | "error";
 
@@ -101,11 +65,6 @@ export type DocumentFailure = {
   currentSeq?: number;
   opIndex?: number;
   frameId?: string;
-  blockId?: string;
-  currentHash?: string;
-  currentRev?: number;
-  nearest?: NearestBlock[];
-  unavailable?: ReservationUnavailable[];
   currentHtmlDigest?: string;
   artboard?: ArtboardOpRejection;
   formatVersion?: unknown;
@@ -114,11 +73,10 @@ export type DocumentFailure = {
 };
 export type DocumentResult<T> = { ok: true; value: T } | DocumentFailure;
 
-export type DocumentOperationsBatch = DocumentOperation[] | SceneOperation[];
-export type DraftTextContent = { formatVersion: number; text: string };
+export type DocumentOperationsBatch = SceneOperation[] | readonly unknown[];
 export type DraftSceneContent = { formatVersion: number; scene: Scene | SceneV2 };
 export type DraftDocContent = DocStateValue;
-export type DocumentDraftContent = DraftTextContent | DraftSceneContent | DraftDocContent;
+export type DocumentDraftContent = DraftSceneContent | DraftDocContent;
 export type OperationLogEnvelope = { opFormat: string; schemaVersion?: unknown; ops: readonly unknown[] };
 
 export type ArtifactDocumentState = {
@@ -190,31 +148,7 @@ export type TabRecord = {
 
 export type InsertTabInput = { tab: TabRecord };
 
-export type BlockRecord = {
-  artifactId: string;
-  tabId?: string;
-  blockId: string;
-  kind: IndexedBlockKind;
-  ordinal: number;
-  line: number;
-  endLine: number;
-  hash: string;
-  seq: number;
-  rev: number;
-  meta?: BlockMeta | null;
-  deletedAt: Date | null;
-};
-
-export type BlockMeta = { intent: string };
-
 export type DocumentNotice = { code: string; ids?: string[] };
-
-export type InsertBlocksInput = {
-  artifactId: string;
-  tabId?: string;
-  blocks: readonly BlockRecord[];
-  expectedSeq: number;
-};
 
 export type DocumentStore = {
   readArtifact(artifactId: string): Promise<ArtifactDocumentState | null>;
@@ -233,14 +167,6 @@ export type DocumentStore = {
   readDraft(artifactId: string, tabId?: string): Promise<DraftRecord | null>;
   insertDraftIfAbsent(record: DraftRecord): Promise<DraftRecord>;
   readOperation(artifactId: string, idempotencyKey: string): Promise<OperationRecord | null>;
-  readBlocks?(artifactId: string, tabId?: string): Promise<BlockRecord[]>;
-  insertBlocks?(input: InsertBlocksInput): Promise<{ inserted: boolean }>;
-  reanchorComments?(input: {
-    artifactId: string;
-    tabId: string;
-    text: string;
-    blocks: readonly BlockRecord[];
-  }): Promise<void>;
   readSnapshotAtOrBefore(artifactId: string, seq: number, tabId?: string): Promise<SnapshotAtSeq | null>;
   readAppliedOperations(
     artifactId: string,
@@ -251,7 +177,6 @@ export type DocumentStore = {
   commitOperation(input: {
     operation: OperationRecord;
     draft: DraftRecord | null;
-    blocks?: readonly BlockRecord[];
   }): Promise<{ committed: boolean }>;
   commitSnapshot(input: {
     revision: SnapshotRecord;
@@ -260,18 +185,6 @@ export type DocumentStore = {
     operation?: OperationRecord;
     draft?: DraftRecord;
   }): Promise<CommitSnapshotOutcome>;
-  readSuggestions?(artifactId: string, status?: SuggestionStatus, tabId?: string): Promise<ListedSuggestion[]>;
-  readSuggestion?(suggestionId: string): Promise<ListedSuggestion | null>;
-  insertSuggestion?(input: {
-    suggestion: SuggestionRecord;
-    ops: readonly SuggestionOpRecord[];
-  }): Promise<{ inserted: boolean }>;
-  decideSuggestion?(input: {
-    suggestionId: string;
-    status: SuggestionStatus;
-    decidedBy: string;
-    decidedAt: Date;
-  }): Promise<boolean>;
 };
 
 export type OpenedDraftText = {
@@ -281,8 +194,9 @@ export type OpenedDraftText = {
   formatVersion: number;
   kind: string;
   text: string;
-  scene: Scene | SceneV2 | null;
+  scene: Scene | SceneV2;
 };
+
 export type OpenedDraftDoc = {
   artifactId: string;
   seq: number;
@@ -311,54 +225,9 @@ export type AppliedOperations = {
   boxes: SceneNodeBox[];
   violations: SceneViolation[];
   frames: FrameHtmlChange[];
-  blocks: ChangedBlock[];
-  deletedBlocks: string[];
   notices: DocumentNotice[];
 };
 export type PublishState = "published" | "pending" | "failed";
-
-export type SuggestionStatus = (typeof DOCUMENT_SUGGESTION_STATUSES)[number];
-
-export type SuggestionRecord = {
-  id: string;
-  artifactId: string;
-  tabId?: string;
-  baseSeq: number;
-  baseRev: number;
-  authorKind: DocumentAuthorKind;
-  authorId: string;
-  status: SuggestionStatus;
-  asOf: string;
-  createdAt: Date;
-  decidedAt: Date | null;
-  decidedBy: string | null;
-};
-
-export type SuggestionOpRecord = {
-  suggestionId: string;
-  opIndex: number;
-  blockId: string;
-  ifHash: string;
-  op: SuggestionOperation;
-};
-
-export type ListedSuggestion = SuggestionRecord & { ops: SuggestionOpRecord[] };
-
-export type Suggested = {
-  suggestionId: string;
-  status: SuggestionStatus;
-  members: string[];
-  asOf: string;
-  createdAt: Date;
-};
-
-export type SuggestionVerdict = "accept" | "reject" | "withdraw";
-
-export type DecidedSuggestion = {
-  suggestionId: string;
-  status: SuggestionStatus;
-  applied: AppliedOperations | null;
-};
 
 const stableJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -372,6 +241,7 @@ const stableJson = (value: unknown): string => {
 
 export const operationDigest = (ops: unknown): string =>
   createHash("sha256").update(stableJson(ops), "utf8").digest("hex");
+
 export type AppliedAndFrozen = AppliedOperations & {
   published: boolean;
   revisionId: string | null;
@@ -406,7 +276,7 @@ export type ApplyOperationsInput = OpenDraftInput & {
   authorId: string;
   baseSeq: number;
   idempotencyKey: string;
-  ops: DocumentOperationsBatch;
+  ops: readonly SceneOperation[];
   payloadFingerprint?: string;
   notify?: boolean;
   htmlCompleteness?: boolean;
@@ -456,8 +326,6 @@ export type DocOperationApplier = (
   input: DocOperationReplayInput,
 ) => DocOperationReplayResult | Promise<DocOperationReplayResult>;
 
-export type TextAtInput = OpenDraftInput & { seq: number; applyDocOperations?: DocOperationApplier };
-
 export type RestoreDocumentInput = OpenDraftInput & {
   authorKind: DocumentAuthorKind;
   authorId: string;
@@ -487,11 +355,8 @@ const fail = (
   extra: {
     currentSeq?: number;
     opIndex?: number;
-    blockId?: string;
-    currentHash?: string;
-    currentRev?: number;
-    nearest?: NearestBlock[];
-    unavailable?: ReservationUnavailable[];
+    currentHtmlDigest?: string;
+    artboard?: ArtboardOpRejection;
     formatVersion?: unknown;
     expectedFormatVersion?: number;
     actualFormatVersion?: number;
@@ -504,6 +369,7 @@ const storageKind = (kind: StorageErrorKind): DocumentErrorKind =>
   kind === "not_found" ? "not_found" : kind === "validation" ? "validation" : "storage";
 
 const isSceneContent = (content: DocumentDraftContent): content is DraftSceneContent => "scene" in content;
+const isDocContent = (content: DocumentDraftContent): content is DraftDocContent => !("scene" in content);
 const kindOf = (artifact: ArtifactDocumentState): string => artifact.kind ?? "doc";
 
 const tabIdOf = (input: { tabId?: string }): string => input.tabId ?? MAIN_TAB_ID;
@@ -897,11 +763,7 @@ export async function recoverTab(input: RecoverTabInput): Promise<DocumentResult
 
 export { uniqueCopyTabId };
 
-const isDocContent = (content: DocumentDraftContent): content is DraftDocContent => "doc" in content;
 const isOpenedDoc = (opened: OpenedDraft): opened is OpenedDraftDoc => "doc" in opened;
-
-const contentMatchesKind = (kind: string, content: DocumentDraftContent): boolean =>
-  rendersScene(kind) ? isSceneContent(content) : !isSceneContent(content);
 
 const openedOf = (
   artifactId: string,
@@ -912,17 +774,15 @@ const openedOf = (
 ): OpenedDraft => {
   if (isDocContent(content))
     return { artifactId, seq, publishedSeq, formatVersion: DOC_FORMAT_VERSION, kind, doc: content, scene: null };
-  if (isSceneContent(content))
-    return {
-      artifactId,
-      seq,
-      publishedSeq,
-      formatVersion: content.formatVersion,
-      kind,
-      text: canonicalScene(content.scene),
-      scene: content.scene,
-    };
-  return { artifactId, seq, publishedSeq, formatVersion: content.formatVersion, kind, text: content.text, scene: null };
+  return {
+    artifactId,
+    seq,
+    publishedSeq,
+    formatVersion: content.formatVersion,
+    kind,
+    text: canonicalScene(content.scene),
+    scene: content.scene,
+  };
 };
 
 const RETIRED_SCENE_REASONS = new Set(["unsupported_format_version", "unsupported_artboard_source"]);
@@ -1023,11 +883,10 @@ async function materialise(input: {
   const draft = draftContentOf(stored);
   if (!draft.ok) return draft;
   return ok(openedOf(stored.artifactId, stored.seq, tab.publishedSeq, kind, draft.value));
-}
+};
 
 const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent => {
   if ("doc" in opened) return opened.doc;
-  if (opened.scene === null) return { formatVersion: opened.formatVersion, text: opened.text };
   return { formatVersion: opened.formatVersion, scene: opened.scene };
 };
 
@@ -1058,109 +917,6 @@ export async function openDraft(input: OpenDraftInput): Promise<DocumentResult<O
   return ok(openedOf(artifactId, draft.seq, tab.value.publishedSeq, kindOf(artifact), content.value));
 }
 
-export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedDraft>> {
-  const { store, artifactStore, artifactId, seq } = input;
-  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
-  if (!Number.isSafeInteger(seq) || seq < 0) return fail("validation", "sequence_out_of_range");
-  const artifact = await store.readArtifact(artifactId);
-  if (!artifact) return fail("not_found", "artifact_not_found");
-  const tab = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
-  if (!tab.ok) return tab;
-  const kind = kindOf(artifact);
-  const publishedSeq = tab.value.publishedSeq;
-  const draft = await store.readDraft(artifactId, tab.value.tabId);
-  const current = draft?.seq ?? publishedSeq;
-  if (seq > current) return fail("validation", "sequence_ahead_of_the_draft", { currentSeq: current });
-  if (draft && draft.seq === seq) {
-    const content = draftContentOf(draft);
-    if (!content.ok) return content;
-    return ok(openedOf(artifactId, seq, publishedSeq, kind, content.value));
-  }
-  const snapshot = await store.readSnapshotAtOrBefore(artifactId, seq, tab.value.tabId);
-  let text = "";
-  let formatVersion = DOCUMENT_FORMAT_VERSION;
-  let doc: DocStateValue | null = null;
-  const sceneDocument = rendersScene(kind);
-  if (snapshot) {
-    const read = await artifactStore.getRevision(snapshot.storageKey, snapshot.sha256);
-    if (!read.ok) return fail(storageKind(read.kind), read.reason);
-    formatVersion = snapshot.formatVersion;
-    const parsedVersion = parseDocumentFormatVersion(formatVersion, tab.value.tabId);
-    if (!parsedVersion.ok) {
-      const formatVersion = parsedVersion.error.formatVersion;
-      return fail("error", "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
-    }
-    if (sceneDocument) {
-      const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok) return fail("error", "snapshot_is_not_valid_utf8");
-      text = decoded.text;
-    } else {
-      const decoded = readRevisionBytes(read.value.bytes, formatVersion, { tabId: tab.value.tabId });
-      if (!decoded.ok)
-        return fail(
-          "error",
-          decoded.error.code === "unsupported_document_version"
-            ? "unsupported_document_version"
-            : "snapshot_is_not_valid_document",
-          decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion },
-        );
-      doc = decoded.value;
-    }
-  }
-  const contentNow = (): DocumentDraftContent => (doc !== null ? doc : { formatVersion, text });
-  let cursor = snapshot?.seqTo ?? 0;
-  if (cursor === seq) return ok(openedOf(artifactId, seq, publishedSeq, kind, contentNow()));
-  for (const row of await store.readAppliedOperations(artifactId, cursor, seq, tab.value.tabId)) {
-    if (row.seq !== cursor + 1) return fail("validation", "sequence_not_recorded", { currentSeq: current });
-    if (sceneDocument) {
-      const applied = applyDocumentOperations({ formatVersion, text }, row.ops as DocumentOperation[]);
-      if (!applied.ok) return fail("error", "recorded_operation_no_longer_applies");
-      text = applied.value.text;
-      cursor = row.seq;
-      continue;
-    }
-    const parsedLog = parseOperationLog(row.ops, { tabId: tab.value.tabId });
-    if (!parsedLog.ok)
-      return fail(
-        "error",
-        parsedLog.error.code === "unsupported_document_version"
-          ? "unsupported_document_version"
-          : "recorded_operation_log_invalid",
-        parsedLog.error.formatVersion === undefined ? {} : { formatVersion: parsedLog.error.formatVersion },
-      );
-    if (doc !== null) {
-      if (parsedLog.value.formatVersion !== 2)
-        return fail("error", "recorded_operation_version_mismatch", {
-          expectedFormatVersion: 2,
-          actualFormatVersion: 1,
-        });
-      if (parsedLog.value.ops.length > 0) {
-        if (input.applyDocOperations === undefined) return fail("error", "doc_operation_applier_unavailable");
-        const replayed = await input.applyDocOperations({
-          state: doc,
-          ops: parsedLog.value.ops,
-          seq: row.seq,
-          ...(tab.value.tabId === undefined ? {} : { tabId: tab.value.tabId }),
-        });
-        if (!replayed.ok)
-          return fail(
-            "error",
-            "recorded_operation_no_longer_applies",
-            replayed.opIndex === undefined ? {} : { opIndex: replayed.opIndex },
-          );
-        doc = replayed.state;
-      }
-    } else {
-      const applied = applyDocumentOperations({ formatVersion, text }, parsedLog.value.ops as DocumentOperation[]);
-      if (!applied.ok) return fail("error", "recorded_operation_no_longer_applies");
-      text = applied.value.text;
-    }
-    cursor = row.seq;
-  }
-  if (cursor !== seq) return fail("validation", "sequence_not_recorded", { currentSeq: current });
-  return ok(openedOf(artifactId, seq, publishedSeq, kind, contentNow()));
-}
-
 const loggedOperationCount = (ops: unknown): number => {
   if (Array.isArray(ops)) return ops.length;
   if (isRecord(ops) && Array.isArray(ops.ops)) return ops.ops.length;
@@ -1175,215 +931,8 @@ const replayOf = (record: OperationRecord): AppliedOperations => ({
   boxes: [],
   violations: [],
   frames: [],
-  blocks: [],
-  deletedBlocks: [],
   notices: [],
 });
-
-export type ChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
-type BlockIndexResult = { rows: BlockRecord[]; changed: ChangedBlock[]; deleted: string[]; notices: DocumentNotice[] };
-type ResolvedDocumentBatch = { ops: DocumentOperation[]; hints: BlockHints };
-
-const BLOCK_OPERATIONS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
-
-const isBlockOperation = (value: unknown): boolean =>
-  isRecord(value) && typeof value.op === "string" && (BLOCK_OPERATIONS as readonly string[]).includes(value.op);
-
-const documentNeedsBlockLedger = (ops: readonly unknown[]): boolean => Array.isArray(ops) && ops.some(isBlockOperation);
-
-const isGuardedBlockOperation = (value: unknown): boolean => {
-  if (!isBlockOperation(value)) return false;
-  const ifHash = (value as Record<string, unknown>).ifHash;
-  return typeof ifHash === "string" && ifHash.length > 0;
-};
-
-const fullyGuardedBatch = (ops: readonly unknown[]): boolean =>
-  Array.isArray(ops) && ops.length > 0 && ops.every(isGuardedBlockOperation);
-
-const blockChunk = (text: string, anchor: BlockAnchor): string => {
-  const body = text.slice(anchor.start, anchor.end);
-  return body.endsWith("\n") ? body : `${body}\n`;
-};
-
-function resolveDocumentBatch(input: {
-  text: string;
-  blocks: readonly BlockRecord[];
-  ops: readonly DocumentOperation[];
-}): { ok: true; value: ResolvedDocumentBatch } | OperationRefusal {
-  let text = input.text;
-  const anchors = blockAnchorsOf(text, liveBlocks(input.blocks));
-  const keep = new Set<string>();
-  const removed = new Set<string>();
-  const resolved: DocumentOperation[] = [];
-  let referenceLine = 1;
-
-  const invalidAt = (index: number): OperationRefusal => ({
-    ok: false,
-    reason: "invalid_arguments",
-    opIndex: index,
-    detail: {},
-  });
-
-  const nearestFor = (line: number): NearestBlock[] =>
-    [...anchors.values()]
-      .map((anchor) => ({ anchor, line: lineOfOffset(text, anchor.start) }))
-      .sort((left, right) => Math.abs(left.line - line) - Math.abs(right.line - line) || left.line - right.line)
-      .slice(0, 3)
-      .map((entry) => ({
-        blockId: entry.anchor.blockId,
-        line: entry.line,
-        hash: entry.anchor.hash,
-        rev: entry.anchor.rev,
-      }));
-
-  const anchorOf = (
-    index: number,
-    blockId: unknown,
-    line: number,
-  ): { ok: true; anchor: BlockAnchor } | { ok: false; refusal: OperationRefusal } => {
-    if (typeof blockId !== "string" || blockId.length === 0) return { ok: false, refusal: invalidAt(index) };
-    const anchor = anchors.get(blockId);
-    if (anchor === undefined)
-      return {
-        ok: false,
-        refusal: { ok: false, reason: "unknown_block", opIndex: index, detail: { blockId, nearest: nearestFor(line) } },
-      };
-    return { ok: true, anchor };
-  };
-
-  const guardOf = (index: number, anchor: BlockAnchor, raw: Record<string, unknown>): OperationRefusal | null => {
-    const ifHash = raw.ifHash;
-    if (ifHash !== undefined) {
-      if (typeof ifHash !== "string" || ifHash.length === 0) return invalidAt(index);
-      if (ifHash !== anchor.hash)
-        return {
-          ok: false,
-          reason: "stale_block",
-          opIndex: index,
-          detail: { blockId: anchor.blockId, currentHash: anchor.hash, currentRev: anchor.rev },
-        };
-    }
-    const ifRev = raw.ifRev;
-    if (ifRev !== undefined) {
-      if (!Number.isSafeInteger(ifRev) || (ifRev as number) < 0) return invalidAt(index);
-      if (ifRev !== anchor.rev)
-        return {
-          ok: false,
-          reason: "stale_block",
-          opIndex: index,
-          detail: { blockId: anchor.blockId, currentHash: anchor.hash, currentRev: anchor.rev },
-        };
-    }
-    return null;
-  };
-
-  const apply = (edit: ResolvedBlockEdit): void => {
-    shiftAnchors(anchors, edit);
-    text = text.slice(0, edit.at) + edit.text + text.slice(edit.at + edit.remove);
-  };
-
-  for (const [index, operation] of input.ops.entries()) {
-    if (!isBlockOperation(operation)) {
-      const applied = documentOperationEdits(text, operation, index);
-      if (!applied.ok) return applied;
-      for (const edit of applied.value.edits) apply(edit);
-      if (operation.op === "replace_document") anchors.clear();
-      resolved.push(operation);
-      continue;
-    }
-    const raw = operation as Record<string, unknown>;
-    switch (raw.op) {
-      case "replace_block": {
-        if (typeof raw.markdown !== "string") return invalidAt(index);
-        const markdown = blockMarkdown(raw.markdown);
-        if (markdown.length === 0) return invalidAt(index);
-        const found = anchorOf(index, raw.blockId, referenceLine);
-        if (!found.ok) return found.refusal;
-        const anchor = found.anchor;
-        referenceLine = lineOfOffset(text, anchor.start);
-        const stale = guardOf(index, anchor, raw);
-        if (stale !== null) return stale;
-        const edit = replaceBlockEdit(text, anchor, markdown);
-        apply(edit);
-        anchor.start = edit.at;
-        anchor.end = edit.at + edit.text.length;
-        keep.add(anchor.blockId);
-        resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
-        continue;
-      }
-      case "insert_blocks": {
-        if (typeof raw.markdown !== "string") return invalidAt(index);
-        const markdown = blockMarkdown(raw.markdown);
-        if (markdown.length === 0) return invalidAt(index);
-        const hasBefore = raw.beforeBlockId !== undefined;
-        const hasAfter = raw.afterBlockId !== undefined;
-        if (hasBefore === hasAfter) return invalidAt(index);
-        const found = anchorOf(index, hasBefore ? raw.beforeBlockId : raw.afterBlockId, referenceLine);
-        if (!found.ok) return found.refusal;
-        const anchor = found.anchor;
-        referenceLine = lineOfOffset(text, anchor.start);
-        const edit = insertBlocksEdit(text, anchor, hasBefore ? "before" : "after", markdown);
-        apply(edit);
-        keep.add(anchor.blockId);
-        resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
-        continue;
-      }
-      case "delete_block": {
-        const found = anchorOf(index, raw.blockId, referenceLine);
-        if (!found.ok) return found.refusal;
-        const anchor = found.anchor;
-        referenceLine = lineOfOffset(text, anchor.start);
-        const stale = guardOf(index, anchor, raw);
-        if (stale !== null) return stale;
-        const edit = removeBlockEdit(text, anchor);
-        apply(edit);
-        anchors.delete(anchor.blockId);
-        removed.add(anchor.blockId);
-        resolved.push({ ...operation, resolved: [edit] } as DocumentOperation);
-        continue;
-      }
-      case "move_block": {
-        const hasBefore = raw.beforeBlockId !== undefined;
-        const hasAfter = raw.afterBlockId !== undefined;
-        if (hasBefore === hasAfter) return invalidAt(index);
-        const found = anchorOf(index, raw.blockId, referenceLine);
-        if (!found.ok) return found.refusal;
-        const moving = found.anchor;
-        const destination = anchorOf(index, hasBefore ? raw.beforeBlockId : raw.afterBlockId, referenceLine);
-        if (!destination.ok) return destination.refusal;
-        if (destination.anchor.blockId === moving.blockId) return invalidAt(index);
-        const stale = guardOf(index, moving, raw);
-        if (stale !== null) return stale;
-        referenceLine = lineOfOffset(text, moving.start);
-        const chunk = blockChunk(text, moving);
-        const removal = removeBlockEdit(text, moving);
-        const destinationOffset = hasBefore ? destination.anchor.start : nextBlockStartOf(text, destination.anchor.end);
-        const afterRemoval =
-          destinationOffset >= removal.at + removal.remove ? destinationOffset - removal.remove : destinationOffset;
-        apply(removal);
-        const atEnd = afterRemoval >= text.length;
-        const lead = atEnd ? endSeparatorOf(text) : "";
-        const placement = { at: afterRemoval, remove: 0, text: atEnd ? `${lead}${chunk}` : `${chunk}\n` };
-        apply(placement);
-        moving.start = placement.at + lead.length;
-        moving.end = moving.start + chunk.length;
-        keep.add(moving.blockId);
-        resolved.push({ ...operation, resolved: [removal, placement] } as DocumentOperation);
-        continue;
-      }
-      default:
-        return invalidAt(index);
-    }
-  }
-
-  const keepAtLine = new Map<string, number>();
-  for (const blockId of keep) {
-    const anchor = anchors.get(blockId);
-    if (anchor === undefined) continue;
-    keepAtLine.set(blockId, lineOfOffset(text, anchor.start));
-  }
-  return { ok: true, value: { ops: resolved, hints: { keepAtLine, removed } } };
-}
 
 const htmlByFrameId = (scene: SceneAnyDocument): Map<string, string> => {
   const html = new Map<string, string>();
@@ -1409,245 +958,6 @@ const changedFrameHtml = (before: SceneAnyDocument, after: SceneAnyDocument): Fr
   }
   return changes;
 };
-
-type AttemptedBatch =
-  | {
-      ok: true;
-      content: DocumentDraftContent;
-      applied: number;
-      boxes: SceneNodeBox[];
-      violations: SceneViolation[];
-      frames: FrameHtmlChange[];
-      hints?: BlockHints;
-      ops?: DocumentOperation[];
-    }
-  | {
-      ok: false;
-      reason: string;
-      opIndex: number;
-      detail?: OperationRefusal["detail"];
-      currentHtmlDigest?: string;
-      artboard?: ArtboardOpRejection;
-    };
-
-function attemptBatch(
-  draft: OpenedDraftText,
-  ops: DocumentOperationsBatch,
-  anchors: readonly BlockRecord[],
-  htmlCompleteness?: boolean,
-): AttemptedBatch {
-  if (draft.scene === null) {
-    const batch = ops as DocumentOperation[];
-    const resolved = documentNeedsBlockLedger(batch)
-      ? resolveDocumentBatch({ text: draft.text, blocks: anchors, ops: batch })
-      : null;
-    if (resolved !== null && !resolved.ok)
-      return { ok: false, reason: resolved.reason, opIndex: resolved.opIndex, detail: resolved.detail };
-    const applied = applyDocumentOperations(
-      { formatVersion: draft.formatVersion, text: draft.text },
-      resolved === null ? batch : resolved.value.ops,
-    );
-    if (!applied.ok) return { ok: false, reason: applied.reason, opIndex: applied.opIndex, detail: applied.detail };
-    return {
-      ok: true,
-      content: { formatVersion: applied.value.formatVersion, text: applied.value.text },
-      applied: applied.value.applied,
-      boxes: [],
-      violations: [],
-      frames: [],
-      ...(resolved === null ? {} : { hints: resolved.value.hints, ops: resolved.value.ops }),
-    };
-  }
-  const before = draft.scene;
-  const sceneOperations = ops as SceneOperation[];
-  const applied = applySceneOperations(before, sceneOperations, {
-    htmlDigest: sceneArtboardDigest,
-    ...(htmlCompleteness === undefined ? {} : { htmlCompleteness }),
-  });
-  if (!applied.ok)
-    return {
-      ok: false,
-      reason: applied.reason,
-      opIndex: applied.opIndex,
-      ...(applied.detail.currentHtmlDigest === undefined
-        ? {}
-        : { currentHtmlDigest: applied.detail.currentHtmlDigest }),
-      ...(applied.detail.artboard === undefined ? {} : { artboard: applied.detail.artboard }),
-    };
-  return {
-    ok: true,
-    content: { formatVersion: applied.value.formatVersion, scene: applied.value.scene },
-    applied: applied.value.applied,
-    boxes: applied.value.boxes,
-    violations: applied.value.violations,
-    frames: changedFrameHtml(before, applied.value.scene),
-  };
-}
-
-function previousIndex(ledger: readonly BlockRecord[], text: string): StableBlock[] {
-  const scanned = documentBlocksFromText(text);
-  const live = ledger.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
-  const aligned = live.length === scanned.length && live.every((row, index) => row.ordinal === index);
-  return live.map((row, index) => ({
-    id: row.blockId,
-    kind: row.kind,
-    ordinal: index,
-    line: row.line,
-    endLine: row.endLine,
-    hash: row.hash,
-    content: aligned ? (scanned[index]?.content ?? "") : "",
-  }));
-}
-
-async function blockIndexFor(input: {
-  store: DocumentStore;
-  artifactId: string;
-  tabId: string;
-  previousText: string;
-  nextText: string;
-  seq: number;
-  rev: number;
-  now: Date;
-  hints?: BlockHints;
-}): Promise<BlockIndexResult> {
-  const ledger = (await input.store.readBlocks?.(input.artifactId, input.tabId)) ?? [];
-  const previous = previousIndex(ledger, input.previousText);
-  const pendingBefore = ledger
-    .filter((row) => row.deletedAt === null && row.kind === PENDING_KIND)
-    .map((row) => row.blockId);
-  const reconciled = reconcileBlocks(previous, documentBlocksFromText(input.nextText), input.hints);
-  const known = new Map(ledger.filter((row) => row.deletedAt === null).map((row) => [row.blockId, row] as const));
-  const preserved = new Map(previous.map((block) => [block.id, block] as const));
-  const live: BlockRecord[] = reconciled.blocks.map((block) => {
-    const row = known.get(block.id);
-    const unchanged = row !== undefined && row.hash === block.hash;
-    return {
-      artifactId: input.artifactId,
-      tabId: input.tabId,
-      blockId: block.id,
-      kind: block.kind,
-      ordinal: block.ordinal,
-      line: block.line,
-      endLine: block.endLine,
-      hash: block.hash,
-      seq: unchanged ? row.seq : input.seq,
-      rev: unchanged ? row.rev : input.rev,
-      meta: block.intent === undefined ? null : { intent: block.intent },
-      deletedAt: null,
-    };
-  });
-  const changed: ChangedBlock[] = live
-    .filter((row) => known.get(row.blockId)?.hash !== row.hash)
-    .map((row) => ({ id: row.blockId, line: row.line, endLine: row.endLine, hash: row.hash, rev: row.rev }));
-  const gone: BlockRecord[] = [];
-  for (const id of reconciled.deleted) {
-    const block = preserved.get(id);
-    if (block === undefined) continue;
-    gone.push({
-      artifactId: input.artifactId,
-      tabId: input.tabId,
-      blockId: block.id,
-      kind: block.kind,
-      ordinal: block.ordinal,
-      line: block.line,
-      endLine: block.endLine,
-      hash: block.hash,
-      seq: input.seq,
-      rev: input.rev,
-      meta: block.intent === undefined ? null : { intent: block.intent },
-      deletedAt: input.now,
-    });
-  }
-  const ended = pendingBefore.filter((id) => live.find((row) => row.blockId === id)?.kind !== PENDING_KIND);
-  return {
-    rows: [...live, ...gone],
-    changed,
-    deleted: gone.map((row) => row.blockId),
-    notices: ended.length === 0 ? [] : [{ code: "pending_ended", ids: ended }],
-  };
-}
-
-export type EnsureBlocksInput = { store: DocumentStore; artifactId: string; tabId?: string };
-
-async function liveBlockLedger(input: EnsureBlocksInput): Promise<DocumentResult<BlockRecord[]>> {
-  if (input.store.readBlocks === undefined) return fail("error", "block_index_unavailable");
-  const ensured = await ensureBlocks(input);
-  if (!ensured.ok) return ensured;
-  return ok(liveBlocks(ensured.value));
-}
-
-const liveBlocks = (rows: readonly BlockRecord[]): BlockRecord[] =>
-  rows.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
-
-function freshBlockRows(input: {
-  artifactId: string;
-  tabId: string;
-  text: string;
-  seq: number;
-  rev: number;
-}): BlockRecord[] {
-  return reconcileBlocks([], documentBlocksFromText(input.text)).blocks.map((block) => ({
-    artifactId: input.artifactId,
-    tabId: input.tabId,
-    blockId: block.id,
-    kind: block.kind,
-    ordinal: block.ordinal,
-    line: block.line,
-    endLine: block.endLine,
-    hash: block.hash,
-    seq: input.seq,
-    rev: input.rev,
-    meta: block.intent === undefined ? null : { intent: block.intent },
-    deletedAt: null,
-  }));
-}
-
-export async function ensureBlocks(input: EnsureBlocksInput): Promise<DocumentResult<BlockRecord[]>> {
-  const { store, artifactId } = input;
-  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
-  const artifact = await store.readArtifact(artifactId);
-  if (!artifact) return fail("not_found", "artifact_not_found");
-  const tab = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
-  if (!tab.ok) return tab;
-  const readLedger = async (): Promise<BlockRecord[]> => (await store.readBlocks?.(artifactId, tab.value.tabId)) ?? [];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const ledger = await readLedger();
-    if (liveBlocks(ledger).length > 0) return ok(ledger);
-    const draft = await store.readDraft(artifactId, tab.value.tabId);
-    if (!draft) return fail("not_found", "draft_not_found");
-    const content = draftContentOf(draft);
-    if (!content.ok) return content;
-    if (isDocContent(content.value))
-      return fail("validation", "version_mismatch", {
-        expectedFormatVersion: 1,
-        actualFormatVersion: 2,
-        ...(draft.seq === undefined ? {} : { currentSeq: draft.seq }),
-      });
-    if (isSceneContent(content.value)) return ok(ledger);
-    if (store.insertBlocks === undefined) return fail("error", "block_index_unavailable");
-    const seq = draft.seq;
-    const rows = freshBlockRows({
-      artifactId,
-      tabId: tab.value.tabId,
-      text: content.value.text,
-      seq,
-      rev: tab.value.publishedSeq > 0 ? tab.value.publishedSeq : seq,
-    });
-    if (rows.length === 0) return ok(ledger);
-    const { inserted } = await store.insertBlocks({
-      artifactId,
-      tabId: tab.value.tabId,
-      blocks: rows,
-      expectedSeq: seq,
-    });
-    if (!inserted) continue;
-    const stored = await readLedger();
-    if (liveBlocks(stored).length > 0) return ok(stored);
-  }
-  const current = await readLedger();
-  if (liveBlocks(current).length > 0) return ok(current);
-  return fail("concurrent_edit", "block_index_insert_raced");
-}
 
 export async function applyOperations(input: ApplyOperationsInput): Promise<DocumentResult<AppliedOperations>> {
   const { store, artifactStore, artifactId, authorKind, authorId, baseSeq, idempotencyKey, ops } = input;
@@ -1679,20 +989,18 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
   if (isOpenedDoc(draft))
     return fail("operation_rejected", "version_mismatch", {
       currentSeq: draft.seq,
-      expectedFormatVersion: 1,
+      expectedFormatVersion: 2,
       actualFormatVersion: 2,
     });
-  if (rendersScene(draft.kind) !== (draft.scene !== null)) return fail("error", "draft_state_invalid");
-  const guarded = draft.scene === null && fullyGuardedBatch(ops);
-  if (!guarded && baseSeq !== draft.seq)
+  if (!rendersScene(draft.kind)) return fail("validation", "wrong_kind");
+  if (baseSeq !== draft.seq)
     return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
-  let anchors: BlockRecord[] = [];
-  if (documentNeedsBlockLedger(ops) && draft.scene === null) {
-    const ledger = await liveBlockLedger({ store, artifactId, tabId });
-    if (!ledger.ok) return ledger;
-    anchors = ledger.value;
-  }
-  const applied = attemptBatch(draft, ops, anchors, input.htmlCompleteness);
+  const before = draft.scene;
+  const sceneOperations = ops as SceneOperation[];
+  const applied = applySceneOperations(before, sceneOperations, {
+    htmlDigest: sceneArtboardDigest,
+    ...(input.htmlCompleteness === undefined ? {} : { htmlCompleteness: input.htmlCompleteness }),
+  });
   const now = input.now ?? new Date();
   const seq = draft.seq + 1;
   const operation: OperationRecord = {
@@ -1702,7 +1010,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
     baseSeq,
     authorKind,
     authorId,
-    ops: applied.ok && applied.ops !== undefined ? applied.ops : ops,
+    ops: [...sceneOperations],
     result: applied.ok ? "applied" : "rejected",
     idempotencyKey,
     payloadDigest: fingerprint,
@@ -1713,31 +1021,13 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
         artifactId,
         tabId,
         seq,
-        formatVersion: applied.content.formatVersion,
-        state: applied.content,
+        formatVersion: applied.value.formatVersion,
+        state: { formatVersion: applied.value.formatVersion, scene: applied.value.scene },
         updatedByUserId: authorKind === "person" ? authorId : null,
         updatedAt: now,
       }
     : null;
-  const nextText =
-    applied.ok && !isSceneContent(applied.content) && !isDocContent(applied.content) && draft.scene === null
-      ? applied.content.text
-      : null;
-  const index: BlockIndexResult =
-    nextText === null
-      ? { rows: [], changed: [], deleted: [], notices: [] }
-      : await blockIndexFor({
-          store,
-          artifactId,
-          tabId,
-          previousText: draft.text,
-          nextText,
-          seq,
-          rev: draft.publishedSeq > 0 ? draft.publishedSeq : seq,
-          now,
-          hints: applied.ok ? applied.hints : undefined,
-        });
-  const committed = await store.commitOperation({ operation, draft: nextDraft, blocks: index.rows });
+  const committed = await store.commitOperation({ operation, draft: nextDraft });
   if (!committed.committed) {
     const raced = await store.readOperation(artifactId, idempotencyKey);
     if (raced) {
@@ -1746,213 +1036,31 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       return fail(
         "operation_rejected",
         raced.result === "applied" ? "request_payload_mismatch" : "replayed_rejection",
-        {
-          currentSeq: await liveSeqOr(raced.seq),
-        },
+        { currentSeq: await liveSeqOr(raced.seq) },
       );
     }
     const current = await store.readDraft(artifactId, tabId);
     return fail("concurrent_edit", "sequence_taken", { currentSeq: current?.seq ?? draft.seq });
   }
-  if (!applied.ok) {
-    const failure = applied.opIndex >= 0 ? ops[applied.opIndex] : undefined;
-    const blockFailure = isBlockOperation(failure);
+  if (!applied.ok)
     return fail("operation_rejected", applied.reason, {
       currentSeq: draft.seq,
       opIndex: applied.opIndex,
-      ...(blockFailure
-        ? {
-            blockId: applied.detail?.blockId,
-            currentHash: applied.detail?.currentHash,
-            currentRev: applied.detail?.currentRev,
-            nearest: applied.detail?.nearest,
-          }
-        : {}),
-      ...(applied.currentHtmlDigest === undefined ? {} : { currentHtmlDigest: applied.currentHtmlDigest }),
-      ...(applied.artboard === undefined ? {} : { artboard: applied.artboard }),
+      ...(applied.detail.currentHtmlDigest === undefined
+        ? {}
+        : { currentHtmlDigest: applied.detail.currentHtmlDigest }),
+      ...(applied.detail.artboard === undefined ? {} : { artboard: applied.detail.artboard }),
     });
-  }
-  if (nextText !== null && store.reanchorComments !== undefined) {
-    try {
-      await store.reanchorComments({
-        artifactId,
-        tabId,
-        text: nextText,
-        blocks: index.rows.filter((row) => row.deletedAt === null),
-      });
-    } catch (error) {
-      console.error(`comment reanchor failed for ${artifactId}`, error);
-    }
-  }
   if (input.notify !== false) announceApplied({ artifactId, tabId, seq, baseSeq, authorKind, authorId });
   return ok({
     artifactId,
     seq,
-    applied: applied.applied,
+    applied: applied.value.applied,
     replayed: false,
-    boxes: applied.boxes,
-    violations: applied.violations,
-    frames: applied.frames,
-    blocks: index.changed,
-    deletedBlocks: index.deleted,
-    notices: index.notices,
-  });
-}
-
-type CompletedReservationsSummary = { completed: string[]; withdrawn: string[]; remaining: string[] };
-
-export type CompleteReservationsInput = OpenDraftInput & {
-  authorKind: "agent" | "person";
-  authorId: string;
-  idempotencyKey: string;
-  plan: readonly string[];
-  requests: readonly ReservationRequest[];
-  notify?: boolean;
-};
-
-export type CompletedReservations = AppliedOperations & CompletedReservationsSummary;
-
-const remainingPlanIdsOf = (
-  plan: readonly string[],
-  rows: readonly BlockRecord[],
-  ended: ReadonlySet<string>,
-): string[] => {
-  const live = new Map(rows.map((row) => [row.blockId, row] as const));
-  const seen = new Set<string>();
-  const remaining: string[] = [];
-  for (const reservationId of plan) {
-    if (seen.has(reservationId) || ended.has(reservationId)) continue;
-    seen.add(reservationId);
-    const row = live.get(reservationId);
-    if (row === undefined || row.deletedAt !== null || row.kind !== PENDING_KIND) continue;
-    remaining.push(reservationId);
-  }
-  return remaining;
-};
-
-async function replayedReservations(
-  record: OperationRecord,
-  scope: { store: DocumentStore; artifactId: string; tabId: string; plan: readonly string[] },
-): Promise<CompletedReservations> {
-  const ops: unknown[] = Array.isArray(record.ops) ? (record.ops as unknown[]) : [];
-  const blockIdsOf = (op: string): string[] =>
-    ops
-      .filter((row): row is { op: string; blockId: string } => isRecord(row) && row.op === op)
-      .map((row) => row.blockId);
-  const completed = blockIdsOf("replace_block");
-  const withdrawn = blockIdsOf("delete_block");
-  const ledger = (await scope.store.readBlocks?.(scope.artifactId, scope.tabId)) ?? [];
-  return {
-    ...replayOf(record),
-    completed,
-    withdrawn,
-    remaining: remainingPlanIdsOf(scope.plan, ledger, new Set([...completed, ...withdrawn])),
-  };
-}
-
-export async function completeReservations(
-  input: CompleteReservationsInput,
-): Promise<DocumentResult<CompletedReservations>> {
-  const { store, artifactStore, artifactId, idempotencyKey } = input;
-  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
-  if (!isIdentifier(input.authorId)) return fail("validation", "author_id_required");
-  if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(input.authorKind))
-    return fail("validation", "unknown_author_kind");
-  if (!Array.isArray(input.plan)) return fail("validation", "reservation_plan_required");
-  if (!isIdentifier(idempotencyKey)) return fail("validation", "idempotency_key_required");
-  if (!Array.isArray(input.requests) || input.requests.length === 0)
-    return fail("validation", "reservation_requests_required");
-  const wantsDelivery = input.requests.some((request) => isReservationRequest(request) && request.op === "complete");
-  const wantsWithdrawal = input.requests.some((request) => isReservationRequest(request) && request.op === "withdraw");
-  if (!input.requests.every((request) => isReservationRequest(request)))
-    return fail("validation", "reservation_requests_invalid");
-  if (wantsDelivery && wantsWithdrawal) return fail("validation", "reservation_batch_has_one_author");
-  if (wantsDelivery && input.authorKind !== "agent") return fail("validation", "reservation_completion_is_agent_only");
-  if (wantsWithdrawal && input.authorKind !== "person")
-    return fail("validation", "reservation_withdrawal_is_editor_only");
-  const tabId = tabIdOf(input);
-  const fingerprint = operationDigest({
-    scope: "reservations",
-    tabId,
-    authorKind: input.authorKind,
-    authorId: input.authorId,
-    requests: input.requests,
-  });
-  const recorded = await store.readOperation(artifactId, idempotencyKey);
-  if (recorded) {
-    if ((recorded.tabId ?? MAIN_TAB_ID) !== tabId)
-      return fail("operation_rejected", "reservation_key_scope_mismatch", {
-        currentSeq: (await store.readDraft(artifactId, tabId))?.seq,
-      });
-    if ((recorded.payloadDigest ?? null) !== fingerprint)
-      return fail("operation_rejected", "request_payload_mismatch", {
-        currentSeq: (await store.readDraft(artifactId, tabId))?.seq,
-      });
-    if (recorded.result === "applied")
-      return ok(await replayedReservations(recorded, { store, artifactId, tabId, plan: input.plan }));
-    return fail("operation_rejected", "replayed_rejection", {
-      currentSeq: (await store.readDraft(artifactId, tabId))?.seq,
-    });
-  }
-  const opened = await openDraft({ store, artifactStore, artifactId, tabId, now: input.now });
-  if (!opened.ok) return opened;
-  if (isOpenedDoc(opened.value))
-    return fail("operation_rejected", "version_mismatch", {
-      currentSeq: opened.value.seq,
-      expectedFormatVersion: 1,
-      actualFormatVersion: 2,
-    });
-  if (opened.value.scene !== null) return fail("validation", "reservations_require_text_document");
-  const ensured = await ensureBlocks({ store, artifactId, tabId });
-  if (!ensured.ok) return ensured;
-  const liveRows = ensured.value.sort((left, right) => left.ordinal - right.ordinal);
-  const resolution = resolveReservations({
-    blocks: liveRows.map((row) => ({
-      id: row.blockId,
-      kind: row.kind,
-      hash: row.hash,
-      deleted: row.deletedAt !== null,
-    })),
-    plan: input.plan,
-    requests: input.requests,
-  });
-  if (!resolution.ok) {
-    const single = resolution.unavailable.length === 1 ? resolution.unavailable[0] : undefined;
-    const first = resolution.unavailable[0];
-    let reason = `reservation_${resolution.reason}`;
-    if (single !== undefined) reason = `reservation_${single.reason}`;
-    else if (resolution.unavailable.length > 1) reason = "reservation_unavailable";
-    return fail("operation_rejected", reason, {
-      blockId: resolution.reservationId ?? first?.reservationId,
-      ...(resolution.unavailable.length > 0 ? { unavailable: resolution.unavailable } : {}),
-    });
-  }
-  const applied = await applyOperations({
-    store,
-    artifactStore,
-    artifactId,
-    tabId,
-    authorKind: input.authorKind,
-    authorId: input.authorId,
-    baseSeq: opened.value.seq,
-    idempotencyKey,
-    ops: resolution.operations,
-    payloadFingerprint: fingerprint,
-    now: input.now,
-    ...(input.notify === undefined ? {} : { notify: input.notify }),
-  });
-  if (!applied.ok) return applied;
-  const endedIds = new Set(
-    resolution.operations
-      .filter((operation) => operation.op === "replace_block" || operation.op === "delete_block")
-      .map((operation) => operation.blockId),
-  );
-  const confirmed = (await store.readBlocks?.(artifactId, tabId)) ?? ensured.value;
-  return ok({
-    ...applied.value,
-    completed: resolution.operations.filter((operation) => operation.op === "replace_block").map((op) => op.blockId),
-    withdrawn: resolution.operations.filter((operation) => operation.op === "delete_block").map((op) => op.blockId),
-    remaining: remainingPlanIdsOf(input.plan, confirmed, endedIds),
+    boxes: applied.value.boxes,
+    violations: applied.value.violations,
+    frames: changedFrameHtml(before, applied.value.scene),
+    notices: [],
   });
 }
 
@@ -2018,221 +1126,6 @@ export async function applyOperationsAndFreeze(
   });
 }
 
-const SUGGESTION_ID_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
-const SUGGESTION_ID_LIMIT = 252;
-const SUGGESTION_ID_STRIDE = 7;
-const SUGGESTION_OPS = ["replace_block", "insert_blocks", "delete_block", "move_block"] as const;
-
-export type SuggestionOperation = DocumentOperation & { ifHash?: string };
-
-const suggestionIdOf = (): string => {
-  let id = "sg_";
-  while (id.length < 15) {
-    for (const byte of randomBytes(16)) {
-      if (byte >= SUGGESTION_ID_LIMIT) continue;
-      id += SUGGESTION_ID_ALPHABET[Math.floor(byte / SUGGESTION_ID_STRIDE)] as string;
-      if (id.length === 15) break;
-    }
-  }
-  return id;
-};
-
-export const suggestionBasis = (blocks: readonly { blockId: string; hash: string }[]): string =>
-  operationDigest(
-    [...blocks]
-      .sort((left, right) => (left.blockId < right.blockId ? -1 : left.blockId > right.blockId ? 1 : 0))
-      .map((block) => [block.blockId, block.hash]),
-  );
-
-export type SuggestOperationsInput = OpenDraftInput & {
-  authorKind: DocumentAuthorKind;
-  authorId: string;
-  baseSeq?: number;
-  ops: readonly SuggestionOperation[];
-};
-
-export async function suggestOperations(input: SuggestOperationsInput): Promise<DocumentResult<Suggested>> {
-  const { store, artifactId, authorKind, authorId, baseSeq, ops } = input;
-  if (!isIdentifier(artifactId)) return fail("validation", "artifact_id_required");
-  if (!isIdentifier(authorId)) return fail("validation", "author_id_required");
-  if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(authorKind))
-    return fail("validation", "unknown_author_kind");
-  if (baseSeq !== undefined && (!Number.isSafeInteger(baseSeq) || baseSeq < 0))
-    return fail("validation", "base_sequence_out_of_range");
-  if (!Array.isArray(ops) || ops.length === 0) return fail("validation", "operations_required");
-  if (store.insertSuggestion === undefined) return fail("error", "suggestion_store_unavailable");
-  const tabId = tabIdOf(input);
-  const proposed: { opIndex: number; blockId: string; ifHash: string; op: SuggestionOperation }[] = [];
-  for (const [opIndex, operation] of ops.entries()) {
-    const raw = operation as Record<string, unknown>;
-    const named = raw.op;
-    if (typeof named !== "string" || !(SUGGESTION_OPS as readonly string[]).includes(named))
-      return fail("validation", "suggestion_op_is_not_a_block_operation", { opIndex });
-    if (typeof raw.ifHash !== "string" || raw.ifHash.length === 0)
-      return fail("validation", "suggestion_op_needs_if_hash", { opIndex });
-    const anchor =
-      named === "insert_blocks"
-        ? typeof raw.afterBlockId === "string"
-          ? raw.afterBlockId
-          : raw.beforeBlockId
-        : raw.blockId;
-    if (typeof anchor !== "string" || anchor.length === 0)
-      return fail(
-        "validation",
-        named === "insert_blocks" ? "suggestion_insert_needs_an_anchor" : "suggestion_op_needs_block_id",
-        { opIndex },
-      );
-    proposed.push({ opIndex, blockId: anchor, ifHash: raw.ifHash, op: operation });
-  }
-  const opened = await openDraft({ store, artifactStore: input.artifactStore, artifactId, tabId, now: input.now });
-  if (!opened.ok) return opened;
-  if (isOpenedDoc(opened.value))
-    return fail("operation_rejected", "version_mismatch", {
-      currentSeq: opened.value.seq,
-      expectedFormatVersion: 1,
-      actualFormatVersion: 2,
-    });
-  if (opened.value.scene !== null) return fail("validation", "suggestions_need_a_markdown_document");
-  const ledger = await liveBlockLedger({ store, artifactId, tabId });
-  if (!ledger.ok) return ledger;
-  const live = new Map(liveBlocks(ledger.value).map((row) => [row.blockId, row]));
-  const targets: { blockId: string; hash: string }[] = [];
-  for (const entry of proposed) {
-    const row = live.get(entry.blockId);
-    if (row === undefined)
-      return fail("operation_rejected", "unknown_block", { opIndex: entry.opIndex, blockId: entry.blockId });
-    if (row.hash !== entry.ifHash)
-      return fail("operation_rejected", "stale_block", {
-        opIndex: entry.opIndex,
-        blockId: entry.blockId,
-        currentHash: row.hash,
-        currentRev: row.rev,
-      });
-    targets.push({ blockId: row.blockId, hash: row.hash });
-  }
-  const suggestion: SuggestionRecord = {
-    id: suggestionIdOf(),
-    artifactId,
-    tabId,
-    baseSeq: opened.value.seq,
-    baseRev: opened.value.publishedSeq,
-    authorKind,
-    authorId,
-    status: "open",
-    asOf: suggestionBasis(targets),
-    createdAt: input.now ?? new Date(),
-    decidedAt: null,
-    decidedBy: null,
-  };
-  const stored = await store.insertSuggestion({
-    suggestion,
-    ops: proposed.map((entry) => ({ suggestionId: suggestion.id, ...entry })),
-  });
-  if (!stored.inserted) return fail("concurrent_edit", "suggestion_not_stored");
-  return ok({
-    suggestionId: suggestion.id,
-    status: suggestion.status,
-    members: [...new Set(proposed.map((entry) => entry.blockId))],
-    asOf: suggestion.asOf,
-    createdAt: suggestion.createdAt,
-  });
-}
-
-export type ListSuggestionsInput = {
-  store: DocumentStore;
-  artifactId: string;
-  tabId?: string;
-  status?: SuggestionStatus;
-};
-
-export async function listSuggestions(input: ListSuggestionsInput): Promise<DocumentResult<ListedSuggestion[]>> {
-  if (!isIdentifier(input.artifactId)) return fail("validation", "artifact_id_required");
-  if (input.store.readSuggestions === undefined) return fail("error", "suggestion_store_unavailable");
-  if (input.tabId !== undefined && !isTabId(input.tabId)) return fail("validation", "tab_id_invalid");
-  if (input.status !== undefined && !(DOCUMENT_SUGGESTION_STATUSES as readonly string[]).includes(input.status))
-    return fail("validation", "unknown_suggestion_status");
-  return ok(await input.store.readSuggestions(input.artifactId, input.status, tabIdOf(input)));
-}
-
-export type DecideSuggestionInput = {
-  store: DocumentStore;
-  artifactStore: ArtifactStore;
-  suggestionId: string;
-  verdict: SuggestionVerdict;
-  asOf?: string;
-  authorKind: DocumentAuthorKind;
-  authorId: string;
-  now?: Date;
-};
-
-const SUGGESTION_VERDICTS = ["accept", "reject", "withdraw"] as const;
-
-const blocksOfTab = async (
-  store: DocumentStore,
-  artifactId: string,
-  tabId: string,
-): Promise<ReadonlySet<string> | null> => {
-  const ledger = await liveBlockLedger({ store, artifactId, tabId });
-  return ledger.ok ? new Set(liveBlocks(ledger.value).map((row) => row.blockId)) : null;
-};
-
-const statusOfVerdict = (verdict: SuggestionVerdict): SuggestionStatus =>
-  verdict === "accept" ? "accepted" : verdict === "reject" ? "rejected" : "withdrawn";
-
-export async function decideSuggestion(input: DecideSuggestionInput): Promise<DocumentResult<DecidedSuggestion>> {
-  const { store, suggestionId, verdict, authorKind, authorId } = input;
-  if (!isIdentifier(suggestionId)) return fail("validation", "suggestion_id_required");
-  if (!(SUGGESTION_VERDICTS as readonly string[]).includes(verdict)) return fail("validation", "unknown_verdict");
-  if (!isIdentifier(authorId)) return fail("validation", "author_id_required");
-  if (!(DOCUMENT_AUTHOR_KINDS as readonly string[]).includes(authorKind))
-    return fail("validation", "unknown_author_kind");
-  if (store.readSuggestion === undefined || store.decideSuggestion === undefined)
-    return fail("error", "suggestion_store_unavailable");
-  const found = await store.readSuggestion(suggestionId);
-  if (found === null) return fail("not_found", "suggestion_not_found");
-  if (found.status !== "open") return fail("validation", "suggestion_is_not_open");
-  if (input.asOf !== undefined && input.asOf !== found.asOf) return fail("concurrent_edit", "stale_suggestion");
-  const status = statusOfVerdict(verdict);
-  const decision = () =>
-    store.decideSuggestion === undefined
-      ? Promise.resolve(false)
-      : store.decideSuggestion({
-          suggestionId: found.id,
-          status,
-          decidedBy: authorId,
-          decidedAt: input.now ?? new Date(),
-        });
-  if (verdict !== "accept") {
-    if (!(await decision())) return fail("concurrent_edit", "suggestion_already_decided");
-    return ok({ suggestionId: found.id, status, applied: null });
-  }
-  const tabId = found.tabId ?? MAIN_TAB_ID;
-  const inTab = await blocksOfTab(store, found.artifactId, tabId);
-  const stray = found.ops.find((entry) => inTab?.has(entry.blockId) !== true);
-  if (stray !== undefined)
-    for (const other of await tabsOf(store, found.artifactId))
-      if (
-        other.tabId !== tabId &&
-        (await blocksOfTab(store, found.artifactId, other.tabId))?.has(stray.blockId) === true
-      )
-        return fail("validation", "suggestion_block_is_in_another_tab", { blockId: stray.blockId });
-  const applied = await applyOperations({
-    store,
-    artifactStore: input.artifactStore,
-    artifactId: found.artifactId,
-    tabId,
-    authorKind,
-    authorId,
-    baseSeq: found.baseSeq,
-    idempotencyKey: `suggestion-accept-${found.id}-${randomUUID()}`,
-    ops: [...found.ops].sort((left, right) => left.opIndex - right.opIndex).map((entry) => entry.op),
-    now: input.now,
-  });
-  if (!applied.ok) return applied;
-  if (!(await decision())) return fail("concurrent_edit", "suggestion_already_decided");
-  return ok({ suggestionId: found.id, status, applied: applied.value });
-}
-
 const unfrozen = (artifactId: string, publishedSeq: number, seq: number): DocumentResult<FreezeOutcome> =>
   ok({
     artifactId,
@@ -2283,16 +1176,13 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     return unfrozen(artifactId, publishedSeq, draftSeq);
   const state = draftContentOf(draft);
   if (!state.ok) return state;
-  if (!contentMatchesKind(kindOf(artifact), state.value)) return fail("error", "draft_state_invalid");
-  if (isDocContent(state.value))
+  if (!rendersScene(kindOf(artifact)) || !isSceneContent(state.value))
     return fail("validation", "version_mismatch", {
       currentSeq: draftSeq,
-      expectedFormatVersion: 1,
-      actualFormatVersion: 2,
+      expectedFormatVersion: 2,
+      actualFormatVersion: state.value.formatVersion,
     });
-  const bytes = isSceneContent(state.value)
-    ? sceneBytes(state.value.scene)
-    : canonicalBytes({ formatVersion: state.value.formatVersion, text: state.value.text });
+  const bytes = sceneBytes(state.value.scene);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const storageKey = newRevisionStorageKey();
   const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
@@ -2309,7 +1199,7 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
     sizeBytes: stored.value.sizeBytes,
     sha256,
     storageKey: stored.value.storageKey,
-    blockIndex: isSceneContent(state.value) ? sceneBlockIndex(state.value.scene) : indexBlocks(state.value.text),
+    blockIndex: sceneBlockIndex(state.value.scene),
     createdAt: now,
   };
   const committed = await store.commitSnapshot({
@@ -2353,9 +1243,6 @@ async function freeze(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>
   });
 }
 
-const replaceWholeDocument = (formatVersion: number, text: string) =>
-  applyDocumentOperations({ formatVersion, text: "" }, [{ op: "replace_document", text }]);
-
 const replaceWholeScene = (scene: Scene | SceneV2, replacement: Scene | SceneV2) =>
   applySceneOperations(scene, [{ op: "replace_scene", scene: replacement }], { htmlCompleteness: false });
 
@@ -2382,102 +1269,6 @@ const restored = (input: {
 const pendingChanges = (baseSeq: number, publishedSeq: number): DocumentFailure | null =>
   baseSeq > publishedSeq ? fail("concurrent_edit", "pending_changes", { currentSeq: baseSeq }) : null;
 
-async function restoreText(
-  input: RestoreDocumentInput,
-  tab: TabDocumentState,
-): Promise<DocumentResult<RestoredDocument>> {
-  const { store, artifactStore, artifactId, authorKind, authorId, idempotencyKey, text } = input;
-  if (typeof text !== "string") return fail("validation", "text_required");
-  const draft = await store.readDraft(artifactId, tab.tabId);
-  if (draft !== null) {
-    const content = draftContentOf(draft);
-    if (!content.ok) return content;
-    if (isDocContent(content.value))
-      return fail("operation_rejected", "version_mismatch", {
-        currentSeq: draft.seq,
-        expectedFormatVersion: 1,
-        actualFormatVersion: 2,
-      });
-  }
-  const publishedSeq = tab.publishedSeq;
-  const pending = pendingChanges(draft?.seq ?? publishedSeq, publishedSeq);
-  if (pending) return pending;
-  const baseSeq = draft?.seq ?? publishedSeq;
-  const seq = baseSeq + 1;
-  const formatVersion = draft?.formatVersion ?? tab.latestSnapshot?.formatVersion ?? DOCUMENT_FORMAT_VERSION;
-  if (!isSupportedDocumentFormatVersion(formatVersion))
-    return fail("validation", "unsupported_document_version", { formatVersion });
-  if (formatVersion !== DOCUMENT_FORMAT_VERSION)
-    return fail("operation_rejected", "version_mismatch", {
-      expectedFormatVersion: DOCUMENT_FORMAT_VERSION,
-      actualFormatVersion: formatVersion,
-      currentSeq: baseSeq,
-    });
-  const applied = replaceWholeDocument(formatVersion, text);
-  if (!applied.ok) return fail("operation_rejected", applied.reason, { currentSeq: baseSeq, opIndex: applied.opIndex });
-  const document = { formatVersion: applied.value.formatVersion, text: applied.value.text };
-  const bytes = canonicalBytes(document);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const storageKey = newRevisionStorageKey();
-  const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
-  if (!stored.ok) return fail(storageKind(stored.kind), stored.reason);
-  const now = input.now ?? new Date();
-  const revision: SnapshotRecord = {
-    artifactId,
-    tabId: tab.tabId,
-    formatVersion: document.formatVersion,
-    seqFrom: seq,
-    seqTo: seq,
-    sizeBytes: stored.value.sizeBytes,
-    sha256,
-    storageKey: stored.value.storageKey,
-    blockIndex: indexBlocks(document.text),
-    createdAt: now,
-  };
-  const operation: OperationRecord = {
-    artifactId,
-    tabId: tab.tabId,
-    seq,
-    baseSeq,
-    authorKind,
-    authorId,
-    ops: [{ op: "replace_document", text }],
-    result: "applied",
-    idempotencyKey,
-    createdAt: now,
-  };
-  const nextDraft: DraftRecord = {
-    artifactId,
-    tabId: tab.tabId,
-    seq,
-    formatVersion: document.formatVersion,
-    state: { formatVersion: document.formatVersion, text: document.text },
-    updatedByUserId: authorKind === "person" ? authorId : null,
-    updatedAt: now,
-  };
-  const committed = await store.commitSnapshot({
-    revision,
-    expectedPublishedSeq: publishedSeq,
-    expectedDraftSeq: baseSeq,
-    operation,
-    draft: nextDraft,
-  });
-  if (!committed.committed || committed.revisionId === null || committed.revisionNumber === null) {
-    const current = await store.readDraft(artifactId, tab.tabId);
-    return fail("concurrent_edit", "snapshot_raced", { currentSeq: current?.seq ?? baseSeq });
-  }
-  return ok(
-    restored({
-      artifactId,
-      seq,
-      revision,
-      revisionId: committed.revisionId,
-      revisionNumber: committed.revisionNumber,
-      sha256,
-    }),
-  );
-}
-
 async function restoreScene(
   input: RestoreDocumentInput,
   tab: TabDocumentState,
@@ -2494,10 +1285,9 @@ async function restoreScene(
   if (isOpenedDoc(current))
     return fail("operation_rejected", "version_mismatch", {
       currentSeq: current.seq,
-      expectedFormatVersion: 1,
+      expectedFormatVersion: 2,
       actualFormatVersion: 2,
     });
-  if (current.scene === null) return fail("error", "draft_state_invalid");
   const publishedSeq = tab.publishedSeq;
   const pending = pendingChanges(current.seq, publishedSeq);
   if (pending) return pending;
@@ -2593,7 +1383,7 @@ export async function restoreDocument(input: RestoreDocumentInput): Promise<Docu
   if (!resolved.ok) return resolved;
   if (!rendersScene(kindOf(artifact)))
     return fail("operation_rejected", "version_mismatch", {
-      expectedFormatVersion: DOC_FORMAT_VERSION,
+      expectedFormatVersion: DOCUMENT_FORMAT_VERSION,
       actualFormatVersion: DOCUMENT_FORMAT_VERSION,
     });
   return restoreScene(input, resolved.value);

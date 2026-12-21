@@ -24,11 +24,7 @@ import {
 } from "../domain/generation/model.ts";
 import { readVersionedDocument } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
-import { withoutPendingBlocks } from "@artiflow/domain/document-export";
-import { documentBlocks } from "@artiflow/domain/document-operations";
-import { blockHash } from "@artiflow/domain/document-blocks";
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
-import type { ShareableBlock } from "@artiflow/domain/generation-projection";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import {
   hashLinkToken,
@@ -46,7 +42,6 @@ import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scen
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
-import { renderShareMarkdown } from "../viewer/views/markdown.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -73,18 +68,6 @@ type GenerationLiveResult = GenerationResult<GenerationLiveSnapshot>;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const publicBlocksOf = (text: string): readonly ShareableBlock[] =>
-  documentBlocks(text).map((block, ordinal) => ({
-    blockId: block.id,
-    kind: block.kind,
-    ordinal,
-    line: block.line,
-    endLine: block.endLine,
-    hash: blockHash(block.content),
-    rev: 0,
-    origin: "shared",
-  }));
-
 const redactPublicSnapshot = (snapshot: GenerationLiveSnapshot): GenerationLiveSnapshot => {
   if (snapshot.generation === null) return { ...snapshot, announcement: null };
   return {
@@ -106,20 +89,16 @@ const publicMarkdownFallbackOf = (snapshot: GenerationLiveSnapshot) => {
   const generation = snapshot.generation;
   const view = snapshot.shareable;
   if (generation === null || view === null || view.kind !== "doc") return null;
-  if ("doc" in view && view.formatVersion === 2) {
-    const projected = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: view.doc }, generation.reservations);
-    if (projected === null) return null;
-    return {
-      kind: "doc" as const,
-      formatVersion: 2 as const,
-      doc: projected.doc,
-      text: projectMarkdown(projected).markdown,
-      blocks: [],
-    };
-  }
-  if (typeof view.text !== "string") return null;
-  const text = withoutPendingBlocks(view.text);
-  return null;
+  if (!("doc" in view)) return null;
+  const projected = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: view.doc }, generation.reservations);
+  if (projected === null) return null;
+  return {
+    kind: "doc" as const,
+    formatVersion: 2 as const,
+    doc: projected.doc,
+    text: projectMarkdown(projected).markdown,
+    blocks: [],
+  };
 };
 
 const publicCanvasShareableOf = (snapshot: GenerationLiveSnapshot) => {
@@ -706,7 +685,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       );
     }
     if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    if (shareable.formatVersion === 2 && "doc" in shareable) {
+    if ("doc" in shareable) {
       const selectedResult = {
         ok: true as const,
         tabId,
@@ -741,16 +720,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         liveJsonHeaders,
       );
     }
-    return c.json(
-      {
-        progressSeq: snapshot.value.progressSeq,
-        shareableSeq: snapshot.value.shareableSeq,
-        current,
-        html: renderShareMarkdown(shareable.text),
-      },
-      200,
-      liveJsonHeaders,
-    );
+    return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
   });
 
   app.get("/api/share/:token/generation/events", async (c: Context) => {

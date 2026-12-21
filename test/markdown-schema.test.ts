@@ -38,7 +38,7 @@ test("artifact kind is a defaulted, database-checked enum", () => {
   const stored = [...(/CHECK \("kind" in \(([^)]*)\)\)/.exec(latestCheck.sql)?.[1] ?? "").matchAll(/'([^']+)'/g)].map(
     (match) => match[1],
   );
-  assert.deepEqual(stored, [...ARTIFACT_KINDS, "legacy-markdown"], "the database check keeps the historical tombstone beside the registry kinds");
+  assert.deepEqual(stored, [...ARTIFACT_KINDS], "the database check enforces exactly the registry kinds");
   assert.equal(DEFAULT_ARTIFACT_KIND, "html");
   const kind = columnsOf("artifacts").get("kind");
   assert.ok(kind, "artifacts.kind exists");

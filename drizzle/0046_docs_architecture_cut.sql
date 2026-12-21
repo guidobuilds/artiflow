@@ -86,20 +86,15 @@ ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_incarnation
 ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_restoredFrom_check" TO "documentVersions_restoredFrom_check";--> statement-breakpoint
 DROP TABLE "documentConversionMaps";--> statement-breakpoint
 ALTER TABLE "artifacts" DROP CONSTRAINT "artifacts_kind_check";--> statement-breakpoint
-UPDATE "artifacts" SET "kind" = 'doc' WHERE "kind" = 'markdown' AND (EXISTS (SELECT 1 FROM "documentDrafts" d WHERE d."artifactId" = "artifacts"."id" AND d."formatVersion" = 2) OR EXISTS (SELECT 1 FROM "artifactRevisions" r WHERE r."artifactId" = "artifacts"."id" AND r."formatVersion" = 2));--> statement-breakpoint
-UPDATE "artifacts" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
-ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in ('html', 'doc', 'canvas', 'deck', 'legacy-markdown'));--> statement-breakpoint
+ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in ('html', 'doc', 'canvas', 'deck')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "artifactRevisions" ALTER COLUMN "formatVersion" SET DEFAULT 2;--> statement-breakpoint
 ALTER TABLE "documentDrafts" ALTER COLUMN "formatVersion" SET DEFAULT 2;--> statement-breakpoint
 ALTER TABLE "generationSessions" DROP CONSTRAINT "generationSessions_kind_check";--> statement-breakpoint
 ALTER TABLE "generationBatches" DROP CONSTRAINT "generationBatches_kind_check";--> statement-breakpoint
 ALTER TABLE "artifactEditAnnouncements" DROP CONSTRAINT "artifactEditAnnouncements_kind_check";--> statement-breakpoint
-UPDATE "generationSessions" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
-UPDATE "generationBatches" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
-UPDATE "artifactEditAnnouncements" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
-ALTER TABLE "generationSessions" ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in ('doc', 'canvas', 'legacy-markdown'));--> statement-breakpoint
-ALTER TABLE "generationBatches" ADD CONSTRAINT "generationBatches_kind_check" CHECK ("kind" in ('doc', 'canvas', 'legacy-markdown'));--> statement-breakpoint
-ALTER TABLE "artifactEditAnnouncements" ADD CONSTRAINT "artifactEditAnnouncements_kind_check" CHECK ("kind" in ('doc', 'canvas', 'legacy-markdown'));--> statement-breakpoint
+ALTER TABLE "generationSessions" ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in ('doc', 'canvas')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "generationBatches" ADD CONSTRAINT "generationBatches_kind_check" CHECK ("kind" in ('doc', 'canvas')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "artifactEditAnnouncements" ADD CONSTRAINT "artifactEditAnnouncements_kind_check" CHECK ("kind" in ('doc', 'canvas')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";--> statement-breakpoint
 UPDATE "artifactComments" SET "anchor" = jsonb_set("anchor", '{kind}', '"doc"') WHERE "anchor" ->> 'kind' = 'doc-v2';--> statement-breakpoint
 ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')) NOT VALID;--> statement-breakpoint

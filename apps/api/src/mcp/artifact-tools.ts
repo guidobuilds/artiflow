@@ -6,7 +6,7 @@ import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artboards.ts";
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
-import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
+import { markdownViewerPage } from "../viewer/views/markdown.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
 import { readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
@@ -17,7 +17,6 @@ import type {
   DocSuggestionHandlers,
   DocWriteTransport,
 } from "@artiflow/mcp-server/doc-tools";
-import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
 import { deliverableAsset } from "../routes/assets.ts";
@@ -95,21 +94,13 @@ export function createArtifactTools(options: {
       }
       return images;
     },
-    documentPdf: async ({ text, title, doc, resolveImage }) => {
+    documentPdf: async ({ title, doc, resolveImage }) => {
       try {
-        if (doc !== undefined) {
-          const { pdf } = await renderDocumentPdf(printer, {
-            document: doc,
-            title,
-            ...(resolveImage === undefined ? {} : { resolveImage }),
-          });
-          return { ok: true as const, pdf };
-        }
-        const pdf = await renderDocumentExport({
-          text,
-          format: "pdf",
+        if (doc === undefined) return { ok: false as const, error: "validation" as const, reason: "pdf_document_invalid" };
+        const { pdf } = await renderDocumentPdf(printer, {
+          document: doc,
           title,
-          pdfRenderer: async (html) => (await printer.print(html)).pdf,
+          ...(resolveImage === undefined ? {} : { resolveImage }),
         });
         return { ok: true as const, pdf };
       } catch (error) {
@@ -154,7 +145,5 @@ export function createArtifactTools(options: {
         sha256,
       }).html;
     },
-    markdownDocument: ({ text, revisionNumber, sha256 }) =>
-      markdownViewerPage(renderMarkdownFragment(text), "none", { plan: { kind: "none" }, revisionNumber, sha256 }).html,
   });
 }

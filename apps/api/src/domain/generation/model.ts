@@ -1,11 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { DocDocument } from "@artiflow/domain/doc";
-import type {
-  GenerationProjectionRefusal,
-  ShareableDocument,
-  ShareableScene,
-} from "@artiflow/domain/generation-projection";
+import type { GenerationProjectionRefusal, ShareableScene } from "@artiflow/domain/generation-projection";
 
 import { MAIN_TAB_ID, isTabId, operationDigest } from "../documents/service.ts";
 
@@ -33,7 +29,6 @@ export const GENERATION_APPEND_MAX_ITEMS = 20;
 export const GENERATION_PLAN_MAX_RESERVATIONS = 100;
 export const GENERATION_TITLE_MAX_CHARS = 200;
 export const GENERATION_IDEMPOTENCY_KEY_MAX_CHARS = 200;
-export const GENERATION_PENDING_MARKER = "> [!pending]";
 export const CANVAS_INITIAL_PAGE_ID = "page-1";
 export const CANVAS_INITIAL_PAGE_NAME = "Page 1";
 export const CANVAS_FRAME_ID_PATTERN = /^frm_[0-9a-f]{8}$/;
@@ -115,10 +110,10 @@ export type GenerationOutline = {
   entries: readonly GenerationReservationRequest[];
 };
 
-export type GenerationShareable = ShareableDocument | ShareableDoc | ShareableScene;
+export type GenerationShareable = ShareableDoc | ShareableScene;
 
 export const isShareableDoc = (shareable: GenerationShareable): shareable is ShareableDoc =>
-  !("text" in shareable) && !("scene" in shareable) && shareable.formatVersion === 2 && "doc" in shareable;
+  !("scene" in shareable) && shareable.formatVersion === 2 && "doc" in shareable;
 
 export type GenerationSessionRecord = {
   id: string;

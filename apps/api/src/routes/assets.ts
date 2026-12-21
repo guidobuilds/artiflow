@@ -35,7 +35,6 @@ import {
   type NormalizedLink,
 } from "./public-access.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import { withoutPendingBlocks } from "@artiflow/domain/document-export";
 import { verifyPreviewAssetToken } from "./preview-token.ts";
 
 type AssetsAuth = ReturnType<typeof createAuth>;
@@ -179,8 +178,6 @@ const publicGenerationDigests = (row: GenerationShareableRow, artifactId: string
       for (const digest of docAssetDigests(content)) digests.add(digest);
     return digests;
   }
-  if (typeof record.text === "string")
-    for (const digest of assetIdsInPublicText(withoutPendingBlocks(record.text), artifactId)) digests.add(digest);
   return digests;
 };
 
@@ -200,8 +197,6 @@ export async function collectPublicAssetDigests(input: {
     if (!result.ok) continue;
     if (result.formatVersion === 2 && result.doc !== undefined) {
       for (const digest of docAssetDigests(result.doc)) digests.add(digest);
-    } else if (result.formatVersion === 1 && result.text !== undefined) {
-      for (const digest of assetIdsInPublicText(result.text, artifactId)) digests.add(digest);
     } else if (result.bytes !== undefined) {
       const scene = decodeSceneBytes(result.bytes);
       if (scene !== null) for (const digest of sceneAssetIdsOf(scene, artifactId)) digests.add(digest);

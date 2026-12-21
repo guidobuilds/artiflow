@@ -6,12 +6,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { ARTIFACT_TOOL_NAMES, DOCUMENT_TOOL_NAMES, SCENE_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import {
   type McpBackend,
-  type McpDocumentApplied,
   type McpGenerationBatch,
   type McpGenerationSnapshot,
   type McpGenerationUpdateResult,
@@ -21,15 +19,8 @@ import {
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { applyOperations, openDraft } from "../apps/api/src/domain/documents/service.ts";
 import {
-  applyOperations,
-  completeReservations,
-  ensureBlocks,
-  openDraft,
-  type BlockRecord,
-} from "../apps/api/src/domain/documents/service.ts";
-import {
-  deliverGenerationDocument,
   deliverGenerationScene,
   type GenerationDeliveryFailure,
   type GenerationDeliveryResult,
@@ -110,47 +101,6 @@ const updateOk = async (
     }),
     "update generation",
   );
-
-const liveLedgerOf = async (world: World, artifactId: string, tabId = "main"): Promise<BlockRecord[]> => {
-  const ensured = await ensureBlocks({ store: world.ports.documents, artifactId, tabId });
-  assert.equal(ensured.ok, true, ensured.ok ? "" : ensured.reason);
-  if (!ensured.ok) assert.fail("unreachable");
-  return ensured.value.filter((row) => row.deletedAt === null).sort((a, b) => a.ordinal - b.ordinal);
-};
-
-const draftTextOf = async (world: World, artifactId: string): Promise<string> => {
-  const opened = await openDraft({
-    store: world.ports.documents,
-    artifactStore: world.ports.artifactStore,
-    artifactId,
-    now: NOW,
-  });
-  assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
-  if (!opened.ok) assert.fail("unreachable");
-  if ("doc" in opened.value) assert.fail("expected a text draft");
-  return opened.value.text;
-};
-
-const humanApply = async (
-  world: World,
-  artifactId: string,
-  ops: DocumentOperation[],
-  key: string,
-  baseSeq: number,
-): Promise<void> => {
-  const applied = await applyOperations({
-    store: world.ports.documents,
-    artifactStore: world.ports.artifactStore,
-    artifactId,
-    authorKind: "person",
-    authorId: OWNER,
-    baseSeq,
-    idempotencyKey: key,
-    ops,
-    now: NOW,
-  });
-  assert.equal(applied.ok, true, applied.ok ? "" : applied.reason);
-};
 
 const artifactRevisionState = (world: World, artifactId: string) => {
   const artifact = world.documents.artifacts.get(artifactId);

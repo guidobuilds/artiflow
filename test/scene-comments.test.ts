@@ -29,11 +29,9 @@ import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-s
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   applyOperations,
-  ensureBlocks,
   openDraft,
   type ArtifactDocumentState,
   type DocumentStore,
-  type BlockRecord,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
@@ -103,7 +101,6 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
     createdAt: NOW,
   };
   const drafts = new Map<string, DraftRecord>();
-  const blocks = new Map<string, BlockRecord>();
   const operations: OperationRecord[] = [];
   const store: DocumentStore = {
     readArtifact: async (artifactId: string): Promise<ArtifactDocumentState> => ({
@@ -135,13 +132,6 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
     },
     readOperation: async (_artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> =>
       operations.find((row) => row.idempotencyKey === idempotencyKey) ?? null,
-    readBlocks: async (artifactId: string): Promise<BlockRecord[]> =>
-      [...blocks.values()].filter((row) => row.artifactId === artifactId),
-    insertBlocks: async (input): Promise<{ inserted: boolean }> => {
-      if (drafts.get(input.artifactId)?.seq !== input.expectedSeq) return { inserted: false };
-      for (const block of input.blocks) blocks.set(block.blockId, block);
-      return { inserted: true };
-    },
     readSnapshotAtOrBefore: async (_artifactId: string, seq: number) => (seq >= revision.seqTo ? revision : null),
     readAppliedOperations: async (): Promise<OperationRecord[]> => [],
     commitOperation: async ({ operation, draft }): Promise<{ committed: boolean }> => {
@@ -497,7 +487,7 @@ const mcpComments = (
   world: ReturnType<typeof workspace>,
   artifactId = CANVAS_ID,
   kind = "canvas",
-  tabs: Readonly<Record<string, string>> = {},
+  _tabs: Readonly<Record<string, string>> = {},
 ) => {
   const comments: McpCommentRow[] = [];
   const backend = {
@@ -509,41 +499,6 @@ const mcpComments = (
       access: "owner",
       deletedAt: null,
     }),
-    documentOpen: async (
-      _userId: string,
-      _artifactId: string,
-      tabId?: string,
-    ): Promise<
-      | { ok: true; value: { artifactId: string; kind: string; seq: number; text: string } }
-      | { ok: false; kind: string; reason: string }
-    > => {
-      const tabText = tabId === undefined ? undefined : tabs[tabId];
-      if (tabText !== undefined) return { ok: true, value: { artifactId, kind, seq: 1, text: tabText } };
-      if (tabId !== undefined) return { ok: false, kind: "validation", reason: "unknown_tab" };
-      const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
-      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
-      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
-      return { ok: true, value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text } };
-    },
-    documentBlocks: async () => {
-      const rows = await ensureBlocks({ store: world.store, artifactId });
-      if (!rows.ok) return { ok: false as const, kind: rows.kind, reason: rows.reason };
-      return {
-        ok: true as const,
-        value: rows.value.map((row) => ({
-          blockId: row.blockId,
-          kind: row.kind,
-          ordinal: row.ordinal,
-          line: row.line,
-          endLine: row.endLine,
-          hash: row.hash,
-          seq: row.seq,
-          rev: row.rev,
-          intent: row.meta?.intent ?? null,
-          deleted: row.deletedAt !== null,
-        })),
-      };
-    },
     getRevisionBytes: async (input: { storageKey: string; maxBytes: number }) => {
       const stored = world.driver.objects.get(input.storageKey);
       return stored === undefined

@@ -9,7 +9,6 @@ import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts"
 import {
   MAIN_TAB_ID,
   type ArtifactDocumentState,
-  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
@@ -62,7 +61,6 @@ export class MemoryDocumentWorld {
   readonly artifacts = new Map<string, FakeArtifact>();
   readonly revisions: FakeRevision[] = [];
   readonly drafts = new Map<string, DraftRecord>();
-  readonly blockRows = new Map<string, BlockRecord>();
   readonly operations: OperationRecord[] = [];
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -85,16 +83,6 @@ export class MemoryDocumentWorld {
 
   draftKey(artifactId: string, tabId = MAIN_TAB_ID): string {
     return `${artifactId}\u0000${tabId}`;
-  }
-
-  blockKey(artifactId: string, tabId: string, blockId: string): string {
-    return `${artifactId}\u0000${tabId}\u0000${blockId}`;
-  }
-
-  liveBlocks(artifactId: string, tabId = MAIN_TAB_ID): BlockRecord[] {
-    return [...this.blockRows.values()]
-      .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN_TAB_ID) === tabId && row.deletedAt === null)
-      .sort((left, right) => left.ordinal - right.ordinal);
   }
 
   draftText(artifactId: string, tabId = MAIN_TAB_ID): string {
@@ -132,22 +120,6 @@ export class MemoryDocumentWorld {
       async readOperation(id: string, idempotencyKey: string) {
         return world.operations.find((row) => row.artifactId === id && row.idempotencyKey === idempotencyKey) ?? null;
       },
-      async readBlocks(id: string, tabId = MAIN_TAB_ID) {
-        return [...world.blockRows.values()].filter(
-          (row) => row.artifactId === id && (row.tabId ?? MAIN_TAB_ID) === tabId,
-        );
-      },
-      insertBlocks(input) {
-        return world.serial(async () => {
-          const tabId = input.tabId ?? MAIN_TAB_ID;
-          const draft = world.drafts.get(world.draftKey(input.artifactId, tabId));
-          if ((draft?.seq ?? 0) !== input.expectedSeq) return { inserted: false };
-          if (world.liveBlocks(input.artifactId, tabId).length > 0) return { inserted: false };
-          for (const row of input.blocks)
-            world.blockRows.set(world.blockKey(input.artifactId, tabId, row.blockId), row);
-          return { inserted: true };
-        });
-      },
       async readSnapshotAtOrBefore(id: string, seq: number, tabId = MAIN_TAB_ID) {
         const row = world.revisions
           .filter((entry) => entry.artifactId === id && (entry.tabId ?? MAIN_TAB_ID) === tabId && entry.seqTo <= seq)
@@ -181,20 +153,6 @@ export class MemoryDocumentWorld {
           world.operations.push(input.operation);
           if (input.draft)
             world.drafts.set(world.draftKey(input.draft.artifactId, input.draft.tabId ?? MAIN_TAB_ID), input.draft);
-          if (input.blocks !== undefined && input.blocks.length > 0) {
-            const tabId = input.operation.tabId ?? MAIN_TAB_ID;
-            const touched = new Set(input.blocks.map((block) => block.blockId));
-            for (const [key, row] of world.blockRows.entries()) {
-              if (
-                row.artifactId === input.operation.artifactId &&
-                (row.tabId ?? MAIN_TAB_ID) === tabId &&
-                touched.has(row.blockId)
-              )
-                world.blockRows.delete(key);
-            }
-            for (const row of input.blocks)
-              world.blockRows.set(world.blockKey(row.artifactId, row.tabId ?? tabId, row.blockId), row);
-          }
           return { committed: true };
         });
       },
@@ -276,8 +234,6 @@ export class MemoryDocumentWorld {
         world.revisions.push(...revisions);
         for (const key of world.drafts.keys())
           if (key.startsWith(`${input.artifactId}\u0000`)) world.drafts.delete(key);
-        for (const [key, row] of world.blockRows.entries())
-          if (row.artifactId === input.artifactId) world.blockRows.delete(key);
         const operations = world.operations.filter((row) => row.artifactId !== input.artifactId);
         world.operations.length = 0;
         world.operations.push(...operations);

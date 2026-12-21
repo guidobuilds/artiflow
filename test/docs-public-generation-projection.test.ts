@@ -5,7 +5,6 @@ import { validateDocState, type DocState } from "@artiflow/domain/doc";
 
 import { publicGenerationDocumentOf } from "../apps/api/src/routes/public-access.ts";
 import type { GenerationReservation } from "../apps/api/src/domain/generation/model.ts";
-import type { BlockRecord } from "../apps/api/src/domain/documents/service.ts";
 
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const HEADING = nodeId(1);
@@ -96,24 +95,4 @@ test("public generation fails closed when the session manifest cannot be validat
     },
   });
   assert.equal(projected, null);
-});
-
-const block = (
-  blockId: string,
-  kind: BlockRecord["kind"],
-  ordinal: number,
-  line: number,
-  endLine: number,
-): BlockRecord => ({
-  artifactId: "artifact",
-  tabId: "main",
-  blockId,
-  kind,
-  ordinal,
-  line,
-  endLine,
-  hash: "0".repeat(16),
-  seq: 0,
-  rev: 1,
-  deletedAt: null,
 });

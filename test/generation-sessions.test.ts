@@ -2,18 +2,15 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { DOCUMENT_FORMAT_VERSION } from "@artiflow/domain/document-operations";
+import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/domain/documents/constants.ts";
 import { SCENE_FORMAT_VERSION, canonicalScene, readScene } from "@artiflow/domain/scene";
 
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
   MAIN_TAB_ID,
   applyOperations,
-  completeReservations,
-  ensureBlocks,
   onOperationsApplied,
   type ArtifactDocumentState,
-  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
@@ -52,11 +49,6 @@ import type {
   GenerationSessionOutcome,
   GenerationStore,
 } from "../apps/api/src/domain/generation/store.ts";
-import {
-  projectGenerationShareable,
-  shareableBaseOf,
-  withdrawShareableReservation,
-} from "../apps/api/src/domain/generation/shareable.ts";
 import { memoryDriver, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER = "owner-a";
@@ -79,7 +71,6 @@ class MemoryDocumentWorld {
   readonly artifacts = new Map<string, FakeArtifact>();
   readonly revisions: FakeRevision[] = [];
   readonly drafts = new Map<string, DraftRecord>();
-  readonly blockRows = new Map<string, BlockRecord>();
   readonly operations: OperationRecord[] = [];
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -102,24 +93,6 @@ class MemoryDocumentWorld {
 
   draftKey(artifactId: string, tabId = MAIN_TAB_ID): string {
     return `${artifactId}\u0000${tabId}`;
-  }
-
-  blockKey(artifactId: string, tabId: string, blockId: string): string {
-    return `${artifactId}\u0000${tabId}\u0000${blockId}`;
-  }
-
-  liveBlocks(artifactId: string, tabId = MAIN_TAB_ID): BlockRecord[] {
-    return [...this.blockRows.values()]
-      .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN_TAB_ID) === tabId && row.deletedAt === null)
-      .sort((left, right) => left.ordinal - right.ordinal);
-  }
-
-  draftText(artifactId: string, tabId = MAIN_TAB_ID): string {
-    const draft = this.drafts.get(this.draftKey(artifactId, tabId));
-    assert.ok(draft, "the draft exists");
-    const state = draft.state as { text?: string };
-    assert.equal(typeof state.text, "string");
-    return state.text as string;
   }
 
   documentStore(): DocumentStore {
@@ -148,22 +121,6 @@ class MemoryDocumentWorld {
       },
       async readOperation(id: string, idempotencyKey: string) {
         return world.operations.find((row) => row.artifactId === id && row.idempotencyKey === idempotencyKey) ?? null;
-      },
-      async readBlocks(id: string, tabId = MAIN_TAB_ID) {
-        return [...world.blockRows.values()].filter(
-          (row) => row.artifactId === id && (row.tabId ?? MAIN_TAB_ID) === tabId,
-        );
-      },
-      insertBlocks(input) {
-        return world.serial(async () => {
-          const tabId = input.tabId ?? MAIN_TAB_ID;
-          const draft = world.drafts.get(world.draftKey(input.artifactId, tabId));
-          if ((draft?.seq ?? 0) !== input.expectedSeq) return { inserted: false };
-          if (world.liveBlocks(input.artifactId, tabId).length > 0) return { inserted: false };
-          for (const row of input.blocks)
-            world.blockRows.set(world.blockKey(input.artifactId, tabId, row.blockId), row);
-          return { inserted: true };
-        });
       },
       async readSnapshotAtOrBefore(id: string, seq: number, tabId = MAIN_TAB_ID) {
         const row = world.revisions
@@ -198,20 +155,6 @@ class MemoryDocumentWorld {
           world.operations.push(input.operation);
           if (input.draft)
             world.drafts.set(world.draftKey(input.draft.artifactId, input.draft.tabId ?? MAIN_TAB_ID), input.draft);
-          if (input.blocks !== undefined && input.blocks.length > 0) {
-            const tabId = input.operation.tabId ?? MAIN_TAB_ID;
-            const touched = new Set(input.blocks.map((block) => block.blockId));
-            for (const [key, row] of world.blockRows.entries()) {
-              if (
-                row.artifactId === input.operation.artifactId &&
-                (row.tabId ?? MAIN_TAB_ID) === tabId &&
-                touched.has(row.blockId)
-              )
-                world.blockRows.delete(key);
-            }
-            for (const row of input.blocks)
-              world.blockRows.set(world.blockKey(row.artifactId, row.tabId ?? tabId, row.blockId), row);
-          }
           return { committed: true };
         });
       },
@@ -293,8 +236,6 @@ class MemoryDocumentWorld {
         world.revisions.push(...revisions);
         for (const key of world.drafts.keys())
           if (key.startsWith(`${input.artifactId}\u0000`)) world.drafts.delete(key);
-        for (const [key, row] of world.blockRows.entries())
-          if (row.artifactId === input.artifactId) world.blockRows.delete(key);
         const operations = world.operations.filter((row) => row.artifactId !== input.artifactId);
         world.operations.length = 0;
         world.operations.push(...operations);
@@ -645,13 +586,6 @@ const runUpdateOk = async (
   extra: { ownerId?: string; idempotencyKey?: string; expectedProgressSeq?: number } = {},
 ): Promise<GenerationUpdateValue> => valueOf(await runUpdate(world, target, mutation, extra), "update generation");
 
-const liveLedgerOf = async (world: World, artifactId: string): Promise<BlockRecord[]> => {
-  const ensured = await ensureBlocks({ store: world.ports.documents, artifactId, tabId: MAIN_TAB_ID });
-  assert.equal(ensured.ok, true, ensured.ok ? "" : ensured.reason);
-  if (!ensured.ok) assert.fail("unreachable");
-  return ensured.value.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal);
-};
-
 const reservationOf = (snapshot: GenerationSnapshot, index: number): GenerationReservation => {
   const reservation = snapshot.reservations[index];
   assert.ok(reservation, `reservation ${index} exists`);
@@ -676,13 +610,6 @@ const storedSession = (world: World, sessionId: string): GenerationSessionRecord
   assert.ok(session, "session exists");
   return session;
 };
-
-const expectDraftUnchanged = (world: World, artifactId: string, expectedText: string, expectedSeq: number) => {
-  assert.equal(world.documents.draftText(artifactId), expectedText);
-  assert.equal(world.documents.drafts.get(world.documents.draftKey(artifactId))?.seq, expectedSeq);
-};
-
-
 
 test("create canvas builds a valid minimal scene and plans outline ids with optional placement", async () => {
   const world = createWorld();

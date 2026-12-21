@@ -114,6 +114,8 @@ async function persistRevision(
   if (!artifactId) return fail("validation", "artifact_id_required_for_expected_revision");
   const state = await getCurrentState(database.db, artifactId, ownerId);
   if (!state.ok) return fail(state.kind === "concurrent_commit" ? "conflict" : state.kind, state.reason);
+  if (!(ARTIFACT_KINDS as readonly string[]).includes(state.value.kind))
+    return fail("validation", "unknown_artifact_kind");
   if (kind !== undefined && state.value.kind !== kind) return fail("conflict", "kind_mismatch");
   const advanced = await setRevisionCas(database.db, {
     artifactId,
@@ -159,6 +161,8 @@ async function publishRefusal(input: {
     const state = await getCurrentState(database.db, artifactId, ownerId);
     existing = state.ok ? state.value.kind : undefined;
   }
+  if (existing !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(existing))
+    return fail("validation", "unknown_artifact_kind");
   if (kind === "doc" || existing === "doc") return fail("validation", "document_kind_requires_document_tools");
   if (kind !== undefined && existing !== undefined && existing !== kind) return fail("conflict", "kind_mismatch");
   const publishKind = kind ?? existing;

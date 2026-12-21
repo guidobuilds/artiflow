@@ -2441,7 +2441,7 @@
         },
         "artifactEditAnnouncements_kind_check": {
           "name": "artifactEditAnnouncements_kind_check",
-          "value": "\"kind\" in ('doc', 'canvas', 'legacy-markdown')"
+          "value": "\"kind\" in ('doc', 'canvas')"
         },
         "artifactEditAnnouncements_target_object_check": {
           "name": "artifactEditAnnouncements_target_object_check",
@@ -3188,7 +3188,7 @@
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",
-          "value": "\"kind\" in ('html', 'doc', 'canvas', 'deck', 'legacy-markdown')"
+          "value": "\"kind\" in ('html', 'doc', 'canvas', 'deck')"
         },
         "artifacts_publishedSeq_check": {
           "name": "artifacts_publishedSeq_check",
@@ -3250,172 +3250,6 @@
         "assets_contentType_check": {
           "name": "assets_contentType_check",
           "value": "\"contentType\" in ('image/png', 'image/jpeg', 'image/webp', 'image/gif')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.documentBlocks": {
-      "name": "documentBlocks",
-      "schema": "",
-      "columns": {
-        "artifactId": {
-          "name": "artifactId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tabId": {
-          "name": "tabId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'main'"
-        },
-        "blockId": {
-          "name": "blockId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ordinal": {
-          "name": "ordinal",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line": {
-          "name": "line",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "endLine": {
-          "name": "endLine",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hash": {
-          "name": "hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rev": {
-          "name": "rev",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "meta": {
-          "name": "meta",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletedAt": {
-          "name": "deletedAt",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "documentBlocks_artifactId_tabId_line_idx": {
-          "name": "documentBlocks_artifactId_tabId_line_idx",
-          "columns": [
-            {
-              "expression": "artifactId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tabId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "line",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "documentBlocks_artifactId_artifacts_id_fk": {
-          "name": "documentBlocks_artifactId_artifacts_id_fk",
-          "tableFrom": "documentBlocks",
-          "tableTo": "artifacts",
-          "columnsFrom": [
-            "artifactId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "documentBlocks_artifactId_tabId_blockId_pk": {
-          "name": "documentBlocks_artifactId_tabId_blockId_pk",
-          "columns": [
-            "artifactId",
-            "tabId",
-            "blockId"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "documentBlocks_blockId_check": {
-          "name": "documentBlocks_blockId_check",
-          "value": "\"blockId\" ~ '^b_[0-9a-f]{8}$'"
-        },
-        "documentBlocks_hash_check": {
-          "name": "documentBlocks_hash_check",
-          "value": "\"hash\" ~ '^[0-9a-f]{16}$'"
-        },
-        "documentBlocks_line_check": {
-          "name": "documentBlocks_line_check",
-          "value": "\"line\" >= 1"
-        },
-        "documentBlocks_endLine_check": {
-          "name": "documentBlocks_endLine_check",
-          "value": "\"endLine\" >= \"line\""
-        },
-        "documentBlocks_ordinal_check": {
-          "name": "documentBlocks_ordinal_check",
-          "value": "\"ordinal\" >= 0"
-        },
-        "documentBlocks_seq_check": {
-          "name": "documentBlocks_seq_check",
-          "value": "\"seq\" >= 0"
-        },
-        "documentBlocks_rev_check": {
-          "name": "documentBlocks_rev_check",
-          "value": "\"rev\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -3782,238 +3616,6 @@
         "documentOperations_doc_provenance_check": {
           "name": "documentOperations_doc_provenance_check",
           "value": "not (jsonb_typeof(\"ops\") = 'object' and coalesce(\"ops\" ->> 'opFormat', '') = 'doc') or (\"surface\" is not null and \"transactionId\" is not null and \"sessionId\" is not null and \"incarnation\" is not null and \"payloadDigest\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.documentSuggestionOps": {
-      "name": "documentSuggestionOps",
-      "schema": "",
-      "columns": {
-        "suggestionId": {
-          "name": "suggestionId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "opIndex": {
-          "name": "opIndex",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "blockId": {
-          "name": "blockId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ifHash": {
-          "name": "ifHash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "op": {
-          "name": "op",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "documentSuggestionOps_suggestionId_documentSuggestions_id_fk": {
-          "name": "documentSuggestionOps_suggestionId_documentSuggestions_id_fk",
-          "tableFrom": "documentSuggestionOps",
-          "tableTo": "documentSuggestions",
-          "columnsFrom": [
-            "suggestionId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "documentSuggestionOps_suggestionId_opIndex_pk": {
-          "name": "documentSuggestionOps_suggestionId_opIndex_pk",
-          "columns": [
-            "suggestionId",
-            "opIndex"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "documentSuggestionOps_opIndex_check": {
-          "name": "documentSuggestionOps_opIndex_check",
-          "value": "\"opIndex\" >= 0"
-        },
-        "documentSuggestionOps_blockId_check": {
-          "name": "documentSuggestionOps_blockId_check",
-          "value": "\"blockId\" ~ '^b_[0-9a-f]{8}$'"
-        },
-        "documentSuggestionOps_ifHash_check": {
-          "name": "documentSuggestionOps_ifHash_check",
-          "value": "\"ifHash\" ~ '^[0-9a-f]{16}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.documentSuggestions": {
-      "name": "documentSuggestions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "artifactId": {
-          "name": "artifactId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tabId": {
-          "name": "tabId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'main'"
-        },
-        "baseSeq": {
-          "name": "baseSeq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "baseRev": {
-          "name": "baseRev",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "authorKind": {
-          "name": "authorKind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "authorId": {
-          "name": "authorId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "asOf": {
-          "name": "asOf",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "createdAt": {
-          "name": "createdAt",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "decidedAt": {
-          "name": "decidedAt",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decidedBy": {
-          "name": "decidedBy",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "documentSuggestions_artifactId_tabId_status_idx": {
-          "name": "documentSuggestions_artifactId_tabId_status_idx",
-          "columns": [
-            {
-              "expression": "artifactId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tabId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "documentSuggestions_artifactId_artifacts_id_fk": {
-          "name": "documentSuggestions_artifactId_artifacts_id_fk",
-          "tableFrom": "documentSuggestions",
-          "tableTo": "artifacts",
-          "columnsFrom": [
-            "artifactId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "documentSuggestions_id_check": {
-          "name": "documentSuggestions_id_check",
-          "value": "\"id\" ~ '^sg_[0-9a-z]{12}$'"
-        },
-        "documentSuggestions_baseSeq_check": {
-          "name": "documentSuggestions_baseSeq_check",
-          "value": "\"baseSeq\" >= 0"
-        },
-        "documentSuggestions_baseRev_check": {
-          "name": "documentSuggestions_baseRev_check",
-          "value": "\"baseRev\" >= 0"
-        },
-        "documentSuggestions_authorKind_check": {
-          "name": "documentSuggestions_authorKind_check",
-          "value": "\"authorKind\" in ('person', 'agent')"
-        },
-        "documentSuggestions_status_check": {
-          "name": "documentSuggestions_status_check",
-          "value": "\"status\" in ('open', 'accepted', 'rejected', 'withdrawn')"
-        },
-        "documentSuggestions_asOf_check": {
-          "name": "documentSuggestions_asOf_check",
-          "value": "\"asOf\" ~ '^[0-9a-f]{64}$'"
         }
       },
       "isRLSEnabled": false
@@ -5674,7 +5276,7 @@
         },
         "generationBatches_kind_check": {
           "name": "generationBatches_kind_check",
-          "value": "\"kind\" in ('doc', 'canvas', 'legacy-markdown')"
+          "value": "\"kind\" in ('doc', 'canvas')"
         },
         "generationBatches_status_check": {
           "name": "generationBatches_status_check",
@@ -6087,7 +5689,7 @@
         },
         "generationSessions_kind_check": {
           "name": "generationSessions_kind_check",
-          "value": "\"kind\" in ('doc', 'canvas', 'legacy-markdown')"
+          "value": "\"kind\" in ('doc', 'canvas')"
         },
         "generationSessions_status_check": {
           "name": "generationSessions_status_check",

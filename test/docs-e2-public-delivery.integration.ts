@@ -22,7 +22,7 @@ import { loadConfig } from "../apps/api/src/config.ts";
 import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { applyOperationsAndFreeze, createTab } from "../apps/api/src/domain/documents/service.ts";
+import { createTab } from "../apps/api/src/domain/documents/service.ts";
 import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
 import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
@@ -122,20 +122,6 @@ const insertComment = async (artifactId: string, tabId: string | null, body: str
   });
 };
 
-const seedMarkdown = async (title: string, text: string) => {
-  const written = await writeArtifact({
-    database,
-    artifactStore: store,
-    ownerId: owner.userId,
-    bytes: textBytes(text),
-    title,
-    kind: "doc",
-  });
-  assert.equal(written.ok, true, JSON.stringify(written));
-  if (!written.ok) assert.fail("unreachable");
-  return written.value;
-};
-
 type V2Block = Record<string, unknown>;
 
 const paragraph = (id: string, content: unknown[]): V2Block => ({
@@ -185,7 +171,7 @@ const insertV2Revision = async (input: {
   if (input.position === 0) {
     await database.pool.query(
       `insert into "artifacts" ("id","ownerId","title","kind","observedSizeBytes","publishedSeq")
-       values ($1,$2,$3,'markdown',$4,1)`,
+       values ($1,$2,$3,'doc',$4,1)`,
       [input.artifactId, owner.userId, input.title, bytes.length],
     );
   }
@@ -338,26 +324,32 @@ test(
   "explicit tabs isolate pages, comments, downloads and old links never widen",
   { skip: SKIP, timeout: 120_000 },
   async () => {
-    const documents = drizzleDocumentStore(database);
-    const mainText = "# Main\n\nMain public paragraph.\n\n> [!pending] SECRET-V1-NOTE\n";
-    const seeded = await seedMarkdown("Tabs document", mainText);
-    const artifactId = seeded.artifactId;
-    const tab = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
-    assert.equal(tab.ok, true, JSON.stringify(tab));
-    const notasText = "# Notas\n\nNotas secret paragraph.\n";
-    const saveTab = await applyOperationsAndFreeze({
-      store: documents,
-      artifactStore: store,
+    const artifactId = randomUUID();
+    const mainState = stateOf([
+      heading(node(100), 1, "Main"),
+      paragraph(node(101), [textNode("Main public paragraph.")]),
+      paragraph(node(102), [textNode("[!pending] SECRET-V1-NOTE")]),
+    ]);
+    const seeded = await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "Tabs document",
+      state: mainState,
+      position: 0,
+    });
+    await seedV2Draft(artifactId, "main", mainState);
+    const notasState = stateOf([
+      heading(node(200), 1, "Notas"),
+      paragraph(node(201), [textNode("Notas secret paragraph.")]),
+    ]);
+    await insertV2Revision({
       artifactId,
       tabId: "notas",
-      authorKind: "person",
-      authorId: owner.userId,
-      baseSeq: 0,
-      idempotencyKey: `notas-${randomUUID()}`,
-      ops: [{ op: "replace_document", text: notasText }],
-      now: new Date(),
+      title: "Notas",
+      state: notasState,
+      position: 1,
     });
-    assert.equal(saveTab.ok, true, JSON.stringify(saveTab));
+    await seedV2Draft(artifactId, "notas", notasState);
     await insertComment(artifactId, null, "MAIN-COMMENT");
     await insertComment(artifactId, "notas", "NOTAS-COMMENT");
 
@@ -528,7 +520,7 @@ test(
     await seedV2Draft(artifactId, "notas", notasState);
     await database.pool.query(
       `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","currentIntent","plan","progressSeq","shareableSeq","shareable")
-       values ($1,$2,$3,'main','markdown','active','working',$4::jsonb,$5::jsonb,1,1,$6::jsonb)`,
+       values ($1,$2,$3,'main','doc','active','working',$4::jsonb,$5::jsonb,1,1,$6::jsonb)`,
       [
         randomUUID(),
         artifactId,
@@ -697,19 +689,30 @@ test(
   { skip: SKIP, timeout: 120_000 },
   async () => {
     const documents = drizzleDocumentStore(database);
-    const seeded = await seedMarkdown("Stream document", "# Stream\n\nInitial.\n");
-    const artifactId = seeded.artifactId;
+    const artifactId = randomUUID();
+    const streamState = stateOf([
+      heading(node(300), 1, "Stream"),
+      paragraph(node(301), [textNode("Initial.")]),
+    ]);
+    await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "Stream document",
+      state: streamState,
+      position: 0,
+    });
+    await seedV2Draft(artifactId, "main", streamState);
     const tab = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
     assert.equal(tab.ok, true);
     const link = await createLink(artifactId, { tabs: ["main", "notas"] });
     await database.pool.query(
       `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","plan","progressSeq","shareableSeq","shareable")
-       values ($1,$2,$3,'main','markdown','active','working','[]'::jsonb,1,1,$4::jsonb)`,
+       values ($1,$2,$3,'main','doc','active','working','[]'::jsonb,1,1,$4::jsonb)`,
       [
         randomUUID(),
         artifactId,
         owner.userId,
-        JSON.stringify({ formatVersion: 1, text: "# Stream\n\nInitial.\n", blocks: [] }),
+        JSON.stringify({ formatVersion: 2, doc: streamState.doc }),
       ],
     );
     const controller = new AbortController();
@@ -731,7 +734,16 @@ test(
     assert.equal(reduced.status, 200);
     await database.pool.query(
       `update "generationSessions" set "progressSeq" = 2, "shareable" = $1::jsonb where "artifactId" = $2 and "tabId" = 'main'`,
-      [JSON.stringify({ formatVersion: 1, text: "# Stream\n\nSECRET-LATE-EVENT\n", blocks: [] }), artifactId],
+      [
+        JSON.stringify({
+          formatVersion: 2,
+          doc: stateOf([
+            heading(node(300), 1, "Stream"),
+            paragraph(node(301), [textNode("SECRET-LATE-EVENT")]),
+          ]).doc,
+        }),
+        artifactId,
+      ],
     );
     const deadline = Date.now() + 4000;
     let closed = false;

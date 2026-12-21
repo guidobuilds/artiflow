@@ -15,9 +15,8 @@ import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
-import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
-import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { applyOperationsAndFreeze } from "../apps/api/src/domain/documents/service.ts";
+import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { accessPage, NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
@@ -35,7 +34,28 @@ const ENV_READY = Boolean(DATABASE_URL) && S3_VARS.every((name) => process.env[n
 const SKIP = ENV_READY ? false : "DATABASE_URL or S3 missing; run with a disposable loopback environment";
 const LINK_PAGE = accessPage({ reason: "link" });
 const DB_PREFIX = "artiflow_e2_live_test_";
-const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const node = (n: number): string => `n_${n.toString(16).padStart(32, "0")}`;
+const paragraph = (id: string, text: string) => ({
+  type: "paragraph",
+  attrs: { nodeId: id },
+  content: [{ type: "text", text }],
+});
+const heading = (id: string, text: string) => ({
+  type: "heading",
+  attrs: { nodeId: id, level: 1 },
+  content: [{ type: "text", text }],
+});
+const stateOf = (content: unknown[]): DocState => {
+  const validated = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
+  });
+  assert.equal(validated.ok, true, JSON.stringify(validated));
+  if (!validated.ok) assert.fail("unreachable");
+  return validated.value;
+};
 
 type Owner = { cookie: string; userId: string; email: string };
 type Reply = { status: number; text: string; json: Record<string, unknown> | null; headers: Headers };
@@ -133,39 +153,32 @@ test(
   async () => {
     const origin = loadConfig(process.env).publicOrigin;
     const mutation = { origin, "content-type": "application/json" };
-    const initialText = "# Untitled document\n";
-    const seeded = await writeArtifact({
+    const initialState = stateOf([heading(node(1), "Untitled document")]);
+    const seeded = await createDocArtifact({
       database,
       artifactStore: store,
       ownerId: owner.userId,
-      bytes: new TextEncoder().encode(initialText),
       title: "Untitled document",
-      kind: "doc",
+      state: initialState,
     });
     assert.equal(seeded.ok, true, JSON.stringify(seeded));
     if (!seeded.ok) return;
     const artifactId = seeded.value.artifactId;
     const revisionId = seeded.value.revisionId;
-    const documents = drizzleDocumentStore(database);
-    const save = async (baseSeq: number, text: string) => {
-      const applied = await applyOperationsAndFreeze({
-        store: documents,
-        artifactStore: store,
-        artifactId,
-        authorKind: "person",
-        authorId: owner.userId,
-        baseSeq,
-        idempotencyKey: `e2-live-${randomUUID()}`,
-        ops: [{ op: "replace_document", text }],
-        now: new Date(),
-      });
-      assert.equal(applied.ok, true, JSON.stringify(applied));
-      if (!applied.ok) assert.fail("unreachable");
-      assert.equal(applied.value.publish, "pending", "the edit stays below both freeze thresholds");
-      return applied.value.seq;
+    const save = async (baseSeq: number, state: DocState) => {
+      const nextSeq = baseSeq + 1;
+      await database.pool.query(
+        `update "documentDrafts" set seq = $3, state = $4::jsonb, "updatedByUserId" = $5, "updatedAt" = now()
+         where "artifactId" = $1 and "tabId" = 'main'`,
+        [artifactId, "main", nextSeq, JSON.stringify(state), owner.userId],
+      );
+      return nextSeq;
     };
-    const firstDraft = "# Untitled document\n\nFirst saved draft paragraph.\n";
-    const seq = await save(0, firstDraft);
+    const firstState = stateOf([
+      heading(node(1), "Untitled document"),
+      paragraph(node(2), "First saved draft paragraph."),
+    ]);
+    const seq = await save(0, firstState);
     const created = await read(
       `/api/artifacts/${artifactId}/links`,
       { method: "POST", headers: mutation, body: "{}" },
@@ -192,13 +205,17 @@ test(
       "sha256",
       "sizeBytes",
     ]);
-    assert.equal(meta.json?.kind, "markdown");
+    assert.equal(meta.json?.kind, "doc");
     assert.equal(meta.json?.revisionNumber, 1);
-    assert.equal(meta.json?.sha256, sha(firstDraft), "meta reports the digest of the rendered draft");
-    assert.notEqual(meta.json?.sha256, sha(initialText), "not the stale frozen revision digest");
+    assert.equal(meta.json?.sha256, sha(canonicalDocBytes(firstState)), "meta reports the digest of the rendered draft");
+    assert.notEqual(meta.json?.sha256, sha(canonicalDocBytes(initialState)), "not the stale frozen revision digest");
 
-    const secondDraft = `${firstDraft}\nSecond saved draft.\n`;
-    await save(seq, secondDraft);
+    const secondState = stateOf([
+      heading(node(1), "Untitled document"),
+      paragraph(node(2), "First saved draft paragraph."),
+      paragraph(node(3), "Second saved draft."),
+    ]);
+    await save(seq, secondState);
     const metaAfter = await read(`/share/${token}?meta=1`);
     assert.notEqual(metaAfter.json?.sha256, meta.json?.sha256, "an already-open visit sees a new change token");
     const pageAfter = await read(`/share/${token}`);
@@ -234,7 +251,7 @@ test(
     assert.equal(pinnedPage.text.includes("Second saved draft."), false, "the pin keeps its revision");
     const pinnedMeta = await read(`/share/${pinnedToken}?meta=1`);
     assert.equal(pinnedMeta.json?.pinned, true);
-    assert.equal(pinnedMeta.json?.sha256, sha(initialText), "pinned meta keeps the frozen revision digest");
+    assert.equal(pinnedMeta.json?.sha256, sha(canonicalDocBytes(initialState)), "pinned meta keeps the frozen revision digest");
     const livePage = await read(`/share/${token}`);
     assert.equal(livePage.text.includes("Title after pin"), true, "the live link follows the newest title");
 

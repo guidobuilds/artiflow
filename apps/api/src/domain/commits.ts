@@ -232,6 +232,8 @@ export async function setRevisionCas(
     const artifact = owned[0];
     if (!artifact) return fail("not_found", "artifact_not_visible_to_owner");
     if (artifact.deletedAt) return fail("gone", "artifact_deleted");
+    if (!(ARTIFACT_KINDS as readonly string[]).includes(artifact.kind))
+      return fail("validation", "unknown_artifact_kind");
     const drafts = await tx
       .select({ formatVersion: documentDrafts.formatVersion, state: documentDrafts.state })
       .from(documentDrafts)

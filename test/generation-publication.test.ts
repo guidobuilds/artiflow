@@ -20,43 +20,8 @@ import {
   applyOperationsAndFreeze,
   freezeIfDue,
   openDraft,
-  type ApplyOperationsAndFreezeInput,
 } from "../apps/api/src/domain/documents/service.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
-
-const HUMAN_TEXT = "# Plan\n\nA-edicion-humana.\n";
-const HUMAN_MARKER = "A-edicion-humana.";
-const AGENT_MARKER = "B-lote-agente.";
-const INTERVAL_COMBINED_TEXT = "# Plan\n\nA-edicion-humana.\n\nRelleno 1.\n\nB-lote-agente.";
-
-const humanApply = async (world: ReturnType<typeof createGenerationWorld>) =>
-  applyOperationsAndFreeze({
-    store: world.documents,
-    artifactStore: world.store,
-    artifactId: world.artifactId,
-    authorKind: "person",
-    authorId: HUMAN_ID,
-    baseSeq: 0,
-    idempotencyKey: "human-draft",
-    ops: [{ op: "replace_document", text: HUMAN_TEXT }],
-    now: NOW,
-  });
-
-const agentBatch = async (
-  world: ReturnType<typeof createGenerationWorld>,
-  input: { baseSeq: number; idempotencyKey: string; ops: ApplyOperationsAndFreezeInput["ops"]; now?: Date },
-) =>
-  applyOperationsAndFreeze({
-    store: world.documents,
-    artifactStore: world.store,
-    artifactId: world.artifactId,
-    authorKind: "agent",
-    authorId: AGENT_ID,
-    baseSeq: input.baseSeq,
-    idempotencyKey: input.idempotencyKey,
-    ops: input.ops,
-    ...(input.now === undefined ? {} : { now: input.now }),
-  });
 
 const freezeOf = async (world: ReturnType<typeof createGenerationWorld>, now?: Date) =>
   freezeIfDue({

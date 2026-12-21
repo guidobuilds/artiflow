@@ -38,7 +38,6 @@ import {
   renderDocMarkdown,
   renderDocPlainText,
 } from "@artiflow/domain/doc-export";
-import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
 import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
@@ -68,12 +67,7 @@ import { commentThreads } from "../viewer/model.ts";
 import { liveLinkBanner, pinnedLinkBanner } from "../viewer/revisions.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
-import {
-  markdownView,
-  renderShareMarkdown,
-  type DeliveryDownload,
-  type DeliveryTab,
-} from "../viewer/views/markdown.ts";
+import { markdownView, type DeliveryDownload, type DeliveryTab } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
@@ -1042,15 +1036,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (!result.ok) return versionRefusal(c, result);
     const title = link.title === null || link.title.trim().length === 0 ? "document" : link.title;
     const publicPdf = async (): Promise<Uint8Array> => {
-      if (result.formatVersion === 1) {
-        return renderDocumentExport({
-          text: result.text ?? "",
-          format: "pdf",
-          title,
-          pdfRenderer: async (html) => (await printer.print(html)).pdf,
-        });
-      }
-      if (result.doc === undefined) throw new Error("v2 public document missing");
+      if (result.doc === undefined) throw new Error("public document missing");
       const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
       const allowedAssets = await collectPublicAssetDigests({
         db,
@@ -1145,18 +1131,16 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       } else if (format.data === "markdown") {
         bytes = new TextEncoder().encode(renderDocMarkdown(sanitized));
       }
-    } else {
-      bytes = await renderDocumentExport({
-        text: result.text ?? "",
-        format: format.data,
-        title,
-        ...(lang === undefined ? {} : { lang }),
-      });
     }
     if (bytes === null) {
-      if (result.formatVersion === 2 && format.data !== "html")
+      if (format.data !== "html")
         return c.json(
-          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: 2, format: format.data },
+          {
+            error: "version_mismatch",
+            expectedFormatVersion: 2,
+            actualFormatVersion: result.formatVersion,
+            format: format.data,
+          },
           409,
           publicHeaders,
         );
@@ -1310,10 +1294,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (rendersDoc(link.kind)) {
       let fragment: string | null = null;
       let source: string | null = null;
-      if (result.formatVersion === 1) {
-        source = result.text ?? "";
-        fragment = renderShareMarkdown(source);
-      } else if (result.formatVersion === 2 && result.doc !== undefined) {
+      if (result.formatVersion === 2 && result.doc !== undefined) {
         const renderOptions = await publicRenderOptionsOf(deps, link, token, tabId, result);
         const rendered = renderDocReading(result.doc, {
           mode: "screen",
@@ -1647,16 +1628,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (rendersDoc(link.kind)) {
       let fragment: string | null = null;
       let source: string | null = null;
-      if (result.formatVersion === 1) {
-        source = result.text ?? "";
-        const digests = new Set(assetIdsInPublicText(source, link.artifactId));
-        const token = createPreviewAssetToken(previewSecret, {
-          artifactId: link.artifactId,
-          linkId: previewLinkId,
-          digests: [...digests],
-        });
-        fragment = rewritePreviewAssetUrls(renderShareMarkdown(source), link.artifactId, token, digests);
-      } else if (result.formatVersion === 2 && result.doc !== undefined) {
+      if (result.formatVersion === 2 && result.doc !== undefined) {
         const digests = docAssetDigests(result.doc);
         const token = createPreviewAssetToken(previewSecret, {
           artifactId: link.artifactId,

@@ -35,7 +35,6 @@ import {
 import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
-  DOCUMENT_SUGGESTION_STATUSES,
   DOCUMENT_CONTEXT_MAX_CHARS,
   DOCUMENT_PROTECTION_ACTIONS,
   DOCUMENT_REQUEST_KEY_MAX_CHARS,
@@ -57,7 +56,6 @@ export { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND };
 export {
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_AUTHOR_KINDS,
-  DOCUMENT_SUGGESTION_STATUSES,
   DOCUMENT_CONTEXT_MAX_CHARS,
   DOCUMENT_PROTECTION_ACTIONS,
   DOCUMENT_REQUEST_KEY_MAX_CHARS,
@@ -95,7 +93,7 @@ export const artifacts = pgTable(
   (table) => [
     index("artifacts_ownerId_idx").on(table.ownerId),
     check("artifacts_observedSizeBytes_cap_check", atMost("observedSizeBytes", MAX_ARTIFACT_BYTES)),
-    check("artifacts_kind_check", sql`${sql.identifier("kind")} in ('html', 'doc', 'canvas', 'deck', 'legacy-markdown')`),
+    check("artifacts_kind_check", sql`${sql.identifier("kind")} in (${sql.raw(ARTIFACT_KINDS.map((kind) => `'${kind}'`).join(", "))})`),
     check("artifacts_publishedSeq_check", sql`${sql.identifier("publishedSeq")} >= 0`),
   ],
 );
@@ -803,88 +801,6 @@ export const documentReviewSuggestionRequests = pgTable(
   ],
 );
 
-export const documentBlocks = pgTable(
-  "documentBlocks",
-  {
-    artifactId: text("artifactId")
-      .notNull()
-      .references(() => artifacts.id, { onDelete: "cascade" }),
-    tabId: text("tabId").notNull().default("main"),
-    blockId: text("blockId").notNull(),
-    kind: text("kind").notNull(),
-    ordinal: integer("ordinal").notNull(),
-    line: integer("line").notNull(),
-    endLine: integer("endLine").notNull(),
-    hash: text("hash").notNull(),
-    seq: integer("seq").notNull(),
-    rev: integer("rev").notNull(),
-    meta: jsonb("meta"),
-    deletedAt: date("deletedAt"),
-  },
-  (table) => [
-    primaryKey({ columns: [table.artifactId, table.tabId, table.blockId] }),
-    index("documentBlocks_artifactId_tabId_line_idx").on(table.artifactId, table.tabId, table.line),
-    check("documentBlocks_blockId_check", sql`${sql.identifier("blockId")} ~ '^b_[0-9a-f]{8}$'`),
-    check("documentBlocks_hash_check", sql`${sql.identifier("hash")} ~ '^[0-9a-f]{16}$'`),
-    check("documentBlocks_line_check", sql`${sql.identifier("line")} >= 1`),
-    check("documentBlocks_endLine_check", sql`${sql.identifier("endLine")} >= ${sql.identifier("line")}`),
-    check("documentBlocks_ordinal_check", sql`${sql.identifier("ordinal")} >= 0`),
-    check("documentBlocks_seq_check", sql`${sql.identifier("seq")} >= 0`),
-    check("documentBlocks_rev_check", sql`${sql.identifier("rev")} >= 0`),
-  ],
-);
-
-export const documentSuggestions = pgTable(
-  "documentSuggestions",
-  {
-    id: text("id").primaryKey(),
-    artifactId: text("artifactId")
-      .notNull()
-      .references(() => artifacts.id, { onDelete: "cascade" }),
-    tabId: text("tabId").notNull().default("main"),
-    baseSeq: integer("baseSeq").notNull(),
-    baseRev: integer("baseRev").notNull(),
-    authorKind: text("authorKind").notNull(),
-    authorId: text("authorId").notNull(),
-    status: text("status").notNull(),
-    asOf: text("asOf").notNull(),
-    createdAt: date("createdAt").notNull().defaultNow(),
-    decidedAt: date("decidedAt"),
-    decidedBy: text("decidedBy"),
-  },
-  (table) => [
-    index("documentSuggestions_artifactId_tabId_status_idx").on(table.artifactId, table.tabId, table.status),
-    check("documentSuggestions_id_check", sql`${sql.identifier("id")} ~ '^sg_[0-9a-z]{12}$'`),
-    check("documentSuggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
-    check("documentSuggestions_baseRev_check", sql`${sql.identifier("baseRev")} >= 0`),
-    check("documentSuggestions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
-    check(
-      "documentSuggestions_status_check",
-      sql`${sql.identifier("status")} in ('open', 'accepted', 'rejected', 'withdrawn')`,
-    ),
-    check("documentSuggestions_asOf_check", hexSha256("asOf")),
-  ],
-);
-
-export const documentSuggestionOps = pgTable(
-  "documentSuggestionOps",
-  {
-    suggestionId: text("suggestionId")
-      .notNull()
-      .references(() => documentSuggestions.id, { onDelete: "cascade" }),
-    opIndex: integer("opIndex").notNull(),
-    blockId: text("blockId").notNull(),
-    ifHash: text("ifHash").notNull(),
-    op: jsonb("op").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.suggestionId, table.opIndex] }),
-    check("documentSuggestionOps_opIndex_check", sql`${sql.identifier("opIndex")} >= 0`),
-    check("documentSuggestionOps_blockId_check", sql`${sql.identifier("blockId")} ~ '^b_[0-9a-f]{8}$'`),
-    check("documentSuggestionOps_ifHash_check", sql`${sql.identifier("ifHash")} ~ '^[0-9a-f]{16}$'`),
-  ],
-);
-
 export const GENERATION_SESSION_STATUSES = ["active", "completed", "cancelled", "failed"] as const;
 export const GENERATION_SESSION_ACTIVITIES = ["working", "idle"] as const;
 export const GENERATION_SESSION_KINDS = ["doc", "canvas"] as const;
@@ -920,7 +836,7 @@ export const generationSessions = pgTable(
     check("generationSessions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "generationSessions_kind_check",
-      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "legacy-markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+      sql`${sql.identifier("kind")} in (${sql.raw(GENERATION_SESSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
     ),
     check(
       "generationSessions_status_check",
@@ -1008,7 +924,7 @@ export const generationBatches = pgTable(
     check("generationBatches_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "generationBatches_kind_check",
-      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "legacy-markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+      sql`${sql.identifier("kind")} in (${sql.raw(GENERATION_SESSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
     ),
     check(
       "generationBatches_status_check",
@@ -1055,7 +971,7 @@ export const artifactEditAnnouncements = pgTable(
     check("artifactEditAnnouncements_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "artifactEditAnnouncements_kind_check",
-      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "legacy-markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+      sql`${sql.identifier("kind")} in (${sql.raw(GENERATION_SESSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
     ),
     check("artifactEditAnnouncements_target_object_check", sql`jsonb_typeof(${sql.identifier("target")}) = 'object'`),
   ],
@@ -1130,9 +1046,6 @@ export const artifactSchema = {
   documentReviewSuggestions,
   documentReviewSuggestionRequests,
   documentNotifications,
-  documentBlocks,
-  documentSuggestions,
-  documentSuggestionOps,
   generationSessions,
   generationRequestKeys,
   generationBatches,

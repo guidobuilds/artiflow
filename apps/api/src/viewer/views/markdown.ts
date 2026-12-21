@@ -26,95 +26,6 @@ export function renderMarkdownFragment(text: string): string {
   return md.render(text);
 }
 
-export type ShareBlockRef = { blockId: string; line: number; hash: string; kind: string };
-
-type MarkdownToken = ReturnType<typeof md.parse>[number];
-
-const PENDING_INLINE = "[!pending]";
-
-const pendingIntentOfGroup = (group: readonly MarkdownToken[]): string | null => {
-  if (group[0]?.type !== "blockquote_open") return null;
-  const inlines = group.filter((token) => token.type === "inline");
-  const first = inlines[0];
-  if (first === undefined) return null;
-  const content = first.content.trimStart();
-  if (!content.startsWith(PENDING_INLINE)) return null;
-  return [content.slice(PENDING_INLINE.length), ...inlines.slice(1).map((token) => token.content)]
-    .map((part) => part.replace(/\s+/g, " ").trim())
-    .filter((part) => part.length > 0)
-    .join(" ");
-};
-
-const groupEnd = (tokens: readonly MarkdownToken[], start: number): number => {
-  const first = tokens[start];
-  if (first === undefined || first.nesting !== 1) return start;
-  let depth = 0;
-  for (let index = start; index < tokens.length; index += 1) {
-    depth += tokens[index]?.nesting ?? 0;
-    if (depth === 0) return index;
-  }
-  return tokens.length - 1;
-};
-
-export function renderShareMarkdown(text: string, blocks: readonly ShareBlockRef[] = []): string {
-  if (blocks.length === 0 && !text.includes(PENDING_INLINE)) return md.render(text);
-  const tokens = md.parse(text, {});
-  const byLine = new Map(blocks.map((block) => [block.line, block] as const));
-  let html = "";
-  let index = 0;
-  while (index < tokens.length) {
-    const end = groupEnd(tokens, index);
-    const group = tokens.slice(index, end + 1);
-    const head = group[0];
-    const line = head?.map ? head.map[0] + 1 : null;
-    const block = line === null ? undefined : byLine.get(line);
-    const intent = pendingIntentOfGroup(group);
-    if (intent !== null) {
-      const id =
-        block === undefined
-          ? ""
-          : ` data-block-id="${md.utils.escapeHtml(block.blockId)}" data-block-hash="${md.utils.escapeHtml(block.hash)}"`;
-      const reservation =
-        block?.kind === "pending" ? ` data-reservation-id="${md.utils.escapeHtml(block.blockId)}"` : "";
-      html += `<p class="share-pending"${id}${reservation}><span class="share-pending-intent">${md.utils.escapeHtml(intent)}</span></p>\n`;
-    } else {
-      if (head !== undefined && block !== undefined) {
-        head.attrSet("data-block-id", block.blockId);
-        head.attrSet("data-block-hash", block.hash);
-      }
-      html += md.renderer.render(group, md.options, {});
-    }
-    index = end + 1;
-  }
-  return html;
-}
-
-export const SHARE_PENDING_CSS = `.mdpage .share-pending{position:relative;margin:.55em 0;color:var(--fg-muted);opacity:.85}
-.mdpage .share-pending::before{content:"[";margin-right:.08em;opacity:.7}
-.mdpage .share-pending::after{content:"]";margin-left:.08em;opacity:.7}
-.mdpage .share-pending:not(:has(.share-pending-intent:not(:empty)))::after{content:"Space for the agent]"}
-.mdpage .share-pending[data-agent]{opacity:1}
-.mdpage .share-pending[data-agent]::before,.mdpage .share-pending[data-agent]::after{color:var(--accent-text)}
-.share-agent-caret{position:relative;display:inline-block;width:0;height:1.1em;margin:0 1px 0 3px;border-left:2px solid var(--accent);vertical-align:-.16em;pointer-events:none;animation:share-blink 1.1s steps(1,end) infinite}
-.share-agent-caret>span{position:absolute;bottom:calc(100% + 3px);left:-2px;padding:1px 5px;border-radius:3px;background:var(--accent);color:var(--accent-fg);font:600 11px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap}
-@keyframes share-blink{0%,55%{border-left-color:var(--accent)}56%,100%{border-left-color:transparent}}
-.mdpage .share-reveal{-webkit-mask-image:linear-gradient(to bottom,#000 40%,transparent 60%);mask-image:linear-gradient(to bottom,#000 40%,transparent 60%);-webkit-mask-size:100% 250%;mask-size:100% 250%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;animation:share-reveal var(--share-reveal-ms,600ms) cubic-bezier(.25,.6,.35,1) var(--share-reveal-delay,0ms) both}
-@keyframes share-reveal{from{-webkit-mask-position:0 100%;mask-position:0 100%}to{-webkit-mask-position:0 0;mask-position:0 0}}
-.share-live{position:fixed;top:58px;left:0;right:0;z-index:5;display:flex;justify-content:flex-end;max-width:56rem;height:0;margin:0 auto;padding:0 24px;pointer-events:none}
-.share-live[hidden]{display:none}
-.share-live-pill{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:30px;margin-top:2px;padding:0 12px 0 11px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--bg) 90%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--fg-muted);font:12.5px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;pointer-events:auto}
-.share-live-pill:has(button:not([hidden])){padding-right:4px}
-.share-live-mark{flex:none;width:6px;height:6px;border-radius:50%;background:var(--fg-muted)}
-.share-live[data-live="true"] .share-live-mark{background:var(--accent);animation:share-breathe 2.4s ease-in-out infinite}
-.share-live-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.share-live button{position:relative;flex:none;height:24px;padding:0 9px;border:0;border-radius:999px;background:var(--surface);color:var(--fg);font:inherit;font-weight:500;cursor:pointer}
-.share-live button::before{content:"";position:absolute;inset:-10px -4px}
-.share-live button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
-@keyframes share-breathe{0%,100%{opacity:1}50%{opacity:.35}}
-.share-gone{margin:2em 0;color:var(--fg-muted)}
-@media(max-width:640px){.share-live{padding:0 16px}}
-@media(prefers-reduced-motion:reduce){.share-agent-caret,.share-live[data-live="true"] .share-live-mark{animation:none}.mdpage .share-reveal{-webkit-mask-image:none;mask-image:none;animation:none}}`;
-
 const DOCUMENT_CSS = `*{box-sizing:border-box}
 .mdpage{width:660px;max-width:calc(100% - 48px);margin:0 auto;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg);zoom:var(--vzoom,1)}
 .mdpage h1,.mdpage h2,.mdpage h3,.mdpage h4{font-weight:600;line-height:1.2;letter-spacing:-0.02em;margin:1.4em 0 .5em}
@@ -200,7 +111,6 @@ export function markdownViewerPage(
   shellInput?: ShellFacts | ArtifactBarIdentity,
   delivery?: DeliveryChrome,
 ): ArtifactPage {
-  const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
   const docCss = fragment.includes('class="doc"') ? `\n${DOC_READING_CSS}` : "";
   const deliveryCss = delivery?.tabs !== undefined ? `\n${SHARE_DELIVERY_CSS}` : "";
   const downloadsCss =
@@ -256,7 +166,7 @@ ${assets.length === 0 ? "" : assetsHead(...assets)}
 ${VIEWER_CHROME_CSS}
 </style><style id="doc-styles">
 ${DOCUMENT_CSS}
-${DOCUMENT_SHELL_CSS}${shareCss}${docCss}${deliveryCss}${downloadsCss}${noticeCss}
+${DOCUMENT_SHELL_CSS}${docCss}${deliveryCss}${downloadsCss}${noticeCss}
 </style></head>
 <body>${bar}${banner}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}

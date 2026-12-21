@@ -16,13 +16,11 @@ import { readDocStructured } from "@artiflow/domain/doc-readers";
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import {
-  createDocOperationApplier,
   persistDocDocumentBatch,
   type DocActor,
 } from "../apps/api/src/domain/documents/doc-persistence.ts";
-import { applyOperations, openDraft, restoreDocument, textAt } from "../apps/api/src/domain/documents/service.ts";
+import { applyOperations, openDraft, restoreDocument } from "../apps/api/src/domain/documents/service.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -742,14 +740,12 @@ test(
             authorId: ownerId,
             baseSeq: 5,
             idempotencyKey: "req-b4-v1-on-v2",
-            ops: [{ op: "replace_document", text: "# v1" }] as never,
+            ops: [{ op: "replace_scene", scene: { formatVersion: 2, pages: [], frames: [] } }],
           });
           assert.equal(v1Refusal.ok, false);
           if (!v1Refusal.ok) {
             assert.equal(v1Refusal.kind, "operation_rejected");
             assert.equal(v1Refusal.reason, "version_mismatch");
-            assert.equal(v1Refusal.expectedFormatVersion, 1);
-            assert.equal(v1Refusal.actualFormatVersion, 2);
           }
           const sourceAfterRefusal = await pool.query(
             `select * from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main'`,
@@ -1110,63 +1106,6 @@ test(
                 true,
               );
             }
-            const applier = createDocOperationApplier();
-            const replayedMain = await textAt({
-              store: documents,
-              artifactStore: storage.store,
-              artifactId,
-              tabId: "main",
-              seq: 2,
-              applyDocOperations: applier,
-            });
-            assert.equal(replayedMain.ok, true, replayedMain.ok ? "" : `${replayedMain.kind}/${replayedMain.reason}`);
-            if (replayedMain.ok && "doc" in replayedMain.value) {
-              const structured = readDocStructured(replayedMain.value.doc, { tabId: "main" });
-              assert.equal(structured.ok, true);
-              assert.equal(
-                structured.value.nodes.some((entry) => entry.nodeId === mainId),
-                false,
-              );
-            }
-            const replayedTarget = await textAt({
-              store: documents,
-              artifactStore: storage.store,
-              artifactId,
-              tabId: "t2",
-              seq: 2,
-              applyDocOperations: applier,
-            });
-            assert.equal(
-              replayedTarget.ok,
-              true,
-              replayedTarget.ok ? "" : `${replayedTarget.kind}/${replayedTarget.reason}`,
-            );
-            if (replayedTarget.ok && "doc" in replayedTarget.value) {
-              const structured = readDocStructured(replayedTarget.value.doc, { tabId: "t2" });
-              assert.equal(structured.ok, true);
-              assert.equal(
-                structured.value.nodes.some((entry) => entry.nodeId === mainId),
-                true,
-              );
-            }
-            const backend = createMcpBackend(database, storage.store);
-            const mcpMain = await backend.documentTextAt(ownerId, artifactId, 2, "main");
-            assert.deepEqual(mcpMain, { ok: false, kind: "validation", reason: "version_mismatch" });
-            const mcpTarget = await backend.documentTextAt(ownerId, artifactId, 2, "t2");
-            assert.deepEqual(mcpTarget, { ok: false, kind: "validation", reason: "version_mismatch" });
-            const zeroWithoutSnapshot = await textAt({
-              store: documents,
-              artifactStore: storage.store,
-              artifactId,
-              tabId: "main",
-              seq: 0,
-              applyDocOperations: applier,
-            });
-            assert.equal(zeroWithoutSnapshot.ok, false);
-            if (!zeroWithoutSnapshot.ok) {
-              assert.equal(zeroWithoutSnapshot.reason, "sequence_not_recorded");
-              assert.equal(zeroWithoutSnapshot.currentSeq, 2);
-            }
             const beforeRestore = await pool.query(
               `select "tabId", "seq", "state", "anchors", "anchorMap" from "documentDrafts" where "artifactId" = $1 order by "tabId"`,
               [artifactId],
@@ -1186,7 +1125,6 @@ test(
             if (!restore.ok) {
               assert.equal(restore.kind, "operation_rejected");
               assert.equal(restore.reason, "version_mismatch");
-              assert.equal(restore.currentSeq, 2);
             }
             const afterRestore = await pool.query(
               `select "tabId", "seq", "state", "anchors", "anchorMap" from "documentDrafts" where "artifactId" = $1 order by "tabId"`,

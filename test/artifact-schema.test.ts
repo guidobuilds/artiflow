@@ -15,7 +15,6 @@ import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_OPERATION_RESULTS,
-  DOCUMENT_SUGGESTION_STATUSES,
   ASSET_CONTENT_TYPES,
   MAX_ARTIFACT_BYTES,
   MAX_ASSET_BYTES,
@@ -45,9 +44,6 @@ const TABLES = [
   "documentReviewSuggestions",
   "documentReviewSuggestionRequests",
   "documentNotifications",
-  "documentBlocks",
-  "documentSuggestions",
-  "documentSuggestionOps",
   "generationSessions",
   "generationRequestKeys",
   "generationBatches",
@@ -319,41 +315,6 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["deletedAt", true],
       ["deletedByUserId", false],
     ],
-    documentBlocks: [
-      ["artifactId", true],
-      ["tabId", true],
-      ["blockId", true],
-      ["kind", true],
-      ["ordinal", true],
-      ["line", true],
-      ["endLine", true],
-      ["hash", true],
-      ["seq", true],
-      ["rev", true],
-      ["meta", false],
-      ["deletedAt", false],
-    ],
-    documentSuggestions: [
-      ["id", true],
-      ["artifactId", true],
-      ["tabId", true],
-      ["baseSeq", true],
-      ["baseRev", true],
-      ["authorKind", true],
-      ["authorId", true],
-      ["status", true],
-      ["asOf", true],
-      ["createdAt", true],
-      ["decidedAt", false],
-      ["decidedBy", false],
-    ],
-    documentSuggestionOps: [
-      ["suggestionId", true],
-      ["opIndex", true],
-      ["blockId", true],
-      ["ifHash", true],
-      ["op", true],
-    ],
     generationSessions: [
       ["id", true],
       ["artifactId", true],
@@ -416,8 +377,6 @@ test("the artifact tables expose exactly the approved columns", () => {
     documentDrafts: null,
     assets: "sha256",
     artifactAssets: null,
-    documentBlocks: null,
-    documentSuggestionOps: null,
   };
   for (const [name, wanted] of Object.entries(expected)) {
     assert.equal(getTableConfig(tables[name] as PgTable).name, name);
@@ -448,8 +407,6 @@ test("the artifact tables expose exactly the approved columns", () => {
     ["documentDrafts", "tabId", true, "main"],
     ["documentDrafts", "seq", true, 0],
     ["documentDrafts", "formatVersion", true, 2],
-    ["documentBlocks", "tabId", true, "main"],
-    ["documentSuggestions", "tabId", true, "main"],
   ];
   for (const [name, column, hasDefault, value] of defaulted) {
     const entry = columnsOf(name).get(column);
@@ -472,10 +429,7 @@ test("owner, artifact and upload references cascade to their parents", () => {
     documentRequests: ["artifactId", "artifacts", "id"],
     documentVersions: ["artifactId", "artifacts", "id"],
     documentProtectionEvents: ["artifactId", "artifacts", "id"],
-    documentBlocks: ["artifactId", "artifacts", "id"],
     documentReviewSuggestions: ["artifactId", "artifacts", "id"],
-    documentSuggestions: ["artifactId", "artifacts", "id"],
-    documentSuggestionOps: ["suggestionId", "documentSuggestions", "id"],
   };
   for (const [name, [column, target, targetColumn]] of Object.entries(expected)) {
     const foreign = getTableConfig(tables[name] as PgTable).foreignKeys.find((key) =>
@@ -1081,33 +1035,6 @@ test("the document-block migration only adds the block index table", () => {
     false,
     "additive table and index only, no stored row is rewritten or lost",
   );
-  const blocks = columnsOf("documentBlocks");
-  assert.equal(blocks.get("meta")?.notNull, false, "only pending and table blocks carry meta");
-  assert.equal(
-    blocks.get("deletedAt")?.notNull,
-    false,
-    "a deleted block keeps its row so a comment or a guard can still cite it",
-  );
-  assert.deepEqual(
-    getTableConfig(tables.documentBlocks as PgTable).primaryKeys.map((key) => ({
-      name: key.getName(),
-      columns: key.columns.map((column) => column.name),
-    })),
-    [{ name: "documentBlocks_artifactId_tabId_blockId_pk", columns: ["artifactId", "tabId", "blockId"] }],
-    "one minted block id per artifact and tab, never reused across artifacts",
-  );
-  assert.deepEqual(indexNames("documentBlocks"), [
-    { name: "documentBlocks_artifactId_tabId_line_idx", unique: false, columns: ["artifactId", "tabId", "line"] },
-  ]);
-  assert.deepEqual(checkNames("documentBlocks"), [
-    "documentBlocks_blockId_check",
-    "documentBlocks_hash_check",
-    "documentBlocks_line_check",
-    "documentBlocks_endLine_check",
-    "documentBlocks_ordinal_check",
-    "documentBlocks_seq_check",
-    "documentBlocks_rev_check",
-  ]);
   const checks = [
     `CONSTRAINT "documentBlocks_blockId_check" CHECK ("blockId" ~ '^b_[0-9a-f]{8}$')`,
     `CONSTRAINT "documentBlocks_hash_check" CHECK ("hash" ~ '^[0-9a-f]{16}$')`,
@@ -1168,31 +1095,6 @@ test("the suggestion migration only adds two tables and their index", () => {
     false,
     "additive tables and one index only; the draft, its operations and its blocks are untouched",
   );
-  assert.deepEqual([...DOCUMENT_SUGGESTION_STATUSES], ["open", "accepted", "rejected", "withdrawn"]);
-  assert.deepEqual(checkNames("documentSuggestions"), [
-    "documentSuggestions_id_check",
-    "documentSuggestions_baseSeq_check",
-    "documentSuggestions_baseRev_check",
-    "documentSuggestions_authorKind_check",
-    "documentSuggestions_status_check",
-    "documentSuggestions_asOf_check",
-  ]);
-  assert.deepEqual(checkNames("documentSuggestionOps"), [
-    "documentSuggestionOps_opIndex_check",
-    "documentSuggestionOps_blockId_check",
-    "documentSuggestionOps_ifHash_check",
-  ]);
-  assert.deepEqual(
-    getTableConfig(tables.documentSuggestionOps as PgTable).primaryKeys.map((key) => ({
-      name: key.getName(),
-      columns: key.columns.map((column) => column.name),
-    })),
-    [{ name: "documentSuggestionOps_suggestionId_opIndex_pk", columns: ["suggestionId", "opIndex"] }],
-    "one row per proposed operation, in the order it was proposed",
-  );
-  const decided = columnsOf("documentSuggestions");
-  assert.equal(decided.get("decidedAt")?.notNull, false, "an open suggestion carries no decision time");
-  assert.equal(decided.get("decidedBy")?.notNull, false, "an open suggestion carries no decider");
 });
 
 test("the tabs migration adds one tab table, one tab column per document row and the main backfill", () => {
@@ -1281,16 +1183,8 @@ WHERE "artifacts"."kind" = 'markdown';`,
     "documentTabs_position_check",
     "documentTabs_publishedSeq_check",
   ]);
-  for (const column of ["artifactRevisions", "documentBlocks", "documentDrafts", "documentOperations"])
+  for (const column of ["artifactRevisions", "documentDrafts", "documentOperations"])
     assert.equal(columnsOf(column).get("tabId")?.default, "main", `${column}.tabId defaults to the main tab`);
-  assert.deepEqual(
-    getTableConfig(tables.documentBlocks as PgTable).primaryKeys.map((key) => ({
-      name: key.getName(),
-      columns: key.columns.map((column) => column.name),
-    })),
-    [{ name: "documentBlocks_artifactId_tabId_blockId_pk", columns: ["artifactId", "tabId", "blockId"] }],
-    "a block id stays unique inside its tab",
-  );
 });
 
 test("the suggestion-tab migration only adds one tab column and replaces the suggestion index", () => {
@@ -1315,22 +1209,6 @@ test("the suggestion-tab migration only adds one tab column and replaces the sug
     1,
     "the tab id is one constant default, so every stored suggestion lands on the main tab",
   );
-  assert.equal(columnsOf("documentSuggestions").get("tabId")?.default, "main", "a suggestion defaults to main");
-  assert.deepEqual(indexNames("documentSuggestions"), [
-    {
-      name: "documentSuggestions_artifactId_tabId_status_idx",
-      unique: false,
-      columns: ["artifactId", "tabId", "status"],
-    },
-  ]);
-  assert.deepEqual(checkNames("documentSuggestions"), [
-    "documentSuggestions_id_check",
-    "documentSuggestions_baseSeq_check",
-    "documentSuggestions_baseRev_check",
-    "documentSuggestions_authorKind_check",
-    "documentSuggestions_status_check",
-    "documentSuggestions_asOf_check",
-  ]);
 });
 
 test("the block-anchor migration only widens the anchor-kind constraint", () => {

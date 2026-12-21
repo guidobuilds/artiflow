@@ -18,14 +18,8 @@ import {
 import { drizzleGenerationStore } from "../apps/api/src/adapters/postgres/generation-store.ts";
 import { createStorageBackend, type StorageBackend } from "../apps/api/src/adapters/storage/select.ts";
 import type { S3StorageConfig } from "../apps/api/src/config.ts";
+import { MAIN_TAB_ID } from "../apps/api/src/domain/documents/service.ts";
 import {
-  MAIN_TAB_ID,
-  completeReservations,
-  ensureBlocks,
-  openDraft,
-} from "../apps/api/src/domain/documents/service.ts";
-import {
-  readGeneration,
   type GenerationPorts,
   type GenerationUpdateValue,
   type UpdateGenerationInput,
@@ -113,7 +107,6 @@ let storageBackend: StorageBackend | null = null;
 let ports: GenerationPorts | null = null;
 let service: ReturnType<typeof createPostgresGenerationService> | null = null;
 let ownerId = "";
-let otherId = "";
 let databaseName = "";
 let pgContainer = "";
 let garageContainer = "";
@@ -258,12 +251,11 @@ before(async () => {
       name: "Generation Owner",
       email: `gen-owner-${suffix}@example.test`,
     });
-    const other = await seedTrustedAccount(database, {
+    await seedTrustedAccount(database, {
       name: "Generation Other",
       email: `gen-other-${suffix}@example.test`,
     });
     ownerId = owner.userId;
-    otherId = other.userId;
     const documents = drizzleDocumentStore(database);
     ports = {
       store: drizzleGenerationStore(database),
@@ -326,22 +318,6 @@ const rowsOf = async <T extends Record<string, unknown>>(query: string, values: 
   return result.rows;
 };
 
-const startMarkdown = async (input: {
-  ownerId?: string;
-  idempotencyKey: string;
-  title?: string;
-  outline?: { label: string }[];
-}): Promise<GenerationSnapshot> =>
-  valueOf(
-    await requireService().startGeneration({
-      ownerId: input.ownerId ?? ownerId,
-      idempotencyKey: input.idempotencyKey,
-      kind: "doc",
-      title: input.title ?? "Informe real",
-      ...(input.outline === undefined ? {} : { outline: input.outline }),
-    }),
-    "start markdown",
-  );
 
 const runUpdate = (
   target: { sessionId: string } | { artifactId: string; tabId?: string },
@@ -378,134 +354,22 @@ const revisionState = async (artifactId: string) => {
   };
 };
 
-test(
-  "migration 0031 applies with the existing migrations and creation persists real rows",
-  { timeout: 120_000 },
-  async () => {
-    assert.equal(used, true, "before hook ran");
-    const tables = await rowsOf<{ table_name: string }>(
-      `select table_name from information_schema.tables where table_schema = 'public' and table_name in ('generationSessions', 'generationRequestKeys') order by table_name`,
-    );
-    assert.deepEqual(
-      tables.map((row) => row.table_name),
-      ["generationRequestKeys", "generationSessions"],
-    );
-    const constraints = await rowsOf<{ count: number }>(
-      `select count(*)::int as count from pg_constraint where conname like 'generationSessions_%' or conname like 'generationRequestKeys_%'`,
-    );
-    assert.equal((constraints[0]?.count ?? 0) >= 12, true, "real check constraints exist on both tables");
-
-    const snapshot = await startMarkdown({
-      idempotencyKey: "int-create",
-      title: "Informe real",
-      outline: [{ label: "Intro" }, { label: "Cierre" }],
-    });
-    const rows = await rowsOf<{
-      plan: { id: string; label: string; state: string }[];
-      progressSeq: number;
-      shareableSeq: number;
-      status: string;
-      activity: string;
-      currentIntent: unknown;
-      closedAt: Date | null;
-      shareable: { text: string; blocks: { blockId: string; origin: string }[] };
-    }>(`select * from "generationSessions" where id = $1`, [snapshot.sessionId]);
-    const row = rows[0];
-    assert.ok(row);
-    assert.equal(row.progressSeq, 0);
-    assert.equal(row.shareableSeq, 0);
-    assert.equal(row.status, "active");
-    assert.equal(row.activity, "working");
-    assert.equal(row.currentIntent, null);
-    assert.equal(row.closedAt, null);
-    assert.equal(row.plan.length, 2);
-    assert.deepEqual(
-      row.plan.map((entry) => entry.label),
-      ["Intro", "Cierre"],
-    );
-    assert.equal(row.shareable.text.includes("# Informe real"), true);
-    assert.equal(row.shareable.text.includes("> [!pending] Intro"), true);
-    assert.equal(row.shareable.blocks.length, 3);
-    assert.equal(
-      row.shareable.blocks.every((block) => block.origin === "shared"),
-      true,
-    );
-    const firstRevision = await revisionState(snapshot.artifactId);
-    assert.equal(firstRevision.publishedSeq, 0);
-    assert.equal(firstRevision.revisionCount, 1);
-    assert.notEqual(firstRevision.currentRevisionId, null);
-
-    const store = requirePorts();
-    const opened = await openDraft({
-      store: store.documents,
-      artifactStore: store.artifactStore,
-      artifactId: snapshot.artifactId,
-      tabId: MAIN_TAB_ID,
-      now: new Date(),
-    });
-    assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
-    if (!opened.ok) return;
-    assert.equal(opened.value.seq, 0);
-    assert.equal(opened.value.text, "# Informe real\n\n> [!pending] Intro\n\n> [!pending] Cierre\n");
-    const ensured = await ensureBlocks({ store: store.documents, artifactId: snapshot.artifactId, tabId: MAIN_TAB_ID });
-    assert.equal(ensured.ok, true, ensured.ok ? "" : ensured.reason);
-    if (!ensured.ok) return;
-    const pending = ensured.value.filter((entry) => entry.deletedAt === null && entry.kind === "pending");
-    assert.deepEqual(
-      pending.map((entry) => entry.blockId),
-      snapshot.reservations.map((reservation) => reservation.id),
-    );
-
-    const replay = await startMarkdown({
-      idempotencyKey: "int-create",
-      title: "Informe real",
-      outline: [{ label: "Intro" }, { label: "Cierre" }],
-    });
-    assert.deepEqual(replay, snapshot);
-    const countsAfterReplay = await rowsOf<{ sessions: number; artifacts: number; revisions: number }>(
-      `select
-        (select count(*)::int from "generationSessions" where "ownerId" = $1) as sessions,
-        (select count(*)::int from "artifacts" where "ownerId" = $1) as artifacts,
-        (select count(*)::int from "artifactRevisions" r join "artifacts" a on a.id = r."artifactId" where a."ownerId" = $1) as revisions`,
-      [ownerId],
-    );
-    assert.deepEqual(countsAfterReplay[0], { sessions: 1, artifacts: 1, revisions: 1 });
-
-    const mismatch = refusalOf(
-      await requireService().startGeneration({
-        ownerId,
-        idempotencyKey: "int-create",
-        kind: "doc",
-        title: "Otro",
-        outline: [{ label: "Intro" }, { label: "Cierre" }],
-      }),
-      "payload mismatch",
-    );
-    assert.equal(mismatch.kind, "request_payload_mismatch");
-    const countsAfterMismatch = await rowsOf<{ sessions: number; artifacts: number }>(
-      `select
-        (select count(*)::int from "generationSessions" where "ownerId" = $1) as sessions,
-        (select count(*)::int from "artifacts" where "ownerId" = $1) as artifacts`,
-      [ownerId],
-    );
-    assert.deepEqual(countsAfterMismatch[0], { sessions: 1, artifacts: 1 });
-
-    const otherSnapshot = await startMarkdown({
-      ownerId: otherId,
-      idempotencyKey: "int-create",
-      title: "Informe real",
-      outline: [{ label: "Intro" }, { label: "Cierre" }],
-    });
-    assert.notEqual(otherSnapshot.artifactId, snapshot.artifactId);
-    assert.equal(
-      refusalOf(
-        await requireService().readGeneration({ ownerId: otherId, target: { artifactId: snapshot.artifactId } }),
-        "foreign read",
-      ).kind,
-      "not_found",
-    );
-  },
-);
+const startCanvas = async (input: {
+  ownerId?: string;
+  idempotencyKey: string;
+  title?: string;
+  outline?: { label: string }[];
+}): Promise<GenerationSnapshot> =>
+  valueOf(
+    await requireService().startGeneration({
+      ownerId: input.ownerId ?? ownerId,
+      idempotencyKey: input.idempotencyKey,
+      kind: "canvas",
+      title: input.title ?? "Landing real",
+      ...(input.outline === undefined ? {} : { outline: input.outline }),
+    }),
+    "start canvas",
+  );
 
 test("concurrent creation with the same key persists a single artifact and session", { timeout: 120_000 }, async () => {
   const beforeCounts = await rowsOf<{ artifacts: number; sessions: number; revisions: number }>(
@@ -518,7 +382,7 @@ test("concurrent creation with the same key persists a single artifact and sessi
   const input = {
     ownerId,
     idempotencyKey: "int-create-race",
-    kind: "doc",
+    kind: "canvas",
     title: "Carrera real",
     outline: [{ label: "Intro" }],
   };
@@ -564,176 +428,6 @@ test("concurrent creation with the same key persists a single artifact and sessi
   assert.equal(keys[0]?.artifactId, winner.value.artifactId);
 });
 
-test(
-  "real persistence keeps plan, shareable and monotonic sequences across update, withdraw, reopen and reconciliation",
-  { timeout: 120_000 },
-  async () => {
-    const snapshot = await startMarkdown({
-      idempotencyKey: "int-session",
-      title: "Sesión real",
-      outline: [{ label: "Intro" }, { label: "Riesgos" }, { label: "Cierre" }],
-    });
-    const target = { sessionId: snapshot.sessionId };
-    const intro = snapshot.reservations[0];
-    const riesgos = snapshot.reservations[1];
-    const cierre = snapshot.reservations[2];
-    assert.ok(intro && riesgos && cierre);
-    const revisionBefore = await revisionState(snapshot.artifactId);
-
-    const idle = await runUpdateOk(target, { kind: "activity", activity: "idle" }, { idempotencyKey: "int-act" });
-    assert.equal(idle.snapshot.progressSeq, 1);
-    const activityRow = await rowsOf<{ activity: string; progressSeq: number }>(
-      `select activity, "progressSeq" from "generationSessions" where id = $1`,
-      [snapshot.sessionId],
-    );
-    assert.deepEqual(activityRow[0], { activity: "idle", progressSeq: 1 });
-
-    await runUpdateOk(target, {
-      kind: "intent",
-      intent: { label: "Revisando riesgos", reservationId: riesgos.id },
-    });
-    const intentRow = await rowsOf<{ currentIntent: { label: string; reservationId: string }; progressSeq: number }>(
-      `select "currentIntent", "progressSeq" from "generationSessions" where id = $1`,
-      [snapshot.sessionId],
-    );
-    assert.deepEqual(intentRow[0]?.currentIntent, { label: "Revisando riesgos", reservationId: riesgos.id });
-    assert.equal(intentRow[0]?.progressSeq, 2);
-
-    const appended = await runUpdateOk(
-      target,
-      { kind: "append", reservations: [{ label: "Extra" }] },
-      { idempotencyKey: "int-append" },
-    );
-    assert.equal(appended.snapshot.progressSeq, 3);
-    assert.equal(appended.snapshot.shareableSeq, 1);
-    const added = appended.reservationsAdded[0];
-    assert.ok(added);
-    const planAfterAppend = await rowsOf<{ plan: { id: string; state: string }[]; shareableSeq: number }>(
-      `select plan, "shareableSeq" from "generationSessions" where id = $1`,
-      [snapshot.sessionId],
-    );
-    assert.equal(planAfterAppend[0]?.plan.length, 4);
-    assert.equal(planAfterAppend[0]?.plan[3]?.id, added.id);
-    assert.equal(planAfterAppend[0]?.shareableSeq, 1);
-    const durablePorts = requirePorts();
-    const openedAfterAppend = await openDraft({
-      store: durablePorts.documents,
-      artifactStore: durablePorts.artifactStore,
-      artifactId: snapshot.artifactId,
-      tabId: MAIN_TAB_ID,
-      now: new Date(),
-    });
-    assert.equal(openedAfterAppend.ok, true, openedAfterAppend.ok ? "" : openedAfterAppend.reason);
-    if (!openedAfterAppend.ok) return;
-    if ("doc" in openedAfterAppend.value) assert.fail("expected a text draft");
-    assert.equal(openedAfterAppend.value.text.includes("> [!pending] Extra"), true);
-    const ensuredAppend = await ensureBlocks({
-      store: durablePorts.documents,
-      artifactId: snapshot.artifactId,
-      tabId: MAIN_TAB_ID,
-    });
-    assert.equal(ensuredAppend.ok, true, ensuredAppend.ok ? "" : ensuredAppend.reason);
-    if (!ensuredAppend.ok) return;
-    assert.equal(
-      ensuredAppend.value.some((row) => row.blockId === added.id && row.deletedAt === null && row.kind === "pending"),
-      true,
-    );
-    const replayAppend = await runUpdateOk(
-      target,
-      { kind: "append", reservations: [{ label: "Extra" }] },
-      { idempotencyKey: "int-append" },
-    );
-    assert.equal(replayAppend.replayed, true);
-    assert.equal(replayAppend.snapshot.progressSeq, 3);
-
-    const withdrawn = await runUpdateOk(
-      target,
-      { kind: "withdraw", reservationIds: [riesgos.id] },
-      { idempotencyKey: "int-withdraw" },
-    );
-    assert.equal(withdrawn.snapshot.progressSeq, 4);
-    assert.equal(withdrawn.snapshot.shareableSeq, 2);
-    assert.equal(withdrawn.snapshot.currentIntent, null);
-    assert.deepEqual(
-      withdrawn.snapshot.reservations.map((reservation) => [reservation.id, reservation.state]),
-      [
-        [intro.id, "pending"],
-        [riesgos.id, "withdrawn"],
-        [cierre.id, "pending"],
-        [added.id, "pending"],
-      ],
-    );
-    const persisted = await rowsOf<{
-      progressSeq: number;
-      shareableSeq: number;
-      currentIntent: unknown;
-      plan: { id: string; state: string }[];
-      shareable: { text: string; blocks: { blockId: string }[] };
-    }>(
-      `select "progressSeq", "shareableSeq", "currentIntent", plan, shareable from "generationSessions" where id = $1`,
-      [snapshot.sessionId],
-    );
-    assert.equal(persisted[0]?.progressSeq, 4);
-    assert.equal(persisted[0]?.shareableSeq, 2);
-    assert.equal(persisted[0]?.currentIntent, null);
-    assert.equal(persisted[0]?.plan[1]?.state, "withdrawn");
-    assert.equal(persisted[0]?.shareable.text.includes("Riesgos"), false);
-    assert.equal(persisted[0]?.shareable.text.includes("Intro"), true);
-    assert.equal(persisted[0]?.shareable.text.includes("Extra"), true);
-    assert.equal(persisted[0]?.shareable.text.includes("> [!pending] Extra"), true);
-    assert.equal(
-      persisted[0]?.shareable.blocks.some((row) => row.blockId === riesgos.id),
-      false,
-    );
-    const reopened = await openDraft({
-      store: durablePorts.documents,
-      artifactStore: durablePorts.artifactStore,
-      artifactId: snapshot.artifactId,
-      tabId: MAIN_TAB_ID,
-      now: new Date(),
-    });
-    assert.equal(reopened.ok, true, reopened.ok ? "" : reopened.reason);
-    if (!reopened.ok) return;
-    if ("doc" in reopened.value) assert.fail("expected a text draft");
-    assert.equal(reopened.value.text.includes("> [!pending] Riesgos"), false);
-    assert.equal(reopened.value.text.includes("> [!pending] Intro"), true);
-    assert.equal(reopened.value.text.includes("> [!pending] Extra"), true);
-    assert.equal(reopened.value.seq > 0, true);
-    const revisionAfterWithdraw = await revisionState(snapshot.artifactId);
-    assert.deepEqual(revisionAfterWithdraw, revisionBefore);
-
-    const human = await completeReservations({
-      store: durablePorts.documents,
-      artifactStore: durablePorts.artifactStore,
-      artifactId: snapshot.artifactId,
-      authorKind: "person",
-      authorId: ownerId,
-      idempotencyKey: "int-human-withdraw",
-      plan: [intro.id, riesgos.id, cierre.id, added.id],
-      requests: [{ op: "withdraw", reservationId: cierre.id }],
-      now: new Date(),
-    });
-    assert.equal(human.ok, true, human.ok ? "" : human.reason);
-    const reconciled = valueOf(
-      await readGeneration(durablePorts, { ownerId, target: { artifactId: snapshot.artifactId } }),
-      "reconciled read",
-    );
-    assert.equal(reconciled.progressSeq, 5);
-    assert.equal(reconciled.shareableSeq, 3);
-    assert.equal(reconciled.reservations.find((reservation) => reservation.id === cierre.id)?.state, "withdrawn");
-    const persistedAfterReconcile = await rowsOf<{ shareable: { text: string } }>(
-      `select shareable from "generationSessions" where id = $1`,
-      [snapshot.sessionId],
-    );
-    assert.equal(persistedAfterReconcile[0]?.shareable.text.includes("Cierre"), false);
-    const secondRead = valueOf(
-      await readGeneration(durablePorts, { ownerId, target: { sessionId: snapshot.sessionId } }),
-      "second read",
-    );
-    assert.deepEqual(secondRead, reconciled);
-    assert.deepEqual(await revisionState(snapshot.artifactId), revisionBefore);
-  },
-);
 
 test(
   "canvas sessions persist a valid scene, placement plan and keep the shareable sequence stable",
@@ -801,11 +495,12 @@ test(
   },
 );
 
+
 test(
   "concurrent session updates serialize in postgres without losing changes or regressing sequences",
   { timeout: 120_000 },
   async () => {
-    const snapshot = await startMarkdown({
+    const snapshot = await startCanvas({
       idempotencyKey: "int-concurrent",
       title: "Concurrencia real",
       outline: [{ label: "Intro" }],

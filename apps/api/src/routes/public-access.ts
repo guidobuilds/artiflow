@@ -31,13 +31,7 @@ import {
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
-import {
-  MAIN_TAB_ID,
-  isTabId,
-  type BlockRecord,
-  type DocumentStore,
-  type TabRecord,
-} from "../domain/documents/service.ts";
+import { MAIN_TAB_ID, isTabId, type DocumentStore, type TabRecord } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 
 const TOKEN_BYTES = 32;
@@ -653,19 +647,6 @@ export type ResolveTabOptions = {
   publicGeneration?: PublicGenerationProjectionContext;
 };
 
-const readBlocksSafe = async (
-  documents: Pick<DocumentStore, "readDraft" | "readTabs"> & { readBlocks?: DocumentStore["readBlocks"] },
-  artifactId: string,
-  tabId: string,
-): Promise<readonly BlockRecord[] | null> => {
-  if (documents.readBlocks === undefined) return null;
-  try {
-    return (await documents.readBlocks(artifactId, tabId)) ?? null;
-  } catch {
-    return null;
-  }
-};
-
 export async function resolvePublicTab(
   deps: ResolveTabDeps,
   link: NormalizedLink,
@@ -727,7 +708,7 @@ export async function resolvePublicTab(
       tabId === MAIN_TAB_ID && link.row.draftState !== undefined && link.row.draftState !== null
         ? {
             state: link.row.draftState,
-            formatVersion: link.row.draftFormatVersion ?? 1,
+            formatVersion: link.row.draftFormatVersion ?? 2,
             seq: link.row.draftSeq ?? 0,
           }
         : null;

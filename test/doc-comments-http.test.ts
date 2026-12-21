@@ -445,12 +445,6 @@ const storeOf = (world: World): DocumentStore => ({
   async readOperation() {
     return null;
   },
-  async readBlocks() {
-    return [];
-  },
-  async insertBlocks() {
-    return { inserted: false };
-  },
   async readSnapshotAtOrBefore() {
     return null;
   },

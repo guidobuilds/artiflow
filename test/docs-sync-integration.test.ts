@@ -157,7 +157,7 @@ const authorizerFor =
     if (row.access !== "owner" && row.access !== "editor") {
       return { ok: false, code: COLLAB_CLOSE_FORBIDDEN, reason: "forbidden" };
     }
-    if (row.kind !== "markdown") return { ok: false, code: COLLAB_CLOSE_FORBIDDEN, reason: "not_a_document" };
+    if (row.kind !== "doc") return { ok: false, code: COLLAB_CLOSE_FORBIDDEN, reason: "not_a_document" };
     return { ok: true, userId };
   };
 

@@ -1,24 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import { createDocSubtreeGuard, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { indexStateNodes, type DocTabOperation } from "@artiflow/domain/doc-operations";
 import { sceneBytes, validateSceneV2 } from "@artiflow/domain/scene";
 import type { DocWriteTransport, DocWriteTransportInput } from "@artiflow/mcp-server/doc-tools";
 
-import {
-  applyOperations,
-  ensureBlocks,
-  openDraft,
-  type BlockRecord,
-  type DocumentFailure,
-  type DocumentStore,
-} from "../documents/service.ts";
+import { openDraft, type DocumentFailure, type DocumentStore } from "../documents/service.ts";
 import type { ArtifactStore } from "../storage/artifact-store.ts";
 import {
-  GENERATION_PENDING_MARKER,
   GENERATION_PLAN_MAX_RESERVATIONS,
-  generationDocumentAuthorId,
   generationFailure,
   generationOk,
   generationStartPayloadDigest,
@@ -190,7 +180,6 @@ const documentFailureOf = (failure: DocumentFailure): GenerationFailure => {
   const extra: Omit<GenerationFailure, "ok" | "kind" | "reason"> = {};
   if (failure.currentSeq !== undefined) extra.currentSeq = failure.currentSeq;
   if (failure.opIndex !== undefined) extra.opIndex = failure.opIndex;
-  if (failure.blockId !== undefined) extra.reservationId = failure.blockId;
   if (failure.kind === "concurrent_edit")
     return generationFailure("conflict", failure.reason, { ...extra, retryable: true });
   if (failure.kind === "validation") return generationFailure("validation", failure.reason, extra);
@@ -225,18 +214,6 @@ const parseTarget = (target: unknown): GenerationResult<ParsedTarget> => {
     lookup: { artifactId: record.artifactId, tabId: tabId.value },
     descriptor: { artifactId: record.artifactId, tabId: tabId.value },
   });
-};
-
-const liveLedgerOf = async (
-  ports: GenerationPorts,
-  artifactId: string,
-  tabId: string,
-): Promise<GenerationResult<readonly BlockRecord[]>> => {
-  const ensured = await ensureBlocks({ store: ports.documents, artifactId, tabId });
-  if (!ensured.ok) return documentFailureOf(ensured);
-  return generationOk(
-    ensured.value.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal),
-  );
 };
 
 const parseMutation = (value: unknown): GenerationResult<NormalizedGenerationMutation> => {

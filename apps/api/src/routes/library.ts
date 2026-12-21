@@ -388,6 +388,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       });
       return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
+    if (!rendersSandboxedHtml(row.kind)) return failure(409, "wrong_kind");
     const model = await prepareViewer({ ...shared, source: null });
     const page = htmlView(model, new TextDecoder().decode(read.value.bytes));
     return c.html(page.html, 200, { ...page.headers, vary: "accept" });

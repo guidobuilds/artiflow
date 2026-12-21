@@ -3,7 +3,6 @@ import type { DocAnchorWire } from "@artiflow/contracts/comments";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import type { DocState } from "@artiflow/domain/doc";
 import type { DocNotificationListWire } from "@artiflow/domain/doc-notifications";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
@@ -340,17 +339,7 @@ export type McpCommentInsert = {
 };
 
 export type McpDocumentAuthorKind = "agent" | "person";
-export type McpDocumentCreateInput = { ownerId: string; title: string; kind?: string; text?: string };
-export type McpDocumentCreated = {
-  artifactId: string;
-  revisionId: string;
-  revisionNumber: number;
-  sizeBytes: number;
-  observedSizeBytes: number;
-  sha256: string;
-  seq: number;
-};
-export type McpDocumentState = {
+export type McpDocumentDraft = {
   artifactId: string;
   kind: string;
   seq: number;
@@ -358,40 +347,14 @@ export type McpDocumentState = {
   publishedSeq?: number;
   revisionId?: string | null;
 };
-export type McpDocumentBlockRow = {
-  blockId: string;
-  kind: string;
-  ordinal: number;
-  line: number;
-  endLine: number;
-  hash: string;
-  seq: number;
-  rev: number;
-  intent: string | null;
-  deleted: boolean;
-};
-export type McpDocumentDraft = McpDocumentState;
-export type McpDocumentText = { artifactId: string; seq: number; text: string };
-export type McpDocumentSource = {
+export type McpDocExportSource = {
   artifactId: string;
   title: string | null;
   kind: string;
   seq: number;
   text: string;
-  tabId?: string;
-  formatVersion?: 1 | 2;
-  doc?: DocState;
-};
-export type McpDocumentApplyInput = {
-  artifactId: string;
-  ownerId: string;
-  authorKind: McpDocumentAuthorKind;
-  authorId: string;
-  baseSeq: number;
-  idempotencyKey: string;
-  ops: DocumentOperation[];
-  tabId?: string;
-  generation?: McpGenerationBlock;
+  formatVersion: 2;
+  doc: DocState;
 };
 export type McpDocumentTab = {
   tabId: string;
@@ -422,76 +385,8 @@ export type McpDocumentTabDeleteInput = { artifactId: string; ownerId: string; t
 export type McpDocumentTabsDeleted = { artifactId: string; tabId: string };
 export type McpPublishState = "published" | "pending" | "failed";
 
-export type McpSuggestionStatus = "open" | "accepted" | "rejected" | "withdrawn";
-export type McpSuggestionVerdict = "accept" | "reject" | "withdraw";
-export type McpSuggestionBlock = { suggestionId: string; blockId: string; op: DocumentOperation };
-export type McpSuggestionRow = {
-  id: string;
-  status: McpSuggestionStatus;
-  author: { kind: McpDocumentAuthorKind; id: string };
-  createdAt: Date;
-  asOf: string;
-  blocks: McpSuggestionBlock[];
-};
-export type McpDocumentSuggestInput = {
-  artifactId: string;
-  ownerId: string;
-  authorKind: McpDocumentAuthorKind;
-  authorId: string;
-  baseSeq?: number;
-  ops: DocumentOperation[];
-  tabId?: string;
-};
-export type McpDocumentSuggested = {
-  suggestionId: string;
-  status: McpSuggestionStatus;
-  members: string[];
-  asOf: string;
-  createdAt: Date;
-};
-export type McpDocumentSuggestions = { artifactId: string; suggestions: McpSuggestionRow[] };
-export type McpDocumentDecideInput = {
-  ownerId: string;
-  authorKind: McpDocumentAuthorKind;
-  authorId: string;
-  suggestionId: string;
-  verdict: McpSuggestionVerdict;
-  asOf?: string;
-  tabId?: string;
-};
-export type McpSuggestionApplied = {
-  seq: number;
-  blocks: McpChangedBlock[];
-  deletedBlocks: string[];
-  notices: McpNotice[];
-};
-export type McpSuggestionDecided = {
-  suggestionId: string;
-  status: McpSuggestionStatus;
-  applied: McpSuggestionApplied | null;
-};
-
 export type McpNotice = { code: string; ids?: string[] };
 
-export type McpChangedBlock = { id: string; line: number; endLine: number; hash: string; rev: number };
-
-export type McpDocumentApplied = {
-  artifactId: string;
-  tabId?: string;
-  seq: number;
-  applied: number;
-  replayed: boolean;
-  published: boolean;
-  revisionId: string | null;
-  publishedSeq: number;
-  publish: McpPublishState;
-  publishFailure: string | null;
-  blocks: McpChangedBlock[];
-  deletedBlocks: string[];
-  notices: McpNotice[];
-  stored?: boolean;
-  generation?: McpGenerationBatch;
-};
 export type McpDocumentPublished = {
   artifactId: string;
   revisionId: string;
@@ -606,29 +501,16 @@ export type McpBackend = {
     requireMatching: boolean,
   ): Promise<{ id: string; storageKey: string; sha256: string; formatVersion?: number | null } | null>;
   commentTransaction<T>(run: (executor: McpExecutor) => Promise<T>): Promise<T>;
-  documentCreate(input: McpDocumentCreateInput): Promise<McpResult<McpDocumentCreated>>;
   docCreate?(input: McpDocCreateInput): Promise<McpResult<McpDocCreated>>;
-  documentOpen(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>>;
+  docExportSource(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocExportSource>>;
+  docRead?(input: McpDocReadCall): Promise<McpResult<McpDocDraft>>;
   documentVersion(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDraftVersion>>;
   documentDraft(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentDraft>>;
-  documentTextAt(ownerId: string, artifactId: string, seq: number, tabId?: string): Promise<McpResult<McpDocumentText>>;
-  documentBlocks(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentBlockRow[]>>;
-  documentSource(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentSource>>;
-  documentApply(input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>>;
-  docRead?(input: McpDocReadCall): Promise<McpResult<McpDocDraft>>;
-  documentSuggest(input: McpDocumentSuggestInput): Promise<McpResult<McpDocumentSuggested>>;
-  documentSuggestions(
-    ownerId: string,
-    artifactId: string,
-    status?: McpSuggestionStatus,
-    tabId?: string,
-  ): Promise<McpResult<McpDocumentSuggestions>>;
   documentTabs(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentTab[]>>;
   documentTabCreate(input: McpDocumentTabCreateInput): Promise<McpResult<McpDocumentTab>>;
   documentTabRename(input: McpDocumentTabRenameInput): Promise<McpResult<McpDocumentTab>>;
   documentTabReorder(input: McpDocumentTabReorderInput): Promise<McpResult<McpDocumentTab[]>>;
   documentTabDelete(input: McpDocumentTabDeleteInput): Promise<McpResult<McpDocumentTabsDeleted>>;
-  documentDecide(input: McpDocumentDecideInput): Promise<McpResult<McpSuggestionDecided>>;
   documentPublish(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentPublished>>;
   generationStart?(input: McpGenerationStartInput): Promise<McpResult<McpGenerationSnapshot>>;
   generationGet?(input: McpGenerationGetInput): Promise<McpResult<McpGenerationSnapshot>>;

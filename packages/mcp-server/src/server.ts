@@ -4,7 +4,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { rendersDoc, rendersScene } from "@artiflow/domain/kinds";
-import type { DocumentBlock } from "@artiflow/domain/document-operations";
 import type { DocState } from "@artiflow/domain/doc";
 import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { type Scene, type SceneV2 } from "@artiflow/domain/scene";
@@ -20,14 +19,11 @@ import {
   renderDocPlainText,
   selectDocState,
 } from "@artiflow/domain/doc-export";
-import { exportFileStem, renderDocumentExport, selectMarkdownText } from "@artiflow/domain/document-export";
 import {
   McpRollback,
   type McpBackend,
   type McpCommentDocument,
   type McpCommentRow,
-  type McpDocumentBlockRow,
-  type McpDocumentState,
   type McpExecutor,
 } from "@artiflow/mcp-server/ports";
 import { resolveViewerLink } from "@artiflow/mcp-server/link-resolution";
@@ -177,9 +173,15 @@ export type SceneDocumentInput = { artifactId: string; kind: string; scene: Scen
 
 export type SceneDocumentRender = (input: SceneDocumentInput) => Promise<string>;
 
-export type MarkdownDocumentInput = { text: string; revisionNumber: number; sha256: string };
-
-export type MarkdownDocumentRender = (input: MarkdownDocumentInput) => string;
+const exportFileStem = (title: string): string => {
+  const stem = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+  return stem.length === 0 ? "document" : stem;
+};
 
 export type DocumentPdfImageResolver = (image: {
   nodeId: string;
@@ -208,7 +210,6 @@ export type ArtifactToolOptions = {
   viewerHtml: () => string;
   sceneDocument?: SceneDocumentRender;
   docDocument?: (input: { text: string; revisionNumber: number; sha256: string }) => string | Promise<string>;
-  markdownDocument?: MarkdownDocumentRender;
   documentPdf?: DocumentPdfRender;
   documentExportImages?: DocumentExportImagesResolver;
   viewerUrl?: (artifactId: string) => string;
@@ -774,26 +775,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         }
       return undefined;
     };
-    const openDocument = async (
-      userId: string,
-      artifactId: string,
-      tabId?: string,
-    ): Promise<McpDocumentState | ToolReply> => {
-      const opened = await backend.documentOpen(userId, artifactId, tabId);
-      return opened.ok ? opened.value : documentFailure(opened, artifactId);
-    };
-    type IndexedBlock = { block: DocumentBlock; row: McpDocumentBlockRow };
-    const stableEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
-      id: row.blockId,
-      kind: row.kind,
-      line: block.line,
-      ...(row.intent === null ? {} : { intent: row.intent }),
-    });
-    const projectionEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
-      ...stableEntry({ block, row }),
-      endLine: block.endLine,
-      ...(block.level === undefined ? {} : { level: block.level }),
-    });
     const generationRefusal = (failure: DocumentRefusal): ToolReply => {
       const detail: Record<string, unknown> = {};
       if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
@@ -1215,71 +1196,53 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId, tabId, format, selection }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const source = await backend.documentSource(access.userId, artifactId, tabId);
+        const source = await backend.docExportSource(access.userId, artifactId, tabId);
         if (!source.ok) return documentFailure(source, artifactId);
         const title = source.value.title ?? "document";
-        let bytes: Uint8Array;
-        if (source.value.formatVersion === 2 && source.value.doc !== undefined) {
-          const selected =
-            selection === undefined
-              ? { ok: true as const, value: source.value.doc }
-              : selectDocState(source.value.doc, selection);
-          if (!selected.ok) return refusal("validation", selected.reason, { artifactId });
-          const doc = selected.value;
-          const images = new Map<string, string>();
-          if ((format === "pdf" || format === "html") && options.documentExportImages !== undefined) {
-            const digests = [...docImageDigests(doc)];
-            if (digests.length > 0) {
-              const resolved = await options.documentExportImages({
-                userId: access.userId,
-                artifactId,
-                digests,
-              });
-              for (const [sha256, src] of resolved) images.set(sha256, src);
-            }
-          }
-          const resolveImage: DocumentPdfImageResolver = (image) => {
-            const src = images.get(image.sha256);
-            return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
-          };
-          if (format === "pdf") {
-            if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
-            const rendered = await options.documentPdf({
-              text: source.value.text,
-              title,
-              doc: doc,
-              resolveImage,
+        const selected =
+          selection === undefined
+            ? { ok: true as const, value: source.value.doc }
+            : selectDocState(source.value.doc, selection);
+        if (!selected.ok) return refusal("validation", selected.reason, { artifactId });
+        const doc = selected.value;
+        const images = new Map<string, string>();
+        if ((format === "pdf" || format === "html") && options.documentExportImages !== undefined) {
+          const digests = [...docImageDigests(doc)];
+          if (digests.length > 0) {
+            const resolved = await options.documentExportImages({
+              userId: access.userId,
+              artifactId,
+              digests,
             });
-            if (!rendered.ok)
-              return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
-            bytes = rendered.pdf;
-          } else if (format === "markdown") {
-            bytes = new TextEncoder().encode(renderDocMarkdown(doc));
-          } else if (format === "text") {
-            bytes = new TextEncoder().encode(renderDocPlainText(doc, { tabId: tabId ?? "main" }));
-          } else if (format === "docx") {
-            bytes = await renderDocDocx(doc, { tabId: tabId ?? "main" });
-          } else {
-            const rendered = renderDocExportHtml(doc, { title, tabId: tabId ?? "main", resolveImage });
-            if (!rendered.ok) return refusal("validation", rendered.reason, { artifactId });
-            bytes = new TextEncoder().encode(rendered.html);
+            for (const [sha256, src] of resolved) images.set(sha256, src);
           }
+        }
+        const resolveImage: DocumentPdfImageResolver = (image) => {
+          const src = images.get(image.sha256);
+          return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+        };
+        let bytes: Uint8Array;
+        if (format === "pdf") {
+          if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
+          const rendered = await options.documentPdf({
+            text: source.value.text,
+            title,
+            doc,
+            resolveImage,
+          });
+          if (!rendered.ok)
+            return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
+          bytes = rendered.pdf;
+        } else if (format === "markdown") {
+          bytes = new TextEncoder().encode(renderDocMarkdown(doc));
+        } else if (format === "text") {
+          bytes = new TextEncoder().encode(renderDocPlainText(doc, { tabId: tabId ?? "main" }));
+        } else if (format === "docx") {
+          bytes = await renderDocDocx(doc, { tabId: tabId ?? "main" });
         } else {
-          let text = source.value.text;
-          if (selection !== undefined) {
-            const selected = selectMarkdownText(text, selection);
-            if (selected === null) return refusal("validation", "selection_invalid", { artifactId });
-            text = selected;
-          }
-          if (format === "pdf") {
-            if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
-            const rendered = await options.documentPdf({ text, title });
-            if (!rendered.ok)
-              return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
-            bytes = rendered.pdf;
-          } else {
-            bytes = await renderDocumentExport({ text, format, title });
-          }
+          const rendered = renderDocExportHtml(doc, { title, tabId: tabId ?? "main", resolveImage });
+          if (!rendered.ok) return refusal("validation", rendered.reason, { artifactId });
+          bytes = new TextEncoder().encode(rendered.html);
         }
         if (bytes.length > MAX_ARTIFACT_BYTES)
           return refusal("too_large", "exported_document_exceeds_the_artifact_cap", {
@@ -1840,12 +1803,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const tab = storedCommentTab(tabId);
         if (tabId !== undefined && !rendersDoc(doc.kind))
           return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
-        let onTab: McpDocumentState | null = null;
-        if (tab !== null) {
-          const opened = await openDocument(access.userId, artifactId, tabId);
-          if ("content" in opened) return opened;
-          onTab = opened;
-        }
         type PreparedAnchor =
           | { kind: "scene"; anchor: SceneAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
           | { kind: "artboard"; anchor: ArtboardPointAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
@@ -1875,7 +1832,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             };
             if (
               prepared.kind === "artboard" &&
-              onTab === null &&
               (preRevision === null || preRevision.id !== revision.id)
             )
               return retryConflict();

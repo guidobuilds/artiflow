@@ -13,9 +13,6 @@ import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/do
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
-import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
-import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { applyOperationsAndFreeze, createTab } from "../apps/api/src/domain/documents/service.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
 import { createPreviewAssetToken } from "../apps/api/src/routes/preview-token.ts";
@@ -96,20 +93,6 @@ const insertComment = async (artifactId: string, tabId: string | null, body: str
 
 let sharedStore: ReturnType<typeof memoryStore>["store"];
 
-const seedMarkdown = async (title: string, text: string) => {
-  const written = await writeArtifact({
-    database,
-    artifactStore: sharedStore,
-    ownerId: owner.userId,
-    bytes: bytesOf(text),
-    title,
-    kind: "doc",
-  });
-  assert.equal(written.ok, true, JSON.stringify(written));
-  if (!written.ok) assert.fail("unreachable");
-  return written.value;
-};
-
 const node = (n: number): string => `n_${n.toString(16).padStart(32, "0")}`;
 const paragraph = (id: string, content: unknown[]) => ({ type: "paragraph", attrs: { nodeId: id }, content });
 const textNode = (text: string) => ({ type: "text", text });
@@ -168,7 +151,7 @@ const insertV2Revision = async (input: {
   if (input.position === 0) {
     await database.pool.query(
       `insert into "artifacts" ("id","ownerId","title","kind","observedSizeBytes","publishedSeq")
-       values ($1,$2,$3,'markdown',$4,1)`,
+       values ($1,$2,$3,'doc',$4,1)`,
       [input.artifactId, owner.userId, input.title, bytes.length],
     );
   }
@@ -285,26 +268,32 @@ test(
   "named deliveries select explicit tabs, keep downloads off, preview as recipient and never widen",
   { skip: SKIP, timeout: 120_000 },
   async () => {
-    const documents = drizzleDocumentStore(database);
-    const mainText = "# Main delivery\n\nMain public paragraph.\n\n> [!pending] SECRET-MAIN-NOTE\n";
-    const seeded = await seedMarkdown("Delivery document", mainText);
-    const artifactId = seeded.artifactId;
-    const notas = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
-    assert.equal(notas.ok, true, JSON.stringify(notas));
-    const notasText = "# Notas\n\nNotas secret paragraph.\n";
-    const saved = await applyOperationsAndFreeze({
-      store: documents,
-      artifactStore: sharedStore,
+    const artifactId = randomUUID();
+    const mainState = stateOf([
+      heading(node(100), 1, "Main delivery"),
+      paragraph(node(101), [textNode("Main public paragraph.")]),
+      paragraph(node(102), [textNode("[!pending] SECRET-MAIN-NOTE")]),
+    ]);
+    const seeded = await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "Delivery document",
+      state: mainState,
+      position: 0,
+    });
+    await seedV2Draft(artifactId, "main", mainState);
+    const notasState = stateOf([
+      heading(node(200), 1, "Notas"),
+      paragraph(node(201), [textNode("Notas secret paragraph.")]),
+    ]);
+    const saved = await insertV2Revision({
       artifactId,
       tabId: "notas",
-      authorKind: "person",
-      authorId: owner.userId,
-      baseSeq: 0,
-      idempotencyKey: `notas-${randomUUID()}`,
-      ops: [{ op: "replace_document", text: notasText }],
-      now: new Date(),
+      title: "Notas",
+      state: notasState,
+      position: 1,
     });
-    assert.equal(saved.ok, true, JSON.stringify(saved));
+    await seedV2Draft(artifactId, "notas", notasState);
     await insertComment(artifactId, null, "MAIN-COMMENT");
     await insertComment(artifactId, "notas", "NOTAS-COMMENT");
 
@@ -334,21 +323,19 @@ test(
     );
     assert.equal(unknownTab.status, 400);
 
-    const newTab = await createTab({ store: documents, artifactId, tabId: "nuevo", name: "Nuevo" });
-    assert.equal(newTab.ok, true, JSON.stringify(newTab));
-    const savedNew = await applyOperationsAndFreeze({
-      store: documents,
-      artifactStore: sharedStore,
+    const nuevoState = stateOf([
+      heading(node(300), 1, "Nuevo"),
+      paragraph(node(301), [textNode("NUEVO-TAB-SECRET")]),
+    ]);
+    const savedNew = await insertV2Revision({
       artifactId,
       tabId: "nuevo",
-      authorKind: "person",
-      authorId: owner.userId,
-      baseSeq: 0,
-      idempotencyKey: `nuevo-${randomUUID()}`,
-      ops: [{ op: "replace_document", text: "# Nuevo\n\nNUEVO-TAB-SECRET\n" }],
-      now: new Date(),
+      title: "Nuevo",
+      state: nuevoState,
+      position: 2,
     });
-    assert.equal(savedNew.ok, true, JSON.stringify(savedNew));
+    await seedV2Draft(artifactId, "nuevo", nuevoState);
+    assert.equal(typeof savedNew.revisionId, "string");
 
     const heavy = await createLink(artifactId, { tabs: ["main", "notas"] });
     await database.pool.query(`update "artifactPublicLinks" set "tabs" = null where "id" = $1`, [heavy.id]);
@@ -373,7 +360,7 @@ test(
     assert.equal(firstPage.text.includes("Live link:"), true, "a live link warns the reader");
     assert.equal(firstPage.text.includes("vnotice"), true);
     assert.equal(firstPage.text.includes("MAIN-COMMENT"), false, "comments are off by default");
-    assert.equal(firstPage.text.includes("data-block-id"), true);
+    assert.equal(firstPage.text.includes("Main public paragraph."), true);
     assert.equal((await read(`/share/${first.token}?tab=notas`)).status, 404);
     assert.equal((await read(`/share/${first.token}?tab=nuevo`)).status, 404);
 
@@ -390,7 +377,7 @@ test(
     assert.equal(secondNotas.text.includes("Main public paragraph."), false);
     assert.match(secondNotas.text, /aria-current="page"[^>]*>Notas</);
 
-    const notasRevisionId = saved.value.revisionId;
+    const notasRevisionId = saved.revisionId;
     assert.equal(typeof notasRevisionId, "string");
     const pinnedNotas = await createLink(artifactId, {
       name: "Notas only",

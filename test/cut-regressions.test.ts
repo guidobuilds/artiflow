@@ -44,22 +44,124 @@ test("the cut leaves no legacy wire codes, collab v2 origins or markdown kind wr
   assert.equal(read("apps/api/src/collab/rooms.ts").includes('mode: "v1"'), false);
 });
 
-test("the migration retags legacy rows after dropping old checks and before adding the new ones", () => {
+test("the migration keeps old rows inert and enforces the cut only on new writes", () => {
   const sql = read("drizzle/0046_docs_architecture_cut.sql");
-  const kindRetag = sql.indexOf('UPDATE "artifacts" SET "kind" = \'legacy-markdown\' WHERE "kind" = \'markdown\'');
-  const kindDrop = sql.lastIndexOf('DROP CONSTRAINT "artifacts_kind_check"', kindRetag);
-  const kindAdd = sql.indexOf('ADD CONSTRAINT "artifacts_kind_check"', kindRetag);
-  assert.ok(kindDrop >= 0 && kindDrop < kindRetag && kindRetag < kindAdd, "retag between drop and add");
+  const kindDrop = sql.indexOf('DROP CONSTRAINT "artifacts_kind_check"');
+  const kindAdd = sql.indexOf('ADD CONSTRAINT "artifacts_kind_check"', kindDrop);
+  assert.ok(kindDrop >= 0 && kindDrop < kindAdd, "drop the old check before adding the new one");
+  assert.equal(sql.includes("legacy-markdown"), false, "no tombstone kind is introduced");
+  assert.equal(/UPDATE "artifacts" SET "kind"/.test(sql), false, "old artifacts are never converted");
+  assert.equal(/UPDATE "generationSessions" SET "kind"/.test(sql), false, "old sessions stay inert");
+  assert.equal(/UPDATE "generationBatches" SET "kind"/.test(sql), false, "old batches stay inert");
+  assert.equal(/UPDATE "artifactEditAnnouncements" SET "kind"/.test(sql), false, "old announcements stay inert");
+  assert.ok(
+    sql.includes(
+      'ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in (\'html\', \'doc\', \'canvas\', \'deck\')) NOT VALID;',
+    ),
+    "new artifact writes admit only the registry kinds while old rows stay valid",
+  );
+  assert.ok(
+    sql.includes(
+      'ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in (\'doc\', \'canvas\')) NOT VALID;',
+    ),
+  );
   assert.ok(sql.includes('DROP TABLE "documentConversionMaps"'));
-  assert.ok(sql.includes('ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in (\'html\', \'doc\', \'canvas\', \'deck\', \'legacy-markdown\'))'));
   assert.ok(sql.includes('ALTER COLUMN "formatVersion" SET DEFAULT 2'));
 });
 
-test("the editor names a legacy Markdown artifact explicitly instead of treating it as HTML", () => {
+test("the editor rejects unsupported artifact types with a generic error and keeps DocEditorPage for Docs", () => {
   const page = read("apps/dashboard/src/EditorPage.tsx");
-  assert.match(page, /legacy Markdown document from an earlier version/);
-  assert.match(page, /kept unchanged and cannot be opened in this editor/);
+  assert.match(page, /This document type is not supported by the document editor\./);
+  assert.match(page, /This document uses a format the editor does not support\./);
   assert.match(page, /<DocEditorPage/);
+  assert.equal(/legacy Markdown/i.test(page), false);
+});
+
+test("obsolete kinds stay out of HTML rendering and cannot be overwritten through commit paths", async () => {
+  const { writeArtifact } = await import("../apps/api/src/domain/commit-flow.ts");
+  const { setRevisionCas } = await import("../apps/api/src/domain/commits.ts");
+  const { wireNameFor } = await import("@artiflow/domain/kinds");
+  assert.equal(wireNameFor("markdown"), "unknown");
+  assert.equal(wireNameFor("pptx"), "unknown");
+  for (const kind of ["html", "doc", "canvas", "deck"]) assert.equal(wireNameFor(kind), kind);
+
+  const artifactId = "11111111-1111-4111-8111-111111111111";
+  const ownerId = "owner-1";
+  const kinds = ["markdown", "pptx"];
+  for (const existingKind of kinds) {
+    let storageWrites = 0;
+    let revisionInserts = 0;
+    const selectChain = () => {
+      const query = Promise.resolve().then(() => [
+        {
+          currentRevisionId: "55555555-5555-4555-8555-555555555555",
+          observedSizeBytes: 8,
+          deletedAt: null,
+          kind: existingKind,
+          revisionCount: 1,
+          ownerId,
+        },
+      ]) as Promise<unknown[]> & Record<string, unknown>;
+      for (const name of ["select", "from", "leftJoin", "where", "groupBy", "for", "limit"])
+        query[name] = () => query;
+      return query;
+    };
+    const db = {
+      select: selectChain,
+      insert: () => {
+        revisionInserts += 1;
+        throw new Error("must not insert a revision");
+      },
+      update: () => {
+        throw new Error("must not update an artifact");
+      },
+      transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+    };
+    const artifactStore = {
+      putRevisionAtKey: async () => {
+        storageWrites += 1;
+        throw new Error("must not write storage");
+      },
+    };
+    const written = await writeArtifact({
+      database: { db } as never,
+      artifactStore: artifactStore as never,
+      ownerId,
+      bytes: new TextEncoder().encode("<p>x</p>"),
+      artifactId,
+      expectedRevisionId: "55555555-5555-4555-8555-555555555555",
+    });
+    assert.deepEqual(
+      written,
+      { ok: false, kind: "validation", reason: "unknown_artifact_kind" },
+      `writeArtifact refuses ${existingKind}`,
+    );
+    assert.equal(storageWrites, 0, "storage is untouched");
+    assert.equal(revisionInserts, 0, "no revision is recorded");
+    const cas = await setRevisionCas(db as never, {
+      artifactId,
+      ownerId,
+      expectedRevisionId: "55555555-5555-4555-8555-555555555555",
+      next: {
+        revision: 2,
+        sizeBytes: 4,
+        sha256: "a".repeat(64),
+        storageKey: "artifacts/x",
+        observedSizeBytes: 4,
+      },
+    });
+    assert.deepEqual(
+      cas,
+      {
+        ok: false,
+        kind: "validation",
+        reason: "unknown_artifact_kind",
+        currentRevisionId: null,
+      },
+      `setRevisionCas refuses ${existingKind}`,
+    );
+    assert.equal(revisionInserts, 0);
+  }
 });
 
 test("the e2e seed creates structured Docs through import and anchors comments to Doc nodes", () => {

@@ -5,7 +5,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
-import { documentBlocks } from "@artiflow/domain/document-operations";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
@@ -114,43 +113,16 @@ const V2 = stateOf({
   },
 });
 
-const V1 = "# Guía\n\nVer [docs](https://example.com/docs?x=1).\n\nSegundo párrafo.\n";
-
 const fakePrinter: HtmlPdfPrinter = {
   print: async () => ({ pdf: new TextEncoder().encode("%PDF-1.4 fake\n"), durationMs: 1 }),
   stats: () => ({ active: 0, queued: 0, closed: false }),
   close: async () => undefined,
 };
 
-const connect = async () => {
-  const backend = {
-    caps: CAPS,
-    documentSource: async () => ({
-      ok: true,
-      value: {
-        artifactId: "3f6a1c62-6b7e-4a45-9f2b-2d3a1c0e5b71",
-        title: "Intercambio",
-        kind: "doc",
-        seq: 2,
-        text: V1,
-      },
-    }),
-  } as unknown as McpBackend;
-  const server = createArtifactTools({ backend, printClient: fakePrinter })({
-    userId: "user-1",
-    scopes: ["artifacts:read", "artifacts:write"],
-  });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverTransport);
-  const client = new Client({ name: "e5", version: "0.1.0" });
-  await client.connect(clientTransport);
-  return { client };
-};
-
 const v2Client = async () => {
   const backend = {
     caps: CAPS,
-    documentSource: async () => ({
+    docExportSource: async () => ({
       ok: true,
       value: {
         artifactId: "3f6a1c62-6b7e-4a45-9f2b-2d3a1c0e5b71",
@@ -230,30 +202,6 @@ test("document_export renders a v2 draft in every exchange format and omits pend
     const refused = await client.callTool({
       name: "document_export",
       arguments: { artifactId, format: "markdown", selection: [nodeId(999)] },
-    });
-    assert.equal(refused.isError, true);
-  } finally {
-    await client.close();
-  }
-});
-
-test("document_export keeps v1 selection and link output working over MCP", async () => {
-  const { client } = await connect();
-  try {
-    const artifactId = "3f6a1c62-6b7e-4a45-9f2b-2d3a1c0e5b71";
-    const blocks = documentBlocks(V1);
-    const selected = await callOk(client, "document_export", {
-      artifactId,
-      format: "markdown",
-      selection: [blocks[2]?.id],
-    });
-    assert.equal(new TextDecoder().decode(bytesOf(selected)), "Segundo párrafo.\n");
-    const docx = await callOk(client, "document_export", { artifactId, format: "docx" });
-    const { relationshipsXml } = docxXml(bytesOf(docx));
-    assert.ok(relationshipsXml.includes("https://example.com/docs?x=1"));
-    const refused = await client.callTool({
-      name: "document_export",
-      arguments: { artifactId, format: "markdown", selection: ["missing"] },
     });
     assert.equal(refused.isError, true);
   } finally {

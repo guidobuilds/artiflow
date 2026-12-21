@@ -6,7 +6,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import type {
   McpBackend,
-  McpDocumentApplyInput,
   McpGenerationBatch,
   McpGenerationGetInput,
   McpGenerationMutation,
@@ -24,11 +23,7 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { openDraft } from "../apps/api/src/domain/documents/service.ts";
-import {
-  deliverGenerationDocument,
-  deliverGenerationScene,
-  type GenerationDeliveryFailure,
-} from "../apps/api/src/domain/generation/delivery.ts";
+import { deliverGenerationScene, type GenerationDeliveryFailure } from "../apps/api/src/domain/generation/delivery.ts";
 import {
   generationSessionView,
   readGeneration,
@@ -162,51 +157,6 @@ const flowBackend = (world: World): McpBackend => {
             ...(reservation.placement === undefined ? {} : { placement: { ...reservation.placement } }),
           })),
           reservationsWithdrawn: [...updated.value.reservationsWithdrawn],
-        },
-      };
-    },
-    documentApply: async (input: McpDocumentApplyInput) => {
-      const tabId = input.tabId ?? "main";
-      const session = await ports.store.readSession({
-        lookup: { artifactId: input.artifactId, tabId },
-        ownerId: input.ownerId,
-      });
-      if (session === null) return { ok: false, kind: "not_found", reason: "generation_not_found" };
-      const delivered = await deliverGenerationDocument(
-        { store: ports.store, documents: ports.documents, artifactStore: ports.artifactStore, now: () => NOW },
-        {
-          artifactId: input.artifactId,
-          tabId,
-          ownerId: input.ownerId,
-          authorKind: input.authorKind,
-          authorId: input.authorId,
-          baseSeq: input.baseSeq,
-          idempotencyKey: input.idempotencyKey,
-          ops: input.ops,
-          ...(input.generation === undefined ? {} : { generation: input.generation }),
-        },
-      );
-      if ("mode" in delivered) return { ok: false, kind: "error", reason: "generation_session_missing" };
-      if (!delivered.ok) return generationFailureOf(delivered);
-      const value = delivered.value;
-      return {
-        ok: true,
-        value: {
-          artifactId: input.artifactId,
-          tabId: value.tabId,
-          seq: value.seq,
-          applied: value.applied,
-          replayed: value.replayed,
-          published: value.published,
-          revisionId: value.revisionId,
-          publishedSeq: value.publishedSeq,
-          publish: value.publish,
-          publishFailure: value.publishFailure,
-          blocks: value.blocks === undefined ? [] : [...value.blocks],
-          deletedBlocks: value.deletedBlocks === undefined ? [] : [...value.deletedBlocks],
-          notices: value.notices === undefined ? [] : [...value.notices],
-          stored: true,
-          generation: mcpGenerationBatch(value.generation),
         },
       };
     },
@@ -404,42 +354,6 @@ const createOpencode = (world: World): AgentAdapter => {
       if (!updated.ok) return failure(updated as FailureLike);
       return Response.json({ ...updated.value, url: `${PUBLIC_ORIGIN}/artifact/${updated.value.artifactId}` });
     }
-    if (method === "POST" && artifactMatch !== null && rewritePath.endsWith("/document/apply")) {
-      assert.ok(body);
-      const applied = await backend.documentApply({
-        artifactId: artifactMatch[1] as string,
-        ownerId: OWNER,
-        authorKind: "agent",
-        authorId: OWNER,
-        baseSeq: Number(body.baseSeq),
-        idempotencyKey: String(body.idempotencyKey),
-        ops: body.ops as McpDocumentApplyInput["ops"],
-        ...(body.tabId === undefined ? {} : { tabId: body.tabId as string }),
-        ...(body.generation === undefined
-          ? {}
-          : { generation: body.generation as McpDocumentApplyInput["generation"] }),
-      });
-      if (!applied.ok) return failure(applied as FailureLike);
-      const value = applied.value;
-      return Response.json({
-        artifactId: artifactMatch[1] as string,
-        tabId: typeof body.tabId === "string" ? body.tabId : "main",
-        baseSeq: Number(body.baseSeq),
-        seq: value.seq,
-        applied: value.applied,
-        replayed: value.replayed,
-        published: value.published,
-        revisionId: value.revisionId,
-        publishedSeq: value.publishedSeq,
-        publish: value.publish,
-        publishFailure: value.publishFailure,
-        blocks: value.blocks,
-        deletedBlocks: value.deletedBlocks,
-        notices: value.notices,
-        ...(value.stored === undefined ? {} : { stored: value.stored }),
-        ...(value.generation === undefined ? {} : { generation: value.generation }),
-      });
-    }
     if (method === "POST" && artifactMatch !== null && rewritePath.endsWith("/scene/apply")) {
       assert.ok(body);
       const applied = await backend.sceneApply({
@@ -512,19 +426,6 @@ const createOpencode = (world: World): AgentAdapter => {
   };
 };
 
-const draftTextOf = async (world: World, artifactId: string): Promise<string> => {
-  const opened = await openDraft({
-    store: world.ports.documents,
-    artifactStore: world.ports.artifactStore,
-    artifactId,
-    now: NOW,
-  });
-  assert.equal(opened.ok, true, opened.ok ? "" : opened.reason);
-  if (!opened.ok) assert.fail("unreachable");
-  if ("doc" in opened.value) assert.fail("expected a text draft");
-  return opened.value.text;
-};
-
 type NormalizedContext = {
   artifactId: string;
   sessionId: string;
@@ -564,270 +465,6 @@ const normalizeValue = (value: unknown, context: NormalizedContext, minted: Map<
 
 const normalizePayload = (value: unknown, context: NormalizedContext): unknown =>
   normalizeValue(value, context, new Map());
-
-type FlowResult = {
-  start: Record<string, unknown>;
-  deliveries: CallOutcome[];
-  trace: string[];
-  transportTrace: string[];
-  artifactId: string;
-  sessionId: string;
-  reservations: { id: string; label: string }[];
-  draftText: string;
-  revisionCount: number;
-  publishedSeq: number;
-};
-
-const runMarkdownFlow = async (adapter: AgentAdapter, mode: "batches" | "single"): Promise<FlowResult> => {
-  const start = await adapter.call("generation_start", {
-    title: "Informe",
-    kind: "doc",
-    outline: [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }],
-    idempotencyKey: `start-${mode}`,
-  });
-  assert.equal(start.refused, false, JSON.stringify(start.payload));
-  const artifactId = String(start.payload.artifactId);
-  const sessionId = String(start.payload.sessionId);
-  assert.equal(start.payload.url, `${PUBLIC_ORIGIN}/artifact/${artifactId}`);
-  assert.equal(start.payload.draftSeq, 0);
-  const reservations = start.payload.reservations as { id: string; label: string; state: string }[];
-  assert.deepEqual(
-    reservations.map((reservation) => [reservation.label, reservation.state]),
-    [
-      ["A", "pending"],
-      ["B", "pending"],
-      ["C", "pending"],
-      ["D", "pending"],
-    ],
-  );
-  const [a, b, c, d] = reservations;
-  assert.ok(a && b && c && d);
-  const deliveries: CallOutcome[] = [];
-  if (mode === "single") {
-    const single = await adapter.call("document_apply", {
-      artifactId,
-      baseSeq: 0,
-      idempotencyKey: "batch-all",
-      ops: [
-        { op: "replace_block", blockId: a.id, markdown: "Sección A entregada." },
-        { op: "replace_block", blockId: b.id, markdown: "Sección B uno.\n\nSección B dos." },
-        { op: "replace_block", blockId: c.id, markdown: "Sección C entregada." },
-        { op: "replace_block", blockId: d.id, markdown: "Sección D final." },
-      ],
-      generation: { sessionId, close: true },
-    });
-    deliveries.push(single);
-    assert.equal(single.refused, false, JSON.stringify(single.payload));
-    const generation = single.payload.generation as Record<string, unknown>;
-    assert.equal(generation.status, "completed");
-    assert.equal(generation.progressSeq, 1);
-    assert.equal(generation.shareableSeq, 1);
-    assert.deepEqual([...(generation.completedReservationIds as string[])].sort(), [a.id, b.id, c.id, d.id].sort());
-    assert.deepEqual(generation.remaining, []);
-  } else {
-    const first = await adapter.call("document_apply", {
-      artifactId,
-      baseSeq: 0,
-      idempotencyKey: "batch-a",
-      ops: [{ op: "replace_block", blockId: a.id, markdown: "Sección A entregada." }],
-      generation: { sessionId, nextIntent: { label: "B y C", reservationId: b.id } },
-    });
-    deliveries.push(first);
-    assert.equal(first.refused, false, JSON.stringify(first.payload));
-    const second = await adapter.call("document_apply", {
-      artifactId,
-      baseSeq: 1,
-      idempotencyKey: "batch-bc",
-      ops: [
-        { op: "replace_block", blockId: b.id, markdown: "Sección B uno.\n\nSección B dos." },
-        { op: "replace_block", blockId: c.id, markdown: "Sección C entregada." },
-      ],
-      generation: { sessionId, nextIntent: { label: "Preparando D", reservationId: d.id } },
-    });
-    deliveries.push(second);
-    assert.equal(second.refused, false, JSON.stringify(second.payload));
-    const third = await adapter.call("document_apply", {
-      artifactId,
-      baseSeq: 2,
-      idempotencyKey: "batch-d",
-      ops: [{ op: "replace_block", blockId: d.id, markdown: "Sección D final." }],
-      generation: { sessionId, close: true },
-    });
-    deliveries.push(third);
-    assert.equal(third.refused, false, JSON.stringify(third.payload));
-    assert.equal((first.payload.generation as Record<string, unknown>).progressSeq, 1);
-    assert.equal((second.payload.generation as Record<string, unknown>).progressSeq, 2);
-    assert.deepEqual((second.payload.generation as Record<string, unknown>).completedReservationIds, [b.id, c.id]);
-    const finalGeneration = third.payload.generation as Record<string, unknown>;
-    assert.equal(finalGeneration.status, "completed");
-    assert.equal(finalGeneration.activity, "idle");
-    assert.equal(finalGeneration.currentIntent, null);
-    assert.equal(finalGeneration.progressSeq, 3);
-    assert.equal(finalGeneration.shareableSeq, 3);
-    assert.deepEqual(finalGeneration.remaining, []);
-  }
-  for (const delivery of deliveries) {
-    assert.equal(delivery.payload.published, false);
-    assert.equal(delivery.payload.publishedSeq, 0);
-    assert.equal(delivery.payload.stored, true);
-  }
-  const draftText = await draftTextOf(adapter.world, artifactId);
-  for (const section of [
-    "Sección A entregada.",
-    "Sección B uno.",
-    "Sección B dos.",
-    "Sección C entregada.",
-    "Sección D final.",
-  ])
-    assert.ok(draftText.includes(section), `the draft holds ${section}`);
-  assert.equal(draftText.split("Sección A entregada.").length - 1, 1, "a reservation is delivered once");
-  const revisionCount = adapter.world.documents.revisions.filter((row) => row.artifactId === artifactId).length;
-  const publishedSeq = adapter.world.documents.artifacts.get(artifactId)?.publishedSeq;
-  return {
-    start: start.payload,
-    deliveries,
-    trace: adapter.trace(),
-    transportTrace: adapter.transportTrace(),
-    artifactId,
-    sessionId,
-    reservations: reservations.map((reservation) => ({ id: reservation.id, label: reservation.label })),
-    draftText,
-    revisionCount,
-    publishedSeq: publishedSeq ?? 0,
-  };
-};
-
-
-
-const runWithdrawalFlow = async (
-  adapter: AgentAdapter,
-): Promise<{
-  trace: string[];
-  transportTrace: string[];
-  artifactId: string;
-  sessionId: string;
-  reservations: { id: string; label: string }[];
-  draftText: string;
-  outcomes: CallOutcome[];
-}> => {
-  const start = await adapter.call("generation_start", {
-    title: "Informe",
-    kind: "doc",
-    outline: [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }],
-    idempotencyKey: "start-withdraw",
-  });
-  assert.equal(start.refused, false, JSON.stringify(start.payload));
-  const artifactId = String(start.payload.artifactId);
-  const sessionId = String(start.payload.sessionId);
-  const [a, b, c, d] = start.payload.reservations as { id: string; label: string }[];
-  assert.ok(a && b && c && d);
-  const outcomes: CallOutcome[] = [];
-
-  const firstPayload = {
-    artifactId,
-    baseSeq: 0,
-    idempotencyKey: "batch-a",
-    ops: [{ op: "replace_block", blockId: a.id, markdown: "Contenido A firme." }],
-    generation: { sessionId },
-  };
-  const first = await adapter.call("document_apply", firstPayload);
-  outcomes.push(first);
-  assert.equal(first.refused, false, JSON.stringify(first.payload));
-  const firstGeneration = first.payload.generation as Record<string, unknown>;
-  assert.equal(firstGeneration.progressSeq, 1);
-  assert.deepEqual(firstGeneration.completedReservationIds, [a.id]);
-
-  const retry = await adapter.call("document_apply", firstPayload);
-  outcomes.push(retry);
-  assert.equal(retry.refused, false, JSON.stringify(retry.payload));
-  assert.equal(retry.payload.replayed, true);
-  assert.equal(retry.payload.seq, first.payload.seq);
-  assert.equal((retry.payload.generation as Record<string, unknown>).progressSeq, 1);
-  assert.equal((retry.payload.generation as Record<string, unknown>).shareableSeq, 1);
-  const draftAfterRetry = await draftTextOf(adapter.world, artifactId);
-  assert.equal(draftAfterRetry.split("Contenido A firme.").length - 1, 1, "a replay never writes twice");
-
-  const mismatch = await adapter.call("document_apply", {
-    artifactId,
-    baseSeq: 1,
-    idempotencyKey: "batch-a",
-    ops: [{ op: "replace_block", blockId: b.id, markdown: "Contenido B tarde." }],
-    generation: { sessionId },
-  });
-  outcomes.push(mismatch);
-  assert.equal(mismatch.refused, true);
-  assert.equal(mismatch.payload.error, "invalid_operation");
-  assert.equal(mismatch.payload.message, "request_payload_mismatch");
-
-  const withdraw = await adapter.call("generation_update", {
-    artifactId,
-    tabId: "main",
-    idempotencyKey: "withdraw-c",
-    mutation: { kind: "withdraw", reservationIds: [c.id] },
-  });
-  outcomes.push(withdraw);
-  assert.equal(withdraw.refused, false, JSON.stringify(withdraw.payload));
-  assert.deepEqual(withdraw.payload.reservationsWithdrawn, [c.id]);
-  const withdrawnSnapshot = withdraw.payload as unknown as McpGenerationSnapshot;
-  assert.equal(withdrawnSnapshot.reservations.find((reservation) => reservation.id === c.id)?.state, "withdrawn");
-
-  const beforeRejected = await draftTextOf(adapter.world, artifactId);
-  const rejected = await adapter.call("document_apply", {
-    artifactId,
-    baseSeq: 1,
-    idempotencyKey: "batch-bc",
-    ops: [
-      { op: "replace_block", blockId: b.id, markdown: "Contenido B." },
-      { op: "replace_block", blockId: c.id, markdown: "Contenido C tarde." },
-    ],
-    generation: { sessionId },
-  });
-  outcomes.push(rejected);
-  assert.equal(rejected.refused, true);
-  assert.equal(rejected.payload.error, "invalid_operation");
-  assert.equal(rejected.payload.message, "reservation_withdrawn");
-  assert.deepEqual(rejected.payload.unavailable, [{ reservationId: c.id, reason: "withdrawn" }]);
-  assert.deepEqual(rejected.payload.remaining, [b.id, d.id]);
-  const rejectedGeneration = rejected.payload.generation as Record<string, unknown>;
-  assert.equal(rejectedGeneration.progressSeq, withdrawnSnapshot.progressSeq, "a refused batch changes nothing");
-  assert.deepEqual(await draftTextOf(adapter.world, artifactId), beforeRejected);
-
-  const retryPending = await adapter.call("document_apply", {
-    artifactId,
-    baseSeq: 1,
-    idempotencyKey: "batch-bd",
-    ops: [
-      { op: "replace_block", blockId: b.id, markdown: "Contenido B." },
-      { op: "replace_block", blockId: d.id, markdown: "Contenido D." },
-    ],
-    generation: { sessionId, close: true },
-  });
-  outcomes.push(retryPending);
-  assert.equal(retryPending.refused, false, JSON.stringify(retryPending.payload));
-  const finalGeneration = retryPending.payload.generation as Record<string, unknown>;
-  assert.equal(finalGeneration.status, "completed");
-  assert.deepEqual(finalGeneration.remaining, []);
-  assert.deepEqual([...(finalGeneration.completedReservationIds as string[])].sort(), [b.id, d.id].sort());
-
-  const draftText = await draftTextOf(adapter.world, artifactId);
-  assert.ok(draftText.includes("Contenido A firme."));
-  assert.ok(draftText.includes("Contenido B."));
-  assert.ok(draftText.includes("Contenido D."));
-  assert.equal(draftText.includes("Contenido C"), false, "the withdrawn reservation was never delivered");
-  assert.equal(draftText.split("Contenido A firme.").length - 1, 1);
-  const revisions = adapter.world.documents.revisions.filter((row) => row.artifactId === artifactId).length;
-  assert.equal(revisions, 1, "delivery never publishes a historical revision");
-  return {
-    trace: adapter.trace(),
-    transportTrace: adapter.transportTrace(),
-    artifactId,
-    sessionId,
-    reservations: [a, b, c, d].map((reservation) => ({ id: reservation.id, label: reservation.label })),
-    draftText,
-    outcomes,
-  };
-};
-
 
 const htmlFrameOf = (id: string, x: number, y: number, w: number, h: number, page = "page-1") => ({
   id,

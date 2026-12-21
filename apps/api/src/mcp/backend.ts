@@ -4,30 +4,19 @@ import {
   type McpChunkListing,
   type McpCommentRow,
   type McpDocCommentAddInput,
-  type McpDocumentApplyInput,
-  type McpDocumentCreateInput,
-  type McpDocumentBlockRow,
-  type McpDocumentDecideInput,
   type McpDocumentDraft,
+  type McpDocExportSource,
   type McpDraftVersion,
-  type McpDocumentSource,
-  type McpDocumentState,
   type McpExecutor,
-  type McpDocumentSuggestInput,
-  type McpDocumentSuggestions,
   type McpDocumentTab,
   type McpDocumentTabCreateInput,
   type McpDocumentTabDeleteInput,
   type McpDocumentTabRenameInput,
   type McpDocumentTabReorderInput,
   type McpResult,
-  type McpSuggestionDecided,
-  type McpSuggestionRow,
-  type McpSuggestionStatus,
   type McpUploadRow,
   McpRollback,
 } from "@artiflow/mcp-server/ports";
-import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { acceptsTextOperations } from "@artiflow/domain/kinds";
 import { anchorKindAllowed } from "@artiflow/domain/comment-anchors";
@@ -52,24 +41,16 @@ import { importDocument } from "@artiflow/domain/document-import";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
-  applyOperationsAndFreeze,
   createTab,
-  decideSuggestion,
   deleteTab,
-  ensureBlocks,
   isTabId,
-  listSuggestions,
   MAIN_TAB_ID,
   openDraft,
-  publish,
   renameTab,
   reorderTabs,
-  suggestOperations,
-  textAt,
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { addDocCommentAnchor, docDraftStateOf } from "../domain/comments/doc-comment-support.ts";
-import { docOperationApplier } from "../domain/documents/doc-persistence.ts";
 import { publishDocDrafts } from "../domain/documents/doc-publish.ts";
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
@@ -84,11 +65,6 @@ import {
   updateGeneration,
   type GenerationPorts,
 } from "../domain/generation/service.ts";
-import {
-  deliverGenerationDocument,
-  type GenerationDeliveryFailure,
-  type GenerationDeliveryGeneration,
-} from "../domain/generation/delivery.ts";
 import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
 import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
@@ -97,12 +73,7 @@ import {
   createDocGenerationNotifier,
   recordDocNotifications,
 } from "../domain/notifications/notifications.ts";
-import {
-  announceArtifactEdit,
-  announcementViewOf,
-  EDIT_UNANNOUNCED_NOTICE,
-  readActiveEditAnnouncement,
-} from "../domain/generation/announcement.ts";
+import { announceArtifactEdit, announcementViewOf } from "../domain/generation/announcement.ts";
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
@@ -197,8 +168,6 @@ export function createMcpBackend(
     ...(failure.remaining === undefined ? {} : { remaining: failure.remaining }),
     ...(failure.replayed === undefined ? {} : { replayed: failure.replayed }),
   });
-  const deliveryFailureResult = <T>(failure: GenerationDeliveryFailure): McpResult<T> =>
-    generationFailureResult<T>(failure);
   const mcpReservation = (reservation: {
     id: string;
     label: string;
@@ -228,12 +197,6 @@ export function createMcpBackend(
               : { reservationId: view.currentIntent.reservationId }),
           },
     reservations: view.reservations.map(mcpReservation),
-  });
-  const mcpGenerationBatch = (generation: GenerationDeliveryGeneration) => ({
-    ...mcpGenerationView(generation),
-    contentSeq: generation.contentSeq,
-    completedReservationIds: [...generation.completedReservationIds],
-    remaining: [...generation.remaining],
   });
   const generationTargetOf = (input: {
     sessionId?: string;
@@ -404,37 +367,6 @@ export function createMcpBackend(
         throw error;
       }
     },
-    documentCreate: async ({ ownerId, title, kind, text }: McpDocumentCreateInput) => {
-      const body = text !== undefined && text.trim().length > 0 ? text : `# ${title}\n`;
-      const bytes = new TextEncoder().encode(body);
-      const written = await writeArtifact({
-        database,
-        artifactStore,
-        ownerId,
-        bytes,
-        title,
-        kind: kind ?? "doc",
-      });
-      if (!written.ok) return { ok: false, kind: written.kind, reason: written.reason };
-      const opened = await openDraft({
-        store: documents,
-        artifactStore,
-        artifactId: written.value.artifactId,
-      });
-      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
-      return {
-        ok: true,
-        value: {
-          artifactId: written.value.artifactId,
-          revisionId: written.value.revisionId,
-          revisionNumber: written.value.revisionNumber,
-          sizeBytes: written.value.sizeBytes,
-          observedSizeBytes: written.value.observedSizeBytes,
-          sha256: createHash("sha256").update(bytes).digest("hex"),
-          seq: opened.value.seq,
-        },
-      };
-    },
     docCreate: async (input) => {
       let state = input.state;
       if (state === undefined && input.markdown !== undefined) {
@@ -459,45 +391,6 @@ export function createMcpBackend(
       return { ok: true, value: created.value };
     },
     docRead: (input) => docRead(input),
-    documentOpen: async (ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>> => {
-      const described = await documentOf(ownerId, artifactId);
-      if (!described.ok) return described;
-      const opened = await openDraft({
-        store: documents,
-        artifactStore,
-        artifactId,
-        tabId,
-      });
-      if (!opened.ok)
-        return {
-          ok: false,
-          kind: opened.kind,
-          reason: opened.reason,
-          ...(opened.formatVersion === undefined ? {} : { formatVersion: opened.formatVersion }),
-          ...(opened.expectedFormatVersion === undefined
-            ? {}
-            : { expectedFormatVersion: opened.expectedFormatVersion }),
-          ...(opened.actualFormatVersion === undefined ? {} : { actualFormatVersion: opened.actualFormatVersion }),
-        };
-      if ("doc" in opened.value)
-        return {
-          ok: false,
-          kind: "validation",
-          reason: "version_mismatch",
-          expectedFormatVersion: 1,
-          actualFormatVersion: 2,
-        };
-      return {
-        ok: true,
-        value: {
-          artifactId,
-          kind: described.value.kind,
-          seq: opened.value.seq,
-          text: opened.value.text,
-          ...(await versionOf(artifactId, tabId, opened.value.publishedSeq)),
-        },
-      };
-    },
     documentDraft: async (
       ownerId: string,
       artifactId: string,
@@ -538,11 +431,11 @@ export function createMcpBackend(
         },
       };
     },
-    documentSource: async (
+    docExportSource: async (
       ownerId: string,
       artifactId: string,
       tabId?: string,
-    ): Promise<McpResult<McpDocumentSource>> => {
+    ): Promise<McpResult<McpDocExportSource>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
       const titled = (
@@ -561,18 +454,13 @@ export function createMcpBackend(
             : { expectedFormatVersion: opened.expectedFormatVersion }),
           ...(opened.actualFormatVersion === undefined ? {} : { actualFormatVersion: opened.actualFormatVersion }),
         };
-      if ("doc" in opened.value)
+      if (!("doc" in opened.value))
         return {
-          ok: true,
-          value: {
-            artifactId,
-            title: titled.title ?? null,
-            kind: described.value.kind,
-            seq: opened.value.seq,
-            text: projectMarkdown(opened.value.doc).markdown,
-            formatVersion: 2,
-            doc: opened.value.doc,
-          },
+          ok: false,
+          kind: "validation",
+          reason: "version_mismatch",
+          expectedFormatVersion: 2,
+          actualFormatVersion: opened.value.formatVersion,
         };
       return {
         ok: true,
@@ -581,260 +469,9 @@ export function createMcpBackend(
           title: titled.title ?? null,
           kind: described.value.kind,
           seq: opened.value.seq,
-          text: opened.value.text,
-        },
-      };
-    },
-    documentTextAt: async (ownerId: string, artifactId: string, seq: number, tabId?: string) => {
-      const described = await documentOf(ownerId, artifactId);
-      if (!described.ok) return described;
-      const resolved = await textAt({
-        store: documents,
-        artifactStore,
-        artifactId,
-        seq,
-        tabId,
-        applyDocOperations: docOperationApplier,
-      });
-      if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
-      if ("doc" in resolved.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
-      return { ok: true, value: { artifactId, seq: resolved.value.seq, text: resolved.value.text } };
-    },
-    documentBlocks: async (
-      ownerId: string,
-      artifactId: string,
-      tabId?: string,
-    ): Promise<McpResult<McpDocumentBlockRow[]>> => {
-      const gated = await documentOf(ownerId, artifactId);
-      if (!gated.ok) return gated;
-      const rows = await ensureBlocks({ store: documents, artifactId, tabId });
-      if (!rows.ok) return { ok: false, kind: rows.kind, reason: rows.reason };
-      return {
-        ok: true,
-        value: rows.value.map((row) => ({
-          blockId: row.blockId,
-          kind: row.kind,
-          ordinal: row.ordinal,
-          line: row.line,
-          endLine: row.endLine,
-          hash: row.hash,
-          seq: row.seq,
-          rev: row.rev,
-          intent: row.meta?.intent ?? null,
-          deleted: row.deletedAt !== null,
-        })),
-      };
-    },
-    documentApply: async (input: McpDocumentApplyInput) => {
-      const described = await documentOf(input.ownerId, input.artifactId);
-      if (!described.ok) return described;
-      const tabId = input.tabId ?? MAIN_TAB_ID;
-      const clearAnnouncement = async (): Promise<void> => {
-        await announcementStore.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId });
-      };
-      const generationSession = await generationStore.readSession({
-        lookup: { artifactId: input.artifactId, tabId },
-        ownerId: input.ownerId,
-      });
-      if (generationSession !== null) {
-        const delivered = await deliverGenerationDocument(
-          { store: generationStore, documents, artifactStore },
-          {
-            artifactId: input.artifactId,
-            tabId,
-            ownerId: input.ownerId,
-            authorKind: input.authorKind,
-            authorId: input.authorId,
-            baseSeq: input.baseSeq,
-            idempotencyKey: input.idempotencyKey,
-            ops: input.ops,
-            ...(input.generation === undefined ? {} : { generation: input.generation }),
-          },
-        );
-        if (!("mode" in delivered)) {
-          if (!delivered.ok) return deliveryFailureResult(delivered);
-          const value = delivered.value;
-          if (!value.replayed) await clearAnnouncement();
-          return {
-            ok: true,
-            value: {
-              artifactId: input.artifactId,
-              tabId: value.tabId,
-              seq: value.seq,
-              applied: value.applied,
-              replayed: value.replayed,
-              published: value.published,
-              revisionId: value.revisionId,
-              publishedSeq: value.publishedSeq,
-              publish: value.publish,
-              publishFailure: value.publishFailure,
-              blocks: value.blocks === undefined ? [] : [...value.blocks],
-              deletedBlocks: value.deletedBlocks === undefined ? [] : [...value.deletedBlocks],
-              notices: value.notices === undefined ? [] : [...value.notices],
-              stored: true,
-              generation: mcpGenerationBatch(value.generation),
-            },
-          };
-        }
-      }
-      const activeAnnouncement = await readActiveEditAnnouncement(announcementStore, {
-        ownerId: input.ownerId,
-        artifactId: input.artifactId,
-        tabId,
-        now: new Date(),
-      });
-      const applied = await applyOperationsAndFreeze({
-        store: documents,
-        artifactStore,
-        artifactId: input.artifactId,
-        authorKind: input.authorKind,
-        authorId: input.authorId,
-        baseSeq: input.baseSeq,
-        idempotencyKey: input.idempotencyKey,
-        ops: input.ops,
-        tabId: input.tabId,
-      });
-      if (!applied.ok)
-        return {
-          ok: false,
-          kind: applied.kind,
-          reason: applied.reason,
-          ...(applied.currentSeq === undefined ? {} : { currentSeq: applied.currentSeq }),
-          ...(applied.opIndex === undefined ? {} : { opIndex: applied.opIndex }),
-          ...(applied.blockId === undefined ? {} : { blockId: applied.blockId }),
-          ...(applied.currentHash === undefined ? {} : { currentHash: applied.currentHash }),
-          ...(applied.currentRev === undefined ? {} : { currentRev: applied.currentRev }),
-          ...(applied.nearest === undefined ? {} : { nearest: applied.nearest }),
-          ...(applied.formatVersion === undefined ? {} : { formatVersion: applied.formatVersion }),
-          ...(applied.expectedFormatVersion === undefined
-            ? {}
-            : { expectedFormatVersion: applied.expectedFormatVersion }),
-          ...(applied.actualFormatVersion === undefined ? {} : { actualFormatVersion: applied.actualFormatVersion }),
-        };
-      const notices = [...applied.value.notices];
-      if (!applied.value.replayed && activeAnnouncement !== null) await clearAnnouncement();
-      if (
-        !applied.value.replayed &&
-        activeAnnouncement === null &&
-        !notices.some((entry) => entry.code === EDIT_UNANNOUNCED_NOTICE.code)
-      )
-        notices.push(EDIT_UNANNOUNCED_NOTICE);
-      return {
-        ok: true,
-        value: {
-          artifactId: input.artifactId,
-          seq: applied.value.seq,
-          applied: applied.value.applied,
-          replayed: applied.value.replayed,
-          published: applied.value.published,
-          revisionId: applied.value.revisionId,
-          publishedSeq: applied.value.publishedSeq,
-          publish: applied.value.publish,
-          publishFailure: applied.value.publishFailure,
-          blocks: applied.value.blocks,
-          deletedBlocks: applied.value.deletedBlocks,
-          notices,
-        },
-      };
-    },
-    documentSuggest: async (input: McpDocumentSuggestInput) => {
-      const described = await documentOf(input.ownerId, input.artifactId);
-      if (!described.ok) return described;
-      const suggested = await suggestOperations({
-        store: documents,
-        artifactStore,
-        artifactId: input.artifactId,
-        authorKind: input.authorKind,
-        authorId: input.authorId,
-        baseSeq: input.baseSeq,
-        ops: input.ops,
-        tabId: input.tabId,
-      });
-      if (!suggested.ok)
-        return {
-          ok: false,
-          kind: suggested.kind,
-          reason: suggested.reason,
-          opIndex: suggested.opIndex,
-          blockId: suggested.blockId,
-          currentHash: suggested.currentHash,
-          currentRev: suggested.currentRev,
-          nearest: suggested.nearest,
-        };
-      return { ok: true, value: suggested.value };
-    },
-    documentSuggestions: async (
-      ownerId: string,
-      artifactId: string,
-      status?: McpSuggestionStatus,
-      tabId?: string,
-    ): Promise<McpResult<McpDocumentSuggestions>> => {
-      const described = await documentOf(ownerId, artifactId);
-      if (!described.ok) return described;
-      const listed = await listSuggestions({ store: documents, artifactId, status, tabId });
-      if (!listed.ok) return { ok: false, kind: listed.kind, reason: listed.reason };
-      return {
-        ok: true,
-        value: {
-          artifactId,
-          suggestions: listed.value.map((row): McpSuggestionRow => ({
-            id: row.id,
-            status: row.status,
-            author: { kind: row.authorKind, id: row.authorId },
-            createdAt: row.createdAt,
-            asOf: row.asOf,
-            blocks: row.ops
-              .slice()
-              .sort((left, right) => left.opIndex - right.opIndex)
-              .map((entry) => ({ suggestionId: row.id, blockId: entry.blockId, op: entry.op })),
-          })),
-        },
-      };
-    },
-    documentDecide: async (input: McpDocumentDecideInput): Promise<McpResult<McpSuggestionDecided>> => {
-      const found = await documents.readSuggestion?.(input.suggestionId);
-      if (found === null || found === undefined)
-        return { ok: false, kind: "not_found", reason: "suggestion_not_found" };
-      const described = await documentOf(input.ownerId, found.artifactId);
-      if (!described.ok) return described;
-      if (input.tabId !== undefined && found.tabId !== input.tabId)
-        return { ok: false, kind: "validation", reason: "unknown_tab" };
-      const decided = await decideSuggestion({
-        store: documents,
-        artifactStore,
-        suggestionId: input.suggestionId,
-        verdict: input.verdict,
-        asOf: input.asOf,
-        authorKind: input.authorKind,
-        authorId: input.authorId,
-      });
-      if (!decided.ok)
-        return {
-          ok: false,
-          kind: decided.kind,
-          reason: decided.reason,
-          currentSeq: decided.currentSeq,
-          opIndex: decided.opIndex,
-          blockId: decided.blockId,
-          currentHash: decided.currentHash,
-          currentRev: decided.currentRev,
-          nearest: decided.nearest,
-        };
-      const applied = decided.value.applied;
-      return {
-        ok: true,
-        value: {
-          suggestionId: decided.value.suggestionId,
-          status: decided.value.status,
-          applied:
-            applied === null
-              ? null
-              : {
-                  seq: applied.seq,
-                  blocks: applied.blocks,
-                  deletedBlocks: applied.deletedBlocks,
-                  notices: applied.notices,
-                },
+          text: projectMarkdown(opened.value.doc).markdown,
+          formatVersion: 2,
+          doc: opened.value.doc,
         },
       };
     },
@@ -842,40 +479,34 @@ export function createMcpBackend(
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
       const draft = await documents.readDraft(artifactId, tabId);
-      if (draft?.formatVersion === 2) {
-        const published = await publishDocDrafts({
-          database,
-          artifactStore,
-          artifactId,
-          tabIds: [tabId ?? MAIN_TAB_ID],
-        });
-        if (!published.ok) return { ok: false, kind: published.kind, reason: published.reason };
-        const tab = published.value.tabs[0];
-        if (tab === undefined) return { ok: false, kind: "nothing_to_publish", reason: "no_pending_operations" };
+      if (draft === null) return { ok: false, kind: "nothing_to_publish", reason: "no_pending_operations" };
+      if (draft.formatVersion !== 2)
         return {
-          ok: true,
-          value: {
-            artifactId,
-            revisionId: tab.revisionId,
-            revisionNumber: tab.revisionNumber,
-            seqFrom: tab.seqFrom,
-            seqTo: tab.seqTo,
-          },
+          ok: false,
+          kind: "validation",
+          reason: draft.formatVersion === 1 ? "version_mismatch" : "unsupported_document_version",
+          formatVersion: draft.formatVersion,
+          ...(draft.formatVersion === 1
+            ? { expectedFormatVersion: 2, actualFormatVersion: 1 }
+            : {}),
         };
-      }
-      const frozen = await publish({ store: documents, artifactStore, artifactId, tabId });
-      if (!frozen.ok) return { ok: false, kind: frozen.kind, reason: frozen.reason };
-      const value = frozen.value;
-      if (value.revisionId === null || value.revisionNumber === null || value.seqFrom === null)
-        return { ok: false, kind: "nothing_to_publish", reason: "no_pending_operations" };
+      const published = await publishDocDrafts({
+        database,
+        artifactStore,
+        artifactId,
+        tabIds: [tabId ?? MAIN_TAB_ID],
+      });
+      if (!published.ok) return { ok: false, kind: published.kind, reason: published.reason };
+      const tab = published.value.tabs[0];
+      if (tab === undefined) return { ok: false, kind: "nothing_to_publish", reason: "no_pending_operations" };
       return {
         ok: true,
         value: {
           artifactId,
-          revisionId: value.revisionId,
-          revisionNumber: value.revisionNumber,
-          seqFrom: value.seqFrom,
-          seqTo: value.publishedSeq,
+          revisionId: tab.revisionId,
+          revisionNumber: tab.revisionNumber,
+          seqFrom: tab.seqFrom,
+          seqTo: tab.seqTo,
         },
       };
     },
