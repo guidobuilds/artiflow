@@ -3487,6 +3487,12 @@ mark.viewer-comment-mark-resolved {
 }
 .doc-internal-ref {
   color: var(--accent-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.doc-internal-ref:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 .doc-gutter {
   position: absolute;
@@ -4991,7 +4997,7 @@ mark.viewer-comment-mark-resolved {
   position: absolute;
   top: 12px;
   right: 16px;
-  z-index: 16;
+  z-index: 45;
   display: flex;
   width: min(460px, calc(100vw - 32px));
   flex-direction: column;
@@ -5691,4 +5697,10 @@ mark.viewer-comment-mark-resolved {
   .doc-editor-shell.doc-agent-active .doc-agent-pill {
     bottom: 68px;
   }
+}
+
+/* Keep the reopen-outline control off the left gutter column at every width. */
+.doc-outline-open {
+  left: auto;
+  right: 16px;
 }

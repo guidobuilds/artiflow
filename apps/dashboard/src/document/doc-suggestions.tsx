@@ -479,12 +479,16 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
 
   useImperativeHandle(ref, () => ({ open: () => setOpen(true) }));
 
+  const suggestionsAllowed = role === "owner" || role === "editor" || role === "commenter";
   const suggestionsQuery = useQuery({
     queryKey: queryKeys.artifact.docSuggestions(artifactId, tabId, groupBy),
     queryFn: () => listDocSuggestions(artifactId, { tabId, groupBy }),
+    enabled: suggestionsAllowed && !locked,
     staleTime: 0,
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.status === "error" || !suggestionsAllowed || locked ? false : 3000,
+    refetchOnWindowFocus: suggestionsAllowed && !locked,
   });
 
   const refresh = (): void => {
@@ -695,7 +699,7 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
 
   return (
     <>
-      {hideControl ? null : (
+      {hideControl || !suggestionsAllowed ? null : (
         <div role="group" aria-label="Suggestions" className="doc-header-controls flex items-center gap-0.5">
           <ToolbarButton
             ref={triggerRef}
@@ -705,11 +709,12 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
             text={openCount > 0 ? String(openCount) : undefined}
             pressed={open}
             aria-expanded={open}
+            disabledReason={locked ? "Read-only access" : undefined}
             onClick={() => (open ? closePanel() : setOpen(true))}
           />
         </div>
       )}
-      {open ? (
+      {open && suggestionsAllowed ? (
         <aside
           aria-label="Suggestions panel"
           data-doc-suggestions=""

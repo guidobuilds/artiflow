@@ -35,10 +35,12 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     queryFn: () =>
       pinnedRevision === null ? getDocument(artifactId, tabId) : getDocumentAtRevision(artifactId, pinnedRevision),
     placeholderData: keepPreviousData,
+    retry: false,
   });
   const detailQuery = useQuery({
     queryKey: queryKeys.artifact.detail(artifactId),
     queryFn: () => getArtifactDetail(artifactId),
+    retry: false,
   });
   const detail = useLastGood(detailQuery.data?.ok ? detailQuery.data.value : null);
   const canEdit = embed ? false : detail?.canEdit === true;

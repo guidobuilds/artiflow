@@ -11,6 +11,8 @@ const UI = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
 const PAGE = read("../apps/dashboard/src/document/doc-editor-page.tsx");
 const CHROME = read("../apps/dashboard/src/document/doc-side-panel.tsx");
 const CSS = read("../apps/dashboard/src/styles/globals.css");
+const EXT = read("../apps/dashboard/src/document/doc-extensions.ts");
+const SUGGESTIONS = read("../apps/dashboard/src/document/doc-suggestions.tsx");
 const EDITOR_PAGE = read("../apps/dashboard/src/EditorPage.tsx");
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -119,6 +121,42 @@ test("the outline floats left, collapses without moving the page and holds only 
   assert.match(PAGE, /aria-label="Show outline"/);
 });
 
+test("the outline aligns the jumped heading near the top and marks the last section at the bottom", () => {
+  assert.match(PAGE, /const maxScroll = scroller\.scrollHeight - scroller\.clientHeight;/);
+  assert.match(PAGE, /scroller\.scrollTop >= maxScroll - 2/);
+  assert.match(PAGE, /const top = scroller\.scrollTop \+ \(elementRect\.top - scrollerRect\.top\) - 24;/);
+  assert.match(PAGE, /scroller\.scrollTo\(\{ top: Math\.max\(0, top\), behavior: "smooth" \}\);/);
+});
+
+test("heading references become a separate focusable link without touching the heading", () => {
+  assert.match(
+    PAGE,
+    /if \(parentName === "heading"\) \{[\s\S]*?insertReferenceAfter\(state, headingId \?\? activeBlockId, entry\.nodeId, label\)/,
+  );
+  assert.match(
+    EXT,
+    /class: "doc-internal-ref",\s*role: "link",\s*tabindex: "0",\s*"aria-label": `Reference to \$\{label\}`/,
+  );
+  assert.match(
+    PAGE,
+    /event\.target instanceof Element \? event\.target\.closest\("\[data-ref-target\]"\) : null;[\s\S]*?callbacksRef\.current\.followRef\(targetNodeId\)/,
+  );
+  assert.match(CSS, /\.doc-internal-ref \{[^}]*font-size: 12px;/);
+  assert.match(CSS, /\.doc-internal-ref:focus-visible \{/);
+});
+
+test("suggestions polling stays off for readers and stops after a refusal or lock", () => {
+  assert.match(SUGGESTIONS, /const suggestionsAllowed = role === "owner" \|\| role === "editor" \|\| role === "commenter";/);
+  assert.match(SUGGESTIONS, /enabled: suggestionsAllowed && !locked/);
+  assert.match(SUGGESTIONS, /retry: false/);
+  assert.match(
+    SUGGESTIONS,
+    /refetchInterval: \(query\) =>\s*query\.state\.status === "error" \|\| !suggestionsAllowed \|\| locked \? false : 3000/,
+  );
+  assert.match(SUGGESTIONS, /hideControl \|\| !suggestionsAllowed \? null :/);
+  assert.match(SUGGESTIONS, /open && suggestionsAllowed \?/);
+});
+
 test("tabs dock at the bottom left with menu actions and deleted tabs recovery", () => {
   assert.match(CHROME, /export function DocTabsDock/);
   assert.match(CHROME, /aria-label="Tabs"/);
@@ -168,7 +206,8 @@ test("find and replace floats, opens with Cmd/Ctrl+F, replaces once or all and c
   assert.match(PAGE, /openFind\(\)/);
   assert.match(PAGE, /<DocFindBar/);
   assert.match(PAGE, /onReplaceMatch=\{replaceSingleMatch\}/);
-  assert.match(CSS, /\.doc-find \{[\s\S]*position: absolute;[\s\S]*right: 16px;/);
+  assert.match(CSS, /\.doc-find \{[\s\S]*position: absolute;[\s\S]*right: 16px;[\s\S]*z-index: 45;/);
+  assert.match(CSS, /\.doc-find \{[\s\S]*z-index: 45;/);
 });
 
 test("the insert menu groups blocks with search and offers the table of contents and section references", () => {
@@ -438,8 +477,7 @@ test("mobile gives the text a 20px margin, keeps the dock in a reserved strip an
   );
   assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-tabs-dock \{[\s\S]*bottom: 12px;/);
   assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-outline-open \{[\s\S]*bottom: 12px;/);
-  assert.match(PAGE, /const gutterBlockId = hoverBlockId \?\? activeBlockId;/);
-  assert.equal(PAGE.includes("touchInput ? firstBlockId : null"), false);
+  assert.match(PAGE, /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/);
   assert.match(PAGE, /aria-label="Insert block below"/);
   assert.match(PAGE, /aria-label=\{`Block actions: \$\{gutterLabel\}`\}/);
 });

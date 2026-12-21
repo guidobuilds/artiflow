@@ -1170,6 +1170,17 @@ export function DocEditorPage({
           },
           event: KeyboardEvent,
         ) => {
+          if (event.key === "Enter" || event.key === " ") {
+            const reference = event.target instanceof Element ? event.target.closest("[data-ref-target]") : null;
+            if (reference !== null) {
+              const targetNodeId = reference.getAttribute("data-ref-target") ?? "";
+              if (targetNodeId !== "") {
+                event.preventDefault();
+                callbacksRef.current.followRef(targetNodeId);
+                return true;
+              }
+            }
+          }
           if (callbacksRef.current.tableKey(event)) return true;
           if (
             (event.metaKey || event.ctrlKey) &&
@@ -1367,14 +1378,22 @@ export function DocEditorPage({
       const content = editorRef.current?.view.dom ?? null;
       if (content === null) return;
       const threshold = scroller.getBoundingClientRect().top + 140;
+      const headings = Array.from(content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6"));
+      const headingIdOf = (heading: HTMLElement): string | null =>
+        heading.getAttribute("data-node-id") ??
+        heading.closest<HTMLElement>("[data-node-id]")?.getAttribute("data-node-id") ??
+        null;
       let active: string | null = null;
-      for (const heading of content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")) {
-        if (heading.getBoundingClientRect().top <= threshold) {
-          active =
-            heading.getAttribute("data-node-id") ??
-            heading.closest<HTMLElement>("[data-node-id]")?.getAttribute("data-node-id") ??
-            active;
-        } else break;
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      if (maxScroll > 2 && scroller.scrollTop >= maxScroll - 2) {
+        const last = headings[headings.length - 1];
+        active = last === undefined ? null : headingIdOf(last);
+      } else {
+        for (const heading of headings) {
+          if (heading.getBoundingClientRect().top <= threshold) {
+            active = headingIdOf(heading) ?? active;
+          } else break;
+        }
       }
       setActiveHeadingId(active ?? currentOutline[0]?.nodeId ?? null);
     };
@@ -2227,7 +2246,8 @@ export function DocEditorPage({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const gutterBlockId = hoverBlockId ?? activeBlockId;
+  const firstBlockId = localState.doc.content[0]?.attrs.nodeId ?? null;
+  const gutterBlockId = hoverBlockId ?? activeBlockId ?? (touchInput ? firstBlockId : null);
 
   const updateGutterPosition = useCallback(() => {
     const currentEditor = editorRef.current;
@@ -2792,7 +2812,15 @@ export function DocEditorPage({
     const current = editorRef.current;
     if (current === null || current.isDestroyed) return;
     const element = current.view.dom.querySelector<HTMLElement>(`[data-node-id="${nodeId}"]`);
-    element?.scrollIntoView({ block: "center" });
+    const scroller = scrollerRef.current;
+    if (element !== null && scroller !== null) {
+      const scrollerRect = scroller.getBoundingClientRect();
+      const elementRect = element.getBoundingClientRect();
+      const top = scroller.scrollTop + (elementRect.top - scrollerRect.top) - 24;
+      scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    } else {
+      element?.scrollIntoView({ block: "start" });
+    }
     focusBlockById(current, nodeId);
   }, []);
 
@@ -2812,8 +2840,21 @@ export function DocEditorPage({
     const label = entry.title === "" ? "Untitled section" : entry.title;
     if (afterId === undefined) {
       if (current === null || current.isDestroyed) return;
-      const parentName = current.state.selection.$from.parent.type.name;
-      if (parentName === "paragraph" || parentName === "heading") {
+      const selection = current.state.selection.$from;
+      const parentName = selection.parent.type.name;
+      if (parentName === "heading") {
+        let headingId: string | null = null;
+        for (let depth = selection.depth; depth > 0; depth -= 1) {
+          const node = selection.node(depth);
+          if (node.type.name !== "heading") continue;
+          const candidate = node.attrs.nodeId;
+          if (typeof candidate === "string" && candidate !== "") headingId = candidate;
+          break;
+        }
+        runAction((state) => insertReferenceAfter(state, headingId ?? activeBlockId, entry.nodeId, label));
+        return;
+      }
+      if (parentName === "paragraph") {
         const mint = createDocNodeMint(localStateRef.current);
         const inserted = current
           .chain()

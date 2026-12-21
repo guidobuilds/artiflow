@@ -566,6 +566,9 @@ const DocInternalRef = Node.create({
       "span",
       cleanHTMLAttributes(HTMLAttributes, node, {
         class: "doc-internal-ref",
+        role: "link",
+        tabindex: "0",
+        "aria-label": `Reference to ${label}`,
         "data-ref-target": typeof node.attrs.targetNodeId === "string" ? node.attrs.targetNodeId : "",
       }),
       `↗ ${label}`,
