@@ -56,8 +56,8 @@ const TABLE_SLOT_TYPES = new Set(["table"]);
 const TABLE_ROW_SLOT_TYPES = new Set(["tableRow"]);
 
 const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
-  paragraph: ["nodeId"],
-  heading: ["nodeId", "level", "titleLink"],
+  paragraph: ["nodeId", "alignment"],
+  heading: ["nodeId", "level", "titleLink", "alignment"],
   blockquote: ["nodeId"],
   callout: ["nodeId", "kind", "title"],
   toggle: ["nodeId", "open", "title"],
@@ -74,7 +74,7 @@ const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   tableRow: ["nodeId"],
   tableCell: ["nodeId", "rowSpan", "colSpan"],
   tableHeader: ["nodeId", "rowSpan", "colSpan"],
-  image: ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment"],
+  image: ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment", "link"],
   mathInline: ["nodeId", "source"],
   internalRef: ["nodeId", "targetNodeId", "label"],
   date: ["nodeId", "start", "end"],
@@ -481,6 +481,7 @@ export function editorJsonToDocV2State(
           caption: typeof attrs.caption === "string" ? attrs.caption : null,
           width: typeof attrs.width === "number" ? attrs.width : null,
           alignment: typeof attrs.alignment === "string" ? attrs.alignment : null,
+          ...(typeof attrs.link === "string" && attrs.link !== "" ? { link: attrs.link } : {}),
         };
         return { type, attrs: imageAttrs };
       }
@@ -973,17 +974,15 @@ export function diffDocV2States(
     }
     const type = targetNode.type;
     if (type === "paragraph" || type === "heading") {
-      if (type === "heading") {
-        const level = targetNode.attrs?.level;
-        const currentLinked = current.node.attrs?.titleLink === true;
-        const targetLinked = targetNode.attrs?.titleLink === true;
-        if (current.node.attrs?.level !== level || currentLinked !== targetLinked) {
-          apply({
-            op: "set_attrs",
-            node: { nodeId: targetId },
-            attrs: { level, ...(targetLinked ? { titleLink: true } : {}) },
-          });
-        }
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({
+          op: "set_attrs",
+          node: { nodeId: targetId },
+          attrs: attrsWithoutNodeId(targetNode.attrs),
+        });
       }
       syncInline(targetNode);
       return;

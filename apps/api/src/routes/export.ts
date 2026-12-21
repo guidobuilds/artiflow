@@ -215,10 +215,15 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
           },
           409,
         );
+      const imageDataUrls = await pdfImageDataUrls(row.id, gate.userId, document);
       const rendered = renderDocV2HtmlDocument(document, {
         title,
         mode: "screen",
         ...docV2SpecializedRenderOptions(),
+        resolveImage: (image) => {
+          const src = imageDataUrls.get(image.sha256);
+          return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+        },
       });
       if (!rendered.ok) return c.json({ error: "artifact_unavailable" }, 500);
       return c.body(new TextEncoder().encode(rendered.value.html), 200, {

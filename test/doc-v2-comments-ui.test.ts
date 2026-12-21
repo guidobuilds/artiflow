@@ -324,9 +324,9 @@ test("the doc-v2 editor mounts the isolated comments module with the expected us
   assert.match(picker, /aria-label="Pick image region"/);
   assert.match(picker, /data-docv2-region-box=""/);
   assert.match(picker, /onPointerDown/);
-  assert.match(page, /<DocV2InsertImageDialog/);
+  assert.match(page, /<DocV2ImageDialog/);
   assert.match(page, /insertImageBlockAfter\(/);
-  assert.match(page, /uploadDocV2ImageAsset\(/);
+  assert.match(page, /uploadDocV2Image\(/);
   assert.match(ui, /aria-label="Insert image"/);
   assert.match(ui, /aria-label="Image file"/);
 });

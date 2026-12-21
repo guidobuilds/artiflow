@@ -58,6 +58,14 @@ export type AssetStoreInput = {
   bytes: Uint8Array;
 };
 
+const looksLikeMarkup = (bytes: Uint8Array): boolean => {
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, 512)).trimStart().toLowerCase();
+  if (head === "") return false;
+  if (head.startsWith("<?xml") || head.startsWith("<svg") || head.startsWith("<!doctype")) return true;
+  if (head.startsWith("<")) return /^<\s*(?:html|head|body|script|meta|link|style|div|p|img|iframe)\b/.test(head);
+  return false;
+};
+
 export async function storeArtifactAsset(input: AssetStoreInput): Promise<AssetStoreOutcome> {
   const contentType = input.contentType.trim().toLowerCase();
   if (!isRasterType(contentType))
@@ -71,6 +79,8 @@ export async function storeArtifactAsset(input: AssetStoreInput): Promise<AssetS
       status: 413,
       maxBytes: MAX_ASSET_BYTES,
     };
+  if (looksLikeMarkup(input.bytes))
+    return { ok: false, code: "unsupported_content_type", reason: "content_is_markup_not_raster", status: 415 };
   const sha256 = sha256Of(input.bytes);
   const existing = await storedAsset(input.db, sha256);
   if (existing) {

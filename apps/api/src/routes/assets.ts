@@ -15,6 +15,7 @@ import {
   generationSessions,
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import { fetchRemoteRaster, safeImageImportUrl } from "./asset-import.ts";
 import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { isRasterType, storeArtifactAsset } from "../adapters/postgres/asset-store.ts";
@@ -42,6 +43,7 @@ export type AssetsOptions = {
   store: ArtifactStore;
   publicOrigin: string;
   principal?: true;
+  imageImportFetch?: typeof fetch;
 };
 
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
@@ -230,6 +232,74 @@ export function createAssetsApp(options: AssetsOptions): Hono {
 
   const missing = (c: Context): Response => c.json({ error: "not_found" }, 404, MISSING_HEADERS);
   const tooLarge = (c: Context): Response => c.json({ error: "too_large", maxBytes: MAX_ASSET_BYTES }, 413);
+  const userIdOf = async (c: Context): Promise<string | null> =>
+    options.principal
+      ? (readPrincipal(c.req.raw.headers)?.userId ?? null)
+      : await sessionUserId(auth, c.req.raw.headers);
+
+  app.get("/api/artifacts/:id/assets", async (c) => {
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return jsonError(c, "not_found", 404);
+    const userId = await userIdOf(c);
+    if (!userId) return jsonError(c, "unauthorized", 401);
+    const rows = await db
+      .select({
+        sha256: assets.sha256,
+        contentType: assets.contentType,
+        sizeBytes: assets.sizeBytes,
+      })
+      .from(artifactAssets)
+      .innerJoin(assets, eq(artifactAssets.assetSha256, assets.sha256))
+      .innerJoin(artifacts, eq(artifacts.id, artifactAssets.artifactId))
+      .where(and(eq(artifactAssets.artifactId, artifactId), readableArtifactPredicate(userId)))
+      .limit(200);
+    return c.json({ assets: rows });
+  });
+
+  app.post("/api/artifacts/:id/assets/from-url", async (c) => {
+    const artifactId = c.req.param("id") ?? "";
+    if (!options.principal && c.req.header("origin") !== publicOrigin) return jsonError(c, "origin_not_allowed", 403);
+    if (!isUuid(artifactId)) return jsonError(c, "not_found", 404);
+    const userId = await userIdOf(c);
+    if (!userId) return jsonError(c, "unauthorized", 401);
+    const artifact = await editableArtifact(db, userId, artifactId);
+    if (!artifact) return jsonError(c, "not_found", 404);
+    if (!canEdit(artifact.access)) return jsonError(c, "forbidden", 403);
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return jsonError(c, "invalid_url", 400);
+    }
+    const rawUrl = typeof body === "object" && body !== null ? (body as { url?: unknown }).url : undefined;
+    if (typeof rawUrl !== "string") return jsonError(c, "invalid_url", 400);
+    const target = safeImageImportUrl(rawUrl, publicOrigin);
+    if (target === null) return jsonError(c, "invalid_url", 400);
+    const remote = await fetchRemoteRaster(target, {
+      publicOrigin,
+      ...(options.imageImportFetch === undefined ? {} : { fetchImpl: options.imageImportFetch }),
+    });
+    if (!remote.ok) {
+      if (remote.code === "too_large") return c.json({ error: "too_large", maxBytes: MAX_ASSET_BYTES }, remote.status);
+      return c.json({ error: remote.code }, remote.status);
+    }
+    const stored = await storeArtifactAsset({
+      db,
+      artifactStore: store,
+      artifactId,
+      contentType: remote.contentType,
+      bytes: remote.bytes,
+    });
+    if (!stored.ok)
+      return c.json(
+        { error: stored.code, ...(stored.maxBytes === undefined ? {} : { maxBytes: stored.maxBytes }) },
+        stored.status,
+      );
+    return c.json(
+      { id: stored.value.sha256, sizeBytes: stored.value.sizeBytes, contentType: stored.value.contentType },
+      201,
+    );
+  });
 
   app.post("/api/artifacts/:id/assets", async (c) => {
     const artifactId = c.req.param("id") ?? "";
@@ -237,9 +307,7 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     const contentType = c.req.header("content-type")?.trim().toLowerCase();
     if (!isRasterType(contentType)) return jsonError(c, "unsupported_content_type", 415);
     if (!isUuid(artifactId)) return jsonError(c, "not_found", 404);
-    const userId = options.principal
-      ? (readPrincipal(c.req.raw.headers)?.userId ?? null)
-      : await sessionUserId(auth, c.req.raw.headers);
+    const userId = await userIdOf(c);
     if (!userId) return jsonError(c, "unauthorized", 401);
     const artifact = await editableArtifact(db, userId, artifactId);
     if (!artifact) return jsonError(c, "not_found", 404);
