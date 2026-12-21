@@ -110,7 +110,7 @@ test("sync view keeps a single coherent offline state and never announces Saving
 test("coordinator exposes a preparation failure until a change can be prepared", async () => {
   const transport: DocV2CoordinatorTransport = {
     outbox: () => [],
-    yState: () => ({ ok: false, error: "offline" }),
+    yState: () => ({ ok: false, reason: "y_state_missing" }),
     enqueueTabOperations: () => "queued",
     resolveConflict: () => null,
   };

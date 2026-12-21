@@ -60,10 +60,8 @@ import {
   updateImageBlock,
 } from "./doc-v2-image-actions.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
-import { DocV2Comments } from "./doc-v2-comments.tsx";
-import type { DocV2CommentsHandle } from "./doc-v2-comments.tsx";
-import { DocV2Suggestions } from "./doc-v2-suggestions.tsx";
-import type { DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
+import { DocV2Comments, type DocV2CommentsHandle } from "./doc-v2-comments.tsx";
+import { DocV2Suggestions, type DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,

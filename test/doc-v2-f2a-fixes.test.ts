@@ -46,12 +46,12 @@ test("table render spec keeps colgroup as a nested child instead of visible text
       ],
     },
     [
-      schema.nodes.tableRow?.create({ nodeId: nodeIdOf(2) }, [
-        schema.nodes.tableHeader?.create({ nodeId: nodeIdOf(3) }, [
-          schema.nodes.paragraph?.create({ nodeId: nodeIdOf(4) }, [schema.text("A1")]),
+      schema.nodes.tableRow!.create({ nodeId: nodeIdOf(2) }, [
+        schema.nodes.tableHeader!.create({ nodeId: nodeIdOf(3) }, [
+          schema.nodes.paragraph!.create({ nodeId: nodeIdOf(4) }, [schema.text("A1")]),
         ]),
-        schema.nodes.tableHeader?.create({ nodeId: nodeIdOf(5) }, [
-          schema.nodes.paragraph?.create({ nodeId: nodeIdOf(6) }, [schema.text("B1")]),
+        schema.nodes.tableHeader!.create({ nodeId: nodeIdOf(5) }, [
+          schema.nodes.paragraph!.create({ nodeId: nodeIdOf(6) }, [schema.text("B1")]),
         ]),
       ]),
     ],
