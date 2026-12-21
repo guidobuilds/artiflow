@@ -592,7 +592,7 @@ test(
         );
 
         await t.test(
-          "plugin REST generation and Doc routes work with API provenance while the flag off keeps v1",
+          "plugin REST generation and Doc routes work with API provenance and a missing Doc backend fails closed",
           async () => {
             const pluginGenerationApp = createGenerationV1App({
               database,
@@ -695,6 +695,7 @@ test(
             });
             assert.equal(readerAttempt.status, 403);
 
+            const beforeLegacy = await pool.query<{ count: number }>(`select count(*)::int as count from "artifacts"`);
             const legacyApp = createGenerationV1App({ database, store: artifactStore });
             const legacy = await legacyApp.request("/api/artifacts/generation", {
               method: "POST",
@@ -706,12 +707,16 @@ test(
                 idempotencyKey: "d2-v1-start",
               }),
             });
-            assert.equal(legacy.status, 201);
+            assert.equal(legacy.status, 500, "with no Doc backend the legacy format 1 creation path fails closed");
             const legacyBody = (await legacy.json()) as Record<string, unknown>;
-            assert.equal(legacyBody.formatVersion, undefined);
-            const legacyDraft = await draftRow(String(legacyBody.artifactId));
-            assert.equal(legacyDraft.formatVersion, 1);
-            assert.equal(legacyDraft.seq, 0);
+            assert.deepEqual([legacyBody.error, legacyBody.message], ["unavailable", "doc_write_transport_required"]);
+            assert.equal(legacyBody.artifactId, undefined, "no legacy Doc artifact is created");
+            const afterLegacy = await pool.query<{ count: number }>(`select count(*)::int as count from "artifacts"`);
+            assert.equal(
+              afterLegacy.rows[0]?.count,
+              beforeLegacy.rows[0]?.count,
+              "the refused start writes no artifact row",
+            );
           },
         );
       } finally {

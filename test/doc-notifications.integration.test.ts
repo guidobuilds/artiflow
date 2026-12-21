@@ -16,8 +16,15 @@ import type { McpBackend } from "@artiflow/mcp-server/ports";
 
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createAuth } from "../apps/api/src/auth.ts";
+import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
+import { drizzleDocGenerationCreate } from "../apps/api/src/adapters/postgres/generation-service.ts";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
+import { createRooms } from "../apps/api/src/collab/rooms.ts";
+import {
+  createDocWriteTransport,
+  wrapDocPersistenceMetadata,
+} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
 import { createDocSuggestionHandlers } from "../apps/api/src/domain/documents/doc-suggestions.ts";
 import {
   commentNotificationDrafts,
@@ -113,7 +120,7 @@ const insertUser = async (pool: Pool, label: string): Promise<string> => {
 const seedArtifact = async (pool: Pool, ownerId: string): Promise<string> => {
   const artifactId = randomUUID();
   await pool.query(
-    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D6 Notificaciones', 'markdown')`,
+    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D6 Notificaciones', 'doc')`,
     [artifactId, ownerId],
   );
   await pool.query(
@@ -148,13 +155,34 @@ const connectTools = async (input: {
   userId: string;
   scopes: string[];
 }) => {
-  const backend = createMcpBackend(input.database, memoryStore().store);
+  const artifactStore = memoryStore().store;
+  const docStore = postgresDocStore(input.database);
+  const documents = drizzleDocumentStore(input.database);
+  const rooms = createRooms({
+    store: documents,
+    artifactStore,
+    docPersistence: wrapDocPersistenceMetadata(docStore),
+    log: () => undefined,
+  });
+  const docWriteTransport = createDocWriteTransport({
+    store: docStore,
+    documents,
+    surface: "mcp",
+    applyExternal: (external) => rooms.applyExternalDoc(external),
+  });
+  const backend = createMcpBackend(input.database, artifactStore, undefined, {
+    docGeneration: {
+      createArtifact: drizzleDocGenerationCreate(input.database, artifactStore),
+      writeTransport: docWriteTransport,
+    },
+  });
   const server = createArtifactTools({
     backend: backend as McpBackend,
     database: input.database,
-    store: memoryStore().store,
+    store: artifactStore,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
+    docWrite: docWriteTransport,
     ...(input.handlers === undefined ? {} : { docSuggestions: input.handlers }),
   })({ userId: input.userId, scopes: input.scopes });
   const client = new Client({ name: "d6-mcp-test", version: "0.0.0" });
