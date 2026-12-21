@@ -1543,7 +1543,7 @@ const expectedLegacyTypes = (kind: ParsedLegacyBlock["kind"]): string[] => {
   if (kind === "list-item") return ["taskItem", "listItem"];
   if (kind === "code-fence") return ["codeBlock", "mermaidBlock", "mathBlock"];
   if (kind === "table") return ["table"];
-  return ["paragraph", "image", "horizontalRule", "blockquote", "heading", "codeBlock"];
+  return ["paragraph", "image", "horizontalRule", "blockquote", "heading", "codeBlock", "callout", "toggle"];
 };
 
 const walkNodeIds = (node: unknown): string[] => {

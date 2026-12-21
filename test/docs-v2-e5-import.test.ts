@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { DocV2State } from "@artiflow/domain/doc-v2";
 import { renderDocV2ExportHtml, renderDocV2PlainText } from "@artiflow/domain/doc-v2-export";
+import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import {
   DOCUMENT_IMPORT_MAX_BYTES,
   DOCUMENT_IMPORT_MAX_COLUMNS,
@@ -53,6 +54,32 @@ test("Markdown import preserves Unicode, links and a native table", () => {
   assert.ok(text.includes("Informe Árbol 漢字"));
   assert.ok(text.includes("docs (https://example.com/docs?x=1)"));
   assert.ok(text.includes("Fila 1 árbol | 1,50 €"));
+});
+
+test("Markdown import keeps callouts and toggles and roundtrips the Markdown projection", () => {
+  const markdown = [
+    "# Guía",
+    "",
+    "> [!WARNING] Atención",
+    ">",
+    "> Cuidado con el paso final.",
+    "",
+    "> [!TOGGLE+] Más detalles",
+    ">",
+    "> Contenido oculto.",
+    "",
+  ].join("\n");
+  const { state } = okImport({ filename: "guia.md", text: markdown });
+  assert.deepEqual(
+    state.doc.content.map((node) => node.type),
+    ["heading", "callout", "toggle"],
+  );
+  const projected = projectMarkdown(state);
+  assert.match(projected.markdown, /> \[!WARNING\] Atención/);
+  assert.match(projected.markdown, /> \[!TOGGLE\+\] Más detalles/);
+  const again = okImport({ filename: "guia.md", text: projected.markdown });
+  assert.ok(again.state.doc.content.some((node) => node.type === "callout"));
+  assert.ok(again.state.doc.content.some((node) => node.type === "toggle"));
 });
 
 test("plain text import keeps literal markup harmless and readable", () => {
