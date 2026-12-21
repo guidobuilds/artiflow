@@ -59,6 +59,9 @@ jobs:
         run: bunx playwright install --with-deps chromium
         working-directory: apps/dashboard
 
+      - name: Configure Chromium sandbox
+        run: node scripts/ci-chromium-sandbox.mjs
+
       - name: OpenAPI drift
         run: |
           bun run openapi:generate
@@ -234,6 +237,13 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+
+      - name: Configure Chromium sandbox
+        run: node scripts/ci-chromium-sandbox.mjs
 
       - name: Pull integration images
         run: |

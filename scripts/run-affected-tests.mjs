@@ -79,6 +79,7 @@ const SCRIPT_PACKAGE_CONSUMERS = new Map([
   ["scripts/check-docs.mjs", "root"],
   ["scripts/check-effect-fetches.mjs", "root"],
   ["scripts/check-reference.mjs", "web"],
+  ["scripts/ci-chromium-sandbox.mjs", "root"],
   ["scripts/dev-runtime.ts", "root"],
   ["scripts/measure-artboard-previews.ts", "dashboard"],
   ["scripts/measure-canvas-gestures.ts", "dashboard"],

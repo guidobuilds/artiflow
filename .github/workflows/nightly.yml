@@ -35,6 +35,13 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+
+      - name: Configure Chromium sandbox
+        run: node scripts/ci-chromium-sandbox.mjs
+
       - name: Audit dependencies
         run: bun run audit
 
@@ -61,6 +68,13 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+
+      - name: Configure Chromium sandbox
+        run: node scripts/ci-chromium-sandbox.mjs
 
       - name: Pull integration images
         run: |
