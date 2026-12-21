@@ -50,6 +50,7 @@ import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
 import { docV2Clipboard } from "./doc-v2-clipboard.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
 import { DocV2Comments } from "./doc-v2-comments.tsx";
+import { DocV2Suggestions } from "./doc-v2-suggestions.tsx";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,
@@ -2611,22 +2612,33 @@ export function DocV2EditorPage({
           }
         }}
         commentsControl={
-          <DocV2Comments
-            artifactId={artifactId}
-            tabId={tabId}
-            revisionId={initialDocument.revisionId}
-            canCreate={
-              (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed
-            }
-            commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
-            editor={editor}
-            state={localState}
-            documentSeq={coordinatorSnapshot.serverSeq}
-            currentUserId={sessionUser?.id ?? null}
-            onNotice={setNotice}
-            layout="inline"
-            sidePanelOpen={panelOpen}
-          />
+          <>
+            <DocV2Suggestions
+              artifactId={artifactId}
+              tabId={tabId}
+              role={role}
+              locked={localPermissionLost || embed}
+              currentUserId={sessionUser?.id ?? null}
+              documentSeq={coordinatorSnapshot.serverSeq}
+              onNotice={setNotice}
+            />
+            <DocV2Comments
+              artifactId={artifactId}
+              tabId={tabId}
+              revisionId={initialDocument.revisionId}
+              canCreate={
+                (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed
+              }
+              commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
+              editor={editor}
+              state={localState}
+              documentSeq={coordinatorSnapshot.serverSeq}
+              currentUserId={sessionUser?.id ?? null}
+              onNotice={setNotice}
+              layout="inline"
+              sidePanelOpen={panelOpen}
+            />
+          </>
         }
         historyOpen={historyOpen}
         onToggleHistory={() => setHistoryOpen((open) => !open)}
