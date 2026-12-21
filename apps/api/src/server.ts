@@ -16,8 +16,8 @@ import { assertMigrationsReady } from "./adapters/postgres/db/migrations.ts";
 import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
-import { postgresDocV2Store } from "./adapters/postgres/doc-v2-store.ts";
-import { wrapDocV2PersistenceMetadata } from "./domain/documents/doc-v2-tool-transport.ts";
+import { postgresDocStore } from "./adapters/postgres/doc-store.ts";
+import { wrapDocPersistenceMetadata } from "./domain/documents/doc-tool-transport.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
 
@@ -72,13 +72,13 @@ const access = await holder.snapshot();
 const rooms = createRooms({
   store: drizzleDocumentStore(database),
   artifactStore: store,
-  docV2Persistence: wrapDocV2PersistenceMetadata(
-    postgresDocV2Store(database, {
-      automaticVersionLimit: config.docV2HistoryAutomaticLimit,
+  docPersistence: wrapDocPersistenceMetadata(
+    postgresDocStore(database, {
+      automaticVersionLimit: config.docHistoryAutomaticLimit,
     }),
   ),
 });
-const app = createApiApp({ config, database, store, auth: holder, docV2Rooms: rooms });
+const app = createApiApp({ config, database, store, auth: holder, docRooms: rooms });
 
 const server = serve(
   {

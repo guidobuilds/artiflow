@@ -12,7 +12,7 @@ import {
 
 const CHROME = {
   title: "Plan",
-  kind: "markdown",
+  kind: "doc",
   version: null,
   links: [],
 } as unknown as Parameters<typeof markdownViewerPage>[1];

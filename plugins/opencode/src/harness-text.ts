@@ -8,9 +8,8 @@ const bareToolNames = [
   "scene_read",
   "scene_apply",
   "scene_system",
+  "document_read",
   "document_apply",
-  "document_v2_read",
-  "document_v2_apply",
 ] as const;
 
 export const harnessForbidden = [

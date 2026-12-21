@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
-import { createDocV2SubtreeGuard, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
-import { indexStateNodes, type DocV2TabOperation } from "@artiflow/domain/doc-v2-operations";
+import { createDocSubtreeGuard, validateDocState, type DocState } from "@artiflow/domain/doc";
+import { indexStateNodes, type DocTabOperation } from "@artiflow/domain/doc-operations";
 import { sceneBytes, validateSceneV2 } from "@artiflow/domain/scene";
-import type { DocV2WriteTransport, DocV2WriteTransportInput } from "@artiflow/mcp-server/doc-v2-tools";
+import type { DocWriteTransport, DocWriteTransportInput } from "@artiflow/mcp-server/doc-tools";
 
 import {
   applyOperations,
@@ -47,10 +47,9 @@ import {
   type GenerationTargetDescriptor,
   type GenerationUnavailable,
   type NormalizedGenerationMutation,
-  type ShareableDocV2,
+  type ShareableDoc,
 } from "./model.ts";
 import {
-  hasPendingReservations,
   nextGenerationActivity,
   nextGenerationAppend,
   nextGenerationIntent,
@@ -59,19 +58,19 @@ import {
   reconcileGenerationSession,
   snapshotOf,
 } from "./session-state.ts";
-import { buildInitialShareableDocument, buildInitialShareableScene, initialCanvasScene } from "./shareable.ts";
+import { buildInitialShareableScene, initialCanvasScene } from "./shareable.ts";
 import {
-  applyDocV2TabOperationsForGeneration,
-  buildDocV2ProgressiveState,
+  applyDocTabOperationsForGeneration,
+  buildDocProgressiveState,
   deterministicNodeId,
-  docV2GenerationPayloadDigest,
-  docV2GenerationRequestKey,
-  docV2PlaceholderNode,
+  docGenerationPayloadDigest,
+  docGenerationRequestKey,
+  docPlaceholderNode,
   inFlightReservationIds,
-  isDocV2GenerationSession,
-  projectDocV2Shareable,
+  isDocGenerationSession,
+  projectDocShareable,
   subtreeDigestOf,
-} from "./doc-v2.ts";
+} from "./doc.ts";
 import type {
   EditAnnouncementStore,
   GenerationRequestClaim,
@@ -101,20 +100,19 @@ export type GenerationArtifactPort = {
   discard(input: { artifactId: string; storageKey: string }): Promise<void>;
 };
 
-export type GenerationDocV2Support = {
-  enabled: boolean;
+export type GenerationDocSupport = {
   createArtifact(input: {
     ownerId: string;
     artifactId: string;
     title: string;
-    state: DocV2State;
+    state: DocState;
     tabId: string;
     now: Date;
   }): Promise<GenerationArtifactCreateResult>;
-  writeTransport?: DocV2WriteTransport;
+  writeTransport?: DocWriteTransport;
 };
 
-import type { DocV2GenerationInterruption } from "../notifications/notifications.ts";
+import type { DocGenerationInterruption } from "../notifications/notifications.ts";
 
 export type GenerationPorts = {
   store: GenerationStore;
@@ -122,8 +120,8 @@ export type GenerationPorts = {
   artifactStore: ArtifactStore;
   artifacts: GenerationArtifactPort;
   announcements?: EditAnnouncementStore;
-  docV2?: GenerationDocV2Support;
-  notifyInterruption?: (event: DocV2GenerationInterruption) => Promise<void>;
+  doc?: GenerationDocSupport;
+  notifyInterruption?: (event: DocGenerationInterruption) => Promise<void>;
   now?: () => Date;
   newId?: () => string;
 };
@@ -321,35 +319,35 @@ const transportFailureToGeneration = (failure: {
   });
 };
 
-const docV2LiveDraft = async (
+const docLiveDraft = async (
   ports: GenerationPorts,
   session: GenerationSessionRecord,
-): Promise<GenerationResult<{ seq: number; state: DocV2State }>> => {
+): Promise<GenerationResult<{ seq: number; state: DocState }>> => {
   const draft = await ports.documents.readDraft?.(session.artifactId, session.tabId);
   if (draft === null || draft === undefined) return generationFailure("not_found", "draft_not_found");
   if (draft.formatVersion !== 2) {
     if (draft.formatVersion === 1) return generationFailure("validation", "version_mismatch");
     return generationFailure("validation", "unsupported_document_version");
   }
-  const validated = validateDocV2State(draft.state, { tabId: session.tabId });
+  const validated = validateDocState(draft.state, { tabId: session.tabId });
   if (!validated.ok) return generationFailure("validation", validated.error.reason);
   return generationOk({ seq: draft.seq, state: validated.value });
 };
 
-const writeDocV2GenerationOps = async (
+const writeDocGenerationOps = async (
   ports: GenerationPorts,
   session: GenerationSessionRecord,
   input: {
     callerScopes?: readonly string[];
     requestKey: string;
     baseSeq: number;
-    operations: readonly DocV2TabOperation[];
+    operations: readonly DocTabOperation[];
     toolInputDigest: string;
   },
 ): Promise<GenerationResult<{ seq: number }>> => {
-  const transport = ports.docV2?.writeTransport;
-  if (transport === undefined) return generationFailure("error", "doc_v2_write_transport_required");
-  const payload: DocV2WriteTransportInput = {
+  const transport = ports.doc?.writeTransport;
+  if (transport === undefined) return generationFailure("error", "doc__write_transport_required");
+  const payload: DocWriteTransportInput = {
     artifactId: session.artifactId,
     tabId: session.tabId,
     baseSeq: input.baseSeq,
@@ -372,7 +370,7 @@ const writeDocV2GenerationOps = async (
   return generationOk({ seq: tab?.seq ?? input.baseSeq });
 };
 
-const appendDocV2Reservations = async (input: {
+const appendDocReservations = async (input: {
   ports: GenerationPorts;
   session: GenerationSessionRecord;
   requests: readonly GenerationReservationRequest[];
@@ -387,7 +385,7 @@ const appendDocV2Reservations = async (input: {
   }>
 > => {
   const { ports, session, requests, request, expectedProgressSeq, callerScopes, now } = input;
-  const live = await docV2LiveDraft(ports, session);
+  const live = await docLiveDraft(ports, session);
   if (!live.ok) return live;
   const keySeed = request?.key ?? `manual-${randomUUID()}`;
   const taken = new Set(indexStateNodes(live.value.state).map((entry) => entry.nodeId));
@@ -409,7 +407,7 @@ const appendDocV2Reservations = async (input: {
         }
       }
     };
-    docV2PlaceholderNode(entry, rootId, taken, mint);
+    docPlaceholderNode(entry, rootId, taken, mint);
     entries.push({
       id: rootId,
       label: entry.label,
@@ -439,26 +437,26 @@ const appendDocV2Reservations = async (input: {
           }
         }
       };
-      return docV2PlaceholderNode(entry, rootId, rebuiltTaken, mint);
+      return docPlaceholderNode(entry, rootId, rebuiltTaken, mint);
     });
-    const op: DocV2TabOperation = {
+    const op: DocTabOperation = {
       op: "insert_nodes",
       parent: "doc",
       index: live.value.state.doc.content.length,
       nodes,
     };
-    const applied = applyDocV2TabOperationsForGeneration(live.value.state, [op], { tabId: session.tabId });
+    const applied = applyDocTabOperationsForGeneration(live.value.state, [op], { tabId: session.tabId });
     if (!applied.ok) return applied;
     stateForGuards = applied.value;
-    const requestKey = docV2GenerationRequestKey(session.id, "append", keySeed);
-    const toolInputDigest = docV2GenerationPayloadDigest({
-      operation: "generation-append-doc-v2",
+    const requestKey = docGenerationRequestKey(session.id, "append", keySeed);
+    const toolInputDigest = docGenerationPayloadDigest({
+      operation: "generation-append-doc",
       sessionId: session.id,
       requestKey,
       baseSeq: live.value.seq,
       operations: [op],
     });
-    const written = await writeDocV2GenerationOps(ports, session, {
+    const written = await writeDocGenerationOps(ports, session, {
       ...(callerScopes === undefined ? {} : { callerScopes }),
       requestKey,
       baseSeq: live.value.seq,
@@ -484,15 +482,15 @@ const appendDocV2Reservations = async (input: {
   return generationOk({ outcome: outcome.session, added: withGuards });
 };
 
-const deletePlaceholderOps = (state: DocV2State, session: GenerationSessionRecord, ids: readonly string[]) => {
-  const ops: DocV2TabOperation[] = [];
+const deletePlaceholderOps = (state: DocState, session: GenerationSessionRecord, ids: readonly string[]) => {
+  const ops: DocTabOperation[] = [];
   for (const id of ids) {
     const reservation = session.reservations.find((entry) => entry.id === id);
     if (reservation === undefined || reservation.state !== "pending") continue;
     const digest = subtreeDigestOf(state, id);
     if (digest === null) continue;
     if (reservation.guard !== undefined && digest !== reservation.guard) continue;
-    const guardResult = createDocV2SubtreeGuard(state, id);
+    const guardResult = createDocSubtreeGuard(state, id);
     if (!guardResult.ok) continue;
     const guard = guardResult.value;
     ops.push({
@@ -504,23 +502,23 @@ const deletePlaceholderOps = (state: DocV2State, session: GenerationSessionRecor
   return ops;
 };
 
-const removeDocV2Placeholders = async (input: {
+const removeDocPlaceholders = async (input: {
   ports: GenerationPorts;
   session: GenerationSessionRecord;
-  operations: readonly DocV2TabOperation[];
+  operations: readonly DocTabOperation[];
   requestKey: string;
   baseSeq: number;
   callerScopes: readonly string[] | undefined;
 }): Promise<GenerationResult<void>> => {
   if (input.operations.length === 0) return generationOk(undefined);
-  const toolInputDigest = docV2GenerationPayloadDigest({
-    operation: "generation-remove-doc-v2",
+  const toolInputDigest = docGenerationPayloadDigest({
+    operation: "generation-remove-doc",
     sessionId: input.session.id,
     requestKey: input.requestKey,
     baseSeq: input.baseSeq,
     operations: input.operations,
   });
-  const written = await writeDocV2GenerationOps(input.ports, input.session, {
+  const written = await writeDocGenerationOps(input.ports, input.session, {
     ...(input.callerScopes === undefined ? {} : { callerScopes: input.callerScopes }),
     requestKey: input.requestKey,
     baseSeq: input.baseSeq,
@@ -594,10 +592,12 @@ export async function startGeneration(
     return failure;
   };
   try {
-    if (kind.value === "markdown" && ports.docV2?.enabled === true) {
-      const built = buildDocV2ProgressiveState({ title: title.value, outline: outline.value.entries });
+    if (kind.value === "doc") {
+      if (ports.doc === undefined)
+        return release(generationFailure("unavailable", "doc_write_transport_required"));
+      const built = buildDocProgressiveState({ title: title.value, outline: outline.value.entries });
       if (!built.ok) return release(built);
-      const createdDoc = await ports.docV2.createArtifact({
+      const createdDoc = await ports.doc.createArtifact({
         ownerId,
         artifactId,
         title: title.value,
@@ -607,7 +607,7 @@ export async function startGeneration(
       });
       if (!createdDoc.ok) return release(artifactFailureOf(createdDoc));
       created = { artifactId, storageKey: createdDoc.value.storageKey };
-      const projected = projectDocV2Shareable({
+      const projected = projectDocShareable({
         state: built.value.state,
         reservations: built.value.reservations,
       });
@@ -617,7 +617,7 @@ export async function startGeneration(
         artifactId,
         ownerId,
         tabId: tabId.value,
-        kind: "markdown",
+        kind: "doc",
         title: title.value,
         status: "active",
         activity: "working",
@@ -625,7 +625,7 @@ export async function startGeneration(
         reservations: built.value.reservations,
         progressSeq: 0,
         shareableSeq: 0,
-        shareable: projected.value satisfies ShareableDocV2,
+        shareable: projected.value satisfies ShareableDoc,
         lastActivityAt: now,
         createdAt: now,
         updatedAt: now,
@@ -636,20 +636,9 @@ export async function startGeneration(
       created = null;
       return generationOk(snapshotOf(stored.session));
     }
-    let bytes: Uint8Array;
-    if (kind.value === "markdown") {
-      const text = outline.value.provided
-        ? [
-            `# ${title.value}`,
-            ...outline.value.entries.map((entry) => `${GENERATION_PENDING_MARKER} ${entry.label}`),
-          ].join("\n\n") + "\n"
-        : `# ${title.value}\n`;
-      bytes = new TextEncoder().encode(text);
-    } else {
-      const checked = validateSceneV2(initialCanvasScene());
-      if (!checked.ok) return release(generationFailure("error", "initial_scene_invalid"));
-      bytes = sceneBytes(checked.value);
-    }
+    const checkedInitialScene = validateSceneV2(initialCanvasScene());
+    if (!checkedInitialScene.ok) return release(generationFailure("error", "initial_scene_invalid"));
+    const bytes = sceneBytes(checkedInitialScene.value);
     const artifact = await ports.artifacts.create({
       ownerId,
       artifactId,
@@ -668,49 +657,21 @@ export async function startGeneration(
     });
     if (!opened.ok) return release(documentFailureOf(opened));
     if ("doc" in opened.value) return release(generationFailure("validation", "version_mismatch"));
-    let reservations: GenerationReservation[] = [];
-    let shareable: GenerationShareable;
-    if (kind.value === "markdown") {
-      const ledger = await liveLedgerOf(ports, artifactId, tabId.value);
-      if (!ledger.ok) return release(ledger);
-      const pendingRows = ledger.value.filter((row) => row.kind === "pending");
-      if (outline.value.provided) {
-        if (pendingRows.length !== outline.value.entries.length)
-          return release(generationFailure("error", "outline_blocks_mismatch"));
-        for (const [index, entry] of outline.value.entries.entries()) {
-          const row = pendingRows[index];
-          if (row === undefined || (row.meta?.intent ?? "") !== entry.label)
-            return release(generationFailure("error", "outline_blocks_mismatch"));
-        }
-        reservations = pendingRows.map((row, index) => {
-          const entry = outline.value.entries[index] as GenerationReservationRequest;
-          return { id: row.blockId, label: entry.label, state: "pending" as const };
-        });
-      } else if (pendingRows.length > 0) {
-        return release(generationFailure("error", "outline_blocks_mismatch"));
-      }
-      shareable = buildInitialShareableDocument({
-        formatVersion: opened.value.formatVersion,
-        text: opened.value.text,
-        rows: ledger.value,
-      });
-    } else {
-      if (opened.value.scene === null) return release(generationFailure("error", "draft_state_invalid"));
-      const checkedScene = validateSceneV2(opened.value.scene);
-      if (!checkedScene.ok) return release(generationFailure("error", "draft_state_invalid"));
-      const taken = new Set<string>();
-      reservations = outline.value.entries.map((entry) => {
-        const id = newCanvasReservationId(taken);
-        taken.add(id);
-        return {
-          id,
-          label: entry.label,
-          state: "pending" as const,
-          ...(entry.placement === undefined ? {} : { placement: entry.placement }),
-        };
-      });
-      shareable = buildInitialShareableScene(checkedScene.value);
-    }
+    if (opened.value.scene === null) return release(generationFailure("error", "draft_state_invalid"));
+    const checkedScene = validateSceneV2(opened.value.scene);
+    if (!checkedScene.ok) return release(generationFailure("error", "draft_state_invalid"));
+    const taken = new Set<string>();
+    const reservations: GenerationReservation[] = outline.value.entries.map((entry) => {
+      const id = newCanvasReservationId(taken);
+      taken.add(id);
+      return {
+        id,
+        label: entry.label,
+        state: "pending" as const,
+        ...(entry.placement === undefined ? {} : { placement: entry.placement }),
+      };
+    });
+    const shareable: GenerationShareable = buildInitialShareableScene(checkedScene.value);
     const session: GenerationSessionRecord = {
       id: sessionId,
       artifactId,
@@ -752,7 +713,7 @@ export async function readGeneration(
     let session = await ports.store.readSession({ lookup: target.value.lookup, ownerId });
     if (session === null) return generationFailure("not_found", "generation_not_found");
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (isDocV2GenerationSession(session)) {
+      if (isDocGenerationSession(session)) {
         const hasOpenReservations = session.reservations.some(
           (reservation) =>
             reservation.state === "pending" ||
@@ -761,7 +722,7 @@ export async function readGeneration(
               reservation.withdrawnExplicitly !== true),
         );
         if (session.status !== "active" || !hasOpenReservations) break;
-        const live = await docV2LiveDraft(ports, session);
+        const live = await docLiveDraft(ports, session);
         if (!live.ok) return live;
         const inFlight = await inFlightReservationIds(ports.store, session.id);
         const staleIds = session.reservations
@@ -800,36 +761,6 @@ export async function readGeneration(
         session = outcome.session;
         break;
       }
-      if (session.kind !== "markdown" || session.status !== "active" || !hasPendingReservations(session)) break;
-      const ledger = await liveLedgerOf(ports, session.artifactId, session.tabId);
-      if (!ledger.ok) return ledger;
-      const livePending = new Set(ledger.value.filter((row) => row.kind === "pending").map((row) => row.blockId));
-      const inFlight = await inFlightReservationIds(ports.store, session.id);
-      const staleIds = session.reservations
-        .filter(
-          (reservation) =>
-            reservation.state === "pending" && !livePending.has(reservation.id) && !inFlight.has(reservation.id),
-        )
-        .map((reservation) => reservation.id);
-      if (staleIds.length === 0) break;
-      const now = ports.now?.() ?? new Date();
-      const outcome = await ports.store.mutateSession({
-        sessionId: session.id,
-        ownerId,
-        expectedProgressSeq: session.progressSeq,
-        mutate: (current) => reconcileGenerationSession(current, staleIds, now),
-      });
-      if (outcome.outcome === "refused") {
-        if (outcome.failure.retryable === true && outcome.failure.reason === "progress_seq_mismatch") {
-          const fresh = await ports.store.readSession({ lookup: { sessionId: session.id }, ownerId });
-          if (fresh === null) return generationFailure("not_found", "generation_not_found");
-          session = fresh;
-          continue;
-        }
-        return outcome.failure;
-      }
-      session = outcome.session;
-      break;
     }
     return generationOk(snapshotOf(session));
   } catch {
@@ -861,140 +792,6 @@ const unavailableReasonOf = (reservation: GenerationReservation | undefined): Ge
   if (reservation === undefined) return "not_in_plan";
   return reservation.state === "completed" ? "already_delivered" : "withdrawn";
 };
-
-const compensateBlocks = async (
-  ports: GenerationPorts,
-  session: GenerationSessionRecord,
-  rows: readonly BlockRecord[],
-  now: Date,
-): Promise<void> => {
-  if (rows.length === 0) return;
-  try {
-    const opened = await openDraft({
-      store: ports.documents,
-      artifactStore: ports.artifactStore,
-      artifactId: session.artifactId,
-      tabId: session.tabId,
-      now,
-    });
-    if (!opened.ok || "doc" in opened.value) return;
-    const ops: DocumentOperation[] = rows.map((row) => ({
-      op: "delete_block",
-      blockId: row.blockId,
-      ifHash: row.hash,
-    }));
-    await applyOperations({
-      store: ports.documents,
-      artifactStore: ports.artifactStore,
-      artifactId: session.artifactId,
-      tabId: session.tabId,
-      authorKind: "agent",
-      authorId: generationDocumentAuthorId(session.id),
-      baseSeq: opened.value.seq,
-      idempotencyKey: `generation:${session.id}:compensate:${randomUUID()}`,
-      ops,
-      now,
-      notify: true,
-    });
-  } catch (error) {
-    console.error(`[generation] block compensation failed: ${error instanceof Error ? error.name : "unknown"}`);
-  }
-};
-
-const markdownPlaceholderMarkdown = (requests: readonly GenerationReservationRequest[]): string =>
-  requests.map((entry) => `${GENERATION_PENDING_MARKER} ${entry.label}`).join("\n\n");
-
-async function appendMarkdownReservations(input: {
-  ports: GenerationPorts;
-  session: GenerationSessionRecord;
-  requests: readonly GenerationReservationRequest[];
-  request: GenerationRequestRef | undefined;
-  expectedProgressSeq: number | undefined;
-  now: Date;
-}): Promise<
-  GenerationResult<{
-    outcome: GenerationSessionRecord;
-    added: readonly GenerationReservation[];
-  }>
-> {
-  const { ports, session, requests, request, expectedProgressSeq, now } = input;
-  const ledgerBefore = await liveLedgerOf(ports, session.artifactId, session.tabId);
-  if (!ledgerBefore.ok) return ledgerBefore;
-  const opened = await openDraft({
-    store: ports.documents,
-    artifactStore: ports.artifactStore,
-    artifactId: session.artifactId,
-    tabId: session.tabId,
-    now,
-  });
-  if (!opened.ok) return documentFailureOf(opened);
-  if ("doc" in opened.value) return documentFailureOf({ ok: false, kind: "validation", reason: "version_mismatch" });
-  const markdown = markdownPlaceholderMarkdown(requests);
-  const last = ledgerBefore.value.at(-1);
-  const ops: DocumentOperation[] =
-    last === undefined
-      ? [{ op: "append_blocks", text: markdown }]
-      : [{ op: "insert_blocks", afterBlockId: last.blockId, markdown }];
-  const applied = await applyOperations({
-    store: ports.documents,
-    artifactStore: ports.artifactStore,
-    artifactId: session.artifactId,
-    tabId: session.tabId,
-    authorKind: "agent",
-    authorId: generationDocumentAuthorId(session.id),
-    baseSeq: opened.value.seq,
-    idempotencyKey: `generation:${session.id}:append:${randomUUID()}`,
-    ops,
-    now,
-    notify: true,
-  });
-  if (!applied.ok) return documentFailureOf(applied);
-  const ledgerAfter = await liveLedgerOf(ports, session.artifactId, session.tabId);
-  if (!ledgerAfter.ok) return generationFailure("error", "append_ledger_unavailable");
-  const beforeIds = new Set(ledgerBefore.value.map((row) => row.blockId));
-  const candidates = ledgerAfter.value.filter((row) => !beforeIds.has(row.blockId));
-  const matches =
-    candidates.length === requests.length &&
-    candidates.every((row, index) => row.kind === "pending" && (row.meta?.intent ?? "") === requests[index]?.label);
-  if (!matches) {
-    await compensateBlocks(
-      ports,
-      session,
-      candidates.filter((row) => row.kind === "pending"),
-      now,
-    );
-    return generationFailure("error", "append_blocks_mismatch");
-  }
-  const entries: GenerationReservation[] = candidates.map((row, index) => ({
-    id: row.blockId,
-    label: requests[index]?.label ?? "",
-    state: "pending",
-  }));
-  const placeholders = candidates.map((row, index) => ({
-    id: row.blockId,
-    label: requests[index]?.label ?? "",
-    hash: row.hash,
-    rev: row.rev,
-  }));
-  let outcome: Awaited<ReturnType<GenerationStore["mutateSession"]>>;
-  try {
-    outcome = await ports.store.mutateSession({
-      sessionId: session.id,
-      ownerId: session.ownerId,
-      ...(expectedProgressSeq === undefined ? {} : { expectedProgressSeq }),
-      ...(request === undefined ? {} : { request }),
-      mutate: (current) => nextGenerationAppend(current, entries, now, { placeholders }),
-    });
-  } catch (error) {
-    await compensateBlocks(ports, session, candidates, now);
-    throw error;
-  }
-  if (outcome.outcome === "refused") {
-    await compensateBlocks(ports, session, candidates, now);
-    return outcome.failure;
-  }
-  return generationOk({ outcome: outcome.session, added: entries });
-}
 
 export async function updateGeneration(
   ports: GenerationPorts,
@@ -1080,7 +877,7 @@ export async function updateGeneration(
   try {
     const session = await ports.store.readSession({ lookup: target.value.lookup, ownerId });
     if (session === null) return release(generationFailure("not_found", "generation_not_found"));
-    if (recoverIncomplete && !isDocV2GenerationSession(session))
+    if (recoverIncomplete && !isDocGenerationSession(session))
       return release(generationFailure("conflict", "update_in_progress", { retryable: true }));
     const mutationValue = mutation.value;
     if (mutationValue.kind === "activity") {
@@ -1107,22 +904,11 @@ export async function updateGeneration(
             }),
           );
         }
-        if (isDocV2GenerationSession(session)) {
-          const liveDraft = await docV2LiveDraft(ports, session);
+        if (isDocGenerationSession(session)) {
+          const liveDraft = await docLiveDraft(ports, session);
           if (!liveDraft.ok) return release(liveDraft);
           const digest = subtreeDigestOf(liveDraft.value.state, intent.reservationId);
           if (digest === null || (targetReservation.guard !== undefined && digest !== targetReservation.guard))
-            return release(
-              generationFailure("operation_rejected", "reservation_unavailable", {
-                reservationId: intent.reservationId,
-                unavailable: [{ reservationId: intent.reservationId, reason: "withdrawn" }],
-              }),
-            );
-        } else if (session.kind === "markdown") {
-          const ledger = await liveLedgerOf(ports, session.artifactId, session.tabId);
-          if (!ledger.ok) return release(ledger);
-          const live = ledger.value.find((row) => row.blockId === intent.reservationId && row.kind === "pending");
-          if (live === undefined)
             return release(
               generationFailure("operation_rejected", "reservation_unavailable", {
                 reservationId: intent.reservationId,
@@ -1171,24 +957,15 @@ export async function updateGeneration(
         if (outcome.outcome === "refused") return release(outcome.failure);
         return success(outcome.session, entries, []);
       }
-      const appended = isDocV2GenerationSession(session)
-        ? await appendDocV2Reservations({
-            ports,
-            session,
-            requests,
-            request,
-            expectedProgressSeq: input.expectedProgressSeq,
-            callerScopes: input.callerScopes,
-            now,
-          })
-        : await appendMarkdownReservations({
-            ports,
-            session,
-            requests,
-            request,
-            expectedProgressSeq: input.expectedProgressSeq,
-            now,
-          });
+      const appended = await appendDocReservations({
+        ports,
+        session,
+        requests,
+        request,
+        expectedProgressSeq: input.expectedProgressSeq,
+        callerScopes: input.callerScopes,
+        now,
+      });
       if (!appended.ok) return release(appended);
       return success(appended.value.outcome, appended.value.added, []);
     }
@@ -1223,13 +1000,13 @@ export async function updateGeneration(
           }),
         );
       const pendingIds = ids.filter((id) => planById.get(id)?.state === "pending");
-      if (isDocV2GenerationSession(session)) {
+      if (isDocGenerationSession(session)) {
         if (pendingIds.length > 0) {
-          const liveDraft = await docV2LiveDraft(ports, session);
+          const liveDraft = await docLiveDraft(ports, session);
           if (!liveDraft.ok) return release(liveDraft);
           const deleteOps = deletePlaceholderOps(liveDraft.value.state, session, pendingIds);
-          const requestKey = docV2GenerationRequestKey(session.id, "withdraw", key ?? `manual-${randomUUID()}`);
-          const removed = await removeDocV2Placeholders({
+          const requestKey = docGenerationRequestKey(session.id, "withdraw", key ?? `manual-${randomUUID()}`);
+          const removed = await removeDocPlaceholders({
             ports,
             session,
             operations: deleteOps,
@@ -1252,50 +1029,6 @@ export async function updateGeneration(
         );
         return success(outcome.session, [], withdrawn);
       }
-      if (session.kind === "markdown" && !previousDocApplied && pendingIds.length > 0) {
-        const ledger = await liveLedgerOf(ports, session.artifactId, session.tabId);
-        if (!ledger.ok) return release(ledger);
-        const targets: { blockId: string; hash: string }[] = [];
-        for (const id of pendingIds) {
-          const row = ledger.value.find((entry) => entry.blockId === id && entry.kind === "pending");
-          if (row === undefined)
-            return release(
-              generationFailure("operation_rejected", "reservation_unavailable", {
-                reservationId: id,
-                unavailable: [{ reservationId: id, reason: "withdrawn" }],
-              }),
-            );
-          targets.push({ blockId: row.blockId, hash: row.hash });
-        }
-        const opened = await openDraft({
-          store: ports.documents,
-          artifactStore: ports.artifactStore,
-          artifactId: session.artifactId,
-          tabId: session.tabId,
-          now,
-        });
-        if (!opened.ok) return release(documentFailureOf(opened));
-        if ("doc" in opened.value) return release(generationFailure("validation", "version_mismatch"));
-        const ops: DocumentOperation[] = targets.map((targetBlock) => ({
-          op: "delete_block",
-          blockId: targetBlock.blockId,
-          ifHash: targetBlock.hash,
-        }));
-        const applied = await applyOperations({
-          store: ports.documents,
-          artifactStore: ports.artifactStore,
-          artifactId: session.artifactId,
-          tabId: session.tabId,
-          authorKind: "agent",
-          authorId: generationDocumentAuthorId(session.id),
-          baseSeq: opened.value.seq,
-          idempotencyKey: docKey ?? `generation:${session.id}:withdraw:${randomUUID()}`,
-          ops,
-          now,
-          notify: true,
-        });
-        if (!applied.ok) return release(documentFailureOf(applied));
-      }
       const outcome = await ports.store.mutateSession({
         sessionId: session.id,
         ownerId,
@@ -1309,16 +1042,16 @@ export async function updateGeneration(
       );
       return success(outcome.session, [], withdrawn);
     }
-    if (mutationValue.kind === "complete" && isDocV2GenerationSession(session) && session.status === "active") {
+    if (mutationValue.kind === "complete" && isDocGenerationSession(session) && session.status === "active") {
       const pendingIds = session.reservations
         .filter((reservation) => reservation.state === "pending")
         .map((reservation) => reservation.id);
       if (pendingIds.length > 0) {
-        const liveDraft = await docV2LiveDraft(ports, session);
+        const liveDraft = await docLiveDraft(ports, session);
         if (!liveDraft.ok) return release(liveDraft);
         const deleteOps = deletePlaceholderOps(liveDraft.value.state, session, pendingIds);
-        const requestKey = docV2GenerationRequestKey(session.id, "complete", key ?? `manual-${randomUUID()}`);
-        const removed = await removeDocV2Placeholders({
+        const requestKey = docGenerationRequestKey(session.id, "complete", key ?? `manual-${randomUUID()}`);
+        const removed = await removeDocPlaceholders({
           ports,
           session,
           operations: deleteOps,
@@ -1339,7 +1072,7 @@ export async function updateGeneration(
           current,
           mutationValue.kind,
           now,
-          isDocV2GenerationSession(current) && mutationValue.kind === "complete"
+          isDocGenerationSession(current) && mutationValue.kind === "complete"
             ? { withdrawPendingOnComplete: true }
             : {},
         ),

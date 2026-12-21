@@ -27,10 +27,10 @@ export function useGenerationLive(input: {
   tabId: string;
   enabled: boolean;
   probe: unknown;
-  kind?: "markdown" | "canvas";
+  kind?: "doc" | "canvas";
 }): LiveConnectionState | null {
   const { artifactId, tabId, enabled, probe } = input;
-  const kind = input.kind ?? "markdown";
+  const kind = input.kind ?? "doc";
   const [state, setState] = useState<LiveConnectionState | null>(null);
   const connection = useRef<GenerationLiveConnection | null>(null);
   useEffect(() => {
@@ -80,7 +80,7 @@ export function useGenerationLive(input: {
 
 export function useActiveAnnouncement(
   snapshot: GenerationLiveSnapshot | null,
-  kind: "markdown" | "canvas",
+  kind: "doc" | "canvas",
   tabId?: string,
 ) {
   const announcement = snapshot?.announcement ?? null;

@@ -44,18 +44,19 @@ const refusalOf = async (promise: Promise<unknown>): Promise<Refusal> => {
 };
 
 const anchor: CommentAnchorWire = {
-  kind: "text-range",
-  startLine: 1,
-  startCol: 1,
-  endLine: 1,
-  endCol: 6,
+  kind: "doc",
+  tabId: "main",
+  nodeId: "n_00000000000000000000000000000001",
+  targetKind: "text",
+  start: 0,
+  end: 6,
   quotedText: "Title",
 };
 
 const detail = {
   id: artifactId,
   title: "Notes",
-  kind: "markdown",
+  kind: "doc",
   revision: { id: "rev-1", revisionNumber: 1, sha256: "a".repeat(64), sizeBytes: 10 },
   deletedAt: null,
   observedSizeBytes: 10,
@@ -114,7 +115,7 @@ test("scene_system reads the design system route and answers the reply verbatim"
 });
 
 test("scene_system refuses a non-canvas artifact with the instance's typed refusal", async () => {
-  const wrongKind = { error: "wrong_kind", message: "artifact_is_not_a_canvas", artifactId, kind: "markdown" };
+  const wrongKind = { error: "wrong_kind", message: "artifact_is_not_a_canvas", artifactId, kind: "doc" };
   const { request } = transport([() => Response.json(wrongKind, { status: 409 })]);
   assert.deepEqual(await refusalOf(apiOf(request).sceneSystem({ artifactId })), wrongKind);
 });
@@ -275,8 +276,8 @@ test("add_comment advertises the shared anchor union instead of a local copy", (
   assert.deepEqual(
     oneOf.map((entry) => entry.properties?.kind?.const),
     [
-      "text-range",
-      "doc-v2",
+      "doc",
+      "doc",
       "block",
       "element",
       "page-point",

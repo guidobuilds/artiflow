@@ -117,7 +117,7 @@ const seedArtifact = async (text: string): Promise<string> => {
     ownerId: userId,
     bytes: new TextEncoder().encode(text),
     title: "Reservas de generación",
-    kind: "markdown",
+    kind: "doc",
   });
   assert.equal(result.ok, true, result.ok ? "" : result.reason);
   if (!result.ok) assert.fail("unreachable");

@@ -17,7 +17,7 @@ scope, preview, downloads, rotation and revocation.
 - `share-delivery-preview` reviews a new or existing delivery as the recipient before or after sharing;
   the preview never creates a link.
 - `share-delivery-mode` creates a live link with a visible live notice or a pinned link with a stable
-  title, tabs, resources and version; a Docs v2 delivery lists the current version and named history
+  title, tabs, resources and version; a Docs delivery lists the current version and named history
   versions instead of only the creation revision.
 - `share-delivery-multiple` lists several active deliveries, switches between them and edits a
   delivery name or tabs; adding a tab to an existing delivery asks for confirmation first.

@@ -23,11 +23,11 @@ import {
   type GenerationResult,
 } from "../domain/generation/model.ts";
 import { readVersionedDocument } from "@artiflow/domain/doc-readers";
-import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import { withoutPendingBlocks } from "@artiflow/domain/document-export";
 import { documentBlocks } from "@artiflow/domain/document-operations";
 import { blockHash } from "@artiflow/domain/document-blocks";
-import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
+import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import type { ShareableBlock } from "@artiflow/domain/generation-projection";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import {
@@ -47,7 +47,7 @@ import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderShareMarkdown } from "../viewer/views/markdown.ts";
-import { renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
+import { renderDocReading } from "@artiflow/domain/doc-render";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -105,12 +105,12 @@ const redactReaderSnapshot = (snapshot: GenerationLiveSnapshot): GenerationLiveS
 const publicMarkdownFallbackOf = (snapshot: GenerationLiveSnapshot) => {
   const generation = snapshot.generation;
   const view = snapshot.shareable;
-  if (generation === null || view === null || view.kind !== "markdown") return null;
+  if (generation === null || view === null || view.kind !== "doc") return null;
   if ("doc" in view && view.formatVersion === 2) {
     const projected = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: view.doc }, generation.reservations);
-    if (projected === null || projected.formatVersion !== 2) return null;
+    if (projected === null) return null;
     return {
-      kind: "markdown" as const,
+      kind: "doc" as const,
       formatVersion: 2 as const,
       doc: projected.doc,
       text: projectMarkdown(projected).markdown,
@@ -119,7 +119,7 @@ const publicMarkdownFallbackOf = (snapshot: GenerationLiveSnapshot) => {
   }
   if (typeof view.text !== "string") return null;
   const text = withoutPendingBlocks(view.text);
-  return { kind: "markdown" as const, formatVersion: view.formatVersion, text, blocks: publicBlocksOf(text) };
+  return null;
 };
 
 const publicCanvasShareableOf = (snapshot: GenerationLiveSnapshot) => {
@@ -429,9 +429,9 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const view = read.value.shareable;
     if (
       generation !== null &&
-      generation.kind === "markdown" &&
+      generation.kind === "doc" &&
       view !== null &&
-      view.kind === "markdown" &&
+      view.kind === "doc" &&
       "doc" in view &&
       view.formatVersion === 2
     ) {
@@ -472,27 +472,15 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const projected = publicDocumentOf(decoded.value, reservations);
     if (projected === null) return { kind: "diverged" };
     const digest = publicContentDigestOf(projected).sha256;
-    if (projected.formatVersion === 2) {
-      return {
-        kind: "ok",
-        digest,
-        shareable: {
-          kind: "markdown",
-          formatVersion: 2,
-          doc: projected.doc,
-          text: projectMarkdown(projected).markdown,
-          blocks: [],
-        },
-      };
-    }
     return {
       kind: "ok",
       digest,
       shareable: {
-        kind: "markdown",
-        formatVersion: 1,
-        text: projected.text,
-        blocks: publicBlocksOf(projected.text),
+        kind: "doc",
+        formatVersion: 2,
+        doc: projected.doc,
+        text: projectMarkdown(projected).markdown,
+        blocks: [],
       },
     };
   };
@@ -502,15 +490,12 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   ): GenerationLiveSnapshot["shareable"] => {
     if (result.formatVersion === 2 && result.doc !== undefined) {
       return {
-        kind: "markdown",
+        kind: "doc",
         formatVersion: 2,
         doc: result.doc.doc,
         text: projectMarkdown(result.doc).markdown,
         blocks: [],
       };
-    }
-    if (result.formatVersion === 1 && typeof result.text === "string") {
-      return { kind: "markdown", formatVersion: 1, text: result.text, blocks: publicBlocksOf(result.text) };
     }
     return null;
   };
@@ -526,7 +511,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const snapshot = redactPublicSnapshot(read.value);
     if (read.value.generation === null) return generationOk(snapshot);
     const kind = read.value.generation.kind;
-    if (kind === "markdown") {
+    if (kind === "doc") {
       const resolved = await resolvePublicLinkTab({ db, store, documents }, access.link, tabId, { readBytes: true });
       if (!resolved.ok) return generationFailure("error", "public_projection_unavailable");
       const shareable = publicShareableFromResult(resolved);
@@ -725,7 +710,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       const selectedResult = {
         ok: true as const,
         tabId,
-        kind: "markdown",
+        kind: "doc",
         pinned: false,
         title: access.link.title,
         revisionId: null,
@@ -739,10 +724,10 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         doc: { formatVersion: 2 as const, kind: "doc" as const, doc: shareable.doc },
       };
       const options = await publicRenderOptionsOf({ db, store, documents }, access.link, token, tabId, selectedResult);
-      const rendered = renderDocV2Reading(selectedResult.doc, {
+      const rendered = renderDocReading(selectedResult.doc, {
         mode: "screen",
         ...options,
-        ...docV2SpecializedRenderOptions(),
+        ...docSpecializedRenderOptions(),
       });
       if (!rendered.ok) return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
       return c.json(

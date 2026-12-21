@@ -4,7 +4,6 @@ import { and, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { IndexedBlockKind } from "@artiflow/domain/document-blocks";
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
 
-import { blockAnchorUpgradesOf } from "../../domain/comments/block-anchors.ts";
 import {
   MAIN_TAB_ID,
   type BlockMeta,
@@ -16,7 +15,6 @@ import {
   type SuggestionRecord,
   type SuggestionStatus,
 } from "../../domain/documents/service.ts";
-import { anchoredComments, setCommentAnchor } from "./comments-repo.ts";
 import {
   artifacts,
   artifactRevisions,
@@ -560,9 +558,9 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
       }));
     },
     async reanchorComments({ artifactId, text, blocks }) {
-      const rows = await anchoredComments(db, artifactId);
-      for (const upgrade of blockAnchorUpgradesOf(text, blocks, rows))
-        await setCommentAnchor(db, upgrade.id, upgrade.anchor);
+      void artifactId;
+      void text;
+      void blocks;
     },
     async readSuggestion(suggestionId) {
       const rows = await db

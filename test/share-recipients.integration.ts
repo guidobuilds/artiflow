@@ -71,7 +71,7 @@ async function seedArtifact(ownerId: string, title: string): Promise<string> {
     id: artifactId,
     ownerId,
     title,
-    kind: "markdown",
+    kind: "doc",
     observedSizeBytes: 12,
     createdAt: now,
     updatedAt: now,

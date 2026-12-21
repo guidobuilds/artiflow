@@ -21,7 +21,7 @@ const md = (revisionNumber: number, sha256: string, revisionId = `rev-${revision
   artifactId: "art-1",
   revisionId,
   revisionNumber,
-  kind: "markdown",
+  kind: "doc",
   sha256,
   sizeBytes: 12,
 });
@@ -95,7 +95,7 @@ function depsOf(
 ): EditorFreshnessDeps {
   return {
     artifactId: "art-1",
-    kind: "markdown",
+    kind: "doc",
     initial: { revisionId: "rev-1", revisionNumber: 1 },
     readMetadata: async (query) => {
       world.metadataQueries.push(query);
@@ -291,15 +291,15 @@ test("the dashboard projection drops the wire kind, so the editor's loaded kind 
     revision: { id: "rev-7", revisionNumber: 7, sha256: "bytes-G", sizeBytes: 21 },
     canEdit: true,
   };
-  assert.deepEqual(metadataFromDetail(detail, "markdown"), {
+  assert.deepEqual(metadataFromDetail(detail, "doc"), {
     artifactId: "art-1",
     revisionId: "rev-7",
     revisionNumber: 7,
-    kind: "markdown",
+    kind: "doc",
     sha256: "bytes-G",
     sizeBytes: 21,
   });
-  assert.equal(metadataFromDetail({ id: "art-1", revision: null, canEdit: false }, "markdown"), null);
+  assert.equal(metadataFromDetail({ id: "art-1", revision: null, canEdit: false }, "doc"), null);
   assert.equal("kind" in detail, false);
 });
 

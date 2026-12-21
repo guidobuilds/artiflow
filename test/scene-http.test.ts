@@ -504,7 +504,7 @@ test("a PUT that crosses the freeze threshold reports the new revision id", asyn
 });
 
 test("a markdown artifact refuses with wrong_kind on both routes", async () => {
-  const world = routeWorld({ kind: "markdown" });
+  const world = routeWorld({ kind: "doc" });
   const readResponse = await read(world);
   assert.deepEqual([readResponse.status, await bodyOf(readResponse)], [409, { error: "wrong_kind" }]);
   const saveResponse = await save(world, { scene: DRAFTED, expectedSeq: 0 });
@@ -612,7 +612,7 @@ test("restoring a legacy scene with incomplete html keeps its bytes exact withou
 });
 
 test("a markdown restore still rewinds text instead of a scene", async () => {
-  const world = routeWorld({ kind: "markdown" });
+  const world = routeWorld({ kind: "doc" });
   const sceneOnly = await restoreDocument({
     store: world.documents,
     artifactStore: world.store,

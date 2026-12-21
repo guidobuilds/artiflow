@@ -67,7 +67,7 @@ const freezeOf = async (world: ReturnType<typeof createGenerationWorld>, now?: D
   });
 
 test("the document agent path stays pending under the freeze threshold with a pending human draft", async () => {
-  const world = createGenerationWorld({ kind: "markdown" });
+  const world = createGenerationWorld({ kind: "doc" });
   const human = await humanApply(world);
   assert.equal(human.ok, true, JSON.stringify(human));
   if (human.ok) {
@@ -111,7 +111,7 @@ test("the document agent path stays pending under the freeze threshold with a pe
 });
 
 test("crossing the operation threshold publishes the pending human draft with the agent batch", async () => {
-  const world = createGenerationWorld({ kind: "markdown" });
+  const world = createGenerationWorld({ kind: "doc" });
   const human = await humanApply(world);
   assert.equal(human.ok, true, JSON.stringify(human));
   let seq = 1;
@@ -158,7 +158,7 @@ test("crossing the operation threshold publishes the pending human draft with th
 });
 
 test("a new write after the freeze interval elapses publishes the pending draft with the agent batch", async () => {
-  const world = createGenerationWorld({ kind: "markdown" });
+  const world = createGenerationWorld({ kind: "doc" });
   const human = await humanApply(world);
   assert.equal(human.ok, true, JSON.stringify(human));
   const inside = await agentBatch(world, {
@@ -196,7 +196,7 @@ test("a new write after the freeze interval elapses publishes the pending draft 
 });
 
 test("an agent batch alone crossing the threshold publishes only the agent content", async () => {
-  const world = createGenerationWorld({ kind: "markdown" });
+  const world = createGenerationWorld({ kind: "doc" });
   assert.equal(decodeUtf8(world.publishedBytes()), SEED_TEXT, "the reader starts on the seeded revision");
   let seq = 0;
   for (let index = 1; index < FREEZE_OPERATION_THRESHOLD; index += 1) {
@@ -233,7 +233,7 @@ test("an agent batch alone crossing the threshold publishes only the agent conte
 });
 
 test("a replayed agent batch answers without re-publishing and a later crossing batch publishes", async () => {
-  const world = createGenerationWorld({ kind: "markdown" });
+  const world = createGenerationWorld({ kind: "doc" });
   const human = await humanApply(world);
   assert.equal(human.ok, true, JSON.stringify(human));
   const first = await agentBatch(world, {
@@ -291,7 +291,7 @@ test("a replayed agent batch answers without re-publishing and a later crossing 
 });
 
 test("an agent batch with a stale base refuses and publishes nothing on the document path", async () => {
-  const world = createGenerationWorld({ kind: "markdown" });
+  const world = createGenerationWorld({ kind: "doc" });
   const human = await humanApply(world);
   assert.equal(human.ok, true, JSON.stringify(human));
   const stale = await agentBatch(world, {

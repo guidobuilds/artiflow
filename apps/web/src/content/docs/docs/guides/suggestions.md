@@ -11,18 +11,18 @@ next:
 ---
 
 A suggestion is a proposed edit stored beside a Doc, not applied to it. The text stays as it is until
-someone accepts the proposal. Owners, editors and commenters can propose suggestions in a Docs v2
+someone accepts the proposal. Owners, editors and commenters can propose suggestions in a Docs
 document; agents can also store them over MCP. This guide reviews and decides suggestions.
 
 ## Prerequisites
 
-- A Doc with at least one open suggestion, or a Docs v2 Doc where you can open **Suggesting**.
+- A Doc with at least one open suggestion, or a Docs Doc where you can open **Suggesting**.
 - View access to read the document. **Suggesting** needs edit or comment access, and accepting or
   rejecting a suggestion needs edit access.
 
-## Propose an edit in Docs v2
+## Propose an edit in Docs
 
-1. Open the Docs v2 document and choose **Suggesting** in the top bar. The mode is offered to the
+1. Open the Docs document and choose **Suggesting** in the top bar. The mode is offered to the
    owner, editors and commenters; a reader stays in **Viewing**.
 2. Edit the text as you normally would. The change is shown as a pending proposal and is sent when you
    pause; the notice reads `Suggestion pending; it will be sent when you pause.` and then `Suggestion
@@ -30,7 +30,7 @@ sent for review.` The saved draft does not change.
 3. To withdraw your own open proposal, undo the pending change in the editor or withdraw it from the
    suggestions panel. The text returns to the saved version.
 
-## Review suggestions in Docs v2
+## Review suggestions in Docs
 
 1. Open the Doc on the tab the suggestion targets and choose **Show suggestions** beside the comments
    control. The **Suggestions** panel lists only that tab's proposals; the **Suggestions** count
@@ -47,8 +47,8 @@ sent for review.` The saved draft does not change.
    **Category**, **Author** or **Intervention**, filter by **Suggestion status** (**Open**, **All
    statuses**, **Accepted**, **Rejected** or **Withdrawn**), then choose **Accept group** or **Reject
    group**. A group is decided atomically and never partially applies.
-5. Agents use the same model through `document_v2_suggest`, `document_v2_suggestions` and
-   `document_v2_decide`. A suggestion can carry an `intervention` label so several changes from one
+5. Agents use the same model through `document_suggest`, `document_suggestions` and
+   `document_decide`. A suggestion can carry an `intervention` label so several changes from one
    agent run group together.
 
 ## Review suggestions in a legacy Markdown Doc
@@ -75,7 +75,7 @@ Agents use `document_suggest`, `document_suggestions` and `document_decide` for 
 - [ ] The **Suggestions** count went down, and **No open suggestions on this tab.** or **No
       suggestions to review.** appears when none is left.
 - [ ] Reloading the Doc shows the same result.
-- [ ] In Docs v2, a diverged proposal shows **Original**, **Proposed** and **Current** and cannot be
+- [ ] In Docs, a diverged proposal shows **Original**, **Proposed** and **Current** and cannot be
       accepted until it is rejected or withdrawn.
 
 ## Troubleshooting
@@ -83,9 +83,9 @@ Agents use `document_suggest`, `document_suggestions` and `document_decide` for 
 | Message                                                                                                                                 | Meaning                                                               | Fix                                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **That block changed since the suggestion was written, so accepting it would overwrite newer work.**                                    | The legacy document moved after the proposal was drafted              | Ask the agent to propose again against the current text                                       |
-| **The document changed since this suggestion was made. Compare original, proposed and current text before deciding.**                   | A Docs v2 target changed after the proposal                           | Review **Original**, **Proposed** and **Current**, then reject it or ask for a fresh proposal |
+| **The document changed since this suggestion was made. Compare original, proposed and current text before deciding.**                   | A Docs target changed after the proposal                           | Review **Original**, **Proposed** and **Current**, then reject it or ask for a fresh proposal |
 | **The suggestion changed since this page loaded. Reload it and decide again.**                                                          | The proposal was decided or replaced elsewhere                        | Reload the page and review the current list                                                   |
-| **The suggestion changed; refresh the list and try again.**                                                                             | The Docs v2 proposal changed elsewhere                                | Refresh the list and decide again                                                             |
+| **The suggestion changed; refresh the list and try again.**                                                                             | The Docs proposal changed elsewhere                                | Refresh the list and decide again                                                             |
 | **This suggestion was already decided. Reload the document to see its outcome.**                                                        | Someone accepted or rejected it first                                 | Reload the document                                                                           |
 | **That suggestion is no longer open.**                                                                                                  | Someone decided it before your click                                  | Reload and review the current list                                                            |
 | **Only the author can withdraw this suggestion.**                                                                                       | You tried to withdraw another person's proposal                       | Reject it if you are an owner or editor; otherwise ask the author                             |
@@ -96,6 +96,6 @@ Agents use `document_suggest`, `document_suggestions` and `document_decide` for 
 ## Related
 
 - [Use tabs in a document](/docs/guides/tabs/) explains why the panel follows the tab.
-- [Docs v2](/docs/artifacts/docs-v2/) covers modes, protection and review permissions.
+- [Docs](/docs/artifacts/markdown/) covers modes, protection and review permissions.
 - [Fill a pending section](/docs/guides/pending-sections/) is the other way an agent leaves work for you.
 - [Edit a document in the browser](/docs/guides/edit-document/) covers the editor the proposal lands in.

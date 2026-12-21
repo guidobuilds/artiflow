@@ -9,11 +9,11 @@ import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts"
 import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type {
-  DocV2ApplyHandler,
-  DocV2HistoryHandlers,
-  DocV2SuggestionHandlers,
-  DocV2WriteTransport,
-} from "@artiflow/mcp-server/doc-v2-tools";
+  DocApplyHandler,
+  DocHistoryHandlers,
+  DocSuggestionHandlers,
+  DocWriteTransport,
+} from "@artiflow/mcp-server/doc-tools";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
@@ -28,10 +28,10 @@ export function createArtifactTools(options: {
   publicOrigin?: string;
   requireScope?: string;
   readScope?: string;
-  docV2Write?: DocV2WriteTransport;
-  docV2Apply?: DocV2ApplyHandler;
-  docV2History?: DocV2HistoryHandlers;
-  docV2Suggestions?: DocV2SuggestionHandlers;
+  docWrite?: DocWriteTransport;
+  docApply?: DocApplyHandler;
+  docHistory?: DocHistoryHandlers;
+  docSuggestions?: DocSuggestionHandlers;
   printClient?: HtmlPdfPrinter;
 }) {
   const {
@@ -41,10 +41,10 @@ export function createArtifactTools(options: {
     publicOrigin,
     requireScope,
     readScope,
-    docV2Write,
-    docV2Apply,
-    docV2History,
-    docV2Suggestions,
+    docWrite,
+    docApply,
+    docHistory,
+    docSuggestions,
   } = options;
   const printer = options.printClient ?? createPrintClient();
   const imagesOf = async (artifactId: string, scene: Scene | SceneV2): Promise<SceneImages | undefined> => {
@@ -76,10 +76,10 @@ export function createArtifactTools(options: {
     backend,
     requireScope,
     readScope,
-    ...(docV2Write === undefined ? {} : { docV2Write }),
-    ...(docV2Apply === undefined ? {} : { docV2Apply }),
-    ...(docV2History === undefined ? {} : { docV2History }),
-    ...(docV2Suggestions === undefined ? {} : { docV2Suggestions }),
+    ...(docWrite === undefined ? {} : { docWrite }),
+    ...(docApply === undefined ? {} : { docApply }),
+    ...(docHistory === undefined ? {} : { docHistory }),
+    ...(docSuggestions === undefined ? {} : { docSuggestions }),
     documentExportImages: async ({ userId, artifactId, digests }) => {
       const images = new Map<string, string>();
       if (database === undefined || store === undefined) return images;
@@ -92,11 +92,11 @@ export function createArtifactTools(options: {
       }
       return images;
     },
-    documentPdf: async ({ text, title, docV2, resolveImage }) => {
+    documentPdf: async ({ text, title, doc, resolveImage }) => {
       try {
-        if (docV2 !== undefined) {
+        if (doc !== undefined) {
           const { pdf } = await renderDocumentPdf(printer, {
-            document: docV2,
+            document: doc,
             title,
             ...(resolveImage === undefined ? {} : { resolveImage }),
           });

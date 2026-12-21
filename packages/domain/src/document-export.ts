@@ -15,7 +15,7 @@ import {
 import MarkdownIt, { type Token } from "markdown-it";
 
 import type { DocumentExportFormat } from "@artiflow/contracts/document";
-import { DOC_V2_READING_CSS, DOC_V2_READING_TOKENS } from "./doc-v2-render.ts";
+import { DOC_READING_CSS, DOC_READING_TOKENS } from "./doc-render.ts";
 import { pendingIntent } from "./document-blocks.ts";
 import { documentBlocks } from "./document-operations.ts";
 
@@ -664,11 +664,11 @@ export function renderPrintHtml(markdownText: string, title: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<style>${DOC_V2_READING_TOKENS}</style>
-<style>${DOC_V2_READING_CSS}</style>
+<style>${DOC_READING_TOKENS}</style>
+<style>${DOC_READING_CSS}</style>
 </head>
-<body class="docv2-page">
-<article class="docv2" data-format-version="1">${body}</article>
+<body class="doc-page">
+<article class="doc" data-format-version="1">${body}</article>
 </body>
 </html>
 `;

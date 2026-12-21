@@ -252,7 +252,7 @@ async function main() {
   for (const row of rows) if (!seed.artifacts[row.title]) seed.artifacts[row.title] = row.id;
 
   if (!seed.artifacts["Release notes"]) {
-    const doc = await createArtifact(cookie, "markdown");
+    const doc = await createArtifact(cookie, "doc");
     const text = "# Release notes\n\nThe first paragraph seeds an e2e comment.\n";
     await saveDocument(cookie, doc.artifactId, text, 0);
     await rename(cookie, doc.artifactId, "Release notes");
@@ -270,7 +270,7 @@ async function main() {
   }
 
   if (!seed.artifacts["Scratch doc"]) {
-    const scratch = await createArtifact(cookie, "markdown");
+    const scratch = await createArtifact(cookie, "doc");
     await saveDocument(
       cookie,
       scratch.artifactId,
@@ -282,7 +282,7 @@ async function main() {
   }
 
   if (!seed.artifacts["Status page"]) {
-    const page = await createArtifact(cookie, "markdown");
+    const page = await createArtifact(cookie, "doc");
     await saveDocument(cookie, page.artifactId, "# Status page\n\nA markdown document the viewer e2e reads.\n", 0);
     await rename(cookie, page.artifactId, "Status page");
     seed.artifacts["Status page"] = page.artifactId;

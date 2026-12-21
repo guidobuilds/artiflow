@@ -131,7 +131,7 @@ async function seedOwnedContent(ownerId: string, readerId: string, title: string
     id: artifactId,
     ownerId,
     title,
-    kind: "markdown",
+    kind: "doc",
     observedSizeBytes: 24,
     createdAt: now,
     updatedAt: now,

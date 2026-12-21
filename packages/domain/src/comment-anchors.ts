@@ -4,18 +4,16 @@ import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "./kinds.ts
 import { frameNodesOf, type Scene, type SceneFrames } from "./scene.ts";
 import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
 import {
-  DOC_V2_COMMENT_ANCHOR_KIND,
-  DOC_V2_COMMENT_QUOTE_LIMIT,
-  docV2CommentTabId,
-  docV2ImageRegionIsValid,
-  type DocV2CommentAnchor,
-} from "./doc-v2-comments.ts";
+  DOC_COMMENT_ANCHOR_KIND,
+  DOC_COMMENT_QUOTE_LIMIT,
+  docCommentTabId,
+  docImageRegionIsValid,
+  type DocCommentAnchor,
+} from "./doc-comments.ts";
 
 const quoteMarkdown = new MarkdownIt({ html: true });
 
 export type CommentAnchor = { startLine: number; startCol: number; endLine: number; endCol: number };
-export type TextRangeAnchor = { kind: "text-range"; quotedText: string } & CommentAnchor;
-export type BlockAnchor = { kind: "block"; blockId: string; offset: number; quotedText: string };
 export type ElementTextRange = { start: number; end: number; quotedText: string };
 export type ElementAnchor = {
   kind: "element";
@@ -48,9 +46,7 @@ export type InteriorPointAnchor = {
   point: { x: number; y: number };
 };
 export type AnyCommentAnchor =
-  | DocV2CommentAnchor
-  | TextRangeAnchor
-  | BlockAnchor
+  | DocCommentAnchor
   | ElementAnchor
   | PagePointAnchor
   | BoardPointAnchor
@@ -68,7 +64,7 @@ const artboardIdentityKeyIsValid = (revisionId: unknown, htmlDigest: unknown): b
     : htmlDigest === undefined && nonEmptyString(revisionId);
 
 export const ANCHOR_KINDS_BY_DOCUMENT: Record<ArtifactKind, readonly CommentAnchorKind[]> = {
-  markdown: anchorsOf("markdown"),
+  doc: anchorsOf("doc"),
   html: anchorsOf("html"),
   canvas: anchorsOf("canvas"),
   deck: anchorsOf("deck"),
@@ -85,15 +81,13 @@ export const isSceneAnchor = (anchor: unknown): anchor is SceneAnchor =>
   SCENE_ANCHOR_KINDS.includes((anchor as { kind: CommentAnchorKind }).kind);
 export const isArtboardAnchor = (anchor: unknown): anchor is ArtboardPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "artboard-point";
-export const isBlockAnchor = (anchor: unknown): anchor is BlockAnchor =>
-  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "block";
 export const INTERIOR_ANCHOR_KINDS: readonly CommentAnchorKind[] = ["interior-point"];
 export const INTERIOR_ANCHOR_DIGEST_PATTERN = /^[0-9a-f]{16}$/;
 export const HIDDEN_INTERIOR_LOCATOR = "(hidden)";
 export const isInteriorAnchor = (anchor: unknown): anchor is InteriorPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "interior-point";
-export const isDocV2Anchor = (anchor: unknown): anchor is DocV2CommentAnchor =>
-  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === DOC_V2_COMMENT_ANCHOR_KIND;
+export const isDocAnchor = (anchor: unknown): anchor is DocCommentAnchor =>
+  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === DOC_COMMENT_ANCHOR_KIND;
 export const redactInteriorAnchor = (anchor: InteriorPointAnchor): InteriorPointAnchor => ({
   ...anchor,
   nodeId: HIDDEN_INTERIOR_LOCATOR,
@@ -247,16 +241,6 @@ const elementRangeIsValid = (value: unknown): boolean => {
 export function anchorShapeIsValid(anchor: unknown): boolean {
   if (!anchor || typeof anchor !== "object") return false;
   const candidate = anchor as AnyCommentAnchor;
-  if (candidate.kind === "text-range")
-    return (
-      [candidate.startLine, candidate.startCol, candidate.endLine, candidate.endCol].every(positiveInteger) &&
-      candidate.endLine >= candidate.startLine &&
-      nonEmptyString(candidate.quotedText)
-    );
-  if (candidate.kind === "block")
-    return (
-      nonEmptyString(candidate.blockId) && nonNegativeInteger(candidate.offset) && nonEmptyString(candidate.quotedText)
-    );
   if (candidate.kind === "element")
     return (
       typeof candidate.selector === "string" &&
@@ -299,9 +283,9 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       ratio(candidate.point?.x) &&
       ratio(candidate.point?.y)
     );
-  if (candidate.kind === DOC_V2_COMMENT_ANCHOR_KIND) {
-    const anchor = candidate as DocV2CommentAnchor;
-    if (!docV2CommentTabId(anchor.tabId)) return false;
+  if (candidate.kind === DOC_COMMENT_ANCHOR_KIND) {
+    const anchor = candidate as DocCommentAnchor;
+    if (!docCommentTabId(anchor.tabId)) return false;
     if (!nonEmptyString(anchor.nodeId) || !/^n_[0-9a-f]{32}$/.test(anchor.nodeId)) return false;
     if (
       anchor.targetKind !== "text" &&
@@ -311,7 +295,7 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       anchor.targetKind !== "block"
     )
       return false;
-    if (typeof anchor.quotedText !== "string" || Array.from(anchor.quotedText).length > DOC_V2_COMMENT_QUOTE_LIMIT)
+    if (typeof anchor.quotedText !== "string" || Array.from(anchor.quotedText).length > DOC_COMMENT_QUOTE_LIMIT)
       return false;
     if (anchor.targetKind === "text")
       return (
@@ -328,24 +312,13 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
         (anchor.start ?? 0) < (anchor.end ?? 1) &&
         nonEmptyString(anchor.quotedText)
       );
-    if (anchor.targetKind === "image" && anchor.region !== undefined && !docV2ImageRegionIsValid(anchor.region))
+    if (anchor.targetKind === "image" && anchor.region !== undefined && !docImageRegionIsValid(anchor.region))
       return false;
     return true;
   }
   return false;
 }
 
-export const textRangeAnchorIsCurrent = (source: string, anchor: TextRangeAnchor): boolean =>
-  anchorText(source, anchor) === anchor.quotedText;
-export const blockAnchorIsCurrent = (blockContent: string, anchor: BlockAnchor): boolean =>
-  Number.isSafeInteger(anchor.offset) &&
-  anchor.offset >= 0 &&
-  anchor.offset + anchor.quotedText.length <= blockContent.length &&
-  blockContent.slice(anchor.offset, anchor.offset + anchor.quotedText.length) === anchor.quotedText;
-export const resolveBlockAnchor = (blockContent: string, anchor: BlockAnchor): CommentAnchor | null =>
-  blockAnchorIsCurrent(blockContent, anchor)
-    ? anchorFromOffsets(blockContent, anchor.offset, anchor.offset + anchor.quotedText.length)
-    : null;
 export const elementAnchorIsCurrent = (anchor: ElementAnchor): boolean => anchorShapeIsValid(anchor);
 export const pagePointAnchorIsCurrent = (anchor: PagePointAnchor): boolean => anchorShapeIsValid(anchor);
 
@@ -353,7 +326,7 @@ export function anchorIsCurrent(documentKind: string, source: string, anchor: un
   if (!anchorShapeIsValid(anchor)) return false;
   const candidate = anchor as AnyCommentAnchor;
   if (!anchorKindAllowed(documentKind, candidate.kind)) return false;
-  if (candidate.kind === "text-range") return textRangeAnchorIsCurrent(source, candidate);
+  void source;
   return true;
 }
 export function anchorFromOffsets(source: string, start: number, end: number): CommentAnchor | null {

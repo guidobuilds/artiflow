@@ -7,7 +7,7 @@ import { resolveReconnect } from "../apps/dashboard/src/canvas/scene-reconnect-c
 import type { SceneRefetchAnswer } from "../apps/dashboard/src/canvas/scene-reconcile.ts";
 import { releaseCanvas } from "../apps/dashboard/src/canvas/canvas-retention.ts";
 import { retryInteriorWrite, type InteriorWriteTransport } from "../apps/dashboard/src/canvas/interior-write.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
 import { DIGEST, TAB, draft, failure, flush, saved, scene, textBatch } from "./helpers/reconnect-fixtures.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
 

@@ -94,7 +94,7 @@ async function seedOwnedContent(ownerId: string, readerId: string): Promise<Owne
     id: artifactId,
     ownerId,
     title: "Console lifecycle content",
-    kind: "markdown",
+    kind: "doc",
     observedSizeBytes: 24,
     createdAt: now,
     updatedAt: now,

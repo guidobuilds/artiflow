@@ -343,7 +343,7 @@ test("reduced motion stops every canvas presence animation", () => {
 const ANNOUNCED_AT = "2026-12-14T10:00:00.000Z";
 const canvasAnnouncementOfSnapshot = (
   target: Record<string, unknown>,
-  overrides: { artifactId?: string; tabId?: string; kind?: "canvas" | "markdown"; expiresInMs?: number } = {},
+  overrides: { artifactId?: string; tabId?: string; kind?: "canvas" | "doc"; expiresInMs?: number } = {},
 ) =>
   ({
     progressSeq: 0,
@@ -401,7 +401,7 @@ test("a canvas announcement for an unknown frame, another tab or another kind ad
   assert.deepEqual(canvasReservationsOf(unknown, scene, "page-1", new Set(), now), []);
   const otherTab = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f1" }, { tabId: "main-2" });
   assert.deepEqual(canvasReservationsOf(otherTab, scene, "page-1", new Set(), now), []);
-  const markdown = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f1" }, { kind: "markdown" });
+  const markdown = canvasAnnouncementOfSnapshot({ kind: "edit-frame", frameId: "f1" }, { kind: "doc" });
   assert.equal(canvasAnnouncementOf(markdown, now), null);
   assert.deepEqual(canvasReservationsOf(markdown, scene, "page-1", new Set(), now), []);
   assert.equal(

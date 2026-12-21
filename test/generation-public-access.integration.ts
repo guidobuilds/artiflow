@@ -296,7 +296,7 @@ before(async () => {
   documentArtifact = await seedArtifact({
     bytes: bytesOf(`# Plan\n\n${PUBLISHED_TEXT}\n`),
     title: "Document public generation",
-    kind: "markdown",
+    kind: "doc",
   });
   baselineCanvasSeeded = true;
 });

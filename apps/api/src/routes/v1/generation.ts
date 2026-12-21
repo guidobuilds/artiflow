@@ -1,15 +1,13 @@
 import { Hono, type Context } from "hono";
 
 import {
-  documentApplyRequestSchema,
   generationStartInputSchema,
   generationUpdateInputSchema,
 } from "@artiflow/mcp-server/generation-tools";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
-import type { GenerationDocV2Support } from "../../domain/generation/service.ts";
+import type { GenerationDocSupport } from "../../domain/generation/service.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
@@ -19,7 +17,7 @@ type Options = {
   database: Database;
   store: ArtifactStore;
   publicOrigin?: string;
-  docV2Generation?: GenerationDocV2Support;
+  docGeneration?: GenerationDocSupport;
 };
 
 const STATUS_BY_ERROR: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500> = {
@@ -96,15 +94,6 @@ const generationFailureResponse = (
   return c.json(body, STATUS_BY_ERROR[failure.kind] ?? 500);
 };
 
-const documentFailureResponse = (
-  c: Context,
-  failure: Parameters<typeof failureDetails>[0] & { kind: string },
-  artifactId: string,
-): Response => {
-  const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
-  const body = { error, message: failure.reason, artifactId, ...failureDetails(failure) };
-  return c.json(body, STATUS_BY_ERROR[error] ?? 500);
-};
 
 const generationUnavailable = (c: Context, artifactId?: string): Response =>
   c.json(
@@ -116,12 +105,12 @@ const generationUnavailable = (c: Context, artifactId?: string): Response =>
     500,
   );
 
-export function createGenerationV1App({ database, store, publicOrigin, docV2Generation }: Options): Hono {
+export function createGenerationV1App({ database, store, publicOrigin, docGeneration }: Options): Hono {
   const backend = createMcpBackend(
     database,
     store,
     undefined,
-    docV2Generation === undefined ? {} : { docV2Generation },
+    docGeneration === undefined ? {} : { docGeneration },
   );
   const generationStore = drizzleGenerationStore(database);
   const viewerUrl =
@@ -204,52 +193,6 @@ export function createGenerationV1App({ database, store, publicOrigin, docV2Gene
     });
     if (!updated.ok) return generationFailureResponse(c, updated);
     return c.json({ ...updated.value, ...withUrl(updated.value.artifactId) }, 200);
-  });
-
-  app.post("/api/artifacts/:id/document/apply", async (c: Context) => {
-    const principal = readPrincipal(c.req.raw.headers);
-    if (principal === null || !principal.scopes.includes("artifacts:write")) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
-    const artifactId = c.req.param("id") ?? "";
-    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    const parsed = documentApplyRequestSchema.safeParse(body);
-    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-    const applied = await backend.documentApply({
-      artifactId,
-      ownerId: principal.userId,
-      authorKind: "agent",
-      authorId: principal.userId,
-      baseSeq: parsed.data.baseSeq,
-      idempotencyKey: parsed.data.idempotencyKey,
-      ops: parsed.data.ops as DocumentOperation[],
-      ...(parsed.data.tabId === undefined ? {} : { tabId: parsed.data.tabId }),
-      ...(parsed.data.generation === undefined ? {} : { generation: parsed.data.generation }),
-    });
-    if (!applied.ok) return documentFailureResponse(c, applied, artifactId);
-    const value = applied.value;
-    return c.json(
-      {
-        artifactId,
-        tabId: parsed.data.tabId ?? "main",
-        baseSeq: parsed.data.baseSeq,
-        seq: value.seq,
-        applied: value.applied,
-        replayed: value.replayed,
-        published: value.published,
-        revisionId: value.revisionId,
-        publishedSeq: value.publishedSeq,
-        publish: value.publish,
-        publishFailure: value.publishFailure,
-        blocks: value.blocks,
-        deletedBlocks: value.deletedBlocks,
-        notices: value.notices,
-        ...(value.stored === undefined ? {} : { stored: value.stored }),
-        ...(value.generation === undefined ? {} : { generation: value.generation }),
-      },
-      200,
-    );
   });
 
   return app;

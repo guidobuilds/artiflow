@@ -356,7 +356,7 @@ const createOpencode = (world: World): AgentAdapter => {
       const started = await backend.generationStart!({
         ownerId: OWNER,
         title: String(body.title),
-        ...(body.kind === undefined ? {} : { kind: body.kind as "markdown" | "canvas" }),
+        ...(body.kind === undefined ? {} : { kind: body.kind as "doc" | "canvas" }),
         ...(body.outline === undefined
           ? {}
           : {
@@ -581,7 +581,7 @@ type FlowResult = {
 const runMarkdownFlow = async (adapter: AgentAdapter, mode: "batches" | "single"): Promise<FlowResult> => {
   const start = await adapter.call("generation_start", {
     title: "Informe",
-    kind: "markdown",
+    kind: "doc",
     outline: [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }],
     idempotencyKey: `start-${mode}`,
   });
@@ -778,7 +778,7 @@ const runWithdrawalFlow = async (
 }> => {
   const start = await adapter.call("generation_start", {
     title: "Informe",
-    kind: "markdown",
+    kind: "doc",
     outline: [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }],
     idempotencyKey: "start-withdraw",
   });
@@ -1102,7 +1102,7 @@ test("the plugin wrapper reads session state and recovers through generation_get
   const adapter = createOpencode(createWorld());
   const start = await adapter.call("generation_start", {
     title: "Informe",
-    kind: "markdown",
+    kind: "doc",
     outline: [{ label: "A" }, { label: "B" }],
     idempotencyKey: "start-get",
   });

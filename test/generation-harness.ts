@@ -71,7 +71,7 @@ export const sceneTextsOf = (scene: Scene): string[] =>
   scene.frames.flatMap((frame) => frame.nodes.filter((node) => "text" in node).map((node) => node.text as string));
 
 export const createGenerationWorld = (seed: {
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   text?: string;
   scene?: Scene;
   ownerId?: string;

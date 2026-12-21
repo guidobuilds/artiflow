@@ -35,12 +35,12 @@ is left.
 5. Repeat for each placeholder you want filled. Ask the agent which sections are still pending if you
    want a list.
 
-## Docs v2 reservations
+## Docs reservations
 
-A new Docs v2 Doc receives the same plan as typed placeholder nodes. The placeholder keeps a
+A new Docs Doc receives the same plan as typed placeholder nodes. The placeholder keeps a
 `[!pending] <label>` marker, an editable paragraph or another planned block type, and its node id is
 the reservation id. The editor shows an `Agent is writing: <label>` or `Agent is working: <label>`
-badge on the reservation. Ask the agent to fill it: the agent calls `document_v2_apply` with
+badge on the reservation. Ask the agent to fill it: the agent calls `document_apply` with
 `replace_markdown` or `replace_node` on that node, alone or in a batch, and the reply reports
 `completedReservationIds` and `remaining`. Closing the generation removes the remaining pending
 placeholders and clears the private intent; a placeholder you edited or deleted is withdrawn and never

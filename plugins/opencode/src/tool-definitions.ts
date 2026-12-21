@@ -1,9 +1,8 @@
 import { ARTIFACT_KINDS } from "@artiflow/domain/kinds";
 import {
   commentAnchorJsonSchema,
-  docV2ApplyInputSchema,
-  docV2ReadInputSchema,
-  documentApplyInputSchema,
+  docApplyInputSchema,
+  docReadInputSchema,
   generationGetInputSchema,
   generationStartInputSchema,
   generationUpdateInputSchema,
@@ -20,49 +19,7 @@ export interface ToolDefinition {
 }
 
 const string = { type: "string" };
-const lines = { type: "array", items: { type: "string" } };
-const newLines = { type: "array", items: { type: "string" }, minItems: 1, maxItems: 1000 };
-const writeKind = { type: "string", enum: [...ARTIFACT_KINDS] };
-
-const lineOps = {
-  type: "array",
-  minItems: 1,
-  maxItems: 50,
-  items: {
-    oneOf: [
-      {
-        type: "object",
-        properties: {
-          op: { type: "string", enum: ["replace"] },
-          from: { type: "number", minimum: 1 },
-          to: { type: "number", minimum: 1 },
-          expect: lines,
-          text: newLines,
-        },
-        required: ["op", "from", "to", "text"],
-      },
-      {
-        type: "object",
-        properties: {
-          op: { type: "string", enum: ["insert"] },
-          after: { type: "number", minimum: 0 },
-          text: newLines,
-        },
-        required: ["op", "after", "text"],
-      },
-      {
-        type: "object",
-        properties: {
-          op: { type: "string", enum: ["delete"] },
-          from: { type: "number", minimum: 1 },
-          to: { type: "number", minimum: 1 },
-          expect: lines,
-        },
-        required: ["op", "from", "to"],
-      },
-    ],
-  },
-};
+const writeKind = { type: "string", enum: ARTIFACT_KINDS.filter((kind) => kind !== "doc") };
 
 export const toolDefinitions: ToolDefinition[] = [
   {
@@ -70,19 +27,6 @@ export const toolDefinitions: ToolDefinition[] = [
     description: "Read one Artiflow revision as base64 (current or pinned).",
     properties: { artifactId: string, revisionId: string },
     required: ["artifactId"],
-  },
-  {
-    name: "get_markdown",
-    description: "Read an Artiflow markdown document as numbered lines, optionally from/to.",
-    properties: { artifactId: string, from: { type: "number" }, to: { type: "number" } },
-    required: ["artifactId"],
-  },
-  {
-    name: "edit_lines",
-    description:
-      "Bounded line edits on one owned markdown artifact: ops replace/insert/delete with 1-indexed inclusive ranges, applied in order and committed as one new revision. expectedRevisionId is required; each op may carry expect (the exact current lines) or the call refuses with the live window. A stale pointer returns concurrent_edit with currentRevisionId — re-read with get_markdown and retry once with that fresh pointer, never blind-retry or overwrite.",
-    properties: { artifactId: string, expectedRevisionId: string, ops: lineOps },
-    required: ["artifactId", "expectedRevisionId", "ops"],
   },
   {
     name: "list_comments",
@@ -101,21 +45,21 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "write",
     description:
-      "Inline write for small payloads; use write_file for large HTML/markdown (model output-token limit). Optional kind html/markdown/canvas/deck and title. For a NEW markdown document or canvas of any size, start with generation_start first: it is the required primary creation path; write remains for Pages, decks, imports and legacy whole-document revisions. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
+      "Inline write for small payloads; use write_file for large HTML/markdown (model output-token limit). Optional kind html/markdown/canvas/deck and title. For a NEW Doc or canvas of any size, start with generation_start first: it is the required primary creation path; write remains for Pages, decks, imports and legacy whole-document revisions. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
     properties: { text: string, kind: string, title: string, artifactId: string, expectedRevisionId: string },
     required: ["text"],
   },
   {
     name: "write_file",
     description:
-      "Inline `write` for small payloads; write large HTML/markdown to a file with normal file tools first, then call write_file — tool arguments cannot carry very large payloads (model output-token limit). Reads a local UTF-8 file; relative paths resolve against process.cwd(). .md/.markdown default to markdown, otherwise html; kind overrides. For a NEW markdown document or canvas of any size, start with generation_start first; write_file remains for Pages, decks, imports and legacy whole-document revisions, not the creation path for new Docs or Designs. artifactId is only used together with expectedRevisionId, which must be the current revision. File-not-found and invalid-UTF-8 errors do not submit a write.",
+      "Inline `write` for small payloads; write large HTML/markdown to a file with normal file tools first, then call write_file — tool arguments cannot carry very large payloads (model output-token limit). Reads a local UTF-8 file; relative paths resolve against process.cwd(). .md/.markdown default to markdown, otherwise html; kind overrides. For a NEW Doc or canvas of any size, start with generation_start first; write_file remains for Pages, decks, imports and legacy whole-document revisions, not the creation path for new Docs or Designs. artifactId is only used together with expectedRevisionId, which must be the current revision. File-not-found and invalid-UTF-8 errors do not submit a write.",
     properties: { path: string, kind: writeKind, title: string, artifactId: string, expectedRevisionId: string },
     required: ["path"],
   },
   {
     name: "generation_start",
     description:
-      "Start a progressive generation session for a NEW markdown document or canvas: the required primary first creation for a new Doc or Design as soon as title and kind are known, before drafting, researching or waiting for a plan (Pages, decks, imports and existing revisions do not use it). Creates the artifact, its first revision, the draft at sequence 0 and a plan of pending single-use reservations. outline (labels, optional canvas placement { pageId?, x, y, w, h }) creates placeholder blocks or frame ids when the sections or screens are already known; omit outline while unknown and never send []. kind defaults to markdown. Returns artifactId, sessionId, draftSeq (the baseSeq document_apply or scene_apply takes), reservations and url when the viewer origin is configured; for this successful new start the plugin opens that link itself right away (integrated viewer panel in Desktop, system browser when headless) and never delegates opening to you, so keep delivering and never open the link yourself. idempotencyKey is required and makes retries safe: the same key and payload answers the same artifact and session, a different payload refuses with request_payload_mismatch. Read howto topic progressive before the first call.",
+      "Start a progressive generation session for a NEW Doc or canvas: the required primary first creation for a new Doc or Design as soon as title and kind are known, before drafting, researching or waiting for a plan (Pages, decks, imports and existing revisions do not use it). Creates the artifact, its first revision, the draft at sequence 0 and a plan of pending single-use reservations. outline (labels, optional canvas placement { pageId?, x, y, w, h }) creates placeholder blocks or frame ids when the sections or screens are already known; omit outline while unknown and never send []. kind defaults to doc. Returns artifactId, sessionId, draftSeq (the baseSeq document_apply or scene_apply takes), reservations and url when the viewer origin is configured; for this successful new start the plugin opens that link itself right away (integrated viewer panel in Desktop, system browser when headless) and never delegates opening to you, so keep delivering and never open the link yourself. idempotencyKey is required and makes retries safe: the same key and payload answers the same artifact and session, a different payload refuses with request_payload_mismatch. Read howto topic progressive before the first call.",
     properties: generationStartInputSchema.properties,
     required: generationStartInputSchema.required,
   },
@@ -134,30 +78,23 @@ export const toolDefinitions: ToolDefinition[] = [
     required: generationUpdateInputSchema.required,
   },
   {
+    name: "document_read",
+    description:
+      "Read one owned Docs draft selectively by tab: outline mode by default, nodes by nodeIds, heading section, ordinal range and pagination with subtree guards, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence and digest. Legacy format 1 drafts refuse with validation/version_mismatch. Read-only. Read howto topic structured-docs.",
+    properties: docReadInputSchema.properties,
+    required: docReadInputSchema.required,
+  },
+  {
     name: "document_apply",
     description:
-      "Apply one atomic batch of typed document operations to an owned markdown document: replace_text, insert_text, delete_range, append_blocks, replace_document, replace_block, insert_blocks, delete_block and move_block, guarded by ifHash and ifRev. baseSeq is the sequence you read; a stale baseSeq refuses with concurrent_edit and currentSeq, and idempotencyKey makes the same batch replay instead of applying twice. When the document holds an active generation session include generation: { sessionId, nextIntent?, close? }: only replace_block operations on distinct live pending reservation block ids are accepted, each reservation completes once, nextIntent and close travel in this request and the reply adds stored plus generation with completedReservationIds and remaining. A refused batch writes nothing and names unavailable and remaining; omit a withdrawn reservation and retry only the pending ones without recreating or renaming. Deliver each section as soon as it is ready, in a batch of one or several ready reservations (for example 1+2+1); never hold ready sections back for one giant final batch. Read howto topic documents and progressive.",
-    properties: documentApplyInputSchema.properties,
-    required: documentApplyInputSchema.required,
-  },
-  {
-    name: "document_v2_read",
-    description:
-      "Read one owned Docs v2 draft selectively by tab: outline mode by default, nodes by nodeIds, heading section, ordinal range and pagination with subtree guards, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence and digest. v1 drafts refuse with validation/version_mismatch and unknown versions with validation/unsupported_document_version; v1 documents keep get_markdown and edit_lines. Read-only. Read howto topic structured-docs.",
-    properties: docV2ReadInputSchema.properties,
-    required: docV2ReadInputSchema.required,
-  },
-  {
-    name: "document_v2_apply",
-    description:
-      "Apply one atomic batch of granular Docs v2 operations against baseSeq and idempotencyKey: JSON Doc v2 operations plus insert_markdown and replace_markdown converted through B7. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Returns compact sequence, digest, replay and markdown losses; a stale baseSeq refuses with concurrent_edit and currentSeq, and a stale guard with guard_mismatch. When the artifact has an active Docs v2 progressive generation session include generation: { sessionId, nextIntent?, close? }: only replace_markdown or replace_node operations on distinct live pending reservation node ids are accepted, alone or grouped; closing withdraws and cleans pending placeholders and no pending reservation or private note is public. Requires an authorized room write transport; when none is configured it refuses with unavailable/doc_v2_write_transport_required and writes nothing. Read howto topic structured-docs.",
-    properties: docV2ApplyInputSchema.properties,
-    required: docV2ApplyInputSchema.required,
+      "Apply one atomic batch of granular Docs operations against baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through B7. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Returns compact sequence, digest, replay and markdown losses; a stale baseSeq refuses with concurrent_edit and currentSeq, and a stale guard with guard_mismatch. When the artifact has an active Docs progressive generation session include generation: { sessionId, nextIntent?, close? }: only replace_markdown or replace_node operations on distinct live pending reservation node ids are accepted, alone or grouped; closing withdraws and cleans pending placeholders and no pending reservation or private note is public. Requires an authorized room write transport; when none is configured it refuses with unavailable/doc__write_transport_required and writes nothing. Read howto topic structured-docs.",
+    properties: docApplyInputSchema.properties,
+    required: docApplyInputSchema.required,
   },
   {
     name: "add_comment",
     description:
-      "Comment on one owned artifact at a discriminated anchor: markdown accepts { kind: 'text-range', startLine, startCol, endLine, endCol, quotedText } with 1-indexed UTF-16 columns, end-exclusive, and quotedText matching the CURRENT source exactly, or { kind: 'block', blockId, offset, quotedText } with offset counted inside that block's own content; html accepts { kind: 'element', ... } and { kind: 'page-point', ... }; a canvas accepts { kind: 'board-point', ... }, { kind: 'artboard-point', ... } and { kind: 'interior-point', frameId, nodeId, tag, digest, point } for an element inside a live artboard; a deck accepts { kind: 'slide-point', ... } and { kind: 'artboard-point', ... } for an HTML slide. The plugin reads the document revision immediately before posting it as expectedRevisionId, so a concurrent edit refuses with revision_conflict and writes nothing. Nonblank body, at most 4000 characters; the quote at most 2000. Refusals keep the instance's typed form: validation, anchor_mismatch, unknown_block, unsupported_anchor_kind, unknown_node, unknown_frame, too_large, not_found, gone and wrong_kind. Commenting needs comments:write, so a connection that never granted it is asked to reauthorize once instead of reusing an old token.",
+      "Comment on one owned artifact at a discriminated anchor: a Doc accepts { kind: 'doc', tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText } validated against the current draft; html accepts { kind: 'element', ... } and { kind: 'page-point', ... }; a canvas accepts { kind: 'board-point', ... }, { kind: 'artboard-point', ... } and { kind: 'interior-point', frameId, nodeId, tag, digest, point } for an element inside a live artboard; a deck accepts { kind: 'slide-point', ... } and { kind: 'artboard-point', ... } for an HTML slide. The plugin reads the document revision immediately before posting it as expectedRevisionId, so a concurrent edit refuses with revision_conflict and writes nothing. Nonblank body, at most 4000 characters; the quote at most 2000. Refusals keep the instance's typed form: validation, anchor_mismatch, unknown_block, unsupported_anchor_kind, unknown_node, unknown_frame, too_large, not_found, gone and wrong_kind. Commenting needs comments:write, so a connection that never granted it is asked to reauthorize once instead of reusing an old token.",
     properties: { artifactId: string, anchor: commentAnchorJsonSchema, body: string },
     required: ["artifactId", "anchor", "body"],
   },

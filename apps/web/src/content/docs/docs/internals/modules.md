@@ -67,7 +67,7 @@ admin screens. It talks to the API over `fetch` and keeps server state in TanSta
 | ----------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shells      | `apps/dashboard/src/components/app/app-shell.tsx`                                                                      | The library navigation, account menu and responsive frame used by the signed-in screens.                                                    |
 | Router      | `apps/dashboard/src/router.tsx`                                                                                        | Routes `/`, `/library`, `/edit/$artifactId`, `/canvas/$artifactId`, `/deck/$artifactId`, `/view/$artifactId` and the account/admin screens. |
-| Editor      | `apps/dashboard/src/EditorPage.tsx`, `apps/dashboard/src/doc-v2/`                                                      | Legacy Markdown editor and the Docs v2 editor: structured blocks, tables, review modes, side panel, history and comments.                   |
+| Editor      | `apps/dashboard/src/EditorPage.tsx`, `apps/dashboard/src/doc/`                                                      | Legacy Markdown editor and the Docs editor: structured blocks, tables, review modes, side panel, history and comments.                   |
 | Canvas      | `apps/dashboard/src/canvas/`                                                                                           | Scene canvas, artboard previews, interior edits, autosave, reconnect handling and design system panel.                                      |
 | Deck        | `apps/dashboard/src/deck/DeckPage.tsx`                                                                                 | Read-only slide presentation from the published scene.                                                                                      |
 | HTML view   | `apps/dashboard/src/view/HtmlViewPage.tsx`                                                                             | Sandboxed `srcdoc` frame, comments bridge, Play mode and revision chrome.                                                                   |
@@ -98,8 +98,8 @@ URL is recorded, and `sidebar` is the only place the docs groups are declared.
 `packages/domain` is the pure model shared by the API, the dashboard and MCP. It owns artifact kind
 capabilities (`packages/domain/src/kinds.ts`, `KIND_CAPABILITIES`), the scene format and scene
 operations (`scene.ts`, `scene-operations.ts`), Markdown lines and blocks
-(`markdown.ts`, `document-operations.ts`, `document-blocks.ts`), the Docs v2 tree, operations,
-Markdown adapter, renderers, export and history (`doc-v2*.ts`), comment anchors, comment tabs, the
+(`markdown.ts`, `document-operations.ts`, `document-blocks.ts`), the Docs tree, operations,
+Markdown adapter, renderers, export and history (`doc*.ts`), comment anchors, comment tabs, the
 design system, interior edits and the document export renderers. It has no HTTP, database, filesystem,
 child-process or AWS SDK import.
 

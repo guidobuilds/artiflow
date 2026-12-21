@@ -15,5 +15,5 @@ export function deliveryMode(input: { supportsAppsMeta?: boolean }): FallbackMod
 }
 
 export function canRenderAppsFrame(input: { kind?: string }): boolean {
-  return rendersInAppsFrame(input.kind ?? "") || input.kind === "markdown";
+  return rendersInAppsFrame(input.kind ?? "") || input.kind === "doc";
 }

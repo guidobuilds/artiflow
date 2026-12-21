@@ -59,17 +59,17 @@ scope in `WWW-Authenticate`.
 | `GET`    | `/artifacts/{artifactId}/scene/system`                             | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/scene/outline`                            | `artifacts:read`  |
 | `GET`    | `/artifacts/{artifactId}/scene/read`                               | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/doc-v2/read`                              | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/doc-v2/history`                           | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/doc-v2/suggestions`                       | `artifacts:read`  |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions`                       | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions/decide`                | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions/{suggestionId}/decide` | `artifacts:write` |
+| `GET`    | `/artifacts/{artifactId}/doc/read`                              | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/doc/history`                           | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/doc/suggestions`                       | `artifacts:read`  |
+| `POST`   | `/artifacts/{artifactId}/doc/suggestions`                       | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc/suggestions/decide`                | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc/suggestions/{suggestionId}/decide` | `artifacts:write` |
 | `PUT`    | `/artifacts/{artifactId}/document`                                 | `artifacts:write` |
 | `POST`   | `/artifacts/{artifactId}/document/apply`                           | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/apply`                             | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/versions`                          | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/restore`                           | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc/apply`                             | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc/versions`                          | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc/restore`                           | `artifacts:write` |
 | `PUT`    | `/artifacts/{artifactId}`                                          | `artifacts:write` |
 | `POST`   | `/artifacts/{artifactId}/revisions/{revisionId}/restore`           | `artifacts:write` |
 | `DELETE` | `/artifacts/{artifactId}`                                          | `artifacts:write` |
@@ -135,7 +135,7 @@ the request. Requests go directly from your browser to your instance and need no
 canvas: `progressSeq`, `shareableSeq`, the `generation` snapshot with activity, and the shareable view
 for the current `tab` (default `main`). The owner and an editor also receive the reservation plan and
 `currentIntent`. A reader or commenter never receives reservation labels or the private intent: those
-fields come back empty and null, and a Doc v2 reader receives the current authorized projection with
+fields come back empty and null, and a Doc reader receives the current authorized projection with
 pending reservations removed, matching the document route. It reconciles pending markdown reservations
 through the same rules as the MCP generation tools, never exposes the private collaborative draft, and
 never publishes a revision or moves `publishedSeq` or `currentRevisionId`. When an agent announced an
@@ -188,15 +188,15 @@ this API (`GET /api/artifacts/{artifactId}/generation` and
 must match). Pages, decks, imports and existing revisions keep their existing routes. Readers receive
 the shareable view once per batch: a delivered section or frame appears when its batch lands, a block
 reveal rather than character streaming, while the live routes carry presence, activity and progress.
-For a Doc v2 reader the shareable is projected from the current saved document with pending
+For a Doc reader the shareable is projected from the current saved document with pending
 reservations removed, so a correction made by a person is never overwritten by the agent's earlier copy.
 
-With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, `POST /api/artifacts/generation` creates a format 2 Doc through the
+With `ARTIFLOW_DOC_NEW_DOCS (removed: structured Docs are always on)`, `POST /api/artifacts/generation` creates a format 2 Doc through the
 same progressive flow: the start reply carries `formatVersion: 2` and typed pending reservations whose
 placeholder nodes are editable in the tree. Deliver each reservation with
-`POST /api/artifacts/{artifactId}/doc-v2/apply` carrying `generation: { sessionId, nextIntent?, close? }`
+`POST /api/artifacts/{artifactId}/doc/apply` carrying `generation: { sessionId, nextIntent?, close? }`
 and `replace_markdown` or `replace_node` operations targeting distinct live reservation node ids, alone
-or grouped; the reply adds `stored: true`, `seq` and `generation`. Persisted Doc v2 requests make
+or grouped; the reply adds `stored: true`, `seq` and `generation`. Persisted Doc requests make
 retries idempotent across a crash between the draft commit and the generation projection. Closing
 withdraws and cleans pending placeholders and keeps human-edited content without publishing notes
 privately: public live snapshots, fragments, events, page and downloads never serve pending
@@ -211,49 +211,49 @@ Public pages and downloads share that projection; authorized readers keep the co
 Pinned links never read the draft, and v1 documents and the v1 flow keep their compatible routes and
 shapes when the flag is unset.
 
-## Docs v2 and suggestions routes
+## Docs and suggestions routes
 
 A Doc artifact keeps `kind: "markdown"`; its draft is either format 1 (legacy Markdown) or format 2
-(Docs v2). The `/api/v1/artifacts/{artifactId}/document` routes above address format 1: a GET returns
+(Docs). The `/api/v1/artifacts/{artifactId}/document` routes above address format 1: a GET returns
 the Markdown draft or, for a format 2 draft, the structured wire shape with `formatVersion: 2`,
 `schemaVersion: 1` and the `doc` tree (the `ArtifactDocument` schema in `openapi.json` accepts both
 shapes), while a PUT refuses a format 2 draft with `version_mismatch` (`expectedFormatVersion: 1`,
-`actualFormatVersion: 2`). The format 2 tools are exposed under `/api/v1/artifacts/{artifactId}/doc-v2/`:
+`actualFormatVersion: 2`). The format 2 tools are exposed under `/api/v1/artifacts/{artifactId}/doc/`:
 
-- `GET /doc-v2/read` takes query `tabId`, `mode` (`outline` default, `nodes` or `markdown`), `section`,
+- `GET /doc/read` takes query `tabId`, `mode` (`outline` default, `nodes` or `markdown`), `section`,
   comma-separated `nodeIds`, `rangeStart` and `rangeEnd`, `offset`, `limit`, `includeGuards` and
   `includeAttrs`. It answers the selected structured entries or the explicit Markdown projection with
   `losses`, plus `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and `versionState`. A v1
   draft answers `409 version_mismatch`; an invalid query is `400 invalid_request`; an oversized
   selection is `413 too_large`.
-- `POST /doc-v2/apply` takes `tabId?`, `baseSeq`, `idempotencyKey`, `ops` (1 to 50 granular Doc v2
+- `POST /doc/apply` takes `tabId?`, `baseSeq`, `idempotencyKey`, `ops` (1 to 50 granular Doc
   operations, plus `insert_markdown` and `replace_markdown`) and an optional `generation` block. It
   answers the compact batch summary (`tabs`, `affectedTabIds`, `appliedOps`, `documentDigest`,
   `replayed`, `losses`; `stored` and `generation` for a progressive delivery). A stale `baseSeq` is
   `409 concurrent_edit`, a stale guard `409 invalid_operation` / `guard_mismatch`, and a deployment
-  without the authorized write transport `503 unavailable` / `doc_v2_write_transport_required`.
-- `GET /doc-v2/history` filters by `kind` (`named`, `automatic` or `protection`), `tabId`, `surface`,
+  without the authorized write transport `503 unavailable` / `doc_write_transport_required`.
+- `GET /doc/history` filters by `kind` (`named`, `automatic` or `protection`), `tabId`, `surface`,
   `authorKind`, `authorId`, `from`, `to`, `search` and `limit`; passing `versionId` returns that
-  version's tabs and states. `POST /doc-v2/versions` saves a named version from `{ name }`.
-  `POST /doc-v2/restore` takes `versionId`, `scope` (`document`, `tab`, `section`, `block` or `cell`),
+  version's tabs and states. `POST /doc/versions` saves a named version from `{ name }`.
+  `POST /doc/restore` takes `versionId`, `scope` (`document`, `tab`, `section`, `block` or `cell`),
   optional `tabId`, `nodeId`, `expectedSeq` and `idempotencyKey`, and answers the restore summary with
   `replayed` and any conversion `losses`.
-- `GET /doc-v2/suggestions` lists one tab's proposals with `tabId`, `status` (`open`, `accepted`,
+- `GET /doc/suggestions` lists one tab's proposals with `tabId`, `status` (`open`, `accepted`,
   `rejected` or `withdrawn`) and optional `groupBy` (`block`, `section`, `category`, `author` or
-  `intervention`). `POST /doc-v2/suggestions` stores a suggestion from `tabId?`, `baseSeq?`, `ops` and
-  an optional `intervention`, and returns every preview and `asOf`. `POST /doc-v2/suggestions/decide`
-  and `POST /doc-v2/suggestions/{suggestionId}/decide` take `verdict` (`accept`, `reject` or
+  `intervention`). `POST /doc/suggestions` stores a suggestion from `tabId?`, `baseSeq?`, `ops` and
+  an optional `intervention`, and returns every preview and `asOf`. `POST /doc/suggestions/decide`
+  and `POST /doc/suggestions/{suggestionId}/decide` take `verdict` (`accept`, `reject` or
   `withdraw`), either a suggestion id or `groupBy` plus `groupKey`, and optional `idempotencyKey`,
   `expectedSeq` and `asOf`. Accepting applies the stored guarded operations atomically and refuses a
   diverged target with `409 invalid_operation` / `suggestion_diverged` plus the original, proposed and
   current previews; a stale `asOf` refuses with `409 concurrent_edit` / `stale_suggestion`.
 
-Dashboard session routes under `/api/artifacts/{artifactId}/doc-v2/` handle operations that are not
+Dashboard session routes under `/api/artifacts/{artifactId}/doc/` handle operations that are not
 part of the public `/api/v1` surface: `protection` changes protected nodes (web editor or owner only),
 `publish` freezes a format 2 tab, `snapshots` captures pinned tabs for a delivery, and the comment,
 import and export routes serve the dashboard and public links (`GET /api/artifacts/{id}/export`,
 `POST /api/artifacts/import` and `GET /api/share/{token}/export`). The comment schema accepts the
-`doc-v2` anchor on those routes as described in the [MCP tool reference](/docs/api/mcp-tools/).
+`doc` anchor on those routes as described in the [MCP tool reference](/docs/api/mcp-tools/).
 
 ## Related
 

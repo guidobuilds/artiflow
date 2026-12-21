@@ -12,7 +12,6 @@ import {
 } from "@artiflow/contracts/artifacts";
 
 import {
-  ARTIFACT_KINDS,
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_OPERATION_RESULTS,
@@ -40,13 +39,12 @@ const TABLES = [
   "documentTabs",
   "documentTabTrash",
   "documentDrafts",
-  "documentV2Requests",
-  "documentV2Versions",
-  "documentV2ProtectionEvents",
-  "documentV2Suggestions",
-  "documentV2SuggestionRequests",
-  "documentV2Notifications",
-  "documentConversionMaps",
+  "documentRequests",
+  "documentVersions",
+  "documentProtectionEvents",
+  "documentReviewSuggestions",
+  "documentReviewSuggestionRequests",
+  "documentNotifications",
   "documentBlocks",
   "documentSuggestions",
   "documentSuggestionOps",
@@ -208,7 +206,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["updatedByUserId", false],
       ["updatedAt", true],
     ],
-    documentV2Requests: [
+    documentRequests: [
       ["requestKey", true],
       ["artifactId", true],
       ["requestDigest", true],
@@ -221,7 +219,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["result", true],
       ["createdAt", true],
     ],
-    documentV2Versions: [
+    documentVersions: [
       ["id", true],
       ["versionId", true],
       ["artifactId", true],
@@ -241,7 +239,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["restoredFromVersionId", false],
       ["createdAt", true],
     ],
-    documentV2ProtectionEvents: [
+    documentProtectionEvents: [
       ["id", true],
       ["artifactId", true],
       ["tabId", true],
@@ -254,7 +252,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["incarnation", true],
       ["createdAt", true],
     ],
-    documentV2Suggestions: [
+    documentReviewSuggestions: [
       ["id", true],
       ["artifactId", true],
       ["tabId", true],
@@ -283,7 +281,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["decidedSessionId", false],
       ["decidedIncarnation", false],
     ],
-    documentV2SuggestionRequests: [
+    documentReviewSuggestionRequests: [
       ["requestKey", true],
       ["artifactId", true],
       ["requestDigest", true],
@@ -296,15 +294,6 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["incarnation", true],
       ["result", true],
       ["createdAt", true],
-    ],
-    documentConversionMaps: [
-      ["artifactId", true],
-      ["formatVersion", true],
-      ["kind", true],
-      ["schemaVersion", true],
-      ["map", true],
-      ["createdAt", true],
-      ["updatedAt", true],
     ],
     documentTabs: [
       ["artifactId", true],
@@ -422,9 +411,8 @@ test("the artifact tables expose exactly the approved columns", () => {
   };
   const primaryKeys: Record<string, string | null> = {
     documentTabs: null,
-    documentV2Requests: "requestKey",
-    documentV2SuggestionRequests: "requestKey",
-    documentConversionMaps: "artifactId",
+    documentRequests: "requestKey",
+    documentReviewSuggestionRequests: "requestKey",
     documentDrafts: null,
     assets: "sha256",
     artifactAssets: null,
@@ -452,14 +440,14 @@ test("the artifact tables expose exactly the approved columns", () => {
   const defaulted: [string, string, boolean, unknown][] = [
     ["artifacts", "publishedSeq", true, 0],
     ["artifactRevisions", "tabId", true, "main"],
-    ["artifactRevisions", "formatVersion", true, 1],
+    ["artifactRevisions", "formatVersion", true, 2],
     ["artifactRevisions", "seqFrom", true, 0],
     ["artifactRevisions", "seqTo", true, 0],
     ["documentTabs", "publishedSeq", true, 0],
     ["documentOperations", "tabId", true, "main"],
     ["documentDrafts", "tabId", true, "main"],
     ["documentDrafts", "seq", true, 0],
-    ["documentDrafts", "formatVersion", true, 1],
+    ["documentDrafts", "formatVersion", true, 2],
     ["documentBlocks", "tabId", true, "main"],
     ["documentSuggestions", "tabId", true, "main"],
   ];
@@ -481,11 +469,11 @@ test("owner, artifact and upload references cascade to their parents", () => {
     documentTabs: ["artifactId", "artifacts", "id"],
     documentTabTrash: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
-    documentV2Requests: ["artifactId", "artifacts", "id"],
-    documentV2Versions: ["artifactId", "artifacts", "id"],
-    documentV2ProtectionEvents: ["artifactId", "artifacts", "id"],
-    documentConversionMaps: ["artifactId", "artifacts", "id"],
+    documentRequests: ["artifactId", "artifacts", "id"],
+    documentVersions: ["artifactId", "artifacts", "id"],
+    documentProtectionEvents: ["artifactId", "artifacts", "id"],
     documentBlocks: ["artifactId", "artifacts", "id"],
+    documentReviewSuggestions: ["artifactId", "artifacts", "id"],
     documentSuggestions: ["artifactId", "artifacts", "id"],
     documentSuggestionOps: ["suggestionId", "documentSuggestions", "id"],
   };
@@ -579,7 +567,7 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentOperations_authorKind_check",
     "documentOperations_result_check",
     "documentOperations_ops_log_check",
-    "documentOperations_doc_v2_provenance_check",
+    "documentOperations_doc__provenance_check",
     "documentOperations_surface_check",
     "documentOperations_transactionId_check",
     "documentOperations_sessionId_check",
@@ -595,48 +583,39 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentDrafts_protectedNodes_array_check",
     "documentDrafts_provenance_object_check",
   ]);
-  assert.deepEqual(checkNames("documentV2Requests"), [
-    "documentV2Requests_requestKey_check",
-    "documentV2Requests_requestDigest_hex_check",
-    "documentV2Requests_authorKind_check",
-    "documentV2Requests_surface_check",
-    "documentV2Requests_sessionId_check",
-    "documentV2Requests_incarnation_check",
-    "documentV2Requests_transactionIds_array_check",
-    "documentV2Requests_result_object_check",
+  assert.deepEqual(checkNames("documentRequests"), [
+    "documentRequests_requestKey_check",
+    "documentRequests_requestDigest_hex_check",
+    "documentRequests_authorKind_check",
+    "documentRequests_surface_check",
+    "documentRequests_sessionId_check",
+    "documentRequests_incarnation_check",
+    "documentRequests_transactionIds_array_check",
+    "documentRequests_result_object_check",
   ]);
-  assert.deepEqual(checkNames("documentV2Versions"), [
-    "documentV2Versions_kind_check",
-    "documentV2Versions_action_check",
-    "documentV2Versions_name_check",
-    "documentV2Versions_tabId_check",
-    "documentV2Versions_seq_check",
-    "documentV2Versions_state_doc_check",
-    "documentV2Versions_anchors_array_check",
-    "documentV2Versions_anchorMap_object_check",
-    "documentV2Versions_authorKind_check",
-    "documentV2Versions_surface_check",
-    "documentV2Versions_sessionId_check",
-    "documentV2Versions_incarnation_check",
-    "documentV2Versions_restoredFrom_check",
+  assert.deepEqual(checkNames("documentVersions"), [
+    "documentVersions_kind_check",
+    "documentVersions_action_check",
+    "documentVersions_name_check",
+    "documentVersions_tabId_check",
+    "documentVersions_seq_check",
+    "documentVersions_state_doc_check",
+    "documentVersions_anchors_array_check",
+    "documentVersions_anchorMap_object_check",
+    "documentVersions_authorKind_check",
+    "documentVersions_surface_check",
+    "documentVersions_sessionId_check",
+    "documentVersions_incarnation_check",
+    "documentVersions_restoredFrom_check",
   ]);
-  assert.deepEqual(checkNames("documentV2ProtectionEvents"), [
-    "documentV2ProtectionEvents_tabId_check",
-    "documentV2ProtectionEvents_nodeId_check",
-    "documentV2ProtectionEvents_action_check",
-    "documentV2ProtectionEvents_authorKind_check",
-    "documentV2ProtectionEvents_surface_check",
-    "documentV2ProtectionEvents_sessionId_check",
-    "documentV2ProtectionEvents_incarnation_check",
-  ]);
-  assert.deepEqual(checkNames("documentConversionMaps"), [
-    "documentConversionMaps_formatVersion_check",
-    "documentConversionMaps_kind_check",
-    "documentConversionMaps_schemaVersion_check",
-    "documentConversionMaps_map_object_check",
-    "documentConversionMaps_map_envelope_check",
-    "documentConversionMaps_map_artifactId_check",
-    "documentConversionMaps_map_tabs_object_check",
+  assert.deepEqual(checkNames("documentProtectionEvents"), [
+    "documentProtectionEvents_tabId_check",
+    "documentProtectionEvents_nodeId_check",
+    "documentProtectionEvents_action_check",
+    "documentProtectionEvents_authorKind_check",
+    "documentProtectionEvents_surface_check",
+    "documentProtectionEvents_sessionId_check",
+    "documentProtectionEvents_incarnation_check",
   ]);
   assert.equal(columnsOf("documentDrafts").get("anchors")?.hasDefault, true, "draft anchors default");
   assert.equal(columnsOf("documentDrafts").get("anchorMap")?.hasDefault, true, "draft anchorMap default");
@@ -644,7 +623,7 @@ test("the document tables carry their sequence, author and result checks", () =>
   assert.equal(columnsOf("documentDrafts").get("provenance")?.hasDefault, true, "draft provenance default");
   assert.deepEqual([...DOCUMENT_AUTHOR_KINDS], ["person", "agent"]);
   assert.deepEqual([...DOCUMENT_OPERATION_RESULTS], ["applied", "rejected"]);
-  assert.equal(DOCUMENT_FORMAT_VERSION, 1);
+  assert.equal(DOCUMENT_FORMAT_VERSION, 2);
   const sql0020 = readFileSync(new URL("0020_flaky_night_thrasher.sql", drizzleDir), "utf8");
   const clauses = [
     `CONSTRAINT "documentOperations_seq_check" CHECK ("seq" >= 0)`,
@@ -844,7 +823,7 @@ const metadata = {
   artifactId: "5c9f0a2e-1b7d-4a3e-9f00-1c2d3e4f5a6b",
   revisionId: "0b1c2d3e-4f50-4612-8a9b-0c1d2e3f4a5b",
   revisionNumber: 3,
-  kind: "markdown",
+  kind: "doc",
   sha256: "a".repeat(64),
   sizeBytes: 1234,
 } satisfies ArtifactMetadata;
@@ -886,7 +865,7 @@ test("the metadata projection orders by a positive integer revisionNumber, never
 });
 
 test("the metadata projection keeps the closed artifact kind, unknown included", () => {
-  for (const kind of ["html", "markdown", "unknown"])
+  for (const kind of ["html", "doc", "unknown"])
     assert.equal(artifactMetadataSchema.parse({ ...metadata, kind }).kind, kind);
   assert.equal(artifactMetadataSchema.safeParse({ ...metadata, kind: "text" }).success, false);
   assert.equal(artifactMetadataSchema.safeParse({ ...metadata, kind: undefined }).success, false);
@@ -896,7 +875,7 @@ test("the existing read schemas keep their legacy shapes next to the projection"
   const summary = {
     id: metadata.artifactId,
     title: null,
-    kind: "markdown",
+    kind: "doc",
     createdAt: "2024-01-01T00:00:00.000Z",
     updatedAt: "2024-01-02T00:00:00.000Z",
     observedSizeBytes: 1234,
@@ -993,7 +972,7 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   assert.equal(
     journal.entries.some((entry) => entry.tag.includes("docs_v2_history")),
     true,
-    "the Docs v2 history migration is chained in the journal",
+    "the Docs history migration is chained in the journal",
   );
   assert.deepEqual(
     readdirSync(drizzleDir)
@@ -1067,7 +1046,7 @@ test("the 0020 migration widens the stored kind to the four rows in one statemen
       /'([^']+)'/g,
     ),
   ].map((match) => match[1]);
-  assert.deepEqual(stored, [...ARTIFACT_KINDS], "the snapshot check and the registry agree on the four stored kinds");
+  assert.deepEqual(stored, ["html", "markdown", "canvas", "deck"], "the historical snapshot keeps its four stored kinds");
 });
 
 test("the document-block migration only adds the block index table", () => {
@@ -1480,7 +1459,7 @@ test("the 0040 migration only adds the tab trash table, its keys and its index",
   );
 });
 
-test("the comments collaboration migration adds thread metadata and widens the doc-v2 anchor kind additively", () => {
+test("the comments collaboration migration adds thread metadata and widens the doc anchor kind additively", () => {
   const migration = readFileSync(new URL("0041_docs_v2_comments.sql", drizzleDir), "utf8");
   assert.deepEqual(statementsOf(migration), [
     `ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";`,

@@ -1,12 +1,12 @@
 import {
-  DOC_V2_SYNC_PROTOCOL_VERSION,
-  type DocV2SyncAck,
-  type DocV2SyncClientMessage,
+  DOC_SYNC_PROTOCOL_VERSION,
+  type DocSyncAck,
+  type DocSyncClientMessage,
 } from "@artiflow/contracts/document-sync";
 import { pendingIntent } from "@artiflow/domain/document-blocks";
 import { documentBlocks } from "@artiflow/domain/document-operations";
-import { docV2Digest } from "@artiflow/domain/doc-v2";
-import { writeDocV2YState, type DocV2YState } from "@artiflow/domain/doc-v2-sync";
+import { docDigest } from "@artiflow/domain/doc";
+import { writeDocYState, type DocYState } from "@artiflow/domain/doc-sync";
 import { MARKDOWN_DOC_FIELD, readMarkdownFromFragment, replaceMarkdownInFragment } from "@artiflow/domain/markdown-doc";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -18,15 +18,15 @@ import {
   type DocumentStore,
   type OpenedDraftDoc,
 } from "../domain/documents/service.ts";
-import type { DocV2PersistenceStore } from "../domain/documents/doc-v2-persistence.ts";
+import type { DocPersistenceStore } from "../domain/documents/doc-persistence.ts";
 import { mergeDocumentText } from "./text-merge.ts";
 import { flushDocumentText, type FlushBase, type FlushOutcome } from "./flush.ts";
 import {
-  createDocV2SyncAuthority,
-  type DocV2SyncAuthority,
-  type DocV2SyncExternalInput,
-  type DocV2SyncTransport,
-} from "./doc-v2-sync.ts";
+  createDocSyncAuthority,
+  type DocSyncAuthority,
+  type DocSyncExternalInput,
+  type DocSyncTransport,
+} from "./doc-sync.ts";
 
 export const COLLAB_DEBOUNCE_MS = 1_500;
 export const COLLAB_MARKDOWN_FIELD = MARKDOWN_DOC_FIELD;
@@ -234,9 +234,9 @@ export type Room = {
   closing: boolean;
   lastFlushOutcome?: FlushOutcome;
   mode?: "v1" | "v2";
-  docV2?: {
-    authority: DocV2SyncAuthority;
-    state: DocV2YState;
+  docState?: {
+    authority: DocSyncAuthority;
+    state: DocYState;
     processing: Promise<void>;
   };
 };
@@ -260,12 +260,12 @@ export type Rooms = {
   room(artifactId: string, tabId: string): Room | undefined;
   size(): number;
   closeAll(): Promise<void>;
-  applyExternalDocV2(input: DocV2SyncExternalInput): Promise<DocV2SyncAck>;
-  receiveDocV2Message(input: {
+  applyExternalDoc(input: DocSyncExternalInput): Promise<DocSyncAck>;
+  receiveDocMessage(input: {
     room: Room;
-    transport: DocV2SyncTransport;
-    message: DocV2SyncClientMessage;
-  }): Promise<DocV2SyncAck | null>;
+    transport: DocSyncTransport;
+    message: DocSyncClientMessage;
+  }): Promise<DocSyncAck | null>;
 };
 
 const roomKey = (artifactId: string, tabId: string): string => `${artifactId}:${tabId}`;
@@ -280,7 +280,7 @@ const isRoomConnection = (origin: unknown): origin is RoomConnection =>
 export type RoomsInput = {
   store: DocumentStore;
   artifactStore: ArtifactStore;
-  docV2Persistence?: DocV2PersistenceStore;
+  docPersistence?: DocPersistenceStore;
   debounceMs?: number;
   log?: (line: string) => void;
   now?: () => Date;
@@ -293,19 +293,19 @@ export function createRooms(input: RoomsInput): Rooms {
   const debounceMs = input.debounceMs ?? COLLAB_DEBOUNCE_MS;
   const log = input.log ?? ((line: string): void => console.error(line));
   const now = input.now ?? ((): Date => new Date());
-  const docV2Authority =
-    input.docV2Persistence === undefined ? null : createDocV2SyncAuthority({ store: input.docV2Persistence, log, now });
-  if (docV2Authority !== null) {
-    docV2Authority.subscribe((event) => {
+  const docAuthority =
+    input.docPersistence === undefined ? null : createDocSyncAuthority({ store: input.docPersistence, log, now });
+  if (docAuthority !== null) {
+    docAuthority.subscribe((event) => {
       for (const tab of event.tabs) {
         const room = rooms.get(roomKey(event.artifactId, tab.tabId));
-        if (room === undefined || room.mode !== "v2" || room.docV2 === undefined) continue;
-        if (tab.seq < room.docV2.state.seq) continue;
-        const unchanged = tab.seq === room.docV2.state.seq && tab.digest === room.docV2.state.digest;
-        const nextState: DocV2YState = { state: tab.state, seq: tab.seq, digest: tab.digest };
-        room.docV2.state = nextState;
+        if (room === undefined || room.mode !== "v2" || room.docState === undefined) continue;
+        if (tab.seq < room.docState.state.seq) continue;
+        const unchanged = tab.seq === room.docState.state.seq && tab.digest === room.docState.state.digest;
+        const nextState: DocYState = { state: tab.state, seq: tab.seq, digest: tab.digest };
+        room.docState.state = nextState;
         room.lastFlushed = { text: "", seq: tab.seq };
-        if (!unchanged) writeDocV2YState(room.doc, nextState, INVALIDATE_ORIGIN);
+        if (!unchanged) writeDocYState(room.doc, nextState, INVALIDATE_ORIGIN);
       }
     });
   }
@@ -373,18 +373,18 @@ export function createRooms(input: RoomsInput): Rooms {
     );
   }
 
-  function openDocV2Room(
+  function openDocRoom(
     artifactId: string,
     tabId: string,
     userId: string,
     opened: OpenedDraftDoc,
-    authority: DocV2SyncAuthority,
+    authority: DocSyncAuthority,
   ): RoomJoin {
     const doc = new Y.Doc();
-    const initial: DocV2YState = {
+    const initial: DocYState = {
       state: opened.doc,
       seq: opened.seq,
-      digest: docV2Digest(opened.doc),
+      digest: docDigest(opened.doc),
     };
     const room: Room = {
       artifactId,
@@ -401,17 +401,17 @@ export function createRooms(input: RoomsInput): Rooms {
       flushing: Promise.resolve(),
       closing: false,
       mode: "v2",
-      docV2: { authority, state: initial, processing: Promise.resolve() },
+      docState: { authority, state: initial, processing: Promise.resolve() },
     };
-    writeDocV2YState(doc, initial, V2_LOAD_ORIGIN);
+    writeDocYState(doc, initial, V2_LOAD_ORIGIN);
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === V2_LOAD_ORIGIN || origin === INVALIDATE_ORIGIN || origin === V2_STATE_ORIGIN) {
         for (const connection of room.clients) connection.sendUpdate(update);
         return;
       }
       if (isRoomConnection(origin)) {
-        const canonical = room.docV2?.state;
-        if (canonical !== undefined) writeDocV2YState(room.doc, canonical, V2_STATE_ORIGIN);
+        const canonical = room.docState?.state;
+        if (canonical !== undefined) writeDocYState(room.doc, canonical, V2_STATE_ORIGIN);
       }
     });
     wireAwareness(room);
@@ -423,8 +423,8 @@ export function createRooms(input: RoomsInput): Rooms {
     return openDraft({ store, artifactStore, artifactId, tabId, now: now() }).then((opened) => {
       if (!opened.ok) return { ok: false as const, reason: opened.reason };
       if ("doc" in opened.value) {
-        if (docV2Authority === null) return { ok: false as const, reason: "version_mismatch" };
-        return openDocV2Room(artifactId, tabId, userId, opened.value, docV2Authority);
+        if (docAuthority === null) return { ok: false as const, reason: "version_mismatch" };
+        return openDocRoom(artifactId, tabId, userId, opened.value, docAuthority);
       }
       const doc = new Y.Doc();
       const room: Room = {
@@ -582,7 +582,7 @@ export function createRooms(input: RoomsInput): Rooms {
     }
     room.closing = true;
     if (room.mode === "v2") {
-      await room.docV2?.processing.catch(() => undefined);
+      await room.docState?.processing.catch(() => undefined);
       if (room.clients.size > 0) {
         room.closing = false;
         return;
@@ -616,17 +616,17 @@ export function createRooms(input: RoomsInput): Rooms {
         const opened = await openDraft({ store, artifactStore, artifactId, tabId, now: now() });
         if (!opened.ok) return { status: "unavailable", reason: opened.reason };
         if (!("doc" in opened.value)) return { status: "unavailable", reason: "version_mismatch" };
-        const next: DocV2YState = {
+        const next: DocYState = {
           state: opened.value.doc,
           seq: opened.value.seq,
-          digest: docV2Digest(opened.value.doc),
+          digest: docDigest(opened.value.doc),
         };
-        if (room.docV2 === undefined) return { status: "unavailable", reason: "doc_v2_state_missing" };
-        if (next.seq < room.docV2.state.seq) return { status: "stale" };
-        const changed = next.seq !== room.docV2.state.seq || next.digest !== room.docV2.state.digest;
-        room.docV2.state = next;
+        if (room.docState === undefined) return { status: "unavailable", reason: "doc__state_missing" };
+        if (next.seq < room.docState.state.seq) return { status: "stale" };
+        const changed = next.seq !== room.docState.state.seq || next.digest !== room.docState.state.digest;
+        room.docState.state = next;
         room.lastFlushed = { text: "", seq: next.seq };
-        if (changed) writeDocV2YState(room.doc, next, INVALIDATE_ORIGIN);
+        if (changed) writeDocYState(room.doc, next, INVALIDATE_ORIGIN);
         return { status: "adopted", text: "" };
       }
       if (room.conflict !== null) {
@@ -709,7 +709,7 @@ export function createRooms(input: RoomsInput): Rooms {
     }
     for (const room of open) {
       if (room.mode === "v2") {
-        await room.docV2?.processing.catch(() => undefined);
+        await room.docState?.processing.catch(() => undefined);
         continue;
       }
       await room.flushing.then(
@@ -735,9 +735,9 @@ export function createRooms(input: RoomsInput): Rooms {
     request: { requestKey: string; artifactId: string; tabId: string },
     kind: string,
     reason: string,
-  ): DocV2SyncAck => ({
+  ): DocSyncAck => ({
     type: "ack",
-    protocolVersion: DOC_V2_SYNC_PROTOCOL_VERSION,
+    protocolVersion: DOC_SYNC_PROTOCOL_VERSION,
     requestKey: request.requestKey,
     artifactId: request.artifactId,
     tabId: request.tabId,
@@ -746,22 +746,22 @@ export function createRooms(input: RoomsInput): Rooms {
     reason,
   });
 
-  async function applyExternalDocV2(external: DocV2SyncExternalInput): Promise<DocV2SyncAck> {
-    if (docV2Authority === null) {
-      return rejectedV2Ack(external, "unavailable", "doc_v2_sync_unavailable");
+  async function applyExternalDoc(external: DocSyncExternalInput): Promise<DocSyncAck> {
+    if (docAuthority === null) {
+      return rejectedV2Ack(external, "unavailable", "doc__sync_unavailable");
     }
-    return docV2Authority.applyExternal(external);
+    return docAuthority.applyExternal(external);
   }
 
-  async function receiveDocV2Message(receive: {
+  async function receiveDocMessage(receive: {
     room: Room;
-    transport: DocV2SyncTransport;
-    message: DocV2SyncClientMessage;
-  }): Promise<DocV2SyncAck | null> {
+    transport: DocSyncTransport;
+    message: DocSyncClientMessage;
+  }): Promise<DocSyncAck | null> {
     const { room, transport, message } = receive;
     if (message.type === "hello") return null;
-    if (room.mode !== "v2" || room.docV2 === undefined) {
-      return rejectedV2Ack(message, "version_mismatch", "room_is_not_doc_v2");
+    if (room.mode !== "v2" || room.docState === undefined) {
+      return rejectedV2Ack(message, "version_mismatch", "room_is_not_doc_");
     }
     if (message.artifactId !== room.artifactId) {
       return rejectedV2Ack(message, "validation", "artifact_mismatch");
@@ -769,8 +769,8 @@ export function createRooms(input: RoomsInput): Rooms {
     if (message.tabId !== room.tabId) {
       return rejectedV2Ack(message, "validation", "tab_mismatch");
     }
-    const v2 = room.docV2;
-    const run = (): Promise<DocV2SyncAck> => v2.authority.applyRequest({ request: message, transport });
+    const v2 = room.docState;
+    const run = (): Promise<DocSyncAck> => v2.authority.applyRequest({ request: message, transport });
     const next = v2.processing.then(run, run);
     v2.processing = next.then(
       () => undefined,
@@ -788,8 +788,8 @@ export function createRooms(input: RoomsInput): Rooms {
     room: (artifactId: string, tabId: string): Room | undefined => rooms.get(roomKey(artifactId, tabId)),
     size: (): number => rooms.size,
     closeAll,
-    applyExternalDocV2,
-    receiveDocV2Message,
+    applyExternalDoc,
+    receiveDocMessage,
   };
 }
 

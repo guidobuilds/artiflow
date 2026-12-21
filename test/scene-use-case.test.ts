@@ -256,7 +256,7 @@ function portsOf(
       const table: Record<string, { kind: string; deletedAt: Date | null; revisionId: string | null }> = {
         "artboard-ready": { kind: "html", deletedAt: null, revisionId },
         "artboard-stale": { kind: "html", deletedAt: null, revisionId: "revision-0" },
-        "artboard-markdown": { kind: "markdown", deletedAt: null, revisionId },
+        "artboard-markdown": { kind: "doc", deletedAt: null, revisionId },
         "artboard-deleted": { kind: "html", deletedAt: NOW, revisionId },
       };
       const row = table[artifactId];
@@ -350,7 +350,7 @@ test("a canvas apply reports the frames whose html it changed and none for a mov
 });
 
 test("an artifact that is not a canvas is refused before any operation is committed", async () => {
-  const fake = fakeDocuments({ kind: "markdown" });
+  const fake = fakeDocuments({ kind: "doc" });
   const applied = await createSceneUseCase(portsOf(fake)).sceneApply({
     artifactId: CANVAS,
     ownerId: OWNER,

@@ -338,7 +338,7 @@ test("a marked frame that is not an artboard refuses by name", async () => {
 });
 
 test("only a canvas exports a delivery", async () => {
-  const response = await delivery(worldOf({ kind: "markdown" }));
+  const response = await delivery(worldOf({ kind: "doc" }));
   assert.equal(response.status, 409);
   assert.deepEqual(await bodyOf(response), { error: "wrong_kind" });
 });

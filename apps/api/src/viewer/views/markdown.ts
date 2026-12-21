@@ -1,6 +1,6 @@
 import MarkdownIt from "markdown-it";
 
-import { DOC_V2_READING_CSS } from "@artiflow/domain/doc-v2-render";
+import { DOC_READING_CSS } from "@artiflow/domain/doc-render";
 
 import { assetsHead, assetsScripts } from "../assets.ts";
 import { bannerMarkup, DOCUMENT_HEADERS, NOTICE_CSS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
@@ -201,7 +201,7 @@ export function markdownViewerPage(
   delivery?: DeliveryChrome,
 ): ArtifactPage {
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
-  const docV2Css = fragment.includes('class="docv2"') ? `\n${DOC_V2_READING_CSS}` : "";
+  const docCss = fragment.includes('class="doc"') ? `\n${DOC_READING_CSS}` : "";
   const deliveryCss = delivery?.tabs !== undefined ? `\n${SHARE_DELIVERY_CSS}` : "";
   const downloadsCss =
     delivery?.downloads !== undefined && delivery.downloads.length > 0 ? `\n${SHARE_DOWNLOADS_CSS}` : "";
@@ -230,7 +230,7 @@ export function markdownViewerPage(
     chrome !== "anonymous"
       ? undefined
       : (providedFacts ?? {
-          kind: "markdown",
+          kind: "doc",
           title: "Document",
           revisionNumber: refresh.revisionNumber,
           comments: comments !== undefined,
@@ -256,7 +256,7 @@ ${assets.length === 0 ? "" : assetsHead(...assets)}
 ${VIEWER_CHROME_CSS}
 </style><style id="doc-styles">
 ${DOCUMENT_CSS}
-${DOCUMENT_SHELL_CSS}${shareCss}${docV2Css}${deliveryCss}${downloadsCss}${noticeCss}
+${DOCUMENT_SHELL_CSS}${shareCss}${docCss}${deliveryCss}${downloadsCss}${noticeCss}
 </style></head>
 <body>${bar}${banner}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
@@ -280,7 +280,7 @@ export const markdownView = (
     live,
     model.chrome === "anonymous"
       ? {
-          kind: "markdown",
+          kind: "doc",
           title: model.title,
           revisionNumber: model.refresh.revisionNumber,
           comments: model.comments.kind === "page",

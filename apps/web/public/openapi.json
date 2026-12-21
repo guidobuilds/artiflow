@@ -768,142 +768,6 @@
             }
           }
         }
-      },
-      "put": {
-        "operationId": "saveArtifactDocument",
-        "summary": "Save a document",
-        "description": "Appends a revision to a format 1 markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work. A format 2 Docs v2 draft refuses this text write with version_mismatch and is edited through /api/v1/artifacts/{artifactId}/doc-v2/apply.",
-        "tags": [
-          "Revisions and bytes"
-        ],
-        "security": [
-          {
-            "bearer": [
-              "artifacts:write"
-            ]
-          }
-        ],
-        "x-required-scope": "artifacts:write",
-        "parameters": [
-          {
-            "name": "artifactId",
-            "in": "path",
-            "required": true,
-            "description": "Artifact id returned by a create or list call.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The full document text and the revision or sequence it is based on.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveDocumentRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The saved revision.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SavedDocument"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A required field, request id, sequence or tab id is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "WWW-Authenticate": {
-                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
-            "headers": {
-              "WWW-Authenticate": {
-                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The artifact or the tab is unknown.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The artifact is not markdown, has no current revision, or the base revision is stale.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A size cap refused the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLargeError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The instance could not complete the request; the body carries a stable error code.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/artifacts/{artifactId}/generation": {
@@ -2195,10 +2059,10 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/read": {
+    "/artifacts/{artifactId}/document/read": {
       "get": {
-        "operationId": "readDocV2Draft",
-        "summary": "Read a Docs v2 draft selectively",
+        "operationId": "readDocDraft",
+        "summary": "Read a Docs draft selectively",
         "description": "Reads a format 2 document draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A v1 draft refuses with version_mismatch and an unknown version with unsupported_document_version.",
         "tags": [
           "Revisions and bytes"
@@ -2323,7 +2187,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2Read"
+                  "$ref": "#/components/schemas/DocRead"
                 }
               }
             }
@@ -2417,10 +2281,10 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/history": {
+    "/artifacts/{artifactId}/document/history": {
       "get": {
-        "operationId": "listDocV2History",
-        "summary": "Read Docs v2 version and protection history",
+        "operationId": "listDocHistory",
+        "summary": "Read Docs version and protection history",
         "description": "Lists automatic and named versions, published revisions and block protection changes with actor and channel. Filters narrow by kind, tab, surface, author, date range and search; versionId returns one version's tabs and states. No visual comparison is provided.",
         "tags": [
           "Revisions and bytes"
@@ -2555,7 +2419,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2History"
+                  "$ref": "#/components/schemas/DocHistory"
                 }
               }
             }
@@ -2617,7 +2481,7 @@
             }
           },
           "409": {
-            "description": "The draft is not a readable Docs v2 draft.",
+            "description": "The draft is not a readable Docs draft.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2639,10 +2503,10 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/suggestions": {
+    "/artifacts/{artifactId}/document/suggestions": {
       "get": {
-        "operationId": "listDocV2Suggestions",
-        "summary": "List Docs v2 suggestions and grouped review views",
+        "operationId": "listDocSuggestions",
+        "summary": "List Docs suggestions and grouped review views",
         "description": "Lists suggestions for one tab with original, proposed and current previews, divergence flags, authorship with channel, status filters and optional groups by block, section, category, author or intervention.",
         "tags": [
           "Revisions and bytes"
@@ -2712,7 +2576,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2SuggestionList"
+                  "$ref": "#/components/schemas/DocSuggestionList"
                 }
               }
             }
@@ -2796,9 +2660,9 @@
         }
       },
       "post": {
-        "operationId": "createDocV2Suggestion",
-        "summary": "Propose guarded operations against a Docs v2 draft",
-        "description": "Stores a Docs v2 suggestion without changing the draft or its sequence. Accepts text, attribute, structure and table operations; attribution comes from the authenticated principal and channel, never from the body.",
+        "operationId": "createDocSuggestion",
+        "summary": "Propose guarded operations against a Docs draft",
+        "description": "Stores a Docs suggestion without changing the draft or its sequence. Accepts text, attribute, structure and table operations; attribution comes from the authenticated principal and channel, never from the body.",
         "tags": [
           "Revisions and bytes"
         ],
@@ -2827,7 +2691,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocV2SuggestRequest"
+                "$ref": "#/components/schemas/DocSuggestRequest"
               }
             }
           }
@@ -2838,7 +2702,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2Suggestion"
+                  "$ref": "#/components/schemas/DocSuggestion"
                 }
               }
             }
@@ -2922,10 +2786,10 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/suggestions/decide": {
+    "/artifacts/{artifactId}/document/suggestions/decide": {
       "post": {
-        "operationId": "decideDocV2SuggestionGroup",
-        "summary": "Accept, reject or withdraw a Docs v2 suggestion group",
+        "operationId": "decideDocSuggestionGroup",
+        "summary": "Accept, reject or withdraw a Docs suggestion group",
         "description": "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
         "tags": [
           "Revisions and bytes"
@@ -2955,7 +2819,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocV2DecideRequest"
+                "$ref": "#/components/schemas/DocDecideRequest"
               }
             }
           }
@@ -2966,7 +2830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2SuggestionDecision"
+                  "$ref": "#/components/schemas/DocSuggestionDecision"
                 }
               }
             }
@@ -3050,10 +2914,10 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/suggestions/{suggestionId}/decide": {
+    "/artifacts/{artifactId}/document/suggestions/{suggestionId}/decide": {
       "post": {
-        "operationId": "decideDocV2Suggestion",
-        "summary": "Accept, reject or withdraw one Docs v2 suggestion",
+        "operationId": "decideDocSuggestion",
+        "summary": "Accept, reject or withdraw one Docs suggestion",
         "description": "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
         "tags": [
           "Revisions and bytes"
@@ -3092,7 +2956,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocV2DecideRequest"
+                "$ref": "#/components/schemas/DocDecideRequest"
               }
             }
           }
@@ -3103,7 +2967,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2SuggestionDecision"
+                  "$ref": "#/components/schemas/DocSuggestionDecision"
                 }
               }
             }
@@ -3187,11 +3051,11 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/apply": {
+    "/artifacts/{artifactId}/document/apply": {
       "post": {
-        "operationId": "applyDocV2Operations",
-        "summary": "Apply granular Docs v2 operations",
-        "description": "Applies one atomic batch of granular Docs v2 operations under baseSeq and idempotencyKey: JSON Doc v2 operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc_v2_write_transport_required and writes nothing.",
+        "operationId": "applyDocOperations",
+        "summary": "Apply granular Docs operations",
+        "description": "Applies one atomic batch of granular Docs operations under baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc__write_transport_required and writes nothing.",
         "tags": [
           "Revisions and bytes"
         ],
@@ -3220,7 +3084,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocV2ApplyRequest"
+                "$ref": "#/components/schemas/DocApplyRequest"
               }
             }
           }
@@ -3231,7 +3095,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2Apply"
+                  "$ref": "#/components/schemas/DocApply"
                 }
               }
             }
@@ -3323,7 +3187,7 @@
             }
           },
           "503": {
-            "description": "Docs v2 writes need an authorized transport that is not configured on this instance.",
+            "description": "Docs writes need an authorized transport that is not configured on this instance.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3335,11 +3199,11 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/versions": {
+    "/artifacts/{artifactId}/document/versions": {
       "post": {
-        "operationId": "createDocV2NamedVersion",
-        "summary": "Save a named Docs v2 version",
-        "description": "Captures every format 2 tab of a Docs v2 draft as one named version without changing content, sequence or permissions.",
+        "operationId": "createDocNamedVersion",
+        "summary": "Save a named Docs version",
+        "description": "Captures every format 2 tab of a Docs draft as one named version without changing content, sequence or permissions.",
         "tags": [
           "Revisions and bytes"
         ],
@@ -3368,7 +3232,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocV2VersionCreateRequest"
+                "$ref": "#/components/schemas/DocVersionCreateRequest"
               }
             }
           }
@@ -3379,7 +3243,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2VersionCreate"
+                  "$ref": "#/components/schemas/DocVersionCreate"
                 }
               }
             }
@@ -3441,7 +3305,7 @@
             }
           },
           "409": {
-            "description": "The draft is not a Docs v2 draft.",
+            "description": "The draft is not a Docs draft.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3463,10 +3327,10 @@
         }
       }
     },
-    "/artifacts/{artifactId}/doc-v2/restore": {
+    "/artifacts/{artifactId}/document/restore": {
       "post": {
-        "operationId": "restoreDocV2Version",
-        "summary": "Restore a Docs v2 version scope",
+        "operationId": "restoreDocVersion",
+        "summary": "Restore a Docs version scope",
         "description": "Restores a named, automatic or published version at document, tab, section, block or cell scope as a new automatic version. Preserves anchors on surviving content, current permissions and current block protections (never restoring expired ones), keeps compatible later edits outside the scope and replays the same idempotencyKey. Refuses protected agent edits and writes only through the authorized room transport.",
         "tags": [
           "Revisions and bytes"
@@ -3496,7 +3360,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocV2RestoreRequest"
+                "$ref": "#/components/schemas/DocRestoreRequest"
               }
             }
           }
@@ -3507,7 +3371,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocV2Restore"
+                  "$ref": "#/components/schemas/DocRestore"
                 }
               }
             }
@@ -3599,145 +3463,7 @@
             }
           },
           "503": {
-            "description": "Docs v2 writes need an authorized transport that is not configured on this instance.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/artifacts/{artifactId}/document/apply": {
-      "post": {
-        "operationId": "applyDocumentOperations",
-        "summary": "Apply document operations",
-        "description": "Applies an atomic batch of markdown operations under baseSeq and idempotencyKey, the same contract as the document_apply MCP tool. Without a generation session the historical behavior is unchanged. With a generation session, generation.sessionId is required and the active session accepts only replace_block operations on distinct live pending reservations; a successful batch marks them completed, updates the session plan and confirmed shareable view, and never publishes the historical revision.",
-        "tags": [
-          "Revisions and bytes"
-        ],
-        "security": [
-          {
-            "bearer": [
-              "artifacts:write"
-            ]
-          }
-        ],
-        "x-required-scope": "artifacts:write",
-        "parameters": [
-          {
-            "name": "artifactId",
-            "in": "path",
-            "required": true,
-            "description": "Artifact id returned by a create or list call.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The base sequence, idempotency key, operations and optional generation block.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocumentApplyRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The applied sequence, changed blocks and optional generation batch state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocumentApply"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body, an operation or the generation block is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "WWW-Authenticate": {
-                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token does not carry the scope this operation requires.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "WWW-Authenticate": {
-                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The artifact is unknown or not owned by this account.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The artifact is not a markdown document, the base sequence is stale, the idempotency key conflicts, or the generation session is not active.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A size cap refused the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLargeError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "description": "Docs writes need an authorized transport that is not configured on this instance.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5107,7 +4833,7 @@
       "post": {
         "operationId": "relinkComment",
         "summary": "Relink a comment anchor",
-        "description": "Moves a root doc-v2 comment anchor to a new target on the current draft, clearing its orphan state.",
+        "description": "Moves a root doc comment anchor to a new target on the current draft, clearing its orphan state.",
         "tags": [
           "Comments"
         ],
@@ -5141,7 +4867,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The new doc-v2 anchor target.",
+          "description": "The new doc anchor target.",
           "content": {
             "application/json": {
               "schema": {
@@ -5218,7 +4944,7 @@
             }
           },
           "409": {
-            "description": "The tab has no doc-v2 draft or the comment is a reply (root_required).",
+            "description": "The tab has no doc draft or the comment is a reply (root_required).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6346,7 +6072,7 @@
                   "type": "string",
                   "enum": [
                     "html",
-                    "markdown",
+                    "doc",
                     "canvas",
                     "deck",
                     "unknown"
@@ -6422,7 +6148,7 @@
                   "type": "string",
                   "enum": [
                     "html",
-                    "markdown",
+                    "doc",
                     "canvas",
                     "deck",
                     "unknown"
@@ -6505,7 +6231,7 @@
             "type": "string",
             "enum": [
               "html",
-              "markdown",
+              "doc",
               "canvas",
               "deck",
               "unknown"
@@ -6596,65 +6322,6 @@
       },
       "ArtifactDocument": {
         "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "artifactId": {
-                "type": "string"
-              },
-              "title": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "kind": {
-                "type": "string",
-                "const": "markdown"
-              },
-              "revisionId": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "revisionNumber": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "text": {
-                "type": "string"
-              },
-              "seq": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "publishedSeq": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "readOnly": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "artifactId",
-              "title",
-              "kind",
-              "revisionId",
-              "revisionNumber",
-              "text"
-            ],
-            "additionalProperties": false
-          },
           {
             "type": "object",
             "properties": {
@@ -6780,7 +6447,7 @@
             "type": "string",
             "enum": [
               "html",
-              "markdown",
+              "doc",
               "canvas",
               "deck",
               "unknown"
@@ -6978,7 +6645,6 @@
             "type": "string",
             "enum": [
               "html",
-              "markdown",
               "canvas",
               "deck"
             ]
@@ -7066,32 +6732,6 @@
         ],
         "additionalProperties": false
       },
-      "SaveDocumentRequest": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string"
-          },
-          "expectedRevisionId": {
-            "type": "string"
-          },
-          "expectedSeq": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "tabId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "text"
-        ],
-        "additionalProperties": {}
-      },
       "RestoreRequest": {
         "type": "object",
         "properties": {
@@ -7159,50 +6799,7 @@
                           "properties": {
                             "kind": {
                               "type": "string",
-                              "const": "text-range"
-                            },
-                            "startLine": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "startCol": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "endLine": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "endCol": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "quotedText": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "startLine",
-                            "startCol",
-                            "endLine",
-                            "endCol",
-                            "quotedText"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "kind": {
-                              "type": "string",
-                              "const": "doc-v2"
+                              "const": "doc"
                             },
                             "tabId": {
                               "type": "string",
@@ -7279,37 +6876,6 @@
                             "tabId",
                             "nodeId",
                             "targetKind",
-                            "quotedText"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "kind": {
-                              "type": "string",
-                              "const": "block"
-                            },
-                            "blockId": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 200
-                            },
-                            "offset": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            "quotedText": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "blockId",
-                            "offset",
                             "quotedText"
                           ],
                           "additionalProperties": false
@@ -7764,50 +7330,7 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
-                                    "const": "text-range"
-                                  },
-                                  "startLine": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "startCol": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "endLine": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "endCol": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "quotedText": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 2000
-                                  }
-                                },
-                                "required": [
-                                  "kind",
-                                  "startLine",
-                                  "startCol",
-                                  "endLine",
-                                  "endCol",
-                                  "quotedText"
-                                ],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "const": "doc-v2"
+                                    "const": "doc"
                                   },
                                   "tabId": {
                                     "type": "string",
@@ -7884,37 +7407,6 @@
                                   "tabId",
                                   "nodeId",
                                   "targetKind",
-                                  "quotedText"
-                                ],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "const": "block"
-                                  },
-                                  "blockId": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 200
-                                  },
-                                  "offset": {
-                                    "type": "integer",
-                                    "minimum": 0,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "quotedText": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 2000
-                                  }
-                                },
-                                "required": [
-                                  "kind",
-                                  "blockId",
-                                  "offset",
                                   "quotedText"
                                 ],
                                 "additionalProperties": false
@@ -8383,50 +7875,7 @@
                 "properties": {
                   "kind": {
                     "type": "string",
-                    "const": "text-range"
-                  },
-                  "startLine": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "startCol": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "endLine": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "endCol": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "quotedText": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                },
-                "required": [
-                  "kind",
-                  "startLine",
-                  "startCol",
-                  "endLine",
-                  "endCol",
-                  "quotedText"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "doc-v2"
+                    "const": "doc"
                   },
                   "tabId": {
                     "type": "string",
@@ -8503,37 +7952,6 @@
                   "tabId",
                   "nodeId",
                   "targetKind",
-                  "quotedText"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "block"
-                  },
-                  "blockId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "offset": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "quotedText": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                },
-                "required": [
-                  "kind",
-                  "blockId",
-                  "offset",
                   "quotedText"
                 ],
                 "additionalProperties": false
@@ -8981,7 +8399,7 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "const": "doc-v2"
+                "const": "doc"
               },
               "tabId": {
                 "type": "string",
@@ -11679,7 +11097,7 @@
           "kind": {
             "type": "string",
             "enum": [
-              "markdown",
+              "doc",
               "canvas"
             ]
           },
@@ -11825,7 +11243,7 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "markdown",
+                  "doc",
                   "canvas"
                 ]
               },
@@ -11934,7 +11352,7 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "markdown",
+                  "doc",
                   "canvas"
                 ]
               }
@@ -11964,7 +11382,7 @@
           "kind": {
             "type": "string",
             "enum": [
-              "markdown",
+              "doc",
               "canvas"
             ]
           },
@@ -12303,7 +11721,7 @@
           "kind": {
             "type": "string",
             "enum": [
-              "markdown",
+              "doc",
               "canvas"
             ]
           },
@@ -12909,7 +12327,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2Read": {
+      "DocRead": {
         "type": "object",
         "properties": {
           "artifactId": {
@@ -12951,7 +12369,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2ApplyRequest": {
+      "DocApplyRequest": {
         "type": "object",
         "properties": {
           "tabId": {
@@ -12981,10 +12399,10 @@
               },
               "additionalProperties": {}
             },
-            "description": "Granular operations: doc-v2 B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes."
+            "description": "Granular operations: doc B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes."
           },
           "generation": {
-            "description": "Progressive Docs v2 generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active v2 session.",
+            "description": "Progressive Docs generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active v2 session.",
             "type": "object",
             "properties": {
               "sessionId": {
@@ -13031,7 +12449,7 @@
         ],
         "additionalProperties": false
       },
-      "DocV2Apply": {
+      "DocApply": {
         "type": "object",
         "properties": {
           "artifactId": {
@@ -13112,7 +12530,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2History": {
+      "DocHistory": {
         "type": "object",
         "properties": {
           "artifactId": {
@@ -13146,7 +12564,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2HistoryRequest": {
+      "DocHistoryRequest": {
         "type": "object",
         "properties": {
           "kind": {
@@ -13210,7 +12628,7 @@
         },
         "additionalProperties": false
       },
-      "DocV2VersionCreateRequest": {
+      "DocVersionCreateRequest": {
         "type": "object",
         "properties": {
           "name": {
@@ -13224,7 +12642,7 @@
         ],
         "additionalProperties": false
       },
-      "DocV2VersionCreate": {
+      "DocVersionCreate": {
         "type": "object",
         "properties": {
           "artifactId": {
@@ -13259,7 +12677,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2RestoreRequest": {
+      "DocRestoreRequest": {
         "type": "object",
         "properties": {
           "versionId": {
@@ -13305,7 +12723,7 @@
         ],
         "additionalProperties": false
       },
-      "DocV2Restore": {
+      "DocRestore": {
         "type": "object",
         "properties": {
           "artifactId": {
@@ -13363,7 +12781,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2Suggestion": {
+      "DocSuggestion": {
         "type": "object",
         "properties": {
           "id": {
@@ -13449,7 +12867,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2SuggestionList": {
+      "DocSuggestionList": {
         "type": "object",
         "properties": {
           "artifactId": {
@@ -13565,7 +12983,7 @@
         ],
         "additionalProperties": {}
       },
-      "DocV2SuggestRequest": {
+      "DocSuggestRequest": {
         "type": "object",
         "properties": {
           "tabId": {
@@ -13589,7 +13007,7 @@
               },
               "additionalProperties": {}
             },
-            "description": "Doc v2 B2 operations, each stored with subtree guards against the current draft."
+            "description": "Doc B2 operations, each stored with subtree guards against the current draft."
           },
           "intervention": {
             "type": "string",
@@ -13602,7 +13020,7 @@
         ],
         "additionalProperties": false
       },
-      "DocV2SuggestionsRequest": {
+      "DocSuggestionsRequest": {
         "type": "object",
         "properties": {
           "tabId": {
@@ -13632,7 +13050,7 @@
         },
         "additionalProperties": false
       },
-      "DocV2DecideRequest": {
+      "DocDecideRequest": {
         "type": "object",
         "properties": {
           "tabId": {
@@ -13689,7 +13107,7 @@
         ],
         "additionalProperties": false
       },
-      "DocV2SuggestionDecision": {
+      "DocSuggestionDecision": {
         "type": "object",
         "properties": {
           "artifactId": {

@@ -2227,7 +2227,7 @@ test("artifact_get for markdown answers title, revisionNumber and documentHtml f
       sha256,
       sizeBytes: bytes.length,
       deletedAt: null,
-      kind: "markdown",
+      kind: "doc",
       title: "Plan doc",
     }),
     getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),

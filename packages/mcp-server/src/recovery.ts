@@ -77,13 +77,13 @@ export const recoveryFor = (
       );
     return undefined;
   }
-  if (tool === "document_v2_apply") {
-    if (named(SEQUENCE_REFUSALS)) return recovery("document_v2_read", tabbed(request), SEQUENCE_RECOVERY_STEP);
+  if (tool === "document_apply") {
+    if (named(SEQUENCE_REFUSALS)) return recovery("document_read", tabbed(request), SEQUENCE_RECOVERY_STEP);
     if (is("node_not_found") || is("guard_mismatch"))
       return recovery(
-        "document_v2_read",
+        "document_read",
         tabbed(request),
-        "Read the current nodes and guards with document_v2_read, then rebuild the operation against what it answers.",
+        "Read the current nodes and guards with document_read, then rebuild the operation against what it answers.",
       );
     return undefined;
   }

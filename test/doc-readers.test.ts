@@ -14,7 +14,7 @@ import {
   readStructuredRevision,
   readVersionedDocument,
 } from "@artiflow/domain/doc-readers";
-import { canonicalDocV2, docV2Digest, validateDocV2State } from "@artiflow/domain/doc-v2";
+import { canonicalDoc, docDigest, validateDocState } from "@artiflow/domain/doc";
 import { sha256Bytes, sha256HexOfBytes, sha256HexOfUtf8 } from "@artiflow/domain/sha256";
 
 const HEADING_ID = "n_0123456789abcdef0123456789abcdef";
@@ -82,16 +82,16 @@ test("sha256 helpers match node:crypto and keep the doc v2 digest unchanged", ()
   const binary = new Uint8Array(1024);
   for (let index = 0; index < binary.length; index += 1) binary[index] = (index * 31 + 7) & 0xff;
   assert.equal(sha256HexOfBytes(binary), createHash("sha256").update(binary).digest("hex"));
-  const validated = validateDocV2State(V2_DOC);
+  const validated = validateDocState(V2_DOC);
   assert.equal(validated.ok, true);
   if (!validated.ok) return;
-  const canonical = canonicalDocV2(validated.value);
-  assert.equal(docV2Digest(validated.value), createHash("sha256").update(canonical, "utf8").digest("hex"));
+  const canonical = canonicalDoc(validated.value);
+  assert.equal(docDigest(validated.value), createHash("sha256").update(canonical, "utf8").digest("hex"));
 });
 
 test("the doc v2 browser path imports no node builtin", () => {
-  assert.equal(importGraphOf("doc-v2.ts").has("sha256.ts"), true, "doc-v2 reaches the shared sha256 helper");
-  const sources = [...importGraphOf("doc-v2.ts")];
+  assert.equal(importGraphOf("doc.ts").has("sha256.ts"), true, "doc reaches the shared sha256 helper");
+  const sources = [...importGraphOf("doc.ts")];
   assert.equal(sources.includes("doc-readers.ts"), false, "the schema stays below the reader layer");
   for (const file of sources) {
     const source = readFileSync(new URL(file, domainSourceDir), "utf8");
@@ -226,7 +226,7 @@ test("structured reads expose the v2 node index and plain text for drafts and re
   );
   const paragraph = model.byNodeId.get(PARAGRAPH_ID);
   assert.equal(paragraph?.parentNodeId, null);
-  const validated = validateDocV2State(V2_DOC);
+  const validated = validateDocState(V2_DOC);
   assert.equal(validated.ok, true);
   if (validated.ok) assert.deepEqual(buildStructuredDoc(validated.value), model);
 
@@ -244,17 +244,17 @@ test("structured reads expose the v2 node index and plain text for drafts and re
     assert.deepEqual([unknown.error.code, unknown.error.formatVersion], ["unsupported_document_version", 3]);
 });
 
-test("operation log parsing distinguishes v1 arrays from the doc-v2 envelope and refuses unknown grammars", () => {
+test("operation log parsing refuses legacy v1 arrays and unknown grammars", () => {
   const ops = [{ op: "replace_document", text: "x" }];
   const v1 = parseOperationLog(ops, { tabId: "main" });
-  assert.deepEqual(v1, { ok: true, value: { formatVersion: 1, ops } });
+  assert.equal(v1.ok, false);
 
-  const envelope = { opFormat: "doc-v2", schemaVersion: 1, ops: [{ op: "insert_blocks", markdown: "y" }] };
+  const envelope = { opFormat: "doc", schemaVersion: 1, ops: [{ op: "insert_blocks", markdown: "y" }] };
   const v2 = parseOperationLog(envelope, { tabId: "main" });
   assert.equal(v2.ok, true);
   if (v2.ok) {
     assert.equal(v2.value.formatVersion, 2);
-    assert.equal(operationLogMatchesFormat(1, v2.value), false);
+    assert.equal(operationLogMatchesFormat(2, v2.value), true);
     assert.equal(operationLogMatchesFormat(2, v2.value), true);
   }
 

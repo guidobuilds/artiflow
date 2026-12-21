@@ -45,7 +45,7 @@ type Overrides = {
   intent?: NonNullable<GenerationLiveSnapshot["generation"]>["currentIntent"];
   reservations?: NonNullable<GenerationLiveSnapshot["generation"]>["reservations"];
   text?: string;
-  blocks?: Extract<NonNullable<GenerationLiveSnapshot["shareable"]>, { kind: "markdown" }>["blocks"];
+  blocks?: Extract<NonNullable<GenerationLiveSnapshot["shareable"]>, { kind: "doc" }>["blocks"];
   sessionId?: string;
 };
 
@@ -61,7 +61,7 @@ const snapshotOf = (overrides: Overrides = {}): GenerationLiveSnapshot => {
       sessionId: overrides.sessionId ?? "s1",
       artifactId: "a1",
       tabId: "main",
-      kind: "markdown",
+      kind: "doc",
       title: "Plan",
       status: overrides.status ?? "active",
       activity: overrides.activity ?? "working",
@@ -78,7 +78,7 @@ const snapshotOf = (overrides: Overrides = {}): GenerationLiveSnapshot => {
       closedAt: null,
     },
     shareable: {
-      kind: "markdown",
+      kind: "doc",
       formatVersion: 1,
       text: overrides.text ?? SHARED_TEXT,
       blocks: overrides.blocks ?? [
@@ -511,7 +511,7 @@ const announcementOf = (overrides: Record<string, unknown> = {}) => ({
   announcementId: "ann_1",
   artifactId: "a1",
   tabId: "main",
-  kind: "markdown" as const,
+  kind: "doc" as const,
   target: { kind: "replace-block" as const, blockId: "b_a" },
   createdAt: ANNOUNCED_AT,
   expiresAt: new Date(Date.parse(ANNOUNCED_AT) + EDIT_ANNOUNCEMENT_TTL_MS).toISOString(),
@@ -526,9 +526,9 @@ test("an edit announcement is active until its thirty second expiry and is filte
   assert.equal(activeAnnouncementOf(live, start + EDIT_ANNOUNCEMENT_TTL_MS), null);
   assert.equal(activeAnnouncementOf(live, start + EDIT_ANNOUNCEMENT_TTL_MS + 5_000), null);
   assert.equal(activeAnnouncementOf(null, start), null);
-  assert.equal(editAnnouncementOf(live, { kind: "markdown", tabId: "main", nowMs: start })?.announcementId, "ann_1");
+  assert.equal(editAnnouncementOf(live, { kind: "doc", tabId: "main", nowMs: start })?.announcementId, "ann_1");
   assert.equal(editAnnouncementOf(live, { kind: "canvas", tabId: "main", nowMs: start }), null);
-  assert.equal(editAnnouncementOf(live, { kind: "markdown", tabId: "other", nowMs: start }), null);
+  assert.equal(editAnnouncementOf(live, { kind: "doc", tabId: "other", nowMs: start }), null);
 });
 
 test("an announcement-only snapshot carries no progressive phase, no cursor target and no shareable ownership", () => {
@@ -540,7 +540,7 @@ test("an announcement-only snapshot carries no progressive phase, no cursor targ
     announcement: announcementOf(),
   } satisfies GenerationLiveSnapshot;
   assert.equal(
-    editAnnouncementOf(only, { kind: "markdown", nowMs: Date.parse(ANNOUNCED_AT) })?.announcementId,
+    editAnnouncementOf(only, { kind: "doc", nowMs: Date.parse(ANNOUNCED_AT) })?.announcementId,
     "ann_1",
   );
   assert.equal(agentTargetOf(only), null);

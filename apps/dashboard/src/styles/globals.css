@@ -2750,13 +2750,13 @@ mark.viewer-comment-mark-resolved {
   background: var(--slide-bg);
 }
 
-/* Doc v2 continuous editor */
-.docv2-editor-shell {
+/* Doc continuous editor */
+.doc-editor-shell {
   font-feature-settings:
     "ss01" 1,
     "cv02" 1;
 }
-.docv2-back-link {
+.doc-back-link {
   display: inline-flex;
   height: 36px;
   min-width: 36px;
@@ -2766,10 +2766,10 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   transition: background-color 120ms var(--ease);
 }
-.docv2-back-link:hover {
+.doc-back-link:hover {
   background: var(--surface-3);
 }
-.docv2-role-badge {
+.doc-role-badge {
   flex: none;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -2780,7 +2780,7 @@ mark.viewer-comment-mark-resolved {
   text-transform: uppercase;
   color: var(--fg-subtle);
 }
-.docv2-title-input {
+.doc-title-input {
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -2795,28 +2795,28 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   text-overflow: ellipsis;
 }
-.docv2-title-input:hover {
+.doc-title-input:hover {
   border-color: var(--line);
 }
-.docv2-title-input:focus-visible {
+.doc-title-input:focus-visible {
   border-color: var(--accent);
   outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   outline-offset: 1px;
 }
-.docv2-mode-mobile {
+.doc-mode-mobile {
   display: none;
 }
-.docv2-gutter-insert {
+.doc-gutter-insert {
   display: inline-flex;
 }
-.docv2-scroll-menu {
+.doc-scroll-menu {
   max-width: var(--radix-dropdown-menu-content-available-width, calc(100vw - 16px));
   max-height: var(--radix-dropdown-menu-content-available-height, min(70dvh, 520px));
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
-.docv2-status-group {
+.doc-status-group {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2825,7 +2825,7 @@ mark.viewer-comment-mark-resolved {
   background: var(--surface);
   padding: 4px 8px;
 }
-.docv2-status {
+.doc-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -2833,22 +2833,22 @@ mark.viewer-comment-mark-resolved {
   font-weight: 500;
   white-space: nowrap;
 }
-.docv2-status-dot {
+.doc-status-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
   background: currentColor;
 }
-.docv2-status-ok {
+.doc-status-ok {
   color: var(--ins-text);
 }
-.docv2-status-warn {
+.doc-status-warn {
   color: var(--accent-text);
 }
-.docv2-status-bad {
+.doc-status-bad {
   color: var(--danger-text);
 }
-.docv2-presence-bar {
+.doc-presence-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2860,24 +2860,24 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg-muted);
   font-size: 12px;
 }
-.docv2-presence-group {
+.doc-presence-group {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-.docv2-presence-label {
+.doc-presence-label {
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--fg-subtle);
 }
-.docv2-presence-value {
+.doc-presence-value {
   color: var(--fg);
   white-space: nowrap;
 }
-.docv2-presence-person {
+.doc-presence-person {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -2887,21 +2887,21 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   white-space: nowrap;
 }
-.docv2-presence-dot {
+.doc-presence-dot {
   width: 7px;
   height: 7px;
   flex: none;
   border-radius: 999px;
 }
-.docv2-presence-empty {
+.doc-presence-empty {
   color: var(--fg-subtle);
 }
-.docv2-presence-follow {
+.doc-presence-follow {
   height: 24px;
   padding: 0 8px;
   font-size: 11.5px;
 }
-.docv2-mode-button {
+.doc-mode-button {
   height: 26px;
   border: 0;
   border-radius: 7px;
@@ -2915,28 +2915,28 @@ mark.viewer-comment-mark-resolved {
     background-color 120ms var(--ease),
     color 120ms var(--ease);
 }
-.docv2-mode-button:hover {
+.doc-mode-button:hover {
   color: var(--fg);
 }
-.docv2-mode-button.is-active {
+.doc-mode-button.is-active {
   background: var(--fg);
   color: var(--bg);
 }
-.docv2-mode-button[aria-disabled="true"] {
+.doc-mode-button[aria-disabled="true"] {
   cursor: not-allowed;
   color: var(--fg-disabled);
 }
-.docv2-toolbar {
+.doc-toolbar {
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.docv2-toolbar::-webkit-scrollbar {
+.doc-toolbar::-webkit-scrollbar {
   display: none;
 }
-.docv2-primary-button,
-.docv2-secondary-button {
+.doc-primary-button,
+.doc-secondary-button {
   display: inline-flex;
   height: 28px;
   align-items: center;
@@ -2949,35 +2949,35 @@ mark.viewer-comment-mark-resolved {
   cursor: pointer;
   transition: background-color 120ms var(--ease);
 }
-.docv2-primary-button {
+.doc-primary-button {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--accent-fg);
 }
-.docv2-primary-button:hover {
+.doc-primary-button:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--fg));
 }
-.docv2-secondary-button {
+.doc-secondary-button {
   border: 1px solid var(--line-strong);
   background: var(--bg-raised);
   color: var(--fg);
 }
-.docv2-secondary-button:hover {
+.doc-secondary-button:hover {
   background: var(--surface-3);
 }
-.docv2-secondary-button:disabled {
+.doc-secondary-button:disabled {
   cursor: not-allowed;
   color: var(--fg-disabled);
 }
-.docv2-primary-button:focus-visible,
-.docv2-secondary-button:focus-visible,
-.docv2-mode-button:focus-visible,
-.docv2-back-link:focus-visible,
-.docv2-gutter-button:focus-visible {
+.doc-primary-button:focus-visible,
+.doc-secondary-button:focus-visible,
+.doc-mode-button:focus-visible,
+.doc-back-link:focus-visible,
+.doc-gutter-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.docv2-link-bar {
+.doc-link-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2986,7 +2986,7 @@ mark.viewer-comment-mark-resolved {
   background: var(--surface);
   padding: 8px 12px;
 }
-.docv2-link-input {
+.doc-link-input {
   min-width: min(360px, 55vw);
   flex: 1 1 260px;
   height: 30px;
@@ -2997,11 +2997,11 @@ mark.viewer-comment-mark-resolved {
   font-size: 13px;
   color: var(--fg);
 }
-.docv2-link-input:focus-visible {
+.doc-link-input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.docv2-conflict-bar {
+.doc-conflict-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3010,14 +3010,14 @@ mark.viewer-comment-mark-resolved {
   background: color-mix(in srgb, var(--danger) 12%, var(--bg));
   padding: 10px 12px;
 }
-.docv2-notice {
+.doc-notice {
   border-bottom: 1px solid var(--line);
   background: var(--accent-wash);
   padding: 8px 12px;
   font-size: 12.5px;
   color: var(--accent-text);
 }
-.docv2-editor-scroller {
+.doc-editor-scroller {
   position: relative;
   scroll-behavior: auto;
   background-image: radial-gradient(
@@ -3026,12 +3026,12 @@ mark.viewer-comment-mark-resolved {
     transparent 55%
   );
 }
-.docv2-stage {
+.doc-stage {
   min-height: calc(100% - 64px);
   padding-top: 36px;
   padding-bottom: 140px;
 }
-.docv2-editor-content {
+.doc-editor-content {
   outline: none;
   color: var(--fg);
   caret-color: var(--accent);
@@ -3039,128 +3039,128 @@ mark.viewer-comment-mark-resolved {
   font-size: 16px;
   line-height: 26px;
 }
-.docv2-editor-content:focus-visible {
+.doc-editor-content:focus-visible {
   outline: none;
 }
-.docv2-editor-content p,
-.docv2-editor-content h1,
-.docv2-editor-content h2,
-.docv2-editor-content h3,
-.docv2-editor-content h4,
-.docv2-editor-content h5,
-.docv2-editor-content h6 {
+.doc-editor-content p,
+.doc-editor-content h1,
+.doc-editor-content h2,
+.doc-editor-content h3,
+.doc-editor-content h4,
+.doc-editor-content h5,
+.doc-editor-content h6 {
   margin: 0 0 12px;
 }
-.docv2-editor-content p.is-editor-empty:first-child::before,
-.docv2-editor-content .is-editor-empty::before,
-.docv2-editor-content .is-empty::before {
+.doc-editor-content p.is-editor-empty:first-child::before,
+.doc-editor-content .is-editor-empty::before,
+.doc-editor-content .is-empty::before {
   content: attr(data-placeholder);
   float: left;
   height: 0;
   color: var(--fg-subtle);
   pointer-events: none;
 }
-.docv2-editor-content h1,
-.docv2-editor-content h2,
-.docv2-editor-content h3,
-.docv2-editor-content h4,
-.docv2-editor-content h5,
-.docv2-editor-content h6 {
+.doc-editor-content h1,
+.doc-editor-content h2,
+.doc-editor-content h3,
+.doc-editor-content h4,
+.doc-editor-content h5,
+.doc-editor-content h6 {
   font-family: var(--font-display);
   font-weight: 600;
 }
-.docv2-editor-content h1 {
+.doc-editor-content h1 {
   font-size: 36px;
   line-height: 1.15;
   letter-spacing: -0.025em;
   margin: 0 0 16px;
 }
-.docv2-editor-content h2 {
+.doc-editor-content h2 {
   font-size: 28px;
   line-height: 1.25;
   margin-top: 30px;
 }
-.docv2-editor-content h3 {
+.doc-editor-content h3 {
   font-size: 23px;
   line-height: 1.3;
   margin-top: 24px;
 }
-.docv2-editor-content h4 {
+.doc-editor-content h4 {
   font-size: 20px;
   line-height: 1.35;
   margin-top: 20px;
 }
-.docv2-editor-content h5 {
+.doc-editor-content h5 {
   font-size: 18px;
   line-height: 1.4;
   margin-top: 18px;
 }
-.docv2-editor-content h6 {
+.doc-editor-content h6 {
   font-size: 16px;
   line-height: 1.4;
   margin-top: 16px;
   letter-spacing: 0.01em;
 }
-.docv2-editor-content blockquote {
+.doc-editor-content blockquote {
   border-left: 2px solid var(--accent);
   margin: 0 0 14px;
   padding: 2px 0 2px 16px;
   color: var(--fg-muted);
 }
-.docv2-editor-content ul,
-.docv2-editor-content ol {
+.doc-editor-content ul,
+.doc-editor-content ol {
   margin: 0 0 12px;
   padding-left: 1.55em;
 }
-.docv2-editor-content ul {
+.doc-editor-content ul {
   list-style: disc;
 }
-.docv2-editor-content ol {
+.doc-editor-content ol {
   list-style: decimal;
 }
-.docv2-editor-content ul[data-type="taskList"] {
+.doc-editor-content ul[data-type="taskList"] {
   list-style: none;
   padding-left: 0;
 }
-.docv2-editor-content .docv2-task-item {
+.doc-editor-content .doc-task-item {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   margin-bottom: 4px;
 }
-.docv2-editor-content .docv2-task-item > label {
+.doc-editor-content .doc-task-item > label {
   display: inline-flex;
   align-items: center;
   height: 1.65em;
   flex: none;
 }
-.docv2-editor-content .docv2-task-item input[type="checkbox"] {
+.doc-editor-content .doc-task-item input[type="checkbox"] {
   width: 15px;
   height: 15px;
   accent-color: var(--accent);
   cursor: pointer;
 }
-.docv2-editor-content .docv2-task-item input[type="checkbox"]:disabled {
+.doc-editor-content .doc-task-item input[type="checkbox"]:disabled {
   cursor: default;
 }
-.docv2-editor-content .docv2-task-item > .docv2-task-content {
+.doc-editor-content .doc-task-item > .doc-task-content {
   min-width: 0;
   flex: 1;
 }
-.docv2-editor-content .docv2-task-item[data-checked="true"] > .docv2-task-content {
+.doc-editor-content .doc-task-item[data-checked="true"] > .doc-task-content {
   color: var(--fg-subtle);
   text-decoration: line-through;
 }
-.docv2-editor-content .docv2-task-item > .docv2-task-content > p:last-child {
+.doc-editor-content .doc-task-item > .doc-task-content > p:last-child {
   margin-bottom: 0;
 }
-.docv2-editor-content li > p:last-child,
-.docv2-editor-content td > p:last-child,
-.docv2-editor-content th > p:last-child,
-.docv2-editor-content blockquote > p:last-child {
+.doc-editor-content li > p:last-child,
+.doc-editor-content td > p:last-child,
+.doc-editor-content th > p:last-child,
+.doc-editor-content blockquote > p:last-child {
   margin-bottom: 0;
 }
-.docv2-editor-content pre {
+.doc-editor-content pre {
   overflow-x: auto;
   margin: 0 0 14px;
   border: 1px solid var(--line);
@@ -3171,47 +3171,47 @@ mark.viewer-comment-mark-resolved {
   font-size: 13px;
   line-height: 1.55;
 }
-.docv2-editor-content pre code {
+.doc-editor-content pre code {
   background: transparent;
   font-size: inherit;
 }
-.docv2-editor-content code {
+.doc-editor-content code {
   border-radius: 4px;
   background: var(--surface-2);
   padding: 1px 4px;
   font-family: var(--font-mono);
   font-size: 0.9em;
 }
-.docv2-editor-content a {
+.doc-editor-content a {
   color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.docv2-editor-content hr {
+.doc-editor-content hr {
   margin: 26px 0;
   border: 0;
   border-top: 1px solid var(--line-strong);
 }
-.docv2-editor-content table {
+.doc-editor-content table {
   width: 100%;
   margin: 0 0 16px;
   border-collapse: collapse;
   table-layout: fixed;
 }
-.docv2-editor-content th,
-.docv2-editor-content td {
+.doc-editor-content th,
+.doc-editor-content td {
   border: 1px solid var(--line-strong);
   padding: 8px 10px;
   vertical-align: top;
   text-align: left;
 }
-.docv2-editor-content th {
+.doc-editor-content th {
   background: var(--surface);
   font-weight: 600;
   font-size: 12.5px;
   letter-spacing: 0.01em;
 }
-.docv2-editor-content figure.docv2-image-placeholder {
+.doc-editor-content figure.doc-image-placeholder {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3221,42 +3221,42 @@ mark.viewer-comment-mark-resolved {
   background: var(--surface);
   padding: 14px 16px;
 }
-.docv2-editor-content figure.docv2-image-placeholder[data-alignment="center"] {
+.doc-editor-content figure.doc-image-placeholder[data-alignment="center"] {
   align-items: center;
   text-align: center;
 }
-.docv2-editor-content figure.docv2-image-placeholder[data-alignment="right"] {
+.doc-editor-content figure.doc-image-placeholder[data-alignment="right"] {
   align-items: flex-end;
   text-align: right;
 }
-.docv2-editor-content figure.docv2-image-figure {
+.doc-editor-content figure.doc-image-figure {
   margin: 0 0 16px;
 }
-.docv2-editor-content figure.docv2-image-figure[data-alignment="center"] {
+.doc-editor-content figure.doc-image-figure[data-alignment="center"] {
   text-align: center;
 }
-.docv2-editor-content figure.docv2-image-figure[data-alignment="right"] {
+.doc-editor-content figure.doc-image-figure[data-alignment="right"] {
   text-align: right;
 }
-.docv2-image-asset {
+.doc-image-asset {
   display: inline-block;
   max-width: 100%;
   height: auto;
   border-radius: 10px;
 }
-.docv2-image-badge {
+.doc-image-badge {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--fg-subtle);
 }
-.docv2-image-alt {
+.doc-image-alt {
   font-size: 13px;
   color: var(--fg-muted);
 }
-.docv2-image-dialog .docv2-table-dialog-field input[type="file"] {
+.doc-image-dialog .doc-table-dialog-field input[type="file"] {
   width: 176px;
 }
-.docv2-image-region-box {
+.doc-image-region-box {
   position: relative;
   display: flex;
   align-items: center;
@@ -3273,30 +3273,30 @@ mark.viewer-comment-mark-resolved {
   touch-action: none;
   user-select: none;
 }
-.docv2-image-region-preview {
+.doc-image-region-preview {
   width: 100%;
   height: 100%;
   object-fit: contain;
   pointer-events: none;
 }
-.docv2-image-region-selection {
+.doc-image-region-selection {
   position: absolute;
   border: 2px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   pointer-events: none;
 }
-.docv2-editor-content figcaption {
+.doc-editor-content figcaption {
   font-size: 12px;
   color: var(--fg-subtle);
 }
-.docv2-source-block {
+.doc-source-block {
   margin: 0 0 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   padding: 10px 12px;
 }
-.docv2-source-label {
+.doc-source-label {
   display: block;
   margin-bottom: 6px;
   font-size: 10.5px;
@@ -3305,7 +3305,7 @@ mark.viewer-comment-mark-resolved {
   text-transform: uppercase;
   color: var(--fg-subtle);
 }
-.docv2-source-text {
+.doc-source-text {
   margin: 0;
   border: 0;
   background: transparent;
@@ -3313,15 +3313,15 @@ mark.viewer-comment-mark-resolved {
   font-size: 12.5px;
   white-space: pre-wrap;
 }
-.docv2-code-block {
+.doc-code-block {
   margin: 0 0 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   overflow: hidden;
 }
-.docv2-code-toolbar,
-.docv2-specialized-toolbar {
+.doc-code-toolbar,
+.doc-specialized-toolbar {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3329,8 +3329,8 @@ mark.viewer-comment-mark-resolved {
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
 }
-.docv2-code-toolbar select,
-.docv2-code-control {
+.doc-code-toolbar select,
+.doc-code-control {
   border: 1px solid var(--line-strong);
   border-radius: 6px;
   background: var(--bg-raised);
@@ -3340,27 +3340,27 @@ mark.viewer-comment-mark-resolved {
   line-height: 1.4;
   cursor: pointer;
 }
-.docv2-code-control[aria-pressed="true"] {
+.doc-code-control[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent-text);
   background: var(--accent-wash);
 }
-.docv2-code-control:disabled,
-.docv2-code-toolbar select:disabled {
+.doc-code-control:disabled,
+.doc-code-toolbar select:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.docv2-code-status {
+.doc-code-status {
   margin-left: auto;
   font-size: 11.5px;
   color: var(--ins-text);
 }
-.docv2-code-body {
+.doc-code-body {
   display: flex;
   align-items: flex-start;
   overflow-x: auto;
 }
-.docv2-code-line-numbers {
+.doc-code-line-numbers {
   flex: none;
   padding: 10px 8px;
   border-right: 1px solid var(--line);
@@ -3372,7 +3372,7 @@ mark.viewer-comment-mark-resolved {
   white-space: pre;
   user-select: none;
 }
-.docv2-code-pre {
+.doc-code-pre {
   margin: 0;
   padding: 10px 12px;
   min-width: 0;
@@ -3383,61 +3383,61 @@ mark.viewer-comment-mark-resolved {
   white-space: pre;
   overflow-x: auto;
 }
-.docv2-code-block[data-wrap="true"] .docv2-code-pre {
+.doc-code-block[data-wrap="true"] .doc-code-pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.docv2-code-content {
+.doc-code-content {
   display: block;
   min-height: 1.55em;
   outline: none;
   font-family: inherit;
   white-space: inherit;
 }
-.docv2-tok-keyword,
-.docv2-tok-tag {
+.doc-tok-keyword,
+.doc-tok-tag {
   color: var(--accent-text);
 }
-.docv2-tok-string,
-.docv2-tok-added {
+.doc-tok-string,
+.doc-tok-added {
   color: var(--ins-text);
 }
-.docv2-tok-number,
-.docv2-tok-variable {
+.doc-tok-number,
+.doc-tok-variable {
   color: #d7b36a;
 }
-.docv2-tok-comment,
-.docv2-tok-meta {
+.doc-tok-comment,
+.doc-tok-meta {
   color: var(--fg-subtle);
   font-style: italic;
 }
-.docv2-tok-type,
-.docv2-tok-function,
-.docv2-tok-property,
-.docv2-tok-attribute {
+.doc-tok-type,
+.doc-tok-function,
+.doc-tok-property,
+.doc-tok-attribute {
   color: #8fb8ff;
 }
-.docv2-tok-removed {
+.doc-tok-removed {
   color: var(--danger-text);
 }
-.docv2-specialized-preview {
+.doc-specialized-preview {
   padding: 10px 12px;
   overflow-x: auto;
 }
-.docv2-specialized-preview[hidden],
-.docv2-source-editor[hidden],
-.docv2-source-block [hidden] {
+.doc-specialized-preview[hidden],
+.doc-source-editor[hidden],
+.doc-source-block [hidden] {
   display: none;
 }
-.docv2-specialized-preview svg,
-.docv2-math-preview math {
+.doc-specialized-preview svg,
+.doc-math-preview math {
   max-width: 100%;
   height: auto;
 }
-.docv2-source-editor {
+.doc-source-editor {
   padding: 8px 12px;
 }
-.docv2-source-input {
+.doc-source-input {
   width: 100%;
   min-height: 64px;
   resize: vertical;
@@ -3450,7 +3450,7 @@ mark.viewer-comment-mark-resolved {
   font-size: 12.5px;
   line-height: 1.5;
 }
-.docv2-math-inline-editor {
+.doc-math-inline-editor {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3458,7 +3458,7 @@ mark.viewer-comment-mark-resolved {
   padding: 1px 4px;
   font-family: inherit;
 }
-.docv2-math-inline-input {
+.doc-math-inline-input {
   min-width: 120px;
   max-width: 280px;
   border: 1px solid var(--line-strong);
@@ -3469,13 +3469,13 @@ mark.viewer-comment-mark-resolved {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.docv2-math-inline-error {
+.doc-math-inline-error {
   color: var(--danger-text);
   font-family: inherit;
   font-size: 11.5px;
 }
-.docv2-math-inline,
-.docv2-internal-ref {
+.doc-math-inline,
+.doc-internal-ref {
   display: inline-flex;
   align-items: center;
   border-radius: 5px;
@@ -3485,10 +3485,10 @@ mark.viewer-comment-mark-resolved {
   font-size: 0.88em;
   color: var(--fg-muted);
 }
-.docv2-internal-ref {
+.doc-internal-ref {
   color: var(--accent-text);
 }
-.docv2-gutter {
+.doc-gutter {
   position: absolute;
   left: 4px;
   display: flex;
@@ -3497,7 +3497,7 @@ mark.viewer-comment-mark-resolved {
   z-index: 5;
   transform: translateY(-2px);
 }
-.docv2-gutter-button {
+.doc-gutter-button {
   display: inline-flex;
   width: 28px;
   height: 28px;
@@ -3513,41 +3513,41 @@ mark.viewer-comment-mark-resolved {
     background-color 120ms var(--ease),
     color 120ms var(--ease);
 }
-.docv2-gutter-button:hover,
-.docv2-gutter-button[data-state="open"] {
+.doc-gutter-button:hover,
+.doc-gutter-button[data-state="open"] {
   background: var(--surface-3);
   color: var(--fg);
 }
-.docv2-gutter-button:disabled {
+.doc-gutter-button:disabled {
   cursor: not-allowed;
   color: var(--fg-disabled);
 }
-.docv2-gutter-handle {
+.doc-gutter-handle {
   cursor: grab;
 }
-.docv2-gutter-handle:active {
+.doc-gutter-handle:active {
   cursor: grabbing;
 }
-.docv2-grip {
+.doc-grip {
   font-size: 12px;
   line-height: 1;
   letter-spacing: -0.12em;
 }
-.docv2-protected-block {
+.doc-protected-block {
   outline: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent);
   outline-offset: 6px;
   border-radius: 4px;
 }
-.docv2-reservation-pending {
+.doc-reservation-pending {
   position: relative;
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
 }
-.docv2-reservation-placeholder {
+.doc-reservation-placeholder {
   display: none;
 }
-.docv2-reservation-badge {
+.doc-reservation-badge {
   display: inline-flex;
   align-items: center;
   margin-right: 8px;
@@ -3561,25 +3561,25 @@ mark.viewer-comment-mark-resolved {
   vertical-align: baseline;
   user-select: none;
 }
-.docv2-reservation-active {
+.doc-reservation-active {
   background: color-mix(in srgb, var(--accent) 11%, transparent);
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 48%, transparent);
 }
-.docv2-reservation-active .docv2-reservation-badge,
-.docv2-reservation-badge[data-reservation-active="true"] {
+.doc-reservation-active .doc-reservation-badge,
+.doc-reservation-badge[data-reservation-active="true"] {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
-.docv2-reservation-source .docv2-source-label,
-.docv2-reservation-source .docv2-source-text {
+.doc-reservation-source .doc-source-label,
+.doc-reservation-source .doc-source-text {
   display: none;
 }
-.docv2-block-selected {
+.doc-block-selected {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
   outline-offset: 4px;
   border-radius: 6px;
 }
-.docv2-drop-indicator {
+.doc-drop-indicator {
   position: absolute;
   left: 12px;
   right: 12px;
@@ -3590,12 +3590,12 @@ mark.viewer-comment-mark-resolved {
   pointer-events: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
-.docv2-gutter-handle[data-dragging="true"] {
+.doc-gutter-handle[data-dragging="true"] {
   background: var(--surface-3);
   color: var(--fg);
   cursor: grabbing;
 }
-.docv2-slash-menu {
+.doc-slash-menu {
   position: fixed;
   z-index: 40;
   width: 230px;
@@ -3607,7 +3607,7 @@ mark.viewer-comment-mark-resolved {
   padding: 6px;
   box-shadow: var(--shadow-pop);
 }
-.docv2-slash-title {
+.doc-slash-title {
   margin: 4px 8px 6px;
   font-size: 10.5px;
   font-weight: 700;
@@ -3615,7 +3615,7 @@ mark.viewer-comment-mark-resolved {
   text-transform: uppercase;
   color: var(--fg-subtle);
 }
-.docv2-slash-item {
+.doc-slash-item {
   display: flex;
   width: 100%;
   align-items: center;
@@ -3629,18 +3629,18 @@ mark.viewer-comment-mark-resolved {
   text-align: left;
   cursor: pointer;
 }
-.docv2-slash-item:hover,
-.docv2-slash-item:focus-visible,
-.docv2-slash-item.is-active {
+.doc-slash-item:hover,
+.doc-slash-item:focus-visible,
+.doc-slash-item.is-active {
   background: var(--surface-3);
   outline: none;
 }
-.docv2-slash-empty {
+.doc-slash-empty {
   margin: 6px 8px 8px;
   font-size: 12.5px;
   color: var(--fg-subtle);
 }
-.docv2-table-menu {
+.doc-table-menu {
   position: fixed;
   z-index: 60;
   width: 224px;
@@ -3652,7 +3652,7 @@ mark.viewer-comment-mark-resolved {
   padding: 6px;
   box-shadow: var(--shadow-pop);
 }
-.docv2-table-menu-item {
+.doc-table-menu-item {
   display: flex;
   width: 100%;
   align-items: center;
@@ -3665,20 +3665,20 @@ mark.viewer-comment-mark-resolved {
   text-align: left;
   cursor: pointer;
 }
-.docv2-table-menu-item:hover,
-.docv2-table-menu-item:focus-visible {
+.doc-table-menu-item:hover,
+.doc-table-menu-item:focus-visible {
   background: var(--surface-3);
   outline: none;
 }
-.docv2-table-menu-item.is-disabled {
+.doc-table-menu-item.is-disabled {
   color: var(--fg-disabled);
   cursor: not-allowed;
 }
-.docv2-table-menu-item.is-disabled:hover,
-.docv2-table-menu-item.is-disabled:focus-visible {
+.doc-table-menu-item.is-disabled:hover,
+.doc-table-menu-item.is-disabled:focus-visible {
   background: transparent;
 }
-.docv2-table-dialog-backdrop {
+.doc-table-dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 70;
@@ -3686,7 +3686,7 @@ mark.viewer-comment-mark-resolved {
   place-items: center;
   background: rgb(0 0 0 / 28%);
 }
-.docv2-table-dialog {
+.doc-table-dialog {
   width: min(320px, calc(100vw - 32px));
   border: 1px solid var(--line-strong);
   border-radius: 14px;
@@ -3694,13 +3694,13 @@ mark.viewer-comment-mark-resolved {
   padding: 16px;
   box-shadow: var(--shadow-pop);
 }
-.docv2-table-dialog-title {
+.doc-table-dialog-title {
   margin: 0 0 12px;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
 }
-.docv2-table-dialog-field {
+.doc-table-dialog-field {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3709,7 +3709,7 @@ mark.viewer-comment-mark-resolved {
   font-size: 13px;
   color: var(--fg-muted);
 }
-.docv2-table-dialog-field input {
+.doc-table-dialog-field input {
   width: 96px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -3718,14 +3718,14 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   font-size: 13px;
 }
-.docv2-table-dialog-actions {
+.doc-table-dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
 }
-.docv2-table-dialog-field select,
-.docv2-table-dialog-field textarea {
+.doc-table-dialog-field select,
+.doc-table-dialog-field textarea {
   width: 150px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -3734,7 +3734,7 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   font-size: 13px;
 }
-.docv2-table-dialog-inline {
+.doc-table-dialog-inline {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3742,34 +3742,34 @@ mark.viewer-comment-mark-resolved {
   font-size: 13px;
   color: var(--fg-muted);
 }
-.docv2-rich-hint {
+.doc-rich-hint {
   margin: 0 0 10px;
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--fg-subtle);
 }
-.docv2-rich-error {
+.doc-rich-error {
   margin: 0 0 8px;
   font-size: 12px;
   color: var(--danger-text);
 }
-.docv2-editor-content u,
-.docv2-editor-content .docv2-editor-content u {
+.doc-editor-content u,
+.doc-editor-content .doc-editor-content u {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.docv2-editor-content mark {
+.doc-editor-content mark {
   border-radius: 2px;
   background: color-mix(in srgb, yellow 45%, transparent);
   padding: 0 0.1em;
   color: inherit;
 }
-.docv2-editor-content sub,
-.docv2-editor-content sup {
+.doc-editor-content sub,
+.doc-editor-content sup {
   font-size: 0.72em;
   line-height: 0;
 }
-.docv2-editor-content .docv2-callout {
+.doc-editor-content .doc-callout {
   margin: 0 0 16px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--accent);
@@ -3777,26 +3777,26 @@ mark.viewer-comment-mark-resolved {
   background: var(--surface);
   padding: 10px 12px;
 }
-.docv2-editor-content .docv2-callout-warning {
+.doc-editor-content .doc-callout-warning {
   border-left-color: orange;
 }
-.docv2-editor-content .docv2-callout-error {
+.doc-editor-content .doc-callout-error {
   border-left-color: red;
 }
-.docv2-editor-content .docv2-callout-success {
+.doc-editor-content .doc-callout-success {
   border-left-color: green;
 }
-.docv2-editor-content .docv2-callout-note,
-.docv2-editor-content .docv2-callout-custom {
+.doc-editor-content .doc-callout-note,
+.doc-editor-content .doc-callout-custom {
   border-left-color: var(--line-strong);
 }
-.docv2-callout-header {
+.doc-callout-header {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
 }
-.docv2-callout-header select {
+.doc-callout-header select {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg);
@@ -3804,9 +3804,9 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg-muted);
   font-size: 11.5px;
 }
-.docv2-callout-header input,
-.docv2-toggle-header input,
-.docv2-mention input {
+.doc-callout-header input,
+.doc-toggle-header input,
+.doc-mention input {
   border: 0;
   border-bottom: 1px solid transparent;
   background: transparent;
@@ -3814,37 +3814,37 @@ mark.viewer-comment-mark-resolved {
   font: inherit;
   min-width: 0;
 }
-.docv2-callout-header input {
+.doc-callout-header input {
   flex: 1 1 auto;
   font-weight: 600;
 }
-.docv2-callout-header input:focus,
-.docv2-toggle-header input:focus,
-.docv2-mention input:focus {
+.doc-callout-header input:focus,
+.doc-toggle-header input:focus,
+.doc-mention input:focus {
   border-bottom-color: var(--accent);
   outline: none;
 }
-.docv2-callout-body > :first-child,
-.docv2-toggle-content > :first-child {
+.doc-callout-body > :first-child,
+.doc-toggle-content > :first-child {
   margin-top: 0;
 }
-.docv2-callout-body > :last-child,
-.docv2-toggle-content > :last-child {
+.doc-callout-body > :last-child,
+.doc-toggle-content > :last-child {
   margin-bottom: 0;
 }
-.docv2-editor-content .docv2-toggle {
+.doc-editor-content .doc-toggle {
   margin: 0 0 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   padding: 8px 12px;
 }
-.docv2-toggle-header {
+.doc-toggle-header {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.docv2-toggle-header button {
+.doc-toggle-header button {
   display: inline-flex;
   width: 22px;
   height: 22px;
@@ -3856,30 +3856,30 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg-muted);
   cursor: pointer;
 }
-.docv2-toggle-header button:hover {
+.doc-toggle-header button:hover {
   background: var(--surface-3);
   color: var(--fg);
 }
-.docv2-toggle-header input {
+.doc-toggle-header input {
   flex: 1 1 auto;
   font-weight: 600;
 }
-.docv2-toggle-content {
+.doc-toggle-content {
   margin-top: 6px;
 }
-.docv2-editor-content .docv2-toggle[data-open="false"] .docv2-toggle-content {
+.doc-editor-content .doc-toggle[data-open="false"] .doc-toggle-content {
   display: none;
 }
-.docv2-date,
-.docv2-mention,
-.docv2-local-select {
+.doc-date,
+.doc-mention,
+.doc-local-select {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   vertical-align: baseline;
 }
-.docv2-date input,
-.docv2-local-select select {
+.doc-date input,
+.doc-local-select select {
   border: 0;
   border-bottom: 1px dotted var(--line-strong);
   background: transparent;
@@ -3887,56 +3887,56 @@ mark.viewer-comment-mark-resolved {
   font: inherit;
   font-size: 0.92em;
 }
-.docv2-mention {
+.doc-mention {
   border-radius: 5px;
   background: var(--surface-2);
   padding: 0 5px;
   font-weight: 600;
 }
-.docv2-mention input {
+.doc-mention input {
   width: auto;
   max-width: 180px;
 }
-.docv2-comments-panel {
+.doc-comments-panel {
   right: 12px;
   max-width: 90vw;
 }
-.docv2-comments-panel.is-beside-side-panel {
+.doc-comments-panel.is-beside-side-panel {
   right: calc(min(310px, 46vw) + 12px);
   max-width: calc(100vw - min(310px, 46vw) - 36px);
 }
-.docv2-source-hint {
+.doc-source-hint {
   margin: 0;
   color: var(--fg-muted);
   font-size: 12px;
 }
-.docv2-suggestion-mark {
+.doc-suggestion-mark {
   border-left: 3px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
-.docv2-suggestion-mark.is-diverged {
+.doc-suggestion-mark.is-diverged {
   border-left-color: var(--danger, #c0392b);
 }
-.docv2-suggestion-text {
+.doc-suggestion-text {
   border-radius: 3px;
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   text-decoration: underline dotted;
 }
-.docv2-suggestion-text.is-diverged {
+.doc-suggestion-text.is-diverged {
   background: color-mix(in srgb, var(--danger, #c0392b) 18%, transparent);
 }
-.docv2-comment-mark {
+.doc-comment-mark {
   border-radius: 2px;
   background: color-mix(in srgb, var(--warning, #d9a441) 28%, transparent);
   text-decoration: underline;
   text-decoration-style: wavy;
   text-underline-offset: 2px;
 }
-.docv2-comment-mark-block {
+.doc-comment-mark-block {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warning, #d9a441) 80%, transparent);
   background: color-mix(in srgb, var(--warning, #d9a441) 8%, transparent);
 }
-.docv2-table-totals {
+.doc-table-totals {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -3947,21 +3947,21 @@ mark.viewer-comment-mark-resolved {
   font-size: 12px;
   font-weight: 600;
 }
-.docv2-table-total[data-aggregate-error] {
+.doc-table-total[data-aggregate-error] {
   color: var(--danger-text, #c0392b);
 }
-.docv2-presence-group[hidden] {
+.doc-presence-group[hidden] {
   display: none;
 }
-.docv2-search-match {
+.doc-search-match {
   border-radius: 2px;
   background: color-mix(in srgb, var(--warning, #d9a441) 35%, transparent);
 }
-.docv2-search-match.is-active {
+.doc-search-match.is-active {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
   outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
 }
-.docv2-remote-cursor {
+.doc-remote-cursor {
   display: inline-block;
   width: 2px;
   height: 1.15em;
@@ -3969,56 +3969,56 @@ mark.viewer-comment-mark-resolved {
   vertical-align: text-bottom;
   border-radius: 1px;
 }
-.docv2-remote-selection {
+.doc-remote-selection {
   border-radius: 2px;
 }
 
 @media (max-width: 900px) {
-  .docv2-shell-header {
+  .doc-shell-header {
     gap: 6px;
     padding-left: 8px;
     padding-right: 8px;
   }
-  .docv2-header-actions {
+  .doc-header-actions {
     gap: 4px;
   }
-  .docv2-role-badge {
+  .doc-role-badge {
     display: none;
   }
-  .docv2-status-group {
+  .doc-status-group {
     gap: 4px;
     padding: 4px 6px;
   }
-  .docv2-editor-content table {
+  .doc-editor-content table {
     display: block;
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
-  .docv2-editor-content th,
-  .docv2-editor-content td {
+  .doc-editor-content th,
+  .doc-editor-content td {
     min-width: 110px;
   }
 }
 
 @media (max-width: 640px) {
-  .docv2-stage {
+  .doc-stage {
     padding-left: 68px;
     padding-right: 12px;
   }
-  .docv2-gutter {
+  .doc-gutter {
     left: 4px;
   }
-  .docv2-status-group {
+  .doc-status-group {
     padding: 4px 5px;
   }
-  .docv2-mode-desktop {
+  .doc-mode-desktop {
     display: none;
   }
-  .docv2-mode-mobile {
+  .doc-mode-mobile {
     display: block;
   }
-  .docv2-toolbar-insert {
+  .doc-toolbar-insert {
     order: -1;
     position: sticky;
     left: 0;
@@ -4028,7 +4028,7 @@ mark.viewer-comment-mark-resolved {
     background: var(--bg);
     box-shadow: 4px 0 8px -6px var(--line-strong);
   }
-  .docv2-selection-bar {
+  .doc-selection-bar {
     position: fixed;
     right: 0;
     bottom: 0;
@@ -4041,35 +4041,35 @@ mark.viewer-comment-mark-resolved {
     padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
     box-shadow: 0 -8px 24px rgb(0 0 0 / 18%);
   }
-  .docv2-slash-menu {
+  .doc-slash-menu {
     width: min(230px, calc(100vw - 24px));
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .docv2-back-link,
-  .docv2-mode-button,
-  .docv2-primary-button,
-  .docv2-secondary-button,
-  .docv2-gutter-button {
+  .doc-back-link,
+  .doc-mode-button,
+  .doc-primary-button,
+  .doc-secondary-button,
+  .doc-gutter-button {
     transition: none;
   }
 }
 
-/* Doc v2 table data, calculations and paste */
-.docv2-cell-formula > *:not(.docv2-formula-value) {
+/* Doc table data, calculations and paste */
+.doc-cell-formula > *:not(.doc-formula-value) {
   display: none;
 }
-.docv2-formula-value {
+.doc-formula-value {
   display: inline-block;
   min-width: 1ch;
   color: var(--fg);
   font-variant-numeric: tabular-nums;
 }
-.docv2-cell-error {
+.doc-cell-error {
   outline: 1px solid var(--danger-text);
   outline-offset: -1px;
 }
-.docv2-table-panel {
+.doc-table-panel {
   position: fixed;
   top: 56px;
   right: 12px;
@@ -4087,25 +4087,25 @@ mark.viewer-comment-mark-resolved {
   box-shadow: var(--shadow-pop);
   color: var(--fg);
 }
-.docv2-table-panel-header {
+.doc-table-panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-.docv2-table-panel-header h2 {
+.doc-table-panel-header h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
 }
-.docv2-table-panel-section {
+.doc-table-panel-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
   border-top: 1px solid var(--line);
   padding-top: 10px;
 }
-.docv2-table-panel-section h3 {
+.doc-table-panel-section h3 {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
@@ -4113,11 +4113,11 @@ mark.viewer-comment-mark-resolved {
   text-transform: uppercase;
   color: var(--fg-subtle);
 }
-.docv2-table-panel-columns {
+.doc-table-panel-columns {
   display: grid;
   gap: 8px;
 }
-.docv2-table-panel-column {
+.doc-table-panel-column {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 8px;
@@ -4125,7 +4125,7 @@ mark.viewer-comment-mark-resolved {
   border-radius: 10px;
   padding: 8px;
 }
-.docv2-table-panel-field {
+.doc-table-panel-field {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -4133,9 +4133,9 @@ mark.viewer-comment-mark-resolved {
   font-size: 12px;
   color: var(--fg-muted);
 }
-.docv2-table-panel-field input,
-.docv2-table-panel-field select,
-.docv2-table-panel-field textarea {
+.doc-table-panel-field input,
+.doc-table-panel-field select,
+.doc-table-panel-field textarea {
   min-width: 0;
   border: 1px solid var(--line-strong);
   border-radius: 7px;
@@ -4144,21 +4144,21 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   font-size: 12px;
 }
-.docv2-table-panel-filters,
-.docv2-table-panel-sort {
+.doc-table-panel-filters,
+.doc-table-panel-sort {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: flex-end;
 }
-.docv2-table-panel-filter {
+.doc-table-panel-filter {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
-.docv2-table-panel-filter select,
-.docv2-table-panel-filter input {
+.doc-table-panel-filter select,
+.doc-table-panel-filter input {
   border: 1px solid var(--line-strong);
   border-radius: 7px;
   background: var(--bg);
@@ -4166,49 +4166,49 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   font-size: 12px;
 }
-.docv2-table-panel-error,
-.docv2-table-panel-cell-error {
+.doc-table-panel-error,
+.doc-table-panel-cell-error {
   color: var(--danger-text);
   font-size: 12px;
 }
-.docv2-table-panel-errors {
+.doc-table-panel-errors {
   border: 1px solid var(--danger-text);
   border-radius: 10px;
   padding: 8px 10px;
   font-size: 12px;
 }
-.docv2-table-panel-errors h3 {
+.doc-table-panel-errors h3 {
   margin: 0 0 4px;
   font-size: 12px;
 }
-.docv2-table-panel-errors ul {
+.doc-table-panel-errors ul {
   margin: 0;
   padding-left: 18px;
 }
-.docv2-table-panel-note {
+.doc-table-panel-note {
   margin: 0;
   font-size: 12px;
   color: var(--fg-muted);
 }
-.docv2-table-panel-grid-wrap {
+.doc-table-panel-grid-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.docv2-table-panel-grid {
+.doc-table-panel-grid {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
 }
-.docv2-table-panel-grid th,
-.docv2-table-panel-grid td {
+.doc-table-panel-grid th,
+.doc-table-panel-grid td {
   border-bottom: 1px solid var(--line);
   padding: 4px 6px;
   text-align: left;
   vertical-align: top;
 }
-.docv2-table-panel-grid input[type="text"],
-.docv2-table-panel-grid input[type="date"] {
+.doc-table-panel-grid input[type="text"],
+.doc-table-panel-grid input[type="date"] {
   width: 100%;
   min-width: 72px;
   border: 1px solid var(--line);
@@ -4218,61 +4218,61 @@ mark.viewer-comment-mark-resolved {
   color: var(--fg);
   font-size: 12px;
 }
-.docv2-table-panel-grid tfoot th,
-.docv2-table-panel-grid tfoot td {
+.doc-table-panel-grid tfoot th,
+.doc-table-panel-grid tfoot td {
   background: var(--surface-2);
   font-weight: 600;
 }
-.docv2-table-total-label {
+.doc-table-total-label {
   margin-right: 6px;
 }
-.docv2-table-panel-covered {
+.doc-table-panel-covered {
   background: var(--surface-3);
 }
 
-/* Docs v2 image and alignment controls */
-.docv2-editor-content .doc-align-center {
+/* Docs image and alignment controls */
+.doc-editor-content .doc-align-center {
   text-align: center;
 }
-.docv2-editor-content .doc-align-right {
+.doc-editor-content .doc-align-right {
   text-align: right;
 }
-.docv2-editor-content figure.docv2-image-node {
+.doc-editor-content figure.doc-image-node {
   position: relative;
   display: block;
   margin: 0 0 16px;
   padding: 0;
   text-align: left;
 }
-.docv2-editor-content figure.docv2-image-node[data-alignment="center"] {
+.doc-editor-content figure.doc-image-node[data-alignment="center"] {
   text-align: center;
 }
-.docv2-editor-content figure.docv2-image-node[data-alignment="right"] {
+.doc-editor-content figure.doc-image-node[data-alignment="right"] {
   text-align: right;
 }
-.docv2-editor-content figure.docv2-image-node .docv2-image-frame {
+.doc-editor-content figure.doc-image-node .doc-image-frame {
   position: relative;
   display: inline-block;
   max-width: 100%;
   border-radius: 8px;
   line-height: 0;
 }
-.docv2-editor-content figure.docv2-image-node.is-selected .docv2-image-frame,
-.docv2-editor-content figure.docv2-image-node.ProseMirror-selectednode .docv2-image-frame {
+.doc-editor-content figure.doc-image-node.is-selected .doc-image-frame,
+.doc-editor-content figure.doc-image-node.ProseMirror-selectednode .doc-image-frame {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.docv2-image-anchor {
+.doc-image-anchor {
   display: block;
   line-height: 0;
 }
-.docv2-image-frame img {
+.doc-image-frame img {
   display: block;
   max-width: 100%;
   height: auto;
   border-radius: 8px;
 }
-.docv2-image-missing {
+.doc-image-missing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4285,12 +4285,12 @@ mark.viewer-comment-mark-resolved {
   font-size: 12.5px;
   color: var(--fg-muted);
 }
-.docv2-image-caption {
+.doc-image-caption {
   margin-top: 6px;
   font-size: 12px;
   color: var(--fg-subtle);
 }
-.docv2-image-resize-handle {
+.doc-image-resize-handle {
   position: absolute;
   right: -7px;
   bottom: -7px;
@@ -4302,14 +4302,14 @@ mark.viewer-comment-mark-resolved {
   cursor: nwse-resize;
   touch-action: none;
 }
-.docv2-image-resize-handle:focus-visible {
+.doc-image-resize-handle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.ProseMirror[contenteditable="false"] .docv2-image-resize-handle {
+.ProseMirror[contenteditable="false"] .doc-image-resize-handle {
   display: none;
 }
-.docv2-image-panel {
+.doc-image-panel {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -4317,13 +4317,13 @@ mark.viewer-comment-mark-resolved {
   background: var(--surface);
   padding: 10px 12px;
 }
-.docv2-image-panel-head {
+.doc-image-panel-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
-.docv2-image-panel-thumb {
+.doc-image-panel-thumb {
   width: 48px;
   height: 48px;
   object-fit: cover;
@@ -4331,22 +4331,22 @@ mark.viewer-comment-mark-resolved {
   border: 1px solid var(--line);
   background: var(--bg);
 }
-.docv2-image-panel-fields {
+.doc-image-panel-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px 10px;
 }
-.docv2-image-panel-field,
-.docv2-image-dialog-field {
+.doc-image-panel-field,
+.doc-image-dialog-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 11.5px;
   color: var(--fg-muted);
 }
-.docv2-image-panel-field input,
-.docv2-image-dialog-field input,
-.docv2-image-dialog-field select {
+.doc-image-panel-field input,
+.doc-image-dialog-field input,
+.doc-image-dialog-field select {
   min-height: 32px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -4355,20 +4355,20 @@ mark.viewer-comment-mark-resolved {
   font-size: 13px;
   color: var(--fg);
 }
-.docv2-image-panel-actions,
-.docv2-image-dialog-actions {
+.doc-image-panel-actions,
+.doc-image-dialog-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
-.docv2-image-panel-error,
-.docv2-image-dialog-error {
+.doc-image-panel-error,
+.doc-image-dialog-error {
   margin: 0;
   font-size: 12px;
   color: var(--danger-text, #b42318);
 }
-.docv2-image-dialog-backdrop {
+.doc-image-dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 70;
@@ -4377,7 +4377,7 @@ mark.viewer-comment-mark-resolved {
   justify-content: center;
   background: color-mix(in srgb, var(--bg) 72%, transparent);
 }
-.docv2-image-dialog {
+.doc-image-dialog {
   display: flex;
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
@@ -4390,22 +4390,22 @@ mark.viewer-comment-mark-resolved {
   padding: 16px;
   box-shadow: var(--shadow-pop);
 }
-.docv2-image-dialog-title {
+.doc-image-dialog-title {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
 }
-.docv2-image-source-group {
+.doc-image-source-group {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.docv2-image-source-group .is-active {
+.doc-image-source-group .is-active {
   border-color: var(--accent);
   color: var(--accent-text);
 }
-.docv2-image-dialog-status {
+.doc-image-dialog-status {
   font-size: 11.5px;
   color: var(--fg-subtle);
 }

@@ -15,7 +15,7 @@ GUI needs a real OpenCode session.
 - `plugin-skills` regenerates the harness copies of the canonical skills and refuses drift.
 - `plugin-parity` proves the plugin's tool surface matches the MCP tools it mirrors.
 - `plugin-rest` runs the plugin's own REST client against a live instance with an API token.
-- `plugin-doc-v2` exposes `document_v2_read` and `document_v2_apply` over the same REST routes,
+- `plugin-doc` exposes `document_read` and `document_apply` over the same REST routes,
   reads a synthetic format 2 draft, writes through the authorized room transport and replays the
   same key without duplicating the draft.
 - `plugin-gui` is the in-OpenCode panel; covered by unit tests, not by this driver.
@@ -55,23 +55,23 @@ Preconditions:
   `viewer link resolves to artifact, revision, page and artboard`) pass and the script prints
   `smoke-plugin-parity: all steps passed`.
 
-- **Live Docs v2 REST client.** Create the synthetic fixture with
-  `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs`, then run:
+- **Live Docs REST client.** Create the synthetic fixture with
+  `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, then run:
 
   ```sh
   source .runtime/verify/env.sh
   ARTIFLOW_URL=$ARTIFLOW_API_ORIGIN ARTIFLOW_TOKEN=$(node scripts/verify-dashboard.mjs token) \
     ARTIFLOW_ARTIFACT=$(node scripts/verify-dashboard.mjs id "Canvas boards") \
-    ARTIFLOW_DOC_V2=$(node scripts/verify-dashboard.mjs id "Synthetic Docs v2") \
+    ARTIFLOW_DOC_V2=$(node scripts/verify-dashboard.mjs id "Synthetic Docs") \
     node scripts/smoke-plugin-parity.mjs
   ```
 
   The two extra steps (`docs v2 read returns structured outline with version and digest`,
   `docs v2 write persists through the authorized room transport and replays once`) pass and the
   script prints `smoke-plugin-parity: all steps passed`. The write mutates only the synthetic
-  fixture; re-run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` afterwards to restore
+  fixture; re-run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` afterwards to restore
   it. The plugin tool surface and schemas are also checked by
-  `node --test test/opencode-plugin-doc-v2.test.ts test/opencode-plugin-parity.test.ts`; the
+  `node --test test/opencode-plugin-doc.test.ts test/opencode-plugin-parity.test.ts`; the
   fail-closed deployment without a transport is covered by the MCP and disposable Postgres suites.
 
 - **Token for the plugin.** `node scripts/verify-dashboard.mjs token` prints an access token for the

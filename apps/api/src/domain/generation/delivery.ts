@@ -313,7 +313,7 @@ const usablePendingIds = (session: GenerationSessionRecord, livePendingIds?: Rea
   session.reservations
     .filter((reservation) => {
       if (reservation.state !== "pending") return false;
-      if (session.kind === "markdown" && livePendingIds !== undefined) return livePendingIds.has(reservation.id);
+      if (session.kind === "doc" && livePendingIds !== undefined) return livePendingIds.has(reservation.id);
       return true;
     })
     .map((reservation) => reservation.id);
@@ -337,9 +337,9 @@ const currentDraftSeq = async (ports: GenerationDeliveryPorts, artifactId: strin
 const readPlan = (value: unknown): DeliveryProjectionPlan | null => {
   if (!isRecord(value)) return null;
   const plan = value as Record<string, unknown>;
-  if (plan.kind !== "markdown" && plan.kind !== "canvas") return null;
+  if (plan.kind !== "doc" && plan.kind !== "canvas") return null;
   if (!Array.isArray(plan.reservationIds) || !Array.isArray(plan.ops) || !isRecord(plan.draft)) return null;
-  if (plan.kind === "markdown" && !Array.isArray((plan.draft as Record<string, unknown>).blocks)) return null;
+  if (plan.kind === "doc" && !Array.isArray((plan.draft as Record<string, unknown>).blocks)) return null;
   if (plan.kind === "canvas" && !Array.isArray((plan.draft as Record<string, unknown>).frames)) return null;
   if (plan.realMintedIds !== undefined && !Array.isArray(plan.realMintedIds)) return null;
   return value as DeliveryProjectionPlan;
@@ -379,10 +379,10 @@ const projectStoredShareable = (
   stored: StoredResult,
 ): { ok: true; shareable: GenerationShareable } | { ok: false; failure: GenerationFailure } => {
   const plan = stored.plan;
-  if (plan.kind === "markdown") {
+  if (plan.kind === "doc") {
     if (!("blocks" in plan.draft)) return { ok: false, failure: generationFailure("error", "batch_plan_invalid") };
     const projection = projectGenerationShareable({
-      kind: "markdown",
+      kind: "doc",
       shareable: current.shareable,
       shareableSeq: current.shareableSeq,
       draft: { blocks: plan.draft.blocks },
@@ -521,7 +521,7 @@ const successValueOf = async (input: {
     stored: true as const,
     generation,
   };
-  if (input.kind === "markdown")
+  if (input.kind === "doc")
     return generationOk({
       ...base,
       blocks: input.stored.content.blocks ?? [],
@@ -642,7 +642,7 @@ const persistRecoveredBatch = async (input: {
   stored: StoredResult;
   contentSeq: number;
   now: Date;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
 }): Promise<GenerationDeliveryResult | null> => {
   let recorded = false;
   try {
@@ -659,7 +659,7 @@ const persistRecoveredBatch = async (input: {
       retryable: true,
       generation: snapshotOfSession(input.session),
       remaining:
-        input.kind === "markdown" ? await usableRemaining(input.ports, input.session) : usablePendingIds(input.session),
+        input.kind === "doc" ? await usableRemaining(input.ports, input.session) : usablePendingIds(input.session),
     });
   }
   if (!recorded)
@@ -667,7 +667,7 @@ const persistRecoveredBatch = async (input: {
       retryable: true,
       generation: snapshotOfSession(input.session),
       remaining:
-        input.kind === "markdown" ? await usableRemaining(input.ports, input.session) : usablePendingIds(input.session),
+        input.kind === "doc" ? await usableRemaining(input.ports, input.session) : usablePendingIds(input.session),
     });
   return null;
 };
@@ -689,7 +689,7 @@ const recoverPendingMarkdown = async (params: {
   const { ports, input, session, existing, payloadDigest, now } = params;
   const remaining = await usableRemaining(ports, session);
   const context = readPendingContext(existing.result);
-  if (context === null || context.plan.kind !== "markdown")
+  if (context === null || context.plan.kind !== "doc")
     return recoveryFailure("batch_recovery_unresolved", session, remaining);
   if (context.plan.reservationIds.length !== context.delivery.completedReservationIds.length)
     return recoveryFailure("batch_recovery_unresolved", session, remaining);
@@ -751,13 +751,13 @@ const recoverPendingMarkdown = async (params: {
     stored,
     contentSeq: recorded.seq,
     now,
-    kind: "markdown",
+    kind: "doc",
   });
   if (incomplete !== null) return incomplete;
   return completeStoredDelivery({
     ports,
     input,
-    kind: "markdown",
+    kind: "doc",
     session,
     stored,
     contentSeq: recorded.seq,
@@ -886,7 +886,7 @@ const handleExistingMarkdown = async (params: {
     return completeStoredDelivery({
       ports,
       input,
-      kind: "markdown",
+      kind: "doc",
       session,
       stored,
       contentSeq,
@@ -900,7 +900,7 @@ const handleExistingMarkdown = async (params: {
     })) ?? session;
   return successValueOf({
     ports,
-    kind: "markdown",
+    kind: "doc",
     artifactId: input.artifactId,
     tabId: input.tabId,
     baseSeq: input.baseSeq,
@@ -1002,7 +1002,7 @@ export async function deliverGenerationDocument(
     ownerId: input.ownerId,
   });
   if (session === null) return { mode: "historical" };
-  if (session.kind !== "markdown")
+  if (session.kind !== "doc")
     return deliveryFailure("validation", "generation_kind_mismatch", {
       generation: snapshotOfSession(session),
     });
@@ -1016,7 +1016,7 @@ export async function deliverGenerationDocument(
       remaining: await usableRemaining(ports, session),
     });
   const payloadDigest = batchDigestOf({
-    kind: "markdown",
+    kind: "doc",
     artifactId: input.artifactId,
     tabId: input.tabId,
     sessionId: session.id,
@@ -1176,7 +1176,7 @@ export async function deliverGenerationDocument(
     }
   }
   const projection = projectGenerationShareable({
-    kind: "markdown",
+    kind: "doc",
     shareable: session.shareable,
     shareableSeq: session.shareableSeq,
     draft: { blocks: liveRows.map((row) => ({ blockId: row.blockId, hash: row.hash, rev: row.rev })) },
@@ -1184,7 +1184,7 @@ export async function deliverGenerationDocument(
   });
   if (!projection.ok) return failureFromGenerationFailure(projection, session, remainingAfter);
   const deliveryPlan: DeliveryProjectionPlan = {
-    kind: "markdown",
+    kind: "doc",
     reservationIds: completedIds,
     ops: resolvedOps,
     draft: { blocks: targetDraftBlocks },
@@ -1198,7 +1198,7 @@ export async function deliverGenerationDocument(
     sessionId: session.id,
     artifactId: input.artifactId,
     tabId: input.tabId,
-    kind: "markdown",
+    kind: "doc",
     key: input.idempotencyKey,
     payloadDigest,
     result: { plan: deliveryPlan, delivery: deliveryMeta },
@@ -1284,7 +1284,7 @@ export async function deliverGenerationDocument(
   return completeStoredDelivery({
     ports,
     input,
-    kind: "markdown",
+    kind: "doc",
     session,
     stored,
     contentSeq: applied.value.seq,

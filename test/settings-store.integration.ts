@@ -222,7 +222,6 @@ integration("the first boot seeds access.methods from a provider pair and encryp
   assert.equal(stored?.revision, 1);
   assert.equal(stored?.value.password.enabled, true);
   assert.deepEqual(stored?.value.providers.google, {
-    enabled: true,
     clientId: "google-client-id",
     secretName: providerSecretName("google"),
   });

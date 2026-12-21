@@ -9,16 +9,15 @@ import {
   readVersionedDocument,
   type VersionedDocumentContent,
 } from "@artiflow/domain/doc-readers";
-import { canonicalDocV2Bytes, validateDocV2State, type DocV2BlockNode, type DocV2State } from "@artiflow/domain/doc-v2";
-import { withoutPendingBlocks } from "@artiflow/domain/document-export";
-import { projectDocV2Shareable } from "../domain/generation/doc-v2.ts";
+import { canonicalDocBytes, validateDocState, type DocBlockNode, type DocState } from "@artiflow/domain/doc";
+import { projectDocShareable } from "../domain/generation/doc.ts";
 import type { GenerationReservation } from "../domain/generation/model.ts";
 import {
-  docV2ProvenanceRootsOf,
-  normalizeDocV2Provenance,
-  type DocV2Provenance,
-} from "../domain/documents/doc-v2-provenance.ts";
-import { rendersInlineMarkdown } from "@artiflow/domain/kinds";
+  docProvenanceRootsOf,
+  normalizeDocProvenance,
+  type DocProvenance,
+} from "../domain/documents/doc-provenance.ts";
+import { rendersDoc } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
 import {
@@ -112,15 +111,15 @@ export type PublicLinkRow = {
   draftSeq?: number | null;
 };
 
-export type PreviewDocV2Override = {
-  tabs: Record<string, DocV2State>;
+export type PreviewDocOverride = {
+  tabs: Record<string, DocState>;
   label: string;
   createdAt: Date | null;
 };
 
 export type NormalizedLink = {
   row: PublicLinkRow;
-  previewDocV2?: PreviewDocV2Override | null;
+  previewDoc?: PreviewDocOverride | null;
   artifactId: string;
   ownerId: string | null;
   title: string | null;
@@ -182,7 +181,7 @@ export function normalizedLinkOf(row: PublicLinkRow): NormalizedLink {
     artifactId: row.artifactId ?? "",
     ownerId: row.ownerId ?? null,
     title: pinnedTitle ?? row.title ?? null,
-    kind: row.kind ?? "markdown",
+    kind: row.kind ?? "doc",
     showComments: row.showComments === true,
     downloads: row.downloads === true,
     showGeneration: row.showGeneration !== false,
@@ -418,7 +417,7 @@ export async function readPublicGenerationSession(
   }
 }
 
-export async function readDocV2Provenance(db: AppDb, artifactId: string, tabId: string): Promise<DocV2Provenance> {
+export async function readDocProvenance(db: AppDb, artifactId: string, tabId: string): Promise<DocProvenance> {
   try {
     const rows = await db
       .select({ provenance: documentDrafts.provenance })
@@ -426,19 +425,19 @@ export async function readDocV2Provenance(db: AppDb, artifactId: string, tabId: 
       .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
       .limit(1);
     const value = Array.isArray(rows) ? (rows[0] as { provenance?: unknown } | undefined)?.provenance : undefined;
-    return normalizeDocV2Provenance(value);
+    return normalizeDocProvenance(value);
   } catch {
-    return normalizeDocV2Provenance(undefined);
+    return normalizeDocProvenance(undefined);
   }
 }
 
-const normalizeDocV2ForPublic = (doc: unknown, reservations: readonly GenerationReservation[]): DocV2State | null => {
-  const validated = validateDocV2State({ formatVersion: 2, kind: "doc", doc });
+const normalizeDocForPublic = (doc: unknown, reservations: readonly GenerationReservation[]): DocState | null => {
+  const validated = validateDocState({ formatVersion: 2, kind: "doc", doc });
   if (!validated.ok) return null;
-  const projected = projectDocV2Shareable({ state: validated.value, reservations });
+  const projected = projectDocShareable({ state: validated.value, reservations });
   if (!projected.ok) return null;
-  const stripped = stripPendingDocV2(projected.value.doc);
-  const checked = validateDocV2State({ formatVersion: 2, kind: "doc", doc: stripped });
+  const stripped = stripPendingDoc(projected.value.doc);
+  const checked = validateDocState({ formatVersion: 2, kind: "doc", doc: stripped });
   return checked.ok ? checked.value : null;
 };
 
@@ -449,7 +448,7 @@ const textOfNode = (node: unknown): string => {
   return node.content.map(textOfNode).join("");
 };
 
-const stripPendingDocV2 = (doc: { content?: readonly DocV2BlockNode[] }): Record<string, unknown> => {
+const stripPendingDoc = (doc: { content?: readonly DocBlockNode[] }): Record<string, unknown> => {
   const walk = (node: Record<string, unknown>): Record<string, unknown> => {
     const copy: Record<string, unknown> = { ...node };
     if (Array.isArray(node.content)) {
@@ -468,22 +467,21 @@ const stripPendingDocV2 = (doc: { content?: readonly DocV2BlockNode[] }): Record
 };
 
 export const publicDocumentOf = (
-  content: VersionedDocumentContent,
+  content: DocState,
   reservations: readonly GenerationReservation[],
-): VersionedDocumentContent | null => {
-  if (content.formatVersion === 1) return { formatVersion: 1, text: withoutPendingBlocks(content.text) };
-  const projected = normalizeDocV2ForPublic(content.doc, reservations);
+): DocState | null => {
+  const projected = normalizeDocForPublic(content.doc, reservations);
   return projected === null ? null : projected;
 };
 
 export type PublicGenerationPublishedContent = {
-  identities: ReadonlyMap<string, DocV2BlockNode>;
+  identities: ReadonlyMap<string, DocBlockNode>;
 };
 
 export type PublicGenerationProjectionContext = {
   reservations: readonly GenerationReservation[];
   shareable: unknown;
-  provenance?: DocV2Provenance;
+  provenance?: DocProvenance;
   published?: PublicGenerationPublishedContent | null;
 };
 
@@ -499,13 +497,13 @@ const topLevelNodeIdOf = (node: unknown): string | null => {
   return node.attrs.nodeId;
 };
 
-const projectPublicGenerationDocV2 = (
-  draft: DocV2State,
+const projectPublicGenerationDoc = (
+  draft: DocState,
   context: PublicGenerationProjectionContext,
-): DocV2State | null => {
+): DocState | null => {
   const shareable = context.shareable;
   if (!isRecord(shareable) || shareable.formatVersion !== 2 || !isRecord(shareable.doc)) return null;
-  const manifest = validateDocV2State({ formatVersion: 2, kind: "doc", doc: shareable.doc });
+  const manifest = validateDocState({ formatVersion: 2, kind: "doc", doc: shareable.doc });
   if (!manifest.ok) return null;
   const authorized = new Set<string>();
   collectBlockNodeIds(manifest.value.doc, authorized);
@@ -515,11 +513,11 @@ const projectPublicGenerationDocV2 = (
     else blocked.add(reservation.id);
   }
   const published = context.published?.identities ?? null;
-  const content: DocV2BlockNode[] = [];
+  const content: DocBlockNode[] = [];
   for (const node of draft.doc.content) {
     const nodeId = topLevelNodeIdOf(node);
     if (nodeId === null) return null;
-    const roots = docV2ProvenanceRootsOf(context.provenance, nodeId);
+    const roots = docProvenanceRootsOf(context.provenance, nodeId);
     if (!blocked.has(nodeId) && roots.every((root) => authorized.has(root) && !blocked.has(root))) {
       content.push(node);
       continue;
@@ -527,49 +525,17 @@ const projectPublicGenerationDocV2 = (
     const publishedNode = published?.get(nodeId);
     if (publishedNode !== undefined) content.push(publishedNode);
   }
-  const stripped = stripPendingDocV2({ content });
-  const checked = validateDocV2State({ formatVersion: 2, kind: "doc", doc: stripped });
+  const stripped = stripPendingDoc({ content });
+  const checked = validateDocState({ formatVersion: 2, kind: "doc", doc: stripped });
   return checked.ok ? checked.value : null;
 };
 
-const projectPublicGenerationDocV1 = (
-  draft: { formatVersion: 1; text: string },
-  context: PublicGenerationProjectionContext,
-  blocks: readonly BlockRecord[] | null,
-): VersionedDocumentContent | null => {
-  const shareable = context.shareable;
-  if (!isRecord(shareable) || !Array.isArray(shareable.blocks) || blocks === null) return null;
-  const authorized = new Set<string>();
-  for (const entry of shareable.blocks) {
-    if (!isRecord(entry) || typeof entry.blockId !== "string") return null;
-    if (entry.kind !== "pending") authorized.add(entry.blockId);
-  }
-  const blocked = new Set<string>();
-  for (const reservation of context.reservations) {
-    if (reservation.state === "completed") authorized.add(reservation.id);
-    else blocked.add(reservation.id);
-  }
-  const lines = draft.text.split("\n");
-  const rows = blocks
-    .filter((row) => (row.deletedAt ?? null) === null && authorized.has(row.blockId) && !blocked.has(row.blockId))
-    .sort((left, right) => left.ordinal - right.ordinal || left.line - right.line);
-  const parts = rows.map((row) => lines.slice(Math.max(0, row.line - 1), Math.max(row.line, row.endLine)).join("\n"));
-  const text = parts.length === 0 ? "" : `${parts.join("\n\n")}\n`;
-  return { formatVersion: 1, text };
-};
-
 export const publicGenerationDocumentOf = (
-  content: VersionedDocumentContent,
+  content: DocState,
   context: PublicGenerationProjectionContext,
-  blocks: readonly BlockRecord[] | null = null,
-): VersionedDocumentContent | null => {
-  if (content.formatVersion === 1)
-    return projectPublicGenerationDocV1({ formatVersion: 1, text: content.text }, context, blocks);
-  return projectPublicGenerationDocV2(content, context);
-};
+): DocState | null => projectPublicGenerationDoc(content, context);
 
-export const publicContentBytesOf = (content: VersionedDocumentContent): Uint8Array =>
-  content.formatVersion === 1 ? new TextEncoder().encode(content.text) : canonicalDocV2Bytes(content);
+export const publicContentBytesOf = (content: DocState): Uint8Array => canonicalDocBytes(content);
 
 export const publicContentDigestOf = (content: VersionedDocumentContent): { sha256: string; sizeBytes: number } => {
   const bytes = publicContentBytesOf(content);
@@ -597,7 +563,7 @@ const normalizeRevision = (source: {
     sizeBytes: typeof source.sizeBytes === "number" && Number.isFinite(source.sizeBytes) ? source.sizeBytes : 0,
     storageKey,
     sha256,
-    formatVersion: typeof source.formatVersion === "number" ? source.formatVersion : 1,
+    formatVersion: typeof source.formatVersion === "number" ? source.formatVersion : 2,
     createdAt: source.createdAt ?? null,
   };
 };
@@ -647,7 +613,7 @@ export type PublicTabResult =
       createdAt: Date | null;
       fromDraft: boolean;
       text?: string;
-      doc?: DocV2State;
+      doc?: DocState;
       document?: VersionedDocumentContent;
       bytes?: Uint8Array;
     }
@@ -708,10 +674,10 @@ export async function resolvePublicTab(
 ): Promise<PublicTabResult> {
   if (!tabAllowedByLink(link, tabId)) return { ok: false, reason: "not_found" };
   const kind = link.kind;
-  const markdown = rendersInlineMarkdown(kind);
-  const previewState = link.pinned ? link.previewDocV2?.tabs[tabId] : undefined;
+  const markdown = rendersDoc(kind);
+  const previewState = link.pinned ? link.previewDoc?.tabs[tabId] : undefined;
   if (previewState !== undefined) {
-    const validated = validateDocV2State(previewState, { tabId });
+    const validated = validateDocState(previewState, { tabId });
     if (!validated.ok) return { ok: false, reason: "not_found" };
     const reservations = await readGenerationPlanForTab(deps.db, link.artifactId, tabId);
     const projected = publicDocumentOf(validated.value, reservations);
@@ -729,7 +695,7 @@ export async function resolvePublicTab(
       sizeBytes: digest.sizeBytes,
       formatVersion: 2,
       storageKey: null,
-      createdAt: link.previewDocV2?.createdAt ?? null,
+      createdAt: link.previewDoc?.createdAt ?? null,
       fromDraft: false,
       doc: projected,
       document: projected,
@@ -776,27 +742,15 @@ export async function resolvePublicTab(
             : rawState;
       const decoded = stateWithVersion === null ? null : readVersionedDocument(stateWithVersion, { tabId });
       if (decoded !== null && decoded.ok) {
-        const reservations =
-          decoded.value.formatVersion === 2 ? await readGenerationPlanForTab(deps.db, link.artifactId, tabId) : [];
+        const reservations = await readGenerationPlanForTab(deps.db, link.artifactId, tabId);
         const projected =
           options.publicGeneration !== undefined
-            ? publicGenerationDocumentOf(
-                decoded.value,
-                options.publicGeneration,
-                decoded.value.formatVersion === 1 ? await readBlocksSafe(deps.documents, link.artifactId, tabId) : null,
-              )
+            ? publicGenerationDocumentOf(decoded.value, options.publicGeneration)
             : publicDocumentOf(decoded.value, reservations);
         if (projected === null && options.publicGeneration !== undefined) return { ok: false, reason: "unavailable" };
         if (projected !== null) {
           const digest = publicContentDigestOf(projected);
           const published = revision ?? (tabId === MAIN_TAB_ID ? mainPublishedFromRow(link.row) : null);
-          const parsedDraft = parseDocumentFormatVersion(projected.formatVersion, tabId);
-          if (!parsedDraft.ok)
-            return {
-              ok: false,
-              reason: "unsupported_document_version",
-              formatVersion: parsedDraft.error.formatVersion,
-            };
           return {
             ok: true,
             tabId,
@@ -811,9 +765,8 @@ export async function resolvePublicTab(
             storageKey: published?.storageKey ?? null,
             createdAt: published?.createdAt ?? null,
             fromDraft: true,
-            ...(projected.formatVersion === 1
-              ? { text: projected.text, document: projected }
-              : { doc: projected, document: projected }),
+            doc: projected,
+            document: projected,
           };
         }
       }
@@ -821,7 +774,7 @@ export async function resolvePublicTab(
   }
 
   if (revision === null) return { ok: false, reason: "not_found" };
-  const parsed = parseDocumentFormatVersion(revision.formatVersion ?? 1, tabId);
+  const parsed = parseDocumentFormatVersion(revision.formatVersion ?? 2, tabId);
   if (!parsed.ok)
     return { ok: false, reason: "unsupported_document_version", formatVersion: parsed.error.formatVersion };
 
@@ -870,8 +823,7 @@ export async function resolvePublicTab(
       return { ok: false, reason: "unsupported_document_version", formatVersion: decoded.error.formatVersion };
     return { ok: false, reason: "unavailable" };
   }
-  const reservations =
-    decoded.value.formatVersion === 2 ? await readGenerationPlanForTab(deps.db, link.artifactId, tabId) : [];
+  const reservations = await readGenerationPlanForTab(deps.db, link.artifactId, tabId);
   const projected = publicDocumentOf(decoded.value, reservations);
   if (projected === null) return { ok: false, reason: "unavailable" };
   const digest = publicContentDigestOf(projected);
@@ -889,9 +841,8 @@ export async function resolvePublicTab(
     storageKey: revision.storageKey,
     createdAt: revision.createdAt,
     fromDraft: false,
-    ...(projected.formatVersion === 1
-      ? { text: projected.text, document: projected }
-      : { doc: projected, document: projected }),
+    doc: projected,
+    document: projected,
   };
 }
 
@@ -956,7 +907,7 @@ const readPublishedGenerationContent = async (
     if (!read.ok) return null;
     const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
     if (!decoded.ok || decoded.value.formatVersion !== 2) return null;
-    const identities = new Map<string, DocV2BlockNode>();
+    const identities = new Map<string, DocBlockNode>();
     for (const node of decoded.value.doc.content) {
       const nodeId = topLevelNodeIdOf(node);
       if (nodeId === null) continue;
@@ -977,13 +928,13 @@ export async function resolvePublicLinkTab(
 ): Promise<PublicTabResult> {
   if (
     !link.pinned &&
-    rendersInlineMarkdown(link.kind) &&
+    rendersDoc(link.kind) &&
     link.row.generationKind !== null &&
     link.row.generationKind !== undefined
   ) {
     const session = await readPublicGenerationSession(deps.db, link.artifactId, tabId);
     if (session !== null) {
-      const provenance = await readDocV2Provenance(deps.db, link.artifactId, tabId);
+      const provenance = await readDocProvenance(deps.db, link.artifactId, tabId);
       const published = await readPublishedGenerationContent(deps, link, tabId);
       return resolvePublicTab(deps, link, tabId, {
         ...options,
@@ -1006,7 +957,7 @@ export const assetIdsInPublicText = (text: string, artifactId: string): Readonly
   return used;
 };
 
-export const docV2AssetDigests = (doc: DocV2State): ReadonlySet<string> => {
+export const docAssetDigests = (doc: DocState): ReadonlySet<string> => {
   const used = new Set<string>();
   const walk = (node: unknown): void => {
     if (!isRecord(node)) return;
@@ -1056,7 +1007,7 @@ export type PublicDocRenderOptions = {
   resolveImage: (image: { sha256: string }) => { kind: "authorized"; src: string } | { kind: "unavailable" };
   resolveInternalRef: (ref: { targetNodeId: string }) => { kind: "link"; href: string } | { kind: "out-of-scope" };
   resolveLink: (linkRef: { href: string }) => { kind: "link"; href?: string } | { kind: "plain" };
-  tabs: readonly { tabId: string; state: DocV2State }[];
+  tabs: readonly { tabId: string; state: DocState }[];
   allowedTabIds: readonly string[];
 };
 
@@ -1075,7 +1026,7 @@ export async function publicRenderOptionsOf(
 ): Promise<PublicDocRenderOptions> {
   const nodeOwner = new Map<string, string>();
   const assets = new Set<string>();
-  const tabs: { tabId: string; state: DocV2State }[] = [];
+  const tabs: { tabId: string; state: DocState }[] = [];
   for (const tabId of link.allowedTabs) {
     const result =
       tabId === selectedTab ? selectedResult : await resolvePublicLinkTab(deps, link, tabId, { readBytes: true });
@@ -1084,7 +1035,7 @@ export async function publicRenderOptionsOf(
     const nodeIds = new Set<string>();
     collectDocNodeIds(result.doc, nodeIds);
     for (const nodeId of nodeIds) nodeOwner.set(nodeId, tabId);
-    for (const digest of docV2AssetDigests(result.doc)) assets.add(digest);
+    for (const digest of docAssetDigests(result.doc)) assets.add(digest);
   }
   const base = hrefs.baseHref ?? `/share/${encodeURIComponent(token)}`;
   const tabHref = (owner: string): string => `${base}${base.includes("?") ? "&" : "?"}tab=${encodeURIComponent(owner)}`;

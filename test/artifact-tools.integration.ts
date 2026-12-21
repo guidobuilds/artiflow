@@ -82,14 +82,14 @@ const TOOL_NAMES = [
   "document_tab_rename",
   "document_tab_reorder",
   "document_tabs",
-  "document_v2_apply",
-  "document_v2_decide",
-  "document_v2_history",
-  "document_v2_read",
-  "document_v2_restore",
-  "document_v2_suggest",
-  "document_v2_suggestions",
-  "document_v2_version_create",
+  "document_apply",
+  "document_decide",
+  "document_history",
+  "document_read",
+  "document_restore",
+  "document_suggest",
+  "document_suggestions",
+  "document_version_create",
   "howto",
   "scene_apply",
   "scene_outline",
@@ -337,7 +337,7 @@ toolTest("artifact_generation_start over HTTP preserves identity and url without
   const idempotencyKey = `generation-start-${randomUUID()}`;
   const started = await callTool(writeToken, "artifact_generation_start", {
     title: "HTTP generation start",
-    kind: "markdown",
+    kind: "doc",
     idempotencyKey,
   });
   const startPayload = expectOk(started);
@@ -356,7 +356,7 @@ toolTest("artifact_generation_start over HTTP preserves identity and url without
   await recordRevisionKey(metadata.revisionId);
   const repeated = await callTool(writeToken, "artifact_generation_start", {
     title: "HTTP generation start",
-    kind: "markdown",
+    kind: "doc",
     idempotencyKey,
   });
   const repeatedPayload = expectOk(repeated);
@@ -521,7 +521,7 @@ toolTest("artifact_commit rejects an artifact id the dashboard cannot address", 
   assert.equal(committed.artifactId, given);
 });
 
-const commitBytes = async (bytes: Uint8Array, kind?: "markdown" | "canvas" | "deck"): Promise<ToolPayload> => {
+const commitBytes = async (bytes: Uint8Array, kind?: "doc" | "canvas" | "deck"): Promise<ToolPayload> => {
   const uploadId = `upload-${randomUUID()}`;
   assert.equal(expectOk(await startUpload(bytes, { uploadId })).uploadId, uploadId);
   await stageChunks(uploadId, bytes);
@@ -571,11 +571,11 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
 
   const doc = "# Write tool doc\n\nline two";
   const markdown = expectOk(
-    await callTool(writeToken, "artifact_write", { text: doc, kind: "markdown", title: "Write tool doc" }),
+    await callTool(writeToken, "artifact_write", { text: doc, kind: "doc", title: "Write tool doc" }),
   );
   await recordRevisionKey(markdown.revisionId);
   expectError(
-    await callTool(writeToken, "artifact_write", { text: doc, kind: "markdown", artifactId: "not-a-uuid" }),
+    await callTool(writeToken, "artifact_write", { text: doc, kind: "doc", artifactId: "not-a-uuid" }),
     "invalid_artifact_id",
   );
   const lines = expectOk(
@@ -587,7 +587,7 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
   const updated = expectOk(
     await callTool(writeToken, "artifact_write", {
       text: revised,
-      kind: "markdown",
+      kind: "doc",
       artifactId: String(markdown.artifactId),
       expectedRevisionId: String(markdown.revisionId),
     }),
@@ -598,7 +598,7 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
   expectError(
     await callTool(writeToken, "artifact_write", {
       text: revised,
-      kind: "markdown",
+      kind: "doc",
       artifactId: String(markdown.artifactId),
       expectedRevisionId: String(markdown.revisionId),
     }),
@@ -611,7 +611,7 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
   expectError(
     await callTool(writeToken, "artifact_write", {
       text,
-      kind: "markdown",
+      kind: "doc",
       artifactId: String(created.artifactId),
       expectedRevisionId: String(created.revisionId),
     }),
@@ -627,7 +627,7 @@ toolTest("artifact_write commits authored text in one call and binds the MCP App
 });
 
 toolTest("MCP comments list, add, reply and resolve roots without creating document revisions", async () => {
-  const created = await commitBytes(new TextEncoder().encode("hello\nworld"), "markdown");
+  const created = await commitBytes(new TextEncoder().encode("hello\nworld"), "doc");
   const artifactId = created.artifactId;
   assert.deepEqual(await commentsOf(artifactId), []);
   const id = expectOk(
@@ -682,7 +682,7 @@ toolTest("MCP comments list, add, reply and resolve roots without creating docum
 });
 
 toolTest("MCP comment refusals leave threads unchanged: anchors, caps, scopes, ownership and kind", async () => {
-  const created = await commitBytes(new TextEncoder().encode("hello\nworld"), "markdown");
+  const created = await commitBytes(new TextEncoder().encode("hello\nworld"), "doc");
   const artifactId = created.artifactId;
   const args = { artifactId, anchor: COMMENT_ANCHOR, body: "Root" };
   for (const [extra, error] of [
@@ -733,7 +733,7 @@ toolTest("MCP comment refusals leave threads unchanged: anchors, caps, scopes, o
       body.trim() ? "too_large" : "validation",
     );
   }
-  const other = await commitBytes(new TextEncoder().encode("other"), "markdown");
+  const other = await commitBytes(new TextEncoder().encode("other"), "doc");
   for (const name of ["artifact_reply_comment", "artifact_resolve_comment", "artifact_unresolve_comment"]) {
     expectError(
       await callTool(writeToken, name, { artifactId: other.artifactId, commentId: id, body: "Reply" }),
@@ -776,14 +776,14 @@ toolTest("a markdown commit persists kind and artifact_get_markdown reads number
   expectOk(await startUpload(bytes, { uploadId }));
   await stageChunks(uploadId, bytes);
   const created = expectOk(
-    await callTool(writeToken, "artifact_commit", { uploadId, kind: "markdown", title: "Notes" }),
+    await callTool(writeToken, "artifact_commit", { uploadId, kind: "doc", title: "Notes" }),
   );
   await recordRevisionKey(created.revisionId);
   const full = expectOk(await callTool(writeToken, "artifact_get_markdown", { artifactId: created.artifactId }));
   assert.deepEqual([full.lineCount, full.from, full.to], [6, 1, 6]);
   assert.deepEqual(full.lines, DOC.split("\n"));
   const markdownRead = expectOk(await callTool(readToken, "artifact_get", { artifactId: created.artifactId }));
-  assert.equal(markdownRead.kind, "markdown", "artifact_get reports the stored kind");
+  assert.equal(markdownRead.kind, "doc", "artifact_get reports the stored kind");
   const window = expectOk(
     await callTool(writeToken, "artifact_get_markdown", { artifactId: created.artifactId, from: 4, to: 5 }),
   );
@@ -813,7 +813,7 @@ toolTest("a markdown commit persists kind and artifact_get_markdown reads number
   expectOk(await startUpload(broken, { uploadId: brokenUpload }));
   await stageChunks(brokenUpload, broken);
   expectError(
-    await callTool(writeToken, "artifact_commit", { uploadId: brokenUpload, kind: "markdown" }),
+    await callTool(writeToken, "artifact_commit", { uploadId: brokenUpload, kind: "doc" }),
     "validation",
   );
 });
@@ -824,7 +824,7 @@ toolTest("artifact_edit_lines applies guarded patches atomically and refuses sta
   const uploadId = `upload-${randomUUID()}`;
   expectOk(await startUpload(bytes, { uploadId }));
   await stageChunks(uploadId, bytes);
-  const created = expectOk(await callTool(writeToken, "artifact_commit", { uploadId, kind: "markdown" }));
+  const created = expectOk(await callTool(writeToken, "artifact_commit", { uploadId, kind: "doc" }));
   await recordRevisionKey(created.revisionId);
   const edited = expectOk(
     await callTool(writeToken, "artifact_edit_lines", {
@@ -1472,7 +1472,7 @@ toolTest("eight concurrent MCP comments on a never-opened design all succeed and
 });
 
 toolTest("an MCP comment reloads when publication lands while the anchor loads", async () => {
-  const created = await commitBytes(new TextEncoder().encode("# Old\n\nold\n"), "markdown");
+  const created = await commitBytes(new TextEncoder().encode("# Old\n\nold\n"), "doc");
   const artifactId = String(created.artifactId);
   const oldRevision = String(created.revisionId);
   const oldKey = await revisionKeyOf(oldRevision);
@@ -1489,7 +1489,7 @@ toolTest("an MCP comment reloads when publication lands while the anchor loads",
         ownerId,
         bytes: new TextEncoder().encode("# New\n\nnew\n"),
         title: "Comments test",
-        kind: "markdown",
+        kind: "doc",
         artifactId,
         expectedRevisionId: oldRevision,
       });

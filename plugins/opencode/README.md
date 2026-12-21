@@ -47,8 +47,8 @@ are rejected.
 
 - **Tools** — `artiflow_howto`, `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`,
   `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`,
-  `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_document_v2_read`,
-  `artiflow_document_v2_apply`, `artiflow_list_comments`,
+  `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_document_read`,
+  `artiflow_document_apply`, `artiflow_list_comments`,
   `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`,
   `artiflow_unresolve_comment`, `artiflow_resolve_link`,
   `artiflow_scene_outline`, `artiflow_scene_read`, `artiflow_scene_system`,
@@ -57,7 +57,7 @@ are rejected.
   consent when needed. `artiflow_howto` serves the same rule topics as the MCP
   server's `howto` tool, written for these tool names, with every tool this
   plugin does not serve listed as unavailable at the end of the topic body.
-  `artiflow_document_v2_read` and `artiflow_document_v2_apply` address a Docs v2
+  `artiflow_document_read` and `artiflow_document_apply` address a Docs
   format 2 draft (read howto topic `structured-docs`); `artiflow_document_apply`,
   `artiflow_get_markdown` and `artiflow_edit_lines` keep working on a legacy
   format 1 Markdown draft. Each side refuses the other format with

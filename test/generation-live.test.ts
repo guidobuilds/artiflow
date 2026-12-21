@@ -33,7 +33,7 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
     sessionId: "session-1",
     artifactId: "artifact-1",
     tabId: "main",
-    kind: "markdown",
+    kind: "doc",
     title: "Informe",
     status: "active",
     activity: "working",
@@ -47,7 +47,7 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
     closedAt: null,
   },
   shareable: {
-    kind: "markdown",
+    kind: "doc",
     formatVersion: 1,
     text: "# Informe\n\n> [!pending] Intro\n",
     blocks: [
@@ -72,7 +72,7 @@ test("readGenerationLiveSnapshot returns only confirmed shareable content and pu
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: "live-builder",
-      kind: "markdown",
+      kind: "doc",
       title: "Live",
       outline: [{ label: "A" }, { label: "B" }],
     }),
@@ -118,8 +118,8 @@ test("readGenerationLiveSnapshot returns only confirmed shareable content and pu
   assert.equal(live.progressSeq, 1);
   assert.equal(live.shareableSeq, 1);
   assert.equal(live.generation?.status, "active");
-  assert.equal(live.shareable?.kind, "markdown");
-  if (live.shareable === null || live.shareable.kind !== "markdown") assert.fail("expected markdown shareable");
+  assert.equal(live.shareable?.kind, "doc");
+  if (live.shareable === null || live.shareable.kind !== "doc") assert.fail("expected markdown shareable");
   assert.equal(live.shareable.text.includes("Contenido B compartido"), true);
   assert.equal(live.shareable.text.includes("PRIVADO HUMANO A"), false);
   assert.equal(live.shareable.text.includes("> [!pending] A"), true);
@@ -153,7 +153,7 @@ test("parseGenerationLiveSnapshot validates markdown and canvas snapshots and re
   assert.equal(
     parseGenerationLiveSnapshot({
       ...markdownSnapshot(),
-      shareable: { kind: "markdown", formatVersion: 1, text: 3, blocks: [] },
+      shareable: { kind: "doc", formatVersion: 1, text: 3, blocks: [] },
     }).ok,
     false,
   );
@@ -339,7 +339,7 @@ test("parseGenerationLiveSnapshot accepts an announcement-only snapshot and reje
   assert.equal(idless.ok, false, "an announcement needs an id");
   const shareableWithNoSession = parseGenerationLiveSnapshot({
     ...announcementSnapshot(),
-    shareable: { kind: "markdown", formatVersion: 1, text: "# A", blocks: [] },
+    shareable: { kind: "doc", formatVersion: 1, text: "# A", blocks: [] },
   });
   assert.equal(shareableWithNoSession.ok, false, "an announcement-only snapshot carries no shareable");
   const sessionWithAnnouncement = parseGenerationLiveSnapshot({
@@ -375,7 +375,7 @@ test("generation live refuses v2 and unknown markdown shareables typed without d
     artifactId: `artifact-${id}`,
     ownerId: OWNER,
     tabId: "main",
-    kind: "markdown" as const,
+    kind: "doc" as const,
     title: "V2 generation",
     status: "active" as const,
     activity: "working" as const,
@@ -384,7 +384,7 @@ test("generation live refuses v2 and unknown markdown shareables typed without d
     progressSeq: 1,
     shareableSeq: 1,
     shareable: {
-      kind: "markdown" as const,
+      kind: "doc" as const,
       formatVersion,
       text: "# Documento v2",
       blocks: [],

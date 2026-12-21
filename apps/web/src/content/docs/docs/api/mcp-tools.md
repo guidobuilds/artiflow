@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 50 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 40 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,12 +10,12 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **50** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **40** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
 Fourteen tools move artifact bytes, resolve or label an artifact, twenty-four work on a Markdown document in
-place (the draft, its tabs, its stored edit proposals, its download, its structured Docs v2 surface and
+place (the draft, its tabs, its stored edit proposals, its download, its structured Docs surface and
 its version history), four on a canvas scene, three
 start, read and update a progressive generation session shared by documents and canvases, one
 announces where an agent is about to edit an existing artifact, one
@@ -44,8 +44,8 @@ tool needs is refused with `insufficient_scope` naming that scope.
 
 | Scope             | Tools                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `artifacts:write` | the mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs v2, version, restore, tab, scene and asset write                                                                                                                                                                                           |
-| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_v2_read`, `document_v2_history`, `document_v2_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
+| `artifacts:write` | the mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs, version, restore, tab, scene and asset write                                                                                                                                                                                           |
+| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_read`, `document_history`, `document_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -184,7 +184,7 @@ over the live routes tell a person watching that the agent is working, and a gen
 publishes the historical revision, so `published` stays `false` and `publishedSeq` and
 `currentRevisionId` do not move.
 
-## The 50 tools
+## The 40 tools
 
 | Tool                          | Scope             | What it does                                                             |
 | ----------------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -210,14 +210,14 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 | `document_query`              | `artifacts:read`  | Find blocks by text, kind, or both                                       |
 | `document_diff`               | `artifacts:read`  | Compare two sequences of a document block by block                       |
 | `document_apply`              | `artifacts:write` | Apply an atomic batch of typed document operations                       |
-| `document_v2_read`            | `artifacts:read`  | Read a structured Docs v2 draft by tab, selector, range and page         |
-| `document_v2_apply`           | `artifacts:write` | Apply granular Docs v2 JSON and Markdown operations with guards          |
-| `document_v2_history`         | `artifacts:read`  | List Docs v2 versions, revisions and protection changes with filters     |
-| `document_v2_version_create`  | `artifacts:write` | Save every format 2 tab as a named Docs v2 version                       |
-| `document_v2_restore`         | `artifacts:write` | Restore a Docs v2 version at document, tab, section, block or cell scope |
-| `document_v2_suggest`         | `artifacts:write` | Store a guarded Docs v2 suggestion without changing the draft            |
-| `document_v2_suggestions`     | `artifacts:read`  | List Docs v2 suggestions and grouped review views                        |
-| `document_v2_decide`          | `artifacts:write` | Accept, reject or withdraw a Docs v2 suggestion or group atomically      |
+| `document_read`            | `artifacts:read`  | Read a structured Docs draft by tab, selector, range and page         |
+| `document_apply`           | `artifacts:write` | Apply granular Docs JSON and Markdown operations with guards          |
+| `document_history`         | `artifacts:read`  | List Docs versions, revisions and protection changes with filters     |
+| `document_version_create`  | `artifacts:write` | Save every format 2 tab as a named Docs version                       |
+| `document_restore`         | `artifacts:write` | Restore a Docs version at document, tab, section, block or cell scope |
+| `document_suggest`         | `artifacts:write` | Store a guarded Docs suggestion without changing the draft            |
+| `document_suggestions`     | `artifacts:read`  | List Docs suggestions and grouped review views                        |
+| `document_decide`          | `artifacts:write` | Accept, reject or withdraw a Docs suggestion or group atomically      |
 | `document_suggest`            | `artifacts:write` | Store an edit proposal without touching the draft                        |
 | `document_suggestions`        | `artifacts:read`  | List the edit proposals stored against one document                      |
 | `document_decide`             | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |
@@ -252,7 +252,7 @@ listing adds a tenth entry that explains the `refusal.<code>` shape rather than 
 | `workflow`         | the working flow for each kind, and the five rules that keep the work honest                                            |
 | `artifacts`        | the four kinds, writing texts, staged uploads, viewer links, rename, assets                                             |
 | `documents`        | reading, `document_apply`, suggestions, publishing, export and tabs of a document                                       |
-| `structured-docs`  | Docs v2 selective reads, guards, granular JSON and Markdown edits, partial attributes, versions and the write transport |
+| `structured-docs`  | Docs selective reads, guards, granular JSON and Markdown edits, partial attributes, versions and the write transport |
 | `scenes`           | the scene model, `scene_outline`, `scene_read`, batches, pages and delivery marks                                       |
 | `progressive`      | required first creation, single-use reservations, append, partial delivery, close, recovery                             |
 | `artboard-editing` | element edits inside one inline artboard, digests and their refusals                                                    |
@@ -297,7 +297,7 @@ The shortest path from content an agent already holds to a published artifact.
 | Field                | Type                                               | Required | Rules                                                   |
 | -------------------- | -------------------------------------------------- | -------- | ------------------------------------------------------- |
 | `text`               | string                                             | yes      | the whole document; at least 1 character                |
-| `kind`               | `"html"` \| `"markdown"` \| `"canvas"` \| `"deck"` | no       | default `"html"`                                        |
+| `kind`               | `"html"` \| `"doc"` \| `"canvas"` \| `"deck"` | no       | default `"html"`                                        |
 | `artifactId`         | string                                             | no       | canonical lowercase UUID; omit to create a new artifact |
 | `title`              | string                                             | no       | 1–200 characters                                        |
 | `expectedRevisionId` | string                                             | no       | present = update that revision; absent = create         |
@@ -513,7 +513,7 @@ writing needs `artifacts:write`; the owner, an editor and a commenter can commen
 and a reader can read threads but never write. Mentions and assignments never grant access.
 
 Anchors are discriminated by `kind`. For a legacy Markdown draft (format 1) an anchor is
-`text-range` or `block`; a Docs v2 draft (format 2) uses `doc-v2`; an HTML page accepts `element` and
+`text-range` or `block`; a Docs draft (format 2) uses `doc`; an HTML page accepts `element` and
 `page-point`; a canvas accepts `board-point`, `artboard-point` and `interior-point`; and a deck accepts
 `slide-point` and `artboard-point` for an HTML slide. A legacy `text-range` is
 `{ startLine, startCol, endLine, endCol, quotedText }`: 1-indexed lines and UTF-16 code-unit columns,
@@ -524,8 +524,8 @@ the identity: a unique digest elsewhere is a move, the same tag on the path with
 the thread as changed, and a different tag on the path with no matching digest resolves the thread as
 disappeared.
 
-The `doc-v2` anchor used by Docs v2 comments is
-`{ kind: "doc-v2", tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText }`, and the
+The `doc` anchor used by Docs comments is
+`{ kind: "doc", tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText }`, and the
 shared anchor schema accepts it on comment routes. `targetKind` is `text` (UTF-16 code-unit offsets
 `start` and `end` into a text block, with `quotedText` equal to that slice), `line` (a 1-indexed line
 of a `codeBlock`, `mermaidBlock` or `mathBlock` source with optional `start` and `end` inside the
@@ -586,7 +586,7 @@ and is refused on other kinds.
 | anchor | legacy Markdown: safe integers ≥ 1 inside the document; on one line, a non-empty selection |
 
 Refusals: `validation` with `body_required` or `invalid_anchor`; a missing or malformed anchor,
-including an empty legacy quote or a malformed `doc-v2` quote (`doc_v2_quote_required`), is refused
+including an empty legacy quote or a malformed `doc` quote (`doc_quote_required`), is refused
 by the declared anchor schema before the handler runs; `too_large` with `comment_body_exceeds_cap`
 / `comment_quote_exceeds_cap` and `{ maxCharacters }`; `anchor_mismatch` when the quote no longer
 matches; `unsupported_anchor_kind` when the artifact kind does not accept the anchor; `not_found`,
@@ -655,7 +655,7 @@ web session route, not this read-scoped tool.
 
 The sixteen **legacy document tools** read and edit a format 1 Markdown document in place instead of
 resending it. They work on the format 1 draft and block index (`b_` ids), so an agent can change one
-paragraph of a long document for the cost of that paragraph. The eight Docs v2 tools in the next
+paragraph of a long document for the cost of that paragraph. The eight Docs tools in the next
 section address a format 2 structured draft (`n_` ids); neither family converts a draft silently, and
 Markdown is the exchange projection both sides can produce.
 
@@ -1317,17 +1317,17 @@ they were.
 Like every other document call, all five require the document to be a Markdown document: any other kind
 refuses with `wrong_kind`, and a foreign artifact with `not_found`.
 
-## Docs v2 tools
+## Docs tools
 
-The eight Docs v2 tools address a format 2 structured draft, while format 1 drafts and revisions keep
+The eight Docs tools address a format 2 structured draft, while format 1 drafts and revisions keep
 the v1 document tools above. Passing a v1 draft answers `validation` / `version_mismatch` with
 `expectedFormatVersion: 2` and `actualFormatVersion: 1`, and an unknown format version answers
 `validation` / `unsupported_document_version` with its `formatVersion`; nothing degrades to Markdown.
 The artifact kind stays `markdown`; format 2 stores `{ formatVersion: 2, kind: "doc", doc }`.
 
-### Docs v2 content model
+### Docs content model
 
-A Docs v2 draft is a tabbed tree of typed blocks with a stable `nodeId` on every node (`n_` plus 32
+A Docs draft is a tabbed tree of typed blocks with a stable `nodeId` on every node (`n_` plus 32
 hex digits): paragraphs, headings 1 to 6, blockquotes, callouts (`info`, `warning`, `error`, `success`,
 `note`, `custom`), toggles, bullet and ordered lists, task lists, code blocks, Mermaid diagram blocks,
 math blocks, tables with typed columns (`text`, `number`, `checkbox`, `date`, `select`, `formula` and
@@ -1338,26 +1338,26 @@ SHA-256, dividers and inserted indexes. Inline nodes are text with marks (`bold`
 `-`, binary `+`, `-`, `*`, `/`, parentheses, and `SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `ROUND` and
 `ABS`; Mermaid supports flowchart and sequence diagrams; math accepts the bounded LaTeX subset the
 renderer supports. Limits live in `DOC_V2_LIMITS` and are listed under [Limits](#limits).
-[The Docs v2 page](/docs/artifacts/docs-v2/) describes the block model, formula grammar, diagram and
-math support, image rules and permissions for people; `packages/domain/src/doc-v2.ts` owns the schema.
+[The Docs page](/docs/artifacts/markdown/) describes the block model, formula grammar, diagram and
+math support, image rules and permissions for people; `packages/domain/src/doc.ts` owns the schema.
 
-### `document_v2_read` and `document_v2_apply`
+### `document_read` and `document_apply`
 
-`document_v2_read` is read-only and accepts `artifactId`, optional `tabId`, `mode` (`outline` by default,
+`document_read` is read-only and accepts `artifactId`, optional `tabId`, `mode` (`outline` by default,
 `nodes` or `markdown`), `section`, `nodeIds`, `range`, `offset`, `limit`, `includeGuards` (default `true`),
 `includeAttrs` (default `true`). `outline` lists top-level blocks with `nodeId`, `type`, `level` for
 headings, `ordinal`, `pointer`, `textPreview`, `childCount` and `guard`, paginated in pages of at most 50
 and 65,536 bytes. `nodes` returns compact flat structural entries selected by `nodeIds` (each requested
 subtree), a `section` (heading title or nodeId, up to the next heading of the same or higher level), a
 half-open ordinal `range` or every node, with `attrs`, `text`/`marks`, `plainText`, parent and depth; each
-`guard` is the subtree guard `document_v2_apply` accepts. `offset` and `limit` page the selection; a
+`guard` is the subtree guard `document_apply` accepts. `offset` and `limit` page the selection; a
 response that would exceed 50 entries or 65,536 bytes refuses with `too_large` and its `maxBytes` and
 `observedBytes`. `mode: "markdown"` is the explicit B7 projection `{ markdown, losses }` for the whole tab
 or a section or top-level block range; losses are never hidden. Unknown ids answer `not_found` /
 `node_not_found`; an unknown section answers `not_found` / `unknown_section` with the `headings` list.
 Every reply carries `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and `versionState`.
 
-```json title="document_v2_read"
+```json title="document_read"
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "tabId": "main",
@@ -1367,7 +1367,7 @@ Every reply carries `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and 
 }
 ```
 
-```json title="document_v2_apply"
+```json title="document_apply"
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "baseSeq": 7,
@@ -1383,8 +1383,8 @@ Every reply carries `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and 
 }
 ```
 
-`document_v2_apply` applies one atomic batch against `baseSeq` and `idempotencyKey`. `ops` accepts the
-Doc v2 B2 operations on `nodeId` or `path` (`insert_nodes`, `move_node`, `copy_node`, `replace_node`,
+`document_apply` applies one atomic batch against `baseSeq` and `idempotencyKey`. `ops` accepts the
+Doc B2 operations on `nodeId` or `path` (`insert_nodes`, `move_node`, `copy_node`, `replace_node`,
 `delete_node`, `set_attrs`, `replace_range`, `format_range`, `split_node`, `merge_nodes` and the table
 row/column operations) and two Markdown operations: `insert_markdown` (`parent`, `index`, `markdown`)
 and `replace_markdown` (`node`, `markdown`), which convert the snippet through the B7 GFM adapter with
@@ -1405,19 +1405,19 @@ advancing sequences; a different payload answers `request_payload_mismatch`. The
 first and addresses them by `nodeId`; `replace_markdown` accepts GFM and reports every construct it
 cannot represent in `losses`.
 
-### `document_v2_history`, `document_v2_version_create` and `document_v2_restore`
+### `document_history`, `document_version_create` and `document_restore`
 
-`document_v2_history` lists automatic and named versions, published revisions and block protection
+`document_history` lists automatic and named versions, published revisions and block protection
 changes with actor and channel. Filters narrow by `kind` (`named`, `automatic` or `protection`), `tabId`,
 `surface`, `authorKind`, `authorId`, `from`, `to` and `search`; `versionId` returns that version's tabs
-and states for copying. `document_v2_version_create` saves a named version of every format 2 tab without
-changing content or sequence. `document_v2_restore` restores a named, automatic or published version
+and states for copying. `document_version_create` saves a named version of every format 2 tab without
+changing content or sequence. `document_restore` restores a named, automatic or published version
 (format 1 revisions convert through their stored conversion map) at `document`, `tab`, `section`,
 `block` or `cell` scope as a new automatic version, keeps anchors on surviving content, never restores
 old permissions or expired block protections, preserves compatible later edits outside the scope and
 replays the same `idempotencyKey` without writing again. A protected agent edit refuses with
-`invalid_operation` / `block_protected`; there is no visual comparison. Automatic Docs v2 versions are
-retained per document up to `ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT` (default `100`), newest first by
+`invalid_operation` / `block_protected`; there is no visual comparison. Automatic Docs versions are
+retained per document up to `ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT` (default `100`), newest first by
 creation time with version id tie-breaking; named versions and automatic versions referenced by a kept
 version's `restoredFromVersionId` are preserved, and pruned automatic versions answer
 `not_found` / `version_not_found` without touching content, permissions, protections or published
@@ -1427,17 +1427,17 @@ Writes use the scopes of the authenticated credential (`artifacts:write` for wri
 `artifacts:read` for reads and the write-side draft read), never client authorship, and run only through
 the shared room authority that serializes writers per artifact, persists once through the B4
 persistence contract and broadcasts the new draft state to open authenticated web clients. The server
-wires that authorized room transport by default; when a deployment omits it, `document_v2_apply` and
-`document_v2_restore` refuse with `unavailable` / `doc_v2_write_transport_required` and write nothing.
+wires that authorized room transport by default; when a deployment omits it, `document_apply` and
+`document_restore` refuse with `unavailable` / `doc_write_transport_required` and write nothing.
 
-### `document_v2_suggest`, `document_v2_suggestions` and `document_v2_decide`
+### `document_suggest`, `document_suggestions` and `document_decide`
 
-A Docs v2 suggestion stores guarded granular operations beside the draft without changing the text
+A Docs suggestion stores guarded granular operations beside the draft without changing the text
 or its sequence. The three tools share one model; the dashboard editor uses the same HTTP routes for
 Suggesting mode and grouped review.
 
-`document_v2_suggest` accepts `artifactId`, optional `tabId` (default `main`), optional `baseSeq`, `ops`
-(1 to 50 Doc v2 operations, each stored with subtree guards against the current draft; `restore_state`
+`document_suggest` accepts `artifactId`, optional `tabId` (default `main`), optional `baseSeq`, `ops`
+(1 to 50 Doc operations, each stored with subtree guards against the current draft; `restore_state`
 is refused with `suggestion_operation_not_allowed` and unknown operations with `unknown_operation`),
 and optional `intervention` (1 to 200 characters labeling one agent run). It returns the stored
 suggestion with `id`, `artifactId`, `tabId`, `status` (`open` when stored), `category` (`text`,
@@ -1448,7 +1448,7 @@ suggestion with `id`, `artifactId`, `tabId`, `status` (`open` when stored), `cat
 authenticated credential: the owner, an editor and a commenter can create suggestions, and a reader
 refuses with `artifact_forbidden`.
 
-```json title="document_v2_suggest"
+```json title="document_suggest"
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "tabId": "main",
@@ -1466,14 +1466,14 @@ refuses with `artifact_forbidden`.
 }
 ```
 
-`document_v2_suggestions` accepts `artifactId`, optional `tabId` (default `main`), optional `status`
+`document_suggestions` accepts `artifactId`, optional `tabId` (default `main`), optional `status`
 (`open`, `accepted`, `rejected` or `withdrawn`) and optional `groupBy` (`block`, `section`, `category`,
 `author` or `intervention`). It returns `{ artifactId, tabId, suggestions }`, plus `groups` when
 `groupBy` is set. Each group carries `groupBy`, `groupKey`, `label`, `suggestionIds`,
 `openSuggestionIds`, `count` and `openCount`. A suggestion entry includes the previews, the current
 text when it exists, the `diverged` flag, the author and the decision fields when decided.
 
-`document_v2_decide` decides one suggestion with `suggestionId`, or one whole group with both
+`document_decide` decides one suggestion with `suggestionId`, or one whole group with both
 `groupBy` and `groupKey` (never both forms at once), with `verdict` `accept`, `reject` or `withdraw`.
 Optional `tabId` defaults to the suggestion's tab, `idempotencyKey` (1 to 160 characters) makes a
 decision replayable, `expectedSeq` guards an accept against a newer draft, and `asOf` refuses a stale
@@ -1488,9 +1488,9 @@ answers `invalid_operation` / `request_payload_mismatch`, a closed suggestion an
 and a proposal whose target changed answers `invalid_operation` / `suggestion_diverged` with the
 original, proposed and current previews. When a block is protected, an accept from a channel that
 cannot edit it refuses with `invalid_operation` / `block_protected`. Without an authorized write
-transport an accept refuses with `unavailable` / `doc_v2_write_transport_required`.
+transport an accept refuses with `unavailable` / `doc_write_transport_required`.
 
-```json title="document_v2_decide"
+```json title="document_decide"
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "tabId": "main",
@@ -1503,11 +1503,11 @@ transport an accept refuses with `unavailable` / `doc_v2_write_transport_require
 }
 ```
 
-With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, a new Doc created through `artifact_generation_start` (or
+With `ARTIFLOW_DOC_NEW_DOCS (removed: structured Docs are always on)`, a new Doc created through `artifact_generation_start` (or
 `POST /api/artifacts/generation`) is a format 2 tree with an early canonical link, its title heading and
 one editable typed placeholder node per reservation (`paragraph` by default, or an explicit v2 block
 type such as `heading`, `blockquote`, `table` or `codeBlock`). Pending reservations never appear in the
-confirmed shareable or public views. Once the v2 session is active, `document_v2_apply` requires the
+confirmed shareable or public views. Once the v2 session is active, `document_apply` requires the
 same `generation: { sessionId, nextIntent?, close? }` block as v1 delivery, but accepts `replace_markdown`
 or `replace_node` operations replacing distinct live pending reservation nodes: a batch may deliver one
 or several ready reservations together, keeps the block identity and returns `stored: true` plus
@@ -1521,7 +1521,7 @@ fragments, events, page and downloads compose the public Doc by delivered identi
 corrections show live; changing the author of a never-delivered reservation does not deliver it, so
 that human note and paragraphs outside delivered sections stay out before and after closing until an
 authorized publication) and never serve pending labels, intents or private notes, while an authorized
-Doc v2 reader keeps the collaborator projection. Repeating the same `idempotencyKey` and payload
+Doc reader keeps the collaborator projection. Repeating the same `idempotencyKey` and payload
 replays the committed document and completes any missing session projection after a crash between the
 document commit and the generation projection, without duplicating content or advancing `seq`. With the
 flag unset, new Docs and the v1 generation flow stay exactly as before.
@@ -1919,7 +1919,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `concurrent_commit`        | the compare-and-set pointer moved (`artifact_write`, `artifact_commit`)                               |
 | `concurrent_edit`          | the revision pointer or draft sequence moved (`artifact_edit_lines`, `document_apply`, `scene_apply`) |
 | `expectation_mismatch`     | an `expect` guard did not match the live lines                                                        |
-| `invalid_operation`        | a document, Docs v2 or scene operation was refused; `opIndex` or the reason names it                  |
+| `invalid_operation`        | a document, Docs or scene operation was refused; `opIndex` or the reason names it                  |
 | `invalid_scene`            | the stored canvas bytes are not a valid scene; `path` names the failure                               |
 | `unknown_block`            | a `blockId` the document does not hold, with `deleted` and `nearest`                                  |
 | `unknown_frame`            | a frame id the scene does not hold                                                                    |
@@ -1931,8 +1931,8 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `nested_reply`             | replied to a reply                                                                                    |
 | `reply_is_not_root`        | resolved or reopened a reply                                                                          |
 | `unknown_topic`            | `howto` with a topic id the server does not document                                                  |
-| `doc_invalid`              | a Docs v2 tree or operation failed validation; `pointer` and `nodeId` name the spot                   |
-| `unavailable`              | a capability this deployment did not wire, such as the Docs v2 write transport                        |
+| `doc_invalid`              | a Docs tree or operation failed validation; `pointer` and `nodeId` name the spot                   |
+| `unavailable`              | a capability this deployment did not wire, such as the Docs write transport                        |
 | `storage`                  | a storage write failed; retry the chunk or the commit                                                 |
 | `error`                    | an unexpected transaction failure; not retryable as a conflict                                        |
 
@@ -1952,14 +1952,14 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | One `document_query` reply                | 50 matches                                                                                        |
 | Changes per `document_diff` reply         | 200                                                                                               |
 | Operations per `document_apply` call      | 50                                                                                                |
-| One `document_v2_read` window             | 50 entries or blocks, and 65,536 bytes (262,144 bytes of projected Markdown)                      |
-| Docs v2 document                          | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes                                     |
-| One Docs v2 table                         | 500 rows, 32 columns, 64 tables per document                                                      |
-| One Docs v2 formula                       | 512 characters, 128 tokens, 32 nested levels                                                      |
-| One Docs v2 code or Mermaid source        | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8                              |
-| One Docs v2 math source                   | 8,192 bytes, 32 nested levels, 512 nodes                                                          |
-| Docs v2 images                            | 256 per document, each asset 2,097,152 bytes, width 1 to 8,192 pixels (editor clamps 32 to 8,192) |
-| Operations per Docs v2 apply or suggest   | 50                                                                                                |
+| One `document_read` window             | 50 entries or blocks, and 65,536 bytes (262,144 bytes of projected Markdown)                      |
+| Docs document                          | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes                                     |
+| One Docs table                         | 500 rows, 32 columns, 64 tables per document                                                      |
+| One Docs formula                       | 512 characters, 128 tokens, 32 nested levels                                                      |
+| One Docs code or Mermaid source        | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8                              |
+| One Docs math source                   | 8,192 bytes, 32 nested levels, 512 nodes                                                          |
+| Docs images                            | 256 per document, each asset 2,097,152 bytes, width 1 to 8,192 pixels (editor clamps 32 to 8,192) |
+| Operations per Docs apply or suggest   | 50                                                                                                |
 | Operations per `document_suggest` call    | 50                                                                                                |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one                        |
 | Scene revision                            | one per `scene_apply` batch, published when the batch applies                                     |

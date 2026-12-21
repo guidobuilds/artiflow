@@ -49,7 +49,7 @@ export type FakeArtifact = {
   id: string;
   ownerId: string;
   title: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   publishedSeq: number;
   currentRevisionId: string | null;
   latestSnapshot: { storageKey: string; sha256: string; formatVersion: number; createdAt: Date } | null;
@@ -488,7 +488,7 @@ export class MemoryGenerationStore implements GenerationStore {
     sessionId: string;
     artifactId: string;
     tabId: string;
-    kind: "markdown" | "canvas";
+    kind: "doc" | "canvas";
     key: string;
     payloadDigest: string;
     result?: unknown;

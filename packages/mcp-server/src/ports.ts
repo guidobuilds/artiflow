@@ -1,25 +1,47 @@
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
-import type { DocV2AnchorWire } from "@artiflow/contracts/comments";
+import type { DocAnchorWire } from "@artiflow/contracts/comments";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
-import type { DocV2State } from "@artiflow/domain/doc-v2";
-import type { DocV2NotificationListWire } from "@artiflow/domain/doc-v2-notifications";
+import type { DocState } from "@artiflow/domain/doc";
+import type { DocNotificationListWire } from "@artiflow/domain/doc-notifications";
 import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
 export type McpExecutor = object | undefined;
 
-export type McpDocV2Draft = {
+export type McpDocDraft = {
   artifactId: string;
   tabId: string;
   seq: number;
   publishedSeq: number;
   revisionId: string | null;
-  state: DocV2State;
+  state: DocState;
   protectedNodes: readonly string[];
 };
 
-export type McpDocV2ReadCall = {
+export type McpDocCreateInput = {
+  ownerId: string;
+  title: string;
+  tabId?: string;
+  state?: DocState;
+  markdown?: string;
+  format?: string;
+  filename?: string;
+};
+
+export type McpDocCreated = {
+  artifactId: string;
+  revisionId: string;
+  revisionNumber: number;
+  tabId: string;
+  seq: number;
+  digest: string;
+  state: DocState;
+  sizeBytes: number;
+  sha256: string;
+};
+
+export type McpDocReadCall = {
   artifactId: string;
   tabId?: string;
   caller: { userId: string; scopes: readonly string[] };
@@ -119,7 +141,7 @@ export type McpGenerationSnapshot = {
   sessionId: string;
   artifactId: string;
   tabId: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   formatVersion?: 2;
   title: string | null;
   status: "active" | "completed" | "cancelled" | "failed";
@@ -160,7 +182,7 @@ export type McpEditAnnouncement = {
   announcementId: string;
   artifactId: string;
   tabId: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   target: McpEditAnnouncementTarget;
   createdAt: string;
   expiresAt: string;
@@ -174,7 +196,7 @@ export type McpGenerationUpdateResult = McpGenerationSnapshot & {
 export type McpGenerationStartInput = {
   ownerId: string;
   title: string;
-  kind?: "markdown" | "canvas";
+  kind?: "doc" | "canvas";
   outline?: readonly {
     label: string;
     placement?: { pageId?: string; x: number; y: number; w: number; h: number };
@@ -298,11 +320,11 @@ export type McpCommentDocument = {
   access: string;
   deletedAt: Date | null;
 };
-export type McpDocV2CommentAddInput = {
+export type McpDocCommentAddInput = {
   artifactId: string;
   userId: string;
   body: string;
-  anchor: DocV2AnchorWire;
+  anchor: DocAnchorWire;
   tabId?: string;
   surface: "mcp" | "plugin" | "api";
   scopes: readonly string[];
@@ -358,7 +380,7 @@ export type McpDocumentSource = {
   text: string;
   tabId?: string;
   formatVersion?: 1 | 2;
-  docV2?: DocV2State;
+  doc?: DocState;
 };
 export type McpDocumentApplyInput = {
   artifactId: string;
@@ -575,7 +597,7 @@ export type McpBackend = {
   ): Promise<McpCommentDocument | null>;
   findComment(executor: McpExecutor, artifactId: string, commentId: string): Promise<McpCommentRow | null>;
   insertComment(executor: McpExecutor, input: McpCommentInsert): Promise<{ id: string }>;
-  docV2CommentAdd?(input: McpDocV2CommentAddInput): Promise<McpResult<{ id: string }>>;
+  docCommentAdd?(input: McpDocCommentAddInput): Promise<McpResult<{ id: string }>>;
   listComments(executor: McpExecutor, artifactId: string, includeAuthors: boolean): Promise<McpCommentRow[]>;
   setCommentResolved(executor: McpExecutor, commentId: string, resolved: boolean, resolvedBy?: string): Promise<void>;
   currentRevision(
@@ -585,6 +607,7 @@ export type McpBackend = {
   ): Promise<{ id: string; storageKey: string; sha256: string; formatVersion?: number | null } | null>;
   commentTransaction<T>(run: (executor: McpExecutor) => Promise<T>): Promise<T>;
   documentCreate(input: McpDocumentCreateInput): Promise<McpResult<McpDocumentCreated>>;
+  docCreate?(input: McpDocCreateInput): Promise<McpResult<McpDocCreated>>;
   documentOpen(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>>;
   documentVersion(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDraftVersion>>;
   documentDraft(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentDraft>>;
@@ -592,7 +615,7 @@ export type McpBackend = {
   documentBlocks(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentBlockRow[]>>;
   documentSource(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentSource>>;
   documentApply(input: McpDocumentApplyInput): Promise<McpResult<McpDocumentApplied>>;
-  docV2Read?(input: McpDocV2ReadCall): Promise<McpResult<McpDocV2Draft>>;
+  docRead?(input: McpDocReadCall): Promise<McpResult<McpDocDraft>>;
   documentSuggest(input: McpDocumentSuggestInput): Promise<McpResult<McpDocumentSuggested>>;
   documentSuggestions(
     ownerId: string,
@@ -611,7 +634,7 @@ export type McpBackend = {
   generationGet?(input: McpGenerationGetInput): Promise<McpResult<McpGenerationSnapshot>>;
   generationUpdate?(input: McpGenerationUpdateCommand): Promise<McpResult<McpGenerationUpdateResult>>;
   editAnnounce?(input: McpEditAnnounceInput): Promise<McpResult<McpEditAnnouncement>>;
-  listNotifications?(input: McpNotificationsInput): Promise<DocV2NotificationListWire>;
+  listNotifications?(input: McpNotificationsInput): Promise<DocNotificationListWire>;
   sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;
   artboardStates(requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]>;
   uploadAsset(input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>>;

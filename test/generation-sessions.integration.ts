@@ -336,7 +336,7 @@ const startMarkdown = async (input: {
     await requireService().startGeneration({
       ownerId: input.ownerId ?? ownerId,
       idempotencyKey: input.idempotencyKey,
-      kind: "markdown",
+      kind: "doc",
       title: input.title ?? "Informe real",
       ...(input.outline === undefined ? {} : { outline: input.outline }),
     }),
@@ -475,7 +475,7 @@ test(
       await requireService().startGeneration({
         ownerId,
         idempotencyKey: "int-create",
-        kind: "markdown",
+        kind: "doc",
         title: "Otro",
         outline: [{ label: "Intro" }, { label: "Cierre" }],
       }),
@@ -518,7 +518,7 @@ test("concurrent creation with the same key persists a single artifact and sessi
   const input = {
     ownerId,
     idempotencyKey: "int-create-race",
-    kind: "markdown",
+    kind: "doc",
     title: "Carrera real",
     outline: [{ label: "Intro" }],
   };

@@ -70,7 +70,7 @@ export function ArtifactMenu({
           Copy link to this artifact
         </DropdownMenuItem>
       )}
-      {exportAbsent ? null : kind === "markdown" && exportBlocked === undefined ? (
+      {exportAbsent ? null : kind === "doc" && exportBlocked === undefined ? (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger icon="down">Export</DropdownMenuSubTrigger>
           <DropdownMenuSubContent label="Export">

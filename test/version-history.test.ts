@@ -83,7 +83,7 @@ const renderPanel = (patch: Record<string, unknown> = {}) =>
         status: "ready",
         currentId: null,
         viewingId: null,
-        controls: controlsFor("owner", "markdown"),
+        controls: controlsFor("owner", "doc"),
         restoringId: null,
         onView: () => {},
         onCompare: () => {},
@@ -248,7 +248,7 @@ test("the panel renders every role and kind through the shared controls table", 
     version("v1", 1, new Date(2026, 0, 2, 16, 12).toISOString()),
   ];
   const roles: readonly ArtifactAccess[] = ["owner", "editor", "commenter", "reader"];
-  const kinds: readonly ArtifactKind[] = ["markdown", "canvas", "html", "deck"];
+  const kinds: readonly ArtifactKind[] = ["doc", "canvas", "html", "deck"];
   for (const role of roles) {
     for (const kind of kinds) {
       const html = renderPanel({
@@ -364,7 +364,7 @@ test("the panel takes an explicit restore block, compares from the on-screen car
     versions,
     currentId: "v2",
     viewingId: "v2",
-    controls: controlsFor("owner", "markdown"),
+    controls: controlsFor("owner", "doc"),
     restoreBlockedReason: "Reload the page first",
   });
   const restoreTag = reloadBlocked.match(/<button[^>]*aria-label="Restore version 1"[^>]*>/)?.[0] ?? "";
@@ -373,7 +373,7 @@ test("the panel takes an explicit restore block, compares from the on-screen car
     versions,
     currentId: "v2",
     viewingId: "v2",
-    controls: controlsFor("owner", "markdown"),
+    controls: controlsFor("owner", "doc"),
     restoreBlockedReason: "One moment",
   });
   assert.match(

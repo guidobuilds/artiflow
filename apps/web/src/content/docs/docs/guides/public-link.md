@@ -32,7 +32,7 @@ previews it as a recipient, and turns it off again.
 5. Choose **Live link** or **Pinned version**:
    - **Live link** follows the latest saved content and title and shows readers a live notice.
    - **Pinned version** keeps the captured title, selected tabs, resources and one version; choose the
-     version under **Version the link stays on**. For a Doc with Docs v2 history, the list offers the
+     version under **Version the link stays on**. For a Doc with Docs history, the list offers the
      current saved content and every named version; pinning a named version saves that snapshot for
      the delivery. Newer publications do not change it until you update it on purpose with **Update
      pinned version**.
@@ -79,7 +79,7 @@ previews it as a recipient, and turns it off again.
 - A live Doc link shows the live notice, follows the document's saved draft, including pending edits
   and human corrections to delivered text, with pending placeholders and their labels removed. A
   pinned link shows the pinned notice, its captured title, resources and version; it does not follow
-  newer publications, drafts or renames, and never shows comments. For a Docs v2 document, both modes
+  newer publications, drafts or renames, and never shows comments. For a Docs document, both modes
   render the shared reading model: Mermaid, math, task lists and formula totals show as rendered or
   computed values, images come only from assets authorized for the selected tabs, and internal
   references to excluded tabs become plain text.

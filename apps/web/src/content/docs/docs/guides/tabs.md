@@ -11,7 +11,7 @@ next:
 ---
 
 A tab is a separate part of one Doc. A Doc starts with one tab, and you add more to carry a document
-and its appendix, two languages, or two chapters without publishing separate artifacts. Docs v2 and
+and its appendix, two languages, or two chapters without publishing separate artifacts. Docs and
 legacy Markdown Docs share the rules below; the controls differ.
 
 ## Prerequisites
@@ -20,9 +20,9 @@ legacy Markdown Docs share the rules below; the controls differ.
 - Edit access: the owner, or an account the instance gives edit access. A reader sees the tabs
   without the actions.
 
-## Docs v2 tabs
+## Docs tabs
 
-1. Open the Docs v2 document and choose **Toggle side panel** in the top bar. The **Tabs** region lists
+1. Open the Docs document and choose **Toggle side panel** in the top bar. The **Tabs** region lists
    the tabs of the document.
 2. Choose a tab name to switch to it. The address keeps `?tab=<id>`, so a link you copy opens the same
    tab. Choose **Add tab** to create an empty tab.
@@ -69,7 +69,7 @@ delete action is disabled, with that reason, when either rule applies.
 - [ ] Switching tabs changes the text, and the address shows a different `?tab=` value.
 - [ ] Copying the address and opening it in a new tab lands on the same tab.
 - [ ] The version badge or history for each tab matches that tab's own history.
-- [ ] In Docs v2, a deleted tab appears under **Deleted tabs** and **Recover tab** restores it.
+- [ ] In Docs, a deleted tab appears under **Deleted tabs** and **Recover tab** restores it.
 
 ## Troubleshooting
 
@@ -83,7 +83,7 @@ delete action is disabled, with that reason, when either rule applies.
 
 ## Related
 
-- [Docs v2](/docs/artifacts/docs-v2/) lists the side panel tabs, outline, index and search.
+- [Docs](/docs/artifacts/markdown/) lists the side panel tabs, outline, index and search.
 - [Fill a pending section](/docs/guides/pending-sections/) covers the placeholder blocks inside a tab.
 - [Review a suggested edit](/docs/guides/suggestions/) decides a proposal for the current tab.
 - [Edit a document in the browser](/docs/guides/edit-document/) covers autosave and conflicts.

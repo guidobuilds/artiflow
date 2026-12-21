@@ -14,11 +14,11 @@ import * as syncProtocol from "y-protocols/sync";
 import type * as Y from "yjs";
 
 import {
-  DOC_V2_SYNC_MESSAGE_TYPE,
-  DOC_V2_SYNC_PROTOCOL_VERSION,
-  docV2SyncClientMessageSchema,
-  type DocV2SyncAck,
-  type DocV2SyncTitle,
+  DOC_SYNC_MESSAGE_TYPE,
+  DOC_SYNC_PROTOCOL_VERSION,
+  docSyncClientMessageSchema,
+  type DocSyncAck,
+  type DocSyncTitle,
 } from "@artiflow/contracts/document-sync";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 
@@ -149,10 +149,10 @@ function send(ws: WebSocket, build: (encoder: encoding.Encoder) => void): void {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-function sendDocV2Ack(ws: WebSocket, ack: DocV2SyncAck): void {
+function sendDocAck(ws: WebSocket, ack: DocSyncAck): void {
   const payload = encoder.encode(JSON.stringify(ack));
   send(ws, (output) => {
-    encoding.writeVarUint(output, DOC_V2_SYNC_MESSAGE_TYPE);
+    encoding.writeVarUint(output, DOC_SYNC_MESSAGE_TYPE);
     encoding.writeVarUint8Array(output, payload);
   });
 }
@@ -163,9 +163,9 @@ const rejectedSyncAck = (input: {
   tabId: string;
   kind: string;
   reason: string;
-}): DocV2SyncAck => ({
+}): DocSyncAck => ({
   type: "ack",
-  protocolVersion: DOC_V2_SYNC_PROTOCOL_VERSION,
+  protocolVersion: DOC_SYNC_PROTOCOL_VERSION,
   requestKey: input.requestKey,
   artifactId: input.artifactId,
   tabId: input.tabId,
@@ -188,15 +188,15 @@ function connectionFor(ws: WebSocket, userId: string, artifactId: string): RoomC
         encoding.writeVarUint8Array(encoder, update);
       }),
     sendTitle: (title: string): void => {
-      const message: DocV2SyncTitle = {
+      const message: DocSyncTitle = {
         type: "title",
-        protocolVersion: DOC_V2_SYNC_PROTOCOL_VERSION,
+        protocolVersion: DOC_SYNC_PROTOCOL_VERSION,
         artifactId,
         title,
       };
       const payload = encoder.encode(JSON.stringify(message));
       send(ws, (output) => {
-        encoding.writeVarUint(output, DOC_V2_SYNC_MESSAGE_TYPE);
+        encoding.writeVarUint(output, DOC_SYNC_MESSAGE_TYPE);
         encoding.writeVarUint8Array(output, payload);
       });
     },
@@ -374,7 +374,7 @@ async function serveSocket(input: {
         applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(input), connection);
         return;
       }
-      if (messageType === DOC_V2_SYNC_MESSAGE_TYPE) {
+      if (messageType === DOC_SYNC_MESSAGE_TYPE) {
         const payload = decoder.decode(decoding.readVarUint8Array(input));
         let raw: unknown;
         try {
@@ -383,7 +383,7 @@ async function serveSocket(input: {
           refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
           return;
         }
-        const parsed = docV2SyncClientMessageSchema.safeParse(raw);
+        const parsed = docSyncClientMessageSchema.safeParse(raw);
         if (!parsed.success) {
           refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
           return;
@@ -395,7 +395,7 @@ async function serveSocket(input: {
         }
         const identity = transportIdentity;
         if (identity === null) {
-          sendDocV2Ack(
+          sendDocAck(
             ws,
             rejectedSyncAck({
               requestKey: message.requestKey,
@@ -408,7 +408,7 @@ async function serveSocket(input: {
           return;
         }
         const run = async (): Promise<void> => {
-          const ack = await rooms.receiveDocV2Message({
+          const ack = await rooms.receiveDocMessage({
             room,
             transport: {
               userId: connection.userId,
@@ -419,7 +419,7 @@ async function serveSocket(input: {
             },
             message,
           });
-          if (ack !== null && !closed) sendDocV2Ack(ws, ack);
+          if (ack !== null && !closed) sendDocAck(ws, ack);
         };
         v2Tail = v2Tail.then(run, run).catch(() => undefined);
         return;

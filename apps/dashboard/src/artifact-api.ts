@@ -48,7 +48,7 @@ export async function renameArtifact(artifactId: string, title: string): Promise
   return message === undefined ? result : { ...result, error: message };
 }
 
-export type ManualArtifactKind = "markdown" | "canvas";
+export type ManualArtifactKind = "doc" | "canvas";
 
 export type ManualArtifactOutcome = {
   readonly artifactId: string;
@@ -67,7 +67,7 @@ const MANUAL_MESSAGES: Record<string, string> = {
 const MANUAL_FAILED = "The server did not confirm the creation, so nothing was created.";
 
 const manualKindOf = (value: unknown): ManualArtifactKind | null =>
-  value === "markdown" || value === "canvas" ? value : null;
+  value === "doc" || value === "canvas" ? value : null;
 
 const filled = (value: unknown): value is string => typeof value === "string" && value !== "";
 

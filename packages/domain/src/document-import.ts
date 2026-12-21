@@ -1,6 +1,5 @@
-import { DOC_V2_LIMITS, validateDocV2State, type DocV2Limits, type DocV2State } from "./doc-v2.ts";
-import { convertGfmMarkdownToDocV2 } from "./doc-v2-markdown.ts";
-import { documentBlocks } from "./document-operations.ts";
+import { DOC_LIMITS, validateDocState, type DocLimits, type DocState } from "./doc.ts";
+import { markdownToDoc } from "./doc-markdown.ts";
 
 export const DOCUMENT_IMPORT_FORMATS = ["markdown", "text", "html", "csv"] as const;
 export type DocumentImportFormat = (typeof DOCUMENT_IMPORT_FORMATS)[number];
@@ -38,7 +37,7 @@ export type DocumentImportResult =
       readonly value: {
         readonly format: DocumentImportFormat;
         readonly markdown: string;
-        readonly state: DocV2State;
+        readonly state: DocState;
       };
     }
   | { readonly ok: false; readonly error: DocumentImportError };
@@ -569,7 +568,7 @@ export type ImportDocumentInput = {
   readonly text: string;
   readonly format?: DocumentImportFormat | string;
   readonly filename?: string;
-  readonly limits?: Partial<DocV2Limits>;
+  readonly limits?: Partial<DocLimits>;
   readonly mintNodeId?: () => string;
 };
 
@@ -603,24 +602,12 @@ export function importDocument(input: ImportDocumentInput): DocumentImportResult
   if (markdown.trim().length === 0) {
     if (format === "html" || format === "csv") return fail("import_empty");
   }
-  const blocks = documentBlocks(markdown).map((block, index) => ({
-    id: `b_${(index + 1).toString(16).padStart(8, "0")}`,
-    kind: block.kind,
-    content: block.content,
-  }));
-  const converted = convertGfmMarkdownToDocV2(
-    {
-      artifactId: "import",
-      tabId: "main",
-      document: { formatVersion: 1, text: markdown },
-      blocks,
-      sourceBytes: new TextEncoder().encode(markdown),
-    },
-    {
-      ...(input.limits === undefined ? {} : { limits: input.limits }),
-      ...(input.mintNodeId === undefined ? {} : { mintNodeId: input.mintNodeId }),
-    },
-  );
+  const converted = markdownToDoc(markdown, {
+    artifactId: "import",
+    tabId: "main",
+    ...(input.limits === undefined ? {} : { limits: input.limits }),
+    ...(input.mintNodeId === undefined ? {} : { mintNodeId: input.mintNodeId }),
+  });
   if (!converted.ok) {
     const reason = converted.error.reason;
     const mapped: DocumentImportErrorReason =
@@ -637,7 +624,7 @@ export function importDocument(input: ImportDocumentInput): DocumentImportResult
       },
     });
   }
-  const validated = validateDocV2State(
+  const validated = validateDocState(
     converted.value.state,
     input.limits === undefined ? {} : { limits: input.limits },
   );
@@ -652,4 +639,4 @@ export function importDocument(input: ImportDocumentInput): DocumentImportResult
   };
 }
 
-export const DEFAULT_IMPORT_LIMITS: DocV2Limits = DOC_V2_LIMITS;
+export const DEFAULT_IMPORT_LIMITS: DocLimits = DOC_LIMITS;

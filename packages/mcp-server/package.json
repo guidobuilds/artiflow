@@ -19,7 +19,7 @@
     "./comment-tools": "./src/comment-tools.ts",
     "./howto-topics": "./src/howto-topics.ts",
     "./generation-tools": "./src/generation-tools.ts",
-    "./doc-v2-tools": "./src/doc-v2-tools.ts"
+    "./doc-tools": "./src/doc-tools.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

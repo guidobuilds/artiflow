@@ -1,6 +1,6 @@
 ---
 title: Edit a document in the browser
-description: Change a Doc in the Artiflow editor, follow autosave and live collaboration, use Docs v2 blocks and tables, and recover from a save conflict.
+description: Change a Doc in the Artiflow editor, follow autosave and live collaboration, use Docs blocks and tables, and recover from a save conflict.
 quadrant: how-to
 reader: user
 sidebar:
@@ -10,7 +10,7 @@ next:
   label: Comment on an artifact
 ---
 
-A **Doc** opens in the dashboard editor. A Docs v2 document uses the structured editor described
+A **Doc** opens in the dashboard editor. A Docs document uses the structured editor described
 first; a legacy Markdown document keeps the previous editor, described under **Legacy Markdown
 editor**. The save states, collaboration and conflict rules apply to both.
 
@@ -19,12 +19,12 @@ editor**. The save states, collaboration and conflict rules apply to both.
 - A Doc in your library. To create one, see
   [Create an artifact with your agent](/docs/guides/create-with-agent/).
 - Edit access. The owner and an account invited with **Can edit** can change it. A **Can comment**
-  account cannot change the draft but can comment and, in a Docs v2 document, propose suggestions in
+  account cannot change the draft but can comment and, in a Docs document, propose suggestions in
   **Suggesting** mode. A **Can view** account reads the document only.
 
-## Edit a Docs v2 document
+## Edit a Docs document
 
-1. Open the library and choose **Open** on the Doc, or click its card. The Docs v2 editor opens on the
+1. Open the library and choose **Open** on the Doc, or click its card. The Docs editor opens on the
    document, with the mode buttons **Editing**, **Suggesting** and **Viewing** in the top bar.
 2. Stay in **Editing** to change the draft. The save indicator reads `Saving…` and returns to `Saved`
    when the draft and the published revision agree. The connection indicator reads `Connected`; if the
@@ -89,7 +89,7 @@ editor**. The save states, collaboration and conflict rules apply to both.
 - [ ] The version button reads `vN`, one number higher than before you started.
 - [ ] Reloading the page shows your text.
 - [ ] A second session sees your edit within a moment, without a reload.
-- [ ] In Docs v2, **Publish** reports the new version and **History** lists it.
+- [ ] In Docs, **Publish** reports the new version and **History** lists it.
 
 ## Troubleshooting
 
@@ -97,8 +97,8 @@ editor**. The save states, collaboration and conflict rules apply to both.
 | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **You can view** appears in the status window                                                                               | You are reading a Doc shared with you as **Can view**                                             | Ask the owner to change your role to **Can comment** or **Can edit**                          |
 | **Someone changed the same part** appears in the status window and saving stops                                             | Another session or the agent saved a newer revision first                                         | Reload the page, then make the edit again on the current revision                             |
-| `Conflict` in the Docs v2 save status                                                                                       | Two sessions changed the same content and neither version was overwritten                         | Keep your version in this tab or load the server version from the conflict panel              |
-| `Error` in the Docs v2 save status                                                                                          | The last change could not be saved                                                                | Read the notice, retry the change and reload if it persists                                   |
+| `Conflict` in the Docs save status                                                                                       | Two sessions changed the same content and neither version was overwritten                         | Keep your version in this tab or load the server version from the conflict panel              |
+| `Error` in the Docs save status                                                                                          | The last change could not be saved                                                                | Read the notice, retry the change and reload if it persists                                   |
 | **Live collaboration is unavailable right now. Your edits are still saved automatically.**                                  | The live session could not connect                                                                | Keep editing; autosave still runs                                                             |
 | **Live collaboration was refused for this document. Your edits are saved automatically only if your permissions allow it.** | The session was refused, for example after access changed                                         | Stop editing and reload; if it persists, ask the owner about your access                      |
 | A change disappeared after closing the tab                                                                                  | The last edit was never confirmed                                                                 | Reopen the Doc and make the change again; the browser warns before leaving with unsaved work  |
@@ -114,7 +114,7 @@ editor**. The save states, collaboration and conflict rules apply to both.
 
 ## Related
 
-- [Docs v2](/docs/artifacts/docs-v2/) lists the blocks, tables, formulas, diagrams, math, images and permissions.
+- [Docs](/docs/artifacts/markdown/) lists the blocks, tables, formulas, diagrams, math, images and permissions.
 - [Comment on an artifact](/docs/guides/comment/) covers selections, replies and resolving.
 - [Use tabs in a document](/docs/guides/tabs/) splits one Doc into separate tabs.
 - [Restore an earlier revision](/docs/guides/restore-revision/) undoes a bad save.

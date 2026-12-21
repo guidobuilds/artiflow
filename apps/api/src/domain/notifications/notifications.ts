@@ -2,38 +2,38 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import {
   commentNotificationInterventionKey,
-  dedupeDocV2NotificationDrafts,
+  dedupeDocNotificationDrafts,
   generationNotificationInterventionKey,
-  groupDocV2Notifications,
-  sanitizeDocV2NotificationTarget,
+  groupDocNotifications,
+  sanitizeDocNotificationTarget,
   shareNotificationInterventionKey,
   suggestionNotificationInterventionKey,
-  type DocV2NotificationActorKind,
-  type DocV2NotificationDraft,
-  type DocV2NotificationDraftValid,
-  type DocV2NotificationGroup,
-  type DocV2NotificationKind,
-  type DocV2NotificationListWire,
-  type DocV2NotificationRowInput,
-  type DocV2NotificationSurface,
-  type DocV2NotificationWireGroup,
-} from "@artiflow/domain/doc-v2-notifications";
+  type DocNotificationActorKind,
+  type DocNotificationDraft,
+  type DocNotificationDraftValid,
+  type DocNotificationGroup,
+  type DocNotificationKind,
+  type DocNotificationListWire,
+  type DocNotificationRowInput,
+  type DocNotificationSurface,
+  type DocNotificationWireGroup,
+} from "@artiflow/domain/doc-notifications";
 
 import { readableArtifactPredicate } from "../../adapters/postgres/artifact-access.ts";
-import { artifactShares, artifacts, documentV2Notifications } from "../../adapters/postgres/db/artifact-schema.ts";
+import { artifactShares, artifacts, documentNotifications } from "../../adapters/postgres/db/artifact-schema.ts";
 import { user } from "../../adapters/postgres/db/schema.ts";
 import type { AppDb, AppTx } from "../../adapters/postgres/db/client.ts";
 
-export type DocV2NotificationRecordResult = { inserted: number; dropped: number; unreadable: number };
+export type DocNotificationRecordResult = { inserted: number; dropped: number; unreadable: number };
 
-const actorKindOfSurface = (surface: DocV2NotificationSurface): DocV2NotificationActorKind =>
+const actorKindOfSurface = (surface: DocNotificationSurface): DocNotificationActorKind =>
   surface === "web" ? "person" : "agent";
 
 const pairKeyOf = (artifactId: string, recipientId: string): string => `${artifactId}\u0000${recipientId}`;
 
 const readablePairsOf = async (
   db: AppDb | AppTx,
-  drafts: readonly DocV2NotificationDraftValid[],
+  drafts: readonly DocNotificationDraftValid[],
 ): Promise<(recipientId: string, artifactId: string) => boolean> => {
   const artifactIds = [...new Set(drafts.map((draft) => draft.artifactId))];
   const recipientIds = [...new Set(drafts.map((draft) => draft.recipientId))];
@@ -53,11 +53,11 @@ const readablePairsOf = async (
     owners.get(artifactId) === recipientId || shares.has(pairKeyOf(artifactId, recipientId));
 };
 
-export const recordDocV2Notifications = async (
+export const recordDocNotifications = async (
   db: AppDb | AppTx,
-  drafts: readonly DocV2NotificationDraft[],
-): Promise<DocV2NotificationRecordResult> => {
-  const valid = dedupeDocV2NotificationDrafts(drafts);
+  drafts: readonly DocNotificationDraft[],
+): Promise<DocNotificationRecordResult> => {
+  const valid = dedupeDocNotificationDrafts(drafts);
   const dropped = drafts.length - valid.length;
   if (valid.length === 0) return { inserted: 0, dropped, unreadable: 0 };
   const readable = await readablePairsOf(db, valid);
@@ -65,7 +65,7 @@ export const recordDocV2Notifications = async (
   const unreadable = valid.length - deliverable.length;
   if (deliverable.length === 0) return { inserted: 0, dropped, unreadable };
   const inserted = await db
-    .insert(documentV2Notifications)
+    .insert(documentNotifications)
     .values(
       deliverable.map((draft) => ({
         recipientId: draft.recipientId,
@@ -79,66 +79,66 @@ export const recordDocV2Notifications = async (
         target: draft.target,
       })),
     )
-    .onConflictDoNothing({ target: [documentV2Notifications.recipientId, documentV2Notifications.dedupeKey] })
-    .returning({ id: documentV2Notifications.id });
+    .onConflictDoNothing({ target: [documentNotifications.recipientId, documentNotifications.dedupeKey] })
+    .returning({ id: documentNotifications.id });
   return { inserted: inserted.length, dropped, unreadable };
 };
 
-export type DocV2NotificationListOptions = { limit?: number };
+export type DocNotificationListOptions = { limit?: number };
 
-const DOC_V2_NOTIFICATION_LIST_DEFAULT = 200;
+const DOC_NOTIFICATION_LIST_DEFAULT = 200;
 
-export const listDocV2Notifications = async (
+export const listDocNotifications = async (
   db: AppDb,
   recipientId: string,
-  options: DocV2NotificationListOptions = {},
-): Promise<DocV2NotificationListWire> => {
-  const requested = options.limit ?? DOC_V2_NOTIFICATION_LIST_DEFAULT;
-  const limit = Math.min(Math.max(Math.trunc(requested), 1), DOC_V2_NOTIFICATION_LIST_DEFAULT);
+  options: DocNotificationListOptions = {},
+): Promise<DocNotificationListWire> => {
+  const requested = options.limit ?? DOC_NOTIFICATION_LIST_DEFAULT;
+  const limit = Math.min(Math.max(Math.trunc(requested), 1), DOC_NOTIFICATION_LIST_DEFAULT);
   const rows = await db
     .select({
-      id: documentV2Notifications.id,
-      artifactId: documentV2Notifications.artifactId,
+      id: documentNotifications.id,
+      artifactId: documentNotifications.artifactId,
       artifactTitle: artifacts.title,
-      kind: documentV2Notifications.kind,
-      surface: documentV2Notifications.surface,
-      actorId: documentV2Notifications.actorId,
-      actorKind: documentV2Notifications.actorKind,
+      kind: documentNotifications.kind,
+      surface: documentNotifications.surface,
+      actorId: documentNotifications.actorId,
+      actorKind: documentNotifications.actorKind,
       actorName: user.name,
-      interventionKey: documentV2Notifications.interventionKey,
-      target: documentV2Notifications.target,
-      createdAt: documentV2Notifications.createdAt,
-      readAt: documentV2Notifications.readAt,
+      interventionKey: documentNotifications.interventionKey,
+      target: documentNotifications.target,
+      createdAt: documentNotifications.createdAt,
+      readAt: documentNotifications.readAt,
     })
-    .from(documentV2Notifications)
+    .from(documentNotifications)
     .innerJoin(
       artifacts,
-      and(eq(artifacts.id, documentV2Notifications.artifactId), readableArtifactPredicate(recipientId)),
+      and(eq(artifacts.id, documentNotifications.artifactId), readableArtifactPredicate(recipientId)),
     )
-    .leftJoin(user, eq(user.id, documentV2Notifications.actorId))
-    .where(eq(documentV2Notifications.recipientId, recipientId))
-    .orderBy(desc(documentV2Notifications.createdAt), desc(documentV2Notifications.id))
+    .leftJoin(user, eq(user.id, documentNotifications.actorId))
+    .where(eq(documentNotifications.recipientId, recipientId))
+    .orderBy(desc(documentNotifications.createdAt), desc(documentNotifications.id))
     .limit(limit);
   const titles = new Map<string, string>();
   const actorNames = new Map<string, string | null>();
-  const inputs: DocV2NotificationRowInput[] = [];
+  const inputs: DocNotificationRowInput[] = [];
   for (const row of rows) {
     titles.set(row.artifactId, row.artifactTitle ?? "");
     actorNames.set(row.id, row.actorName ?? null);
     inputs.push({
       id: row.id,
       artifactId: row.artifactId,
-      kind: row.kind as DocV2NotificationKind,
+      kind: row.kind as DocNotificationKind,
       actorId: row.actorId,
-      actorKind: row.actorKind as DocV2NotificationActorKind,
-      surface: row.surface as DocV2NotificationSurface,
+      actorKind: row.actorKind as DocNotificationActorKind,
+      surface: row.surface as DocNotificationSurface,
       interventionKey: row.interventionKey,
-      target: sanitizeDocV2NotificationTarget(row.target) ?? {},
+      target: sanitizeDocNotificationTarget(row.target) ?? {},
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt === null ? null : row.readAt.toISOString(),
     });
   }
-  const groups: DocV2NotificationWireGroup[] = groupDocV2Notifications(inputs).map((group: DocV2NotificationGroup) => ({
+  const groups: DocNotificationWireGroup[] = groupDocNotifications(inputs).map((group: DocNotificationGroup) => ({
     groupKey: group.groupKey,
     artifactId: group.artifactId,
     artifactTitle: titles.get(group.artifactId) ?? "",
@@ -159,41 +159,41 @@ export const listDocV2Notifications = async (
   };
 };
 
-export const markDocV2NotificationsRead = async (
+export const markDocNotificationsRead = async (
   db: AppDb,
   recipientId: string,
   input: { ids?: readonly string[]; all?: boolean },
 ): Promise<{ read: number }> => {
   const readAt = new Date();
-  const ownUnread = and(eq(documentV2Notifications.recipientId, recipientId), isNull(documentV2Notifications.readAt));
+  const ownUnread = and(eq(documentNotifications.recipientId, recipientId), isNull(documentNotifications.readAt));
   if (input.all === true) {
     const updated = await db
-      .update(documentV2Notifications)
+      .update(documentNotifications)
       .set({ readAt })
       .where(ownUnread)
-      .returning({ id: documentV2Notifications.id });
+      .returning({ id: documentNotifications.id });
     return { read: updated.length };
   }
   const ids = [...new Set(input.ids ?? [])];
   if (ids.length === 0) return { read: 0 };
   const updated = await db
-    .update(documentV2Notifications)
+    .update(documentNotifications)
     .set({ readAt })
-    .where(and(ownUnread, inArray(documentV2Notifications.id, ids)))
-    .returning({ id: documentV2Notifications.id });
+    .where(and(ownUnread, inArray(documentNotifications.id, ids)))
+    .returning({ id: documentNotifications.id });
   return { read: updated.length };
 };
 
 export const commentNotificationDrafts = (input: {
   readonly artifactId: string;
   readonly actorId: string;
-  readonly surface: DocV2NotificationSurface;
+  readonly surface: DocNotificationSurface;
   readonly rootCommentId: string;
   readonly commentId: string;
   readonly mentionIds?: readonly string[];
   readonly assigneeId?: string | null;
   readonly replyRecipientIds?: readonly string[];
-}): DocV2NotificationDraft[] => {
+}): DocNotificationDraft[] => {
   const actorKind = actorKindOfSurface(input.surface);
   const interventionKey = commentNotificationInterventionKey(input.rootCommentId);
   const target = { commentId: input.rootCommentId };
@@ -205,7 +205,7 @@ export const commentNotificationDrafts = (input: {
     interventionKey,
     target,
   };
-  const drafts: DocV2NotificationDraft[] = [];
+  const drafts: DocNotificationDraft[] = [];
   for (const recipientId of input.mentionIds ?? [])
     drafts.push({
       ...base,
@@ -235,7 +235,7 @@ export const shareNotificationDrafts = (input: {
   readonly shareId: string;
   readonly actorId: string;
   readonly recipientId: string;
-}): DocV2NotificationDraft[] => [
+}): DocNotificationDraft[] => [
   {
     recipientId: input.recipientId,
     artifactId: input.artifactId,
@@ -249,14 +249,14 @@ export const shareNotificationDrafts = (input: {
   },
 ];
 
-export type DocV2NotificationDecisionRow = {
+export type DocNotificationDecisionRow = {
   readonly id: string;
   readonly tabId: string;
   readonly intervention: string | null;
   readonly authorId: string;
 };
 
-export type DocV2NotificationVerdict = "accept" | "reject" | "withdraw";
+export type DocNotificationVerdict = "accept" | "reject" | "withdraw";
 
 export const suggestionCreatedDrafts = (input: {
   readonly artifactId: string;
@@ -264,10 +264,10 @@ export const suggestionCreatedDrafts = (input: {
   readonly suggestionId: string;
   readonly intervention: string | null;
   readonly authorId: string;
-  readonly authorKind: DocV2NotificationActorKind;
-  readonly surface: DocV2NotificationSurface;
+  readonly authorKind: DocNotificationActorKind;
+  readonly surface: DocNotificationSurface;
   readonly ownerId: string;
-}): DocV2NotificationDraft[] => [
+}): DocNotificationDraft[] => [
   {
     recipientId: input.ownerId,
     artifactId: input.artifactId,
@@ -286,12 +286,12 @@ export const suggestionCreatedDrafts = (input: {
 
 export const suggestionDecidedDrafts = (input: {
   readonly artifactId: string;
-  readonly verdict: DocV2NotificationVerdict;
-  readonly suggestions: readonly DocV2NotificationDecisionRow[];
+  readonly verdict: DocNotificationVerdict;
+  readonly suggestions: readonly DocNotificationDecisionRow[];
   readonly deciderId: string;
-  readonly deciderKind: DocV2NotificationActorKind;
-  readonly deciderSurface: DocV2NotificationSurface;
-}): DocV2NotificationDraft[] =>
+  readonly deciderKind: DocNotificationActorKind;
+  readonly deciderSurface: DocNotificationSurface;
+}): DocNotificationDraft[] =>
   input.suggestions.map((row) => ({
     recipientId: row.authorId,
     artifactId: input.artifactId,
@@ -314,8 +314,8 @@ export const generationInterruptionDrafts = (input: {
   readonly ownerId: string;
   readonly status: "cancelled" | "failed";
   readonly pendingReservations: number;
-  readonly surface: DocV2NotificationSurface;
-}): DocV2NotificationDraft[] => {
+  readonly surface: DocNotificationSurface;
+}): DocNotificationDraft[] => {
   if (input.pendingReservations <= 0) return [];
   return [
     {
@@ -332,7 +332,7 @@ export const generationInterruptionDrafts = (input: {
   ];
 };
 
-export type DocV2SuggestionNotificationEvent =
+export type DocSuggestionNotificationEvent =
   | {
       readonly kind: "created";
       readonly artifactId: string;
@@ -340,36 +340,36 @@ export type DocV2SuggestionNotificationEvent =
       readonly suggestionId: string;
       readonly intervention: string | null;
       readonly authorId: string;
-      readonly authorKind: DocV2NotificationActorKind;
-      readonly surface: DocV2NotificationSurface;
+      readonly authorKind: DocNotificationActorKind;
+      readonly surface: DocNotificationSurface;
     }
   | {
       readonly kind: "decided";
       readonly artifactId: string;
-      readonly verdict: DocV2NotificationVerdict;
-      readonly suggestions: readonly DocV2NotificationDecisionRow[];
+      readonly verdict: DocNotificationVerdict;
+      readonly suggestions: readonly DocNotificationDecisionRow[];
       readonly deciderId: string;
-      readonly deciderKind: DocV2NotificationActorKind;
-      readonly deciderSurface: DocV2NotificationSurface;
+      readonly deciderKind: DocNotificationActorKind;
+      readonly deciderSurface: DocNotificationSurface;
     };
 
-export type DocV2SuggestionNotifier = (event: DocV2SuggestionNotificationEvent) => Promise<void>;
+export type DocSuggestionNotifier = (event: DocSuggestionNotificationEvent) => Promise<void>;
 
-export type DocV2GenerationInterruption = {
+export type DocGenerationInterruption = {
   readonly artifactId: string;
   readonly sessionId: string;
   readonly tabId: string;
   readonly ownerId: string;
   readonly status: "cancelled" | "failed";
   readonly pendingReservations: number;
-  readonly surface: DocV2NotificationSurface;
+  readonly surface: DocNotificationSurface;
 };
 
-export type DocV2GenerationNotifier = (event: DocV2GenerationInterruption) => Promise<void>;
+export type DocGenerationNotifier = (event: DocGenerationInterruption) => Promise<void>;
 
-const recordQuietly = async (db: AppDb, drafts: readonly DocV2NotificationDraft[]): Promise<void> => {
+const recordQuietly = async (db: AppDb, drafts: readonly DocNotificationDraft[]): Promise<void> => {
   try {
-    await recordDocV2Notifications(db, drafts);
+    await recordDocNotifications(db, drafts);
   } catch (error) {
     console.error(
       `[notifications] failed to record notifications: ${error instanceof Error ? error.message : "unknown"}`,
@@ -377,8 +377,8 @@ const recordQuietly = async (db: AppDb, drafts: readonly DocV2NotificationDraft[
   }
 };
 
-export const createDocV2SuggestionNotifier =
-  (db: AppDb): DocV2SuggestionNotifier =>
+export const createDocSuggestionNotifier =
+  (db: AppDb): DocSuggestionNotifier =>
   async (event) => {
     if (event.kind === "created") {
       try {
@@ -389,7 +389,7 @@ export const createDocV2SuggestionNotifier =
           .limit(1);
         const ownerId = ownerRows[0]?.ownerId;
         if (ownerId === undefined) return;
-        await recordDocV2Notifications(
+        await recordDocNotifications(
           db,
           suggestionCreatedDrafts({
             artifactId: event.artifactId,
@@ -422,8 +422,8 @@ export const createDocV2SuggestionNotifier =
     );
   };
 
-export const createDocV2GenerationNotifier =
-  (db: AppDb): DocV2GenerationNotifier =>
+export const createDocGenerationNotifier =
+  (db: AppDb): DocGenerationNotifier =>
   async (event) => {
     await recordQuietly(db, generationInterruptionDrafts(event));
   };

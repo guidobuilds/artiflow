@@ -7,35 +7,26 @@ import {
   type DocumentExportFormat,
 } from "@artiflow/contracts/document";
 import {
-  exportableDocV2State,
-  renderDocV2Docx,
-  renderDocV2ExportHtml,
-  renderDocV2Markdown,
-  renderDocV2PlainText,
-  selectDocV2State,
-} from "@artiflow/domain/doc-v2-export";
-import {
-  exportFileStem,
-  renderDocumentExport,
-  selectMarkdownText,
-  withoutPendingBlocks,
-} from "@artiflow/domain/document-export";
+  docImageDigests,
+  exportableDocState,
+  renderDocDocx,
+  renderDocExportHtml,
+  renderDocMarkdown,
+  renderDocPlainText,
+  selectDocState,
+} from "@artiflow/domain/doc-export";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
-import {
-  parseDocumentFormatVersion,
-  readRevisionBytes,
-  type VersionedDocumentContent,
-} from "@artiflow/domain/doc-readers";
+import { validateDocState, type DocState } from "@artiflow/domain/doc";
+import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
 
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
-import { MAIN_TAB_ID, textAt, type TabRecord } from "../domain/documents/service.ts";
-import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
+import { MAIN_TAB_ID, type TabRecord } from "../domain/documents/service.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
 import { deliverableAsset } from "./assets.ts";
-import { docV2AssetDigests, publicDocumentOf, readGenerationPlanForTab } from "./public-access.ts";
+import { publicDocumentOf, readGenerationPlanForTab } from "./public-access.ts";
 
 const READ_ACCESS = new Set(["owner", "editor", "reader"]);
 
@@ -70,6 +61,16 @@ const selectionOfQuery = (raw: string | undefined): SelectionQuery => {
   return { present: true, ids: [...new Set(ids)] };
 };
 
+export const exportFileStem = (title: string): string => {
+  const stem = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+  return stem.length === 0 ? "document" : stem;
+};
+
 const contentDispositionOf = (title: string, format: DocumentExportFormat): string => {
   const extension = documentExportExtension[format];
   const encoded = encodeURIComponent(`${title}.${extension}`).replaceAll("'", "%27");
@@ -77,11 +78,13 @@ const contentDispositionOf = (title: string, format: DocumentExportFormat): stri
 };
 
 type ExportSource =
-  | { ok: true; document: VersionedDocumentContent }
+  | { ok: true; document: DocState }
   | {
       ok: false;
       status: 409 | 500;
       error: "no_current_revision" | "artifact_unavailable" | "unsupported_document_version" | "version_mismatch";
+      expectedFormatVersion?: number;
+      actualFormatVersion?: number;
       formatVersion?: unknown;
     };
 
@@ -103,11 +106,10 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
   const pdfImageDataUrls = async (
     artifactId: string,
     userId: string,
-    document: VersionedDocumentContent,
+    document: DocState,
   ): Promise<Map<string, string>> => {
     const images = new Map<string, string>();
-    if (document.formatVersion !== 2) return images;
-    for (const sha256 of docV2AssetDigests(document)) {
+    for (const sha256 of docImageDigests(document)) {
       const asset = await deliverableAsset(db, { artifactId, sha256, userId });
       if (asset === undefined) continue;
       const read = await store.getAsset(asset.storageKey, sha256);
@@ -119,17 +121,14 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
 
   const pdfResponse = async (
     c: Context,
-    document: VersionedDocumentContent,
+    document: DocState,
     title: string,
     userId: string,
     artifactId: string,
     format: DocumentExportFormat,
   ): Promise<Response> => {
     try {
-      const visible: VersionedDocumentContent =
-        document.formatVersion === 2
-          ? exportableDocV2State(document)
-          : { formatVersion: 1, text: withoutPendingBlocks(document.text) };
+      const visible = exportableDocState(document);
       const images = await pdfImageDataUrls(artifactId, userId, visible);
       const { pdf } = await renderDocumentPdf(printer, {
         document: visible,
@@ -158,14 +157,14 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
           : {
               storageKey: row.storageKey,
               sha256: row.sha256,
-              formatVersion: row.formatVersion ?? 1,
+              formatVersion: row.formatVersion ?? 2,
             }
         : tab.currentRevisionId === null
           ? null
           : await revisionRow(db, row.id, tab.currentRevisionId);
     if (pinned === null || pinned === undefined || pinned.storageKey === null || pinned.sha256 === null)
       return { ok: false, status: 409, error: "no_current_revision" };
-    const parsed = parseDocumentFormatVersion(pinned.formatVersion ?? 1, tabId);
+    const parsed = parseDocumentFormatVersion(pinned.formatVersion ?? 2, tabId);
     if (!parsed.ok)
       return {
         ok: false,
@@ -176,43 +175,29 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
     const read = await store.getRevision(pinned.storageKey, pinned.sha256, cap);
     if (!read.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
     const decoded = readRevisionBytes(read.value.bytes, parsed.value, { tabId });
-    if (!decoded.ok) {
-      if (decoded.error.code === "unsupported_document_version")
-        return {
-          ok: false,
-          status: 409,
-          error: "unsupported_document_version",
-          ...(decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion }),
-        };
-      return { ok: false, status: 500, error: "artifact_unavailable" };
-    }
+    if (!decoded.ok)
+      return {
+        ok: false,
+        status: 500,
+        error: "artifact_unavailable",
+      };
     return { ok: true, document: decoded.value };
   };
 
   const sourceOf = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
     const draft = await documents.readDraft(row.id, tabId);
     if (draft === null) return publishedSource(row, tabId, tab);
-    const resolved = await textAt({
-      store: documents,
-      artifactStore: store,
-      artifactId: row.id,
-      seq: draft.seq,
-      tabId,
-      applyDocV2Operations: docV2OperationApplier,
-    });
-    if (!resolved.ok) {
-      if (resolved.reason === "unsupported_document_version")
-        return {
-          ok: false,
-          status: 409,
-          error: "unsupported_document_version",
-          ...(resolved.formatVersion === undefined ? {} : { formatVersion: resolved.formatVersion }),
-        };
-      return { ok: false, status: 500, error: "artifact_unavailable" };
-    }
-    const document: VersionedDocumentContent =
-      "doc" in resolved.value ? resolved.value.doc : { formatVersion: 1, text: resolved.value.text };
-    return { ok: true, document };
+    if (draft.formatVersion !== 2)
+      return {
+        ok: false,
+        status: 409,
+        error: "version_mismatch",
+        expectedFormatVersion: 2,
+        actualFormatVersion: draft.formatVersion,
+      };
+    const validated = validateDocState(draft.state, { tabId });
+    if (!validated.ok) return { ok: false, status: 500, error: "artifact_unavailable" };
+    return { ok: true, document: validated.value };
   };
 
   app.get("/api/artifacts/:id/export", async (c) => {
@@ -232,68 +217,54 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
     const source = await sourceOf(row, tabId, tab);
     if (!source.ok)
       return c.json(
-        { error: source.error, ...(source.formatVersion === undefined ? {} : { formatVersion: source.formatVersion }) },
+        {
+          error: source.error,
+          ...(source.expectedFormatVersion === undefined
+            ? {}
+            : { expectedFormatVersion: source.expectedFormatVersion, actualFormatVersion: source.actualFormatVersion }),
+          ...(source.formatVersion === undefined ? {} : { formatVersion: source.formatVersion }),
+        },
         source.status,
       );
     let document = source.document;
-    if (row.access === "reader" && document.formatVersion === 2) {
+    if (row.access === "reader") {
       const reservations = await readGenerationPlanForTab(db, row.id, tabId);
       const projected = publicDocumentOf(document, reservations);
       if (projected === null) return c.json({ error: "artifact_unavailable" }, 500);
       document = projected;
     }
     if (selection.present) {
-      if (document.formatVersion === 2) {
-        const selected = selectDocV2State(document, selection.ids);
-        if (!selected.ok) return c.json({ error: selected.reason }, 400);
-        document = selected.value;
-      } else {
-        const selected = selectMarkdownText(document.text, selection.ids);
-        if (selected === null) return c.json({ error: "selection_invalid" }, 400);
-        document = { formatVersion: 1, text: selected };
-      }
+      const selected = selectDocState(document, selection.ids);
+      if (!selected.ok) return c.json({ error: selected.reason }, 400);
+      document = selected.value;
     }
     const format = parsed.data;
     const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
     const lang = langOfRequest(c);
-    if (document.formatVersion === 2) {
-      if (format === "pdf") return pdfResponse(c, document, title, gate.userId, row.id, format);
-      const doc = exportableDocV2State(document);
-      let bytes: Uint8Array;
-      if (format === "markdown") {
-        bytes = new TextEncoder().encode(renderDocV2Markdown(doc));
-      } else if (format === "text") {
-        bytes = new TextEncoder().encode(renderDocV2PlainText(doc, { tabId }));
-      } else if (format === "docx") {
-        bytes = await renderDocV2Docx(doc, { tabId });
-      } else {
-        const imageDataUrls = await pdfImageDataUrls(row.id, gate.userId, doc);
-        const rendered = renderDocV2ExportHtml(doc, {
-          title,
-          ...(lang === undefined ? {} : { lang }),
-          tabId,
-          resolveImage: (image) => {
-            const src = imageDataUrls.get(image.sha256);
-            return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
-          },
-        });
-        if (!rendered.ok) return c.json({ error: "artifact_unavailable" }, 500);
-        bytes = new TextEncoder().encode(rendered.html);
-      }
-      return c.body(new Uint8Array(bytes), 200, {
-        "content-type": documentExportMime[format],
-        "content-disposition": contentDispositionOf(title, format),
-        "cache-control": "no-store",
-      });
-    }
     if (format === "pdf") return pdfResponse(c, document, title, gate.userId, row.id, format);
-    const rendered = await renderDocumentExport({
-      text: document.text,
-      format,
-      title,
-      ...(lang === undefined ? {} : { lang }),
-    });
-    return c.body(new Uint8Array(rendered), 200, {
+    const doc = exportableDocState(document);
+    let bytes: Uint8Array;
+    if (format === "markdown") {
+      bytes = new TextEncoder().encode(renderDocMarkdown(doc));
+    } else if (format === "text") {
+      bytes = new TextEncoder().encode(renderDocPlainText(doc, { tabId }));
+    } else if (format === "docx") {
+      bytes = await renderDocDocx(doc, { tabId });
+    } else {
+      const imageDataUrls = await pdfImageDataUrls(row.id, gate.userId, doc);
+      const rendered = renderDocExportHtml(doc, {
+        title,
+        ...(lang === undefined ? {} : { lang }),
+        tabId,
+        resolveImage: (image) => {
+          const src = imageDataUrls.get(image.sha256);
+          return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+        },
+      });
+      if (!rendered.ok) return c.json({ error: "artifact_unavailable" }, 500);
+      bytes = new TextEncoder().encode(rendered.html);
+    }
+    return c.body(new Uint8Array(bytes), 200, {
       "content-type": documentExportMime[format],
       "content-disposition": contentDispositionOf(title, format),
       "cache-control": "no-store",

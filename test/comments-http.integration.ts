@@ -100,7 +100,7 @@ const seedUser = async (label: string): Promise<User> => {
   );
   return { cookie: user.cookie, userId: user.userId, email: user.email };
 };
-const seed = async (text: string, kind?: "markdown" | "canvas" | "deck") => {
+const seed = async (text: string, kind?: "doc" | "canvas" | "deck") => {
   const bytes = Buffer.from(text);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const uploadId = randomUUID();
@@ -160,7 +160,7 @@ const publishTextRevision = async (artifactId: string, expectedRevisionId: strin
     uploadId,
     bytes,
     title: "Comments test",
-    kind: "markdown",
+    kind: "doc",
     artifactId,
     expectedRevisionId,
   });
@@ -221,8 +221,8 @@ before(async () => {
   editor = await seedUser("editor");
   commenter = await seedUser("commenter");
   stranger = await seedUser("stranger");
-  doc = await seed("# Hello\n\n| a | b |\n| c | d |\n", "markdown");
-  other = await seed("# Other\n", "markdown");
+  doc = await seed("# Hello\n\n| a | b |\n| c | d |\n", "doc");
+  other = await seed("# Other\n", "doc");
   html = await seed("<p>Comments html test</p>");
   docRevision = await currentRevisionOf(doc);
   htmlRevision = await currentRevisionOf(html);
@@ -753,7 +753,7 @@ test(
 );
 
 test("eight concurrent resolves on one document all succeed and a plain request answers", { skip: SKIP }, async () => {
-  const artifact = await seed("# Hello\n", "markdown");
+  const artifact = await seed("# Hello\n", "doc");
   const revision = await currentRevisionOf(artifact);
   const ids: string[] = [];
   for (let index = 0; index < 8; index += 1) {
@@ -779,7 +779,7 @@ test("eight concurrent resolves on one document all succeed and a plain request 
 });
 
 test("a publication while a text-range loads conflicts instead of storing a stale anchor", { skip: SKIP }, async () => {
-  const artifact = await seed("# Old\n\nold\n", "markdown");
+  const artifact = await seed("# Old\n\nold\n", "doc");
   const oldRevision = await currentRevisionOf(artifact);
   const oldKey = await revisionKeyOf(oldRevision);
   const originalGetRevision = store.getRevision;

@@ -1,5 +1,5 @@
 import { editsDocumentInApp, isArtifactKind, type ArtifactKind } from "@artiflow/domain/kinds";
-import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { validateDocState, type DocState } from "@artiflow/domain/doc";
 
 import { manageRequest, type LocationTarget } from "./auth-client.ts";
 import { openSurfaceHref, openSurfaceOf } from "./library-access.ts";
@@ -8,16 +8,6 @@ import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
 
 export type Document = {
-  artifactId: string;
-  title: string;
-  kind: ArtifactKind;
-  revisionId: string | null;
-  revisionNumber: number;
-  text: string;
-  seq?: number;
-  publishedSeq?: number;
-};
-export type DocumentV2 = {
   formatVersion: 2;
   schemaVersion: 1;
   artifactId: string;
@@ -27,12 +17,11 @@ export type DocumentV2 = {
   revisionNumber: number;
   seq?: number;
   publishedSeq?: number;
-  doc: DocV2State;
+  doc: DocState;
   protectedNodes: string[];
   readOnly?: boolean;
 };
-export type AnyDocument = Document | DocumentV2;
-export const isDocV2Document = (document: AnyDocument): document is DocumentV2 =>
+export const isDocDocument = (document: Document): document is Document =>
   "formatVersion" in document && document.formatVersion === 2;
 export type SavedRevision = { revisionId: string; revisionNumber: number; seq?: number };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -45,20 +34,9 @@ const documentRevisionOf = (body: unknown): { revisionId: string | null; revisio
   sequence(body.revisionNumber)
     ? { revisionId: body.revisionId, revisionNumber: body.revisionNumber }
     : null;
-const saved = (body: unknown): SavedRevision | null =>
-  record(body) && typeof body.revisionId === "string" && body.revisionId !== "" && positive(body.revisionNumber)
-    ? {
-        revisionId: body.revisionId,
-        revisionNumber: body.revisionNumber,
-        ...(sequence(body.seq) ? { seq: body.seq } : {}),
-      }
-    : null;
 const path = (id: string) => `/api/artifacts/${encodeURIComponent(id)}`;
 const tabQuery = (tabId: string | undefined): string =>
   tabId === undefined ? "" : `?tabId=${encodeURIComponent(tabId)}`;
-const tabBody = (tabId: string | undefined): { tabId?: string } => (tabId === undefined ? {} : { tabId });
-const revisionGuard = (expectedRevisionId: string | null): { expectedRevisionId?: string } =>
-  expectedRevisionId === null ? {} : { expectedRevisionId };
 
 const editableKind = (value: unknown): ArtifactKind | null => {
   const kind = typeof value === "string" ? value : "";
@@ -83,7 +61,7 @@ export function artifactRoleOf(detail: DetailWire): ArtifactAccess {
 const stringList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 
-const parseDocumentV2 = (body: Record<string, unknown>): DocumentV2 | null => {
+const parseDocument = (body: Record<string, unknown>): Document | null => {
   const revision = documentRevisionOf(body);
   const kind = editableKind(body.kind);
   if (
@@ -100,7 +78,7 @@ const parseDocumentV2 = (body: Record<string, unknown>): DocumentV2 | null => {
     record(rawDoc) && rawDoc.formatVersion === 2 && rawDoc.kind === "doc" && "doc" in rawDoc
       ? rawDoc
       : { formatVersion: 2, kind: "doc", doc: rawDoc };
-  const validated = validateDocV2State(stateCandidate);
+  const validated = validateDocState(stateCandidate);
   if (!validated.ok) return null;
   const readOnly = body.readOnly === true;
   const publishedSeq = readOnly && body.publishedSeq === undefined ? 0 : body.publishedSeq;
@@ -122,33 +100,16 @@ const parseDocumentV2 = (body: Record<string, unknown>): DocumentV2 | null => {
 };
 
 export const getDocument = (id: string, tabId?: string) =>
-  manageRequest<AnyDocument>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
+  manageRequest<Document>(`${path(id)}/document${tabQuery(tabId)}`, "GET", (body) => {
     if (!record(body)) return null;
-    const documentV2 = parseDocumentV2(body);
-    if (documentV2 !== null) return documentV2;
-    const revision = documentRevisionOf(body);
-    const kind = editableKind(body.kind);
-    const readOnly = body.readOnly === true;
-    const publishedSeq = readOnly && body.publishedSeq === undefined ? 0 : body.publishedSeq;
-    const seq = readOnly && body.seq === undefined ? publishedSeq : body.seq;
-    return revision &&
-      kind !== null &&
-      typeof body.artifactId === "string" &&
-      (body.title === null || typeof body.title === "string") &&
-      typeof body.text === "string" &&
-      sequence(seq) &&
-      sequence(publishedSeq)
-      ? {
-          ...revision,
-          kind,
-          artifactId: body.artifactId,
-          title: body.title || "Untitled document",
-          text: body.text,
-          seq,
-          publishedSeq,
-        }
-      : null;
+    return parseDocument(body);
   });
+export const getDocumentAtRevision = (id: string, revisionId: string) =>
+  manageRequest<Document>(
+    `${path(id)}/document?revision=${encodeURIComponent(revisionId)}`,
+    "GET",
+    (body) => (record(body) ? parseDocument(body) : null),
+  );
 export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {
     if (!record(body) || typeof body.id !== "string" || body.id === "") return null;
@@ -191,22 +152,6 @@ export const getArtifactDetail = (id: string) =>
         }
       : null;
   });
-export const saveDocument = (
-  id: string,
-  text: string,
-  expectedRevisionId: string | null,
-  expectedSeq?: number,
-  tabId?: string,
-) =>
-  manageRequest(
-    `${path(id)}/document`,
-    "PUT",
-    saved,
-    expectedSeq === undefined
-      ? { text, ...revisionGuard(expectedRevisionId), ...tabBody(tabId) }
-      : { text, expectedSeq, ...tabBody(tabId) },
-  );
-
 export async function openArtifact(
   artifact: { id: string; viewerHref: string; kind: string },
   target: LocationTarget,
@@ -222,6 +167,6 @@ export async function openArtifact(
     return;
   }
   const document = await getDocument(artifact.id);
-  const readable = document.ok && (isDocV2Document(document.value) || typeof document.value.text === "string");
+  const readable = document.ok && isDocDocument(document.value);
   target.assign(readable ? href : artifact.viewerHref);
 }

@@ -16,7 +16,7 @@ export function activeAnnouncementOf(
 
 export function editAnnouncementOf(
   snapshot: GenerationLiveSnapshot | null,
-  input: { readonly kind: "markdown" | "canvas"; readonly tabId?: string; readonly nowMs?: number },
+  input: { readonly kind: "doc" | "canvas"; readonly tabId?: string; readonly nowMs?: number },
 ): GenerationLiveAnnouncement | null {
   const announcement = activeAnnouncementOf(snapshot, input.nowMs);
   if (announcement === null || announcement.kind !== input.kind) return null;
@@ -64,7 +64,7 @@ export function generationPhaseOf(snapshot: GenerationLiveSnapshot | null): Gene
   return { kind: "working", label };
 }
 
-export function generationPhaseLabel(phase: GenerationPhase, medium: "markdown" | "canvas" = "markdown"): string {
+export function generationPhaseLabel(phase: GenerationPhase, medium: "doc" | "canvas" = "doc"): string {
   const verb = medium === "canvas" ? "designing" : "writing";
   switch (phase.kind) {
     case "none":
@@ -178,7 +178,7 @@ export type ReaderBlock = DocumentViewBlock & { origin: "shared" | "generation" 
 const PENDING_LINE = /^\s*>\s*(?:\\\[!pending\\\]|\[!pending\])\s*/;
 
 export function readerBlocksOf(shareable: GenerationLiveShareable): ReaderBlock[] {
-  if (shareable.kind !== "markdown") return [];
+  if (shareable.kind !== "doc") return [];
   const lines = shareable.text.split("\n");
   return [...shareable.blocks]
     .sort((left, right) => left.ordinal - right.ordinal)
@@ -250,7 +250,7 @@ export function shareableOwnsReader(
   revisions: readonly { createdAt: string }[],
 ): boolean {
   if (snapshot === null || snapshot.generation === null || snapshot.shareable === null) return false;
-  if (snapshot.shareable.kind !== "markdown") return false;
+  if (snapshot.shareable.kind !== "doc") return false;
   if (snapshot.generation.status === "active") return true;
   const closed = Date.parse(snapshot.generation.closedAt ?? snapshot.generation.updatedAt);
   if (Number.isNaN(closed)) return true;

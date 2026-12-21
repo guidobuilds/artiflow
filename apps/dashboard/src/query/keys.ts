@@ -47,9 +47,9 @@ export const queryKeys = {
     revisionDocument: (artifactId: string, revisionId: string) =>
       [...artifact, artifactId, "revision-document", revisionId] as const,
     revisions: (artifactId: string) => [...artifact, artifactId, "revisions"] as const,
-    docV2History: (artifactId: string) => [...artifact, artifactId, "doc-v2-history"] as const,
-    docV2Suggestions: (artifactId: string, tabId?: string, groupBy?: string) => {
-      const base = [...artifact, artifactId, "doc-v2-suggestions"] as const;
+    docHistory: (artifactId: string) => [...artifact, artifactId, "doc-history"] as const,
+    docSuggestions: (artifactId: string, tabId?: string, groupBy?: string) => {
+      const base = [...artifact, artifactId, "doc-suggestions"] as const;
       if (tabId === undefined) return base;
       return groupBy === undefined ? ([...base, tabId] as const) : ([...base, tabId, groupBy] as const);
     },

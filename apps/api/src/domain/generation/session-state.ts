@@ -2,7 +2,7 @@ import {
   GENERATION_PLAN_MAX_RESERVATIONS,
   generationFailure,
   generationIntentEquals,
-  isShareableDocV2,
+  isShareableDoc,
   type GenerationActivity,
   type GenerationCurrentIntent,
   type GenerationFailure,
@@ -51,7 +51,7 @@ export const snapshotOf = (session: GenerationSessionRecord): GenerationSnapshot
   artifactId: session.artifactId,
   tabId: session.tabId,
   kind: session.kind,
-  ...(isShareableDocV2(session.shareable) ? { formatVersion: 2 as const } : {}),
+  ...(isShareableDoc(session.shareable) ? { formatVersion: 2 as const } : {}),
   title: session.title,
   status: session.status,
   activity: session.activity,
@@ -136,7 +136,7 @@ export function nextGenerationAppend(
   }
   let shareable = current.shareable;
   let shareableChanged = false;
-  if (current.kind === "markdown") {
+  if (current.kind === "doc") {
     const placeholders = options.placeholders;
     if (placeholders === undefined || placeholders.length !== entries.length)
       return refuse(generationFailure("validation", "shareable_placeholders_required"));

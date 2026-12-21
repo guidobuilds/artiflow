@@ -1,10 +1,28 @@
-import {
-  blockAnchorIsCurrent,
-  resolveBlockAnchor,
-  type BlockAnchor,
-  type CommentAnchor,
-  type TextRangeAnchor,
-} from "@artiflow/domain/comment-anchors";
+type CommentAnchor = { startLine: number; startCol: number; endLine: number; endCol: number };
+type TextRangeAnchor = { kind: "text-range"; quotedText: string } & CommentAnchor;
+type BlockAnchor = { kind: "block"; blockId: string; offset: number; quotedText: string };
+
+const blockAnchorIsCurrent = (blockContent: string, anchor: BlockAnchor): boolean =>
+  Number.isSafeInteger(anchor.offset) &&
+  anchor.offset >= 0 &&
+  anchor.offset + anchor.quotedText.length <= blockContent.length &&
+  blockContent.slice(anchor.offset, anchor.offset + anchor.quotedText.length) === anchor.quotedText;
+
+const anchorFromOffsets = (source: string, start: number, end: number): CommentAnchor | null => {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > source.length || start >= end)
+    return null;
+  const coordinate = (offset: number) => {
+    const prefix = source.slice(0, offset).split("\n");
+    return { line: prefix.length, col: prefix.at(-1)!.length + 1 };
+  };
+  const a = coordinate(start), b = coordinate(end);
+  return { startLine: a.line, startCol: a.col, endLine: b.line, endCol: b.col };
+};
+
+const resolveBlockAnchor = (blockContent: string, anchor: BlockAnchor): CommentAnchor | null =>
+  blockAnchorIsCurrent(blockContent, anchor)
+    ? anchorFromOffsets(blockContent, anchor.offset, anchor.offset + anchor.quotedText.length)
+    : null;
 
 export type BlockSpan = { blockId: string; line: number; endLine: number };
 

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_SHARE_ROLE, isShareRole, type ShareRole } from "@artiflow/contracts/shares";
-import { rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
-import type { DocV2State } from "@artiflow/domain/doc-v2";
+import { rendersDoc, rendersScene } from "@artiflow/domain/kinds";
+import type { DocState } from "@artiflow/domain/doc";
 
 import {
   createLink,
@@ -23,9 +23,9 @@ import {
   type ShareGrant,
 } from "./auth-client.ts";
 import { listRevisions } from "./revisions/revisions-api.ts";
-import { getDocument, isDocV2Document } from "./editor-api.ts";
-import { listDocV2History, snapshotDocV2PinnedVersion } from "./doc-v2/doc-v2-api.ts";
-import { DOC_V2_CURRENT_VERSION, docV2PinOptionsOf } from "./doc-v2/doc-v2-pin-options.ts";
+import { getDocument, isDocDocument } from "./editor-api.ts";
+import { listDocHistory, snapshotDocPinnedVersion } from "./document/doc-api.ts";
+import { DOC_CURRENT_VERSION, docPinOptionsOf } from "./document/doc-pin-options.ts";
 import { forgetRevealedLinkUrl, rememberRevealedLinkUrl, revealedLinkUrlOf } from "./share-link-memory.ts";
 import { listTabs } from "./tabs-api.ts";
 import { tabFromSearch } from "./viewer-tabs.ts";
@@ -45,16 +45,16 @@ import { cn } from "./lib/utils.ts";
 
 const dayOf = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "date unknown");
 
-const textOfDocV2Node = (node: unknown): string => {
+const textOfDocNode = (node: unknown): string => {
   if (typeof node !== "object" || node === null) return "";
   const value = node as { text?: unknown; content?: unknown };
   if (typeof value.text === "string") return value.text;
   if (!Array.isArray(value.content)) return "";
-  return value.content.map(textOfDocV2Node).join(" ");
+  return value.content.map(textOfDocNode).join(" ");
 };
 
-const documentLooksEmpty = (state: DocV2State): boolean => {
-  const text = textOfDocV2Node(state.doc).replace(/\s+/g, " ").trim();
+const documentLooksEmpty = (state: DocState): boolean => {
+  const text = textOfDocNode(state.doc).replace(/\s+/g, " ").trim();
   return text.length === 0 || text === "Untitled document";
 };
 
@@ -194,7 +194,7 @@ export function ShareContent({
 }) {
   const sizes = frameSizes(frame);
   const commentsOffered = kind === undefined || !rendersScene(kind);
-  const tabsOffered = kind === undefined || rendersInlineMarkdown(kind);
+  const tabsOffered = kind === undefined || rendersDoc(kind);
   const toast = useToast();
   const client = useQueryClient();
   const owner = useSessionUser();
@@ -219,16 +219,16 @@ export function ShareContent({
     staleTime: 0,
   });
   const historyQuery = useQuery({
-    queryKey: queryKeys.artifact.docV2History(artifactId),
-    queryFn: () => listDocV2History(artifactId),
+    queryKey: queryKeys.artifact.docHistory(artifactId),
+    queryFn: () => listDocHistory(artifactId),
     staleTime: 0,
   });
-  const docV2Document =
-    documentQuery.data?.ok === true && isDocV2Document(documentQuery.data.value) ? documentQuery.data.value : null;
-  const docV2 = docV2Document !== null;
-  const docV2HistoryEntries = historyQuery.data?.ok === true ? historyQuery.data.entries : [];
-  const docV2PinOptions = docV2 ? docV2PinOptionsOf(docV2HistoryEntries, dayOf) : [];
-  const docV2Empty = docV2Document !== null && documentLooksEmpty(docV2Document.doc);
+  const docDocument =
+    documentQuery.data?.ok === true && isDocDocument(documentQuery.data.value) ? documentQuery.data.value : null;
+  const doc = docDocument !== null;
+  const docHistoryEntries = historyQuery.data?.ok === true ? historyQuery.data.entries : [];
+  const docPinOptions = doc ? docPinOptionsOf(docHistoryEntries, dayOf) : [];
+  const docEmpty = docDocument !== null && documentLooksEmpty(docDocument.doc);
   const listedTabs = tabsQuery.data?.ok === true ? tabsQuery.data.value.tabs : [];
   const knownTabs =
     listedTabs.length === 0
@@ -268,7 +268,7 @@ export function ShareContent({
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState("");
   const [editTabs, setEditTabs] = useState<string[]>([]);
-  const [editPin, setEditPin] = useState<string>(DOC_V2_CURRENT_VERSION);
+  const [editPin, setEditPin] = useState<string>(DOC_CURRENT_VERSION);
   const [widenConfirm, setWidenConfirm] = useState<{ patch: LinkPatch; added: string[] } | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
@@ -316,9 +316,9 @@ export function ShareContent({
   }, [artifactId, activeLink?.id, links.kind]);
 
   useEffect(() => {
-    if (!docV2 || pin === null) return;
-    if (!docV2PinOptions.some((option) => option.value === pin)) setPin(DOC_V2_CURRENT_VERSION);
-  }, [docV2, docV2PinOptions, pin]);
+    if (!doc || pin === null) return;
+    if (!docPinOptions.some((option) => option.value === pin)) setPin(DOC_CURRENT_VERSION);
+  }, [doc, docPinOptions, pin]);
 
   const closeTurnOff = () => {
     setTurnOffOpen(false);
@@ -464,10 +464,10 @@ export function ShareContent({
     const tabs = defaultNewTabs;
     const run = async (): Promise<void> => {
       let pinnedRevisions: Record<string, string> | null = null;
-      if (pin !== null && docV2) {
-        const snapshotted = await snapshotDocV2PinnedVersion(artifactId, {
+      if (pin !== null && doc) {
+        const snapshotted = await snapshotDocPinnedVersion(artifactId, {
           tabs,
-          versionId: pin === DOC_V2_CURRENT_VERSION ? null : pin,
+          versionId: pin === DOC_CURRENT_VERSION ? null : pin,
         });
         if (!snapshotted.ok) {
           setBusy(null);
@@ -481,7 +481,7 @@ export function ShareContent({
         downloads: newDownloads,
         showComments: newComments && commentsOffered,
         name: newName.trim() === "" ? null : newName.trim(),
-        ...(pinnedRevisions === null ? { pinnedRevisionId: docV2 ? null : pin } : { pinnedRevisions }),
+        ...(pinnedRevisions === null ? { pinnedRevisionId: doc ? null : pin } : { pinnedRevisions }),
       };
       const result = await createLink(artifactId, input);
       setBusy(null);
@@ -602,7 +602,7 @@ export function ShareContent({
     setEditName(activeLink.name ?? "");
     const linkTabs = tabsOfLink(activeLink);
     setEditTabs(linkTabs !== null ? [...linkTabs] : ["main"]);
-    setEditPin(DOC_V2_CURRENT_VERSION);
+    setEditPin(DOC_CURRENT_VERSION);
     setEditOpen(true);
   };
 
@@ -611,7 +611,7 @@ export function ShareContent({
     params.set("tabs", defaultNewTabs.join(","));
     if (pin !== null) {
       params.set("mode", "pinned");
-      if (docV2) params.set("docv2Version", pin);
+      if (doc) params.set("docVersion", pin);
       else if (pin !== "") params.set("revision", pin);
     }
     if (newDownloads) params.set("downloads", "1");
@@ -678,13 +678,13 @@ export function ShareContent({
     });
   };
 
-  const pinDocV2Selection = async (version: string, done: () => void): Promise<void> => {
+  const pinDocSelection = async (version: string, done: () => void): Promise<void> => {
     if (!activeLink || busy !== null) return;
     setBusy("link");
     setLinkError(null);
-    const snapshotted = await snapshotDocV2PinnedVersion(artifactId, {
+    const snapshotted = await snapshotDocPinnedVersion(artifactId, {
       tabs: selectedEditTabs,
-      versionId: version === DOC_V2_CURRENT_VERSION ? null : version,
+      versionId: version === DOC_CURRENT_VERSION ? null : version,
     });
     if (!snapshotted.ok) {
       setBusy(null);
@@ -1063,12 +1063,12 @@ export function ShareContent({
               <button
                 type="button"
                 aria-pressed={pin !== null}
-                disabled={!docV2 && revisions.length === 0}
+                disabled={!doc && revisions.length === 0}
                 className={cn(
                   "min-h-8 cursor-pointer rounded-[7px] border px-2.5 text-[12.5px] disabled:cursor-not-allowed disabled:opacity-50",
                   pin !== null ? "border-line-strong bg-bg text-fg" : "border-line bg-transparent text-fg-muted",
                 )}
-                onClick={() => setPin(docV2 ? DOC_V2_CURRENT_VERSION : (revisions[0]?.id ?? null))}
+                onClick={() => setPin(doc ? DOC_CURRENT_VERSION : (revisions[0]?.id ?? null))}
               >
                 Pinned version
               </button>
@@ -1078,27 +1078,27 @@ export function ShareContent({
                 ? "Live links show a notice and follow the latest saved content and title."
                 : "Pinned links keep their title, tabs and resources stable until you update them."}
             </p>
-            {docV2 ? (
+            {doc ? (
               <p className="m-0 text-[12px] text-fg-muted">
-                {docV2PinOptions.length <= 1
+                {docPinOptions.length <= 1
                   ? "Pinning the current version saves a snapshot of the latest content for this link. No named versions yet: save one from History to pin it here."
                   : "Pinning the current version saves a snapshot of the latest content for this link; named versions keep their saved content."}
               </p>
             ) : null}
-            {docV2 && docV2Empty && pin !== null ? (
+            {doc && docEmpty && pin !== null ? (
               <p role="note" className="m-0 text-[12px] text-danger-text">
                 This document is still empty: the link will show an empty page until you add content.
               </p>
             ) : null}
           </div>
           {pin !== null ? (
-            docV2 ? (
+            doc ? (
               <Select
                 label="Version the link stays on"
                 className={cn("w-full", sizes.h)}
                 value={pin}
-                options={docV2PinOptions}
-                search={docV2PinOptions.length > 8 ? "Search versions" : undefined}
+                options={docPinOptions}
+                search={docPinOptions.length > 8 ? "Search versions" : undefined}
                 portalContainer={portalContainer}
                 onChange={(next) => setPin(next)}
               />
@@ -1222,13 +1222,13 @@ export function ShareContent({
               ) : null}
             </fieldset>
           ) : null}
-          {docV2 ? (
+          {doc ? (
             <Select
               label="Version the link stays on"
               className={cn("w-full", sizes.h)}
               value={editPin}
-              options={docV2PinOptions}
-              search={docV2PinOptions.length > 8 ? "Search versions" : undefined}
+              options={docPinOptions}
+              search={docPinOptions.length > 8 ? "Search versions" : undefined}
               portalContainer={portalContainer}
               onChange={(next) => setEditPin(next)}
             />
@@ -1238,9 +1238,9 @@ export function ShareContent({
               <ArtifactWindowButton
                 className={sizes.h}
                 onClick={
-                  docV2
+                  doc
                     ? () =>
-                        void pinDocV2Selection(editPin, () => {
+                        void pinDocSelection(editPin, () => {
                           setEditOpen(false);
                           toast.toast("Delivery pinned");
                         })
@@ -1255,9 +1255,9 @@ export function ShareContent({
                 <ArtifactWindowButton
                   className={sizes.h}
                   onClick={
-                    docV2
+                    doc
                       ? () =>
-                          void pinDocV2Selection(editPin, () => {
+                          void pinDocSelection(editPin, () => {
                             setEditOpen(false);
                             toast.toast("Pinned version updated");
                           })
@@ -1426,18 +1426,18 @@ export function ShareContent({
                   name="link-scope"
                   className="size-4 accent-[var(--fg)]"
                   checked={pin !== null}
-                  onChange={() => setPin(docV2 ? DOC_V2_CURRENT_VERSION : (revisions[0]?.id ?? null))}
+                  onChange={() => setPin(doc ? DOC_CURRENT_VERSION : (revisions[0]?.id ?? null))}
                 />
                 Stay on one version
               </label>
               {pin !== null ? (
-                docV2 ? (
+                doc ? (
                   <Select
                     label="Version the link stays on"
                     className={cn("w-full", sizes.h)}
                     value={pin}
-                    options={docV2PinOptions}
-                    search={docV2PinOptions.length > 8 ? "Search versions" : undefined}
+                    options={docPinOptions}
+                    search={docPinOptions.length > 8 ? "Search versions" : undefined}
                     portalContainer={portalContainer}
                     onChange={(next) => setPin(next)}
                   />

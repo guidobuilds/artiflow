@@ -10,7 +10,7 @@ const md = (artifactNumber: number, sha256: string, revisionId = `rev-${artifact
   artifactId: "art-1",
   revisionId,
   revisionNumber: artifactNumber,
-  kind: "markdown",
+  kind: "doc",
   sha256,
   sizeBytes: 12,
 });
@@ -323,7 +323,7 @@ const base = "https://a.example";
 const artifactDetail = (overrides: Record<string, unknown> = {}) => ({
   id: "art-1",
   title: null,
-  kind: "markdown",
+  kind: "doc",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   observedSizeBytes: 12,

@@ -1,5 +1,5 @@
 import { manageRequest } from "./auth-client.ts";
-import { anchorShapeIsValid, type AnyCommentAnchor, type TextRangeAnchor } from "@artiflow/domain/comment-anchors";
+import { anchorShapeIsValid, type AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
 export type CommentAuthor = { id: string; name: string; image: string | null };
 export type CommentReaction = { emoji: string; count: number; reacted: boolean };
 export type CommentEntry = {
@@ -26,8 +26,6 @@ export type CommentThread = CommentEntry & {
   unread?: boolean;
 };
 export type CommentList = { canComment: boolean; comments: CommentThread[] };
-export type TextRangeCommentAnchor = TextRangeAnchor;
-export type TextRangeCommentThread = CommentThread & { anchor: TextRangeAnchor };
 export type NewComment =
   | {
       anchor: AnyCommentAnchor;
@@ -41,45 +39,8 @@ export type NewComment =
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const anchorOf = (value: unknown): AnyCommentAnchor | null =>
   anchorShapeIsValid(value) ? (value as AnyCommentAnchor) : null;
-export const textRangeAnchorOf = (anchor: AnyCommentAnchor | null): TextRangeAnchor | null => {
-  if (anchor === null) return null;
-  if (anchor.kind === "text-range") return anchor;
-  if (anchor.kind !== "block") return null;
-  const candidate: {
-    startLine?: unknown;
-    startCol?: unknown;
-    endLine?: unknown;
-    endCol?: unknown;
-    quotedText?: unknown;
-  } = anchor;
-  const { startLine, startCol, endLine, endCol } = candidate;
-  if (
-    ![startLine, startCol, endLine, endCol].every(
-      (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1,
-    ) ||
-    (endLine as number) < (startLine as number) ||
-    typeof candidate.quotedText !== "string" ||
-    candidate.quotedText === ""
-  )
-    return null;
-  return {
-    kind: "text-range",
-    startLine: startLine as number,
-    startCol: startCol as number,
-    endLine: endLine as number,
-    endCol: endCol as number,
-    quotedText: candidate.quotedText,
-  };
-};
-export const textRangeThreadsOf = (threads: readonly CommentThread[]): TextRangeCommentThread[] =>
-  threads.flatMap((thread) => {
-    const anchor = textRangeAnchorOf(thread.anchor);
-    return anchor === null ? [] : [{ ...thread, anchor }];
-  });
-const quotedTextOf = (anchor: AnyCommentAnchor | null): string => {
-  if (anchor !== null && anchor.kind === "doc-v2") return anchor.quotedText;
-  return textRangeAnchorOf(anchor)?.quotedText ?? "";
-};
+const quotedTextOf = (anchor: AnyCommentAnchor | null): string =>
+  anchor !== null && anchor.kind === "doc" ? anchor.quotedText : "";
 const authorOf = (value: unknown): CommentAuthor | null =>
   record(value) &&
   typeof value.id === "string" &&

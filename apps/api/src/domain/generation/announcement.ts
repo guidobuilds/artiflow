@@ -142,7 +142,7 @@ export async function announceArtifactEdit(
     return generationFailure("wrong_kind", "artifact_kind_cannot_announce_block_edit");
   if (!blockTarget && !rendersScene(input.kind))
     return generationFailure("wrong_kind", "artifact_kind_cannot_announce_frame_edit");
-  const genKind: GenerationKind = blockTarget ? "markdown" : "canvas";
+  const genKind: GenerationKind = blockTarget ? "doc" : "canvas";
   if (blockTarget) {
     const failure = await blockTargetFailure(ports, input.artifactId, tabId.value, target.value);
     if (failure !== null) return failure;

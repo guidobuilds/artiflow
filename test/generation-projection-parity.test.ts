@@ -56,7 +56,7 @@ const fakeWorld = (seed: { text: string; publishedSeq: number }): World => {
       id === ARTIFACT
         ? {
             artifactId: id,
-            kind: "markdown",
+            kind: "doc",
             publishedSeq: seed.publishedSeq,
             currentRevisionId: null,
             revisionCount: 0,

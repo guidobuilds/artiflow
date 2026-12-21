@@ -10,7 +10,7 @@ export function titleProblem(title: string): TitleProblem | null {
   return value.length > ARTIFACT_TITLE_LIMIT ? "too_long" : null;
 }
 
-export const artifactKindSchema = z.enum(["html", "markdown", "canvas", "deck", "unknown"]);
+export const artifactKindSchema = z.enum(["html", "doc", "canvas", "deck", "unknown"]);
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;
 
 export const artifactSummarySchema = z.object({
@@ -90,7 +90,7 @@ export const v1ArtifactBytesResponseSchema = z.object({
 });
 export type V1ArtifactBytesResponse = z.infer<typeof v1ArtifactBytesResponseSchema>;
 
-export const createArtifactKinds = ["html", "markdown", "canvas", "deck"] as const;
+export const createArtifactKinds = ["html", "canvas", "deck"] as const;
 export const byteUpdateArtifactKinds = ["html", "canvas", "deck"] as const;
 
 export const createArtifactRequestSchema = z.object({
@@ -130,13 +130,13 @@ export const artifactMetadataUpdateResponseSchema = z.object({
 export type ArtifactMetadataUpdateResponse = z.infer<typeof artifactMetadataUpdateResponseSchema>;
 
 export const manualArtifactRequestSchema = z.object({
-  kind: z.enum(["markdown", "canvas"]),
+  kind: z.enum(["doc", "canvas"]),
 });
 export type ManualArtifactRequest = z.infer<typeof manualArtifactRequestSchema>;
 
 export const manualArtifactResponseSchema = z.object({
   artifactId: z.string().min(1),
-  kind: z.enum(["markdown", "canvas"]),
+  kind: z.enum(["doc", "canvas"]),
   title: z.string().min(1),
   revisionId: z.string().min(1),
 });
@@ -150,13 +150,11 @@ export const ARTIFACT_TOOL_NAMES = [
   "artifact_get",
   "artifact_resolve_link",
   "artifact_update_metadata",
-  "artifact_get_markdown",
   "artifact_get_scene",
   "artifact_generation_start",
   "artifact_generation_get",
   "artifact_generation_update",
   "artifact_edit_announce",
-  "artifact_edit_lines",
   "artifact_list_comments",
   "artifact_add_comment",
   "artifact_reply_comment",
@@ -164,19 +162,11 @@ export const ARTIFACT_TOOL_NAMES = [
   "artifact_unresolve_comment",
   "artifact_list_notifications",
   "document_create",
-  "document_outline",
   "document_read",
-  "document_query",
-  "document_diff",
   "document_apply",
-  "document_v2_read",
-  "document_v2_apply",
-  "document_v2_history",
-  "document_v2_version_create",
-  "document_v2_restore",
-  "document_v2_suggest",
-  "document_v2_suggestions",
-  "document_v2_decide",
+  "document_history",
+  "document_version_create",
+  "document_restore",
   "document_suggest",
   "document_suggestions",
   "document_decide",
@@ -198,19 +188,11 @@ export type ArtifactToolName = (typeof ARTIFACT_TOOL_NAMES)[number];
 
 export const DOCUMENT_TOOL_NAMES = [
   "document_create",
-  "document_outline",
   "document_read",
-  "document_query",
-  "document_diff",
   "document_apply",
-  "document_v2_read",
-  "document_v2_apply",
-  "document_v2_history",
-  "document_v2_version_create",
-  "document_v2_restore",
-  "document_v2_suggest",
-  "document_v2_suggestions",
-  "document_v2_decide",
+  "document_history",
+  "document_version_create",
+  "document_restore",
   "document_suggest",
   "document_suggestions",
   "document_decide",

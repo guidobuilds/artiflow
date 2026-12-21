@@ -38,7 +38,7 @@ const createMarkdownArtifact = async (world: ReturnType<typeof createWorld>): Pr
     ownerId: OWNER,
     artifactId,
     title: "Doc",
-    kind: "markdown",
+    kind: "doc",
     bytes: DOC_BYTES,
   });
   assert.equal(created.ok, true);
@@ -109,7 +109,7 @@ test("an edit announcement on an existing document serves the live snapshot with
     await announceArtifactEdit(editPortsOf(world), {
       ownerId: OWNER,
       artifactId,
-      kind: "markdown",
+      kind: "doc",
       target: { kind: "replace-block", blockId: secondBlock.blockId },
     }),
     "announce replace-block",
@@ -137,7 +137,7 @@ test("an edit announcement on an existing document serves the live snapshot with
     await announceArtifactEdit(editPortsOf(world), {
       ownerId: OWNER,
       artifactId,
-      kind: "markdown",
+      kind: "doc",
       target: { kind: "insert-block", afterBlockId: firstBlock.blockId },
     }),
     "renew announcement",
@@ -175,7 +175,7 @@ test("an edit announcement validates kind compatibility and target ids with type
   const wrongKindFrame = await announceArtifactEdit(editPortsOf(world), {
     ownerId: OWNER,
     artifactId: documentId,
-    kind: "markdown",
+    kind: "doc",
     target: { kind: "edit-frame", frameId: "f1" },
   });
   assert.equal(wrongKindFrame.ok, false);
@@ -187,7 +187,7 @@ test("an edit announcement validates kind compatibility and target ids with type
   const badBlockFormat = await announceArtifactEdit(editPortsOf(world), {
     ownerId: OWNER,
     artifactId: documentId,
-    kind: "markdown",
+    kind: "doc",
     target: { kind: "replace-block", blockId: "not-a-block" },
   });
   assert.equal(badBlockFormat.ok, false);
@@ -196,7 +196,7 @@ test("an edit announcement validates kind compatibility and target ids with type
   const unknownBlock = await announceArtifactEdit(editPortsOf(world), {
     ownerId: OWNER,
     artifactId: documentId,
-    kind: "markdown",
+    kind: "doc",
     target: { kind: "replace-block", blockId: "b_deadbeef" },
   });
   assert.equal(unknownBlock.ok, false);
@@ -263,7 +263,7 @@ test("an announcement coexists with a progressive session snapshot and clears on
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: "announce-with-session",
-      kind: "markdown",
+      kind: "doc",
       title: "Live",
       outline: [{ label: "A" }],
     }),
@@ -275,7 +275,7 @@ test("an announcement coexists with a progressive session snapshot and clears on
     await announceArtifactEdit(editPortsOf(world), {
       ownerId: OWNER,
       artifactId: started.artifactId,
-      kind: "markdown",
+      kind: "doc",
       target: { kind: "replace-block", blockId: reservation.id },
     }),
     "announce during session",
@@ -445,7 +445,7 @@ test("the artifact_edit_announce MCP tool relays the announcement, refuses a wro
           announcementId: "ann_abc123",
           artifactId: input.artifactId,
           tabId: input.tabId ?? "main",
-          kind: "markdown" as const,
+          kind: "doc" as const,
           target: { kind: "replace-block" as const, blockId: "b_12345678" },
           createdAt: NOW.toISOString(),
           expiresAt: new Date(NOW.getTime() + EDIT_ANNOUNCEMENT_TTL_MS).toISOString(),

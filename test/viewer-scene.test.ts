@@ -470,7 +470,7 @@ test("a plain link to a design or a document is sent to the surface that edits i
     [302, `/canvas/${ARTIFACT_ID}`],
     "a design lands on its canvas rather than on the legacy page",
   );
-  const document = await ownerView({ bytes: SCENE_BYTES, kind: "markdown", query: "" });
+  const document = await ownerView({ bytes: SCENE_BYTES, kind: "doc", query: "" });
   assert.deepEqual(
     [document.status, document.location],
     [302, `/edit/${ARTIFACT_ID}`],
@@ -554,7 +554,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
   const embedRevision = "11111111-1111-4111-8111-111111111111";
   const embeddedDocument = await ownerView({
     bytes: new TextEncoder().encode("# Notes\n"),
-    kind: "markdown",
+    kind: "doc",
     query: `?embed=1&revision=${embedRevision}`,
   });
   assert.deepEqual(
@@ -565,7 +565,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
   const bearer = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=home&view=play", bearer: true });
   assert.deepEqual([bearer.status, bearer.location], [200, null], "a bearer request keeps the old viewer");
   for (const query of ["", "?view=focus&frame=home", "?embed=0", "?width=390&page=p1"]) {
-    const markdown = await ownerView({ bytes: new TextEncoder().encode("# Notes\n"), kind: "markdown", query });
+    const markdown = await ownerView({ bytes: new TextEncoder().encode("# Notes\n"), kind: "doc", query });
     assert.deepEqual(
       [markdown.status, markdown.location],
       [302, `/edit/${ARTIFACT_ID}`],
@@ -575,7 +575,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
   const revision = "11111111-1111-4111-8111-111111111111";
   const withRevision = await ownerView({
     bytes: new TextEncoder().encode("# Notes\n"),
-    kind: "markdown",
+    kind: "doc",
     query: `?revision=${revision}&view=focus`,
   });
   assert.deepEqual(
@@ -824,7 +824,7 @@ test("PRESERVE: an embedded html artifact keeps its stored bytes in the sandboxe
 test("PRESERVE: a markdown artifact keeps its exact page bytes", async () => {
   const bytes = new TextEncoder().encode(MARKDOWN_SOURCE);
   const revision = revisionOf(bytes);
-  const reply = await ownerView({ bytes, kind: "markdown", bearer: true });
+  const reply = await ownerView({ bytes, kind: "doc", bearer: true });
   assert.equal(reply.status, 200);
   assert.equal(/<iframe/.test(reply.body), false, "the markdown viewer keeps rendering inline");
   assert.equal(
@@ -896,7 +896,7 @@ test("PRESERVE: html keeps its exact policy string and markdown keeps that list 
   assert.equal(html.csp, VIEWER_CSP, "the html page keeps the viewer policy");
   const markdown = await ownerView({
     bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
-    kind: "markdown",
+    kind: "doc",
     bearer: true,
   });
   assert.equal(markdown.csp, DOCUMENT_CSP, "the markdown page serves its one policy in the response");
@@ -1059,7 +1059,7 @@ test("the other wrappers keep their policy: html and markdown frame nothing new,
   assert.equal(html.csp, VIEWER_CSP, "a saved html artifact keeps the viewer policy");
   const markdown = await ownerView({
     bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
-    kind: "markdown",
+    kind: "doc",
     bearer: true,
   });
   assert.equal(markdown.csp, DOCUMENT_CSP, "markdown still frames nothing at all");

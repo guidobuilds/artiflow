@@ -69,13 +69,19 @@ const draftVersionFailure = (
     if (parsed.error.formatVersion !== undefined) detail.formatVersion = parsed.error.formatVersion;
     return fail("validation", "unsupported_document_version", currentRevisionId, detail);
   }
-  if (parsed.value === 1) return undefined;
   const state = draft.state;
   const isRecord = typeof state === "object" && state !== null && !Array.isArray(state);
-  if (rendersScene(kind) && isRecord && "scene" in state) return undefined;
+  if (rendersScene(kind)) {
+    if (isRecord && "scene" in state) return undefined;
+    return fail("validation", "version_mismatch", currentRevisionId, {
+      expectedFormatVersion: parsed.value,
+      actualFormatVersion: 1,
+    });
+  }
+  if (isRecord && (state as { kind?: unknown }).kind === "doc" && "doc" in state) return undefined;
   return fail("validation", "version_mismatch", currentRevisionId, {
-    expectedFormatVersion: 1,
-    actualFormatVersion: parsed.value,
+    expectedFormatVersion: parsed.value,
+    actualFormatVersion: 1,
   });
 };
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;

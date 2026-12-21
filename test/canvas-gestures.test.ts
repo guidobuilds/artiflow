@@ -8,7 +8,7 @@ import { moveNode } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { SceneGesture } from "../apps/dashboard/src/canvas/scene-gesture.ts";
 import { commitHistory, undoHistory } from "../apps/dashboard/src/canvas/hooks/useSceneHistory.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 

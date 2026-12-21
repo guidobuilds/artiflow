@@ -1,22 +1,21 @@
 import type { VersionedDocumentContent } from "@artiflow/domain/doc-readers";
 import {
-  renderDocV2HtmlDocument,
-  type DocV2ReadingBuildOptions,
-  type DocV2ReadingRenderOptions,
-} from "@artiflow/domain/doc-v2-render";
-import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
-import { renderPrintHtml, withoutPendingBlocks } from "@artiflow/domain/document-export";
+  renderDocHtmlDocument,
+  type DocReadingBuildOptions,
+  type DocReadingRenderOptions,
+} from "@artiflow/domain/doc-render";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 
 import { HTML_PDF_LIMITS, HtmlPdfError, type HtmlPdfPrinter } from "./client.ts";
 
 export type DocumentPdfHtmlInput = {
   readonly document: VersionedDocumentContent;
   readonly title: string;
-  readonly resolveImage?: DocV2ReadingRenderOptions["resolveImage"];
-  readonly resolveInternalRef?: DocV2ReadingRenderOptions["resolveInternalRef"];
-  readonly resolveLink?: DocV2ReadingRenderOptions["resolveLink"];
-  readonly tabs?: DocV2ReadingBuildOptions["tabs"];
-  readonly allowedTabIds?: DocV2ReadingBuildOptions["allowedTabIds"];
+  readonly resolveImage?: DocReadingRenderOptions["resolveImage"];
+  readonly resolveInternalRef?: DocReadingRenderOptions["resolveInternalRef"];
+  readonly resolveLink?: DocReadingRenderOptions["resolveLink"];
+  readonly tabs?: DocReadingBuildOptions["tabs"];
+  readonly allowedTabIds?: DocReadingBuildOptions["allowedTabIds"];
 };
 
 export type DocumentPdfHtmlResult =
@@ -39,16 +38,13 @@ export const dataUrlOf = (contentType: string, bytes: Uint8Array): string =>
   `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`;
 
 export function renderDocumentHtmlForPrint(input: DocumentPdfHtmlInput): DocumentPdfHtmlResult {
-  if (input.document.formatVersion === 1) {
-    return { ok: true, html: renderPrintHtml(withoutPendingBlocks(input.document.text), input.title) };
-  }
-  const rendered = renderDocV2HtmlDocument(input.document, {
+  const rendered = renderDocHtmlDocument(input.document, {
     title: input.title,
     mode: "print",
     ...(input.resolveImage === undefined ? {} : { resolveImage: input.resolveImage }),
     ...(input.resolveInternalRef === undefined ? {} : { resolveInternalRef: input.resolveInternalRef }),
     ...(input.resolveLink === undefined ? {} : { resolveLink: input.resolveLink }),
-    ...docV2SpecializedRenderOptions(),
+    ...docSpecializedRenderOptions(),
     ...(input.tabs === undefined ? {} : { tabs: input.tabs }),
     ...(input.allowedTabIds === undefined ? {} : { allowedTabIds: input.allowedTabIds }),
   });

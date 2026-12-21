@@ -246,7 +246,6 @@ const REFUSALS: RefusalCase[] = [
   {
     name: "a discovery document without an issuer is refused",
     body: connectionBody({
-      enabled: true,
       issuer: "https://broken.example.test/tenant-a",
       clientSecret: CLIENT_SECRET,
     }),
@@ -449,7 +448,6 @@ integration("an administrator enables the connection once the sign-in route exis
       ssoPut(
         connectionBody({
           revision: before.revision,
-          enabled: true,
           jitProvisioning: true,
           allowedDomains: ["acme.example.test"],
         }),

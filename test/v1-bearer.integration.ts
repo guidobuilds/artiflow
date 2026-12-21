@@ -174,7 +174,7 @@ async function seedMarkdownOwnership(ownerIdText: string): Promise<string> {
     uploadId,
     bytes,
     title: "Bearer v1",
-    kind: "markdown",
+    kind: "doc",
   });
   if (!result.ok) throw new Error(`seed refused: ${result.reason}`);
   assert.equal(
@@ -704,7 +704,7 @@ test("an update without expectedRevisionId is refused instead of overwriting", a
   assert.deepEqual([missing.status, await missing.json()], [400, { error: "expected_revision_id_required" }]);
   const converted = await putUpdate(created.artifactId, {
     text: "<!doctype html><p>x</p>",
-    kind: "markdown",
+    kind: "doc",
     expectedRevisionId: created.revisionId,
   });
   assert.deepEqual([converted.status, await converted.json()], [400, { error: "invalid_request" }]);

@@ -3,31 +3,23 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { ARTIFACT_KINDS, acceptsTextOperations, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
-import type { DocV2State } from "@artiflow/domain/doc-v2";
+import { rendersDoc, rendersScene } from "@artiflow/domain/kinds";
+import type { DocState } from "@artiflow/domain/doc";
 import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
-import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
-import {
-  BLOCK_KINDS,
-  diffBlocks,
-  documentBlocks,
-  type DocumentBlock,
-  type DocumentOperation,
-} from "@artiflow/domain/document-operations";
-import { PENDING_KIND, PENDING_MARKER } from "@artiflow/domain/document-blocks";
+import { documentBlocks, type DocumentBlock } from "@artiflow/domain/document-operations";
 import { type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { ARTIFACT_LINK_MAX_LENGTH } from "@artiflow/domain/artifact-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import { documentExportExtension, documentExportFormatSchema, documentExportMime } from "@artiflow/contracts/document";
 import {
-  docV2ImageDigests,
-  renderDocV2Docx,
-  renderDocV2ExportHtml,
-  renderDocV2Markdown,
-  renderDocV2PlainText,
-  selectDocV2State,
-} from "@artiflow/domain/doc-v2-export";
+  docImageDigests,
+  renderDocDocx,
+  renderDocExportHtml,
+  renderDocMarkdown,
+  renderDocPlainText,
+  selectDocState,
+} from "@artiflow/domain/doc-export";
 import { exportFileStem, renderDocumentExport, selectMarkdownText } from "@artiflow/domain/document-export";
 import {
   McpRollback,
@@ -37,7 +29,6 @@ import {
   type McpDocumentBlockRow,
   type McpDocumentState,
   type McpExecutor,
-  type McpRevisionInput,
   type McpSuggestionBlock,
 } from "@artiflow/mcp-server/ports";
 import { resolveViewerLink } from "@artiflow/mcp-server/link-resolution";
@@ -59,13 +50,11 @@ import {
   acceptsSceneAnchors,
   anchorKindsForDocument,
   anchorKindAllowed,
-  anchorText,
   artboardAnchorNeedsRedactionOf,
   artboardAnchorRefusalOf,
   artboardAnchorSourceIdOf,
   artboardSourceIsReadable,
   isArtboardAnchor,
-  blockAnchorIsCurrent,
   pinnedArtboardAnchorSourceOf,
   redactArtboardAnchor,
   isSceneAnchor,
@@ -73,32 +62,21 @@ import {
   sceneAnchorRefusal,
   type AnyCommentAnchor,
   type ArtboardPointAnchor,
-  type BlockAnchor,
   type SceneAnchor,
-  type TextRangeAnchor,
 } from "@artiflow/domain/comment-anchors";
 import { commentAnchorSchema } from "@artiflow/contracts/comments";
 import { sceneArtboardIdentitiesOf } from "@artiflow/domain/scene-artboard";
 import { MCP_SERVER_INFO, type McpClaims } from "./claims.ts";
 import { HOWTO_INSTRUCTIONS, HOWTO_LISTING, HOWTO_TOPICS } from "./howto-topics.ts";
 import { refusalTopicOf } from "./refusal-guides.ts";
-import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 import {
   ARTIFACT_VIEWER_RESOURCE_URI,
   BASE64,
   HEX_SHA256,
-  MAX_DOCUMENT_APPLY_OPS,
-  MAX_DOCUMENT_DIFF_ENTRIES,
-  MAX_DOCUMENT_QUERY_RESULTS,
-  MAX_DOCUMENT_READ_BLOCKS,
-  MAX_DOCUMENT_READ_BYTES,
-  MAX_DOCUMENT_READ_LINES,
   MAX_MCP_ASSET_BASE64_CHARS,
   MAX_MCP_ASSET_BYTES,
-  MAX_OUTLINE_INTENT_CHARS,
-  MAX_OUTLINE_ITEMS,
   digestOf,
   refusal as pkgRefusal,
   refusalOf as pkgRefusalOf,
@@ -114,28 +92,27 @@ import {
 } from "@artiflow/mcp-server/constants";
 import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 import {
-  docV2ApplyInput,
-  docV2ApplyOf,
-  docV2DecideInput,
-  docV2HistoryInput,
-  docV2ReadInput,
-  docV2ReadOf,
-  docV2RestoreInput,
-  docV2SuggestInput,
-  docV2SuggestionsInput,
-  docV2VersionCreateInput,
-  type DocV2ApplyHandler,
-  type DocV2HistoryHandlers,
-  type DocV2RefusalBody,
-  type DocV2SuggestionHandlers,
-  type DocV2WriteTransport,
-} from "./doc-v2-tools.ts";
+  docApplyInput,
+  docApplyOf,
+  docDecideInput,
+  docHistoryInput,
+  docReadInput,
+  docReadOf,
+  docRestoreInput,
+  docSuggestInput,
+  docSuggestionsInput,
+  docVersionCreateInput,
+  type DocApplyHandler,
+  type DocHistoryHandlers,
+  type DocRefusalBody,
+  type DocSuggestionHandlers,
+  type DocWriteTransport,
+} from "./doc-tools.ts";
 import {
   documentOpSchema,
   editAnnounceInputSchema,
   editAnnounceOutputSchema,
   generationBatchOutputSchema,
-  generationBlockSchema,
   generationGetInputSchema,
   generationSnapshotOutputSchema,
   generationStartInputSchema,
@@ -182,25 +159,6 @@ const versionFailureDetail = (failure: {
   ...(failure.expectedFormatVersion === undefined ? {} : { expectedFormatVersion: failure.expectedFormatVersion }),
   ...(failure.actualFormatVersion === undefined ? {} : { actualFormatVersion: failure.actualFormatVersion }),
 });
-const markdownVersionRefusal = (
-  row: { kind: string; formatVersion?: number | null },
-  artifactId: string,
-): ToolReply | null => {
-  if (!acceptsTextOperations(row.kind)) return null;
-  const parsed = parseDocumentFormatVersion(row.formatVersion ?? 1);
-  if (!parsed.ok)
-    return refusal("validation", "unsupported_document_version", {
-      artifactId,
-      ...(parsed.error.formatVersion === undefined ? {} : { formatVersion: parsed.error.formatVersion }),
-    });
-  if (parsed.value !== 1)
-    return refusal("validation", "version_mismatch", {
-      artifactId,
-      expectedFormatVersion: 1,
-      actualFormatVersion: parsed.value,
-    });
-  return null;
-};
 const objectRecord = (value: unknown): Record<string, unknown> => {
   const out: Record<string, unknown> = {};
   if (typeof value === "object" && value !== null) for (const [key, entry] of Object.entries(value)) out[key] = entry;
@@ -208,7 +166,6 @@ const objectRecord = (value: unknown): Record<string, unknown> => {
 };
 const reply = pkgReply;
 const replyWith = pkgReplyWith;
-const versionStateOf = pkgVersionStateOf;
 const refusalOf = pkgRefusalOf;
 
 function decodeBase64(value: string): Uint8Array | undefined {
@@ -234,7 +191,7 @@ export type DocumentPdfImageResolver = (image: {
 export type DocumentPdfRenderInput = {
   text: string;
   title: string;
-  docV2?: DocV2State;
+  doc?: DocState;
   resolveImage?: DocumentPdfImageResolver;
 };
 export type DocumentPdfRenderOutcome =
@@ -257,10 +214,10 @@ export type ArtifactToolOptions = {
   viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
-  docV2Write?: DocV2WriteTransport;
-  docV2Apply?: DocV2ApplyHandler;
-  docV2History?: DocV2HistoryHandlers;
-  docV2Suggestions?: DocV2SuggestionHandlers;
+  docWrite?: DocWriteTransport;
+  docApply?: DocApplyHandler;
+  docHistory?: DocHistoryHandlers;
+  docSuggestions?: DocSuggestionHandlers;
 };
 
 export function createArtifactTools(options: ArtifactToolOptions): (claims: McpClaims) => McpServer {
@@ -464,13 +421,13 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_commit",
       {
         title: "Commit a staged upload",
-        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Verify every staged chunk and commit the upload as a new artifact or, with expectedRevisionId, a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "deck". For a NEW Doc use artifact_generation_start or document_create instead. Returns artifactId, revisionId and url. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           uploadId: z.string().min(1).max(100),
           artifactId: z.string().min(1).max(100).optional(),
           title: z.string().min(1).max(200).optional(),
           expectedRevisionId: z.string().min(1).max(100).optional(),
-          kind: z.enum(ARTIFACT_KINDS).optional(),
+          kind: z.enum(["html", "canvas", "deck"]).optional(),
         },
         _meta: VIEWER_TOOL_META,
         outputSchema: {
@@ -560,10 +517,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create from text, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Larger or binary content uses upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Create from text, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "deck". For a NEW Doc use artifact_generation_start or document_create instead. Returns artifactId, revisionId and url. Larger or binary content uses upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
-          kind: z.enum(ARTIFACT_KINDS).optional(),
+          kind: z.enum(["html", "canvas", "deck"]).optional(),
           artifactId: z.string().min(1).max(100).optional(),
           title: z.string().min(1).max(200).optional(),
           expectedRevisionId: z.string().min(1).max(100).optional(),
@@ -645,9 +602,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId: input.artifactId });
         if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
           return refusal("not_found", "revision_not_found", { artifactId: input.artifactId });
-        const versionRefusal = markdownVersionRefusal(row, input.artifactId);
-        if (versionRefusal !== null) return versionRefusal;
-        const drafted = input.revisionId === undefined && (rendersScene(row.kind) || acceptsTextOperations(row.kind));
+        const drafted = input.revisionId === undefined && rendersScene(row.kind);
         if (input.metadataOnly) {
           const metadata: ArtifactMetadata = artifactMetadataSchema.parse({
             artifactId: input.artifactId,
@@ -675,28 +630,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           contentBase64: Buffer.from(read.value.bytes).toString("base64"),
         };
         if (!drafted) return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
-        const version = await versionStateFor(access.userId, input.artifactId, "published");
-        if (acceptsTextOperations(row.kind)) {
-          const decoded = decodeMarkdownText(read.value.bytes);
-          if (!decoded.ok)
-            return refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8", {
-              artifactId: input.artifactId,
-            });
-          const render = options.markdownDocument;
-          const documentHtml =
-            render === undefined
-              ? undefined
-              : render({ text: decoded.text, revisionNumber: row.revisionNumber, sha256: row.sha256 });
-          return replyWith(
-            {
-              ...envelope,
-              title: row.title,
-              revisionNumber: row.revisionNumber,
-              ...(documentHtml === undefined ? {} : { documentHtml }),
-            },
-            { external: ["contentBase64", "documentHtml"], ...(version === undefined ? {} : { version }) },
-          );
-        }
+        const version =
+          drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
         return replyWith(envelope, { external: ["contentBase64"], ...(version === undefined ? {} : { version }) });
       },
     );
@@ -762,162 +697,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
 
-    const readMarkdownText = async (
-      userId: string,
-      artifactId: string,
-    ): Promise<{ ok: true; revisionId: string; text: string } | { ok: false; reply: ToolReply }> => {
-      const row = await selectReadRevision(undefined, userId, artifactId);
-      if (!row) return { ok: false, reply: refusal("not_found", "artifact_not_visible_to_owner", { artifactId }) };
-      if (row.deletedAt) return { ok: false, reply: refusal("gone", "artifact_deleted", { artifactId }) };
-      if (!row.id || !row.sha256 || !row.storageKey)
-        return { ok: false, reply: refusal("not_found", "revision_not_found", { artifactId }) };
-      if (!acceptsTextOperations(row.kind))
-        return {
-          ok: false,
-          reply: refusal("wrong_kind", "artifact_is_not_a_markdown_document", { artifactId, kind: row.kind }),
-        };
-      const versionRefusal = markdownVersionRefusal(row, artifactId);
-      if (versionRefusal !== null) return { ok: false, reply: versionRefusal };
-      const read = await getRevisionBytes({ storageKey: row.storageKey as string, maxBytes: MAX_ARTIFACT_BYTES });
-      if (!read.ok) return { ok: false, reply: refusalOf(read) };
-      const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok)
-        return {
-          ok: false,
-          reply: refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8", { artifactId }),
-        };
-      return { ok: true, revisionId: row.id, text: decoded.text };
-    };
 
-    server.registerTool(
-      "artifact_get_markdown",
-      {
-        title: "Read a markdown document as numbered lines",
-        annotations: { readOnlyHint: true },
-        description: `Return one markdown artifact as 1-indexed lines: the full document, or the window [from,to] with the edges clamped to the document. Returns the lines. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: z.string().min(1).max(100),
-          from: z.number().int().min(1).optional(),
-          to: z.number().int().min(1).optional(),
-        },
-      },
-      async (input) => {
-        const access = allow(readScope);
-        if (!access.ok) return access.reply;
-        const loaded = await readMarkdownText(access.userId, input.artifactId);
-        if (!loaded.ok) return loaded.reply;
-        const lines = toLines(loaded.text);
-        const from = Math.max(1, input.from ?? 1);
-        const to = Math.min(lines.length, input.to ?? lines.length);
-        if (from > to) return refusal("validation", "empty_line_window", { lineCount: lines.length, from, to });
-        const version = await versionStateFor(access.userId, input.artifactId, "published");
-        return replyWith(
-          {
-            artifactId: input.artifactId,
-            revisionId: loaded.revisionId,
-            lineCount: lines.length,
-            from,
-            to,
-            lines: lines.slice(from - 1, to),
-          },
-          { external: ["lines[]"], ...(version === undefined ? {} : { version }) },
-        );
-      },
-    );
-
-    const LINE_OP_TEXT = z.array(z.string().max(MAX_ARTIFACT_BYTES)).min(1).max(1000);
-    const lineOp = z.discriminatedUnion("op", [
-      z.object({
-        op: z.literal("replace"),
-        from: z.number().int().min(1),
-        to: z.number().int().min(1),
-        expect: z.array(z.string()).optional(),
-        text: LINE_OP_TEXT,
-      }),
-      z.object({ op: z.literal("insert"), after: z.number().int().min(0), text: LINE_OP_TEXT }),
-      z.object({
-        op: z.literal("delete"),
-        from: z.number().int().min(1),
-        to: z.number().int().min(1),
-        expect: z.array(z.string()).optional(),
-      }),
-    ]);
-    server.registerTool(
-      "artifact_edit_lines",
-      {
-        title: "Edit a markdown document with line patch operations",
-        description: `Apply bounded line operations (replace/insert/delete, 1-indexed, ranges inclusive) to one markdown artifact and commit the result as a new revision. expectedRevisionId is required; returns revisionId, revisionNumber and lineCount. Requires ${scope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: z.string().min(1).max(100),
-          expectedRevisionId: z.string().min(1).max(100),
-          ops: z.array(lineOp).min(1).max(50),
-        },
-      },
-      async (input) => {
-        const access = allow(scope);
-        if (!access.ok) return access.reply;
-        const loaded = await readMarkdownText(access.userId, input.artifactId);
-        if (!loaded.ok) return loaded.reply;
-        if (loaded.revisionId !== input.expectedRevisionId) {
-          return refusal("concurrent_edit", "document_changed_since_read", {
-            artifactId: input.artifactId,
-            currentRevisionId: loaded.revisionId,
-          });
-        }
-        const applied = applyLineOps(toLines(loaded.text), input.ops as LineOp[]);
-        if (!applied.ok) {
-          return applied.kind === "expectation_mismatch"
-            ? refusal("expectation_mismatch", applied.reason, { opIndex: applied.opIndex, window: applied.window })
-            : refusal(
-                "validation",
-                applied.kind === "empty_ops"
-                  ? "ops_required"
-                  : ((applied as { reason?: string }).reason ?? "invalid_line_operation"),
-                { opIndex: (applied as { opIndex?: number }).opIndex },
-              );
-        }
-        const bytes = new TextEncoder().encode(joinLines(applied.value));
-        if (bytes.length === 0) return refusal("validation", "bytes_required");
-        if (bytes.length > MAX_ARTIFACT_BYTES)
-          return refusal("too_large", "edited_document_exceeds_the_artifact_cap", { maxBytes: MAX_ARTIFACT_BYTES });
-        const sha256 = digestOf(bytes);
-        const stored = await putRevisionBytes({ sha256, bytes });
-        if (!stored.ok) return refusalOf(stored);
-        const state = await getCurrentState(input.artifactId, access.userId);
-        if (!state.ok) return refusal(state.kind, state.reason);
-        const next: McpRevisionInput = {
-          revision: state.value.revisionCount + 1,
-          sizeBytes: bytes.length,
-          sha256,
-          storageKey: stored.value.storageKey,
-          observedSizeBytes: bytes.length,
-        };
-        const advanced = await setRevisionCas({
-          artifactId: input.artifactId,
-          ownerId: access.userId,
-          expectedRevisionId: input.expectedRevisionId,
-          next,
-        });
-        if (!advanced.ok) {
-          const versionRefusal =
-            advanced.reason === "version_mismatch" || advanced.reason === "unsupported_document_version";
-          return refusal(advanced.kind, advanced.reason, {
-            ...(versionRefusal ? { artifactId: input.artifactId } : {}),
-            ...versionFailureDetail(advanced),
-          });
-        }
-        return reply({
-          artifactId: input.artifactId,
-          revisionId: advanced.value.revisionId,
-          revisionNumber: advanced.value.revisionNumber,
-          lineCount: applied.value.length,
-          appliedOps: input.ops.length,
-          sha256,
-        });
-      },
-    );
-
-    const provenanceSchema = z.object({ external: z.array(z.string()) });
     const documentIdSchema = z.string().min(1).max(100);
     const tabIdSchema = z
       .string()
@@ -961,8 +741,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           : recoveryFor(context.tool, { error, message: failure.reason, ...detail }, context.request),
       );
     };
-    const docV2RefusalReply = (
-      body: DocV2RefusalBody,
+    const docRefusalReply = (
+      body: DocRefusalBody,
       context?: { tool: string; request: RecoveryRequest },
     ): ToolReply => {
       const { error, message, ...extra } = body;
@@ -972,15 +752,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         extra,
         context === undefined ? undefined : recoveryFor(context.tool, { error, message, ...extra }, context.request),
       );
-    };
-    const searchTextOf = (ops: readonly unknown[], opIndex: number | undefined): string | undefined => {
-      const op = ops[opIndex ?? 0];
-      if (typeof op !== "object" || op === null) return undefined;
-      const record = op as Record<string, unknown>;
-      for (const key of ["markdown", "text", "find"])
-        if (typeof record[key] === "string" && (record[key] as string).length > 0)
-          return (record[key] as string).slice(0, 200);
-      return undefined;
     };
     const editedFrameId = (ops: readonly unknown[]): string | undefined => {
       for (const op of ops)
@@ -999,28 +770,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       return opened.ok ? opened.value : documentFailure(opened, artifactId);
     };
     type IndexedBlock = { block: DocumentBlock; row: McpDocumentBlockRow };
-    const alignedBlocks = async (
-      userId: string,
-      artifactId: string,
-      text: string,
-      tabId?: string,
-    ): Promise<{ pairs: IndexedBlock[]; rows: McpDocumentBlockRow[] } | ToolReply> => {
-      const indexed = await backend.documentBlocks(userId, artifactId, tabId);
-      if (!indexed.ok) return documentFailure(indexed, artifactId);
-      const scanned = documentBlocks(text);
-      const live = indexed.value.filter((row) => !row.deleted).sort((left, right) => left.ordinal - right.ordinal);
-      const aligned = scanned.length === live.length && live.every((row, position) => row.ordinal === position);
-      if (!aligned)
-        return refusal("block_index_out_of_sync", "the block index and the draft text disagree", {
-          artifactId,
-          scannedBlocks: scanned.length,
-          indexedBlocks: live.length,
-        });
-      return {
-        pairs: scanned.map((block, position) => ({ block, row: live[position] as McpDocumentBlockRow })),
-        rows: indexed.value,
-      };
-    };
     const stableEntry = ({ block, row }: IndexedBlock): Record<string, unknown> => ({
       id: row.blockId,
       kind: row.kind,
@@ -1032,86 +781,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       endLine: block.endLine,
       ...(block.level === undefined ? {} : { level: block.level }),
     });
-    const indexedEntry = (pair: IndexedBlock): Record<string, unknown> => ({
-      ...projectionEntry(pair),
-      hash: pair.row.hash,
-      rev: pair.row.rev,
-    });
-    const nearestBlocks = (
-      pairs: readonly IndexedBlock[],
-      anchorLine: number,
-      excluded: string,
-    ): Record<string, unknown>[] =>
-      [...pairs]
-        .filter((pair) => pair.row.blockId !== excluded)
-        .sort(
-          (left, right) =>
-            Math.abs(left.block.line - anchorLine) - Math.abs(right.block.line - anchorLine) ||
-            left.block.line - right.block.line,
-        )
-        .slice(0, 3)
-        .map(stableEntry);
-    const documentOp = documentOpSchema;
-    const suggestionOp = z.discriminatedUnion("op", [
-      z.object({
-        op: z.literal("replace_block"),
-        blockId: z.string().min(1),
-        markdown: z.string().min(1),
-        ifHash: z.string().min(1),
-      }),
-      z.object({
-        op: z.literal("insert_blocks"),
-        markdown: z.string().min(1),
-        beforeBlockId: z.string().min(1).optional(),
-        afterBlockId: z.string().min(1).optional(),
-        ifHash: z.string().min(1),
-      }),
-      z.object({ op: z.literal("delete_block"), blockId: z.string().min(1), ifHash: z.string().min(1) }),
-      z.object({
-        op: z.literal("move_block"),
-        blockId: z.string().min(1),
-        beforeBlockId: z.string().min(1).optional(),
-        afterBlockId: z.string().min(1).optional(),
-        ifHash: z.string().min(1),
-      }),
-    ]);
-    const suggestionStatus = z.enum(["open", "accepted", "rejected", "withdrawn"]);
-    const suggestionVerdict = z.enum(["accept", "reject", "withdraw"]);
     const trimBlockMarkdown = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
-    const proposalText = (text: string, proposals: readonly McpSuggestionBlock[]): string => {
-      let head = "";
-      let body = text;
-      let tail = "";
-      for (const proposal of proposals) {
-        const operation = objectRecord(proposal.op);
-        const mark = proposal.suggestionId;
-        if (operation.op === "replace_block" && typeof operation.markdown === "string")
-          body = `<ins s="${mark}">${trimBlockMarkdown(operation.markdown)}</ins><del s="${mark}">${body}</del>`;
-        else if (operation.op === "delete_block") body = `<del s="${mark}">${body}</del>`;
-        else if (operation.op === "insert_blocks" && typeof operation.markdown === "string") {
-          const inserted = `<ins s="${mark}">${trimBlockMarkdown(operation.markdown)}</ins>`;
-          if (typeof operation.afterBlockId === "string") tail += inserted;
-          else head += inserted;
-        }
-      }
-      return head + body + tail;
-    };
-    const openProposals = async (
-      ownerId: string,
-      artifactId: string,
-      tabId?: string,
-    ): Promise<Map<string, McpSuggestionBlock[]> | ToolReply> => {
-      const listed = await backend.documentSuggestions(ownerId, artifactId, "open", tabId);
-      if (!listed.ok) return documentFailure(listed, artifactId);
-      const targets = new Map<string, McpSuggestionBlock[]>();
-      for (const suggestion of listed.value.suggestions)
-        for (const entry of suggestion.blocks) {
-          const list = targets.get(entry.blockId) ?? [];
-          list.push({ suggestionId: suggestion.id, blockId: entry.blockId, op: entry.op });
-          targets.set(entry.blockId, list);
-        }
-      return targets;
-    };
     const generationRefusal = (failure: DocumentRefusal): ToolReply => {
       const detail: Record<string, unknown> = {};
       if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
@@ -1159,10 +829,42 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       url: z.string().optional(),
     });
     server.registerTool(
+      "document_create",
+      {
+        title: "Create a Doc",
+        description: `Create a structured Doc directly (imports and explicit creation). Provide title and optional markdown source, or format/filename to import Markdown, TXT, sanitized HTML or CSV into a structured draft. For a NEW Doc built progressively use artifact_generation_start. Returns artifactId, revisionId, tabId, seq and document identity. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: {
+          title: z.string().min(1).max(200),
+          markdown: z.string().optional(),
+          format: z.enum(["markdown", "text", "html", "csv"]).optional(),
+          filename: z.string().optional(),
+        },
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (backend.docCreate === undefined)
+          return refusal("unavailable", "doc__backend_unavailable");
+        if ((input.format !== undefined || input.filename !== undefined) && input.markdown === undefined)
+          return refusal("validation", "markdown_required");
+        if (input.markdown !== undefined && input.format !== undefined && input.format !== "markdown")
+          return refusal("validation", "format_requires_markdown");
+        const created = await backend.docCreate({
+          ownerId: access.userId,
+          title: input.title,
+          ...(input.markdown === undefined ? {} : { markdown: input.markdown }),
+          ...(input.format === undefined ? {} : { format: input.format }),
+          ...(input.filename === undefined ? {} : { filename: input.filename }),
+        });
+        if (!created.ok) return documentFailure(created);
+        return replyWith(created.value, { external: ["state"] });
+      },
+    );
+    server.registerTool(
       "artifact_generation_start",
       {
         title: "Start a progressive artifact generation session",
-        description: `FIRST call for a NEW markdown document or canvas, BEFORE drafting or research: creates the artifact, first revision, draft at seq 0 and pending reservations from title, kind ("markdown" default or "canvas"), idempotencyKey and outline labels (omit outline if unknown, append later). Returns artifactId, sessionId, draftSeq, reservations, url; apply increments with document_apply or scene_apply. Open the canonical url once unless the client already opened it; if unable, show the clickable link. Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `FIRST call for a NEW Doc or Design, BEFORE drafting or research: creates the artifact, first revision, draft at seq 0 and pending reservations from title, kind ("doc" default or "canvas"), idempotencyKey and outline labels (omit outline if unknown, append later). Returns artifactId, sessionId, draftSeq, reservations, url; apply increments with document_apply or scene_apply. Open the canonical url once unless the client already opened it; if unable, show the clickable link. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationStartInputSchema.shape,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
@@ -1237,7 +939,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_edit_announce",
       {
         title: "Announce where the agent is about to write",
-        description: `Announce an agent write in an existing Doc or Design: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId that expires in 30s and clears when the batch applies. Requires ${scope}. Rules: howto topic "workflow".`,
+        description: `Announce an agent write in an existing Doc or Design: target block ids for a Doc or frames for a Design. Returns announcementId that expires in 30s and clears when the batch applies. Requires ${scope}. Rules: howto topic "workflow".`,
         inputSchema: editAnnounceInputSchema.shape,
         outputSchema: editAnnounceOutputSchema.shape,
       },
@@ -1256,460 +958,49 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
-      "document_create",
-      {
-        title: "Create a markdown document",
-        description: `Create a markdown document: text or outline builds the first content. For a NEW Doc use artifact_generation_start instead. Returns the artifact identity, baseSeq for document_apply, pending blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          title: z.string().min(1).max(200),
-          kind: z.enum(ARTIFACT_KINDS).optional(),
-          text: z.string().optional(),
-          outline: z.array(z.object({ intent: z.string() })).optional(),
-        },
-        outputSchema: {
-          artifactId: z.string(),
-          revisionId: z.string(),
-          revisionNumber: z.number().int(),
-          sizeBytes: z.number().int(),
-          observedSizeBytes: z.number().int(),
-          sha256: z.string().regex(HEX_SHA256),
-          seq: z.number().int(),
-          pending: z.array(z.object({ id: z.string(), intent: z.string() })),
-          notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
-        },
-      },
-      async (input) => {
-        const access = allow(scope);
-        if (!access.ok) return access.reply;
-        const kind = input.kind ?? "markdown";
-        if (!acceptsTextOperations(kind))
-          return refusal("wrong_kind", "kind_does_not_accept_text_operations", {
-            kind,
-            acceptedKinds: ARTIFACT_KINDS.filter((candidate) => acceptsTextOperations(candidate)),
-          });
-        if (input.text !== undefined && input.outline !== undefined)
-          return refusal("validation", "outline_and_text_are_exclusive", { outlineItems: input.outline.length });
-        const intents: string[] = [];
-        for (const [index, entry] of (input.outline ?? []).entries()) {
-          const intent = entry.intent.trim();
-          if (intent.length === 0 || intent.length > MAX_OUTLINE_INTENT_CHARS)
-            return refusal("validation", "outline_intent_out_of_range", {
-              index,
-              minChars: 1,
-              maxChars: MAX_OUTLINE_INTENT_CHARS,
-              observedChars: intent.length,
-            });
-          if (/[\r\n]/.test(entry.intent)) return refusal("validation", "outline_intent_is_one_line", { index });
-          intents.push(intent);
-        }
-        if (input.outline !== undefined && intents.length === 0)
-          return refusal("validation", "outline_is_empty", { minItems: 1, maxItems: MAX_OUTLINE_ITEMS });
-        if (intents.length > MAX_OUTLINE_ITEMS)
-          return refusal("validation", "outline_exceeds_the_section_cap", {
-            maxItems: MAX_OUTLINE_ITEMS,
-            requestedItems: intents.length,
-          });
-        const initialText =
-          input.outline === undefined
-            ? input.text
-            : [`# ${input.title}`, ...intents.map((intent) => `${PENDING_MARKER} ${intent}`)].join("\n\n") + "\n";
-        if (initialText !== undefined) {
-          const bytes = new TextEncoder().encode(initialText);
-          if (bytes.length > MAX_CHUNK_BYTES)
-            return refusal(
-              "too_large",
-              `initial text exceeds the document_create cap of ${MAX_CHUNK_BYTES} bytes: create the document and append blocks with document_apply`,
-              { maxBytes: MAX_CHUNK_BYTES, observedBytes: bytes.length },
-            );
-        }
-        const created = await backend.documentCreate({
-          ownerId: access.userId,
-          title: input.title,
-          kind,
-          text: initialText,
-        });
-        if (!created.ok) return documentFailure(created);
-        const value: Record<string, unknown> = { ...created.value, pending: [], notices: [] };
-        if (input.outline !== undefined) {
-          const indexed = await backend.documentBlocks(access.userId, created.value.artifactId);
-          if (!indexed.ok) return documentFailure(indexed, created.value.artifactId);
-          value.pending = [...indexed.value]
-            .filter((row) => !row.deleted && row.kind === PENDING_KIND)
-            .sort((left, right) => left.ordinal - right.ordinal)
-            .map((row) => ({ id: row.blockId, intent: row.intent ?? "" }));
-        }
-        return replyWith(value, { external: ["title"] });
-      },
-    );
-    server.registerTool(
-      "document_outline",
-      {
-        title: "Outline a markdown document",
-        annotations: { readOnlyHint: true },
-        description: `Return the block index of one markdown document's draft: one entry per block with its stable id, kind, line, endLine, hash and rev, never the text, plus seq as baseSeq. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
-      },
-      async ({ artifactId, tabId }) => {
-        const access = allow(readScope);
-        if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId, tabId);
-        if ("content" in opened) return opened;
-        const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
-        if ("content" in aligned) return aligned;
-        return replyWith(
-          {
-            artifactId,
-            tabId: tabId ?? "main",
-            kind: opened.kind,
-            seq: opened.seq,
-            versionState: draftStateOf(opened),
-            lineCount: toLines(opened.text).length,
-            blockCount: aligned.pairs.length,
-            blocks: aligned.pairs.map(indexedEntry),
-          },
-          { external: ["blocks[].intent"] },
-        );
-      },
-    );
-    server.registerTool(
       "document_read",
       {
-        title: "Read a window of a markdown document",
+        title: "Read structured Docs content",
         annotations: { readOnlyHint: true },
-        description: `Read a bounded window of one markdown document: no arguments answers the outline, blockIds reads complete blocks and from/to numbered lines. Returns blocks or lines with ids, hashes and revision guards. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: documentIdSchema,
-          tabId: tabIdSchema,
-          blockIds: z.array(z.string().min(1)).min(1).max(MAX_DOCUMENT_READ_BLOCKS).optional(),
-          from: z.number().int().min(1).optional(),
-          to: z.number().int().min(1).optional(),
-          includeSuggestions: z.boolean().optional(),
-        },
-      },
-      async ({ artifactId, tabId, blockIds, from, to, includeSuggestions }) => {
-        const access = allow(readScope);
-        if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId, tabId);
-        if ("content" in opened) return opened;
-        if (blockIds !== undefined && (from !== undefined || to !== undefined))
-          return refusal("validation", "read_is_either_block_ids_or_a_line_range", { artifactId });
-        if (blockIds === undefined && (from !== undefined || to !== undefined)) {
-          const lines = toLines(opened.text);
-          const start = Math.max(1, from ?? 1);
-          const end = Math.min(lines.length, to ?? lines.length);
-          if (start > end)
-            return refusal("validation", "empty_line_window", { lineCount: lines.length, from: start, to: end });
-          if (end - start + 1 > MAX_DOCUMENT_READ_LINES)
-            return refusal("too_large", "read_window_exceeds_the_line_cap", {
-              maxLines: MAX_DOCUMENT_READ_LINES,
-              requestedLines: end - start + 1,
-            });
-          const window = lines.slice(start - 1, end);
-          const observedBytes = new TextEncoder().encode(window.join("\n")).length;
-          if (observedBytes > MAX_DOCUMENT_READ_BYTES)
-            return refusal("too_large", "read_window_exceeds_the_byte_cap", {
-              maxBytes: MAX_DOCUMENT_READ_BYTES,
-              observedBytes,
-            });
-          return replyWith(
-            {
-              artifactId,
-              tabId: tabId ?? "main",
-              kind: opened.kind,
-              seq: opened.seq,
-              versionState: draftStateOf(opened),
-              lineCount: lines.length,
-              from: start,
-              to: end,
-              lines: window,
-            },
-            { external: ["lines[]"] },
-          );
-        }
-        const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
-        if ("content" in aligned) return aligned;
-        if (blockIds === undefined)
-          return replyWith(
-            {
-              artifactId,
-              tabId: tabId ?? "main",
-              kind: opened.kind,
-              seq: opened.seq,
-              versionState: draftStateOf(opened),
-              lineCount: toLines(opened.text).length,
-              blockCount: aligned.pairs.length,
-              blocks: aligned.pairs.map(projectionEntry),
-            },
-            { external: ["blocks[].intent"] },
-          );
-        let proposals: Map<string, McpSuggestionBlock[]> = new Map();
-        if (blockIds !== undefined && includeSuggestions === true) {
-          const loaded = await openProposals(access.userId, artifactId, tabId);
-          if (!(loaded instanceof Map)) return loaded;
-          proposals = loaded;
-        }
-        const window: Record<string, unknown>[] = [];
-        for (const id of blockIds) {
-          const pair = aligned.pairs.find((candidate) => candidate.row.blockId === id);
-          if (pair === undefined) {
-            const gone = aligned.rows.find((row) => row.blockId === id);
-            return refusal("unknown_block", "block_not_in_outline", {
-              artifactId,
-              blockId: id,
-              deleted: gone !== undefined,
-              nearest: nearestBlocks(aligned.pairs, gone?.line ?? 1, id),
-            });
-          }
-          const text = pair.block.content;
-          const targets = proposals.get(id);
-          window.push({
-            ...projectionEntry(pair),
-            text: targets === undefined ? text : proposalText(text, targets),
-          });
-        }
-        const observedBytes = window.reduce((sum, entry) => sum + String(entry.text).length, 0);
-        if (observedBytes > MAX_DOCUMENT_READ_BYTES)
-          return refusal("too_large", "read_window_exceeds_the_byte_cap", {
-            artifactId,
-            maxBytes: MAX_DOCUMENT_READ_BYTES,
-            observedBytes,
-          });
-        return replyWith(
-          {
-            artifactId,
-            kind: opened.kind,
-            seq: opened.seq,
-            versionState: draftStateOf(opened),
-            blocks: window,
-            sizeBytes: observedBytes,
-          },
-          { external: ["blocks[].text"] },
-        );
-      },
-    );
-    server.registerTool(
-      "document_query",
-      {
-        title: "Find blocks in a markdown document",
-        annotations: { readOnlyHint: true },
-        description: `Find blocks in one markdown document by case-insensitive text substring, by kind, or both. Returns stable ids and line numbers only, with truncated when more matches exist. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: documentIdSchema,
-          tabId: tabIdSchema,
-          text: z.string().min(1).optional(),
-          kind: z.enum([...BLOCK_KINDS, PENDING_KIND]).optional(),
-          limit: z.number().int().min(1).max(MAX_DOCUMENT_QUERY_RESULTS).optional(),
-        },
-      },
-      async ({ artifactId, tabId, text, kind, limit }) => {
-        const access = allow(readScope);
-        if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId, tabId);
-        if ("content" in opened) return opened;
-        if (text === undefined && kind === undefined)
-          return refusal("validation", "query_needs_text_or_kind", { artifactId });
-        const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
-        if ("content" in aligned) return aligned;
-        const needle = text?.toLowerCase();
-        const matches = aligned.pairs
-          .filter(({ row }) => kind === undefined || row.kind === kind)
-          .filter(({ block }) => needle === undefined || block.content.toLowerCase().includes(needle))
-          .map(stableEntry);
-        const bounded = matches.slice(0, limit ?? MAX_DOCUMENT_QUERY_RESULTS);
-        return replyWith(
-          {
-            artifactId,
-            tabId: tabId ?? "main",
-            seq: opened.seq,
-            versionState: draftStateOf(opened),
-            matchCount: matches.length,
-            truncated: matches.length > bounded.length,
-            matches: bounded,
-          },
-          { external: ["matches[].intent"] },
-        );
-      },
-    );
-    server.registerTool(
-      "document_diff",
-      {
-        title: "Diff two sequences of a markdown document",
-        annotations: { readOnlyHint: true },
-        description: `Compare one markdown document at two sequences and report, per block, whether it was added, removed, changed or moved. Returns ids, lines and the previous id of a changed block, never text. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: documentIdSchema,
-          tabId: tabIdSchema,
-          fromSeq: z.number().int().min(0),
-          toSeq: z.number().int().min(0).optional(),
-        },
-      },
-      async ({ artifactId, tabId, fromSeq, toSeq }) => {
-        const access = allow(readScope);
-        if (!access.ok) return access.reply;
-        const opened = await openDocument(access.userId, artifactId, tabId);
-        if ("content" in opened) return opened;
-        const target = toSeq ?? opened.seq;
-        if (fromSeq > target)
-          return refusal("validation", "diff_range_is_reversed", { artifactId, fromSeq, toSeq: target });
-        const blocksAt = async (seq: number): Promise<{ blocks: DocumentBlock[] } | ToolReply> => {
-          if (seq === opened.seq) return { blocks: documentBlocks(opened.text) };
-          const resolved = await backend.documentTextAt(access.userId, artifactId, seq, tabId);
-          return resolved.ok ? { blocks: documentBlocks(resolved.value.text) } : documentFailure(resolved, artifactId);
-        };
-        const before = await blocksAt(fromSeq);
-        if ("content" in before) return before;
-        const after = await blocksAt(target);
-        if ("content" in after) return after;
-        const changes = diffBlocks(before.blocks, after.blocks);
-        const bounded = changes.slice(0, MAX_DOCUMENT_DIFF_ENTRIES);
-        return replyWith({
-          artifactId,
-          tabId: tabId ?? "main",
-          fromSeq,
-          toSeq: target,
-          versionState: versionStateOf({
-            content: "draft",
-            draftSeq: opened.seq,
-            publishedSeq: opened.publishedSeq ?? opened.seq,
-            revisionId: opened.revisionId ?? null,
-          }),
-          changeCount: changes.length,
-          truncated: changes.length > bounded.length,
-          changes: bounded,
-        });
-      },
-    );
-    server.registerTool(
-      "document_apply",
-      {
-        title: "Apply operations to a markdown document",
-        description: `Apply one atomic batch to a markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and four block ops with ifHash/ifRev. With generation { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids; reply adds stored and generation. Refusals write nothing. Requires ${scope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: documentIdSchema,
-          tabId: tabIdSchema,
-          baseSeq: z.number().int().min(0),
-          idempotencyKey: z.string().min(1).max(100),
-          ops: z.array(documentOp).min(1).max(MAX_DOCUMENT_APPLY_OPS),
-          generation: generationBlockSchema.optional(),
-        },
-        outputSchema: {
-          artifactId: z.string(),
-          tabId: z.string(),
-          baseSeq: z.number().int(),
-          seq: z.number().int(),
-          applied: z.number().int(),
-          replayed: z.boolean(),
-          published: z.boolean(),
-          revisionId: z.string().nullable(),
-          publishedSeq: z.number().int(),
-          publish: z.enum(["published", "pending", "failed"]),
-          publishFailure: z.string().nullable(),
-          blocks: z.array(
-            z.object({
-              id: z.string(),
-              line: z.number().int(),
-              endLine: z.number().int(),
-              hash: z.string(),
-              rev: z.number().int(),
-            }),
-          ),
-          deletedBlocks: z.array(z.string()),
-          notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
-          stored: z.boolean().optional(),
-          generation: generationBatchOutputSchema.optional(),
-        },
-      },
-      async (input) => {
-        const access = allow(scope);
-        if (!access.ok) return access.reply;
-        const applied = await backend.documentApply({
-          artifactId: input.artifactId,
-          ownerId: access.userId,
-          authorKind: "agent",
-          authorId: access.userId,
-          baseSeq: input.baseSeq,
-          idempotencyKey: input.idempotencyKey,
-          ops: input.ops as DocumentOperation[],
-          tabId: input.tabId,
-          ...(input.generation === undefined ? {} : { generation: input.generation }),
-        });
-        if (!applied.ok)
-          return documentFailure(applied, input.artifactId, {
-            tool: "document_apply",
-            request: {
-              artifactId: input.artifactId,
-              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
-              ...(applied.blockId === undefined ? {} : { blockId: applied.blockId }),
-              ...(searchTextOf(input.ops, applied.opIndex) === undefined
-                ? {}
-                : { searchText: searchTextOf(input.ops, applied.opIndex) }),
-            },
-          });
-        const value = {
-          artifactId: input.artifactId,
-          tabId: input.tabId ?? "main",
-          baseSeq: input.baseSeq,
-          seq: applied.value.seq,
-          applied: applied.value.applied,
-          replayed: applied.value.replayed,
-          published: applied.value.published,
-          revisionId: applied.value.revisionId,
-          publishedSeq: applied.value.publishedSeq,
-          publish: applied.value.publish,
-          publishFailure: applied.value.publishFailure,
-          blocks: applied.value.blocks,
-          deletedBlocks: applied.value.deletedBlocks,
-          notices: applied.value.notices,
-          ...(applied.value.stored === undefined ? {} : { stored: applied.value.stored }),
-          ...(applied.value.generation === undefined ? {} : { generation: applied.value.generation }),
-        };
-        return reply(value);
-      },
-    );
-    server.registerTool(
-      "document_v2_read",
-      {
-        title: "Read structured Docs v2 content",
-        annotations: { readOnlyHint: true },
-        description: `Read Docs v2: outline, nodes or markdown. Requires ${readScope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2ReadInput.shape,
+        description: `Read Docs: outline, nodes or markdown. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docReadInput.shape,
       },
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        if (backend.docV2Read === undefined)
-          return refusal("unavailable", "doc_v2_backend_unavailable", { artifactId: input.artifactId });
-        const outcome = await docV2ReadOf(
-          { readDraft: (call) => backend.docV2Read!(call) },
+        if (backend.docRead === undefined)
+          return refusal("unavailable", "doc__backend_unavailable", { artifactId: input.artifactId });
+        const outcome = await docReadOf(
+          { readDraft: (call) => backend.docRead!(call) },
           { ...input, caller: { userId: access.userId, scopes: claims.scopes } },
         );
-        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        if (!outcome.ok) return docRefusalReply(outcome.refusal);
         return replyWith(outcome.value, {
           external: ["blocks[].textPreview", "entries[].text", "entries[].plainText", "markdown"],
         });
       },
     );
     server.registerTool(
-      "document_v2_apply",
+      "document_apply",
       {
-        title: "Edit a Docs v2 draft granularly",
-        description: `Atomic Docs v2 edit: B2/markdown ops, guards, replay. Requires ${scope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2ApplyInput.shape,
+        title: "Edit a Docs draft granularly",
+        description: `Atomic Docs edit: B2/markdown ops, guards, replay. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docApplyInput.shape,
       },
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
         const callInput = { ...input, caller: { userId: access.userId, scopes: claims.scopes } };
         const outcome =
-          options.docV2Apply !== undefined
-            ? await options.docV2Apply(callInput)
-            : await docV2ApplyOf(
-                options.docV2Write === undefined ? {} : { writeTransport: options.docV2Write },
+          options.docApply !== undefined
+            ? await options.docApply(callInput)
+            : await docApplyOf(
+                options.docWrite === undefined ? {} : { writeTransport: options.docWrite },
                 callInput,
               );
         if (!outcome.ok)
-          return docV2RefusalReply(outcome.refusal, {
-            tool: "document_v2_apply",
+          return docRefusalReply(outcome.refusal, {
+            tool: "document_apply",
             request: {
               artifactId: input.artifactId,
               ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
@@ -1719,23 +1010,23 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
-      "document_v2_history",
+      "document_history",
       {
-        title: "Read Docs v2 version and protection history",
+        title: "Read Docs version and protection history",
         annotations: { readOnlyHint: true },
-        description: `Docs v2 version history. Requires ${readScope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2HistoryInput.shape,
+        description: `Docs version history. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docHistoryInput.shape,
       },
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        if (options.docV2History === undefined)
-          return refusal("unavailable", "doc_v2_history_unavailable", { artifactId: input.artifactId });
-        const outcome = await options.docV2History.list({
+        if (options.docHistory === undefined)
+          return refusal("unavailable", "doc__history_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docHistory.list({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
         });
-        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        if (!outcome.ok) return docRefusalReply(outcome.refusal);
         const payload: Record<string, unknown> = { ...outcome.value };
         return replyWith(payload, {
           external: [
@@ -1749,62 +1040,62 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
-      "document_v2_version_create",
+      "document_version_create",
       {
-        title: "Save a named Docs v2 version",
-        description: `Save a named Docs v2 version. Requires ${scope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2VersionCreateInput.shape,
+        title: "Save a named Docs version",
+        description: `Save a named Docs version. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docVersionCreateInput.shape,
       },
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (options.docV2History === undefined)
-          return refusal("unavailable", "doc_v2_history_unavailable", { artifactId: input.artifactId });
-        const outcome = await options.docV2History.createVersion({
+        if (options.docHistory === undefined)
+          return refusal("unavailable", "doc__history_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docHistory.createVersion({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
         });
-        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        if (!outcome.ok) return docRefusalReply(outcome.refusal);
         return reply(outcome.value);
       },
     );
     server.registerTool(
-      "document_v2_restore",
+      "document_restore",
       {
-        title: "Restore or copy a Docs v2 version scope",
-        description: `Restore a Docs v2 version scope. Requires ${scope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2RestoreInput.shape,
+        title: "Restore or copy a Docs version scope",
+        description: `Restore a Docs version scope. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docRestoreInput.shape,
       },
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (options.docV2History === undefined)
-          return refusal("unavailable", "doc_v2_history_unavailable", { artifactId: input.artifactId });
-        const outcome = await options.docV2History.restore({
+        if (options.docHistory === undefined)
+          return refusal("unavailable", "doc__history_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docHistory.restore({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
         });
-        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        if (!outcome.ok) return docRefusalReply(outcome.refusal);
         return reply(outcome.value);
       },
     );
     server.registerTool(
-      "document_v2_suggest",
+      "document_suggest",
       {
-        title: "Propose granular operations on a Docs v2 draft",
-        description: `Store a Docs v2 suggestion: guarded B2 text, attribute, structure and table ops. Requires ${scope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2SuggestInput.shape,
+        title: "Propose granular operations on a Docs draft",
+        description: `Store a Docs suggestion: guarded B2 text, attribute, structure and table ops. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docSuggestInput.shape,
       },
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (options.docV2Suggestions === undefined)
-          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
-        const outcome = await options.docV2Suggestions.create({
+        if (options.docSuggestions === undefined)
+          return refusal("unavailable", "doc__suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docSuggestions.create({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
         });
-        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        if (!outcome.ok) return docRefusalReply(outcome.refusal);
         return replyWith(outcome.value, {
           external: [
             "author.authorName",
@@ -1817,23 +1108,23 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
-      "document_v2_suggestions",
+      "document_suggestions",
       {
-        title: "List Docs v2 suggestions and grouped review views",
+        title: "List Docs suggestions and grouped review views",
         annotations: { readOnlyHint: true },
-        description: `List Docs v2 suggestions with previews, divergence and groups by block, section, category, author or intervention. Requires ${readScope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2SuggestionsInput.shape,
+        description: `List Docs suggestions with previews, divergence and groups by block, section, category, author or intervention. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docSuggestionsInput.shape,
       },
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        if (options.docV2Suggestions === undefined)
-          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
-        const outcome = await options.docV2Suggestions.list({
+        if (options.docSuggestions === undefined)
+          return refusal("unavailable", "doc__suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docSuggestions.list({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
         });
-        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        if (!outcome.ok) return docRefusalReply(outcome.refusal);
         return replyWith(outcome.value, {
           external: [
             "suggestions[].author.authorName",
@@ -1846,24 +1137,24 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
-      "document_v2_decide",
+      "document_decide",
       {
-        title: "Accept, reject or withdraw a Docs v2 suggestion or group",
-        description: `Accept, reject or withdraw one Docs v2 suggestion or group atomically; accept applies guarded ops; idempotencyKey replays safely. Requires ${scope}. Rules: howto topic "structured-docs".`,
-        inputSchema: docV2DecideInput.shape,
+        title: "Accept, reject or withdraw a Docs suggestion or group",
+        description: `Accept, reject or withdraw one Docs suggestion or group atomically; accept applies guarded ops; idempotencyKey replays safely. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docDecideInput.shape,
       },
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (options.docV2Suggestions === undefined)
-          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
-        const outcome = await options.docV2Suggestions.decide({
+        if (options.docSuggestions === undefined)
+          return refusal("unavailable", "doc__suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docSuggestions.decide({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
         });
         if (!outcome.ok)
-          return docV2RefusalReply(outcome.refusal, {
-            tool: "document_v2_suggestions",
+          return docRefusalReply(outcome.refusal, {
+            tool: "document_suggestions",
             request: {
               artifactId: input.artifactId,
               ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
@@ -1871,146 +1162,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             },
           });
         return reply(outcome.value);
-      },
-    );
-    server.registerTool(
-      "document_suggest",
-      {
-        title: "Propose operations on a markdown document",
-        description: `Store a proposal against one markdown document without touching it: ops takes the four block operations document_apply accepts, each with ifHash. Returns suggestionId, status open, asOf and members. Requires ${scope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          artifactId: documentIdSchema,
-          tabId: tabIdSchema,
-          baseSeq: z.number().int().min(0).optional(),
-          ops: z.array(suggestionOp).min(1).max(MAX_DOCUMENT_APPLY_OPS),
-        },
-        outputSchema: {
-          suggestionId: z.string(),
-          tabId: z.string(),
-          status: suggestionStatus,
-          members: z.array(z.string()),
-          asOf: z.string(),
-        },
-      },
-      async ({ artifactId, tabId, baseSeq, ops }) => {
-        const access = allow(scope);
-        if (!access.ok) return access.reply;
-        const suggested = await backend.documentSuggest({
-          artifactId,
-          ownerId: access.userId,
-          authorKind: "agent",
-          authorId: access.userId,
-          baseSeq,
-          ops: ops as DocumentOperation[],
-          tabId,
-        });
-        if (!suggested.ok) return documentFailure(suggested, artifactId);
-        const value = {
-          suggestionId: suggested.value.suggestionId,
-          tabId: tabId ?? "main",
-          status: suggested.value.status,
-          members: suggested.value.members,
-          asOf: suggested.value.asOf,
-        };
-        return reply(value);
-      },
-    );
-    server.registerTool(
-      "document_suggestions",
-      {
-        title: "List suggestions on a markdown document",
-        annotations: { readOnlyHint: true },
-        description: `List the proposals stored against one markdown document, oldest first; status filters open, accepted, rejected or withdrawn. Returns id, status, author, createdAt, asOf and blocks. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, status: suggestionStatus.optional() },
-        outputSchema: {
-          artifactId: z.string(),
-          tabId: z.string(),
-          suggestions: z.array(
-            z.object({
-              id: z.string(),
-              status: suggestionStatus,
-              author: z.object({ kind: z.string(), id: z.string() }),
-              createdAt: z.string(),
-              asOf: z.string(),
-              blocks: z.array(z.object({ blockId: z.string(), op: z.record(z.string(), z.unknown()) })),
-            }),
-          ),
-          provenance: provenanceSchema.optional(),
-        },
-      },
-      async ({ artifactId, tabId, status }) => {
-        const access = allow(readScope);
-        if (!access.ok) return access.reply;
-        const listed = await backend.documentSuggestions(access.userId, artifactId, status, tabId);
-        if (!listed.ok) return documentFailure(listed, artifactId);
-        const value = {
-          artifactId: listed.value.artifactId,
-          tabId: tabId ?? "main",
-          suggestions: listed.value.suggestions.map((entry) => ({
-            id: entry.id,
-            status: entry.status,
-            author: entry.author,
-            createdAt: entry.createdAt.toISOString(),
-            asOf: entry.asOf,
-            blocks: entry.blocks.map((block) => ({ blockId: block.blockId, op: block.op })),
-          })),
-        };
-        return replyWith(value, { external: ["suggestions[].blocks[].op.markdown"] });
-      },
-    );
-    server.registerTool(
-      "document_decide",
-      {
-        title: "Decide a suggestion on a markdown document",
-        description: `Accept, reject or withdraw one stored suggestion; accept applies its operations through the guarded document_apply batch. Returns decided status and, on accept, sequence, blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
-        inputSchema: {
-          suggestionId: z.string().min(1).max(100),
-          tabId: tabIdSchema,
-          verdict: suggestionVerdict,
-          asOf: z.string().min(1).max(100).optional(),
-        },
-        outputSchema: {
-          suggestionId: z.string(),
-          tabId: z.string(),
-          status: suggestionStatus,
-          applied: z
-            .object({
-              seq: z.number().int(),
-              blocks: z.array(
-                z.object({
-                  id: z.string(),
-                  line: z.number().int(),
-                  endLine: z.number().int(),
-                  hash: z.string(),
-                  rev: z.number().int(),
-                }),
-              ),
-              deletedBlocks: z.array(z.string()),
-              notices: z.array(z.object({ code: z.string(), ids: z.array(z.string()).optional() })),
-            })
-            .nullable(),
-        },
-      },
-      async ({ suggestionId, tabId, verdict, asOf }) => {
-        const access = allow(scope);
-        if (!access.ok) return access.reply;
-        const decided = await backend.documentDecide({
-          ownerId: access.userId,
-          authorKind: "agent",
-          authorId: access.userId,
-          suggestionId,
-          verdict,
-          asOf,
-          tabId,
-        });
-        if (!decided.ok) return documentFailure(decided);
-        const value = {
-          suggestionId: decided.value.suggestionId,
-          tabId: tabId ?? "main",
-          status: decided.value.status,
-          applied: decided.value.applied,
-        };
-        return reply(value);
       },
     );
     server.registerTool(
@@ -2056,16 +1207,16 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!source.ok) return documentFailure(source, artifactId);
         const title = source.value.title ?? "document";
         let bytes: Uint8Array;
-        if (source.value.formatVersion === 2 && source.value.docV2 !== undefined) {
+        if (source.value.formatVersion === 2 && source.value.doc !== undefined) {
           const selected =
             selection === undefined
-              ? { ok: true as const, value: source.value.docV2 }
-              : selectDocV2State(source.value.docV2, selection);
+              ? { ok: true as const, value: source.value.doc }
+              : selectDocState(source.value.doc, selection);
           if (!selected.ok) return refusal("validation", selected.reason, { artifactId });
           const doc = selected.value;
           const images = new Map<string, string>();
           if ((format === "pdf" || format === "html") && options.documentExportImages !== undefined) {
-            const digests = [...docV2ImageDigests(doc)];
+            const digests = [...docImageDigests(doc)];
             if (digests.length > 0) {
               const resolved = await options.documentExportImages({
                 userId: access.userId,
@@ -2084,20 +1235,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             const rendered = await options.documentPdf({
               text: source.value.text,
               title,
-              docV2: doc,
+              doc: doc,
               resolveImage,
             });
             if (!rendered.ok)
               return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
             bytes = rendered.pdf;
           } else if (format === "markdown") {
-            bytes = new TextEncoder().encode(renderDocV2Markdown(doc));
+            bytes = new TextEncoder().encode(renderDocMarkdown(doc));
           } else if (format === "text") {
-            bytes = new TextEncoder().encode(renderDocV2PlainText(doc, { tabId: tabId ?? "main" }));
+            bytes = new TextEncoder().encode(renderDocPlainText(doc, { tabId: tabId ?? "main" }));
           } else if (format === "docx") {
-            bytes = await renderDocV2Docx(doc, { tabId: tabId ?? "main" });
+            bytes = await renderDocDocx(doc, { tabId: tabId ?? "main" });
           } else {
-            const rendered = renderDocV2ExportHtml(doc, { title, tabId: tabId ?? "main", resolveImage });
+            const rendered = renderDocExportHtml(doc, { title, tabId: tabId ?? "main", resolveImage });
             if (!rendered.ok) return refusal("validation", rendered.reason, { artifactId });
             bytes = new TextEncoder().encode(rendered.html);
           }
@@ -2554,7 +1705,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const gate = await commentGate(undefined, access.userId, artifactId);
         if ("content" in gate) return gate;
-        const markdown = rendersInlineMarkdown(gate.kind);
+        const markdown = rendersDoc(gate.kind);
         if (tabId !== undefined && !markdown)
           return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: gate.kind });
         const allRows = await listComments(undefined, artifactId, false);
@@ -2627,7 +1778,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Comment on a visible document by anchor: markdown text-range, block or doc-v2 (validated against the current Docs v2 draft), html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Comment on a visible document by anchor: doc (validated against the current Docs draft), html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
@@ -2638,14 +1789,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId, anchor, body, tabId }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (anchor.kind === "doc-v2") {
+        if (anchor.kind === "doc") {
           if (!UUID_RE.test(artifactId))
             return refusal("invalid_artifact_id", "artifactId must be a canonical lowercase uuid (8-4-4-4-12 hex)");
-          const addDocV2 = backend.docV2CommentAdd;
-          if (addDocV2 === undefined) return refusal("unavailable", "doc_v2_backend_unavailable", { artifactId });
+          const addDoc = backend.docCommentAdd;
+          if (addDoc === undefined) return refusal("unavailable", "doc__backend_unavailable", { artifactId });
           const rejected = bodyError(body);
           if (rejected) return rejected;
-          const added = await addDocV2({
+          const added = await addDoc({
             artifactId,
             userId: access.userId,
             body,
@@ -2675,7 +1826,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
             acceptedKinds: anchorKindsForDocument(doc.kind),
           });
         const tab = storedCommentTab(tabId);
-        if (tabId !== undefined && !rendersInlineMarkdown(doc.kind))
+        if (tabId !== undefined && !rendersDoc(doc.kind))
           return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
         let onTab: McpDocumentState | null = null;
         if (tab !== null) {
@@ -2684,66 +1835,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           onTab = opened;
         }
         type PreparedAnchor =
-          | { kind: "block"; anchor: BlockAnchor; refusal: ToolReply; aligned: null }
-          | {
-              kind: "block";
-              anchor: BlockAnchor;
-              refusal: null;
-              aligned: Extract<Awaited<ReturnType<typeof alignedBlocks>>, { pairs: unknown }>;
-            }
-          | { kind: "text-range"; anchor: TextRangeAnchor; source: string | ToolReply | null }
           | { kind: "scene"; anchor: SceneAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
           | { kind: "artboard"; anchor: ArtboardPointAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
           | { kind: "plain" };
-        const prepareAnchor = async (
-          preRevision: { id: string; storageKey: string; sha256: string; formatVersion?: number | null } | null,
-        ): Promise<PreparedAnchor> => {
-          if (anchor.kind === "block") {
-            const opened = onTab ?? (await openDocument(access.userId, artifactId));
-            if ("content" in opened) return { kind: "block", anchor, refusal: opened, aligned: null };
-            const aligned = await alignedBlocks(access.userId, artifactId, opened.text, tabId);
-            if ("content" in aligned) return { kind: "block", anchor, refusal: aligned, aligned: null };
-            return { kind: "block", anchor, refusal: null, aligned };
-          }
-          if (anchor.kind === "text-range") {
-            if (onTab !== null) return { kind: "text-range", anchor, source: onTab.text };
-            if (preRevision === null) return { kind: "text-range", anchor, source: null };
-            const revisionVersion = parseDocumentFormatVersion(preRevision.formatVersion ?? 1);
-            if (!revisionVersion.ok)
-              return {
-                kind: "text-range",
-                anchor,
-                source: refusal("validation", "unsupported_document_version", {
-                  artifactId,
-                  ...(revisionVersion.error.formatVersion === undefined
-                    ? {}
-                    : { formatVersion: revisionVersion.error.formatVersion }),
-                }),
-              };
-            if (revisionVersion.value !== 1)
-              return {
-                kind: "text-range",
-                anchor,
-                source: refusal("validation", "version_mismatch", {
-                  artifactId,
-                  expectedFormatVersion: 1,
-                  actualFormatVersion: revisionVersion.value,
-                }),
-              };
-            const read = await getRevisionBytes({
-              storageKey: preRevision.storageKey,
-              maxBytes: MAX_ARTIFACT_BYTES,
-            });
-            if (!read.ok) return { kind: "text-range", anchor, source: refusalOf(read) };
-            const decoded = decodeMarkdownText(read.value.bytes);
-            return {
-              kind: "text-range",
-              anchor,
-              source: decoded.ok
-                ? decoded.text
-                : refusal("not_valid_utf8_markdown", "stored markdown bytes are not valid UTF-8"),
-            };
-          }
+        const prepareAnchor = async (): Promise<PreparedAnchor> => {
           if (isSceneAnchor(anchor))
             return { kind: "scene", anchor, loaded: await loadScene(backend, access.userId, artifactId) };
           if (isArtboardAnchor(anchor))
@@ -2752,7 +1847,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         };
         for (let attempt = 0; ; attempt += 1) {
           const preRevision = (await currentRevision(undefined, artifactId, true)) ?? null;
-          const prepared = await prepareAnchor(preRevision);
+          const prepared = await prepareAnchor();
           let retry = false;
           const reply = await mutateComment(access.userId, artifactId, async (client) => {
             const revision = (await currentRevision(client, artifactId, true)) ?? null;
@@ -2767,29 +1862,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               return refusal("concurrent_edit", "revision_changed_while_loading_anchor", { artifactId });
             };
             if (
-              (anchor.kind === "text-range" || prepared.kind === "artboard") &&
+              prepared.kind === "artboard" &&
               onTab === null &&
               (preRevision === null || preRevision.id !== revision.id)
             )
               return retryConflict();
-            if (prepared.kind === "text-range") {
-              if (prepared.source === null) return retryConflict();
-              if (typeof prepared.source !== "string") return prepared.source;
-              if (Array.from(prepared.anchor.quotedText).length > MAX_COMMENT_QUOTE)
-                return refusal("too_large", "comment_quote_exceeds_cap", { maxCharacters: MAX_COMMENT_QUOTE });
-              const selected = anchorText(prepared.source, prepared.anchor);
-              if (selected === null) return refusal("validation", "invalid_anchor");
-              if (selected !== prepared.anchor.quotedText) return refusal("anchor_mismatch", "anchor_mismatch");
-            }
-            if (prepared.kind === "block") {
-              if (prepared.refusal !== null) return prepared.refusal;
-              const named = prepared.aligned.pairs.find((entry) => entry.row.blockId === prepared.anchor.blockId);
-              if (named === undefined || !blockAnchorIsCurrent(named.block.content, prepared.anchor))
-                return refusal("unknown_block", "anchor_block_is_not_live", {
-                  artifactId,
-                  blockId: prepared.anchor.blockId,
-                });
-            }
             if (prepared.kind === "scene") {
               if (!prepared.loaded.ok) return sceneRefusalOf(prepared.loaded.refusal);
               if (sceneAnchorRefusal(prepared.loaded.value.scene, prepared.anchor) !== null)

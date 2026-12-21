@@ -9,7 +9,7 @@ import {
   artifactPublicLinks,
   artifactRevisions,
   documentTabs,
-  documentV2Versions,
+  documentVersions,
   generationSessions,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
@@ -17,39 +17,39 @@ import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import { recordDocV2Notifications, shareNotificationDrafts } from "../domain/notifications/notifications.ts";
+import { recordDocNotifications, shareNotificationDrafts } from "../domain/notifications/notifications.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { originOf } from "../viewer/artifact.ts";
-import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
-import { renderDocV2Reading, type DocV2ReadingRenderOptions } from "@artiflow/domain/doc-v2-render";
-import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
-import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
+import { validateDocState, type DocState } from "@artiflow/domain/doc";
+import { renderDocReading, type DocReadingRenderOptions } from "@artiflow/domain/doc-render";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
+import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import {
   documentExportFormatSchema,
   documentExportMime,
   type DocumentExportFormat,
 } from "@artiflow/contracts/document";
 import {
-  redactDocV2ExternalRefs,
-  renderDocV2Docx,
-  renderDocV2ExportHtml,
-  renderDocV2Markdown,
-  renderDocV2PlainText,
-} from "@artiflow/domain/doc-v2-export";
+  redactDocExternalRefs,
+  renderDocDocx,
+  renderDocExportHtml,
+  renderDocMarkdown,
+  renderDocPlainText,
+} from "@artiflow/domain/doc-export";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
 import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
-import { editsDocumentInApp, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
 import {
   LINK_TOKEN_RE,
   assetIdsInPublicText,
   decodeSceneBytes,
   generateLinkToken,
   hashLinkToken,
-  docV2AssetDigests,
+  docAssetDigests,
   normalizedLinkOf,
   publicRenderOptionsOf,
   readPublicLinkRow,
@@ -58,7 +58,7 @@ import {
   revisionRowForTab,
   selectPublicTab,
   type NormalizedLink,
-  type PreviewDocV2Override,
+  type PreviewDocOverride,
   type PublicLinkRow,
   type PublicLinkState,
   type PublicTabResult,
@@ -467,7 +467,7 @@ export function createSharingApp(options: SharingOptions): Hono {
     if (recipient.id === ownerId) return c.json({ error: "invalid_recipient" }, 400);
     const row = await grantShare(db, c.req.param("id"), recipient.id, ownerId, role);
     if (!row) return c.json({ error: "already_shared" }, 409);
-    await recordDocV2Notifications(
+    await recordDocNotifications(
       db,
       shareNotificationDrafts({
         artifactId: c.req.param("id"),
@@ -589,7 +589,7 @@ export function createSharingApp(options: SharingOptions): Hono {
         return c.json({ error: "invalid_tabs" }, 400);
       const effectiveTabs = new Set(unique.filter((tabId) => tabId !== MAIN_TAB_ID));
       if (effectiveTabs.size > 0) {
-        if (!rendersInlineMarkdown(artifact.kind)) return c.json({ error: "invalid_tabs" }, 400);
+        if (!rendersDoc(artifact.kind)) return c.json({ error: "invalid_tabs" }, 400);
         const known = await documents.readTabs?.(artifactId);
         const knownIds = new Set((known ?? []).map((tab) => tab.tabId));
         if ([...effectiveTabs].some((tabId) => !knownIds.has(tabId))) return c.json({ error: "invalid_tabs" }, 400);
@@ -757,7 +757,7 @@ export function createSharingApp(options: SharingOptions): Hono {
         return c.json({ error: "invalid_tabs" }, 400);
       const nonMain = unique.filter((tabId) => tabId !== MAIN_TAB_ID);
       if (nonMain.length > 0) {
-        if (!rendersInlineMarkdown(artifact.kind)) return c.json({ error: "invalid_tabs" }, 400);
+        if (!rendersDoc(artifact.kind)) return c.json({ error: "invalid_tabs" }, 400);
         const known = await documents.readTabs?.(artifactId);
         const knownIds = new Set((known ?? []).map((tab) => tab.tabId));
         if (nonMain.some((tabId) => !knownIds.has(tabId))) return c.json({ error: "invalid_tabs" }, 400);
@@ -992,7 +992,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
   };
 
   const deliveryTabsOf = async (link: NormalizedLink, baseHref: string, currentTab: string): Promise<DeliveryTab[]> => {
-    if (!rendersInlineMarkdown(link.kind) || link.allowedTabs.length <= 1) return [];
+    if (!rendersDoc(link.kind) || link.allowedTabs.length <= 1) return [];
     let rows: { tabId: string; name: string }[] = [];
     try {
       rows = (await documents.readTabs?.(link.artifactId)) ?? [];
@@ -1060,7 +1060,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         artifactId: link.artifactId,
       });
       const images = new Map<string, string>();
-      for (const sha256 of docV2AssetDigests(result.doc)) {
+      for (const sha256 of docAssetDigests(result.doc)) {
         if (!allowedAssets.has(sha256)) continue;
         const asset = await artifactAsset(db, link.artifactId, sha256);
         if (asset === undefined) continue;
@@ -1101,7 +1101,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         artifactId: link.artifactId,
       });
       const images = new Map<string, string>();
-      for (const sha256 of docV2AssetDigests(result.doc)) {
+      for (const sha256 of docAssetDigests(result.doc)) {
         if (!allowedAssets.has(sha256)) continue;
         const asset = await artifactAsset(db, link.artifactId, sha256);
         if (asset === undefined) continue;
@@ -1109,8 +1109,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         if (!read.ok) continue;
         images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
       }
-      const sanitized = redactDocV2ExternalRefs(result.doc);
-      const resolveImage: DocV2ReadingRenderOptions["resolveImage"] = (image) => {
+      const sanitized = redactDocExternalRefs(result.doc);
+      const resolveImage: DocReadingRenderOptions["resolveImage"] = (image) => {
         const src = images.get(image.sha256);
         return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
       };
@@ -1130,7 +1130,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         },
       };
       if (format.data === "html") {
-        const rendered = renderDocV2ExportHtml(sanitized, {
+        const rendered = renderDocExportHtml(sanitized, {
           title,
           ...(lang === undefined ? {} : { lang }),
           mode: "screen",
@@ -1139,11 +1139,11 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         });
         bytes = rendered.ok ? new TextEncoder().encode(rendered.html) : null;
       } else if (format.data === "docx") {
-        bytes = await renderDocV2Docx(sanitized, exportOptions);
+        bytes = await renderDocDocx(sanitized, exportOptions);
       } else if (format.data === "text") {
-        bytes = new TextEncoder().encode(renderDocV2PlainText(sanitized, exportOptions));
+        bytes = new TextEncoder().encode(renderDocPlainText(sanitized, exportOptions));
       } else if (format.data === "markdown") {
-        bytes = new TextEncoder().encode(renderDocV2Markdown(sanitized));
+        bytes = new TextEncoder().encode(renderDocMarkdown(sanitized));
       }
     } else {
       bytes = await renderDocumentExport({
@@ -1307,7 +1307,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       refreshMetaUrl,
       ...(banner === undefined ? {} : { banner }),
     } as const;
-    if (rendersInlineMarkdown(link.kind)) {
+    if (rendersDoc(link.kind)) {
       let fragment: string | null = null;
       let source: string | null = null;
       if (result.formatVersion === 1) {
@@ -1315,10 +1315,10 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         fragment = renderShareMarkdown(source);
       } else if (result.formatVersion === 2 && result.doc !== undefined) {
         const renderOptions = await publicRenderOptionsOf(deps, link, token, tabId, result);
-        const rendered = renderDocV2Reading(result.doc, {
+        const rendered = renderDocReading(result.doc, {
           mode: "screen",
           ...renderOptions,
-          ...docV2SpecializedRenderOptions(),
+          ...docSpecializedRenderOptions(),
         });
         if (!rendered.ok) return missingRefusal();
         source = projectMarkdown(result.doc).markdown;
@@ -1404,17 +1404,17 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
   });
 
-  const previewDocV2Of = async (
+  const previewDocOf = async (
     artifactId: string,
     allowedTabs: readonly string[],
     requested: string,
-  ): Promise<PreviewDocV2Override | null> => {
+  ): Promise<PreviewDocOverride | null> => {
     if (requested === "current") {
-      const tabs: Record<string, DocV2State> = {};
+      const tabs: Record<string, DocState> = {};
       for (const tabId of allowedTabs) {
         const draft = await documents.readDraft(artifactId, tabId).catch(() => null);
         if (draft === null || draft.formatVersion !== 2) return null;
-        const validated = validateDocV2State(draft.state, { tabId });
+        const validated = validateDocState(draft.state, { tabId });
         if (!validated.ok) return null;
         tabs[tabId] = validated.value;
       }
@@ -1423,21 +1423,21 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     if (!UUID_RE.test(requested)) return null;
     const rows = await db
       .select({
-        tabId: documentV2Versions.tabId,
-        state: documentV2Versions.state,
-        name: documentV2Versions.name,
-        createdAt: documentV2Versions.createdAt,
+        tabId: documentVersions.tabId,
+        state: documentVersions.state,
+        name: documentVersions.name,
+        createdAt: documentVersions.createdAt,
       })
-      .from(documentV2Versions)
-      .where(and(eq(documentV2Versions.artifactId, artifactId), eq(documentV2Versions.versionId, requested)))
-      .orderBy(asc(documentV2Versions.tabId));
+      .from(documentVersions)
+      .where(and(eq(documentVersions.artifactId, artifactId), eq(documentVersions.versionId, requested)))
+      .orderBy(asc(documentVersions.tabId));
     if (rows.length === 0) return null;
     const byTab = new Map(rows.map((row) => [row.tabId, row] as const));
-    const tabs: Record<string, DocV2State> = {};
+    const tabs: Record<string, DocState> = {};
     for (const tabId of allowedTabs) {
       const row = byTab.get(tabId);
       if (row === undefined) return null;
-      const validated = validateDocV2State(row.state, { tabId });
+      const validated = validateDocState(row.state, { tabId });
       if (!validated.ok) return null;
       tabs[tabId] = validated.value;
     }
@@ -1459,7 +1459,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     baseParams.delete("tab");
     const baseHref = `${url.pathname}${baseParams.toString() === "" ? "" : `?${baseParams.toString()}`}`;
     const linkId = c.req.query("linkId");
-    const docV2Version = c.req.query("docv2Version")?.trim() || null;
+    const docVersion = c.req.query("docVersion")?.trim() || null;
     let link: NormalizedLink | null = null;
     if (linkId !== undefined && linkId !== "") {
       if (!UUID_RE.test(linkId)) return missing();
@@ -1498,7 +1498,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         ),
       ];
       let allowedTabs = requested.length === 0 ? [MAIN_TAB_ID] : requested;
-      if (rendersInlineMarkdown(artifact.kind)) {
+      if (rendersDoc(artifact.kind)) {
         const known = new Set(tabRows.map((tab) => tab.tabId));
         if (allowedTabs.some((tabId) => tabId !== MAIN_TAB_ID && !known.has(tabId)))
           return c.json({ error: "invalid_tabs" }, 400, publicHeaders);
@@ -1516,7 +1516,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       let pinnedRevisions: Record<string, string> | null = null;
       let pinnedRevisionId: string | null = null;
       let pinnedTitle: string | null = null;
-      if (modePinned && docV2Version === null) {
+      if (modePinned && docVersion === null) {
         const wanted = c.req.query("revision")?.trim() || artifact.currentRevisionId;
         if (wanted === null || wanted === undefined || wanted === "")
           return c.json({ error: "revision_not_found" }, 404, publicHeaders);
@@ -1581,8 +1581,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       };
       link = normalizedLinkOf(row);
       if (link.state !== "live") return missing();
-      if (docV2Version !== null) {
-        const override = await previewDocV2Of(link.artifactId, link.allowedTabs, docV2Version);
+      if (docVersion !== null) {
+        const override = await previewDocOf(link.artifactId, link.allowedTabs, docVersion);
         if (override === null) return c.json({ error: "revision_not_found" }, 404, publicHeaders);
         link = {
           ...link,
@@ -1590,7 +1590,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           pinnedTitle: link.title,
           title: artifact.title,
           pinnedRevisions: Object.fromEntries(link.allowedTabs.map((tabId) => [tabId, "preview"])),
-          previewDocV2: override,
+          previewDoc: override,
         };
       }
     }
@@ -1605,13 +1605,13 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     }
     const commentsShown = !link.pinned && link.showComments && !rendersScene(link.kind);
     const banner =
-      link.previewDocV2 !== undefined && link.previewDocV2 !== null
+      link.previewDoc !== undefined && link.previewDoc !== null
         ? {
             tone: "info" as const,
             text:
-              link.previewDocV2.label === "current content"
+              link.previewDoc.label === "current content"
                 ? "Pinned to the current version. This link keeps its title, resources and content until the owner updates it."
-                : `Pinned to version ${link.previewDocV2.label}. This link keeps its title, resources and content until the owner updates it.`,
+                : `Pinned to version ${link.previewDoc.label}. This link keeps its title, resources and content until the owner updates it.`,
             links: [],
           }
         : link.pinned
@@ -1644,7 +1644,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       noRefresh: true,
       ...(banner === undefined ? {} : { banner }),
     } as const;
-    if (rendersInlineMarkdown(link.kind)) {
+    if (rendersDoc(link.kind)) {
       let fragment: string | null = null;
       let source: string | null = null;
       if (result.formatVersion === 1) {
@@ -1657,7 +1657,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         });
         fragment = rewritePreviewAssetUrls(renderShareMarkdown(source), link.artifactId, token, digests);
       } else if (result.formatVersion === 2 && result.doc !== undefined) {
-        const digests = docV2AssetDigests(result.doc);
+        const digests = docAssetDigests(result.doc);
         const token = createPreviewAssetToken(previewSecret, {
           artifactId: link.artifactId,
           linkId: previewLinkId,
@@ -1668,10 +1668,10 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           baseHref,
           assetHref: (sha256) => `/artifact/${encodeURIComponent(link.artifactId)}/asset/${sha256}${previewQuery}`,
         });
-        const rendered = renderDocV2Reading(result.doc, {
+        const rendered = renderDocReading(result.doc, {
           mode: "screen",
           ...renderOptions,
-          ...docV2SpecializedRenderOptions(),
+          ...docSpecializedRenderOptions(),
         });
         if (!rendered.ok) return missing();
         source = projectMarkdown(result.doc).markdown;

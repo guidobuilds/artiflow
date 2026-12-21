@@ -189,7 +189,7 @@ test("a deck and a design never show the comments row, while a document does", (
     const html = render({ kind, shares: ready, links: withLink });
     assert.equal(html.includes("Show comments to visitors"), false, kind);
   }
-  assert.match(render({ kind: "markdown", shares: ready, links: withLink }), /Show comments to visitors/);
+  assert.match(render({ kind: "doc", shares: ready, links: withLink }), /Show comments to visitors/);
 });
 
 test("the turn-off confirmation replaces the comments row and hides the link options row", () => {

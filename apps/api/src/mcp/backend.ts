@@ -3,7 +3,7 @@ import {
   type McpCaps,
   type McpChunkListing,
   type McpCommentRow,
-  type McpDocV2CommentAddInput,
+  type McpDocCommentAddInput,
   type McpDocumentApplyInput,
   type McpDocumentCreateInput,
   type McpDocumentBlockRow,
@@ -33,12 +33,12 @@ import { acceptsTextOperations } from "@artiflow/domain/kinds";
 import { anchorKindAllowed } from "@artiflow/domain/comment-anchors";
 import { storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { artifactPermissions } from "@artiflow/domain/comment-permissions";
-import { mentionIdsOfCommentBody, validateDocV2CommentAnchor } from "@artiflow/domain/doc-v2-comments";
+import { mentionIdsOfCommentBody, validateDocCommentAnchor } from "@artiflow/domain/doc-comments";
 import {
   commentDocument,
   currentRevision,
   readCommentUsers,
-  readDocV2CommentDraftRow,
+  readDocCommentDraftRow,
   selectReadRevision,
   findComment,
   insertComment,
@@ -47,6 +47,8 @@ import {
 } from "../adapters/postgres/comments-repo.ts";
 import { artifacts } from "../adapters/postgres/db/artifact-schema.ts";
 import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
+import { createDocArtifact, initialDocStateForTitle } from "../domain/documents/doc-create.ts";
+import { importDocument } from "@artiflow/domain/document-import";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
@@ -66,16 +68,16 @@ import {
   textAt,
   type TabRecord,
 } from "../domain/documents/service.ts";
-import { addDocV2CommentAnchor, docV2DraftStateOf } from "../domain/comments/doc-v2-comment-support.ts";
-import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
-import { publishDocV2Drafts } from "../domain/documents/doc-v2-publish.ts";
-import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
-import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
-import { createDocV2ReadPort } from "../domain/documents/doc-v2-tool-transport.ts";
+import { addDocCommentAnchor, docDraftStateOf } from "../domain/comments/doc-comment-support.ts";
+import { docOperationApplier } from "../domain/documents/doc-persistence.ts";
+import { publishDocDrafts } from "../domain/documents/doc-publish.ts";
+import { projectMarkdown } from "@artiflow/domain/doc-markdown";
+import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
+import { createDocReadPort } from "../domain/documents/doc-tool-transport.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
 import {
   generationSessionView,
-  type GenerationDocV2Support,
+  type GenerationDocSupport,
   type GenerationSessionView,
   readGeneration,
   startGeneration,
@@ -92,8 +94,8 @@ import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-serv
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
 import {
   commentNotificationDrafts,
-  createDocV2GenerationNotifier,
-  recordDocV2Notifications,
+  createDocGenerationNotifier,
+  recordDocNotifications,
 } from "../domain/notifications/notifications.ts";
 import {
   announceArtifactEdit,
@@ -112,15 +114,15 @@ export function createMcpBackend(
   artifactStore: ArtifactStore,
   caps?: Partial<McpCaps>,
   options: {
-    docV2Generation?: GenerationDocV2Support;
+    docGeneration?: GenerationDocSupport;
     onArtifactTitleRenamed?: (artifactId: string, title: string) => void;
   } = {},
 ): McpBackend {
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
-  const docV2Read = createDocV2ReadPort({
-    store: postgresDocV2Store(database),
+  const docRead = createDocReadPort({
+    store: postgresDocStore(database),
     documents,
     surface: "mcp",
   });
@@ -132,8 +134,8 @@ export function createMcpBackend(
     artifactStore,
     artifacts: drizzleGenerationArtifacts(database, artifactStore),
     announcements: announcementStore,
-    notifyInterruption: createDocV2GenerationNotifier(db),
-    ...(options.docV2Generation === undefined ? {} : { docV2: options.docV2Generation }),
+    notifyInterruption: createDocGenerationNotifier(db),
+    ...(options.docGeneration === undefined ? {} : { doc: options.docGeneration }),
   };
   const scene = sceneUseCaseOf(database, artifactStore);
   const readRevisionBytes = revisionBytesOf(database, artifactStore);
@@ -302,7 +304,7 @@ export function createMcpBackend(
       return row === undefined ? null : { ...row, authorName: null, authorImage: null };
     },
     insertComment: (executor, input) => insertComment(executorOf(executor), input),
-    docV2CommentAdd: async (input: McpDocV2CommentAddInput): Promise<McpResult<{ id: string }>> => {
+    docCommentAdd: async (input: McpDocCommentAddInput): Promise<McpResult<{ id: string }>> => {
       const activeMentionIds = async (query: AppDb | AppTx, ids: readonly string[]): Promise<string[] | null> => {
         const unique = [...new Set(ids)].sort();
         if (unique.length === 0) return [];
@@ -315,7 +317,7 @@ export function createMcpBackend(
         const doc = await commentDocument(tx, input.userId, input.artifactId, "shared", true);
         if (!doc) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_caller" };
         if (doc.deletedAt) return { ok: false, kind: "gone", reason: "artifact_deleted" };
-        if (!anchorKindAllowed(doc.kind, "doc-v2"))
+        if (!anchorKindAllowed(doc.kind, "doc"))
           return { ok: false, kind: "unsupported_anchor_kind", reason: "unsupported_anchor_kind" };
         if (!artifactPermissions(doc.access).comment)
           return { ok: false, kind: "forbidden", reason: "comment_not_allowed" };
@@ -326,7 +328,7 @@ export function createMcpBackend(
           if (!tabs.some((tab) => tab.tabId === tabId))
             return { ok: false, kind: "unknown_tab", reason: "unknown_tab", tabId };
         }
-        const draft = await readDocV2CommentDraftRow(tx, doc.id, tabId, true);
+        const draft = await readDocCommentDraftRow(tx, doc.id, tabId, true);
         if (draft === null) return { ok: false, kind: "no_current_revision", reason: "no_current_revision" };
         if (draft.formatVersion !== 2)
           return {
@@ -336,10 +338,10 @@ export function createMcpBackend(
             expectedFormatVersion: 2,
             actualFormatVersion: draft.formatVersion,
           };
-        const state = docV2DraftStateOf(draft);
+        const state = docDraftStateOf(draft);
         if (state === null)
           return { ok: false, kind: "version_mismatch", reason: "anchor_version_incompatible", formatVersion: 2 };
-        const validation = validateDocV2CommentAnchor(state, { ...input.anchor, tabId });
+        const validation = validateDocCommentAnchor(state, { ...input.anchor, tabId });
         if (!validation.ok) {
           if (validation.reason === "too_large")
             return { ok: false, kind: "too_large", reason: "comment_quote_exceeds_cap" };
@@ -361,14 +363,14 @@ export function createMcpBackend(
           reactions: [],
           readBy: [],
         });
-        const added = await addDocV2CommentAnchor(tx, doc.id, tabId, inserted.id, validation.value);
+        const added = await addDocCommentAnchor(tx, doc.id, tabId, inserted.id, validation.value);
         if (!added)
           throw new McpRollback<McpResult<{ id: string }>>({
             ok: false,
             kind: "invalid_anchor",
             reason: "invalid_anchor",
           });
-        await recordDocV2Notifications(
+        await recordDocNotifications(
           tx,
           commentNotificationDrafts({
             artifactId: doc.id,
@@ -433,7 +435,30 @@ export function createMcpBackend(
         },
       };
     },
-    docV2Read: (input) => docV2Read(input),
+    docCreate: async (input) => {
+      let state = input.state;
+      if (state === undefined && input.markdown !== undefined) {
+        const format = input.format ?? (input.filename === undefined ? "markdown" : undefined);
+        const imported = importDocument({
+          text: input.markdown,
+          ...(format === undefined ? {} : { format }),
+          ...(input.filename === undefined ? {} : { filename: input.filename }),
+        });
+        if (!imported.ok) return { ok: false, kind: "validation", reason: imported.error.reason };
+        state = imported.value.state;
+      }
+      const created = await createDocArtifact({
+        database,
+        artifactStore,
+        ownerId: input.ownerId,
+        title: input.title,
+        ...(state === undefined ? { state: initialDocStateForTitle(input.title) } : { state }),
+        ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+      });
+      if (!created.ok) return { ok: false, kind: created.kind, reason: created.reason };
+      return { ok: true, value: created.value };
+    },
+    docRead: (input) => docRead(input),
     documentOpen: async (ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentState>> => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
@@ -546,7 +571,7 @@ export function createMcpBackend(
             seq: opened.value.seq,
             text: projectMarkdown(opened.value.doc).markdown,
             formatVersion: 2,
-            docV2: opened.value.doc,
+            doc: opened.value.doc,
           },
         };
       return {
@@ -569,7 +594,7 @@ export function createMcpBackend(
         artifactId,
         seq,
         tabId,
-        applyDocV2Operations: docV2OperationApplier,
+        applyDocOperations: docOperationApplier,
       });
       if (!resolved.ok) return { ok: false, kind: resolved.kind, reason: resolved.reason };
       if ("doc" in resolved.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
@@ -818,7 +843,7 @@ export function createMcpBackend(
       if (!described.ok) return described;
       const draft = await documents.readDraft(artifactId, tabId);
       if (draft?.formatVersion === 2) {
-        const published = await publishDocV2Drafts({
+        const published = await publishDocDrafts({
           database,
           artifactStore,
           artifactId,
@@ -984,8 +1009,8 @@ export function createMcpBackend(
       return { ok: true, value: announcementViewOf(announced.value) };
     },
     listNotifications: async (input) => {
-      const { listDocV2Notifications } = await import("../domain/notifications/notifications.ts");
-      return listDocV2Notifications(db, input.userId, input.limit === undefined ? {} : { limit: input.limit });
+      const { listDocNotifications } = await import("../domain/notifications/notifications.ts");
+      return listDocNotifications(db, input.userId, input.limit === undefined ? {} : { limit: input.limit });
     },
     sceneApply: (input) => scene.sceneApply(input),
     artboardStates: (requesterId, refs) => scene.artboardStates(requesterId, refs),

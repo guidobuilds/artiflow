@@ -30,7 +30,7 @@ export const generationOutlineEntrySchema = z.object({
 
 export const generationStartInputSchema = z.object({
   title: z.string().min(1).max(200),
-  kind: z.enum(["markdown", "canvas"]).optional(),
+  kind: z.enum(["doc", "canvas"]).optional(),
   outline: z.array(generationOutlineEntrySchema).max(100).optional(),
   idempotencyKey: z.string().min(1).max(200),
 });
@@ -137,7 +137,7 @@ export const editAnnounceOutputSchema = z.object({
   announcementId: z.string(),
   artifactId: z.string(),
   tabId: z.string(),
-  kind: z.enum(["markdown", "canvas"]),
+  kind: z.enum(["doc", "canvas"]),
   target: editAnnouncementTargetSchema,
   createdAt: z.string(),
   expiresAt: z.string(),
@@ -235,7 +235,7 @@ export const generationSnapshotOutputSchema = z.object({
   sessionId: z.string(),
   artifactId: z.string(),
   tabId: z.string(),
-  kind: z.enum(["markdown", "canvas"]),
+  kind: z.enum(["doc", "canvas"]),
   formatVersion: z.literal(2).optional(),
   title: z.string().nullable(),
   status: z.enum(["active", "completed", "cancelled", "failed"]),

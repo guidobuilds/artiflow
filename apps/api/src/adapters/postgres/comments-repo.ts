@@ -1,7 +1,7 @@
 import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
-import type { DocV2Anchor, DocV2AnchorMap } from "@artiflow/domain/doc-v2-operations";
+import type { DocAnchor, DocAnchorMap } from "@artiflow/domain/doc-operations";
 import type { AppDb, AppTx } from "./db/client.ts";
 import {
   artifactComments,
@@ -236,21 +236,21 @@ export async function readCommentUsers(db: Query, ids: readonly string[]) {
     .where(inArray(user.id, unique));
 }
 
-export type DocV2CommentDraftRow = {
+export type DocCommentDraftRow = {
   tabId: string;
   seq: number;
   formatVersion: number;
   state: unknown;
-  anchors: DocV2Anchor[];
-  anchorMap: DocV2AnchorMap;
+  anchors: DocAnchor[];
+  anchorMap: DocAnchorMap;
 };
 
-export async function readDocV2CommentDraftRow(
+export async function readDocCommentDraftRow(
   db: Query,
   artifactId: string,
   tabId: string,
   lock = false,
-): Promise<DocV2CommentDraftRow | null> {
+): Promise<DocCommentDraftRow | null> {
   const query = db
     .select({
       tabId: documentDrafts.tabId,
@@ -272,19 +272,19 @@ export async function readDocV2CommentDraftRow(
     seq: row.seq,
     formatVersion: row.formatVersion,
     state: row.state,
-    anchors: Array.isArray(row.anchors) ? (row.anchors as DocV2Anchor[]) : [],
+    anchors: Array.isArray(row.anchors) ? (row.anchors as DocAnchor[]) : [],
     anchorMap:
       row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
-        ? (row.anchorMap as DocV2AnchorMap)
+        ? (row.anchorMap as DocAnchorMap)
         : {},
   };
 }
 
-export async function readDocV2CommentDraftRows(
+export async function readDocCommentDraftRows(
   db: Query,
   artifactId: string,
   lock = false,
-): Promise<DocV2CommentDraftRow[]> {
+): Promise<DocCommentDraftRow[]> {
   const query = db
     .select({
       tabId: documentDrafts.tabId,
@@ -303,20 +303,20 @@ export async function readDocV2CommentDraftRows(
     seq: row.seq,
     formatVersion: row.formatVersion,
     state: row.state,
-    anchors: Array.isArray(row.anchors) ? (row.anchors as DocV2Anchor[]) : [],
+    anchors: Array.isArray(row.anchors) ? (row.anchors as DocAnchor[]) : [],
     anchorMap:
       row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
-        ? (row.anchorMap as DocV2AnchorMap)
+        ? (row.anchorMap as DocAnchorMap)
         : {},
   }));
 }
 
-export async function writeDocV2CommentDraftAnchors(
+export async function writeDocCommentDraftAnchors(
   db: Query,
   artifactId: string,
   tabId: string,
-  anchors: DocV2Anchor[],
-  anchorMap: DocV2AnchorMap,
+  anchors: DocAnchor[],
+  anchorMap: DocAnchorMap,
 ) {
   await db
     .update(documentDrafts)

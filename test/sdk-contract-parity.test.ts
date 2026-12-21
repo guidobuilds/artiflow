@@ -17,7 +17,7 @@ test("the sdk parses a wire-shaped artifact list exactly like the dashboard pars
       {
         id: "11111111-1111-4111-8111-111111111111",
         title: "Notes",
-        kind: "markdown",
+        kind: "doc",
         createdAt: "2026-11-10T00:00:00.000Z",
         updatedAt: "2026-11-10T01:00:00.000Z",
         observedSizeBytes: 32,
@@ -55,7 +55,7 @@ test("the sdk parses a wire-shaped artifact list exactly like the dashboard pars
     const view = expected[index]! as (typeof expected)[number];
     assert.equal(row.id, view.id);
     assert.equal(view.title, row.title === null ? "Untitled artifact" : row.title);
-    assert.equal(view.kind, row.kind === "markdown" ? "markdown" : "html");
+    assert.equal(view.kind, row.kind === "doc" ? "doc" : "html");
     assert.equal(
       row.revisionCount,
       view.versionsLabel === "no version yet" ? 0 : Number.parseInt(view.versionsLabel, 10),
@@ -111,7 +111,7 @@ test("the extended detail wire carries the additive kind the dashboard projectio
   const wire = {
     id: "11111111-1111-4111-8111-111111111111",
     title: "Notes",
-    kind: "markdown",
+    kind: "doc",
     createdAt: "2026-11-10T00:00:00.000Z",
     updatedAt: "2026-11-10T01:00:00.000Z",
     observedSizeBytes: 32,
@@ -127,18 +127,18 @@ test("the extended detail wire carries the additive kind the dashboard projectio
   });
   const result = await client.getArtifact(wire.id);
   assert.ok(result.ok, "the sdk parses the detail body through the contract");
-  assert.equal(result.value.kind, "markdown");
+  assert.equal(result.value.kind, "doc");
   const detail: DetailWire = result.value;
-  assert.deepEqual(metadataFromDetail(detail, "markdown"), {
+  assert.deepEqual(metadataFromDetail(detail, "doc"), {
     artifactId: wire.id,
     revisionId: wire.revision.id,
     revisionNumber: wire.revision.revisionNumber,
-    kind: "markdown",
+    kind: "doc",
     sha256: wire.revision.sha256,
     sizeBytes: wire.revision.sizeBytes,
   });
   assert.deepEqual(metadataFromDetail(detail, "html")?.kind, "html", "the projection keeps its caller's kind");
-  for (const kind of ["html", "markdown", "unknown"])
+  for (const kind of ["html", "doc", "unknown"])
     assert.equal(artifactDetailSchema.parse({ ...wire, kind }).kind, kind);
   assert.equal(artifactDetailSchema.safeParse({ ...wire, kind: "text" }).success, false, "closed kind");
   assert.equal(artifactDetailSchema.safeParse({ ...wire, kind: undefined }).success, false, "kind is required");

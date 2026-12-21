@@ -24,14 +24,14 @@ const ids = (...values: string[]): (() => string) => {
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 test("the manual artifact kinds are exactly the document and the design", () => {
-  assert.deepEqual([...MANUAL_ARTIFACT_KINDS], ["markdown", "canvas"]);
-  assert.equal(manualArtifactTitle("markdown"), "Untitled document");
+  assert.deepEqual([...MANUAL_ARTIFACT_KINDS], ["doc", "canvas"]);
+  assert.equal(manualArtifactTitle("doc"), "Untitled document");
   assert.equal(manualArtifactTitle("canvas"), "Untitled design");
 });
 
 test("a manual document starts with the untitled heading as its body", () => {
-  const starter = manualArtifactStarter({ kind: "markdown", newId: ids() });
-  assert.equal(starter.kind, "markdown");
+  const starter = manualArtifactStarter({ kind: "doc", newId: ids() });
+  assert.equal(starter.kind, "doc");
   assert.equal(starter.title, "Untitled document");
   assert.ok(starter.bytes.length > 0);
   assert.equal(decoder.decode(starter.bytes), "# Untitled document\n");

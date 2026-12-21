@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { MAX_ARTIFACT_BYTES, ARTIFACT_KINDS } from "../adapters/postgres/db/artifact-schema.ts";
-import { acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
+import { rendersScene } from "@artiflow/domain/kinds";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { readScene } from "@artiflow/domain/scene";
 import type { StorageErrorKind, StorageResult } from "../adapters/storage/driver.ts";
@@ -138,8 +138,6 @@ export async function copyRevisionBytes(input: CopyRevisionInput): Promise<Stora
   return { ok: true, value: { storageKey: stored.value.storageKey, sha256, sizeBytes: stored.value.sizeBytes } };
 }
 
-const storesText = (kind: string | undefined): boolean => kind !== undefined && acceptsTextOperations(kind);
-
 const sceneProblem = (bytes: Uint8Array): string | undefined => {
   const decoded = decodeMarkdownText(bytes);
   if (!decoded.ok) return "malformed_scene";
@@ -161,6 +159,7 @@ async function publishRefusal(input: {
     const state = await getCurrentState(database.db, artifactId, ownerId);
     existing = state.ok ? state.value.kind : undefined;
   }
+  if (kind === "doc" || existing === "doc") return fail("validation", "document_kind_requires_document_tools");
   if (kind !== undefined && existing !== undefined && existing !== kind) return fail("conflict", "kind_mismatch");
   const publishKind = kind ?? existing;
   if (publishKind === undefined || !rendersScene(publishKind)) return undefined;
@@ -183,7 +182,7 @@ export async function commitUpload(input: CommitUploadInput): Promise<CommitFlow
   const now = input.now ?? new Date();
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");
-  if (storesText(kind) && !decodeMarkdownText(rawBytes).ok) return fail("validation", "not_valid_utf8_markdown");
+  if (kind === "doc") return fail("validation", "document_kind_requires_document_tools");
   const upload = await getUpload(database.db, uploadId, ownerId);
   if (!upload.ok) return fail(upload.kind, upload.reason);
   if (upload.value.status !== "open") return fail("conflict", `upload_status_${upload.value.status}`);
@@ -226,7 +225,7 @@ export async function writeArtifact(input: WriteArtifactInput): Promise<CommitFl
   const { database, artifactStore, ownerId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } = input;
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");
-  if (storesText(kind) && !decodeMarkdownText(rawBytes).ok) return fail("validation", "not_valid_utf8_markdown");
+  if (kind === "doc") return fail("validation", "document_kind_requires_document_tools");
   if (!(rawBytes instanceof Uint8Array) || rawBytes.length === 0) return fail("validation", "bytes_required");
   if (rawBytes.length > MAX_ARTIFACT_BYTES) return fail("too_large", "payload_exceeds_artifact_cap");
   const bytes = rawBytes;

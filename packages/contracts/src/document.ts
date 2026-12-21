@@ -6,19 +6,6 @@ export type PublishState = z.infer<typeof publishStateSchema>;
 export const documentResponseSchema = z.object({
   artifactId: z.string(),
   title: z.string().nullable(),
-  kind: z.literal("markdown"),
-  revisionId: z.string().min(1).nullable(),
-  revisionNumber: z.number().int().nonnegative(),
-  text: z.string(),
-  seq: z.number().int().nonnegative().optional(),
-  publishedSeq: z.number().int().nonnegative().optional(),
-  readOnly: z.boolean().optional(),
-});
-export type DocumentResponse = z.infer<typeof documentResponseSchema>;
-
-export const documentV2ResponseSchema = z.object({
-  artifactId: z.string(),
-  title: z.string().nullable(),
   kind: z.string(),
   revisionId: z.string().min(1).nullable(),
   revisionNumber: z.number().int().nonnegative(),
@@ -29,10 +16,10 @@ export const documentV2ResponseSchema = z.object({
   publishedSeq: z.number().int().nonnegative().optional(),
   readOnly: z.boolean().optional(),
 });
-export type DocumentV2Response = z.infer<typeof documentV2ResponseSchema>;
+export type DocumentResponse = z.infer<typeof documentResponseSchema>;
 
-export const documentWireResponseSchema = z.union([documentResponseSchema, documentV2ResponseSchema]);
-export type DocumentWireResponse = z.infer<typeof documentWireResponseSchema>;
+export const documentWireResponseSchema = documentResponseSchema;
+export type DocumentWireResponse = DocumentResponse;
 
 export const htmlDocumentResponseSchema = z.object({
   revisionId: z.string().min(1),
@@ -43,22 +30,6 @@ export const htmlDocumentResponseSchema = z.object({
   canComment: z.boolean(),
 });
 export type HtmlDocumentResponse = z.infer<typeof htmlDocumentResponseSchema>;
-
-export const saveDocumentRequestSchema = z
-  .object({
-    text: z.string(),
-    expectedRevisionId: z.string().min(1).optional(),
-    expectedSeq: z.number().int().nonnegative().optional(),
-    requestId: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]{8,64}$/)
-      .optional(),
-  })
-  .refine((body) => body.expectedSeq === undefined || body.expectedRevisionId === undefined, {
-    path: ["expectedSeq"],
-    message: "a save names the sequence or the revision, never both",
-  });
-export type SaveDocumentRequest = z.infer<typeof saveDocumentRequestSchema>;
 
 export const restoreRevisionRequestSchema = z.object({ expectedRevisionId: z.string().min(1) });
 export type RestoreRevisionRequest = z.infer<typeof restoreRevisionRequestSchema>;

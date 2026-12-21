@@ -65,13 +65,13 @@ const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(byte
 
 const bytesOf = (kind: ArtifactKind): Uint8Array =>
   new TextEncoder().encode(
-    kind === "html" ? HTML_SOURCE : kind === "markdown" ? MARKDOWN_SOURCE : canonicalScene(SCENE),
+    kind === "html" ? HTML_SOURCE : kind === "doc" ? MARKDOWN_SOURCE : canonicalScene(SCENE),
   );
 
 const anchorOf = (kind: ArtifactKind): unknown =>
   kind === "html"
     ? { kind: "element", selector: "#hero", textHint: "Hero", point: { x: 0.5, y: 0.5 }, viewportWidth: 1200 }
-    : kind === "markdown"
+    : kind === "doc"
       ? { kind: "text-range", startLine: 3, startCol: 22, endLine: 3, endCol: 33, quotedText: "target text" }
       : kind === "canvas"
         ? { kind: "board-point", boardId: "home", nodeId: "n1", x: 0.5, y: 0.5 }
@@ -310,7 +310,7 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
     artifact: row,
     request: requestOf(seat),
     embed: seat === "embed",
-    source: kind === "markdown" ? MARKDOWN_SOURCE : null,
+    source: kind === "doc" ? MARKDOWN_SOURCE : null,
     ...(rendersScene(kind) ? { publishedScene: async () => SCENE } : {}),
   });
   return { status: response.status, page, headers: response.headers, model, queries };
@@ -337,7 +337,7 @@ const islandOf = (page: string): Record<string, unknown> | null => {
 const barOf = (page: string): string | null => /<header class="vbar">([\s\S]*?)<\/header>/.exec(page)?.[1] ?? null;
 
 const policyOf = (kind: ArtifactKind): string =>
-  kind === "markdown" ? DOCUMENT_CSP : rendersScene(kind) ? sceneCsp(ORIGIN) : VIEWER_CSP;
+  kind === "doc" ? DOCUMENT_CSP : rendersScene(kind) ? sceneCsp(ORIGIN) : VIEWER_CSP;
 
 const publicBarControls = (seat: Seat, kind: ArtifactKind): string[] => [
   "menu",
@@ -345,7 +345,7 @@ const publicBarControls = (seat: Seat, kind: ArtifactKind): string[] => [
   ...(showsComments(seat) && !rendersScene(kind) ? ["comments"] : []),
   "signIn",
   "play",
-  ...(kind === "markdown" || kind === "html" ? ["exit"] : []),
+  ...(kind === "doc" || kind === "html" ? ["exit"] : []),
 ];
 
 const barRegionsOf = (bar: string): Record<string, unknown> => ({
@@ -535,7 +535,7 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
           assert.equal(page.includes(needle), false, `${label} embed ships no ${name}`);
         if (kind === "html")
           assert.equal(srcdocOf(page), HTML_SOURCE, `${label} embed hands the frame the stored bytes`);
-        if (kind === "markdown")
+        if (kind === "doc")
           assert.equal(
             /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
             renderMarkdownFragment(MARKDOWN_SOURCE),
@@ -555,7 +555,7 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
           assert.equal(page.includes(needle), false, `${label} embed ships no ${name}`);
         if (kind === "html")
           assert.equal(srcdocOf(page), HTML_SOURCE, `${label} embed hands the frame the stored bytes`);
-        if (kind === "markdown")
+        if (kind === "doc")
           assert.equal(
             /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
             renderMarkdownFragment(MARKDOWN_SOURCE),
@@ -627,9 +627,9 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
       if (plan.kind !== "none")
         assert.equal(plan.config.threads.length, 1, `${label} the stored thread reaches the plan`);
 
-      if (kind === "markdown") assert.equal(/<iframe/.test(page), false, `${label} markdown mounts no frame`);
+      if (kind === "doc") assert.equal(/<iframe/.test(page), false, `${label} markdown mounts no frame`);
       else assert.equal((page.match(/<iframe /g) ?? []).length, 1, `${label} one frame`);
-      if (kind !== "markdown") {
+      if (kind !== "doc") {
         assert.ok(page.includes('sandbox="allow-scripts"'), `${label} script sandbox`);
         assert.equal(/allow-same-origin|allow-forms|allow-popups|allow-top-navigation/.test(page), false);
       }
@@ -812,7 +812,7 @@ test("ownership is projected, not inferred from the reader", () => {
 });
 
 test("library pages render v2 through the shared reader and refuse unknown revisions typed", async () => {
-  const docV2 = JSON.stringify({
+  const doc = JSON.stringify({
     formatVersion: 2,
     kind: "doc",
     doc: {
@@ -840,8 +840,8 @@ test("library pages render v2 through the shared reader and refuse unknown revis
     },
   });
   const pageFor = async (formatVersion: number) => {
-    const bytes = new TextEncoder().encode(docV2);
-    const base = rowOf("bearer", "markdown");
+    const bytes = new TextEncoder().encode(doc);
+    const base = rowOf("bearer", "doc");
     const row: Row = {
       ...base,
       sha256: digestOf(bytes),
@@ -865,7 +865,7 @@ test("library pages render v2 through the shared reader and refuse unknown revis
   const v2 = await pageFor(2);
   assert.equal(v2.status, 200);
   const html = await v2.text();
-  assert.match(html, /<main class="mdpage" id="document"><article class="docv2" data-format-version="2"/);
+  assert.match(html, /<main class="mdpage" id="document"><article class="doc" data-format-version="2"/);
   assert.match(html, /Contenido v2 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
   assert.match(html, /@media print/, "the shared reading styles travel with the v2 viewer");

@@ -2,12 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
 import {
-  DOC_V2_FORMAT_VERSION,
-  canonicalDocV2Bytes,
-  validateDocV2State,
-  type DocV2State,
-} from "@artiflow/domain/doc-v2";
-import { buildAnchorMap } from "@artiflow/domain/doc-v2-operations";
+  DOC_FORMAT_VERSION,
+  canonicalDocBytes,
+  validateDocState,
+  type DocState,
+} from "@artiflow/domain/doc";
+import { buildAnchorMap } from "@artiflow/domain/doc-operations";
 
 import { writeArtifact } from "../../domain/commit-flow.ts";
 import { drizzleDocumentStore } from "./documents-store.ts";
@@ -18,7 +18,7 @@ import {
   updateGeneration,
   type GenerationArtifactCreateResult,
   type GenerationArtifactPort,
-  type GenerationDocV2Support,
+  type GenerationDocSupport,
   type GenerationPorts,
   type GenerationUpdateValue,
   type ReadGenerationInput,
@@ -72,17 +72,17 @@ export function drizzleGenerationArtifacts(database: Database, artifactStore: Ar
 const errorCodeOf = (error: unknown): string | undefined =>
   (error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code;
 
-export function drizzleDocV2GenerationCreate(
+export function drizzleDocGenerationCreate(
   database: Database,
   artifactStore: ArtifactStore,
-): GenerationDocV2Support["createArtifact"] {
+): GenerationDocSupport["createArtifact"] {
   return async (input): Promise<GenerationArtifactCreateResult> => {
     const title = input.title.trim();
     if (title.length === 0 || title.length > 200) return { ok: false, kind: "validation", reason: "title_invalid" };
-    const validated = validateDocV2State(input.state, { tabId: input.tabId });
+    const validated = validateDocState(input.state, { tabId: input.tabId });
     if (!validated.ok) return { ok: false, kind: "validation", reason: validated.error.reason };
-    const state: DocV2State = validated.value;
-    const bytes = canonicalDocV2Bytes(state);
+    const state: DocState = validated.value;
+    const bytes = canonicalDocBytes(state);
     if (bytes.length > MAX_ARTIFACT_BYTES)
       return { ok: false, kind: "too_large", reason: "payload_exceeds_artifact_cap" };
     const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -101,7 +101,7 @@ export function drizzleDocV2GenerationCreate(
             id: input.artifactId,
             ownerId: input.ownerId,
             title,
-            kind: "markdown",
+            kind: "doc",
             updatedAt: input.now,
           })
           .onConflictDoNothing({ target: artifacts.id })
@@ -121,7 +121,7 @@ export function drizzleDocV2GenerationCreate(
           artifactId: input.artifactId,
           tabId: input.tabId,
           revision: 1,
-          formatVersion: DOC_V2_FORMAT_VERSION,
+          formatVersion: DOC_FORMAT_VERSION,
           seqFrom: 0,
           seqTo: 0,
           sizeBytes: bytes.length,
@@ -133,7 +133,7 @@ export function drizzleDocV2GenerationCreate(
           artifactId: input.artifactId,
           tabId: input.tabId,
           seq: 0,
-          formatVersion: DOC_V2_FORMAT_VERSION,
+          formatVersion: DOC_FORMAT_VERSION,
           state,
           anchors: [],
           anchorMap: buildAnchorMap([]),

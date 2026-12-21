@@ -285,7 +285,7 @@ test("the owner meta route is unchanged and carries no comments flag", async () 
   const artifact = {
     id: ARTIFACT,
     title: "T",
-    kind: "markdown",
+    kind: "doc",
     revisionId: REVISION,
     revisionNumber: 1,
     sizeBytes: bytes.length,

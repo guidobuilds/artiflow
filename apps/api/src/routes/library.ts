@@ -27,7 +27,7 @@ import {
   type SharedArtifactListResponse,
 } from "@artiflow/contracts/artifacts";
 import { acceptsHtml } from "@artiflow/domain/artifact-access";
-import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import { originOf } from "../viewer/artifact.ts";
 import {
   accessPage,
@@ -39,20 +39,19 @@ import {
 import { commentConfig, commentThreads } from "../viewer/model.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
-import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
+import { markdownView } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView, type SceneImages } from "../viewer/views/scene.ts";
 import { canEdit, documentFor } from "./editing.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
-import { renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
+import { renderDocReading } from "@artiflow/domain/doc-render";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
 import {
-  acceptsTextOperations,
-  rendersInlineMarkdown,
+  rendersDoc,
   editsDocumentInApp,
   editsSceneInApp,
   presentsSlides,
@@ -341,24 +340,18 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (!read.ok) return failure(500, "artifact_unavailable");
     const search = new URL(c.req.url).searchParams;
     const shared = { db, artifact, request, embed };
-    if (rendersInlineMarkdown(row.kind)) {
-      const parsedVersion = parseDocumentFormatVersion(shown.formatVersion ?? 1);
+    if (rendersDoc(row.kind)) {
+      const parsedVersion = parseDocumentFormatVersion(shown.formatVersion ?? 2);
       if (!parsedVersion.ok) {
         const formatVersion = parsedVersion.error.formatVersion;
         return failure(409, "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
       }
       const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
       if (!decoded.ok) return failure(500, "artifact_unavailable");
-      if (decoded.value.formatVersion === 2) {
-        const rendered = renderDocV2Reading(decoded.value, { mode: "screen", ...docV2SpecializedRenderOptions() });
-        if (!rendered.ok) return failure(500, "artifact_unavailable");
-        const model = await prepareViewer({ ...shared, source: null });
-        const page = markdownView(model, rendered.value.html);
-        return c.html(page.html, 200, { ...page.headers, vary: "accept" });
-      }
-      if (decoded.value.formatVersion !== 1) return failure(500, "artifact_unavailable");
-      const model = await prepareViewer({ ...shared, source: decoded.value.text });
-      const page = markdownView(model, renderMarkdownFragment(decoded.value.text));
+      const rendered = renderDocReading(decoded.value, { mode: "screen", ...docSpecializedRenderOptions() });
+      if (!rendered.ok) return failure(500, "artifact_unavailable");
+      const model = await prepareViewer({ ...shared, source: null });
+      const page = markdownView(model, rendered.value.html);
       return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
     if (viewerFor(row.kind) === "scene") {
@@ -555,36 +548,12 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (gate.kind === "not_found") return c.json({ error: "not_found" }, 404);
     if (gate.kind === "no_current_revision") return c.json({ error: "no_current_revision" }, 409);
     if (gate.kind !== "ok") return c.json({ error: "not_found" }, 404);
-    let source: string | null = null;
-    if (acceptsTextOperations(gate.artifact.kind)) {
-      const parsedVersion = parseDocumentFormatVersion(gate.artifact.formatVersion ?? 1);
-      if (!parsedVersion.ok)
-        return c.json(
-          {
-            error: "unsupported_document_version",
-            ...(parsedVersion.error.formatVersion === undefined
-              ? {}
-              : { formatVersion: parsedVersion.error.formatVersion }),
-          },
-          409,
-        );
-      if (parsedVersion.value !== 1)
-        return c.json(
-          { error: "version_mismatch", expectedFormatVersion: 1, actualFormatVersion: parsedVersion.value },
-          409,
-        );
-      const read = await store.getRevision(gate.storageKey, gate.sha256, maxBytes);
-      if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-      const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
-      if (!decoded.ok || decoded.value.formatVersion !== 1) return c.json({ error: "artifact_unavailable" }, 500);
-      source = decoded.value.text;
-    }
     const model = await prepareViewer({
       db,
       artifact: { ...gate.artifact, revisionNumber: gate.revisionNumber, sha256: gate.sha256 },
       request: { kind: "session", viewerId: gate.ownerId },
       embed: false,
-      source,
+      source: null,
       ...(acceptsSceneAnchors(gate.artifact.kind)
         ? { publishedScene: publishedSceneOf(gate.storageKey, gate.sha256) }
         : {}),

@@ -14,7 +14,7 @@ import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
 
 const ITEMS: readonly { kind: ManualArtifactKind; label: string; icon: IconName }[] = [
-  { kind: "markdown", label: "New document", icon: "doc" },
+  { kind: "doc", label: "New document", icon: "doc" },
   { kind: "canvas", label: "New design", icon: "artboard" },
 ];
 

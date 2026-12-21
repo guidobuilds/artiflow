@@ -88,7 +88,7 @@ const startSession = async (
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: `start-${randomUUID()}`,
-      kind: "markdown",
+      kind: "doc",
       title: "Informe",
       ...input,
     }),
@@ -185,7 +185,7 @@ test("markdown delivery batches 1+2+1, preserves human edits and projects sharea
     }),
     "deliver A",
   );
-  assert.equal(first.kind, "markdown");
+  assert.equal(first.kind, "doc");
   assert.equal(first.replayed, false);
   assert.equal(first.stored, true);
   assert.equal(first.published, false);
@@ -1128,7 +1128,7 @@ const generationSnapshotFixture = (overrides: Partial<McpGenerationSnapshot> = {
   sessionId: "session-1",
   artifactId: "artifact-1",
   tabId: "main",
-  kind: "markdown",
+  kind: "doc",
   title: "Informe",
   status: "active",
   activity: "working",
@@ -1244,7 +1244,7 @@ test("MCP generation tools publish their contracts, URLs, no viewer metadata and
 
   const started = await tools.call("artifact_generation_start", {
     title: "Informe",
-    kind: "markdown",
+    kind: "doc",
     outline: [{ label: "Intro" }],
     idempotencyKey: "key-1",
   });
@@ -1266,7 +1266,7 @@ test("MCP generation tools publish their contracts, URLs, no viewer metadata and
   assert.deepEqual(calls.start?.[0], {
     ownerId: OWNER,
     title: "Informe",
-    kind: "markdown",
+    kind: "doc",
     outline: [{ label: "Intro" }],
     idempotencyKey: "key-1",
   });
@@ -2050,8 +2050,8 @@ test("markdown append projects the new placeholder into the confirmed shareable 
     }),
     "live snapshot after append",
   );
-  assert.equal(live.shareable?.kind, "markdown");
-  if (live.shareable !== null && live.shareable.kind === "markdown") {
+  assert.equal(live.shareable?.kind, "doc");
+  if (live.shareable !== null && live.shareable.kind === "doc") {
     assert.equal(live.shareable.text, session.shareable.text);
     assert.equal(JSON.stringify(live.shareable).includes("PRIVADO APPEND"), false);
   }

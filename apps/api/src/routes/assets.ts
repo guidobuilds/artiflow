@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { frameHtmlOf, frameNodesOf, readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
-import type { DocV2Document } from "@artiflow/domain/doc-v2";
+import type { DocDocument } from "@artiflow/domain/doc";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
@@ -25,7 +25,7 @@ import {
   PUBLIC_DOC_HEADERS,
   assetIdsInPublicText,
   decodeSceneBytes,
-  docV2AssetDigests,
+  docAssetDigests,
   hashLinkToken,
   normalizedLinkOf,
   publicDocumentOf,
@@ -174,9 +174,9 @@ const publicGenerationDigests = (row: GenerationShareableRow, artifactId: string
             (entry.state === "pending" || entry.state === "completed" || entry.state === "withdrawn"),
         )
       : [];
-    const content = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: record.doc as DocV2Document }, plan);
+    const content = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: record.doc as DocDocument }, plan);
     if (content !== null && content.formatVersion === 2)
-      for (const digest of docV2AssetDigests(content)) digests.add(digest);
+      for (const digest of docAssetDigests(content)) digests.add(digest);
     return digests;
   }
   if (typeof record.text === "string")
@@ -199,7 +199,7 @@ export async function collectPublicAssetDigests(input: {
     const result = await resolvePublicLinkTab(deps, link, tabId, { readBytes: true });
     if (!result.ok) continue;
     if (result.formatVersion === 2 && result.doc !== undefined) {
-      for (const digest of docV2AssetDigests(result.doc)) digests.add(digest);
+      for (const digest of docAssetDigests(result.doc)) digests.add(digest);
     } else if (result.formatVersion === 1 && result.text !== undefined) {
       for (const digest of assetIdsInPublicText(result.text, artifactId)) digests.add(digest);
     } else if (result.bytes !== undefined) {
@@ -220,7 +220,7 @@ export async function collectPublicAssetDigests(input: {
         .limit(1)
         .catch(() => [] as GenerationShareableRow[]);
       const row = Array.isArray(rows) ? (rows[0] as GenerationShareableRow | undefined) : undefined;
-      if (row === undefined || row.kind === "markdown") continue;
+      if (row === undefined || row.kind === "doc") continue;
       for (const digest of publicGenerationDigests(row, artifactId)) digests.add(digest);
     }
   }

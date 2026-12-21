@@ -323,6 +323,13 @@
       "when": 1797827089845,
       "tag": "0045_docs_v2_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797828000000,
+      "tag": "0046_docs_architecture_cut",
+      "breakpoints": true
     }
   ]
 }

@@ -7,7 +7,7 @@ const event = (overrides: Partial<AssociationEvent> = {}): AssociationEvent => (
   sessionID: "s",
   artifactId: "artifact-1",
   title: "Informe",
-  kind: "markdown",
+  kind: "doc",
   action: "created",
   ...overrides,
 });
@@ -129,13 +129,13 @@ test("generation_start markdown and canvas open the browser directly without a G
 
 test("generation_start updates and other methods never open an external browser", async () => {
   const attached = harness({ attached: ["gui-1"] });
-  const updated = event({ action: "updated", kind: "markdown", artifactId: "updated-1" });
+  const updated = event({ action: "updated", kind: "doc", artifactId: "updated-1" });
   assert.equal(await attached.opener(updated, "generation_start"), "gui");
   assert.deepEqual(attached.opened, []);
   assert.equal("requestId" in attached.emitted[0]!, false);
 
   const h = harness({ attached: ["gui-1"] });
-  const written = event({ kind: "markdown", artifactId: "written-doc" });
+  const written = event({ kind: "doc", artifactId: "written-doc" });
   assert.equal(await h.opener(written, "write"), "gui");
   assert.deepEqual(h.opened, []);
 });
@@ -398,7 +398,7 @@ test("recording an association does not wait for panel confirmation or page load
       return Promise.resolve();
     },
   );
-  await associations.record("generation_start", "s", { kind: "markdown" }, { artifactId: "artifact-1" });
+  await associations.record("generation_start", "s", { kind: "doc" }, { artifactId: "artifact-1" });
   assert.equal(h.emitted.length, 1);
   assert.equal((await associations.list("s"))[0]?.artifactId, "artifact-1");
   assert.equal(h.opened.length, 0);

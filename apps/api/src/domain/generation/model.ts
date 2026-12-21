@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import type { DocV2Document } from "@artiflow/domain/doc-v2";
+import type { DocDocument } from "@artiflow/domain/doc";
 import type {
   GenerationProjectionRefusal,
   ShareableDocument,
@@ -9,7 +9,7 @@ import type {
 
 import { MAIN_TAB_ID, isTabId, operationDigest } from "../documents/service.ts";
 
-export const GENERATION_KINDS = ["markdown", "canvas"] as const;
+export const GENERATION_KINDS = ["doc", "canvas"] as const;
 export const GENERATION_STATUSES = ["active", "completed", "cancelled", "failed"] as const;
 export const GENERATION_ACTIVITIES = ["working", "idle"] as const;
 export const GENERATION_RESERVATION_STATES = ["pending", "completed", "withdrawn"] as const;
@@ -105,9 +105,9 @@ export type GenerationReservationRequest = {
   level?: number;
 };
 
-export type ShareableDocV2 = {
+export type ShareableDoc = {
   formatVersion: 2;
-  doc: DocV2Document;
+  doc: DocDocument;
 };
 
 export type GenerationOutline = {
@@ -115,9 +115,9 @@ export type GenerationOutline = {
   entries: readonly GenerationReservationRequest[];
 };
 
-export type GenerationShareable = ShareableDocument | ShareableDocV2 | ShareableScene;
+export type GenerationShareable = ShareableDocument | ShareableDoc | ShareableScene;
 
-export const isShareableDocV2 = (shareable: GenerationShareable): shareable is ShareableDocV2 =>
+export const isShareableDoc = (shareable: GenerationShareable): shareable is ShareableDoc =>
   !("text" in shareable) && !("scene" in shareable) && shareable.formatVersion === 2 && "doc" in shareable;
 
 export type GenerationSessionRecord = {
@@ -175,6 +175,7 @@ export type GenerationErrorKind =
   | "request_payload_mismatch"
   | "operation_rejected"
   | "generation_session_required"
+  | "unavailable"
   | "error";
 
 export type GenerationFailure = {
@@ -285,7 +286,7 @@ const parseReservationType = (
   value: Record<string, unknown>,
 ): GenerationResult<{ type?: string; level?: number }> => {
   if (value.type === undefined && value.level === undefined) return generationOk({});
-  if (kind !== "markdown") return generationFailure("validation", "reservation_type_requires_document");
+  if (kind !== "doc") return generationFailure("validation", "reservation_type_requires_document");
   const type = value.type;
   if (typeof type !== "string" || !(GENERATION_RESERVATION_TYPES as readonly string[]).includes(type))
     return generationFailure("validation", "reservation_type_invalid");
@@ -343,7 +344,7 @@ const parseReservationRequestStructure = (value: unknown): GenerationResult<Gene
   if (!label.ok) return label;
   const placement = parseGenerationPlacement(value.placement);
   if (!placement.ok) return placement;
-  const typed = parseReservationType("markdown", value);
+  const typed = parseReservationType("doc", value);
   if (!typed.ok) return typed;
   return generationOk({
     label: label.value,

@@ -33,7 +33,7 @@ so the person can ask for it instead, and say which one you opened.
 | Page            | `artifacts`                                                                                                       |
 | Design (canvas) | `progressive` and `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components |
 | Deck            | `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components                   |
-| Document        | `progressive` and `documents`; add `structured-docs` for a Docs v2 draft and `comments` before touching a thread  |
+| Document        | `progressive` and `documents`; add `structured-docs` for a Docs draft and `comments` before touching a thread  |
 
 ## Opening the new progressive link
 
@@ -77,8 +77,8 @@ creating or changing a Design or a deck, and it carries the steps from the first
    content and the person's edits alone, and omit withdrawn reservations without recreating them.
 4. Existing documents, imports and legacy revisions are edited outside the flow: outline the
    document, guard block edits with the hash or revision you read, publish what changed, and read the
-   outline when you need to find a block again. A Docs v2 format 2 draft is read and changed with
-   `document_v2_read` and `document_v2_apply` after reading `howto` topic `structured-docs`.
+   outline when you need to find a block again. A Docs format 2 draft is read and changed with
+   `document_read` and `document_apply` after reading `howto` topic `structured-docs`.
    Markdown is the exchange projection.<!-- harness:mcp-only --> Its history and suggestion tools
    address the same tree.<!-- /harness --> A format 1 legacy draft keeps the tools above; neither
    format converts silently.

@@ -9,10 +9,10 @@
   "include": ["apps/api/src/**/*.ts", "test/**/*.ts", "apps/dashboard/vite.config.ts", "drizzle.config.ts"],
   "exclude": [
     "test/editor-reservation-focus.test.ts",
-    "test/doc-v2-reservations.test.ts",
+    "test/doc-reservations.test.ts",
     "test/document-links.test.ts",
-    "test/doc-v2-f2a-fixes.test.ts",
-    "test/doc-v2-f2c-fixes.test.ts",
-    "test/doc-v2-f2c-review-fixes.test.ts"
+    "test/doc-f2a-fixes.test.ts",
+    "test/doc-f2c-fixes.test.ts",
+    "test/doc-f2c-review-fixes.test.ts"
   ]
 }

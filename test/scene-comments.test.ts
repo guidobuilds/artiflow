@@ -492,9 +492,9 @@ test("html element anchors and markdown text ranges keep their existing payloads
   );
   assert.deepEqual(pinned?.anchor, htmlState.comments[0]?.anchor, "the element anchor is unchanged");
 
-  const markdown = workspace({ kind: "markdown", text: MARKDOWN });
+  const markdown = workspace({ kind: "doc", text: MARKDOWN });
   const markdownState = commentWorld("markdown", MARKDOWN_ID, markdown.revision);
-  const markdownApp = commentsApp({ store: markdown, id: MARKDOWN_ID, kind: "markdown" }, markdownState);
+  const markdownApp = commentsApp({ store: markdown, id: MARKDOWN_ID, kind: "doc" }, markdownState);
   const range = {
     kind: "text-range",
     startLine: 3,
@@ -521,9 +521,9 @@ test("html element anchors and markdown text ranges keep their existing payloads
 });
 
 test("a markdown comment belongs to the tab it names and the list answers one tab at a time", async () => {
-  const markdown = workspace({ kind: "markdown", text: MARKDOWN, tabs: ["main", "metrics"] });
+  const markdown = workspace({ kind: "doc", text: MARKDOWN, tabs: ["main", "metrics"] });
   const state = commentWorld("markdown", MARKDOWN_ID, markdown.revision);
-  const app = commentsApp({ store: markdown, id: MARKDOWN_ID, kind: "markdown" }, state);
+  const app = commentsApp({ store: markdown, id: MARKDOWN_ID, kind: "doc" }, state);
   const range = {
     kind: "text-range",
     startLine: 3,
@@ -865,7 +865,7 @@ test("the agent surface accepts a live node and lists it un-orphaned", async () 
 });
 
 test("the agent surface validates a block anchor against the live block index", async () => {
-  const world = workspace({ kind: "markdown", text: MARKDOWN });
+  const world = workspace({ kind: "doc", text: MARKDOWN });
   const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
   const callTool = await connect(backend);
   const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId: MARKDOWN_ID });
@@ -898,7 +898,7 @@ test("the agent surface validates a block anchor against the live block index", 
 });
 
 test("the agent surface keeps a comment on the tab whose draft it quotes", async () => {
-  const world = workspace({ kind: "markdown", text: MARKDOWN });
+  const world = workspace({ kind: "doc", text: MARKDOWN });
   const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown", {
     metrics: "# Metrics\n\nThe counts land here.\n",
   });
@@ -1285,7 +1285,7 @@ test("the published design draws an interior thread as a node pin and never draw
 });
 
 test("the agent surface refuses a comment when the current revision is missing", async () => {
-  const world = workspace({ kind: "markdown", text: MARKDOWN });
+  const world = workspace({ kind: "doc", text: MARKDOWN });
   const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
   const withoutRevision: McpBackend = { ...backend, currentRevision: async () => undefined as never };
   const callTool = await connect(withoutRevision);

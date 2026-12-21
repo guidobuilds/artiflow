@@ -2,9 +2,9 @@ import { isAbsolute } from "node:path";
 
 import { SecretError, decodeSecretKey, type SecretKey } from "./settings/secrets.ts";
 import {
-  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT,
-  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX,
-  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN,
+  DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT,
+  DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX,
+  DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN,
 } from "./domain/documents/constants.ts";
 
 export type NodeEnv = "development" | "production" | "test";
@@ -41,8 +41,7 @@ export type AppConfig = {
   authSecret: string;
   authProviders: SocialProviders;
   secretEncryptionKey?: SecretKey | null;
-  docV2NewDocs?: boolean;
-  docV2HistoryAutomaticLimit?: number;
+  docHistoryAutomaticLimit?: number;
   databaseUrl: string;
   storage: StorageConfig;
 };
@@ -371,28 +370,23 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     }
   }
 
-  const docV2NewDocsValue = (env.ARTIFLOW_DOC_V2_NEW_DOCS ?? "").trim();
-  if (docV2NewDocsValue !== "" && docV2NewDocsValue !== "0" && docV2NewDocsValue !== "1") {
-    fail("ARTIFLOW_DOC_V2_NEW_DOCS must be 1 or 0 (or unset for the default off).");
-  }
-  const docV2NewDocs = docV2NewDocsValue === "1";
-  const automaticLimitRaw = (env.ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT ?? "").trim();
-  let docV2HistoryAutomaticLimit = DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT;
+  const automaticLimitRaw = (env.ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT ?? "").trim();
+  let docHistoryAutomaticLimit = DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT;
   if (automaticLimitRaw !== "") {
     if (!/^\d+$/.test(automaticLimitRaw)) {
-      fail("ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT must be a positive integer.");
+      fail("ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT must be a positive integer.");
     }
     const parsed = Number(automaticLimitRaw);
     if (
       !Number.isSafeInteger(parsed) ||
-      parsed < DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN ||
-      parsed > DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX
+      parsed < DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN ||
+      parsed > DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX
     ) {
       fail(
-        `ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT must be between ${DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN} and ${DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX}.`,
+        `ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT must be between ${DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN} and ${DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX}.`,
       );
     }
-    docV2HistoryAutomaticLimit = parsed;
+    docHistoryAutomaticLimit = parsed;
   }
 
   const databaseUrl = read(env, "DATABASE_URL") ?? "";
@@ -414,8 +408,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     authSecret,
     authProviders,
     secretEncryptionKey,
-    docV2NewDocs,
-    docV2HistoryAutomaticLimit,
+    docHistoryAutomaticLimit,
     databaseUrl,
     storage: driver === "s3" ? s3StorageOf(env, nodeEnv) : localStorageOf(env),
   };

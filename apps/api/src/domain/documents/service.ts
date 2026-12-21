@@ -65,12 +65,12 @@ import {
   readRevisionBytes,
 } from "@artiflow/domain/doc-readers";
 import {
-  DOC_V2_FORMAT_VERSION,
-  generateDocV2NodeId,
-  validateDocV2State,
-  type DocV2State as DocV2StateValue,
-} from "@artiflow/domain/doc-v2";
-import { cloneDocV2WithFreshIds } from "@artiflow/domain/doc-v2-navigation";
+  DOC_FORMAT_VERSION,
+  generateDocNodeId,
+  validateDocState,
+  type DocState as DocStateValue,
+} from "@artiflow/domain/doc";
+import { cloneDocWithFreshIds } from "@artiflow/domain/doc-navigation";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import { rendersScene } from "@artiflow/domain/kinds";
@@ -117,7 +117,7 @@ export type DocumentResult<T> = { ok: true; value: T } | DocumentFailure;
 export type DocumentOperationsBatch = DocumentOperation[] | SceneOperation[];
 export type DraftTextContent = { formatVersion: number; text: string };
 export type DraftSceneContent = { formatVersion: number; scene: Scene | SceneV2 };
-export type DraftDocContent = DocV2StateValue;
+export type DraftDocContent = DocStateValue;
 export type DocumentDraftContent = DraftTextContent | DraftSceneContent | DraftDocContent;
 export type OperationLogEnvelope = { opFormat: string; schemaVersion?: unknown; ops: readonly unknown[] };
 
@@ -289,7 +289,7 @@ export type OpenedDraftDoc = {
   publishedSeq: number;
   formatVersion: 2;
   kind: string;
-  doc: DocV2StateValue;
+  doc: DocStateValue;
   text?: never;
   scene: null;
 };
@@ -444,19 +444,19 @@ export type FreezeInput = OpenDraftInput & { force?: boolean };
 
 export type ApplyOperationsAndFreezeInput = ApplyOperationsInput & { publishNow?: boolean };
 
-export type DocV2OperationReplayInput = {
-  state: DocV2StateValue;
+export type DocOperationReplayInput = {
+  state: DocStateValue;
   ops: readonly unknown[];
   seq: number;
   tabId?: string;
 };
-export type DocV2OperationReplayResult =
-  { ok: true; state: DocV2StateValue } | { ok: false; reason: string; opIndex?: number };
-export type DocV2OperationApplier = (
-  input: DocV2OperationReplayInput,
-) => DocV2OperationReplayResult | Promise<DocV2OperationReplayResult>;
+export type DocOperationReplayResult =
+  { ok: true; state: DocStateValue } | { ok: false; reason: string; opIndex?: number };
+export type DocOperationApplier = (
+  input: DocOperationReplayInput,
+) => DocOperationReplayResult | Promise<DocOperationReplayResult>;
 
-export type TextAtInput = OpenDraftInput & { seq: number; applyDocV2Operations?: DocV2OperationApplier };
+export type TextAtInput = OpenDraftInput & { seq: number; applyDocOperations?: DocOperationApplier };
 
 export type RestoreDocumentInput = OpenDraftInput & {
   authorKind: DocumentAuthorKind;
@@ -504,7 +504,7 @@ const storageKind = (kind: StorageErrorKind): DocumentErrorKind =>
   kind === "not_found" ? "not_found" : kind === "validation" ? "validation" : "storage";
 
 const isSceneContent = (content: DocumentDraftContent): content is DraftSceneContent => "scene" in content;
-const kindOf = (artifact: ArtifactDocumentState): string => artifact.kind ?? "markdown";
+const kindOf = (artifact: ArtifactDocumentState): string => artifact.kind ?? "doc";
 
 const tabIdOf = (input: { tabId?: string }): string => input.tabId ?? MAIN_TAB_ID;
 
@@ -664,14 +664,14 @@ const tabNameOf = (value: unknown): DocumentResult<string> => {
   return name.length === 0 || name.length > TAB_NAME_MAX ? fail("validation", "tab_name_invalid") : ok(name);
 };
 
-const emptyDocV2TabState = (): unknown | null => {
-  const validated = validateDocV2State({
-    formatVersion: DOC_V2_FORMAT_VERSION,
+const emptyDocTabState = (): DocStateValue | null => {
+  const validated = validateDocState({
+    formatVersion: DOC_FORMAT_VERSION,
     kind: "doc",
     doc: {
       type: "doc",
       attrs: { schemaVersion: 1 },
-      content: [{ type: "paragraph", attrs: { nodeId: generateDocV2NodeId() }, content: [] }],
+      content: [{ type: "paragraph", attrs: { nodeId: generateDocNodeId() }, content: [] }],
     },
   });
   return validated.ok ? validated.value : null;
@@ -686,7 +686,7 @@ export async function createTab(input: CreateTabInput): Promise<DocumentResult<T
   if (store.insertTab === undefined) return fail("error", "tab_store_unavailable");
   const artifact = await store.readArtifact(artifactId);
   if (artifact === null) return fail("not_found", "artifact_not_found");
-  if (kindOf(artifact) !== "markdown") return fail("validation", "wrong_kind");
+  if (kindOf(artifact) !== "doc") return fail("validation", "wrong_kind");
   const tabs = await tabsOf(store, artifactId);
   if (tabs.some((tab) => tab.tabId === input.tabId)) return fail("validation", "tab_exists");
   const position = input.position ?? (tabs.at(-1)?.position ?? -1) + 1;
@@ -699,18 +699,16 @@ export async function createTab(input: CreateTabInput): Promise<DocumentResult<T
     publishedSeq: 0,
     currentRevisionId: null,
   };
-  const mainDraft = await store.readDraft(artifactId, MAIN_TAB_ID);
-  const docV2Tab = mainDraft?.formatVersion === DOC_V2_FORMAT_VERSION;
-  const tabState = docV2Tab ? emptyDocV2TabState() : null;
-  if (docV2Tab && tabState === null) return fail("error", "draft_state_invalid");
+  const tabState = emptyDocTabState();
+  if (tabState === null) return fail("error", "draft_state_invalid");
   const inserted = await store.insertTab({ tab });
   if (!inserted.inserted) return fail("concurrent_edit", "tab_insert_raced");
   await store.insertDraftIfAbsent({
     artifactId,
     tabId: tab.tabId,
     seq: 0,
-    formatVersion: docV2Tab ? DOC_V2_FORMAT_VERSION : DOCUMENT_FORMAT_VERSION,
-    state: tabState ?? { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" },
+    formatVersion: DOC_FORMAT_VERSION,
+    state: tabState,
     updatedByUserId: null,
     updatedAt: input.now ?? new Date(),
   });
@@ -805,7 +803,7 @@ export async function duplicateTab(
   if (store.insertTabWithDraft === undefined) return fail("error", "tab_store_unavailable");
   const artifact = await store.readArtifact(artifactId);
   if (artifact === null) return fail("not_found", "artifact_not_found");
-  if (kindOf(artifact) !== "markdown") return fail("validation", "wrong_kind");
+  if (kindOf(artifact) !== "doc") return fail("validation", "wrong_kind");
   const tabs = await tabsOf(store, artifactId);
   const source = tabs.find((tab) => tab.tabId === input.sourceTabId);
   if (source === undefined) return fail("validation", "unknown_tab");
@@ -815,10 +813,10 @@ export async function duplicateTab(
   const draft = await store.readDraft(artifactId, input.sourceTabId);
   if (draft === null) return fail("validation", "source_tab_has_no_draft");
   let state: unknown = draft.state;
-  if (draft.formatVersion === DOC_V2_FORMAT_VERSION) {
-    const validated = validateDocV2State(draft.state, { tabId: input.sourceTabId });
+  if (draft.formatVersion === DOC_FORMAT_VERSION) {
+    const validated = validateDocState(draft.state, { tabId: input.sourceTabId });
     if (!validated.ok) return fail("validation", validated.error.reason);
-    const cloned = cloneDocV2WithFreshIds(validated.value, generateDocV2NodeId);
+    const cloned = cloneDocWithFreshIds(validated.value, generateDocNodeId);
     if (!cloned.ok) return fail("validation", cloned.reason);
     state = cloned.value;
   }
@@ -863,7 +861,7 @@ export async function recoverTab(input: RecoverTabInput): Promise<DocumentResult
     return fail("error", "tab_store_unavailable");
   const artifact = await store.readArtifact(artifactId);
   if (artifact === null) return fail("not_found", "artifact_not_found");
-  if (kindOf(artifact) !== "markdown") return fail("validation", "wrong_kind");
+  if (kindOf(artifact) !== "doc") return fail("validation", "wrong_kind");
   const trash = (await store.listTabTrash(artifactId)).find((entry) => entry.id === input.trashId);
   if (trash === undefined) return fail("validation", "trash_missing");
   const tabs = await tabsOf(store, artifactId);
@@ -913,7 +911,7 @@ const openedOf = (
   content: DocumentDraftContent,
 ): OpenedDraft => {
   if (isDocContent(content))
-    return { artifactId, seq, publishedSeq, formatVersion: DOC_V2_FORMAT_VERSION, kind, doc: content, scene: null };
+    return { artifactId, seq, publishedSeq, formatVersion: DOC_FORMAT_VERSION, kind, doc: content, scene: null };
   if (isSceneContent(content))
     return {
       artifactId,
@@ -946,9 +944,9 @@ const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftConten
     if (!scene.ok) return scene;
     return ok({ formatVersion: rawVersion, scene: scene.value });
   }
-  if (rawVersion === DOC_V2_FORMAT_VERSION) {
+  if (rawVersion === DOC_FORMAT_VERSION) {
     if (state.kind !== "doc") return fail("error", "draft_state_invalid");
-    const validated = validateDocV2State(state, record.tabId === undefined ? {} : { tabId: record.tabId });
+    const validated = validateDocState(state, record.tabId === undefined ? {} : { tabId: record.tabId });
     if (!validated.ok) {
       if (validated.error.code === "unsupported_document_version")
         return fail("error", "unsupported_document_version", {
@@ -958,8 +956,10 @@ const draftContentOf = (record: DraftRecord): DocumentResult<DocumentDraftConten
     }
     return ok(validated.value);
   }
-  if (typeof state.text !== "string") return fail("error", "draft_state_invalid");
-  return ok({ formatVersion: rawVersion, text: state.text });
+  return fail("error", "version_mismatch", {
+    expectedFormatVersion: DOC_FORMAT_VERSION,
+    actualFormatVersion: rawVersion,
+  });
 };
 
 async function materialise(input: {
@@ -971,7 +971,7 @@ async function materialise(input: {
 }): Promise<DocumentResult<OpenedDraft>> {
   const { store, artifactStore, artifact, tab, now } = input;
   const kind = kindOf(artifact);
-  let content: DocumentDraftContent = { formatVersion: DOCUMENT_FORMAT_VERSION, text: "" };
+  let content: DocumentDraftContent | null = null;
   if (tab.latestSnapshot) {
     const read = await artifactStore.getRevision(tab.latestSnapshot.storageKey, tab.latestSnapshot.sha256);
     if (!read.ok) return fail(storageKind(read.kind), read.reason);
@@ -997,13 +997,18 @@ async function materialise(input: {
             : "snapshot_is_not_valid_document",
           decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion },
         );
-      content = decoded.value.formatVersion === 1 ? { formatVersion: 1, text: decoded.value.text } : decoded.value;
+      content = decoded.value;
     }
   } else if (rendersScene(kind)) {
     content = {
       formatVersion: SCENE_FORMAT_VERSION,
       scene: { formatVersion: SCENE_FORMAT_VERSION, pages: [{ id: "page-1", name: "Page 1" }], frames: [] } as SceneV2,
     };
+  }
+  if (content === null) {
+    const initialDoc = emptyDocTabState();
+    if (initialDoc === null) return fail("error", "draft_state_invalid");
+    content = initialDoc;
   }
   const record: DraftRecord = {
     artifactId: artifact.artifactId,
@@ -1074,7 +1079,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
   const snapshot = await store.readSnapshotAtOrBefore(artifactId, seq, tab.value.tabId);
   let text = "";
   let formatVersion = DOCUMENT_FORMAT_VERSION;
-  let doc: DocV2StateValue | null = null;
+  let doc: DocStateValue | null = null;
   const sceneDocument = rendersScene(kind);
   if (snapshot) {
     const read = await artifactStore.getRevision(snapshot.storageKey, snapshot.sha256);
@@ -1099,19 +1104,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
             : "snapshot_is_not_valid_document",
           decoded.error.formatVersion === undefined ? {} : { formatVersion: decoded.error.formatVersion },
         );
-      if (decoded.value.formatVersion === 1) {
-        text = decoded.value.text;
-      } else {
-        doc = decoded.value;
-      }
-    }
-  }
-  if (seq === 0 && snapshot === null && !sceneDocument) {
-    const historyVersion = draft?.formatVersion ?? tab.value.latestSnapshot?.formatVersion;
-    if (historyVersion !== undefined && historyVersion !== DOCUMENT_FORMAT_VERSION) {
-      if (!isSupportedDocumentFormatVersion(historyVersion))
-        return fail("error", "unsupported_document_version", { formatVersion: historyVersion });
-      return fail("validation", "sequence_not_recorded", { currentSeq: current });
+      doc = decoded.value;
     }
   }
   const contentNow = (): DocumentDraftContent => (doc !== null ? doc : { formatVersion, text });
@@ -1142,8 +1135,8 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
           actualFormatVersion: 1,
         });
       if (parsedLog.value.ops.length > 0) {
-        if (input.applyDocV2Operations === undefined) return fail("error", "doc_v2_operation_applier_unavailable");
-        const replayed = await input.applyDocV2Operations({
+        if (input.applyDocOperations === undefined) return fail("error", "doc__operation_applier_unavailable");
+        const replayed = await input.applyDocOperations({
           state: doc,
           ops: parsedLog.value.ops,
           seq: row.seq,
@@ -1158,11 +1151,6 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
         doc = replayed.state;
       }
     } else {
-      if (parsedLog.value.formatVersion !== 1)
-        return fail("error", "recorded_operation_version_mismatch", {
-          expectedFormatVersion: 1,
-          actualFormatVersion: 2,
-        });
       const applied = applyDocumentOperations({ formatVersion, text }, parsedLog.value.ops as DocumentOperation[]);
       if (!applied.ok) return fail("error", "recorded_operation_no_longer_applies");
       text = applied.value.text;
@@ -2603,7 +2591,12 @@ export async function restoreDocument(input: RestoreDocumentInput): Promise<Docu
   }
   const resolved = await ensureTab({ store, artifact, tabId: tabIdOf(input) });
   if (!resolved.ok) return resolved;
-  return rendersScene(kindOf(artifact)) ? restoreScene(input, resolved.value) : restoreText(input, resolved.value);
+  if (!rendersScene(kindOf(artifact)))
+    return fail("operation_rejected", "version_mismatch", {
+      expectedFormatVersion: DOC_FORMAT_VERSION,
+      actualFormatVersion: DOCUMENT_FORMAT_VERSION,
+    });
+  return restoreScene(input, resolved.value);
 }
 
 export async function freezeIfDue(input: FreezeInput): Promise<DocumentResult<FreezeOutcome>> {

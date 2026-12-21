@@ -122,7 +122,7 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
   assert.equal(
     requiredScope(
       "POST",
-      "/api/artifacts/11111111-1111-4111-8111-111111111111/doc-v2/suggestions/sgv_26be9bc4bbc1/decide",
+      "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/sgv_26be9bc4bbc1/decide",
     ),
     "artifacts:write",
     "the suggestion id path parameter is replaced by exact()",
@@ -130,16 +130,16 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
   assert.equal(
     requiredScope(
       "GET",
-      "/api/artifacts/11111111-1111-4111-8111-111111111111/doc-v2/suggestions/sgv_26be9bc4bbc1/decide",
+      "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/sgv_26be9bc4bbc1/decide",
     ),
     null,
   );
   assert.equal(
-    requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/doc-v2/suggestions/decide"),
+    requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/decide"),
     "artifacts:write",
   );
   assert.equal(
-    requiredScope("GET", "/api/artifacts/11111111-1111-4111-8111-111111111111/doc-v2/suggestions"),
+    requiredScope("GET", "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions"),
     "artifacts:read",
   );
 });
@@ -189,7 +189,7 @@ test("unmapped methods and paths are 405 before credentials; orchestrated writes
   assert.equal(unauthenticated.status, 401, "a real write rule reaches the verifier for its challenge");
   const suggestionDecide = await app.fetch(
     new Request(
-      "http://127.0.0.1:5173/api/v1/artifacts/11111111-1111-4111-8111-111111111111/doc-v2/suggestions/sgv_26be9bc4bbc1/decide",
+      "http://127.0.0.1:5173/api/v1/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/sgv_26be9bc4bbc1/decide",
       { method: "POST" },
     ),
   );
@@ -231,7 +231,7 @@ test("the v1 write schemas accept every kind the plugin can create; byte updates
     );
   }
   assert.equal(
-    v1ArtifactUpdateRequestSchema.safeParse({ text: "x", kind: "markdown", expectedRevisionId: "r" }).success,
+    v1ArtifactUpdateRequestSchema.safeParse({ text: "x", kind: "doc", expectedRevisionId: "r" }).success,
     false,
     "markdown keeps its document route",
   );

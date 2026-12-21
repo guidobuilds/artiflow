@@ -29,7 +29,7 @@ import, the limits that apply, and worked exchange examples.
 
    | Menu item                 | What you get                                                                                              |
    | ------------------------- | --------------------------------------------------------------------------------------------------------- |
-   | **Markdown**              | `.md`: the legacy draft source, or the Docs v2 projection of the structured tree with its reported losses |
+   | **Markdown**              | `.md`: the legacy draft source, or the Docs projection of the structured tree with its reported losses |
    | **Word document (.docx)** | `.docx`: an editable Word document with headings, lists, native tables, hyperlinks and internal bookmarks |
    | **HTML document (.html)** | `.html`: one self-contained document that opens offline with styles embedded                              |
    | **Plain text (.txt)**     | `.txt`: readable text with tables and link addresses                                                      |
@@ -38,7 +38,7 @@ import, the limits that apply, and worked exchange examples.
 5. The browser downloads the file. Its name comes from the artifact title, lowercased and reduced to
    letters, digits and single hyphens.
 
-For a Docs v2 document, the export renders the shared reading model: Mermaid diagrams and math are
+For a Docs document, the export renders the shared reading model: Mermaid diagrams and math are
 rendered locally, table totals are included where the format supports a data row, and authorized
 images are embedded in HTML and PDF. Word carries an image's alt text and caption as text. An
 unresolved pending block is dropped from every format, and private comments, suggestions, reservation
@@ -46,11 +46,11 @@ notes and tabs outside the authorized scope never enter the file. For Markdown e
 keeps headings, lists, quotes, links, code fences, Mermaid fences, math fences, inline math, callout
 and toggle markers, task lists and `![alt](artiflow-asset://<sha256> "caption")` image references; it
 reports formatting it cannot carry such as typed or formula columns, column widths, merged cells,
-image width, alignment and link, dates, mentions and local selects. The `document_v2_read` tool with
+image width, alignment and link, dates, mentions and local selects. The `document_read` tool with
 `mode: "markdown"` returns the same projection plus its `losses` array.
 
 A legacy Markdown document exports its source text and derived renderings in the same five formats,
-without the Docs v2 loss report.
+without the Docs loss report.
 
 ## Import a file
 
@@ -68,7 +68,7 @@ without the Docs v2 loss report.
 4. Limits are 1 MiB per file, 500 rows, 32 columns and 4,000 characters per cell in a CSV table.
    Importing DOCX, DOC, PDF, RTF or ODT, and restoring a native backup, remain deferred and are
    refused with `import_format_unsupported` (`deferred: true` on the HTTP route).
-5. On an instance with `ARTIFLOW_DOC_V2_NEW_DOCS=1`, the import is stored as a Docs v2 draft; while
+5. On an instance with `ARTIFLOW_DOC_NEW_DOCS (removed: structured Docs are always on)`, the import is stored as a Docs draft; while
    the flag is off it is stored as a legacy Markdown Doc.
 
 ## Exchange examples
@@ -167,6 +167,6 @@ delivery exports the same authorized projection it shows. See
 ## Related
 
 - [Docs](/docs/artifacts/markdown/) describes the document formats.
-- [Docs v2](/docs/artifacts/docs-v2/) covers the structured tree and its exchange limits.
+- [Docs](/docs/artifacts/markdown/) covers the structured tree and its exchange limits.
 - [Use tabs in a document](/docs/guides/tabs/) explains which tab an export carries.
 - [Fill a pending section](/docs/guides/pending-sections/) covers the placeholder an export drops.

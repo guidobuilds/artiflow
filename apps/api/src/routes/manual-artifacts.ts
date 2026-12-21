@@ -10,7 +10,7 @@ import {
   type ManualArtifactResponse,
 } from "@artiflow/contracts/artifacts";
 import { manualArtifactStarter, type ManualArtifactKind } from "@artiflow/domain/manual-artifacts";
-import type { DocV2State } from "@artiflow/domain/doc-v2";
+import type { DocState } from "@artiflow/domain/doc";
 import { DOCUMENT_IMPORT_MAX_BYTES, importDocument, importFormatOfFilename } from "@artiflow/domain/document-import";
 
 const MANUAL_ARTIFACT_BODY_LIMIT = 8 * 1024;
@@ -29,17 +29,17 @@ export type ManualArtifactWriteResult =
   | { ok: false; kind: string; reason: string };
 export type ManualArtifactWriter = (input: ManualArtifactWriteInput) => Promise<ManualArtifactWriteResult>;
 
-type DocV2ManualArtifactWriter = (input: {
+type DocManualArtifactWriter = (input: {
   ownerId: string;
   title: string;
-  state?: DocV2State;
+  state?: DocState;
 }) => Promise<ManualArtifactWriteResult>;
 
 export type ManualArtifactsOptions = {
   auth: ManualArtifactsAuth;
   publicOrigin: string;
   writer: ManualArtifactWriter;
-  docV2Writer?: DocV2ManualArtifactWriter;
+  docWriter?: DocManualArtifactWriter;
   newId?: () => string;
 };
 
@@ -78,9 +78,11 @@ export function createManualArtifactsApp(options: ManualArtifactsOptions): Hono 
     const parsed = manualArtifactRequestSchema.safeParse(parsedBody(raw));
     if (!parsed.success) return jsonError(c, "invalid_kind", 400);
     const starter = manualArtifactStarter({ kind: parsed.data.kind, newId });
+    if (starter.kind === "doc" && options.docWriter === undefined)
+      return c.json({ error: "document_writer_unavailable" }, 500);
     const written =
-      starter.kind === "markdown" && options.docV2Writer !== undefined
-        ? await options.docV2Writer({ ownerId, title: starter.title })
+      starter.kind === "doc"
+        ? await options.docWriter!({ ownerId, title: starter.title })
         : await options.writer({
             ownerId,
             kind: starter.kind,
@@ -151,22 +153,16 @@ export function createManualArtifactsApp(options: ManualArtifactsOptions): Hono 
     const requestedTitle = typeof body.title === "string" ? body.title.trim() : stem;
     const title = requestedTitle.length === 0 ? "Imported document" : requestedTitle;
     if (title.length > ARTIFACT_TITLE_LIMIT) return jsonError(c, "title_too_long", 400);
-    const written =
-      options.docV2Writer !== undefined
-        ? await options.docV2Writer({ ownerId, title, state: imported.value.state })
-        : await options.writer({
-            ownerId,
-            kind: "markdown",
-            title,
-            bytes: new TextEncoder().encode(imported.value.markdown),
-          });
+    if (options.docWriter === undefined)
+      return c.json({ error: "document_writer_unavailable" }, 500);
+    const written = await options.docWriter({ ownerId, title, state: imported.value.state });
     if (!written.ok) {
       const status = failureStatus[written.kind] ?? 500;
       return c.json({ error: written.kind === "validation" ? written.reason : written.kind }, status);
     }
     const responseBody: ManualArtifactResponse & { format: string; formatVersion?: number } = {
       artifactId: written.artifactId,
-      kind: "markdown",
+      kind: "doc",
       title,
       revisionId: written.revisionId,
       format: imported.value.format,

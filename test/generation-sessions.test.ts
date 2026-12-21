@@ -67,7 +67,7 @@ type FakeArtifact = {
   id: string;
   ownerId: string;
   title: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   publishedSeq: number;
   currentRevisionId: string | null;
   latestSnapshot: { storageKey: string; sha256: string; formatVersion: number; createdAt: Date } | null;
@@ -498,7 +498,7 @@ class MemoryGenerationStore implements GenerationStore {
     sessionId: string;
     artifactId: string;
     tabId: string;
-    kind: "markdown" | "canvas";
+    kind: "doc" | "canvas";
     key: string;
     payloadDigest: string;
     result?: unknown;
@@ -617,7 +617,7 @@ const startSession = async (world: World, overrides: Partial<StartGenerationInpu
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: `start-${randomUUID()}`,
-      kind: "markdown",
+      kind: "doc",
       title: "Informe",
       ...overrides,
     }),
@@ -689,7 +689,7 @@ test("create markdown with outline uses real block ids, revision 1 and draft seq
     title: "Informe trimestral",
     outline: [{ label: "Intro" }, { label: "Cierre" }],
   });
-  assert.equal(snapshot.kind, "markdown");
+  assert.equal(snapshot.kind, "doc");
   assert.equal(snapshot.title, "Informe trimestral");
   assert.equal(snapshot.tabId, MAIN_TAB_ID);
   assert.equal(snapshot.status, "active");
@@ -835,7 +835,7 @@ test("validation rejects unsupported kinds, bad labels, placement rules and bad 
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: "bad-placement",
-      kind: "markdown",
+      kind: "doc",
       title: "Doc",
       outline: [{ label: "Intro", placement: { x: 0, y: 0, w: 10, h: 10 } }],
     }),
@@ -847,7 +847,7 @@ test("validation rejects unsupported kinds, bad labels, placement rules and bad 
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: "bad-label",
-      kind: "markdown",
+      kind: "doc",
       title: "Doc",
       outline: [{ label: "Dos\nlíneas" }],
     }),
@@ -904,7 +904,7 @@ const startSessionRefusal = async (
   startGeneration(world.ports, {
     ownerId: OWNER,
     idempotencyKey: `start-${randomUUID()}`,
-    kind: "markdown",
+    kind: "doc",
     title: "Informe",
     ...overrides,
   });
@@ -989,7 +989,7 @@ test("concurrent creation with the same key creates a single artifact and the re
   const input = {
     ownerId: OWNER,
     idempotencyKey: "create-race",
-    kind: "markdown",
+    kind: "doc",
     title: "Carrera",
     outline: [{ label: "Intro" }],
   };
@@ -1900,7 +1900,7 @@ test("shareable projection reuses domain projection, exposes no private blocks a
 
   const projected = valueOf(
     projectGenerationShareable({
-      kind: "markdown",
+      kind: "doc",
       shareable: sessionBefore.shareable,
       shareableSeq: sessionBefore.shareableSeq,
       draft,
@@ -1935,7 +1935,7 @@ test("shareable projection reuses domain projection, exposes no private blocks a
   };
   const refused = refusalOf(
     projectGenerationShareable({
-      kind: "markdown",
+      kind: "doc",
       shareable: sessionBefore.shareable,
       shareableSeq: sessionBefore.shareableSeq,
       draft: humanDraft,
@@ -1953,22 +1953,22 @@ test("shareable projection reuses domain projection, exposes no private blocks a
   assert.equal(refused.kind, "operation_rejected");
   assert.equal(refused.reason, "projection_destination_changed");
 
-  const dirtyBase = shareableBaseOf("markdown", base);
+  const dirtyBase = shareableBaseOf("doc", base);
   assert.ok("blocks" in dirtyBase);
   assert.equal(
     dirtyBase.blocks.every((row) => row.origin === "shared"),
     true,
   );
-  const removed = valueOf(withdrawShareableReservation("markdown", base, intro.id), "pure withdraw");
+  const removed = valueOf(withdrawShareableReservation("doc", base, intro.id), "pure withdraw");
   assert.equal(removed.changed, true);
   assert.ok("text" in removed.shareable);
   assert.equal(removed.shareable.text.includes("Intro"), false);
   assert.equal(removed.shareable.text.includes("# Informe"), true);
   assert.equal(removed.shareable.blocks.length, 1);
-  const missing = valueOf(withdrawShareableReservation("markdown", base, "b_ffffffff"), "withdraw missing");
+  const missing = valueOf(withdrawShareableReservation("doc", base, "b_ffffffff"), "withdraw missing");
   assert.equal(missing.changed, false);
   const notPending = refusalOf(
-    withdrawShareableReservation("markdown", projected.shareable, intro.id),
+    withdrawShareableReservation("doc", projected.shareable, intro.id),
     "withdraw delivered",
   );
   assert.equal(notPending.reason, "shareable_reservation_not_pending");
@@ -1982,7 +1982,7 @@ test("shareable projection reuses domain projection, exposes no private blocks a
   const canvasSession = storedSession(world, canvasSnapshot.sessionId);
   const kindMismatch = refusalOf(
     projectGenerationShareable({
-      kind: "markdown",
+      kind: "doc",
       shareable: canvasSession.shareable,
       shareableSeq: 0,
       draft: { blocks: [] },

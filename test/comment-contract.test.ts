@@ -6,7 +6,6 @@ import {
   MAX_COMMENT_QUOTE,
   commentAnchorSchema,
   createCommentRequestSchema,
-  textRangeAnchorSchema,
 } from "@artiflow/contracts/comments";
 import {
   ANCHOR_KINDS_BY_DOCUMENT,
@@ -33,8 +32,6 @@ import { SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { anchorKindsFor } from "@artiflow/domain/kinds";
 
-const textRange = { kind: "text-range", startLine: 1, startCol: 4, endLine: 1, endCol: 9, quotedText: "Hello" };
-const blockAnchor = { kind: "block", blockId: "b_hello", offset: 0, quotedText: "Hello" };
 const element = {
   kind: "element",
   selector: "main > p:nth-child(2)",
@@ -75,8 +72,8 @@ const interiorPoint: InteriorPointAnchor = {
   digest: "0123456789abcdef",
   point: { x: 0.4, y: 0.6 },
 };
-const docV2Text = {
-  kind: "doc-v2",
+const docText = {
+  kind: "doc",
   tabId: "main",
   nodeId: `n_${"1".repeat(32)}`,
   targetKind: "text",
@@ -84,8 +81,8 @@ const docV2Text = {
   end: 11,
   quotedText: "palabra",
 };
-const docV2Line = {
-  kind: "doc-v2",
+const docLine = {
+  kind: "doc",
   tabId: "main",
   nodeId: `n_${"2".repeat(32)}`,
   targetKind: "line",
@@ -94,15 +91,15 @@ const docV2Line = {
   end: 11,
   quotedText: "const x = 1",
 };
-const docV2Cell = {
-  kind: "doc-v2",
+const docCell = {
+  kind: "doc",
   tabId: "main",
   nodeId: `n_${"3".repeat(32)}`,
   targetKind: "cell",
   quotedText: "$15.000",
 };
-const docV2Image = {
-  kind: "doc-v2",
+const docImage = {
+  kind: "doc",
   tabId: "main",
   nodeId: `n_${"4".repeat(32)}`,
   targetKind: "image",
@@ -167,40 +164,27 @@ const revisionId = "55555555-5555-4555-8555-555555555555";
 
 test("every anchor kind parses a well-formed instance", () => {
   for (const anchor of [
-    textRange,
-    blockAnchor,
     element,
     pagePoint,
     boardPoint,
     slidePoint,
     artboardPoint,
     interiorPoint,
-    docV2Text,
-    docV2Line,
-    docV2Cell,
-    docV2Image,
+    docText,
+    docLine,
+    docCell,
+    docImage,
   ])
     assert.deepEqual(anchorIssues(anchor), []);
   assert.deepEqual([...COMMENT_ANCHOR_KINDS].sort(), [
     "artboard-point",
-    "block",
     "board-point",
-    "doc-v2",
+    "doc",
     "element",
     "interior-point",
     "page-point",
     "slide-point",
-    "text-range",
   ]);
-});
-
-test("malformed text-range anchors are rejected", () => {
-  assert.deepEqual(anchorIssues({ ...textRange, endLine: 0 }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...textRange, startLine: 2, endLine: 1 }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...textRange, startCol: 1.5 }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...textRange, quotedText: "" }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...textRange, quotedText: "x".repeat(MAX_COMMENT_QUOTE + 1) }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...textRange, quotedText: undefined }), ["rejected"]);
 });
 
 test("an element anchor needs a locator but not necessarily a selector", () => {
@@ -233,31 +217,12 @@ test("malformed positional anchors are rejected", () => {
   assert.deepEqual(anchorIssues({ kind: "unknown" }), ["rejected"]);
 });
 
-test("a block anchor needs a block id, a non-negative whole offset and a quote", () => {
-  assert.deepEqual(anchorIssues(blockAnchor), []);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: 0 }), []);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: -1 }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: 1.5 }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, offset: undefined }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, blockId: "" }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, quotedText: "" }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...blockAnchor, quotedText: "x".repeat(MAX_COMMENT_QUOTE + 1) }), ["rejected"]);
-  assert.deepEqual(createIssues({ anchor: blockAnchor, body: "b", expectedRevisionId: revisionId }), []);
-});
-
 test("create requests require an anchor and the revision on roots and refuse anchors on replies", () => {
-  assert.deepEqual(createIssues({ anchor: textRange, body: "b", expectedRevisionId: revisionId }), []);
+  assert.deepEqual(createIssues({ anchor: docText, body: "b" }), []);
   assert.deepEqual(createIssues({ anchor: element, body: "b", expectedRevisionId: revisionId }), []);
   assert.deepEqual(createIssues({ body: "b", expectedRevisionId: revisionId }), ["root_requires_anchor"]);
-  assert.deepEqual(createIssues({ anchor: textRange, body: "b" }), ["expected_revision_required"]);
-  for (const blank of ["", "   ", "\t\n"]) {
-    assert.equal(
-      createCommentRequestSchema.safeParse({ anchor: textRange, body: "b", expectedRevisionId: blank }).success,
-      false,
-      `${JSON.stringify(blank)} names no revision`,
-    );
-  }
-  assert.deepEqual(createIssues({ anchor: textRange, body: "b", expectedRevisionId: revisionId, parentId: "p" }), [
+  assert.deepEqual(createIssues({ anchor: element, body: "b" }), ["expected_revision_required"]);
+  assert.deepEqual(createIssues({ anchor: docText, body: "b", parentId: "p" }), [
     "reply_has_no_anchor",
   ]);
   assert.deepEqual(createIssues({ body: "b", parentId: "p" }), [], "a reply names no revision and still validates");
@@ -268,35 +233,33 @@ test("create requests require an anchor and the revision on roots and refuse anc
   );
 });
 
-test("doc-v2 anchors parse text, line, cell and image regions and refuse bad shapes", () => {
-  assert.equal(anchorShapeIsValid(docV2Text), true);
-  assert.equal(anchorShapeIsValid(docV2Line), true);
-  assert.equal(anchorShapeIsValid(docV2Cell), true);
-  assert.equal(anchorShapeIsValid(docV2Image), true);
-  assert.deepEqual(anchorIssues({ ...docV2Text, quotedText: "" }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...docV2Text, start: 10, end: 4 }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...docV2Text, nodeId: "not-a-node" }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...docV2Line, line: undefined }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...docV2Image, region: { x: 0.9, y: 0, width: 0.3, height: 0.2 } }), ["rejected"]);
-  assert.deepEqual(anchorIssues({ ...docV2Image, region: { x: 0, y: 0, width: 0, height: 0.2 } }), ["rejected"]);
-  assert.equal(anchorShapeIsValid({ ...docV2Image, region: { x: 0.1, y: 0.2, width: 0, height: 0.4 } }), false);
-  assert.deepEqual(createIssues({ anchor: docV2Cell, body: "b" }), [], "a v2 anchor does not need a v1 revision");
-  assert.deepEqual(createIssues({ anchor: docV2Cell, body: "b", mentionIds: ["user-1"] }), []);
-  assert.deepEqual(createIssues({ anchor: docV2Cell, body: "b", mentionIds: ["x".repeat(300)] }), []);
+test("doc anchors parse text, line, cell and image regions and refuse bad shapes", () => {
+  assert.equal(anchorShapeIsValid(docText), true);
+  assert.equal(anchorShapeIsValid(docLine), true);
+  assert.equal(anchorShapeIsValid(docCell), true);
+  assert.equal(anchorShapeIsValid(docImage), true);
+  assert.deepEqual(anchorIssues({ ...docText, quotedText: "" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...docText, start: 10, end: 4 }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...docText, nodeId: "not-a-node" }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...docLine, line: undefined }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...docImage, region: { x: 0.9, y: 0, width: 0.3, height: 0.2 } }), ["rejected"]);
+  assert.deepEqual(anchorIssues({ ...docImage, region: { x: 0, y: 0, width: 0, height: 0.2 } }), ["rejected"]);
+  assert.equal(anchorShapeIsValid({ ...docImage, region: { x: 0.1, y: 0.2, width: 0, height: 0.4 } }), false);
+  assert.deepEqual(createIssues({ anchor: docCell, body: "b" }), [], "a v2 anchor does not need a v1 revision");
+  assert.deepEqual(createIssues({ anchor: docCell, body: "b", mentionIds: ["user-1"] }), []);
+  assert.deepEqual(createIssues({ anchor: docCell, body: "b", mentionIds: ["x".repeat(300)] }), []);
 });
 
 test("the registry maps document kinds to accepted anchor kinds", () => {
-  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.markdown, ["text-range", "block", "doc-v2"]);
-  assert.equal(anchorKindAllowed("markdown", "block"), true);
+  assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.doc, ["doc"]);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.html, ["element", "page-point"]);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.canvas, ["board-point", "artboard-point", "interior-point"]);
   assert.deepEqual(ANCHOR_KINDS_BY_DOCUMENT.deck, ["slide-point", "artboard-point"]);
   assert.equal(anchorKindAllowed("canvas", "interior-point"), true, "a canvas names elements inside a live artboard");
   assert.equal(anchorKindAllowed("deck", "interior-point"), false, "a deck holds slides, not editable artboards");
-  assert.equal(anchorKindAllowed("markdown", "text-range"), true);
-  assert.equal(anchorKindAllowed("markdown", "element"), false);
+  assert.equal(anchorKindAllowed("doc", "element"), false);
   assert.equal(anchorKindAllowed("html", "page-point"), true);
-  assert.equal(anchorKindAllowed("html", "text-range"), false);
+  assert.equal(anchorKindAllowed("html", "doc"), false);
   assert.equal(anchorKindAllowed("canvas", "board-point"), true);
   assert.equal(anchorKindAllowed("canvas", "slide-point"), false, "a canvas names a node, not a slide");
   assert.equal(anchorKindAllowed("canvas", "artboard-point"), true);
@@ -304,7 +267,7 @@ test("the registry maps document kinds to accepted anchor kinds", () => {
   assert.equal(anchorKindAllowed("deck", "artboard-point"), true, "a deck names an HTML slide artboard");
   assert.equal(anchorKindAllowed("deck", "board-point"), false, "a deck holds slides, not canvas boards");
   assert.equal(anchorKindAllowed("html", "artboard-point"), false);
-  assert.equal(anchorKindAllowed("pdf", "text-range"), false);
+  assert.equal(anchorKindAllowed("html", "board-point"), false);
 });
 
 test("a board-point is a normalized point inside the node it names", () => {
@@ -324,7 +287,7 @@ test("a board-point is a normalized point inside the node it names", () => {
 test("a scene anchor resolves against the frame that holds its node", () => {
   assert.equal(acceptsSceneAnchors("canvas"), true);
   assert.equal(acceptsSceneAnchors("deck"), true);
-  assert.equal(acceptsSceneAnchors("markdown"), false);
+  assert.equal(acceptsSceneAnchors("doc"), false);
   assert.equal(acceptsSceneAnchors("html"), false);
   assert.equal(acceptsSceneAnchors("pdf"), false);
   assert.equal(isSceneAnchor(boardPoint), true);
@@ -452,27 +415,12 @@ test("an artboard anchor resolves against the frame and the revision it pinned",
 });
 
 test("shape validation accepts stored anchors and refuses junk", () => {
-  for (const anchor of [textRange, element, pagePoint, boardPoint, slidePoint, artboardPoint])
+  for (const anchor of [docText, element, pagePoint, boardPoint, slidePoint, artboardPoint])
     assert.equal(anchorShapeIsValid(anchor), true);
   assert.equal(anchorShapeIsValid(null), false);
-  assert.equal(
-    anchorShapeIsValid({ kind: "text-range", startLine: 0, startCol: 1, endLine: 1, endCol: 2, quotedText: "x" }),
-    false,
-  );
   assert.equal(
     anchorShapeIsValid({ kind: "element", selector: "p", point: { x: 2, y: 0 }, textHint: "", viewportWidth: 1 }),
     false,
   );
   assert.equal(anchorShapeIsValid({ kind: "unknown" }), false);
-});
-
-test("text-range currency keeps the exact-match rule; other kinds only validate shape", () => {
-  assert.equal(anchorIsCurrent("markdown", "Hi Hello there", textRange), true);
-  assert.equal(anchorIsCurrent("markdown", "Hi Changed there", textRange), false);
-  assert.equal(anchorIsCurrent("markdown", "Hello", element), false);
-  assert.equal(anchorIsCurrent("html", "", element), true);
-  assert.equal(anchorIsCurrent("html", "", pagePoint), true);
-  assert.equal(anchorIsCurrent("html", "", textRange), false);
-  assert.equal(anchorIsCurrent("markdown", "Hello", { ...element, selector: "" }), false);
-  assert.equal(textRangeAnchorSchema.safeParse(textRange).success, true);
 });

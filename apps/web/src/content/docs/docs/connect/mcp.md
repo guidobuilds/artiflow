@@ -376,10 +376,10 @@ consequences worth planning around:
 ## What the agent can do
 
 The MCP server exposes artifact creation and reading, legacy Markdown line and block editing, the
-structured Docs v2 read and edit tools (`document_v2_read`, `document_v2_apply`), Docs v2 history,
+structured Docs read and edit tools (`document_read`, `document_apply`), Docs history,
 versions, restore and suggestions, and comments with generic anchors. It has **no** tool to list,
 search, share or delete artifacts: those are dashboard actions, so an agent cannot widen access on its
-own. `document_publish` and Docs v2 `Publish` freeze a revision of the draft but never share it or
+own. `document_publish` and Docs `Publish` freeze a revision of the draft but never share it or
 change access; sharing stays in the dashboard. The [MCP tool reference](/docs/api/mcp-tools/) lists
 every tool, its scope and its payload.
 
@@ -398,12 +398,12 @@ the owner, editors and commenters can write comments and a reader cannot.
 | ---------------- | ---------------------------------------------------------------------------------------------- | --------------- |
 | `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive           | Legacy Markdown |
 | `block`          | `{kind, blockId, offset, quotedText}`, where `offset` is 0-indexed inside that block's content | Legacy Markdown |
-| `doc-v2`         | `{kind, tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText}`                  | Docs v2         |
+| `doc`         | `{kind, tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText}`                  | Docs         |
 | `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                   | HTML            |
 | `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                                 | HTML            |
 | `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard  | Canvas          |
 
-The `doc-v2` `targetKind` is `text` (UTF-16 offsets `start` and `end` into a text block), `line` (a
+The `doc` `targetKind` is `text` (UTF-16 offsets `start` and `end` into a text block), `line` (a
 1-indexed line of a code, Mermaid or math source with optional offsets), `cell` (a table cell),
 `image` (an image node with an optional normalized `region`) or `block` (any node). The dashboard and
 HTTP comment routes validate that anchor against the live tab, keep it attached through edits and

@@ -63,7 +63,7 @@ const worldOf = (seed: { text: string }): ReservationWorld => {
   const artifact: { publishedSeq: number; currentRevisionId: string | null; kind: string } = {
     publishedSeq: 0,
     currentRevisionId: null,
-    kind: "markdown",
+    kind: "doc",
   };
   const drafts = new Map<string, DraftRecord>();
   const operations: (OperationRecord & { id: string })[] = [];

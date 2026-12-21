@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { SHARE_CANVAS_LIVE_SCRIPT } from "../apps/api/src/viewer/share-canvas-live-script.ts";
 import { SHARE_LIVE_SCRIPT } from "../apps/api/src/viewer/share-live-script.ts";
 
-type Kind = "markdown" | "canvas";
+type Kind = "doc" | "canvas";
 type Reply = { status: number; body?: unknown } | "offline";
 type Timer = { at: number; run: () => void; every: number | null };
 type Listener = (event: Record<string, unknown>) => void;
@@ -36,7 +36,7 @@ const generationOf = (seq: number, status = "active") => ({
 const fragmentOf = (kind: Kind, seq: number) => ({
   status: 200,
   body:
-    kind === "markdown"
+    kind === "doc"
       ? { shareableSeq: seq, current: true, html: `seq ${seq}` }
       : { shareableSeq: seq, current: true, surface: `seq ${seq}`, index: "", w: 1, h: 1, x: 0, y: 0 },
 });
@@ -153,7 +153,7 @@ const open = async (kind: Kind, replies: { snapshot: Reply; fragment: Reply; met
     clearInterval: (id: number | null) => id !== null && timers.delete(id),
   };
   vm.createContext(context);
-  new vm.Script(kind === "markdown" ? SHARE_LIVE_SCRIPT : SHARE_CANVAS_LIVE_SCRIPT).runInContext(context);
+  new vm.Script(kind === "doc" ? SHARE_LIVE_SCRIPT : SHARE_CANVAS_LIVE_SCRIPT).runInContext(context);
   if (kind === "canvas")
     window.emit("message", {
       source: page.contentWindow,
@@ -198,7 +198,7 @@ const started = (kind: Kind) =>
     meta: { status: 200, body: { revisionNumber: 1, sha256: "x" } },
   });
 
-for (const kind of ["markdown", "canvas"] as const) {
+for (const kind of ["doc", "canvas"] as const) {
   test(`${kind}: one failed fragment on the closing delivery heals by itself and lands once`, async () => {
     const run = await started(kind);
     assert.equal(run.page.shown, "seq 1");
@@ -309,9 +309,9 @@ for (const kind of ["markdown", "canvas"] as const) {
 }
 
 test("markdown: a closed session leaves the server-rendered page alone on boot", async () => {
-  const run = await open("markdown", {
+  const run = await open("doc", {
     snapshot: { status: 200, body: generationOf(1, "completed") },
-    fragment: fragmentOf("markdown", 1),
+    fragment: fragmentOf("doc", 1),
     meta: { status: 200, body: { revisionNumber: 1, sha256: "x" } },
   });
   assert.equal(run.count("fragment"), 0, "a closed session never asks for a replacement fragment");
@@ -321,13 +321,13 @@ test("markdown: a closed session leaves the server-rendered page alone on boot",
 });
 
 test("markdown: a divergent fragment pauses live replacement instead of overwriting the page", async () => {
-  const run = await started("markdown");
+  const run = await started("doc");
   assert.equal(run.page.shown, "seq 1");
   const before = run.count("fragment");
   run.replies.fragment = { status: 200, body: { shareableSeq: 2, current: false, html: "stale" } };
   await run.message(generationOf(2));
   assert.equal(run.page.shown, "seq 1", "a fragment marked not current never replaces the page");
-  run.replies.fragment = fragmentOf("markdown", 3);
+  run.replies.fragment = fragmentOf("doc", 3);
   await run.message(generationOf(3));
   assert.equal(run.count("fragment"), before + 1, "the paused page stops asking for fragments");
   assert.equal(run.page.shown, "seq 1");

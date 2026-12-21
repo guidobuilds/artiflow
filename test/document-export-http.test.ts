@@ -294,8 +294,8 @@ test("a v2 revision renders every exchange format from the shared reading model"
     if (format === "pdf") {
       assert.equal(bytes.subarray(0, 4).toString("latin1"), "%PDF");
       const html = printedHtml[0] ?? "";
-      assert.match(html, /<article class="docv2" data-format-version="2"/);
-      assert.match(html, /<body class="docv2-page">/);
+      assert.match(html, /<article class="doc" data-format-version="2"/);
+      assert.match(html, /<body class="doc-page">/);
       assert.match(html, /Documento v2/);
     } else if (format === "docx") {
       assert.equal(bytes.subarray(0, 2).toString("latin1"), "PK");
@@ -304,7 +304,7 @@ test("a v2 revision renders every exchange format from the shared reading model"
       assert.match(body, /Documento v2/);
       if (format === "html") {
         assert.ok(body.startsWith("<!doctype html>"));
-        assert.match(body, /<article class="docv2" data-format-version="2"/);
+        assert.match(body, /<article class="doc" data-format-version="2"/);
         assert.match(body, /@media print/);
         assert.match(body, /<html lang="en">/);
       }

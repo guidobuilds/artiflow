@@ -118,7 +118,7 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
   const canComment = inApp && perms.comment;
   const canResolve = inApp && perms.resolve;
   const canManage = inApp && perms.manage;
-  const editableKind = kind === "markdown" || kind === "canvas";
+  const editableKind = kind === "doc" || kind === "canvas";
 
   return {
     back: when(inApp),
@@ -126,7 +126,7 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
     status: loading ? blocked(TEXT.oneMoment) : ENABLED,
     history: ENABLED,
     returnToCurrent: when(phase === "old-version" || phase === "compare"),
-    people: when(inApp && kind === "markdown"),
+    people: when(inApp && kind === "doc"),
     comments: ENABLED,
     share: when(canManage),
     signIn: when(input.entry === "link"),
@@ -135,7 +135,7 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
     rename: when(canManage),
     copyLink: ENABLED,
     export:
-      kind === "markdown" ? ENABLED : inApp && kind === "canvas" && !playing ? ABSENT : blocked(TEXT.notAvailable),
+      kind === "doc" ? ENABLED : inApp && kind === "canvas" && !playing ? ABSENT : blocked(TEXT.notAvailable),
     reload: ENABLED,
     shortcuts: ENABLED,
     delete: when(canManage),
@@ -144,8 +144,8 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
     edit: editStateOf(canEdit && editableKind && !playing, input),
     select: when(kind === "canvas" && !playing),
     pan: when(kind === "canvas" && !playing),
-    suggestions: when(inApp && kind === "markdown" && !playing),
-    decideSuggestion: editStateOf(canEdit && kind === "markdown", input),
+    suggestions: when(inApp && kind === "doc" && !playing),
+    decideSuggestion: editStateOf(canEdit && kind === "doc", input),
     comment: when(
       canComment,
       noContent ? blocked(TEXT.nothingToComment) : oldOrCompare ? blocked(TEXT.currentToComment) : ENABLED,
@@ -166,7 +166,7 @@ export function artifactControlsOf(input: ArtifactControlsInput): ArtifactContro
     restart: when(kind === "canvas" && playing, noContent ? blocked(TEXT.nothingToShow) : ENABLED),
     reloadPage: when(kind === "html", noContent ? blocked(TEXT.nothingToShow) : ENABLED),
     width: when(kind === "canvas" && playing, input.fixedWidth ? blocked(TEXT.fixedWidth) : ENABLED),
-    fullScreen: when(playing && kind !== "markdown"),
+    fullScreen: when(playing && kind !== "doc"),
     interact: when(kind === "canvas" && !playing),
   };
 }

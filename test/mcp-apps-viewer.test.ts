@@ -123,9 +123,9 @@ test("only the twenty-one read tools declare readOnlyHint", async () => {
     "document_read",
     "document_suggestions",
     "document_tabs",
-    "document_v2_history",
-    "document_v2_read",
-    "document_v2_suggestions",
+    "document_history",
+    "document_read",
+    "document_suggestions",
     "howto",
     "scene_outline",
     "scene_read",
@@ -137,16 +137,16 @@ test("only the twenty-one read tools declare readOnlyHint", async () => {
   assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-seven");
   assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-seven");
   assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-seven");
-  assert.ok(others.includes("document_v2_apply"), "the Docs v2 apply writes, so it is one of the twenty-nine");
-  assert.ok(others.includes("document_v2_suggest"), "a Docs v2 suggestion writes, so it is one of the twenty-nine");
-  assert.ok(others.includes("document_v2_decide"), "a Docs v2 decision writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_apply"), "the Docs apply writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_suggest"), "a Docs suggestion writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_decide"), "a Docs decision writes, so it is one of the twenty-nine");
   assert.ok(
-    others.includes("document_v2_version_create"),
-    "saving a named Docs v2 version writes, so it is one of the twenty-seven",
+    others.includes("document_version_create"),
+    "saving a named Docs version writes, so it is one of the twenty-seven",
   );
   assert.ok(
-    others.includes("document_v2_restore"),
-    "restoring a Docs v2 version writes, so it is one of the twenty-seven",
+    others.includes("document_restore"),
+    "restoring a Docs version writes, so it is one of the twenty-seven",
   );
   assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-four");
   assert.ok(others.includes("artifact_generation_start"), "starting a session writes, so it is one of the twenty-four");
@@ -872,7 +872,7 @@ test("artifact_get reports the published revision the viewer serves even when th
       sha256: digest(bytes),
       sizeBytes: bytes.length,
       deletedAt: null,
-      kind: "markdown",
+      kind: "doc",
     }),
     getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
     documentVersion: async () => ({ ok: true, value: { draftSeq: 4, publishedSeq: 1, revisionId: "rev-1" } }),
@@ -895,7 +895,7 @@ test("a markdown artifact stays inert text when its body carries a script tag", 
     sha256: digest(new TextEncoder().encode(body)),
     sizeBytes: body.length,
     contentBase64: base64(body),
-    kind: "markdown",
+    kind: "doc",
   });
   assert.equal(viewer.text.hidden, false, "markdown bodies render as inert text");
   assert.equal(viewer.text.textContent, body, "the script tag is shown as characters, never parsed");
@@ -1188,7 +1188,7 @@ test("a markdown payload with documentHtml renders the formatted document in the
     sha256: digest(new TextEncoder().encode("# Notes\n")),
     sizeBytes: 8,
     contentBase64: base64("# Notes\n"),
-    kind: "markdown",
+    kind: "doc",
     documentHtml: document,
   });
   assert.equal(viewer.frame.hidden, false, "a formatted document reaches the frame");
@@ -1214,7 +1214,7 @@ test("a markdown payload without documentHtml stays inert text", async () => {
     sha256: digest(new TextEncoder().encode(body)),
     sizeBytes: body.length,
     contentBase64: base64(body),
-    kind: "markdown",
+    kind: "doc",
   });
   assert.equal(viewer.frame.hidden, true, "no document means no frame");
   assert.deepEqual(viewer.blobs, [], "no blob document is created");

@@ -43,7 +43,7 @@ again.
 
 - The artifact in **Shared with me**, opened with their role. A **Can view** account sees a Doc in the
   editor whose status window says **You can view**, a Page in its viewer, a Deck on its deck screen, a
-  Design on a read-only canvas. **Can comment** adds comments and, in a Docs v2 document, the
+  Design on a read-only canvas. **Can comment** adds comments and, in a Docs document, the
   **Suggesting** mode; **Can edit** adds editing, suggestion decisions, history restore and block
   protection where the type has an editor.
 - No **Share** button and no **Delete** in the title menu. Their library row menu offers **Open** and

@@ -375,7 +375,7 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "unsupported_anchor_kind",
     meaning: "This artifact kind does not accept that anchor kind.",
-    when: "A comment used an anchor the kind does not address: a markdown document takes text-range, block or doc-v2, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
+    when: "A comment used an anchor the kind does not address: a markdown document takes text-range, block or doc, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
     fix: "Send the anchor kinds this artifact kind accepts, and the fields the one you picked requires.",
   },
   {
@@ -388,12 +388,12 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     code: "invalid_anchor",
     meaning: "The anchor fields are malformed or do not fit the target they name.",
     when: "A comment anchor has missing or invalid fields, names the wrong node kind or tab for its targetKind, or carries an image region outside the image.",
-    fix: "Read the target with document_v2_read, copy its nodeId and text, and build the anchor shape the comments topic requires.",
+    fix: "Read the target with document_read, copy its nodeId and text, and build the anchor shape the comments topic requires.",
   },
   {
     code: "no_current_revision",
     meaning: "The addressed document has no draft or revision to anchor against.",
-    when: "A Docs v2 comment names a tab without a current draft, or a root needs a current revision and none exists.",
+    when: "A Docs comment names a tab without a current draft, or a root needs a current revision and none exists.",
     fix: "Open the document tab first or read the artifact to confirm it still exists, then place the anchor on the live draft.",
   },
   {
@@ -532,8 +532,8 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "version_mismatch",
     meaning: "This tool expects another document format version.",
-    when: "A Docs v2 tool met a v1 draft or revision, or a v1 tool met a v2 draft; expectedFormatVersion and actualFormatVersion name both sides.",
-    fix: "Use the tool family matching the version: v1 document tools for format 1 and document_v2_read/document_v2_apply for format 2. Nothing was changed.",
+    when: "A Docs tool met a v1 draft or revision, or a v1 tool met a v2 draft; expectedFormatVersion and actualFormatVersion name both sides.",
+    fix: "Use the tool family matching the version: v1 document tools for format 1 and document_read/document_apply for format 2. Nothing was changed.",
   },
   {
     code: "unsupported_document_version",
@@ -543,9 +543,9 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   },
   {
     code: "doc_invalid",
-    meaning: "The Docs v2 tree failed validation, so the call wrote nothing.",
-    when: "A node, attribute, mark or operation would leave an invalid Doc v2 state; pointer and nodeId name the spot.",
-    fix: "Read the current nodes with document_v2_read, rebuild the operation with the shape it reports and resend the whole corrected call.",
+    meaning: "The Docs tree failed validation, so the call wrote nothing.",
+    when: "A node, attribute, mark or operation would leave an invalid Doc state; pointer and nodeId name the spot.",
+    fix: "Read the current nodes with document_read, rebuild the operation with the shape it reports and resend the whole corrected call.",
   },
   {
     code: "block_protected",
@@ -555,15 +555,15 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   },
   {
     code: "node_not_found",
-    meaning: "The Docs v2 nodeId or path does not exist in this tab.",
-    when: "document_v2_read or document_v2_apply addresses a node the current draft no longer holds.",
-    fix: "Read document_v2_read for the tab and use the nodeId and guard it answers; rebuild the batch from current content.",
+    meaning: "The Docs nodeId or path does not exist in this tab.",
+    when: "document_read or document_apply addresses a node the current draft no longer holds.",
+    fix: "Read document_read for the tab and use the nodeId and guard it answers; rebuild the batch from current content.",
   },
   {
     code: "guard_mismatch",
-    meaning: "A Docs v2 subtree guard no longer matches the live node.",
-    when: "document_v2_apply carried a guard from an older read and the node changed since then.",
-    fix: "Read document_v2_read again, copy the fresh guard and rebuild only your change against the current node.",
+    meaning: "A Docs subtree guard no longer matches the live node.",
+    when: "document_apply carried a guard from an older read and the node changed since then.",
+    fix: "Read document_read again, copy the fresh guard and rebuild only your change against the current node.",
   },
   {
     code: "duplicate_node_id",
@@ -574,7 +574,7 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "unknown_section",
     meaning: "No heading matches the section selector.",
-    when: "document_v2_read section names a heading title or nodeId the tab does not hold; headings lists what exists.",
+    when: "document_read section names a heading title or nodeId the tab does not hold; headings lists what exists.",
     fix: "Pick a title or nodeId from headings, or read with outline mode first and resend the read.",
   },
   {
@@ -584,16 +584,16 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     fix: "Send non-empty Markdown that represents the blocks you want, or use delete_node to remove a node.",
   },
   {
-    code: "doc_v2_write_transport_required",
-    meaning: "Docs v2 writes need an authorized room transport, and this instance has none configured.",
-    when: "document_v2_apply ran without the injected authorized transport that serializes writers per room.",
-    fix: "Do not write through another path: report that Docs v2 writes are not enabled on this instance yet, and keep v1 tools for format 1 documents.",
+    code: "doc__write_transport_required",
+    meaning: "Docs writes need an authorized room transport, and this instance has none configured.",
+    when: "document_apply ran without the injected authorized transport that serializes writers per room.",
+    fix: "Do not write through another path: report that Docs writes are not enabled on this instance yet, and keep v1 tools for format 1 documents.",
   },
   {
-    code: "doc_v2_backend_unavailable",
-    meaning: "This instance did not wire the Docs v2 read backend.",
-    when: "document_v2_read was called on an artifact tool server built without the Docs v2 read port.",
-    fix: "Report that Docs v2 reads are unavailable on this deployment; no argument changes that.",
+    code: "doc__backend_unavailable",
+    meaning: "This instance did not wire the Docs read backend.",
+    when: "document_read was called on an artifact tool server built without the Docs read port.",
+    fix: "Report that Docs reads are unavailable on this deployment; no argument changes that.",
   },
   {
     code: "unknown_topic",
