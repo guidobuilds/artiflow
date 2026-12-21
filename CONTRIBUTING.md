@@ -6,7 +6,7 @@ issue so the document can be fixed.
 
 ## Before you start
 
-- Bun `>=1.2` (verified on 1.3.10) — the only package manager and the API
+- Bun `>=1.2` (verified on 1.4.5) — the only package manager and the API
   runtime: `bun run dev` starts the API on Bun and the production API image runs
   `bun apps/api/src/server.ts`. `bun.lock` is the single lockfile; do not add
   `package-lock.json`.
@@ -183,18 +183,45 @@ the API runtime with `ARTIFLOW_DEV_RUNTIME=bun|node` (default `bun`); Node is th
 declared fallback when Bun is missing. The script logs the chosen runtime and
 `ps` shows it on the API pid.
 
-The test suite still runs on `node --test` (`bun run test`). `bun test` is not
-adopted: on Bun 1.3.10 the `node:test` shim ignores the `{ skip }` test option, so
-the environment-gated tests execute and fail, `t.mock.timers` raises
-`NotImplementedError`, and `node:module` does not export
-`stripTypeScriptTypes`. The suite is green on Node (1520 pass / 0 fail / 87 skip
-with no database or bucket configured), so the runner stays there; migrate it only
-when Bun closes those three gaps.
+The test suite still runs on `node --test` (`bun run test`). Nothing upstream
+blocks moving the unit suite to `bun test`; the work left is in this repository.
+Bun 1.3.10 could not run it: its `node:test` shim ignored `{ skip }` and
+`t.mock.timers` raised `NotImplementedError`. Both work on 1.4.5. A prototype with
+the changes below passes on Bun 1.4.5 and 1.5.0 (3906 pass / 0 fail / 161 skip,
+December 2026):
+
+- Bun does not export `stripTypeScriptTypes` from `node:module`
+  (oven-sh/bun#39971), so the four test files that import it fail to load.
+  `transpileModule` from `typescript` replaces it.
+- Three test files swap `react` for a fake hook runtime through `module.register()`.
+  The loader has no effect under Bun, the real React loads, and the tests fail with
+  "Invalid hook call". `mock.module("react", ...)` from `bun:test` replaces it.
+- `test/integration-ci.test.ts` spawns Node scripts through `process.execPath`,
+  which is Bun under `bun test`. Bun rejects the `node --test` flags and loads
+  `.env.local` into the child even when the test passes a clean environment. Those
+  scripts must be spawned with `node`.
+- `test/opencode-plugin-pack.test.ts` asserts Node's error text for a subpath that
+  is not exported; Bun words it differently.
+- `--parallel` is required, because without per-file isolation module mocks leak
+  between files. `--timeout` is required too: Bun stops a test after 5 seconds by
+  default.
+
+The integration suites also pass on Bun 1.4.5, one `bun test` process per file,
+with two changes. The tests that call `/api/auth/oauth2/authorize` expect the JSON
+answer, which the provider gives only when the request carries
+`sec-fetch-mode: cors`: Node's `fetch` sends that header and Bun's does not, so the
+tests must set it. The browser tests must spawn Vite with `node` instead of
+`process.execPath`. `scripts/run-integration.mjs` still relies on a custom
+`node --test` reporter to fail when a test skips, so the runner needs its own
+migration.
 
 The workflow installs the workspace (including the plugin) once via
 `bun install --frozen-lockfile` before typechecking: the API project includes the
 plugin tests, and without the plugin's type dependencies a clean clone would
-fail there.
+fail there. The root `package.json` pins `trustedDependencies` to `esbuild` and
+`vue-demi`, the only two packages in the tree with lifecycle scripts; the field
+replaces Bun's default allowlist, so a future dependency with an install script
+needs explicit trust (`bun pm trust <pkg>`) before its script runs.
 
 Formatting and lint use a ratchet: CI checks only the files a pull request
 changes, so the existing codebase can be paid down gradually without a

@@ -18,7 +18,7 @@ and pull-request conventions.
 
 | Tool          | Version                                         | Used for                                                 |
 | ------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Bun           | `>=1.2` (verified on 1.3.10)                    | Package manager, repository scripts, the API runtime     |
+| Bun           | `>=1.2` (verified on 1.4.5)                     | Package manager, repository scripts, the API runtime     |
 | Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, check scripts, the `node --test` runner |
 | PostgreSQL 16 | External                                        | Metadata and tests that need a database                  |
 | Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                           |
@@ -67,9 +67,9 @@ either port is taken; `ARTIFLOW_DEV_RUNTIME=bun|node` picks the API runtime (def
 
 ## Tests and checks
 
-The root suite runs on Node, not Bun: on Bun 1.3.10 the `node:test` shim ignores `{ skip }`, so
-environment-gated suites execute instead of skipping, and `node:module` lacks
-`stripTypeScriptTypes`. Keep using `node --test`.
+The root suite runs on Node, not Bun. Some tests depend on Node-only APIs (`stripTypeScriptTypes` and
+`module.register()` loaders) and the integration runner depends on a `node --test` reporter. Keep using
+`node --test` until those tests are migrated.
 
 | Command                       | What it runs                                                                                                                                                                                                                                                                                                                        |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
