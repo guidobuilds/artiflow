@@ -1715,14 +1715,33 @@ const scrollMenuByTouch = async (
   const menu = page.getByRole("menu", { name: label });
   const box = await menu.boundingBox();
   assert.ok(box, `menu "${label}" has a box for touch scrolling`);
-  await cdp.send("Input.synthesizeScrollGesture", {
-    x: Math.round(box.x + box.width / 2),
-    y: Math.round(box.y + box.height / 2),
-    yDistance,
-    speed: 600,
-    gestureSourceType: "touch",
+  const viewport = page.viewportSize();
+  const x = Math.round(box.x + box.width / 2);
+  const minY = 16;
+  const maxY = Math.round((viewport?.height ?? box.y + box.height) - 16);
+  const startY = Math.round(Math.min(Math.max(box.y + box.height - 16, minY), maxY));
+  const endY = Math.round(Math.min(Math.max(startY + yDistance, minY), maxY));
+  const steps = 6;
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y: startY, id: 1 }],
   });
-  await page.waitForTimeout(120);
+  for (let step = 1; step <= steps; step += 1) {
+    const y = Math.round(startY + ((endY - startY) * step) / steps);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y, id: 1 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => resolve());
+        });
+      }),
+  );
 };
 
 const tapBlockEnd = async (locator: Locator): Promise<void> => {
