@@ -108,7 +108,7 @@ const seedV2Artifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -363,11 +363,9 @@ const openEditor = async (input: {
 };
 
 const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
-    null,
-    { timeout },
-  );
+  await page.waitForFunction(() => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved", null, {
+    timeout,
+  });
 };
 
 const waitDraft = async (
@@ -478,6 +476,17 @@ const fetchExportHtml = async (uiUrl: string, cookie: string, artifactId: string
   return text;
 };
 
+const alignTo = async (page: Page, alignment: "left" | "center" | "right"): Promise<void> => {
+  const label = alignment === "left" ? "left" : alignment === "center" ? "center" : "right";
+  const direct = page.getByRole("button", { name: `Align ${label}`, exact: true });
+  if ((await direct.count()) > 0) {
+    await direct.first().click();
+    return;
+  }
+  await page.getByRole("button", { name: "Alignment", exact: true }).click();
+  await page.getByRole("menuitem", { name: `Align ${label}`, exact: true }).click();
+};
+
 test(
   "docs v2 images insert from file, clipboard, drop and authorized assets, resize, replace, align and export",
   { skip: SKIP_BROWSER, timeout: 300_000 },
@@ -582,7 +591,7 @@ test(
 
         await panel.getByLabel("Image alt text").fill("Alt editada");
         await panel.getByLabel("Image caption").fill("Pie editado");
-        await panel.getByLabel("Image link").fill("https://example.test/nuevo");
+        await panel.getByLabel("Image link", { exact: true }).fill("https://example.test/nuevo");
         await panel.getByRole("button", { name: "Apply image details" }).click();
         await waitDraft(database, artifactId, (state) => {
           const node = imagesOf(state).find((entry) => entry.attrs.nodeId === secondImage.attrs.nodeId);
@@ -608,12 +617,12 @@ test(
         assert.ok(resizedWidth);
 
         await page.locator(`[data-node-id="${ids.paragraph}"]`).click();
-        await page.getByRole("button", { name: "Align center", exact: true }).click();
+        await alignTo(page, "center");
         await waitDraft(database, artifactId, (state) => {
           assert.equal((paragraphOf(state, ids.paragraph).attrs as { alignment?: string }).alignment, "center");
         });
         await page.locator(`figure[data-node-id="${firstImage.attrs.nodeId}"] .doc-image-frame`).click();
-        await page.getByRole("button", { name: "Align right", exact: true }).click();
+        await alignTo(page, "right");
         await waitDraft(database, artifactId, (state) => {
           const node = imagesOf(state).find((entry) => entry.attrs.nodeId === firstImage.attrs.nodeId);
           assert.equal(node?.attrs.alignment, "right");
@@ -649,7 +658,7 @@ test(
             "right",
           );
           await page.locator(`[data-node-id="${ids.paragraph}"]`).click();
-          await page.getByRole("button", { name: "Align right", exact: true }).click();
+          await alignTo(page, "right");
           await secondPage.waitForFunction(
             (id) => document.querySelector(`[data-node-id="${id}"]`)?.getAttribute("class") === "doc-align-right",
             ids.paragraph,

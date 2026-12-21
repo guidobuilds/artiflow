@@ -178,7 +178,7 @@ test("the people list renders two skeleton rows while loading and a message with
     shares: { ok: false, error: "Could not load who has access.", code: "network", signInRequired: false },
     links: { ok: true, value: [] },
   });
-  assert.match(failed, /role="alert"[^>]*>Could not load who has access\.</);
+  assert.match(failed, /role="alert"[^>]*>Sharing could not be loaded\. Could not load who has access\.</);
   assert.match(failed, />Retry</);
 });
 
@@ -193,7 +193,7 @@ test("a deck and a design never show the comments row, while a document does", (
 });
 
 test("the turn-off confirmation replaces the comments row and hides the link options row", () => {
-  assert.match(source, /It stops working right away for everyone who has it\./);
+  assert.match(source, /Turn off this link\? It stops working right away for everyone who has it\./);
   assert.match(source, /Turn off/);
   assert.match(source, /Keep it/);
   assert.match(source, /\{turnOffOpen \? null : \(/, "the Link options row hides while confirming");

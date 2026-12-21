@@ -96,7 +96,8 @@ test("editor locks index blocks, keeps the mobile panel closed and warns when le
   assert.match(page, /preparationError !== null/);
   assert.match(page, /onBeforeUnload/);
   assert.match(page, /event\.preventDefault\(\)/);
-  assert.match(page, /useState\(\(\) => !compact\)/);
+  assert.match(page, /outlineOpenByDefault\(typeof window === "undefined" \? 1440 : window\.innerWidth\)/);
+  assert.match(read("../apps/dashboard/src/document/doc-side-panel.tsx"), /viewportWidth >= 1280/);
   assert.match(ui, /max-width: 900px/);
   assert.match(ui, /label={`Menu: \$\{title\}`}/);
   assert.match(ui, /narrow && compactMenu !== undefined/);

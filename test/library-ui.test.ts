@@ -99,8 +99,8 @@ test("the public link copies when known and offers a selectable address when the
   assert.match(share, /Follow the latest publication/);
   assert.match(share, /Stay on one version/);
   assert.match(share, /Renew link/);
-  assert.match(share, /The current address stops working for everyone who has it\./);
-  assert.match(share, /It stops working right away for everyone who has it\./);
+  assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
+  assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
   assert.match(share, /Turn off/);
   assert.match(share, /Keep it/);
 });

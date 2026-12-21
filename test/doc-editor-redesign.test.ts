@@ -68,10 +68,8 @@ test("the document menu sits beside the title with the full action set", () => {
   }
   assert.match(UI, /ArtifactDeleteWindow/);
   assert.match(UI, /copyPageLink\(onNotice\)/);
-  assert.match(
-    UI,
-    /window\.location\.assign\(exportUrl\(artifactId, offering\.format, currentTabId \?\? undefined\)\)/,
-  );
+  assert.match(UI, /exportUrl\(artifactId, format, currentTabId \?\? undefined\)/);
+  assert.match(UI, /The PDF could not be created\. Retry/);
 });
 
 test("the mode selector is one control with descriptions and a check mark", () => {
@@ -429,4 +427,57 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
   assert.match(comments, /placeholder="Reply or @mention"/);
   assert.match(comments, /Select text and choose Comment to start a thread\./);
   assert.match(comments, /Select something to comment on\./);
+});
+
+test("mobile gives the text a 20px margin, keeps the dock in a reserved strip and shows contextual gutter actions", () => {
+  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 28px;/);
+  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-editor-workspace \{[\s\S]*padding-bottom: 60px;/);
+  assert.match(
+    CSS,
+    /@media \(max-width: 680px\) \{[\s\S]*\.doc-gutter \{[\s\S]*position: fixed;[\s\S]*top: auto !important;[\s\S]*bottom: 12px;/,
+  );
+  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-tabs-dock \{[\s\S]*bottom: 12px;/);
+  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-outline-open \{[\s\S]*bottom: 12px;/);
+  assert.match(PAGE, /const gutterBlockId = hoverBlockId \?\? activeBlockId;/);
+  assert.equal(PAGE.includes("touchInput ? firstBlockId : null"), false);
+  assert.match(PAGE, /aria-label="Insert block below"/);
+  assert.match(PAGE, /aria-label=\{`Block actions: \$\{gutterLabel\}`\}/);
+});
+
+test("tablet folds the outline by default when fewer than 200px stay free on the left", () => {
+  assert.match(
+    CHROME,
+    /export const outlineOpenByDefault = \(viewportWidth: number\): boolean => viewportWidth >= 1280;/,
+  );
+  assert.match(PAGE, /outlineOpenByDefault\(typeof window === "undefined" \? 1440 : window\.innerWidth\)/);
+  assert.match(PAGE, /aria-label="Show outline"/);
+  assert.equal((1280 - 840) / 2 - 20 >= 200, true);
+  assert.equal((1024 - 840) / 2 - 20 >= 200, false);
+});
+
+test("the mobile title menu does not repeat comments and suggestions controls", () => {
+  assert.equal(PAGE.includes("compactMenu={"), false);
+  assert.match(UI, /narrow && compactMenu !== undefined/);
+  assert.match(PAGE, /<DocComments[\s\S]*<DocSuggestions/);
+  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
+  assert.match(comments, /label=\{visible \? "Hide comments" : "Show comments"\}/);
+});
+
+test("desktop rhythm, panels and inventory copy follow the design", () => {
+  assert.match(CSS, /\.doc-stage \{[\s\S]*margin-top: 0;[\s\S]*padding-top: 22px;[\s\S]*padding-bottom: 120px;/);
+  assert.match(
+    CSS,
+    /\[data-doc-suggestions\],\s*\[data-doc-history\] \{[\s\S]*top: 104px;[\s\S]*width: min\(380px, 100vw\);/,
+  );
+  const share = read("../apps/dashboard/src/ShareModal.tsx");
+  assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
+  assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
+  assert.match(
+    share,
+    /Add tabs to this link\? Adding \{widenConfirm\.added\.map\(tabNameOf\)\.join\(", "\)\} grants access to/,
+  );
+  assert.match(share, /Sharing could not be loaded\. \{shares\.detail\}/);
+  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  assert.match(history, /Use at most 120 characters\./);
+  assert.match(UI, /The PDF could not be created\. Retry/);
 });

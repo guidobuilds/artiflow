@@ -211,7 +211,6 @@ const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
       connection: document.querySelector('[data-testid="doc-connection"]')?.textContent,
       notice: document.querySelector(".doc-notice")?.textContent,
       conflict: document.querySelector(".doc-conflict-bar")?.textContent,
-      indexBlock: document.querySelector("[data-node-id]")?.outerHTML?.slice(0, 120),
     }));
     console.error("waitSaved state", JSON.stringify(state));
     throw error;
