@@ -429,13 +429,43 @@ export type ShareGrant = { id: string; email: string; createdLabel: string; role
 export type ShareRoleChange = { id: string; role: ShareRole };
 export type PublicLinkRow = {
   id: string;
+  name: string | null;
   createdLabel: string;
   revokedLabel: string | null;
   showComments: boolean;
   pinnedRevisionId: string | null;
   pinnedRevisionNumber: number | null;
+  pinnedTitle: string | null;
+  pinnedRevisions: Record<string, string> | null;
+  tabs: string[] | null;
+  downloads: boolean;
+  showGeneration: boolean;
 };
-export type RevealedLink = { linkId: string; url: string; token: string; pinnedRevisionNumber: number | null };
+export type RevealedLink = {
+  linkId: string;
+  url: string;
+  token: string;
+  pinnedRevisionNumber: number | null;
+  name?: string | null;
+};
+export type CreateLinkInput = {
+  name?: string | null;
+  pinnedRevisionId?: string | null;
+  pinnedRevisions?: Record<string, string> | null;
+  tabs?: string[];
+  downloads?: boolean;
+  showGeneration?: boolean;
+  showComments?: boolean;
+};
+export type LinkPatch = {
+  name?: string | null;
+  tabs?: string[];
+  downloads?: boolean;
+  showComments?: boolean;
+  showGeneration?: boolean;
+  repinToCurrent?: boolean;
+  pinnedRevisions?: Record<string, string> | null;
+};
 export type ManageResult<T> =
   { ok: true; value: T } | { ok: false; error: string; code: string; signInRequired: boolean };
 type Failure = Extract<ManageResult<never>, { ok: false }>;
@@ -518,15 +548,27 @@ function toShareGrant(value: unknown): ShareGrant | null {
   if (role === null) return null;
   return { id: value.id, email, createdLabel: dayLabel(value.createdAt), role };
 }
+const stringMapOf = (value: unknown): Record<string, string> | null => {
+  if (!isRecord(value)) return null;
+  const entries = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return Object.fromEntries(entries);
+};
 function toLinkRow(value: unknown): PublicLinkRow | null {
   if (!isRecord(value) || typeof value.id !== "string" || value.id === "") return null;
+  const tabs = Array.isArray(value.tabs) ? value.tabs.filter((tab): tab is string => typeof tab === "string") : null;
   return {
     id: value.id,
+    name: typeof value.name === "string" && value.name !== "" ? value.name : null,
     createdLabel: dayLabel(value.createdAt),
     revokedLabel: typeof value.revokedAt === "string" ? dayLabel(value.revokedAt) : null,
     showComments: value.showComments === true,
     pinnedRevisionId: typeof value.pinnedRevisionId === "string" ? value.pinnedRevisionId : null,
     pinnedRevisionNumber: typeof value.pinnedRevisionNumber === "number" ? value.pinnedRevisionNumber : null,
+    pinnedTitle: typeof value.pinnedTitle === "string" ? value.pinnedTitle : null,
+    pinnedRevisions: stringMapOf(value.pinnedRevisions),
+    tabs,
+    downloads: value.downloads === true,
+    showGeneration: value.showGeneration !== false,
   };
 }
 export function parseShareList(body: unknown): ShareGrant[] | null {
@@ -549,6 +591,7 @@ export function parseReveal(body: unknown): RevealedLink | null {
         url,
         token,
         pinnedRevisionNumber: typeof body.pinnedRevisionNumber === "number" ? body.pinnedRevisionNumber : null,
+        ...(typeof body.name === "string" && body.name !== "" ? { name: body.name } : {}),
       }
     : null;
 }
@@ -560,14 +603,23 @@ export const revokeShare = (artifactId: string, shareId: string) =>
   manageRequest(`${pathOf(artifactId, "/shares")}/${encodeURIComponent(shareId)}`, "DELETE", confirmed);
 export const revokeLink = (artifactId: string, linkId: string) =>
   manageRequest(`${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`, "DELETE", confirmed);
-export const createLink = (artifactId: string, pinnedRevisionId: string | null = null) =>
-  manageRequest(pathOf(artifactId, "/links"), "POST", parseReveal, { pinnedRevisionId });
+export const createLink = (artifactId: string, input: string | null | CreateLinkInput = null) => {
+  const body: CreateLinkInput = typeof input === "string" || input === null ? { pinnedRevisionId: input } : input;
+  return manageRequest(pathOf(artifactId, "/links"), "POST", parseReveal, body);
+};
 export const setLinkShowComments = (artifactId: string, linkId: string, showComments: boolean) =>
   manageRequest(
     `${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`,
     "PATCH",
     (body) => (isRecord(body) && body.showComments === showComments ? "confirmed" : null),
     { showComments },
+  );
+export const patchLink = (artifactId: string, linkId: string, patch: LinkPatch) =>
+  manageRequest(
+    `${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}`,
+    "PATCH",
+    (body) => (isRecord(body) && typeof body.id === "string" ? "confirmed" : null),
+    patch,
   );
 export const rotateLink = (artifactId: string, linkId: string) =>
   manageRequest(`${pathOf(artifactId, "/links")}/${encodeURIComponent(linkId)}/rotate`, "POST", parseReveal);

@@ -3,16 +3,17 @@ import MarkdownIt from "markdown-it";
 import { DOC_V2_READING_CSS } from "@artiflow/domain/doc-v2-render";
 
 import { assetsHead, assetsScripts } from "../assets.ts";
-import { DOCUMENT_HEADERS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
+import { bannerMarkup, DOCUMENT_HEADERS, NOTICE_CSS, viewerRefreshScript, type ArtifactPage } from "../artifact.ts";
 import { artifactBar, publicShell, type ArtifactBarIdentity } from "../chrome/bar.ts";
 import { commentsHost } from "../chrome/panel.ts";
 import type { ShellFacts } from "../chrome/shell-cells.ts";
-import { escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
+import { escapeAttribute, escapeJsonText, FAVICON_LINK, THEME_BOOTSTRAP, VIEWER_CHROME_CSS } from "../chrome/theme.ts";
 import { shellScript } from "../shell-script.ts";
 import { SHARE_LIVE_SCRIPT, type ShareLiveConfig } from "../share-live-script.ts";
 import {
   commentThreads,
   marginalComments,
+  type ViewerBanner,
   type ViewerChrome,
   type ViewerMarginalComments,
   type ViewerModel,
@@ -144,6 +145,31 @@ const DOCUMENT_CSS = `*{box-sizing:border-box}
 
 const DOCUMENT_SHELL_CSS = `.docshell.solo .doc-stage{position:absolute;inset:0;padding-top:32px}`;
 
+export type DeliveryTab = { tabId: string; name: string; href: string; current: boolean };
+
+export type DeliveryChrome = {
+  readonly banner?: ViewerBanner | undefined;
+  readonly tabs?: readonly DeliveryTab[] | undefined;
+};
+
+const SHARE_DELIVERY_CSS = `.share-tabs{display:flex;gap:4px;align-items:center;max-width:100%;margin:0 auto 14px;padding:0 4px 2px;overflow-x:auto;scrollbar-width:thin}
+.share-tabs a{display:inline-flex;align-items:center;flex:none;min-height:36px;padding:0 12px;border-radius:8px;color:var(--fg-muted);font:13.5px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none;white-space:nowrap}
+.share-tabs a:hover{background:var(--surface);color:var(--fg)}
+.share-tabs a[aria-current="page"]{background:var(--fg);color:var(--bg);font-weight:600}
+.share-tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@container (max-width:680px){.share-tabs{margin-bottom:10px}.share-tabs a{min-height:40px}}
+@media(max-width:640px){.share-tabs{padding-left:20px;padding-right:20px}.share-tabs a{min-height:44px}}`;
+
+const deliveryTabsMarkup = (tabs: readonly DeliveryTab[] | undefined): string =>
+  tabs === undefined || tabs.length <= 1
+    ? ""
+    : `<nav class="share-tabs" aria-label="Document tabs">${tabs
+        .map(
+          (tab) =>
+            `<a href="${escapeAttribute(tab.href)}"${tab.current ? ' aria-current="page"' : ""}>${escapeAttribute(tab.name)}</a>`,
+        )
+        .join("")}</nav>`;
+
 export function markdownViewerPage(
   fragment: string,
   chrome: ViewerChrome,
@@ -151,9 +177,14 @@ export function markdownViewerPage(
   comments?: ViewerMarginalComments,
   live?: ShareLiveConfig,
   shellInput?: ShellFacts | ArtifactBarIdentity,
+  delivery?: DeliveryChrome,
 ): ArtifactPage {
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
   const docV2Css = fragment.includes('class="docv2"') ? `\n${DOC_V2_READING_CSS}` : "";
+  const deliveryCss = delivery?.tabs !== undefined ? `\n${SHARE_DELIVERY_CSS}` : "";
+  const noticeCss = delivery?.banner === undefined ? "" : `\n${NOTICE_CSS}`;
+  const banner = bannerMarkup(delivery?.banner);
+  const tabsNav = deliveryTabsMarkup(delivery?.tabs);
   const liveBar =
     live === undefined
       ? ""
@@ -168,7 +199,7 @@ export function markdownViewerPage(
       : `<script type="application/json" id="viewer-comments-data">${escapeJsonText(JSON.stringify(comments.config))}</script>`;
   const assets = comments === undefined || comments.assets.script === "" ? [] : [comments.assets];
   const tail = commentsData === "" ? "" : `${commentsData}\n${assetsScripts(...assets)}`;
-  const document = `${liveBar}<main class="mdpage" id="document">${fragment}</main>`;
+  const document = `${tabsNav}${liveBar}<main class="mdpage" id="document">${fragment}</main>`;
   const providedFacts = shellInput !== undefined && !("artifactId" in shellInput) ? shellInput : undefined;
   const barIdentity = shellInput !== undefined && "artifactId" in shellInput ? shellInput : undefined;
   const shellFacts: ShellFacts | undefined =
@@ -201,16 +232,21 @@ ${assets.length === 0 ? "" : assetsHead(...assets)}
 ${VIEWER_CHROME_CSS}
 </style><style id="doc-styles">
 ${DOCUMENT_CSS}
-${DOCUMENT_SHELL_CSS}${shareCss}${docV2Css}
+${DOCUMENT_SHELL_CSS}${shareCss}${docV2Css}${deliveryCss}${noticeCss}
 </style></head>
-<body>${bar}${body}
+<body>${bar}${banner}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
 ${tail}${liveTail}
 </body></html>`;
   return { html, headers: { ...DOCUMENT_HEADERS } };
 }
 
-export const markdownView = (model: ViewerModel, fragment: string, live?: ShareLiveConfig): ArtifactPage =>
+export const markdownView = (
+  model: ViewerModel,
+  fragment: string,
+  live?: ShareLiveConfig,
+  tabs?: readonly DeliveryTab[],
+): ArtifactPage =>
   markdownViewerPage(
     fragment,
     model.chrome,
@@ -233,4 +269,5 @@ export const markdownView = (model: ViewerModel, fragment: string, live?: ShareL
           title: model.title,
           revisionNumber: model.revision.number,
         },
+    { ...(model.banner === undefined ? {} : { banner: model.banner }), ...(tabs === undefined ? {} : { tabs }) },
   );

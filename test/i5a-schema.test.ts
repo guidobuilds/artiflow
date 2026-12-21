@@ -185,6 +185,7 @@ databaseTest("revocation sets a timestamp and keeps the row, and no link carries
     "createdAt",
     "downloads",
     "id",
+    "name",
     "pinnedRevisionId",
     "pinnedRevisions",
     "pinnedTitle",

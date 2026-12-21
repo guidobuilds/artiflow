@@ -85,6 +85,7 @@ export type DocV2HeaderProps = {
   onTitleRenamed?: (nextTitle: string) => void;
   onTitleEnter?: () => void;
   commentsControl?: ReactNode;
+  currentTabId?: string;
   historyOpen?: boolean;
   onToggleHistory?: () => void;
 };
@@ -109,6 +110,7 @@ export function DocV2Header({
   onTitleRenamed,
   onTitleEnter,
   commentsControl,
+  currentTabId,
   historyOpen = false,
   onToggleHistory,
 }: DocV2HeaderProps) {
@@ -334,6 +336,7 @@ export function DocV2Header({
           onOpenChange={setShareOpen}
           artifactId={artifactId}
           kind="markdown"
+          currentTabId={currentTabId}
           returnFocus={shareRef}
         />
       ) : null}

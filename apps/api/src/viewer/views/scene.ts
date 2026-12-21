@@ -71,6 +71,7 @@ export type SceneImages = {
   artifactId: string;
   digests: ReadonlySet<string>;
   token?: string;
+  previewToken?: string;
 };
 
 const safeColor = (value: string | undefined): string | null => {
@@ -126,8 +127,13 @@ const renderText = (node: TextNode, offset: NodeOffset = NO_OFFSET, decoration =
 
 const imageUrl = (node: ImageNode, images: SceneImages): string | null => {
   if (!HEX_SHA256.test(node.assetId) || !images.digests.has(node.assetId)) return null;
-  const token = images.token === undefined ? "" : `?token=${encodeURIComponent(images.token)}`;
-  return `${images.origin}/artifact/${encodeURIComponent(images.artifactId)}/asset/${node.assetId}${token}`;
+  const query =
+    images.previewToken !== undefined
+      ? `?preview=${encodeURIComponent(images.previewToken)}`
+      : images.token === undefined
+        ? ""
+        : `?token=${encodeURIComponent(images.token)}`;
+  return `${images.origin}/artifact/${encodeURIComponent(images.artifactId)}/asset/${node.assetId}${query}`;
 };
 
 const renderImage = (

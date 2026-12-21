@@ -762,7 +762,13 @@ const ORIGIN = "https://canvas.test";
 const imageScene = (node: Partial<ImageNode> = {}): Scene =>
   scene(frame({ nodes: [image({ assetId: DIGEST, ...node })] }));
 const images = (
-  overrides: Partial<{ origin: string; artifactId: string; digests: ReadonlySet<string>; token: string }> = {},
+  overrides: Partial<{
+    origin: string;
+    artifactId: string;
+    digests: ReadonlySet<string>;
+    token: string;
+    previewToken: string;
+  }> = {},
 ) => ({
   origin: ORIGIN,
   artifactId: "artifact-one",
@@ -841,6 +847,14 @@ test("a public link's token rides on the image url the delivery route reads", ()
   const tag = imageTags(html)[0] ?? "";
   assert.ok(tag.includes(`src="${ORIGIN}/artifact/artifact-one/asset/${DIGEST}?token=${token}"`), tag);
   assert.equal(renderSceneDocument(imageScene(), undefined, images()).includes("token="), false);
+});
+
+test("a recipient preview image uses the signed preview token instead of a public link token", () => {
+  const previewToken = "p".repeat(64);
+  const html = renderSceneDocument(imageScene(), undefined, images({ token: "t".repeat(43), previewToken }));
+  const tag = imageTags(html)[0] ?? "";
+  assert.ok(tag.includes(`src="${ORIGIN}/artifact/artifact-one/asset/${DIGEST}?preview=${previewToken}"`), tag);
+  assert.equal(tag.includes("token="), false);
 });
 
 test("the alt text is a scene string and markup in it is escaped", () => {

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -194,6 +194,14 @@ const currentRevision = alias(artifactRevisions, "currentRevision");
 const pinnedRevision = alias(artifactRevisions, "pinnedRevision");
 
 export async function readPublicLinkRow(db: AppDb, tokenHash: string): Promise<PublicLinkRow | undefined> {
+  return readPublicLinkRowWhere(db, eq(artifactPublicLinks.tokenHash, tokenHash));
+}
+
+export async function readPublicLinkRowById(db: AppDb, linkId: string): Promise<PublicLinkRow | undefined> {
+  return readPublicLinkRowWhere(db, eq(artifactPublicLinks.id, linkId));
+}
+
+async function readPublicLinkRowWhere(db: AppDb, condition: SQL): Promise<PublicLinkRow | undefined> {
   try {
     const rows = await db
       .select({
@@ -254,7 +262,7 @@ export async function readPublicLinkRow(db: AppDb, tokenHash: string): Promise<P
         ),
       )
       .leftJoin(pinnedRevision, eq(pinnedRevision.id, artifactPublicLinks.pinnedRevisionId))
-      .where(eq(artifactPublicLinks.tokenHash, tokenHash));
+      .where(condition);
     if (!Array.isArray(rows)) return undefined;
     return rows[0] as PublicLinkRow | undefined;
   } catch {
@@ -1019,12 +1027,18 @@ export type PublicDocRenderOptions = {
   allowedTabIds: readonly string[];
 };
 
+export type PublicRenderHrefOptions = {
+  baseHref?: string;
+  assetHref?: (sha256: string) => string;
+};
+
 export async function publicRenderOptionsOf(
   deps: ResolveTabDeps,
   link: NormalizedLink,
   token: string,
   selectedTab: string,
   selectedResult: Extract<PublicTabResult, { ok: true }>,
+  hrefs: PublicRenderHrefOptions = {},
 ): Promise<PublicDocRenderOptions> {
   const nodeOwner = new Map<string, string>();
   const assets = new Set<string>();
@@ -1039,20 +1053,21 @@ export async function publicRenderOptionsOf(
     for (const nodeId of nodeIds) nodeOwner.set(nodeId, tabId);
     for (const digest of docV2AssetDigests(result.doc)) assets.add(digest);
   }
-  const base = `/share/${encodeURIComponent(token)}`;
+  const base = hrefs.baseHref ?? `/share/${encodeURIComponent(token)}`;
+  const tabHref = (owner: string): string => `${base}${base.includes("?") ? "&" : "?"}tab=${encodeURIComponent(owner)}`;
   return {
-    resolveImage: (image) =>
-      assets.has(image.sha256)
-        ? {
-            kind: "authorized",
-            src: `/artifact/${link.artifactId}/asset/${image.sha256}?token=${encodeURIComponent(token)}`,
-          }
-        : { kind: "unavailable" },
+    resolveImage: (image) => {
+      if (!assets.has(image.sha256)) return { kind: "unavailable" };
+      const src =
+        hrefs.assetHref === undefined
+          ? `/artifact/${link.artifactId}/asset/${image.sha256}?token=${encodeURIComponent(token)}`
+          : hrefs.assetHref(image.sha256);
+      return { kind: "authorized", src };
+    },
     resolveInternalRef: (ref) => {
       const owner = nodeOwner.get(ref.targetNodeId);
       if (owner === undefined) return { kind: "out-of-scope" };
-      const href =
-        owner === selectedTab ? `#${ref.targetNodeId}` : `${base}?tab=${encodeURIComponent(owner)}#${ref.targetNodeId}`;
+      const href = owner === selectedTab ? `#${ref.targetNodeId}` : `${tabHref(owner)}#${ref.targetNodeId}`;
       return { kind: "link", href };
     },
     resolveLink: (linkRef) => {
@@ -1061,7 +1076,7 @@ export async function publicRenderOptionsOf(
       const owner = nodeOwner.get(nodeId);
       if (owner === undefined) return { kind: "plain" };
       if (owner === selectedTab) return { kind: "link", href: `#${nodeId}` };
-      return { kind: "link", href: `${base}?tab=${encodeURIComponent(owner)}#${nodeId}` };
+      return { kind: "link", href: `${tabHref(owner)}#${nodeId}` };
     },
     tabs,
     allowedTabIds: link.allowedTabs,

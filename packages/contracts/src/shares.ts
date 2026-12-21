@@ -35,10 +35,12 @@ export const linkRowSchema = z.object({
   id: z.string(),
   createdAt: z.string(),
   revokedAt: z.string().nullable(),
+  name: z.string().nullable().optional(),
   showComments: z.boolean().optional(),
   pinnedRevisionId: z.string().nullable().optional(),
   pinnedRevisionNumber: z.number().int().positive().nullable().optional(),
   pinnedPublishedAt: z.string().nullable().optional(),
+  pinnedTitle: z.string().nullable().optional(),
   tabs: z.array(z.string()).nullable().optional(),
   pinnedRevisions: z.record(z.string(), z.string()).nullable().optional(),
   downloads: z.boolean().optional(),
@@ -53,6 +55,7 @@ export const linkRevealSchema = z.object({
   id: z.string().optional(),
   url: z.string(),
   token: z.string(),
+  name: z.string().nullable().optional(),
   showComments: z.boolean().optional(),
   pinnedRevisionId: z.string().nullable().optional(),
   pinnedRevisionNumber: z.number().int().positive().nullable().optional(),
@@ -63,6 +66,7 @@ export const linkRevealSchema = z.object({
 });
 
 export const createLinkRequestSchema = z.object({
+  name: z.string().max(80).nullable().optional(),
   pinnedRevisionId: z.string().min(1).nullable().optional(),
   pinnedRevisions: z.record(z.string(), z.string().min(1)).nullable().optional(),
   tabs: z.array(z.string().min(1)).optional(),

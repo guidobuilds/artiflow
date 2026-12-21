@@ -30,11 +30,13 @@ import {
   normalizedLinkOf,
   publicDocumentOf,
   readPublicLinkRow,
+  readPublicLinkRowById,
   resolvePublicLinkTab,
   type NormalizedLink,
 } from "./public-access.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { withoutPendingBlocks } from "@artiflow/domain/document-export";
+import { verifyPreviewAssetToken } from "./preview-token.ts";
 
 type AssetsAuth = ReturnType<typeof createAuth>;
 export type AssetsOptions = {
@@ -44,6 +46,7 @@ export type AssetsOptions = {
   publicOrigin: string;
   principal?: true;
   imageImportFetch?: typeof fetch;
+  previewSecret?: string;
 };
 
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
@@ -226,6 +229,7 @@ export async function collectPublicAssetDigests(input: {
 
 export function createAssetsApp(options: AssetsOptions): Hono {
   const { database, auth, store, publicOrigin } = options;
+  const previewSecret = options.previewSecret ?? "";
   const db = database.db;
   const documents = drizzleDocumentStore(database);
   const app = new Hono();
@@ -337,7 +341,24 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     if (!isUuid(artifactId) || !HEX_SHA256.test(sha256)) return missing(c);
     const token = c.req.query("token");
     const tokenHash = token !== undefined && LINK_TOKEN_RE.test(token) ? hashLinkToken(token) : null;
+    const previewToken = c.req.query("preview");
     const userId = await sessionUserId(auth, c.req.raw.headers);
+    if (previewToken !== undefined) {
+      const grant = verifyPreviewAssetToken(previewSecret, previewToken);
+      if (grant === null || grant.artifactId !== artifactId || !grant.digests.includes(sha256)) return missing(c);
+      if (grant.linkId !== null && grant.linkId !== undefined) {
+        const publicRow = await readPublicLinkRowById(db, grant.linkId);
+        const link = publicRow === undefined ? null : normalizedLinkOf(publicRow);
+        if (link === null || link.state !== "live" || link.artifactId !== artifactId) return missing(c);
+        const allowed = await collectPublicAssetDigests({ db, store, documents, link, artifactId });
+        if (!allowed.has(sha256)) return missing(c);
+      }
+      const row = await artifactAsset(db, artifactId, sha256);
+      if (!row) return missing(c);
+      const read = await store.getAsset(row.storageKey, sha256);
+      if (!read.ok) return missing(c);
+      return c.body(read.value.bytes, 200, { ...PUBLIC_DOC_HEADERS, "content-type": row.contentType });
+    }
     if (userId === null && tokenHash === null) return jsonError(c, "unauthorized", 401);
     if (tokenHash !== null) {
       const publicRow = await readPublicLinkRow(db, tokenHash);
