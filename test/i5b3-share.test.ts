@@ -9,7 +9,10 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
+import { importDocument } from "@artiflow/domain/document-import";
+
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
@@ -104,7 +107,7 @@ const seedOwner = async (name: string): Promise<Owner> => {
   );
   return { cookie: owner.cookie, email: owner.email, userId: owner.userId };
 };
-const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"): Promise<Artifact> => {
+const seed = async (owner: Owner, html: string, title: string): Promise<Artifact> => {
   const bytes = Buffer.from(html, "utf8"),
     uploadId = `upload-${randomUUID()}`,
     sha256 = digestOf(bytes);
@@ -131,7 +134,6 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
     uploadId,
     bytes,
     title,
-    kind,
   });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   assert.equal(
@@ -141,6 +143,20 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
   );
   usedKeys.push(committed.value.storageKey);
   return { id: committed.value.artifactId, revisionId: committed.value.revisionId };
+};
+const seedDoc = async (owner: Owner, title: string, markdown: string): Promise<Artifact> => {
+  const imported = importDocument({ text: markdown, format: "markdown" });
+  if (!imported.ok) throw new Error(`import refused: ${imported.error.reason}`);
+  const created = await createDocArtifact({
+    database,
+    artifactStore: store,
+    ownerId: owner.userId,
+    title,
+    state: imported.value.state,
+  });
+  if (!created.ok) throw new Error(`seed refused: ${created.reason}`);
+  usedKeys.push(await revisionKeyOf(created.value.revisionId));
+  return { id: created.value.artifactId, revisionId: created.value.revisionId };
 };
 const currentRevisionOf = async (artifactId: string) => {
   const row = await pool.query<{ revision: number; sha256: string; sizeBytes: number; kind: string }>(
@@ -389,10 +405,10 @@ test(
 );
 
 test(
-  "a public markdown link renders the document read-only, without owner chrome",
+  "a public Doc link renders the document read-only, without owner chrome",
   { skip: SKIP, timeout: 60_000 },
   async () => {
-    const doc = await seed(a, "# Notas\n\np\u00e1rrafo con **negrita**\n", "Public markdown", "markdown");
+    const doc = await seedDoc(a, "Public Doc", "# Notas\n\np\u00e1rrafo con **negrita**\n");
     const link = await createLink(a, doc.id);
     const reply = await read(`/share/${link.token}`);
     assert.equal(reply.status, 200);
@@ -415,8 +431,8 @@ test(
     const shared = JSON.parse(island ?? "{}") as { threads?: unknown[]; canComment?: boolean };
     assert.deepEqual(shared.threads ?? [], [], "a link carries no thread the document never had");
     assert.equal(shared.canComment ?? false, false, "the public reader never writes");
-    assert.ok(/<h1>Notas<\/h1>/.test(reply.text), "the sanitized fragment is inline");
-    assert.ok(/&lt;strong&gt;negrita|<strong>negrita|negrita/.test(reply.text), "emphasis survives rendering");
+    assert.match(reply.text, /<h1[^>]*>Notas<\/h1>/, "the sanitized fragment is inline");
+    assert.match(reply.text, /<strong>negrita<\/strong>/, "emphasis survives rendering");
     assert.equal(reply.text.includes('href="/"'), false, "no owner back link on the public page");
     assert.equal(reply.headers.get("x-robots-tag"), "noindex");
   },

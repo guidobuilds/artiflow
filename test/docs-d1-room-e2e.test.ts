@@ -108,7 +108,7 @@ const seedArtifact = async (
   input: { ownerId: string; editorId: string; state: DocState },
 ): Promise<string> => {
   const artifactId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     "Synthetic D1 room doc",

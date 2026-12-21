@@ -72,7 +72,7 @@ const expectVersionFailure = <T>(
   assert.equal(result.reason, reason);
   return result;
 };
-const create = (kind = "markdown", overrides: Partial<RevisionInput> = {}) =>
+const create = (kind = "doc", overrides: Partial<RevisionInput> = {}) =>
   createArtifactWithRevision(sdb, {
     ownerId,
     artifactId: `artifact-${randomUUID()}`,
@@ -217,19 +217,34 @@ after(async () => {
   assert.equal(dropped, true, `Owned test database retained for manual cleanup: ${databaseName}`);
 });
 
-databaseTest("a structured v2 draft refuses bytes CAS without touching pointers, revisions or drafts", async () => {
-  const created = expectValue(await create());
+databaseTest("a Doc artifact with its structured v2 draft keeps bytes CAS publication working", async () => {
+  const created = expectValue(await create("doc"));
   await seedDraft(created.artifactId, 2, V2_DOC_STATE, 1);
-  const [artifactBefore, draftBefore, revisionsBefore] = [
-    await artifactRow(created.artifactId),
-    await draftRow(created.artifactId),
-    await revisionRows(created.artifactId),
-  ];
-  const failure = expectVersionFailure(await cas(created.artifactId, created.revisionId), "version_mismatch");
-  assert.equal(failure.expectedFormatVersion, 1);
-  assert.equal(failure.actualFormatVersion, 2);
-  await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
+  const draftBefore = await draftRow(created.artifactId);
+  const committed = expectValue(await cas(created.artifactId, created.revisionId));
+  assert.equal(committed.revisionNumber, 2);
+  const state = expectValue(await getCurrentState(sdb, created.artifactId, ownerId));
+  assert.equal(state.currentRevisionId, committed.revisionId);
+  assert.equal(state.revisionCount, 2);
+  assert.deepEqual(await draftRow(created.artifactId), draftBefore, "the structured Doc draft stays untouched");
 });
+
+databaseTest(
+  "a draft state that violates the artifact contract refuses bytes CAS without touching pointers, revisions or drafts",
+  async () => {
+    const created = expectValue(await create("doc"));
+    await seedDraft(created.artifactId, 2, SCENE_STATE, 1);
+    const [artifactBefore, draftBefore, revisionsBefore] = [
+      await artifactRow(created.artifactId),
+      await draftRow(created.artifactId),
+      await revisionRows(created.artifactId),
+    ];
+    const failure = expectVersionFailure(await cas(created.artifactId, created.revisionId), "version_mismatch");
+    assert.equal(failure.expectedFormatVersion, 2);
+    assert.equal(failure.actualFormatVersion, 1);
+    await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
+  },
+);
 
 databaseTest("an unknown draft version refuses bytes CAS typed and leaves stored state intact", async () => {
   const created = expectValue(await create());
@@ -255,18 +270,16 @@ databaseTest("an unknown draft version refuses bytes CAS typed and leaves stored
   await expectDraftVersionRejected(created.artifactId, 3);
 });
 
-databaseTest("a v1 draft keeps legitimate bytes CAS publication working", async () => {
-  const created = expectValue(await create());
+databaseTest("a legacy v1 draft refuses bytes CAS without touching pointers, revisions or drafts", async () => {
+  const created = expectValue(await create("doc"));
   await seedDraft(created.artifactId, 1, { text: "# Synthetic v1 draft\n" }, 1);
-  const draftBefore = await draftRow(created.artifactId);
-  const committed = expectValue(await cas(created.artifactId, created.revisionId));
-  assert.equal(committed.revisionNumber, 2);
-  const state = expectValue(await getCurrentState(sdb, created.artifactId, ownerId));
-  assert.equal(state.currentRevisionId, committed.revisionId);
-  assert.equal(state.revisionCount, 2);
-  assert.deepEqual(await draftRow(created.artifactId), draftBefore, "the v1 draft stays untouched");
-  const revisions = await revisionRows(created.artifactId);
-  assert.equal(revisions.length, 2);
+  const [artifactBefore, draftBefore, revisionsBefore] = [
+    await artifactRow(created.artifactId),
+    await draftRow(created.artifactId),
+    await revisionRows(created.artifactId),
+  ];
+  expectVersionFailure(await cas(created.artifactId, created.revisionId), "version_mismatch");
+  await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
 });
 
 databaseTest("a scene draft of another kind keeps bytes CAS publication working", async () => {
@@ -281,35 +294,36 @@ databaseTest("a scene draft of another kind keeps bytes CAS publication working"
   assert.deepEqual(await draftRow(created.artifactId), draftBefore, "the scene draft stays untouched");
 });
 
-databaseTest("commit-flow refuses a v2 draft without moving the pointer or mutating the draft", async () => {
-  const created = expectValue(await create());
-  await seedDraft(created.artifactId, 2, V2_DOC_STATE, 1);
-  const [artifactBefore, draftBefore, revisionsBefore] = [
-    await artifactRow(created.artifactId),
-    await draftRow(created.artifactId),
-    await revisionRows(created.artifactId),
-  ];
-  const storage = memoryStore();
-  const written = await writeArtifact({
-    database: { db: sdb } as unknown as Database,
-    artifactStore: storage.store,
-    ownerId,
-    bytes: new TextEncoder().encode("# Blocks overwritten by bytes\n"),
-    artifactId: created.artifactId,
-    expectedRevisionId: created.revisionId,
-    kind: "doc",
-  });
-  assert.equal(written.ok, false, "the commit-flow publication must be refused");
-  if (written.ok) return;
-  assert.equal(written.kind, "validation");
-  assert.equal(written.reason, "version_mismatch");
-  if ("expectedFormatVersion" in written) assert.equal(written.expectedFormatVersion, 1);
-  if ("actualFormatVersion" in written) assert.equal(written.actualFormatVersion, 2);
-  await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
-});
+databaseTest(
+  "commit-flow refuses a bytes write on a Doc without moving the pointer or mutating the draft",
+  async () => {
+    const created = expectValue(await create("doc"));
+    await seedDraft(created.artifactId, 2, V2_DOC_STATE, 1);
+    const [artifactBefore, draftBefore, revisionsBefore] = [
+      await artifactRow(created.artifactId),
+      await draftRow(created.artifactId),
+      await revisionRows(created.artifactId),
+    ];
+    const storage = memoryStore();
+    const written = await writeArtifact({
+      database: { db: sdb } as unknown as Database,
+      artifactStore: storage.store,
+      ownerId,
+      bytes: new TextEncoder().encode("# Blocks overwritten by bytes\n"),
+      artifactId: created.artifactId,
+      expectedRevisionId: created.revisionId,
+      kind: "doc",
+    });
+    assert.equal(written.ok, false, "the commit-flow publication must be refused");
+    if (written.ok) return;
+    assert.equal(written.kind, "validation");
+    assert.equal(written.reason, "document_kind_requires_document_tools");
+    await expectUnchanged(created.artifactId, artifactBefore, draftBefore, revisionsBefore);
+  },
+);
 
-databaseTest("a conversion that commits while CAS waits is observed before rejecting", async () => {
-  const created = expectValue(await create());
+databaseTest("a draft state change that commits while CAS waits is observed before rejecting", async () => {
+  const created = expectValue(await create("doc"));
   await seedDraft(created.artifactId, 1, { text: "# Synthetic v1 draft\n" }, 1);
   const [artifactBefore, revisionsBefore] = [
     await artifactRow(created.artifactId),
@@ -322,7 +336,7 @@ databaseTest("a conversion that commits while CAS waits is observed before rejec
     await converter.query("begin");
     await converter.query(
       `update "documentDrafts" set "formatVersion" = 2, "state" = $1::jsonb where "artifactId" = $2 and "tabId" = $3`,
-      [JSON.stringify(V2_DOC_STATE), created.artifactId, MAIN],
+      [JSON.stringify(SCENE_STATE), created.artifactId, MAIN],
     );
     const pending = cas(created.artifactId, created.revisionId).then((result) => {
       casSettled = true;
@@ -340,7 +354,7 @@ databaseTest("a conversion that commits while CAS waits is observed before rejec
     converter.release();
   }
   const draftAfter = await draftRow(created.artifactId);
-  assert.equal((draftAfter as { formatVersion: number }).formatVersion, 2, "the conversion draft stays in place");
+  assert.equal((draftAfter as { formatVersion: number }).formatVersion, 2, "the concurrent draft state stays in place");
   assert.deepEqual(await artifactRow(created.artifactId), artifactBefore, "the pointer row is untouched");
   assert.deepEqual(await revisionRows(created.artifactId), revisionsBefore, "no revision row is added");
 });
