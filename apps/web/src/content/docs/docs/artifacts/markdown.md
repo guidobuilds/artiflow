@@ -36,7 +36,7 @@ history records automatic versions, named versions, published revisions and bloc
 with filters, granular restore and no visual comparison. **Publish** freezes the current tab as a
 revision. Blocks can be protected from agent edits only by a signed-in owner or editor. Agents read
 and write the same structured draft through `document_read` and `document_apply`; an unavailable write
-transport fails closed with `unavailable/doc__write_transport_required`.
+transport fails closed with `unavailable/doc_write_transport_required`.
 
 ## Exchange and import
 
@@ -51,7 +51,8 @@ sanitized HTML and CSV and create a structured Doc directly; DOCX and PDF import
 A new Doc starts through the progressive agent session (`artifact_generation_start` with kind `doc`) or
 from the dashboard **New** menu, or through `document_create` for direct and imported creation. Import
 and manual creation write kind `doc` and a format 2 draft. A legacy `markdown` artifact from an earlier
-installation is not read as a Doc: it is not offered by the editor and never converted or deleted.
+installation is preserved but not read as a Doc: opening it in the editor shows that it is an
+unsupported legacy document, and it is never converted or deleted.
 
 ## Related
 

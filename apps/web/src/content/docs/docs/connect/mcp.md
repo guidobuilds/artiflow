@@ -375,9 +375,9 @@ consequences worth planning around:
 
 ## What the agent can do
 
-The MCP server exposes artifact creation and reading, legacy Markdown line and block editing, the
-structured Docs read and edit tools (`document_read`, `document_apply`), Docs history,
-versions, restore and suggestions, and comments with generic anchors. It has **no** tool to list,
+The MCP server exposes artifact creation and reading, the structured Doc tools (`document_read`,
+`document_apply`, history, versions, restore, suggestions, publish, export and tabs), and comments
+with generic anchors. It has **no** tool to list,
 search, share or delete artifacts: those are dashboard actions, so an agent cannot widen access on its
 own. `document_publish` and Docs `Publish` freeze a revision of the draft but never share it or
 change access; sharing stays in the dashboard. The [MCP tool reference](/docs/api/mcp-tools/) lists
@@ -386,8 +386,8 @@ every tool, its scope and its payload.
 ## Comments
 
 `artifact_list_comments` accepts `{ artifactId, tabId? }` and returns the roots of a document with
-their ordered replies; a Markdown root carries its `tabId` and a scene root an `orphaned` flag when
-its node left the scene. Each comment reports its author as `{ id, name, image }` and never an email
+their ordered replies; a Doc root carries its `tabId` and a scene root an `orphaned` flag when its
+node left the scene. Each comment reports its author as `{ id, name, image }` and never an email
 address. `artifact_add_comment` accepts `{ artifactId, anchor, body, tabId? }`: the quote is the
 anchor's `quotedText`, not a separate top-level field. Comments never create a document revision;
 the owner, editors and commenters can write comments and a reader cannot.

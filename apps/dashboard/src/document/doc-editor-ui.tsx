@@ -84,6 +84,7 @@ export const useNarrowViewport = (query = "(max-width: 900px)"): boolean => {
 export type DocHeaderProps = {
   artifactId: string;
   title: string;
+  revisionNumber: number;
   embed: boolean;
   role: ArtifactAccess;
   canEdit: boolean;
@@ -115,6 +116,7 @@ export type DocHeaderProps = {
 export function DocHeader({
   artifactId,
   title,
+  revisionNumber,
   embed,
   role,
   canEdit,
@@ -290,6 +292,30 @@ export function DocHeader({
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
+
+  if (embed) {
+    return (
+      <header className="doc-shell-header flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
+        <span className="flex items-center gap-1.5 px-2 text-base font-semibold tracking-tight">
+          <span>artiflow</span>
+        </span>
+        <h1 id="doc-title" className="m-0 min-w-0 flex-1 truncate text-sm font-medium">
+          {title}
+        </h1>
+        <span className="flex items-center gap-2 text-sm text-fg-muted">
+          <span>You can view</span>
+          <span className="tabular-nums">v{revisionNumber}</span>
+        </span>
+        <a
+          aria-label="Open in Artiflow"
+          className="doc-secondary-button"
+          href={`/artifact/${encodeURIComponent(artifactId)}`}
+        >
+          Open in Artiflow
+        </a>
+      </header>
+    );
+  }
 
   return (
     <header className="doc-shell-header flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">

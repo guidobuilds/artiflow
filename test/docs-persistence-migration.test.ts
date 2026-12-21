@@ -859,7 +859,7 @@ test(
             assert.equal(invalidServerLimits.ok, false);
             if (!invalidServerLimits.ok) {
               assert.equal(invalidServerLimits.kind, "error");
-              assert.equal(invalidServerLimits.reason, "doc__limits_invalid");
+              assert.equal(invalidServerLimits.reason, "doc_limits_invalid");
             }
             const invalidActor = await persistDocDocumentBatch({
               store,
@@ -980,7 +980,7 @@ test(
             assert.equal(failed.ok, false);
             if (!failed.ok) {
               assert.equal(failed.kind, "error");
-              assert.equal(failed.reason, "doc__commit_failed");
+              assert.equal(failed.reason, "doc_commit_failed");
             }
             const afterFailure = await pool.query(
               `select "tabId", "seq", "state", "anchors", "anchorMap" from "documentDrafts" where "artifactId" = $1 order by "tabId"`,

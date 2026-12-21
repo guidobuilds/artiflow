@@ -611,19 +611,8 @@ test("restoring a legacy scene with incomplete html keeps its bytes exact withou
   }
 });
 
-test("a markdown restore still rewinds text instead of a scene", async () => {
+test("revision restore refuses legacy text rewinds instead of touching a Doc", async () => {
   const world = routeWorld({ kind: "doc" });
-  const sceneOnly = await restoreDocument({
-    store: world.documents,
-    artifactStore: world.store,
-    artifactId: CANVAS_ID,
-    authorKind: "person",
-    authorId: OWNER_ID,
-    idempotencyKey: "restore-markdown-scene",
-    scene: REORDERED,
-  });
-  assert.equal(!sceneOnly.ok ? sceneOnly.reason : null, "text_required", "a markdown restore wants text");
-  assert.equal(world.operations.length, 0);
   const restored = await restoreDocument({
     store: world.documents,
     artifactStore: world.store,
@@ -633,14 +622,10 @@ test("a markdown restore still rewinds text instead of a scene", async () => {
     idempotencyKey: "restore-markdown",
     text: "# Rewound\n",
   });
-  assert.equal(restored.ok, true, JSON.stringify(restored));
-  assert.equal(world.operations.length, 1);
-  assert.equal(
-    (world.operations[0]?.ops as { op: string }[] | undefined)?.[0]?.op,
-    "replace_document",
-    "a markdown restore replaces its document, never a scene",
-  );
-  assert.equal(world.revisions.length, 2);
+  assert.equal(restored.ok, false);
+  if (!restored.ok) assert.equal(restored.reason, "version_mismatch");
+  assert.equal(world.operations.length, 0);
+  assert.equal(world.revisions.length, 1);
 });
 
 test("a caller without the editor grant refuses with forbidden on both routes", async () => {

@@ -49,9 +49,6 @@ reports formatting it cannot carry such as typed or formula columns, column widt
 image width, alignment and link, dates, mentions and local selects. The `document_read` tool with
 `mode: "markdown"` returns the same projection plus its `losses` array.
 
-A legacy Markdown document exports its source text and derived renderings in the same five formats,
-without the Docs loss report.
-
 ## Import a file
 
 1. In the library choose **New**, then **Import document**.
@@ -68,8 +65,8 @@ without the Docs loss report.
 4. Limits are 1 MiB per file, 500 rows, 32 columns and 4,000 characters per cell in a CSV table.
    Importing DOCX, DOC, PDF, RTF or ODT, and restoring a native backup, remain deferred and are
    refused with `import_format_unsupported` (`deferred: true` on the HTTP route).
-5. On an instance with `ARTIFLOW_DOC_NEW_DOCS (removed: structured Docs are always on)`, the import is stored as a Docs draft; while
-   the flag is off it is stored as a legacy Markdown Doc.
+5. Every import is converted into a structured format 2 Doc draft; Markdown is only the exchange
+   projection and no legacy document format is created.
 
 ## Exchange examples
 

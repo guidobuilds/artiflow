@@ -10,17 +10,15 @@ next:
   label: Comment on an artifact
 ---
 
-A **Doc** opens in the dashboard editor. A Docs document uses the structured editor described
-first; a legacy Markdown document keeps the previous editor, described under **Legacy Markdown
-editor**. The save states, collaboration and conflict rules apply to both.
+A **Doc** opens in the structured dashboard editor. There is one editor for every Doc; the save
+states, collaboration and conflict rules below apply to all of them.
 
 ## Prerequisites
 
 - A Doc in your library. To create one, see
   [Create an artifact with your agent](/docs/guides/create-with-agent/).
 - Edit access. The owner and an account invited with **Can edit** can change it. A **Can comment**
-  account cannot change the draft but can comment and, in a Docs document, propose suggestions in
-  **Suggesting** mode. A **Can view** account reads the document only.
+  account cannot change the draft but can comment and propose suggestions in **Suggesting** mode. A **Can view** account reads the document only.
 
 ## Edit a Docs document
 
@@ -65,31 +63,13 @@ editor**. The save states, collaboration and conflict rules apply to both.
 
 ![The Doc editor with the floating tools bar, the Tabs button and the comments panel next to the text.](../../../../assets/docs/doc-editor.png)
 
-## Legacy Markdown editor
-
-1. Open the library and choose **Open** on the Doc, or click its card. The legacy editor opens on the
-   document, not on a separate viewer.
-2. Type in the page. The status button in the top bar reads **Saving** and then **Saved and
-   published**. Autosave appends a revision about a second and a half after you stop typing.
-3. Use the floating tools bar at the bottom for undo and redo, the text style menu (text, headings,
-   quote, code block and divider), bold, italic, strikethrough, code, lists, links, images and
-   tables. Select text to reveal the same actions in a floating menu over the selection, with
-   **Comment on this** at the end. The zoom at the bottom right steps from 80% to 160%; **1** fits
-   the column to the screen. The **Tabs** button at the bottom left lists the document tabs.
-4. To check the result, open the same Doc in a second tab or browser. Both sessions share one
-   document, the status reads **Saved and published**, the other cursor and selection appear in their
-   own colour with the session's name, and the people icons in the top bar show who is here.
-5. To see what changed, choose the version button, which reads `vN` and opens the history panel. To
-   take a copy, open the title menu and choose **Export**. To answer a colleague, select text and
-   choose **Comment on this** or use the comments button in the top bar.
-
 ## Verify it worked
 
-- [ ] The save indicator or status button reads **Saved** or **Saved and published**.
+- [ ] The save indicator reads **Saved**.
 - [ ] The version button reads `vN`, one number higher than before you started.
 - [ ] Reloading the page shows your text.
 - [ ] A second session sees your edit within a moment, without a reload.
-- [ ] In Docs, **Publish** reports the new version and **History** lists it.
+- [ ] **Publish** reports the new version and **History** lists it.
 
 ## Troubleshooting
 

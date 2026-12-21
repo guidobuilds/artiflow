@@ -8,7 +8,7 @@ description: What Artiflow is and what it can and cannot do as a platform. Load 
 <!-- harness:mcp-only -->Artiflow is an MCP-first platform: **agents write content through authenticated
 
 MCP tools**, and owners manage access — sharing, public links, deletion — from a browser dashboard.<!-- /harness -->
-Artiflow holds self-contained artifacts — **Pages** (interactive HTML), **documents** (markdown),
+Artiflow holds self-contained artifacts — **Pages** (interactive HTML), **Docs** (structured documents),
 **Designs** (canvases) and **decks** — and everything it does beyond writing is reading, sharing,
 linking, editing and deleting.
 
@@ -20,37 +20,37 @@ the tools accept and refuse, call `howto` (topics `artifacts`, `documents`, `sce
 
 **Create — tools only.** Agents write through the tools the server registers, and nothing else writes
 artifact bytes: there is no upload form and no dashboard route that accepts them. A NEW Doc or Design
-(`kind: "markdown"` or `kind: "canvas"`) starts with the required progressive generation session as
+(`kind: "doc"` or `kind: "canvas"`) starts with the required progressive generation session as
 soon as its title and kind are known, before drafting, researching or waiting for a plan:
 `artifact_generation_start`, `artifact_generation_get` and `artifact_generation_update` create the
 artifact with its required `idempotencyKey` and maintain one plan of single-use reservations (omit
 `outline` while unknown, never `[]`; append later with `artifact_generation_update`), and the delivery
-batch (`document_apply` for markdown or `scene_apply` for canvas) carries `generation` with
+batch (`document_apply` for Docs or `scene_apply` for canvas) carries `generation` with
 `nextIntent` and `close` on the same artifact as each section or screen becomes ready; close on the
 last batch and respect delivered content and the person's edits. Topic `progressive` holds the flow and
 the call model. A Page and a deck are written whole with `artifact_write` (a deck is read with
 `scene_outline` and `scene_read` and edited with `scene_apply`, as is an existing Design, import or
-legacy revision); `artifact_get` reads revisions, `artifact_get_markdown` and `artifact_edit_lines`
-read and patch a markdown document by line, and the document tools read, edit, propose, publish and
-export it by block, which is how existing documents, imports and legacy revisions change<!-- harness:mcp-only -->:
-`artifact_write` covers text the agent already holds, the byte pipeline for a whole file is
-`artifact_start_upload`, `artifact_put_chunk` and `artifact_commit`, and a raster image is a separate
-`asset_upload`<!-- /harness -->. A successful new Doc or Design start handles its link as
+legacy revision); `artifact_get` reads revisions, and the structured document tools read, edit,
+propose, publish and export a Doc by node: `document_read` and `document_apply` cover the plugin
+surface<!-- harness:mcp-only -->, while `document_suggest`, `document_suggestions`, `document_decide`,
+`document_history`, `document_version_create`, `document_restore`, `document_publish`,
+`document_export` and the tab tools live on the MCP surface; `artifact_write` covers text the agent
+already holds, the byte pipeline for a whole file is `artifact_start_upload`, `artifact_put_chunk` and
+`artifact_commit`, and a raster image is a separate `asset_upload`<!-- /harness -->; this is how
+existing Docs, imports and new Docs change. A successful new Doc or Design start handles its link as
 `creating-artifacts` and topic `progressive` say; other calls that return a link do not ask you to
 open it.
 Comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
-the `howto` topics. A Docs format 2 draft is read and changed with `document_read` and
-`document_apply` after reading `howto` topic `structured-docs`.
-A format 1 legacy Markdown draft keeps the document tools, and Markdown remains
-the exchange projection.<!-- harness:mcp-only --> Its history and suggestion tools serve the same
-tree.<!-- /harness -->
+the `howto` topics. A Doc is read and changed with `document_read` and `document_apply` after reading `howto` topic
+`structured-docs`; there is no legacy draft format or fallback, and Markdown is only the exchange
+projection.<!-- harness:mcp-only --> The history and suggestion tools serve the same tree.<!-- /harness -->
 
 **Rename — never re-upload.** A title changes in one call without a new revision, so renaming never
 rewrites the bytes the person already saw.
 
 **Read revisions.** Every artifact keeps its revisions: reads are byte-exact and pinned reads answer
 an older revision, and a write can compare the revision it read against the current one instead of
-overwriting whatever arrived in between. A markdown document can hold several tabs, each with its own
+overwriting whatever arrived in between. A Doc can hold several tabs, each with its own
 draft and published revision, so two versions of one document live side by side.
 
 **View by kind.** Every artifact opens in a viewer for its kind: a Page in a sealed sandbox, a
@@ -58,8 +58,7 @@ markdown document rendered as GFM and commentable, a Design and a deck as a scen
 render each kind read-only, and the sandbox rules are in `howto` topic `artifacts`.
 
 **Edit — people in the dashboard.** Markdown documents are editable in the browser (WYSIWYG with
-autosave, version history and restore) by the owner and by shared editors. Comments anchor to text
-selections, support replies and resolve, and are visible to everyone who can read the document.
+autosave, version history and restore) by the owner and by shared editors. Comments anchor to text ranges, blocks, cells or source lines, support replies and resolve, and are visible to everyone who can read the document.
 Designs are editable in the canvas app.
 
 **Library — the dashboard (`/library`).** The signed-in owner sees _Owned_ (up to 100 artifacts,
@@ -67,7 +66,7 @@ newest first) and _Shared with me_ (up to 200 granted artifacts, marked with the
 email, hidden when empty). What the recipient can do follows the grant role.
 
 **Share by email with roles.** The owner grants a registered account access by email. Grants carry a
-role: `reader` (default, view only), `editor` (can edit markdown documents) or `commenter` (can
+role: `reader` (default, view only), `editor` (can edit Docs) or `commenter` (can
 comment). Self-shares and unknown emails are typed errors. The grant appears in the recipient's
 _Shared with me_ at once, and revoking it stops future reads.
 
@@ -99,7 +98,7 @@ attempt a call:
 - **No cross-owner access.** Every tool is scoped to the authenticated owner; a foreign id is
   indistinguishable from a missing one.
 - **No partial or multi-file uploads.** An artifact is one document of one kind. There is no
-  directory upload, and an HTML page changes as a whole new revision. A markdown document and a
+  directory upload, and an HTML page changes as a whole new revision. A Doc and a
   Design are edited in place instead, and a raster image is a separate upload, not a file inside a
   page.
 - **No runtime capabilities inside the page.** The viewer grants the page its own script and style
@@ -126,7 +125,7 @@ attempt a call:
   a new Doc or Design starts with the required progressive flow as soon as title and kind are known.
   Sharing, links, deletion, browsing the library → tell the user it happens in the dashboard at
   `/library`.
-- **Respect the grant roles.** A shared-with-me artifact can be viewed by a reader, edited (markdown)
+- **Respect the grant roles.** A shared-with-me artifact can be viewed by a reader, edited (Docs)
   by an editor, and commented on by a commenter or better — and an agent scoped to one owner cannot
   read it at all unless the grant is theirs. The API, not the client, is the permission authority: a
   `403` is final for that action.

@@ -51,23 +51,6 @@ sent for review.` The saved draft does not change.
    `document_decide`. A suggestion can carry an `intervention` label so several changes from one
    agent run group together.
 
-## Review suggestions in a legacy Markdown Doc
-
-1. Open the Doc on the tab the suggestion targets. The **Suggestions** button sits at the end of the
-   floating tools bar and always shows; when that tab has open suggestions it carries their count.
-2. Choose **Suggestions**. The **Suggestions** panel lists each proposal as a card with its author,
-   **Agent** or **Person**, and the date.
-3. Read the card. It names the operation, **Replace**, **Insert**, **Delete** or **Move**, the line it
-   targets and the proposed text.
-4. Choose the check to accept the proposal and apply it to the current tab, or the cross to reject it
-   and keep the document as it is. Accepting reloads the document with the change applied. Only an
-   owner or editor sees these two actions.
-5. Choose the undo action to withdraw a proposal you wrote. It is offered only on your own open
-   proposals.
-6. Choose **Refresh suggestions** to check for a proposal that arrived while the panel was open.
-
-Agents use `document_suggest`, `document_suggestions` and `document_decide` for these proposals.
-
 ## Verify it worked
 
 - [ ] Accepting changed the document and raised the version.
@@ -82,7 +65,6 @@ Agents use `document_suggest`, `document_suggestions` and `document_decide` for 
 
 | Message                                                                                                                                 | Meaning                                                               | Fix                                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| **That block changed since the suggestion was written, so accepting it would overwrite newer work.**                                    | The legacy document moved after the proposal was drafted              | Ask the agent to propose again against the current text                                       |
 | **The document changed since this suggestion was made. Compare original, proposed and current text before deciding.**                   | A Docs target changed after the proposal                           | Review **Original**, **Proposed** and **Current**, then reject it or ask for a fresh proposal |
 | **The suggestion changed since this page loaded. Reload it and decide again.**                                                          | The proposal was decided or replaced elsewhere                        | Reload the page and review the current list                                                   |
 | **The suggestion changed; refresh the list and try again.**                                                                             | The Docs proposal changed elsewhere                                | Refresh the list and decide again                                                             |

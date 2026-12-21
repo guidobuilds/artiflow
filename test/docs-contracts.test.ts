@@ -2,23 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { DOC_LIMITS, validateDocState } from "@artiflow/domain/doc";
+import { validateDocState } from "@artiflow/domain/doc";
 import { renderDocPlainText } from "@artiflow/domain/doc-export";
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
-import {
-  DOC_FORMULA_AGGREGATES,
-  DOC_FORMULA_MAX_DEPTH,
-  DOC_FORMULA_MAX_LENGTH,
-  DOC_FORMULA_MAX_TOKENS,
-  DOC_FORMULA_SCALARS,
-} from "@artiflow/domain/doc-formula";
-import { DOC_MATH_MAX_BYTES } from "@artiflow/domain/doc-math";
-import {
-  DOC_MERMAID_MAX_BYTES,
-  DOC_MERMAID_MAX_EDGES,
-  DOC_MERMAID_MAX_DEPTH,
-  DOC_MERMAID_MAX_NODES,
-} from "@artiflow/domain/doc-mermaid";
 import { DOC_SUGGESTION_GROUP_BYS, normalizeDocSuggestionOperations } from "@artiflow/domain/doc-suggestions";
 import {
   DEFERRED_IMPORT_EXTENSIONS,
@@ -212,12 +198,12 @@ test("the Docs page and guides match the domain constants they describe", () => 
   assert.match(docs, /Markdown/);
 
   for (const endpoint of [
-    "doc/read",
-    "doc/apply",
-    "doc/history",
-    "doc/versions",
-    "doc/restore",
-    "doc/suggestions",
+    "document/read",
+    "document/apply",
+    "document/history",
+    "document/versions",
+    "document/restore",
+    "document/suggestions",
   ])
     assert.ok(http.includes(endpoint), `HTTP API docs mention ${endpoint}`);
   for (const grouping of DOC_SUGGESTION_GROUP_BYS) {
@@ -227,8 +213,8 @@ test("the Docs page and guides match the domain constants they describe", () => 
   }
 
   assert.equal(mcp.includes("Input `{ artifactId, anchor, quotedText, body }`"), false);
-  assert.equal(/(?<!doc__)quote_required/.test(mcp), false, "mcp-tools names only the real quote refusal");
-  assert.ok(mcp.includes("doc__quote_required"));
+  assert.equal(/(?<!doc_)quote_required/.test(mcp), false, "mcp-tools names only the real quote refusal");
+  assert.ok(mcp.includes("doc_quote_required"));
   assert.equal(connectMcp.includes("It has **no** tool to list, search, share, publish or delete"), false);
   assert.ok(connectMcp.includes("`doc`"));
   assert.ok(connectOpencode.includes("artiflow_document_read"));

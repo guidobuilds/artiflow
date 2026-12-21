@@ -46,7 +46,7 @@ export const EDIT_ANNOUNCEMENT_TARGET_KINDS = [
   "edit-frame",
   "move-frame",
 ] as const;
-export const DOCUMENT_BLOCK_ID_PATTERN = /^b_[0-9a-f]{8}$/;
+export const DOCUMENT_BLOCK_ID_PATTERN = /^n_[0-9a-f]{32}$/;
 
 export type EditAnnouncementTargetKind = (typeof EDIT_ANNOUNCEMENT_TARGET_KINDS)[number];
 

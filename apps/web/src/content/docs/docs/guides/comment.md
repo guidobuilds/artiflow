@@ -27,15 +27,11 @@ This guide starts a thread, replies to it and closes it.
    - In a Docs document, select text and choose **Comment** in the selection toolbar, choose **New
      comment** in the comments panel or the selection bar, or select a table cell, image, block or
      code, Mermaid or math line and comment on it. On an image you can also **Pick image region**.
-   - In a legacy Markdown document, select the passage and choose **Comment on this** in the floating
-     selection menu, choose **Add comment** in the tools bar, or press `C` when the cursor is not in
-     the text.
    - In a Design or on a Deck, choose **Add comment (C)** in the tools bar, or press `C`.
 2. Place the anchor:
    - On a Page, click the element or the point the thread belongs to.
    - In a Docs document, the selection, cell, image or block you acted on is the anchor; a block
      that is not a text range anchors to the whole node.
-   - In a legacy Markdown document, the passage you selected is the anchor.
    - In a Design or on a Deck, click the artboard, element or slide.
 
    A numbered pin appears where you clicked, and **New comment** opens with the quoted selection. In a
@@ -73,7 +69,6 @@ This guide starts a thread, replies to it and closes it.
 | Symptom                                                         | Likely cause                                                                              | Fix                                                                             |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | No **Add comment** control appears                              | The account cannot comment on this artifact                                               | Ask the owner, or comment from the owner's account                              |
-| A thread shows **Text changed**                                 | The legacy document changed since the comment was written                                 | Read the thread; the quote is kept from the version it was written on           |
 | A thread shows **Target lost. The quote and thread are kept.**  | The Docs node was deleted or stopped matching the anchor                               | Select the new target and choose **Relink to selection**, or resolve the thread |
 | A thread on a Page shows **Element changed**                    | The element's text or appearance changed                                                  | The pin stays on the element; resolve the thread if it no longer applies        |
 | **This artifact was republished while your draft was open.**    | A new revision landed while you were writing                                              | Finish or cancel the comment; the page reloads as soon as you do                |

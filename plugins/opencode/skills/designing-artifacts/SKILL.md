@@ -7,7 +7,7 @@ description: The working flow for Artiflow Designs. Load before creating or chan
 
 Generated from `skills/designing-artifacts/SKILL.md` by `bun run skills:build`; edit the canonical skill, never this file.
 
-Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_document_v2_read`, `artiflow_document_v2_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
+Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_read`, `artiflow_document_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
 
 Use these names only; tool names from other harnesses do not exist here.
 
@@ -27,7 +27,7 @@ guessing a shape, a cap or a refusal code.
   comment on element by element. The request usually says "options", "variants", "explore", "mockups".
 - **Deck** — the same scene, presented one slide at a time, when the person walks through it in order.
 
-`creating-artifacts` holds the whole choice, including the markdown document; load it when the kind is
+`creating-artifacts` holds the whole choice, including a Doc; load it when the kind is
 not yet decided. When two kinds both fit, open the closer one and name the other, so the person can ask
 for the change instead of starting over.
 

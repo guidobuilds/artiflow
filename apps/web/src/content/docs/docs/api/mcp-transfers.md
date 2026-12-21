@@ -127,7 +127,7 @@ The commit verifies before it writes anything:
 A `digest_mismatch` stores no artifact row: start a new upload with the corrected digest. Then the
 upload's own state is re-checked (`conflict` when it is no longer open, `expired` past the TTL,
 `conflict` / `no_staged_chunks` or `staged_chunk_range_not_contiguous` when the indices are not
-exactly `0..n-1`), `markdown` bytes must be valid UTF-8 (`validation` / `not_valid_utf8_markdown`),
+exactly `0..n-1`), text bytes must be valid UTF-8 (`validation` / `not_valid_utf8_markdown`),
 and only then is the revision written.
 
 Success returns `{ artifactId, revisionId, revisionNumber, sizeBytes, observedSizeBytes, sha256 }`,
@@ -176,8 +176,7 @@ The same rules apply to `artifact_write`, which shares the revision code and the
   1 MiB, and the declared size must still equal the sum of the staged sizes.
 - Tar or zip the content yourself if you want a single object; Artiflow stores and serves the bytes
   as sent.
-- Binary content is legitimate here. Only `kind: "markdown"` requires valid UTF-8, because Markdown
-  documents are read and edited as text.
+- Binary content is legitimate here; text kinds and Docs must be valid UTF-8.
 
 ## When a transfer fails
 
@@ -197,5 +196,5 @@ separately and never become visible as artifacts.
 ## Next
 
 - [MCP tool reference](/docs/api/mcp-tools/) for the exact arguments and error kinds.
-- [Markdown documents](/docs/artifacts/markdown/) for what `kind: "markdown"` unlocks.
+- [Docs](/docs/artifacts/markdown/) for the structured Doc model, history and export.
 - [Edit a document in the browser](/docs/guides/edit-document/) for the revision model these commits follow.

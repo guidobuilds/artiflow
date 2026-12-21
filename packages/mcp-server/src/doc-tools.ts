@@ -79,7 +79,7 @@ export const docApplyInput = z.object({
   generation: generationBlockSchema
     .optional()
     .describe(
-      "Progressive Docs generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active v2 session.",
+      "Progressive Docs generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active generation session.",
     ),
 });
 export type DocApplyToolInput = z.infer<typeof docApplyInput>;
@@ -1448,7 +1448,7 @@ export async function docApplyOf(
       ok: false,
       refusal: {
         error: "unavailable",
-        message: "doc__write_transport_required",
+        message: "doc_write_transport_required",
         artifactId: input.artifactId,
         tabId,
       },

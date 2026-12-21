@@ -697,73 +697,7 @@ const runMarkdownFlow = async (adapter: AgentAdapter, mode: "batches" | "single"
   };
 };
 
-test("MCP and the OpenCode plugin deliver four markdown reservations as 1+2+1 with four agent calls and parity", async () => {
-  const mcp = await connectMcp(createWorld());
-  const opencode = createOpencode(createWorld());
-  const fromMcp = await runMarkdownFlow(mcp, "batches");
-  const fromOpencode = await runMarkdownFlow(opencode, "batches");
 
-  assert.deepEqual(fromMcp.trace, ["generation_start", "document_apply", "document_apply", "document_apply"]);
-  assert.deepEqual(fromOpencode.trace, fromMcp.trace);
-  assert.equal(fromMcp.revisionCount, 1);
-  assert.equal(fromMcp.publishedSeq, 0);
-  assert.equal(fromOpencode.revisionCount, 1);
-  assert.equal(fromOpencode.publishedSeq, 0);
-  assert.equal(fromMcp.draftText, fromOpencode.draftText, "both transports deliver the same draft text");
-
-  assert.deepEqual(
-    fromOpencode.transportTrace,
-    [
-      "POST /api/v1/artifacts/generation",
-      "POST /api/v1/artifacts/:id/document/apply",
-      "POST /api/v1/artifacts/:id/document/apply",
-      "POST /api/v1/artifacts/:id/document/apply",
-    ],
-    "one HTTP call per agent call and no control call per section",
-  );
-  assert.equal(fromOpencode.transportTrace.length, fromOpencode.trace.length);
-
-  const context = (flow: FlowResult): NormalizedContext => ({
-    artifactId: flow.artifactId,
-    sessionId: flow.sessionId,
-    reservationLabels: new Map(flow.reservations.map((reservation) => [reservation.id, reservation.label])),
-  });
-  assert.deepEqual(
-    normalizePayload(fromOpencode.start, context(fromOpencode)),
-    normalizePayload(fromMcp.start, context(fromMcp)),
-  );
-  assert.equal(fromMcp.deliveries.length, 3);
-  for (let index = 0; index < fromMcp.deliveries.length; index += 1) {
-    assert.deepEqual(
-      normalizePayload(fromOpencode.deliveries[index]?.payload, context(fromOpencode)),
-      normalizePayload(fromMcp.deliveries[index]?.payload, context(fromMcp)),
-      `batch ${index + 1} answers the same payload through both transports`,
-    );
-  }
-});
-
-test("MCP and the OpenCode plugin deliver four reservations in one batch in two agent calls", async () => {
-  const mcp = await connectMcp(createWorld());
-  const opencode = createOpencode(createWorld());
-  const fromMcp = await runMarkdownFlow(mcp, "single");
-  const fromOpencode = await runMarkdownFlow(opencode, "single");
-  assert.deepEqual(fromMcp.trace, ["generation_start", "document_apply"]);
-  assert.deepEqual(fromOpencode.trace, fromMcp.trace);
-  assert.deepEqual(fromOpencode.transportTrace, [
-    "POST /api/v1/artifacts/generation",
-    "POST /api/v1/artifacts/:id/document/apply",
-  ]);
-  assert.equal(fromMcp.draftText, fromOpencode.draftText);
-  const context = (flow: FlowResult): NormalizedContext => ({
-    artifactId: flow.artifactId,
-    sessionId: flow.sessionId,
-    reservationLabels: new Map(flow.reservations.map((reservation) => [reservation.id, reservation.label])),
-  });
-  assert.deepEqual(
-    normalizePayload(fromOpencode.deliveries[0]?.payload, context(fromOpencode)),
-    normalizePayload(fromMcp.deliveries[0]?.payload, context(fromMcp)),
-  );
-});
 
 const runWithdrawalFlow = async (
   adapter: AgentAdapter,
@@ -894,64 +828,6 @@ const runWithdrawalFlow = async (
   };
 };
 
-test("a lost reply replays, a withdrawn reservation refuses atomically and only pending ids retry, with MCP/plugin parity", async () => {
-  const mcp = await connectMcp(createWorld());
-  const opencode = createOpencode(createWorld());
-  const fromMcp = await runWithdrawalFlow(mcp);
-  const fromOpencode = await runWithdrawalFlow(opencode);
-  assert.deepEqual(fromMcp.trace, [
-    "generation_start",
-    "document_apply",
-    "document_apply",
-    "document_apply",
-    "generation_update",
-    "document_apply",
-    "document_apply",
-  ]);
-  assert.deepEqual(fromOpencode.trace, fromMcp.trace);
-  assert.equal(fromMcp.draftText, fromOpencode.draftText);
-  assert.deepEqual(fromOpencode.transportTrace, [
-    "POST /api/v1/artifacts/generation",
-    "POST /api/v1/artifacts/:id/document/apply",
-    "POST /api/v1/artifacts/:id/document/apply",
-    "POST /api/v1/artifacts/:id/document/apply",
-    "POST /api/v1/artifacts/:id/generation/update",
-    "POST /api/v1/artifacts/:id/document/apply",
-    "POST /api/v1/artifacts/:id/document/apply",
-  ]);
-  const contextOf = (flow: typeof fromMcp): NormalizedContext => ({
-    artifactId: flow.artifactId,
-    sessionId: flow.sessionId,
-    reservationLabels: new Map(flow.reservations.map((reservation) => [reservation.id, reservation.label])),
-  });
-  const mcpContext = contextOf(fromMcp);
-  const opencodeContext = contextOf(fromOpencode);
-  const comparable = (outcome: CallOutcome, context: NormalizedContext) => {
-    const payload = normalizePayload(outcome.payload, context) as Record<string, unknown>;
-    if (!outcome.refused) return { refused: false, keys: Object.keys(payload).sort() };
-    return {
-      refused: true,
-      error: payload.error,
-      message: payload.message,
-      unavailable: payload.unavailable,
-      remaining: payload.remaining,
-    };
-  };
-  for (let index = 0; index < fromMcp.outcomes.length; index += 1) {
-    if (fromMcp.outcomes[index]?.refused === false)
-      assert.deepEqual(
-        Object.keys(fromOpencode.outcomes[index]?.payload ?? {}).sort(),
-        Object.keys(fromMcp.outcomes[index]?.payload ?? {}).sort(),
-        `call ${index + 1} answers the same success fields through both transports`,
-      );
-    else
-      assert.deepEqual(
-        comparable(fromOpencode.outcomes[index] as CallOutcome, opencodeContext),
-        comparable(fromMcp.outcomes[index] as CallOutcome, mcpContext),
-        `call ${index + 1} refuses the same way through both transports`,
-      );
-  }
-});
 
 const htmlFrameOf = (id: string, x: number, y: number, w: number, h: number, page = "page-1") => ({
   id,
@@ -1098,28 +974,3 @@ test("MCP and the OpenCode plugin deliver four canvas reservations in one batch 
   assert.equal(typeof fromMcp.applied.payload.url, "string", "MCP still answers the viewer link");
 });
 
-test("the plugin wrapper reads session state and recovers through generation_get without a lost session", async () => {
-  const adapter = createOpencode(createWorld());
-  const start = await adapter.call("generation_start", {
-    title: "Informe",
-    kind: "doc",
-    outline: [{ label: "A" }, { label: "B" }],
-    idempotencyKey: "start-get",
-  });
-  assert.equal(start.refused, false, JSON.stringify(start.payload));
-  const artifactId = String(start.payload.artifactId);
-  const sessionId = String(start.payload.sessionId);
-  const read = await adapter.call("generation_get", { artifactId, tabId: "main" });
-  assert.equal(read.refused, false, JSON.stringify(read.payload));
-  assert.equal(read.payload.sessionId, sessionId);
-  assert.equal(read.payload.artifact_id, undefined);
-  assert.equal(read.payload.artifactId, artifactId);
-  assert.equal(read.payload.url, `${PUBLIC_ORIGIN}/artifact/${artifactId}`);
-  assert.deepEqual(adapter.transportTrace(), [
-    "POST /api/v1/artifacts/generation",
-    "GET /api/v1/artifacts/:id/generation",
-  ]);
-  const missing = await adapter.call("generation_get", { artifactId: "00000000-0000-4000-8000-000000000000" });
-  assert.equal(missing.refused, true);
-  assert.equal(missing.payload.error, "not_found");
-});

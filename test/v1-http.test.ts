@@ -53,7 +53,11 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
   ]) {
     assert.equal(requiredScope("GET", path), "artifacts:read", path);
   }
-  assert.equal(requiredScope("PUT", "/api/artifacts/11111111-1111-4111-8111-111111111111/document"), "artifacts:write");
+  assert.equal(
+    requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/document/apply"),
+    "artifacts:write",
+  );
+  assert.equal(requiredScope("PUT", "/api/artifacts/11111111-1111-4111-8111-111111111111/document"), null);
   assert.equal(
     requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/revisions/r1/restore"),
     "artifacts:write",

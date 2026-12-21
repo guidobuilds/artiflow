@@ -111,13 +111,13 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "wrong_kind",
     meaning: "The artifact's kind does not take this tool.",
-    when: "A document tool met a Page or a Design, a scene tool met a markdown document, or a creation named a kind its write mode cannot serve.",
+    when: "A tool met an artifact of another kind, or a creation named a kind its write mode cannot serve.",
     fix: "Use the tool family that kind owns, or create the artifact with the kind this work needs.",
   },
   {
     code: "not_valid_utf8_markdown",
-    meaning: "The stored bytes cannot be a markdown document.",
-    when: "The decoded bytes of a markdown artifact are not valid UTF-8.",
+    meaning: "The stored bytes are not valid UTF-8.",
+    when: "The decoded bytes are not valid UTF-8.",
     fix: "Read it with artifact_get and treat the bytes as opaque; do not patch it as a document.",
   },
   {
@@ -135,8 +135,8 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "expectation_mismatch",
     meaning: "An expect guard did not match the live lines.",
-    when: "artifact_edit_lines expected bytes at a line that the document no longer holds.",
-    fix: "Read those lines with artifact_get_markdown and rebuild the operation on what it answers.",
+    when: "A guarded operation expected content the document no longer holds.",
+    fix: "Read the current document with document_read and rebuild the operation on what it answers.",
   },
   {
     code: "invalid_operation",
@@ -375,7 +375,7 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "unsupported_anchor_kind",
     meaning: "This artifact kind does not accept that anchor kind.",
-    when: "A comment used an anchor the kind does not address: a markdown document takes text-range, block or doc, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
+    when: "A comment used an anchor the kind does not address: a Doc takes doc, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
     fix: "Send the anchor kinds this artifact kind accepts, and the fields the one you picked requires.",
   },
   {
@@ -483,8 +483,8 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "generation_kind_mismatch",
     meaning: "The delivery tool does not match the session kind.",
-    when: "document_apply met a canvas session, or scene_apply met a markdown session.",
-    fix: "Use document_apply with replace_block for a markdown session, or scene_apply with add_frame for a canvas session.",
+    when: "document_apply met a canvas session, or scene_apply met a Doc session.",
+    fix: "Use document_apply with replace_markdown or replace_node for a Doc session, or scene_apply with add_frame for a canvas session.",
   },
   {
     code: "generation_not_active",
@@ -526,14 +526,14 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     code: "edit_not_announced",
     meaning:
       "A later phase will require announcing an edit before its batch lands, so the person sees the agent presence inside the artifact first.",
-    when: "Reserved for the phase that turns edit announcements into a requirement; in v1 a write without an announcement still applies and only answers the notice edit_unannounced.",
+    when: "A write arrived without a prior edit announcement; it still applies and only answers the notice edit_unannounced.",
     fix: "Call artifact_edit_announce with the target you are about to change, then resend the same batch while that announcement is active.",
   },
   {
     code: "version_mismatch",
     meaning: "This tool expects another document format version.",
-    when: "A Docs tool met a v1 draft or revision, or a v1 tool met a v2 draft; expectedFormatVersion and actualFormatVersion name both sides.",
-    fix: "Use the tool family matching the version: v1 document tools for format 1 and document_read/document_apply for format 2. Nothing was changed.",
+    when: "A Docs tool met a stored draft or revision whose formatVersion is not 2.",
+    fix: "Use document_read and document_apply with a format 2 Doc; legacy data is not converted or read through these tools. Nothing was changed.",
   },
   {
     code: "unsupported_document_version",
@@ -584,13 +584,13 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     fix: "Send non-empty Markdown that represents the blocks you want, or use delete_node to remove a node.",
   },
   {
-    code: "doc__write_transport_required",
+    code: "doc_write_transport_required",
     meaning: "Docs writes need an authorized room transport, and this instance has none configured.",
     when: "document_apply ran without the injected authorized transport that serializes writers per room.",
-    fix: "Do not write through another path: report that Docs writes are not enabled on this instance yet, and keep v1 tools for format 1 documents.",
+    fix: "Do not write through another path: report that Docs writes are not enabled on this instance yet and nothing was changed.",
   },
   {
-    code: "doc__backend_unavailable",
+    code: "doc_backend_unavailable",
     meaning: "This instance did not wire the Docs read backend.",
     when: "document_read was called on an artifact tool server built without the Docs read port.",
     fix: "Report that Docs reads are unavailable on this deployment; no argument changes that.",

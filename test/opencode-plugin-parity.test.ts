@@ -277,8 +277,6 @@ test("add_comment advertises the shared anchor union instead of a local copy", (
     oneOf.map((entry) => entry.properties?.kind?.const),
     [
       "doc",
-      "doc",
-      "block",
       "element",
       "page-point",
       "board-point",
@@ -376,3 +374,63 @@ for (const [name, operation, input, reply, scope] of dispatchCases)
     );
     assert.deepEqual(h.events, []);
   });
+
+
+test("generation_start without kind asks the instance for the default Doc and write_file refuses .md", async () => {
+  const { sent, request } = transport([
+    () =>
+      Response.json({
+        artifactId: "a",
+        sessionId: "s",
+        kind: "doc",
+        status: "active",
+        progressSeq: 0,
+        shareableSeq: 0,
+        reservations: [],
+        draftSeq: 0,
+      }),
+  ]);
+  const api = apiOf(request);
+  const started = await api.generationStart({ title: "Notas", idempotencyKey: "key-1" });
+  assert.equal(started.kind, "doc");
+  assert.deepEqual(sent[0]?.body, { title: "Notas", idempotencyKey: "key-1" });
+  const startedWithKind = await apiOf(transport([() => Response.json({ kind: "canvas" })]).request).generationStart({
+    title: "Diseño",
+    kind: "canvas",
+    idempotencyKey: "key-2",
+  });
+  assert.equal(startedWithKind.kind, "canvas");
+});
+
+test("write_file refuses a Doc file without dispatching a write and names the document path", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { executeArtifactTool } = await import("@artiflow/plugin-core/tools");
+  const directory = mkdtempSync(join(tmpdir(), "artiflow-write-file-"));
+  try {
+    const path = join(directory, "notes.md");
+    writeFileSync(path, "# Notas\n");
+    const result = await executeArtifactTool(
+      "write_file",
+      { path, title: "Notas" },
+      { sessionID: "s", signal: new AbortController().signal },
+      {
+        api: async () => {
+          throw new Error("write_file must not dispatch a Doc write");
+        },
+      },
+      {
+        record: async () => undefined,
+      } as never,
+    );
+    const body = JSON.parse(result.content) as { error: string; message: string; hint: string };
+    assert.equal(body.error, "wrong_kind");
+    assert.equal(body.message, "document_kind_requires_document_tools");
+    assert.match(body.hint, /generation_start/);
+    assert.match(body.hint, /document_apply/);
+    assert.match(body.hint, /exchange projection/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

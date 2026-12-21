@@ -130,26 +130,26 @@ export const docAnchorSchema = z
   .superRefine((value, ctx) => {
     if (value.targetKind === "text") {
       if (value.start === undefined || value.end === undefined || value.start >= value.end)
-        ctx.addIssue({ code: "custom", message: "doc__text_range_required", path: ["start"] });
+        ctx.addIssue({ code: "custom", message: "doc_text_range_required", path: ["start"] });
       if (value.quotedText === "")
-        ctx.addIssue({ code: "custom", message: "doc__quote_required", path: ["quotedText"] });
+        ctx.addIssue({ code: "custom", message: "doc_quote_required", path: ["quotedText"] });
     }
     if (value.targetKind === "line") {
-      if (value.line === undefined) ctx.addIssue({ code: "custom", message: "doc__line_required", path: ["line"] });
+      if (value.line === undefined) ctx.addIssue({ code: "custom", message: "doc_line_required", path: ["line"] });
       if (
         value.start !== undefined &&
         value.end !== undefined &&
         (value.start >= value.end || !Number.isInteger(value.start) || !Number.isInteger(value.end))
       )
-        ctx.addIssue({ code: "custom", message: "doc__line_range_required", path: ["start"] });
+        ctx.addIssue({ code: "custom", message: "doc_line_range_required", path: ["start"] });
       if (value.quotedText === "")
-        ctx.addIssue({ code: "custom", message: "doc__quote_required", path: ["quotedText"] });
+        ctx.addIssue({ code: "custom", message: "doc_quote_required", path: ["quotedText"] });
     }
     if (value.region !== undefined) {
       if (value.region.width <= 0 || value.region.height <= 0)
-        ctx.addIssue({ code: "custom", message: "doc__region_size_required", path: ["region"] });
+        ctx.addIssue({ code: "custom", message: "doc_region_size_required", path: ["region"] });
       if (value.region.x + value.region.width > 1.000001 || value.region.y + value.region.height > 1.000001)
-        ctx.addIssue({ code: "custom", message: "doc__region_outside_image", path: ["region"] });
+        ctx.addIssue({ code: "custom", message: "doc_region_outside_image", path: ["region"] });
     }
   });
 export type DocAnchorWire = z.infer<typeof docAnchorSchema>;

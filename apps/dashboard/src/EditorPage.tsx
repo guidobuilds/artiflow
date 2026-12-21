@@ -66,7 +66,12 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     failure === null || !particular
       ? ""
       : failure.code === "wrong_kind"
-        ? "HTML artifacts use the viewer, not the document editor."
+        ? detail?.kind === "html"
+          ? "HTML artifacts use the viewer, not the document editor."
+          : detail?.kind === "canvas" || detail?.kind === "deck"
+            ? "Designs and decks use their own viewer, not the document editor."
+            : "This is a legacy Markdown document from an earlier version. It is kept unchanged and cannot be opened in this editor."
+
         : failure.code === "unsupported_document_version"
           ? "This document uses a format this editor cannot read safely."
           : failure.code === "version_mismatch"

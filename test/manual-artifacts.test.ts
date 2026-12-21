@@ -10,6 +10,7 @@ import {
   manualArtifactTitle,
 } from "../packages/domain/src/manual-artifacts.ts";
 import { BLANK_ARTBOARD_HTML, readScene } from "../packages/domain/src/scene.ts";
+import { validateDocState } from "@artiflow/domain/doc";
 
 const ids = (...values: string[]): (() => string) => {
   let next = 0;
@@ -34,7 +35,15 @@ test("a manual document starts with the untitled heading as its body", () => {
   assert.equal(starter.kind, "doc");
   assert.equal(starter.title, "Untitled document");
   assert.ok(starter.bytes.length > 0);
-  assert.equal(decoder.decode(starter.bytes), "# Untitled document\n");
+  const state = validateDocState(JSON.parse(decoder.decode(starter.bytes)), { tabId: "main" });
+  assert.equal(state.ok, true);
+  if (!state.ok) return;
+  const heading = state.value.doc.content.find((node) => node.type === "heading");
+  assert.ok(heading);
+  assert.equal(
+    (heading.content ?? []).map((node) => ("text" in node ? node.text : "")).join(""),
+    "Untitled document",
+  );
 });
 
 test("a manual design starts as one page holding one blank fixed artboard", () => {

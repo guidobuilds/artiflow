@@ -143,7 +143,7 @@ test("the share dialog and the comment column query by artifact and invalidate a
     "a disabled query is empty, not loading",
   );
   assert.doesNotMatch(column, /listComments\(/);
-  const comments = source("../apps/dashboard/src/components/comments/markdown-comments.tsx");
+  const comments = source("../apps/dashboard/src/document/doc-comments.tsx");
   assert.match(comments, /useArtifactComments\(\{/, "the column takes its data from the hook, not its own query");
   assert.doesNotMatch(comments, /commentsQuery\(|invalidateComments\(/, "one cache entry, one invalidation site");
 });

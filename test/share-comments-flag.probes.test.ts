@@ -18,9 +18,20 @@ const TOKEN = "a".repeat(43);
 const ARTIFACT = "artifact-one";
 const VIEWER = "user-one";
 const REVISION = "55555555-5555-4555-8555-555555555555";
-const SOURCE = "# Title\n\nthe anchored sentence here\n";
+const DOC_SOURCE = JSON.stringify({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      { type: "heading", attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 }, content: [{ type: "text", text: "Title" }] },
+      { type: "paragraph", attrs: { nodeId: "n_00000000000000000000000000000002" }, content: [{ type: "text", text: "the anchored sentence here" }] },
+    ],
+  },
+});
 const HTML = "<!doctype html><p>body</p>";
-const KIND_SOURCE = new TextEncoder().encode(SOURCE);
+const DOC_BYTES = new TextEncoder().encode(DOC_SOURCE);
 const SCENE: Scene = {
   formatVersion: SCENE_FORMAT_VERSION,
   pages: [FIXTURE_PAGE],
@@ -62,13 +73,12 @@ const chainOf = (read: () => unknown[]): Chain => {
 };
 
 const sceneAnchor = { kind: "board-point", boardId: "home", nodeId: "n1", x: 0.5, y: 0.5 };
-const textRange = {
-  kind: "text-range",
-  startLine: 3,
-  startCol: 1,
-  endLine: 3,
-  endCol: 24,
-  quotedText: "the anchored sentence",
+const docAnchor = {
+  kind: "doc",
+  tabId: "main",
+  nodeId: "n_00000000000000000000000000000002",
+  targetKind: "block",
+  quotedText: "the anchored sentence here",
 };
 const commentRow = (anchor: unknown) => ({
   id: "comment-one",
@@ -87,11 +97,7 @@ const commentRow = (anchor: unknown) => ({
 });
 
 const bytesFor = (kind: string): Uint8Array =>
-  kind === "markdown"
-    ? KIND_SOURCE
-    : kind === "html"
-      ? new TextEncoder().encode(HTML)
-      : new TextEncoder().encode(canonicalScene(SCENE));
+  kind === "doc" ? DOC_BYTES : kind === "html" ? new TextEncoder().encode(HTML) : new TextEncoder().encode(canonicalScene(SCENE));
 
 type Page = { status: number; body: string; json: Record<string, unknown> | null; robots: string | null };
 
@@ -112,7 +118,7 @@ const sharePage = async (kind: string, showComments: boolean, query = ""): Promi
         from: (table: unknown) =>
           chainOf(() => {
             if (table === artifactPublicLinks) return [link];
-            if (table === artifactComments) return [commentRow(kind === "markdown" ? textRange : sceneAnchor)];
+            if (table === artifactComments) return [commentRow(kind === "doc" ? docAnchor : sceneAnchor)];
             return [];
           }),
       }),
@@ -148,10 +154,10 @@ const ships = (page: string) => ({
   available: page.includes("comments-available"),
 });
 
-const mountsMargin = (kind: string): boolean => kind === "html" || kind === "markdown";
+const mountsMargin = (kind: string): boolean => kind === "html" || kind === "doc";
 
 test("every kind crossed with the link option: the meta flag is exactly what the page ships", async () => {
-  for (const kind of ["html", "markdown", "canvas", "deck"]) {
+  for (const kind of ["html", "doc", "canvas", "deck"]) {
     for (const showComments of [false, true]) {
       const meta = await sharePage(kind, showComments, "?meta=1");
       const page = await sharePage(kind, showComments);
@@ -272,8 +278,8 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
       bearerVerifier: async (request, handler) => handler(request, { userId: VIEWER, scopes: ["artifacts:read"] }),
     }),
   );
-  const bearer = kind !== "markdown";
-  const query = kind === "markdown" ? "?view=canvas" : kind === "html" ? "" : "?embed=1";
+  const bearer = true;
+  const query = kind === "html" ? "" : "?embed=1";
   const response = await app.request(`/artifact/${ARTIFACT}${query}`, {
     headers: bearer ? { authorization: "Bearer one" } : { cookie: "s=1" },
   });
@@ -281,7 +287,7 @@ const ownerPageFor = async (kind: string): Promise<{ status: number; page: strin
 };
 
 test("the owner meta route is unchanged and carries no comments flag", async () => {
-  const bytes = KIND_SOURCE;
+  const bytes = DOC_BYTES;
   const artifact = {
     id: ARTIFACT,
     title: "T",

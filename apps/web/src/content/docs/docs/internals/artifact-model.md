@@ -47,7 +47,7 @@ and restoring an old version inserts the old bytes as a new row.
 | `artifactId`       | The artifact this revision belongs to.                                                                                            |
 | `tabId`            | The document tab, defaulting to `main`. A Design and a Deck use the main tab.                                                     |
 | `revision`         | The revision number within the artifact and tab.                                                                                  |
-| `formatVersion`    | The content format version: 1 for a legacy Markdown draft, 2 for Docs (`DOCUMENT_FORMAT_VERSION` and `DOC_V2_FORMAT_VERSION`). |
+| `formatVersion`    | The content format version: 2 for structured Docs (`DOCUMENT_FORMAT_VERSION`). |
 | `seqFrom`, `seqTo` | The operation sequence range a frozen snapshot covers.                                                                            |
 | `sizeBytes`        | The stored byte count, capped at `MAX_ARTIFACT_BYTES`.                                                                            |
 | `sha256`           | Lowercase hex SHA-256 of the bytes. A check constraint enforces the shape.                                                        |

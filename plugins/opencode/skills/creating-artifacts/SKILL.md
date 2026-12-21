@@ -1,13 +1,13 @@
 ---
 name: creating-artifacts
-description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artiflow_* tool — it says when to open a Page, a Design (canvas or deck) or a markdown document, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
+description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artiflow_* tool — it says when to open a Page, a Design (canvas or deck) or a Doc, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
 ---
 
 # Creating Artiflow artifacts
 
 Generated from `skills/creating-artifacts/SKILL.md` by `bun run skills:build`; edit the canonical skill, never this file.
 
-Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_apply`, `artiflow_document_v2_read`, `artiflow_document_v2_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
+Native tools served by the OpenCode plugin: `artiflow_get`, `artiflow_list_comments`, `artiflow_resolve_link`, `artiflow_write`, `artiflow_write_file`, `artiflow_generation_start`, `artiflow_generation_get`, `artiflow_generation_update`, `artiflow_document_read`, `artiflow_document_apply`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read`, `artiflow_scene_apply`, `artiflow_howto`, `artiflow_viewer_url`.
 
 Use these names only; tool names from other harnesses do not exist here.
 
@@ -26,7 +26,7 @@ before the first write of that kind instead of guessing a shape, a cap or a refu
   layout, side by side in a canvas space the person can look at and comment on.
 - **Deck** (`kind: "deck"`) — the same scene as a Design, presented one slide at a time, when the
   person needs to walk through it in order.
-- **Document** (`kind: "markdown"`) — prose the person reads, edits and comments on, where the text
+- **Doc** (`kind: "doc"`) — prose the person reads, edits and comments on, where the text
   keeps moving after the first draft.
 
 The request usually names what it wants. When it does not, pick the one that fits and name the other
@@ -39,7 +39,7 @@ so the person can ask for it instead, and say which one you opened.
 | Page            | `artifacts`                                                                                                       |
 | Design (canvas) | `progressive` and `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components |
 | Deck            | `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components                   |
-| Document        | `progressive` and `documents`; add `structured-docs` for a Docs v2 draft and `comments` before touching a thread  |
+| Doc             | `progressive`, `structured-docs` and `comments` before touching a thread                                          |
 
 ## Opening the new progressive link
 
@@ -63,46 +63,43 @@ calls that return a link do not ask you to open it.
 The Design flow has its own skill: load [`designing-artifacts`](../designing-artifacts/SKILL.md) before
 creating or changing a Design or a deck, and it carries the steps from the first scene to the handoff.
 
-## A markdown document, in order
+## A Doc, in order
 
-1. Read `howto` topic `progressive` and `documents`, and `comments` before you answer a thread.
-2. A new document starts with the progressive flow as soon as the title and kind are known, before
-   drafting, researching or waiting for a plan: `artiflow_generation_start` with `title`, kind
-   `"markdown"` and the required `idempotencyKey`. Omit `outline` while the sections are unknown
-   (never `[]`); append reservations later with `artiflow_generation_update`, and deliver each
-   section as soon as it is ready through `artiflow_document_apply` on the same artifact, closing on the last
-   batch. Never hold ready sections back for one giant final batch.
-3. Deliver a pending section by replacing its pending block with `artiflow_document_apply` `replace_block`,
-   carrying `generation: { sessionId, nextIntent?, close? }` in the same batch. Leave delivered
-   content and the person's edits alone, and omit withdrawn reservations without recreating them.
-4. Existing documents, imports and legacy revisions are edited outside the flow: outline the
-   document, guard block edits with the hash or revision you read, publish what changed, and read the
-   outline when you need to find a block again. A Docs v2 format 2 draft is read and changed with
-   `artiflow_document_v2_read` and `artiflow_document_v2_apply` after reading `howto` topic `structured-docs`.
-   Markdown is the exchange projection. A format 1 legacy draft keeps the tools above; neither
-   format converts silently.
-5. Change existing text by block or by line, never by re-uploading the whole document: guarded block
-   operations for structure and content, or `artiflow_get_markdown` and `artiflow_edit_lines` for a
-   line patch.
+1. Read `howto` topics `progressive`, `structured-docs` and `comments` before you answer a thread.
+2. A new Doc starts with the progressive flow as soon as the title and kind are known, before
+   drafting, researching or waiting for a plan: `artiflow_generation_start` with `title`, kind `"doc"`
+   and the required `idempotencyKey`. Omit `outline` while the sections are unknown (never `[]`);
+   append reservations later with `artiflow_generation_update`, and deliver each section as soon as it
+   is ready through `artiflow_document_apply` on the same artifact, closing on the last batch. Never hold ready
+   sections back for one giant final batch.
+3. Deliver a pending section by replacing its reserved node with `artiflow_document_apply` `replace_markdown` or
+   `replace_node`, carrying `generation: { sessionId, nextIntent?, close? }` in the same batch. Leave
+   delivered content and the person's edits alone, and omit withdrawn reservations without recreating
+   them.
+4. A Doc is one format 2 tree of typed blocks with `n_` node ids; there is no legacy format or fallback.
+   Read it with `artiflow_document_read` (outline, nodes, section, range or the explicit Markdown projection) and
+   change it with `artiflow_document_apply` guarded by the subtree guards or sequence you read. Markdown is only
+   the exchange projection.
+5. Change existing text by guarded node operations, never by re-uploading the whole document. Use
+   `artiflow_document_apply` with `insert_markdown`/`replace_markdown` for Markdown snippets or granular ops for
+   structure and attributes, and read the outline again when you need a node id.
 6. When the person did not ask you to change the text, propose the edit instead of applying it.
 
 ## A progressive Doc or Design
 
-A new Doc (`"markdown"`) and a new Design (`"canvas"`) are created this way whatever their size,
-never with a whole-document write (`artiflow_write`)
-or a first-scene write as the normal path; those remain for Pages, decks, imports and legacy
-whole-document revisions. Read `howto` topic `progressive` before the first call.
+A new Doc (`"doc"`) and a new Design (`"canvas"`) are created this way whatever their size,
+never with a whole-document write (`artiflow_write`) or a first-scene write as the normal path; those
+remain for Pages, decks and imports. Read `howto` topic `progressive` before the first call.
 
 1. Start first with one call as soon as title and kind are known, before drafting, researching or
-   waiting for a plan: `artiflow_generation_start` with the title, the kind (`"markdown"` or
-   `"canvas"`) and the required `idempotencyKey`; include an `outline` of labels only when they are
+   waiting for a plan: `artiflow_generation_start` with the title, the kind (`"doc"` or `"canvas"`) and the required `idempotencyKey`; include an `outline` of labels only when they are
    already known (omit it if unknown, never `[]`). Keep the `artifactId`, `sessionId` and `draftSeq`
    it answers; its link is handled as "Opening the new progressive link" says.
 2. Grow the plan as you learn it with `artiflow_generation_update` (`append`) when sections or
    screens were not known at the start. A batch may carry one ready reservation or several that are
    ready together (for example 1+2+1), with `nextIntent` and `close` travelling in the same batch;
    no control call per section is needed. Never hold ready content back for one giant final batch.
-3. Deliver each section with `artiflow_document_apply` (replacing the reservation's placeholder block) or each
+3. Deliver each section with `artiflow_document_apply` (replacing the reservation's placeholder node) or each
    screen with `artiflow_scene_apply` (adding the reservation's frame, as the Design skill describes) on the
    same artifact, as soon as it is ready. Close on the last batch with `close: true`.
 4. Respect the person's edits and delivered content: never rewrite, watch or restore what was
@@ -111,6 +108,10 @@ whole-document revisions. Read `howto` topic `progressive` before the first call
    a reply was lost or the plan needs reconciliation.
 
 Creating a new Doc or Design already shows the person the Agent cursor and a subtle blink inside the artifact: pending reservations, the active intent and each delivered section or screen carry that visual language without prose labels. Say in one line in the chat what you added; that line accompanies the visual signal and never replaces it.
+
+## Announcing a write
+
+Before changing an existing Doc or Design, announce where you are about to write so the person sees the Agent cursor and a subtle blink inside it, with the one-line chat message that accompanies the visual announcement and never replaces it.
 
 ## The rules that keep it honest
 

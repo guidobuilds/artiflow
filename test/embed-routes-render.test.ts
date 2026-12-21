@@ -167,7 +167,19 @@ const answer = async (route: Route, url: URL, fixture: Fixture | undefined): Pro
         kind: "doc",
         revisionId: REVISION,
         revisionNumber: 2,
-        text: "# Embed body",
+        formatVersion: 2,
+        schemaVersion: 1,
+        doc: {
+          type: "doc",
+          attrs: { schemaVersion: 1 },
+          content: [
+            {
+              type: "paragraph",
+              attrs: { nodeId: "n_00000000000000000000000000000001" },
+              content: [{ type: "text", text: "Embed body" }],
+            },
+          ],
+        },
         seq: 5,
         publishedSeq: 5,
       });

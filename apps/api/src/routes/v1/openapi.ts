@@ -521,10 +521,10 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "getArtifactDocument",
         summary: "Read a document",
         description:
-          "Returns the draft of a markdown artifact (format 1 text or the format 2 structured tree), or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
+          "Returns the format 2 structured draft of a Doc artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
         tags: ["Revisions and bytes"],
         parameters: [
-          queryParameter("tabId", "Tab to read. Defaults to main; markdown artifacts only."),
+          queryParameter("tabId", "Tab to read. Defaults to main; Docs only."),
           queryParameter("revision", "Published revision id to read instead of the live draft."),
         ],
         responses: {
@@ -646,7 +646,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "startGeneration",
         summary: "Start a progressive generation session",
         description:
-          "Creates a markdown document or canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. kind defaults to markdown and outline creates placeholder blocks or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
+          "Creates a Doc (kind doc, the default) or a Design canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. outline creates placeholder Doc nodes or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
         tags: ["Generation"],
         body: {
           schema: "GenerationStartRequest",
@@ -755,7 +755,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "readDocDraft",
         summary: "Read a Docs draft selectively",
         description:
-          "Reads a format 2 document draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A v1 draft refuses with version_mismatch and an unknown version with unsupported_document_version.",
+          "Reads a format 2 Doc draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A stored draft whose formatVersion is not 2 refuses with version_mismatch.",
         tags: ["Revisions and bytes"],
         parameters: [
           queryParameter("tabId", "Tab id to read. Defaults to main."),
@@ -947,7 +947,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "applyDocOperations",
         summary: "Apply granular Docs operations",
         description:
-          "Applies one atomic batch of granular Docs operations under baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc__write_transport_required and writes nothing.",
+          "Applies one atomic batch of granular Docs operations under baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc_write_transport_required and writes nothing.",
         tags: ["Revisions and bytes"],
         body: {
           schema: "DocApplyRequest",

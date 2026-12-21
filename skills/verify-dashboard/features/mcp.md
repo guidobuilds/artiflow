@@ -18,7 +18,7 @@ directly instead of through Playwright.
 - `mcp-rename` renames an artifact without creating a revision.
 - `mcp-doc-read` reads a format 2 Docs draft by tab, section, node ids, range, pagination and
   guards, or requests the explicit Markdown projection with its declared losses.
-- `mcp-doc-version` refuses a format 1 draft with `version_mismatch` and keeps v1 tools on v1.
+- `mcp-doc-refusal` refuses an unknown Doc node with `not_found/node_not_found`.
 - `mcp-doc-write` applies a partial `set_attrs` to the synthetic format 2 draft through the
   authorized room transport, advances `seq` once and replays the same key without writing again.
 - `mcp-doc-write-guard` refuses `document_apply` with
@@ -56,13 +56,13 @@ Preconditions:
   resource. The command prints one access token and stores the OAuth client per resource and origin in
   `.runtime/verify/oauth.json`.
 - **Tool list.** Run `node scripts/verify-dashboard.mjs mcp list`. The names include `artifact_get`,
-  `artifact_update_metadata`, `document_query`, `howto` and `scene_apply`.
+  `artifact_update_metadata`, `document_read`, `document_apply`, `howto` and `scene_apply`.
 - **Rules.** Run `node scripts/verify-dashboard.mjs mcp call howto --args '{}'` for the topic list,
   and `node scripts/verify-dashboard.mjs mcp call howto --args '{"topic":"workflow"}'` for the flow
   rules.
 - **Read metadata.** Run
   `node scripts/verify-dashboard.mjs mcp call artifact_get --args '{"artifactId":"<Scratch doc id>","metadataOnly":true}'`.
-  The reply carries `kind: "markdown"` and `title: "Scratch doc"`.
+  The reply carries `kind: "doc"` and `title: "Scratch doc"`.
 - **Rename and restore.** Run
   `node scripts/verify-dashboard.mjs mcp call artifact_update_metadata --args '{"artifactId":"<Scratch doc id>","title":"Scratch doc (mcp proof)"}'`,
   read it back with `artifact_get`, then rename it back to `Scratch doc`. Both calls answer with the
@@ -84,11 +84,9 @@ Preconditions:
   objects. Run it again with `{"artifactId":"<id>","mode":"nodes","section":"Details"}` and expect
   entries beginning at heading `Details`, and with `mode: "markdown"` and expect `markdown` plus a
   non-empty `losses` array because the fixture contains a math block.
-- **Docs version refusal.** Run
-  `node scripts/verify-dashboard.mjs mcp call document_read --args '{"artifactId":"<Scratch doc id>"}'`.
-  The reply is `validation` / `version_mismatch` with `expectedFormatVersion: 2` and
-  `actualFormatVersion: 1`, never silently converted Markdown. The v1 `document_read` call on
-  `Scratch doc` still answers its block index.
+- **Docs refusal.** Run
+  `node scripts/verify-dashboard.mjs mcp call document_read --args '{"artifactId":"<Scratch doc id>","mode":"nodes","nodeIds":["n_00000000000000000000000000000000"]}'`.
+  The reply is `not_found` / `node_not_found` and never silently converts or degrades the draft.
 - **Docs write and replay.** Run
   `node scripts/verify-dashboard.mjs mcp call document_apply --args '{"artifactId":"<Synthetic Docs id>","baseSeq":0,"idempotencyKey":"verify-doc-1","ops":[{"op":"set_attrs","node":{"nodeId":"n_00000000000000000000000000000001"},"attrs":{"level":2}}]}'`.
   On the default instance the reply carries `formatVersion: 2`, `replayed: false`, `appliedOps: 1`,

@@ -96,7 +96,7 @@ export const emptyGenerationLiveSnapshot = (): GenerationLiveSnapshot => ({
   announcement: null,
 });
 
-const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable => {
+const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable | null => {
   if (session.kind === "doc") {
     if (isShareableDoc(session.shareable)) {
       const view = session.shareable;
@@ -112,6 +112,7 @@ const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable 
       blocks: view.blocks.map((row: ShareableBlock) => ({ ...row })),
     };
   }
+  if (session.kind !== "canvas") return null;
   const view = session.shareable as ShareableScene;
   return {
     kind: "canvas",
@@ -120,7 +121,7 @@ const shareableOf = (session: GenerationSessionRecord): GenerationLiveShareable 
   };
 };
 
-const publicShareableOf = (session: GenerationSessionRecord): GenerationLiveShareable => {
+const publicShareableOf = (session: GenerationSessionRecord): GenerationLiveShareable | null => {
   if (session.kind === "doc") {
     if (isShareableDoc(session.shareable)) {
       const view = session.shareable;
@@ -140,6 +141,7 @@ const publicShareableOf = (session: GenerationSessionRecord): GenerationLiveShar
       blocks: view.blocks.filter((row) => row.kind !== "pending").map((row) => ({ ...row })),
     };
   }
+  if (session.kind !== "canvas") return null;
   const view = session.shareable as ShareableScene;
   const excluded = new Set(
     session.reservations

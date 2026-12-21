@@ -147,7 +147,7 @@ const resolveStoredVersion = async (input: {
   if (typeof input.store.getDocVersion !== "function")
     return {
       ok: false,
-      refusal: { error: "error", message: "doc__history_unavailable", artifactId: input.artifactId },
+      refusal: { error: "error", message: "doc_history_unavailable", artifactId: input.artifactId },
     };
   const rows = await input.store.getDocVersion({ artifactId: input.artifactId, versionId: input.versionId });
   if (rows.length === 0)
@@ -211,7 +211,7 @@ const resolveRevisionVersion = async (input: {
   if (typeof input.store.getDocPublishedRevision !== "function")
     return {
       ok: false,
-      refusal: { error: "error", message: "doc__history_unavailable", artifactId: input.artifactId },
+      refusal: { error: "error", message: "doc_history_unavailable", artifactId: input.artifactId },
     };
   const detail = await input.store.getDocPublishedRevision({ artifactId: input.artifactId, revisionId });
   if (detail === null)
@@ -565,7 +565,7 @@ export function createDocHistoryHandlers(input: DocHistoryHandlersInput): DocHis
         ok: false,
         refusal: {
           error: "unavailable",
-          message: "doc__write_transport_required",
+          message: "doc_write_transport_required",
           artifactId: tool.artifactId,
         },
       };

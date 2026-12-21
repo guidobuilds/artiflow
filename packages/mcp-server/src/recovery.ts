@@ -59,27 +59,8 @@ export const recoveryFor = (
     return undefined;
   }
   if (tool === "document_apply") {
-    if (named(SEQUENCE_REFUSALS)) return recovery("document_outline", tabbed(request), SEQUENCE_RECOVERY_STEP);
-    if (is("stale_block"))
-      return recovery(
-        "document_read",
-        request.blockId === undefined ? tabbed(request) : { ...tabbed(request), blockIds: [request.blockId] },
-        STALE_BLOCK_RECOVERY_STEP,
-      );
-    if (is("unknown_block"))
-      return recovery(
-        "document_query",
-        {
-          ...tabbed(request),
-          ...(request.searchText === undefined ? {} : { text: request.searchText }),
-        },
-        UNKNOWN_BLOCK_RECOVERY_STEP,
-      );
-    return undefined;
-  }
-  if (tool === "document_apply") {
     if (named(SEQUENCE_REFUSALS)) return recovery("document_read", tabbed(request), SEQUENCE_RECOVERY_STEP);
-    if (is("node_not_found") || is("guard_mismatch"))
+    if (is("node_not_found") || is("guard_mismatch") || is("stale_block"))
       return recovery(
         "document_read",
         tabbed(request),

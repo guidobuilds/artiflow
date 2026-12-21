@@ -517,8 +517,8 @@ test(
             assert.equal(refusedResponse.status, 503);
             const refusedBody = (await refusedResponse.json()) as Record<string, unknown>;
             assert.equal(refusedBody.error, "unavailable");
-            assert.equal(refusedBody.message, "doc__write_transport_required");
-            assert.equal(refusedBody.guide, "refusal.doc__write_transport_required");
+            assert.equal(refusedBody.message, "doc_write_transport_required");
+            assert.equal(refusedBody.guide, "refusal.doc_write_transport_required");
 
             const versionResponse = await routeWithWrite.request(
               `/api/artifacts/${artifactId}/document/read?tabId=legacy`,

@@ -30,7 +30,7 @@ export const generationOutlineEntrySchema = z.object({
 
 export const generationStartInputSchema = z.object({
   title: z.string().min(1).max(200),
-  kind: z.enum(["doc", "canvas"]).optional(),
+  kind: z.enum(["doc", "canvas"]).default("doc"),
   outline: z.array(generationOutlineEntrySchema).max(100).optional(),
   idempotencyKey: z.string().min(1).max(200),
 });

@@ -308,7 +308,7 @@ export function createDocSuggestionHandlers(input: DocSuggestionHandlersInput): 
       typeof store.readDocSuggestionDecision !== "function" ||
       typeof store.commitDocSuggestionDecision !== "function"
     )
-      return refusals.validation("doc__suggestions_unavailable", artifactId);
+      return refusals.validation("doc_suggestions_unavailable", artifactId);
     return null;
   };
 
@@ -536,7 +536,7 @@ export function createDocSuggestionHandlers(input: DocSuggestionHandlersInput): 
     if (created.status === "not_found")
       return { ok: false, refusal: refusals.notFound("unknown_tab", tool.artifactId, { tabId }) };
     if (created.status !== "created")
-      return { ok: false, refusal: refusals.validation("doc__suggestion_create_failed", tool.artifactId) };
+      return { ok: false, refusal: refusals.validation("doc_suggestion_create_failed", tool.artifactId) };
     const stored = (await store.readDocSuggestion?.(id)) ?? suggestion;
     await input.notifications?.({
       kind: "created",
@@ -800,7 +800,7 @@ export function createDocSuggestionHandlers(input: DocSuggestionHandlersInput): 
               : refusals.notFound("artifact_not_found", tool.artifactId),
         };
       if (outcome.status !== "committed")
-        return { ok: false, refusal: refusals.validation("doc__suggestion_commit_failed", tool.artifactId) };
+        return { ok: false, refusal: refusals.validation("doc_suggestion_commit_failed", tool.artifactId) };
       const rows = await suggestionRowsByIds(store, suggestionIds);
       await input.notifications?.({
         kind: "decided",
@@ -834,7 +834,7 @@ export function createDocSuggestionHandlers(input: DocSuggestionHandlersInput): 
         ok: false,
         refusal: {
           error: "unavailable",
-          message: "doc__write_transport_required",
+          message: "doc_write_transport_required",
           artifactId: tool.artifactId,
           tabId,
         },

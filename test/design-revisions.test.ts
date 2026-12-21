@@ -19,6 +19,7 @@ import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/ed
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { canonicalDocBytes, type DocState } from "@artiflow/domain/doc";
 
 const ORIGIN = "http://127.0.0.1:5173";
 const ARTIFACT = "11111111-1111-4111-8111-111111111111";
@@ -56,6 +57,23 @@ const BEFORE = sceneOf("Checkout A");
 const AFTER = sceneOf("Checkout B");
 const BEFORE_BYTES = new TextEncoder().encode(canonicalScene(BEFORE));
 const AFTER_BYTES = new TextEncoder().encode(canonicalScene(AFTER));
+const docBytes = canonicalDocBytes(
+  JSON.parse(
+    JSON.stringify({
+      formatVersion: 2,
+      kind: "doc",
+      doc: {
+        type: "doc",
+        attrs: { schemaVersion: 1 },
+        content: [
+          { type: "heading", attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 }, content: [{ type: "text", text: "Notes" }] },
+          { type: "paragraph", attrs: { nodeId: "n_00000000000000000000000000000002" }, content: [{ type: "text", text: "One paragraph." }] },
+        ],
+      },
+    }),
+  ) as DocState,
+);
+
 
 type Chain = Promise<unknown[]> & {
   leftJoin: () => Chain;
@@ -476,7 +494,7 @@ test("the compare route redirects to the in-app comparison and keeps its refusal
   );
   assert.equal(unknownFrame.status, 404, "an artboard that either side lacks is not compared");
 
-  const documentPage = worldOf({ kind: "doc", bytes: new TextEncoder().encode("# Notes\n") });
+  const documentPage = worldOf({ kind: "doc", bytes: docBytes });
   const refused = await view(documentPage, `/artifact/${ARTIFACT}/compare?from=${OLD_REVISION}&to=${NEW_REVISION}`);
   assert.equal(refused.status, 302, "a kind without scenes goes to its normal view");
   assert.equal(refused.location, `/edit/${ARTIFACT}`);
@@ -679,8 +697,7 @@ test("only an editor of the design can restore, and only its own revisions", asy
 });
 
 test("an artifact without history or a link keeps exactly the behaviour it had", async () => {
-  const markdownBytes = new TextEncoder().encode("# Notes\n\nOne paragraph.\n");
-  const world = worldOf({ kind: "doc", bytes: markdownBytes, revisionCount: 1 });
+  const world = worldOf({ kind: "doc", bytes: docBytes, revisionCount: 1 });
   world.revisions = world.revisions.slice(0, 1);
 
   const signedIn = await view(world, `/artifact/${ARTIFACT}?view=canvas`);

@@ -140,10 +140,6 @@ export function createApiApp({
     createAuthApp(auth, config, holder.snapshot, () => readPasswordPolicyView(databaseView.db)),
   );
 
-  app.use("/api/artifacts/*/document", async (c, next) => {
-    if (c.req.method !== "PUT") return next();
-    return bodyLimit({ kind: "document-save", limitBytes: MAX_ARTIFACT_BYTES })(c, next);
-  });
   app.use("/api/artifacts/*/scene", async (c, next) => {
     if (c.req.method !== "PUT") return next();
     return bodyLimit({ kind: "document-save", limitBytes: MAX_ARTIFACT_BYTES })(c, next);

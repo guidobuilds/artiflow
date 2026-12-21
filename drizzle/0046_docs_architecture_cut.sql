@@ -85,22 +85,26 @@ ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_sessionId_c
 ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_incarnation_check" TO "documentVersions_incarnation_check";--> statement-breakpoint
 ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_restoredFrom_check" TO "documentVersions_restoredFrom_check";--> statement-breakpoint
 DROP TABLE "documentConversionMaps";--> statement-breakpoint
-UPDATE "artifacts" SET "kind" = 'doc' WHERE "kind" = 'markdown' AND (EXISTS (SELECT 1 FROM "documentDrafts" d WHERE d."artifactId" = "artifacts"."id" AND d."formatVersion" = 2) OR EXISTS (SELECT 1 FROM "artifactRevisions" r WHERE r."artifactId" = "artifacts"."id" AND r."formatVersion" = 2));--> statement-breakpoint
 ALTER TABLE "artifacts" DROP CONSTRAINT "artifacts_kind_check";--> statement-breakpoint
-ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in ('html', 'doc', 'canvas', 'deck', 'markdown'));--> statement-breakpoint
+UPDATE "artifacts" SET "kind" = 'doc' WHERE "kind" = 'markdown' AND (EXISTS (SELECT 1 FROM "documentDrafts" d WHERE d."artifactId" = "artifacts"."id" AND d."formatVersion" = 2) OR EXISTS (SELECT 1 FROM "artifactRevisions" r WHERE r."artifactId" = "artifacts"."id" AND r."formatVersion" = 2));--> statement-breakpoint
+UPDATE "artifacts" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
+ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in ('html', 'doc', 'canvas', 'deck', 'legacy-markdown'));--> statement-breakpoint
 ALTER TABLE "artifactRevisions" ALTER COLUMN "formatVersion" SET DEFAULT 2;--> statement-breakpoint
 ALTER TABLE "documentDrafts" ALTER COLUMN "formatVersion" SET DEFAULT 2;--> statement-breakpoint
 ALTER TABLE "generationSessions" DROP CONSTRAINT "generationSessions_kind_check";--> statement-breakpoint
-ALTER TABLE "generationSessions" ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in ('doc', 'canvas', 'markdown'));--> statement-breakpoint
 ALTER TABLE "generationBatches" DROP CONSTRAINT "generationBatches_kind_check";--> statement-breakpoint
-ALTER TABLE "generationBatches" ADD CONSTRAINT "generationBatches_kind_check" CHECK ("kind" in ('doc', 'canvas', 'markdown'));--> statement-breakpoint
 ALTER TABLE "artifactEditAnnouncements" DROP CONSTRAINT "artifactEditAnnouncements_kind_check";--> statement-breakpoint
-ALTER TABLE "artifactEditAnnouncements" ADD CONSTRAINT "artifactEditAnnouncements_kind_check" CHECK ("kind" in ('doc', 'canvas', 'markdown'));--> statement-breakpoint
-UPDATE "artifactComments" SET "anchor" = jsonb_set("anchor", '{kind}', '"doc"') WHERE "anchor" ->> 'kind' = 'doc-v2';--> statement-breakpoint
+UPDATE "generationSessions" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
+UPDATE "generationBatches" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
+UPDATE "artifactEditAnnouncements" SET "kind" = 'legacy-markdown' WHERE "kind" = 'markdown';--> statement-breakpoint
+ALTER TABLE "generationSessions" ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in ('doc', 'canvas', 'legacy-markdown'));--> statement-breakpoint
+ALTER TABLE "generationBatches" ADD CONSTRAINT "generationBatches_kind_check" CHECK ("kind" in ('doc', 'canvas', 'legacy-markdown'));--> statement-breakpoint
+ALTER TABLE "artifactEditAnnouncements" ADD CONSTRAINT "artifactEditAnnouncements_kind_check" CHECK ("kind" in ('doc', 'canvas', 'legacy-markdown'));--> statement-breakpoint
 ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";--> statement-breakpoint
+UPDATE "artifactComments" SET "anchor" = jsonb_set("anchor", '{kind}', '"doc"') WHERE "anchor" ->> 'kind' = 'doc-v2';--> statement-breakpoint
 ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "documentOperations" DROP CONSTRAINT "documentOperations_ops_log_check";--> statement-breakpoint
 ALTER TABLE "documentOperations" DROP CONSTRAINT "documentOperations_doc_v2_provenance_check";--> statement-breakpoint
 UPDATE "documentOperations" SET "ops" = jsonb_set("ops", '{opFormat}', '"doc"') WHERE jsonb_typeof("ops") = 'object' AND "ops" ->> 'opFormat' = 'doc-v2';--> statement-breakpoint
 ALTER TABLE "documentOperations" ADD CONSTRAINT "documentOperations_ops_log_check" CHECK (jsonb_typeof("ops") = 'array' or (jsonb_typeof("ops") = 'object' and coalesce("ops" ->> 'opFormat', '') = 'doc' and coalesce("ops" ->> 'schemaVersion', '') = '1' and coalesce(jsonb_typeof("ops" -> 'ops'), '') = 'array'));--> statement-breakpoint
-ALTER TABLE "documentOperations" ADD CONSTRAINT "documentOperations_doc__provenance_check" CHECK (not (jsonb_typeof("ops") = 'object' and coalesce("ops" ->> 'opFormat', '') = 'doc') or ("surface" is not null and "transactionId" is not null and "sessionId" is not null and "incarnation" is not null and "payloadDigest" is not null));
+ALTER TABLE "documentOperations" ADD CONSTRAINT "documentOperations_doc_provenance_check" CHECK (not (jsonb_typeof("ops") = 'object' and coalesce("ops" ->> 'opFormat', '') = 'doc') or ("surface" is not null and "transactionId" is not null and "sessionId" is not null and "incarnation" is not null and "payloadDigest" is not null));

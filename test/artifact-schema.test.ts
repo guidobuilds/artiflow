@@ -567,7 +567,7 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentOperations_authorKind_check",
     "documentOperations_result_check",
     "documentOperations_ops_log_check",
-    "documentOperations_doc__provenance_check",
+    "documentOperations_doc_provenance_check",
     "documentOperations_surface_check",
     "documentOperations_transactionId_check",
     "documentOperations_sessionId_check",

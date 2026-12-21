@@ -94,10 +94,10 @@ test("flat v1 write replies record the same association as the legacy envelope",
 
 test("kinds propagate from arguments and file extensions, with old associations unchanged", async () => {
   for (const [input, kind] of [
-    [{ kind: "doc", path: "page.html" }, "markdown"],
+    [{ kind: "doc", path: "page.html" }, "doc"],
     [{ kind: "html" }, "html"],
-    [{ path: "page.MD" }, "markdown"],
-    [{ path: "page.markdown" }, "markdown"],
+    [{ path: "page.MD" }, "doc"],
+    [{ path: "page.markdown" }, "doc"],
     [{ path: "page.txt" }, "html"],
     [{}, undefined],
   ] as const) {

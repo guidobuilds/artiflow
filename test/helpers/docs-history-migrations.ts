@@ -15,7 +15,9 @@ const hasHistoryTablesMigration = (folder: string, entries: readonly JournalEntr
     if (!existsSync(sqlPath)) return false;
     const sql = readFileSync(sqlPath, "utf8");
     return (
-      sql.includes('CREATE TABLE "documentVersions"') && sql.includes('CREATE TABLE "documentProtectionEvents"')
+      (sql.includes('CREATE TABLE "documentVersions"') && sql.includes('CREATE TABLE "documentProtectionEvents"')) ||
+      (sql.includes('CREATE TABLE "documentV2Versions"') &&
+        sql.includes('CREATE TABLE "documentV2ProtectionEvents"'))
     );
   });
 

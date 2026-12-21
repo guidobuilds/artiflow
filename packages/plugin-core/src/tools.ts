@@ -64,6 +64,14 @@ export async function executeArtifactTool(
     if (!Buffer.from(text, "utf8").equals(bytes))
       throw new Error(`Artiflow write_file: file is not valid UTF-8: ${absolute}`);
     const kind = args.kind ?? fileKind(absolute);
+    if (kind === "doc")
+      return {
+        content: JSON.stringify({
+          error: "wrong_kind",
+          message: "document_kind_requires_document_tools",
+          hint: "write_file does not write Docs; start a new Doc with generation_start (kind doc) and deliver its content with document_apply replace_markdown or insert_markdown. Markdown is only the exchange projection.",
+        }),
+      };
     input = { ...args, text, kind };
     name = "write";
   }

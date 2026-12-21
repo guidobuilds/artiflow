@@ -322,7 +322,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
             revisionNumber: row.revisionNumber,
             sha256: row.sha256,
             storageKey: row.storageKey,
-            formatVersion: row.formatVersion ?? 1,
+            formatVersion: row.formatVersion ?? (rendersDoc(row.kind) ? 2 : 1),
             publishedAt: row.updatedAt,
           }
         : {
@@ -346,7 +346,8 @@ export function createLibraryApp(options: LibraryOptions): Hono {
         const formatVersion = parsedVersion.error.formatVersion;
         return failure(409, "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
       }
-      const decoded = readRevisionBytes(read.value.bytes, parsedVersion.value, { tabId: "main" });
+      if (parsedVersion.value !== 2) return failure(409, "version_mismatch", { formatVersion: parsedVersion.value });
+      const decoded = readRevisionBytes(read.value.bytes, 2, { tabId: "main" });
       if (!decoded.ok) return failure(500, "artifact_unavailable");
       const rendered = renderDocReading(decoded.value, { mode: "screen", ...docSpecializedRenderOptions() });
       if (!rendered.ok) return failure(500, "artifact_unavailable");

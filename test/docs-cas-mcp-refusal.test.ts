@@ -60,7 +60,7 @@ type ToolResult = { isError?: boolean; content?: { text?: string }[] };
 
 const callTool = async (
   failure: Failure,
-  name: "artifact_edit_lines" | "artifact_write",
+  name: "artifact_write",
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> => {
   const server = createArtifactTools({
@@ -74,77 +74,6 @@ const callTool = async (
   assert.equal(result.isError, true, "the call is refused");
   return jsonPayloadOf(result);
 };
-
-test("artifact_edit_lines reports the structured draft refusal with version details", async () => {
-  const payload = await callTool(
-    {
-      ok: false,
-      kind: "validation",
-      reason: "version_mismatch",
-      currentRevisionId: REVISION,
-      expectedFormatVersion: 1,
-      actualFormatVersion: 2,
-    },
-    "artifact_edit_lines",
-    {
-      artifactId: ARTIFACT,
-      expectedRevisionId: REVISION,
-      ops: [{ op: "insert", after: 1, text: ["# Changed"] }],
-    },
-  );
-  assert.deepEqual(
-    {
-      error: payload.error,
-      message: payload.message,
-      artifactId: payload.artifactId,
-      currentRevisionId: payload.currentRevisionId,
-      expectedFormatVersion: payload.expectedFormatVersion,
-      actualFormatVersion: payload.actualFormatVersion,
-    },
-    {
-      error: "validation",
-      message: "version_mismatch",
-      artifactId: ARTIFACT,
-      currentRevisionId: REVISION,
-      expectedFormatVersion: 1,
-      actualFormatVersion: 2,
-    },
-  );
-});
-
-test("artifact_edit_lines reports an unknown draft version typed", async () => {
-  const payload = await callTool(
-    {
-      ok: false,
-      kind: "validation",
-      reason: "unsupported_document_version",
-      currentRevisionId: REVISION,
-      formatVersion: 3,
-    },
-    "artifact_edit_lines",
-    {
-      artifactId: ARTIFACT,
-      expectedRevisionId: REVISION,
-      ops: [{ op: "insert", after: 1, text: ["Extra"] }],
-    },
-  );
-  assert.deepEqual(
-    {
-      error: payload.error,
-      message: payload.message,
-      artifactId: payload.artifactId,
-      currentRevisionId: payload.currentRevisionId,
-      formatVersion: payload.formatVersion,
-    },
-    {
-      error: "validation",
-      message: "unsupported_document_version",
-      artifactId: ARTIFACT,
-      currentRevisionId: REVISION,
-      formatVersion: 3,
-    },
-  );
-});
 
 test("artifact_write reports the structured draft refusal with version details", async () => {
   const payload = await callTool(

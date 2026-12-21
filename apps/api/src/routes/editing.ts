@@ -456,7 +456,7 @@ export function createEditingApp(options: EditingOptions) {
     const wrongKind = requireMarkdown(c, gate.row);
     if (wrongKind) return wrongKind;
     if (options.docHistory === undefined)
-      return c.json({ error: "unavailable", message: "doc__history_unavailable", artifactId: gate.row.id }, 503);
+      return c.json({ error: "unavailable", message: "doc_history_unavailable", artifactId: gate.row.id }, 503);
     const limitRaw = c.req.query("limit");
     const limit =
       limitRaw === undefined || limitRaw === "" ? undefined : /^\d+$/.test(limitRaw) ? Number(limitRaw) : -1;
@@ -501,7 +501,7 @@ export function createEditingApp(options: EditingOptions) {
     const notEditor = requireEditor(c, gate.row);
     if (notEditor) return notEditor;
     if (options.docHistory === undefined)
-      return c.json({ error: "unavailable", message: "doc__history_unavailable", artifactId: gate.row.id }, 503);
+      return c.json({ error: "unavailable", message: "doc_history_unavailable", artifactId: gate.row.id }, 503);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = docVersionCreateInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request", artifactId: gate.row.id }, 400);
@@ -524,7 +524,7 @@ export function createEditingApp(options: EditingOptions) {
     const notEditor = requireEditor(c, gate.row);
     if (notEditor) return notEditor;
     if (options.docHistory === undefined)
-      return c.json({ error: "unavailable", message: "doc__history_unavailable", artifactId: gate.row.id }, 503);
+      return c.json({ error: "unavailable", message: "doc_history_unavailable", artifactId: gate.row.id }, 503);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = docRestoreInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request", artifactId: gate.row.id }, 400);

@@ -196,11 +196,8 @@ test("the editor revision is route search, so a pinned version survives a reload
 
   const page = read(`${SRC}/EditorPage.tsx`);
   assert.match(page, /const pinnedRevision = revision \?\? null;/, "the pinned revision is read from route search");
-  assert.match(
-    page,
-    /const mode = editorRevisionMode\(\{ kind: document\?\.kind \?\? "", canEdit, pinnedRevision \}\);/,
-  );
-  assert.match(page, /const editable = !mode\.readOnly;/, "a pinned revision is never editable");
+  assert.match(page, /const structured = document !== null && !switched && isDocDocument\(document\) \? document : null;/);
+  assert.match(page, /canEdit=\{embed \? false : detail\.canEdit === true && pinnedRevision === null\}/, "a pinned revision is never editable");
   assert.match(
     page,
     /search: editorSearch\(\{ tab: tabId, revision: next, view: reading \? "read" : null, embed: embed \? "1" : null \}\),\n\s+replace: true,/,

@@ -7,6 +7,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { Hono } from "hono";
 
 import { canonicalScene, SCENE_FORMAT_VERSION, type Scene } from "@artiflow/domain/scene";
+import { canonicalDocBytes, validateDocState } from "@artiflow/domain/doc";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
@@ -197,7 +198,7 @@ const mixedArtboardAndLooseScene = (looseAssetId: string, html: string): Scene =
     nodes: [{ ...imageNode(looseAssetId), page: "page-1" }],
   }) as unknown as Scene;
 
-const seedRevisionBytes = (state: World, bytes: Uint8Array, artifactId = ARTIFACT_ID): string => {
+const seedRevisionBytes = (state: World, bytes: Uint8Array, artifactId = ARTIFACT_ID, formatVersion = 1): string => {
   const storageKey = newRevisionStorageKey();
   const id = randomUUID();
   state.driver.seed(storageKey, bytes);
@@ -206,7 +207,7 @@ const seedRevisionBytes = (state: World, bytes: Uint8Array, artifactId = ARTIFAC
     artifactId,
     storageKey,
     sha256: digestOf(bytes),
-    formatVersion: 1,
+    formatVersion,
     revisionNumber: 1,
     sizeBytes: bytes.length,
     createdAt: new Date(),
@@ -535,13 +536,37 @@ test("a loose node or artboard reference still requires artifact membership", as
   assert.equal(artboard.status, 404, "an artboard reference without artifactAssets membership is not delivered");
 });
 
-test("a public token serves a non-scene asset only when the delivered revision references it", async () => {
+test("a public token serves a Doc asset only when the delivered revision references it", async () => {
   const state = world();
-  state.artifacts[ARTIFACT_ID]!.kind = "markdown";
+  state.artifacts[ARTIFACT_ID]!.kind = "doc";
   const bytes = png(56);
   const shown = seed(state, bytes);
   const hidden = seed(state, png(88));
-  seedRevisionBytes(state, new TextEncoder().encode(`![shot](/artifact/${ARTIFACT_ID}/asset/${shown})\n`));
+  const checked = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "image",
+          attrs: {
+            nodeId: "n_00000000000000000000000000000001",
+            kind: "asset",
+            sha256: shown,
+            alt: "shot",
+            caption: null,
+            width: 100,
+            alignment: null,
+          },
+        },
+      ],
+    },
+  });
+  assert.equal(checked.ok, true);
+  if (!checked.ok) return;
+  seedRevisionBytes(state, canonicalDocBytes(checked.value), ARTIFACT_ID, 2);
   addLink(state);
   const allowed = await delivered(state, null, assetPath(shown, ARTIFACT_ID, `?token=${TOKEN}`));
   assert.equal(allowed.status, 200);

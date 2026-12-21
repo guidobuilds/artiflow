@@ -11,8 +11,7 @@ next:
 ---
 
 A tab is a separate part of one Doc. A Doc starts with one tab, and you add more to carry a document
-and its appendix, two languages, or two chapters without publishing separate artifacts. Docs and
-legacy Markdown Docs share the rules below; the controls differ.
+and its appendix, two languages, or two chapters without publishing separate artifacts.
 
 ## Prerequisites
 
@@ -34,21 +33,6 @@ legacy Markdown Docs share the rules below; the controls differ.
 5. Tabs are plain `main` plus a name; the tab id is a short lowercase slug such as `notas`. A copied
    address opens the same tab for anyone with access.
 
-## Legacy Markdown tabs
-
-1. Open the legacy Markdown Doc. The **Tabs** button sits at the bottom left and opens the list above
-   it.
-2. Choose the tab name in the list to switch tabs. The list stays open until you press **Tabs** again
-   or press Esc; on a narrow screen it closes when you choose. The address keeps `?tab=<id>`, so a link
-   you copy opens the same tab.
-3. Choose **Add tab**. The new tab opens as **Untitled tab** (or **Untitled tab 2**) and asks for a
-   name. A tab name is up to 120 characters.
-4. Rename a tab from its actions menu: choose **Rename**, or double-click the tab.
-5. Reorder tabs with **Move up** and **Move down** in the same menu.
-6. Delete a tab from its actions menu with **Delete**, then **Delete tab** in the confirmation. The
-   confirmation reads: the tab, its document and its saved revisions are deleted for good. The main
-   tab and the last tab cannot be deleted.
-
 ## What a tab keeps
 
 - **Its own draft and published version.** Each tab publishes separately, so one tab can be ahead of
@@ -69,7 +53,7 @@ delete action is disabled, with that reason, when either rule applies.
 - [ ] Switching tabs changes the text, and the address shows a different `?tab=` value.
 - [ ] Copying the address and opening it in a new tab lands on the same tab.
 - [ ] The version badge or history for each tab matches that tab's own history.
-- [ ] In Docs, a deleted tab appears under **Deleted tabs** and **Recover tab** restores it.
+- [ ] A deleted tab appears under **Deleted tabs** and **Recover tab** restores it.
 
 ## Troubleshooting
 

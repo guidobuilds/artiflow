@@ -57,11 +57,11 @@ are rejected.
   consent when needed. `artiflow_howto` serves the same rule topics as the MCP
   server's `howto` tool, written for these tool names, with every tool this
   plugin does not serve listed as unavailable at the end of the topic body.
-  `artiflow_document_read` and `artiflow_document_apply` address a Docs
-  format 2 draft (read howto topic `structured-docs`); `artiflow_document_apply`,
-  `artiflow_get_markdown` and `artiflow_edit_lines` keep working on a legacy
-  format 1 Markdown draft. Each side refuses the other format with
-  `version_mismatch`; Markdown is the exchange projection.
+  `artiflow_document_read` and `artiflow_document_apply` address a Doc's
+  format 2 draft (read howto topic `structured-docs`); there is no legacy draft
+  format, and Markdown is only the exchange projection. Writing a `.md` file with
+  `artiflow_write_file` is refused: new Docs start with `artiflow_generation_start`
+  (`kind: "doc"` by default) and deliver content with `artiflow_document_apply`.
   New Docs and Designs start with `artiflow_generation_start` as their required first
   creation as soon as title and kind are known, before drafting, researching or waiting
   for a plan: `idempotencyKey` is required, `outline` is omitted while unknown and never

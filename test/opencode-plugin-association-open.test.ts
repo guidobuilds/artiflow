@@ -73,8 +73,8 @@ const requestIdOf = (value: AssociationEvent & { requestId?: string }) => {
   return value.requestId;
 };
 
-test("legacy write-created HTML, decks, imports and markdown open the browser without a GUI", async () => {
-  for (const kind of ["html", "deck", "markdown", undefined]) {
+test("write-created HTML, decks and imports open the browser without a GUI", async () => {
+  for (const kind of ["html", "deck", undefined]) {
     const h = harness();
     const created = event({ kind, artifactId: "id/?#" });
     assert.equal(await h.opener(created, "write"), "browser");
@@ -116,8 +116,8 @@ test("legacy writes keep the GUI event path, emission fallback and update behavi
   assert.equal(await noBrowser.opener(created, "write"), "browser");
 });
 
-test("generation_start markdown and canvas open the browser directly without a GUI", async () => {
-  for (const kind of ["markdown", "canvas"]) {
+test("generation_start doc and canvas open the browser directly without a GUI", async () => {
+  for (const kind of ["doc", "canvas"]) {
     const h = harness();
     assert.equal(await h.opener(event({ kind, artifactId: "id/?#" }), "generation_start"), "browser");
     assert.deepEqual(h.opened, ["https://artifacts.example/artifact/id%2F%3F%23"]);

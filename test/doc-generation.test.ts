@@ -1409,3 +1409,85 @@ test("v2 append recovers after a crash between the placeholder commit and the se
   assert.equal(world.draftOf(snapshot.artifactId).doc.content.length, 3);
   assert.equal((JSON.stringify(world.draftOf(snapshot.artifactId)).match(/B/g)?.length ?? 0) >= 1, true);
 });
+
+
+test("starting without kind defaults to a structured Doc and omitting outline keeps the title", async () => {
+  const world = createDocWorld();
+  const started = await startGeneration(world.ports as never, {
+    ownerId: OWNER,
+    idempotencyKey: "default-kind",
+    title: "Default Doc",
+  });
+  assert.equal(started.ok, true, JSON.stringify(started));
+  if (!started.ok) return;
+  assert.equal(started.value.kind, "doc");
+  assert.equal(started.value.reservations.length, 0);
+  const draft = world.draftOf(started.value.artifactId);
+  assert.equal(draft.formatVersion, 2);
+  const heading = draft.doc.content.find((node) => node.type === "heading");
+  assert.ok(heading, "the default Doc starts from its title heading");
+});
+
+test("session lifecycle updates stay idempotent, validate intent targets and refuse closed transitions", async () => {
+  const world = createDocWorld();
+  const snapshot = await start(world, [{ label: "Uno" }]);
+  const reservation = snapshot.reservations[0];
+  assert.ok(reservation);
+  const first = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+    idempotencyKey: "activity-1",
+    callerScopes: writer.scopes,
+    mutation: { kind: "activity", activity: "working" },
+  });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const replay = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+    idempotencyKey: "activity-1",
+    callerScopes: writer.scopes,
+    mutation: { kind: "activity", activity: "working" },
+  });
+  assert.equal(replay.ok, true);
+  if (replay.ok) assert.equal(replay.value.replayed, true);
+  const badIntent = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+    idempotencyKey: "intent-bad",
+    callerScopes: writer.scopes,
+    mutation: { kind: "intent", intent: { label: "x", reservationId: "n_" + "0".repeat(32) } },
+  });
+  assert.equal(badIntent.ok, false);
+  const intent = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { artifactId: snapshot.artifactId },
+    idempotencyKey: "intent-ok",
+    callerScopes: writer.scopes,
+    mutation: { kind: "intent", intent: { label: "Escribiendo", reservationId: reservation.id } },
+  });
+  assert.equal(intent.ok, true, JSON.stringify(intent));
+  if (intent.ok) assert.equal(intent.value.snapshot.currentIntent?.reservationId, reservation.id);
+  const cancelled = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+    idempotencyKey: "cancel-1",
+    callerScopes: writer.scopes,
+    mutation: { kind: "cancel" },
+  });
+  assert.equal(cancelled.ok, true, JSON.stringify(cancelled));
+  if (cancelled.ok) assert.equal(cancelled.value.snapshot.status, "cancelled");
+  const afterClose = await updateGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: snapshot.sessionId },
+    idempotencyKey: "resume-closed",
+    callerScopes: writer.scopes,
+    mutation: { kind: "resume" },
+  });
+  assert.equal(afterClose.ok, false);
+  const missing = await readGeneration(world.ports as never, {
+    ownerId: OWNER,
+    target: { sessionId: "missing-session" },
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(!missing.ok ? missing.kind : null, "not_found");
+});

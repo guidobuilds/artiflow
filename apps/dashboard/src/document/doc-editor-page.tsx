@@ -3408,6 +3408,7 @@ export function DocEditorPage({
       <DocHeader
         artifactId={artifactId}
         title={displayTitle}
+        revisionNumber={initial.revisionNumber}
         embed={embed}
         role={role}
         canEdit={canEdit}

@@ -95,7 +95,7 @@ export const artifacts = pgTable(
   (table) => [
     index("artifacts_ownerId_idx").on(table.ownerId),
     check("artifacts_observedSizeBytes_cap_check", atMost("observedSizeBytes", MAX_ARTIFACT_BYTES)),
-    check("artifacts_kind_check", sql`${sql.identifier("kind")} in ('html', 'doc', 'canvas', 'deck', 'markdown')`),
+    check("artifacts_kind_check", sql`${sql.identifier("kind")} in ('html', 'doc', 'canvas', 'deck', 'legacy-markdown')`),
     check("artifacts_publishedSeq_check", sql`${sql.identifier("publishedSeq")} >= 0`),
   ],
 );
@@ -484,7 +484,7 @@ export const documentOperations = pgTable(
       sql`jsonb_typeof(${sql.identifier("ops")}) = 'array' or (jsonb_typeof(${sql.identifier("ops")}) = 'object' and coalesce(${sql.identifier("ops")} ->> 'opFormat', '') = 'doc' and coalesce(${sql.identifier("ops")} ->> 'schemaVersion', '') = '1' and coalesce(jsonb_typeof(${sql.identifier("ops")} -> 'ops'), '') = 'array')`,
     ),
     check(
-      "documentOperations_doc__provenance_check",
+      "documentOperations_doc_provenance_check",
       sql`not (jsonb_typeof(${sql.identifier("ops")}) = 'object' and coalesce(${sql.identifier("ops")} ->> 'opFormat', '') = 'doc') or (${sql.identifier("surface")} is not null and ${sql.identifier("transactionId")} is not null and ${sql.identifier("sessionId")} is not null and ${sql.identifier("incarnation")} is not null and ${sql.identifier("payloadDigest")} is not null)`,
     ),
     check(
@@ -920,7 +920,7 @@ export const generationSessions = pgTable(
     check("generationSessions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "generationSessions_kind_check",
-      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "legacy-markdown"].map((kind) => `'${kind}'`).join(", "))})`,
     ),
     check(
       "generationSessions_status_check",
@@ -1008,7 +1008,7 @@ export const generationBatches = pgTable(
     check("generationBatches_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "generationBatches_kind_check",
-      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "legacy-markdown"].map((kind) => `'${kind}'`).join(", "))})`,
     ),
     check(
       "generationBatches_status_check",
@@ -1055,7 +1055,7 @@ export const artifactEditAnnouncements = pgTable(
     check("artifactEditAnnouncements_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
       "artifactEditAnnouncements_kind_check",
-      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+      sql`${sql.identifier("kind")} in (${sql.raw([...GENERATION_SESSION_KINDS, "legacy-markdown"].map((kind) => `'${kind}'`).join(", "))})`,
     ),
     check("artifactEditAnnouncements_target_object_check", sql`jsonb_typeof(${sql.identifier("target")}) = 'object'`),
   ],

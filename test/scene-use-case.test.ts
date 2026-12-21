@@ -364,7 +364,7 @@ test("an artifact that is not a canvas is refused before any operation is commit
     ok: false,
     kind: "wrong_kind",
     reason: "artifact_is_not_a_canvas",
-    artifactKind: "markdown",
+    artifactKind: "doc",
   });
   assert.deepEqual([fake.operations.length, fake.drafts.size], [0, 0], "nothing was written");
 });

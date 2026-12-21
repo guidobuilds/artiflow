@@ -145,7 +145,19 @@ const markdown = {
   kind: "doc",
   revisionId: "r1",
   revisionNumber: 1,
-  text: "old",
+  formatVersion: 2,
+  schemaVersion: 1,
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_00000000000000000000000000000001" },
+        content: [{ type: "text", text: "old" }],
+      },
+    ],
+  },
   seq: 4,
   publishedSeq: 2,
 };

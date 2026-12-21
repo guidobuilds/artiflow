@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
-import { DOCUMENT_FORMAT_VERSION } from "@artiflow/domain/document-operations";
+import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/domain/documents/constants.ts";
 import { SCENE_FORMAT_VERSION } from "@artiflow/domain/scene";
+import { canonicalDocBytes } from "@artiflow/domain/doc";
 
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
@@ -597,11 +598,65 @@ export const createWorld = () => {
   const documents = new MemoryDocumentWorld(artifactStore, () => clock);
   const store = new MemoryGenerationStore();
   const announcements = new MemoryAnnouncementStore();
+  const doc = {
+    createArtifact: async (input: {
+      ownerId: string;
+      artifactId: string;
+      title: string;
+      state: Parameters<typeof canonicalDocBytes>[0];
+      tabId: string;
+      now: Date;
+    }) => {
+      const bytes = canonicalDocBytes(input.state);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const storageKey = `artifacts/${randomUUID()}`;
+      const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
+      if (!stored.ok) return { ok: false as const, kind: stored.kind, reason: stored.reason };
+      const revisionId = randomUUID();
+      documents.artifacts.set(input.artifactId, {
+        id: input.artifactId,
+        ownerId: input.ownerId,
+        title: input.title,
+        kind: "doc",
+        publishedSeq: 0,
+        currentRevisionId: revisionId,
+        latestSnapshot: { storageKey, sha256, formatVersion: DOCUMENT_FORMAT_VERSION, createdAt: input.now },
+      });
+      documents.revisions.push({
+        id: revisionId,
+        revision: 1,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        formatVersion: DOCUMENT_FORMAT_VERSION,
+        seqFrom: 0,
+        seqTo: 0,
+        sizeBytes: bytes.length,
+        sha256,
+        storageKey,
+        blockIndex: null,
+        createdAt: input.now,
+      });
+      documents.drafts.set(documents.draftKey(input.artifactId, input.tabId), {
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        seq: 0,
+        formatVersion: DOCUMENT_FORMAT_VERSION,
+        state: input.state,
+        updatedByUserId: null,
+        updatedAt: input.now,
+      });
+      return {
+        ok: true as const,
+        value: { revisionId, revisionNumber: 1, storageKey, sizeBytes: bytes.length },
+      };
+    },
+  };
   const ports: GenerationPorts = {
     store,
     documents: documents.documentStore(),
     artifactStore,
     artifacts: documents.artifactPort(),
+    doc,
     announcements,
     now: () => clock,
     newId: () => randomUUID(),

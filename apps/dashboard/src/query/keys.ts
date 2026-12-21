@@ -43,7 +43,6 @@ export const queryKeys = {
         : ([...artifact, artifactId, "document", tabId] as const),
     tabs: (artifactId: string) => [...artifact, artifactId, "tabs"] as const,
     suggestions: (artifactId: string, tabId: string) => [...artifact, artifactId, "suggestions", tabId] as const,
-    documentView: (artifactId: string, tabId: string) => [...artifact, artifactId, "document-view", tabId] as const,
     revisionDocument: (artifactId: string, revisionId: string) =>
       [...artifact, artifactId, "revision-document", revisionId] as const,
     revisions: (artifactId: string) => [...artifact, artifactId, "revisions"] as const,

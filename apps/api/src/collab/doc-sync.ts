@@ -406,7 +406,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
     return serialize(request.artifactId, () =>
       applyAuthorized(request, apply.transport).catch((caught) => {
         log(`[collab-v2] request failed: ${reasonText(caught)}`);
-        return rejectedAck(request, "error", "doc__sync_failed");
+        return rejectedAck(request, "error", "doc_sync_failed");
       }),
     );
   };
@@ -449,7 +449,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
       return serialize(validated.request.artifactId, () =>
         applyAuthorized(validated.request, transport, suggestionDecision).catch((caught) => {
           log(`[collab-v2] request failed: ${reasonText(caught)}`);
-          return rejectedAck(validated.request, "error", "doc__sync_failed");
+          return rejectedAck(validated.request, "error", "doc_sync_failed");
         }),
       );
     }

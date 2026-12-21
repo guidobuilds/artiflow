@@ -199,9 +199,23 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           tabId: tabRow.tabId,
           name: tabRow.name,
           position: tabRow.position,
-          formatVersion: draftRow?.formatVersion ?? 1,
+          formatVersion: draftRow?.formatVersion ?? 2,
           seq: draftRow?.seq ?? 0,
-          state: draftRow?.state ?? { formatVersion: 1, text: "" },
+          state: draftRow?.state ?? {
+            formatVersion: 2,
+            kind: "doc",
+            doc: {
+              type: "doc",
+              attrs: { schemaVersion: 1 },
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { nodeId: `n_${randomUUID().replaceAll("-", "")}` },
+                  content: [],
+                },
+              ],
+            },
+          },
           anchors: draftRow?.anchors ?? [],
           anchorMap: draftRow?.anchorMap ?? {},
           protectedNodes: draftRow?.protectedNodes ?? [],

@@ -551,13 +551,13 @@ const validateLogs = (
   const lastByTab = new Map<string, DocLogEntry>();
   const seqsByTab = new Map<string, Set<number>>();
   for (const entry of logs) {
-    if (entry.artifactId !== artifactId) return fail("error", "doc__log_incoherent");
+    if (entry.artifactId !== artifactId) return fail("error", "doc_log_incoherent");
     if (entry.payload.opFormat !== "doc" || entry.payload.schemaVersion !== 1)
-      return fail("error", "doc__log_incoherent");
-    if (!Array.isArray(entry.payload.ops)) return fail("error", "doc__log_incoherent");
-    if (keys.has(entry.idempotencyKey)) return fail("error", "doc__log_incoherent");
+      return fail("error", "doc_log_incoherent");
+    if (!Array.isArray(entry.payload.ops)) return fail("error", "doc_log_incoherent");
+    if (keys.has(entry.idempotencyKey)) return fail("error", "doc_log_incoherent");
     keys.add(entry.idempotencyKey);
-    if (entry.payloadDigest !== payloadDigestOf(entry.payload)) return fail("error", "doc__log_incoherent");
+    if (entry.payloadDigest !== payloadDigestOf(entry.payload)) return fail("error", "doc_log_incoherent");
     if (
       entry.idempotencyKey !==
       idempotencyKeyOf({
@@ -567,12 +567,12 @@ const validateLogs = (
         payloadDigest: entry.payloadDigest,
       })
     )
-      return fail("error", "doc__log_incoherent");
+      return fail("error", "doc_log_incoherent");
     const tab = affectedById.get(entry.tabId);
-    if (tab === undefined) return fail("error", "doc__log_incoherent");
-    if (entry.seq <= entry.baseSeq || entry.seq > tab.seq) return fail("error", "doc__log_incoherent");
+    if (tab === undefined) return fail("error", "doc_log_incoherent");
+    if (entry.seq <= entry.baseSeq || entry.seq > tab.seq) return fail("error", "doc_log_incoherent");
     const tabSeqs = seqsByTab.get(entry.tabId) ?? new Set<number>();
-    if (tabSeqs.has(entry.seq)) return fail("error", "doc__log_incoherent");
+    if (tabSeqs.has(entry.seq)) return fail("error", "doc_log_incoherent");
     tabSeqs.add(entry.seq);
     seqsByTab.set(entry.tabId, tabSeqs);
     const previous = lastByTab.get(entry.tabId);
@@ -581,7 +581,7 @@ const validateLogs = (
   for (const tab of affected) {
     const last = lastByTab.get(tab.tabId);
     if (last === undefined || last.seq !== tab.seq || last.stateDigest !== tab.digest)
-      return fail("error", "doc__log_incoherent");
+      return fail("error", "doc_log_incoherent");
   }
   return null;
 };
@@ -819,7 +819,7 @@ export async function persistDocDocumentBatch(
   });
   if (!permissions.ok) return mapPermissionFailure(permissions);
 
-  if (!serverLimitsValid(options.serverLimits)) return fail("error", "doc__limits_invalid");
+  if (!serverLimitsValid(options.serverLimits)) return fail("error", "doc_limits_invalid");
   const batchInput: DocDocumentBatchInput = {
     artifactId,
     tabs: snapshots,
@@ -830,7 +830,7 @@ export async function persistDocDocumentBatch(
   try {
     reduced = applyDocDocumentBatch(batchInput);
   } catch (caught) {
-    return fail("error", caught instanceof RangeError ? "doc__limits_invalid" : "doc__batch_failed");
+    return fail("error", caught instanceof RangeError ? "doc_limits_invalid" : "doc_batch_failed");
   }
   if (!reduced.ok) return mapOperationError(reduced.error);
 
@@ -952,7 +952,7 @@ export async function persistDocDocumentBatch(
     return fail("forbidden", "artifact_forbidden");
   }
   if (outcome.status === "not_found") return fail("not_found", "artifact_not_found");
-  return fail("error", "doc__commit_failed");
+  return fail("error", "doc_commit_failed");
 }
 
 export type DocAuthorizedReadInput = {
@@ -1009,7 +1009,7 @@ export async function readDocLogAuthorized(input: DocLogReadInput): Promise<DocL
   const actor = validateActor(input.actor);
   if ("ok" in actor) return actor;
   if (!isRecord(input.store)) return fail("validation", "store_required");
-  if (typeof input.store.readDocLog !== "function") return fail("error", "doc__log_unavailable");
+  if (typeof input.store.readDocLog !== "function") return fail("error", "doc_log_unavailable");
   const access = await input.store.readDocAccess({ artifactId: input.artifactId, authorId: actor.authorId });
   if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
   const decision = authorizePersistenceAccess(actor, access, "read", input.scopes ?? actor.scopes);
@@ -1091,7 +1091,7 @@ export async function updateDocProtectedNodes(input: DocProtectionInput): Promis
       return fail("validation", "invalid_node_id", { pointer: `/${label}` });
   }
   if (!isRecord(input.store)) return fail("validation", "store_required");
-  if (typeof input.store.updateDocProtection !== "function") return fail("error", "doc__protection_unavailable");
+  if (typeof input.store.updateDocProtection !== "function") return fail("error", "doc_protection_unavailable");
   const access = await input.store.readDocAccess({ artifactId: input.artifactId, authorId: actor.authorId });
   if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
   const decision = authorizeDocProtectionChange({
@@ -1146,7 +1146,7 @@ export async function updateDocProtectedNodes(input: DocProtectionInput): Promis
   if (outcome.status === "not_found") return fail("not_found", "draft_not_found", { tabId: input.tabId });
   if (outcome.status === "concurrent_edit")
     return fail("concurrent_edit", "concurrent_edit", { tabId: input.tabId, currentSeq: outcome.currentSeq });
-  return fail("error", "doc__protection_failed");
+  return fail("error", "doc_protection_failed");
 }
 
 export type DocNamedVersionInput = {
@@ -1179,7 +1179,7 @@ export async function createDocNamedVersion(input: DocNamedVersionInput): Promis
   if (name.length === 0 || name.length > DOCUMENT_VERSION_NAME_MAX_CHARS)
     return fail("validation", "version_name_invalid");
   if (!isRecord(input.store)) return fail("validation", "store_required");
-  if (typeof input.store.createDocNamedVersion !== "function") return fail("error", "doc__version_unavailable");
+  if (typeof input.store.createDocNamedVersion !== "function") return fail("error", "doc_version_unavailable");
   const access = await input.store.readDocAccess({ artifactId: input.artifactId, authorId: actor.authorId });
   if (access === null || !access.exists) return fail("not_found", "artifact_not_found");
   const decision = authorizePersistenceAccess(actor, access, "write", input.scopes ?? actor.scopes);
@@ -1207,7 +1207,7 @@ export async function createDocNamedVersion(input: DocNamedVersionInput): Promis
     return fail("not_found", outcome.reason ?? "draft_not_found", { detail: { reason: outcome.reason } });
   if (outcome.status === "forbidden")
     return fail("forbidden", outcome.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden");
-  return fail("error", "doc__version_failed");
+  return fail("error", "doc_version_failed");
 }
 
 export const createDocOperationApplier = (options: DocPersistOptions = {}) => {
@@ -1217,7 +1217,7 @@ export const createDocOperationApplier = (options: DocPersistOptions = {}) => {
     seq: number;
     tabId?: string;
   }): { ok: true; state: DocState } | { ok: false; reason: string; opIndex?: number } => {
-    if (!serverLimitsValid(options.serverLimits)) return { ok: false, reason: "doc__limits_invalid" };
+    if (!serverLimitsValid(options.serverLimits)) return { ok: false, reason: "doc_limits_invalid" };
     try {
       const replayed = applyDocOperations(input.state, input.ops as readonly DocTabOperation[], {
         ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
@@ -1228,7 +1228,7 @@ export const createDocOperationApplier = (options: DocPersistOptions = {}) => {
     } catch (caught) {
       return {
         ok: false,
-        reason: caught instanceof RangeError ? "doc__limits_invalid" : "doc__replay_failed",
+        reason: caught instanceof RangeError ? "doc_limits_invalid" : "doc_replay_failed",
       };
     }
   };

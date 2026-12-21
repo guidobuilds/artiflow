@@ -8,7 +8,7 @@ import {
   type DocValidationError,
 } from "./doc.ts";
 
-export const SUPPORTED_DOCUMENT_FORMAT_VERSIONS = [2] as const;
+export const SUPPORTED_DOCUMENT_FORMAT_VERSIONS = [1, 2] as const;
 export type SupportedDocumentFormatVersion = (typeof SUPPORTED_DOCUMENT_FORMAT_VERSIONS)[number];
 
 export const DOC_OPERATION_FORMAT = "doc";
@@ -90,7 +90,7 @@ const invalidDocument = (
 ) => failure({ code: "document_invalid", reason, ...extra });
 
 export function isSupportedDocumentFormatVersion(value: unknown): value is SupportedDocumentFormatVersion {
-  return value === 2;
+  return value === 1 || value === 2;
 }
 
 export function parseDocumentFormatVersion(
@@ -162,6 +162,14 @@ export function readVersionedDocument(
   const rawVersion = input.formatVersion ?? options.formatVersion;
   const parsed = parseDocumentFormatVersion(rawVersion, options.tabId);
   if (!parsed.ok) return parsed;
+  if (parsed.value !== 2)
+    return failure({
+      code: "unsupported_document_version",
+      reason: "unsupported_document_version",
+      formatVersion: parsed.value,
+      pointer: "/formatVersion",
+      ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
+    });
   if (options.formatVersion !== undefined && options.formatVersion !== parsed.value)
     return unsupported(options.formatVersion, "format_version_mismatch", {
       pointer: "/formatVersion",
@@ -194,6 +202,14 @@ export function readRevisionBytes(
   if (!(bytes instanceof Uint8Array)) return invalidDocument("invalid_revision_bytes", { pointer: "/bytes" });
   const parsed = parseDocumentFormatVersion(formatVersion, options.tabId);
   if (!parsed.ok) return parsed;
+  if (parsed.value !== 2)
+    return failure({
+      code: "unsupported_document_version",
+      reason: "unsupported_document_version",
+      formatVersion: parsed.value,
+      pointer: "/formatVersion",
+      ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
+    });
   const decoded = decodeStrictUtf8(bytes);
   if (!decoded.ok) return decoded;
   let parsedJson: unknown;

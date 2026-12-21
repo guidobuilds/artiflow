@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
 
-import { ensureBlocks, openDraft, type DocumentNotice, type DocumentStore } from "../documents/service.ts";
+import { openDraft, type DocumentNotice, type DocumentStore } from "../documents/service.ts";
 import type { ArtifactStore } from "../storage/artifact-store.ts";
 import {
   EDIT_ANNOUNCEMENT_TTL_MS,
@@ -74,6 +74,16 @@ const sceneTargetFailure = (
   return null;
 };
 
+const nodeIdsIn = (node: unknown, into: Set<string>): void => {
+  if (typeof node !== "object" || node === null) return;
+  const record = node as { attrs?: unknown; content?: unknown };
+  if (typeof record.attrs === "object" && record.attrs !== null) {
+    const nodeId = (record.attrs as { nodeId?: unknown }).nodeId;
+    if (typeof nodeId === "string") into.add(nodeId);
+  }
+  if (Array.isArray(record.content)) for (const child of record.content) nodeIdsIn(child, into);
+};
+
 const blockTargetFailure = async (
   ports: EditAnnouncementPorts,
   artifactId: string,
@@ -81,9 +91,18 @@ const blockTargetFailure = async (
   target: EditAnnouncementTarget,
 ): Promise<GenerationFailure | null> => {
   if (target.kind !== "replace-block" && target.kind !== "insert-block") return null;
-  const ledger = await ensureBlocks({ store: ports.documents, artifactId, tabId });
-  if (!ledger.ok) return documentFailureOf(ledger);
-  const live = new Set(ledger.value.filter((row) => row.deletedAt === null).map((row) => row.blockId));
+  const opened = await openDraft({
+    store: ports.documents,
+    artifactStore: ports.artifactStore,
+    artifactId,
+    tabId,
+    ...(ports.now === undefined ? {} : { now: ports.now() }),
+  });
+  if (!opened.ok) return documentFailureOf(opened);
+  if (!("doc" in opened.value)) return generationFailure("validation", "version_mismatch");
+  const doc = (opened.value.doc as { doc?: unknown }).doc;
+  const live = new Set<string>();
+  nodeIdsIn(doc, live);
   if (target.kind === "replace-block" && !live.has(target.blockId))
     return generationFailure("not_found", "unknown_block");
   if (target.kind === "insert-block" && target.afterBlockId !== undefined && !live.has(target.afterBlockId))

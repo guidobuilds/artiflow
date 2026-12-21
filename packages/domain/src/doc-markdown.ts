@@ -3,7 +3,6 @@ import MarkdownIt from "markdown-it";
 import {
   DOC_FORMAT_VERSION,
   DOC_NODE_ID_PATTERN,
-  canonicalJsonValue,
   generateDocNodeId,
   validateDocState,
   type DocBlockNode,
@@ -24,7 +23,6 @@ import {
 } from "./doc.ts";
 import { docDateLabel, docRichMarkerLine, parseDocRichMarker } from "./doc-rich.ts";
 import { buildDocTableGrid } from "./doc-table-grid.ts";
-import { sha256HexOfBytes } from "./sha256.ts";
 
 export const DOC_IMAGE_LOCATOR_PREFIX = "artiflow-asset://";
 

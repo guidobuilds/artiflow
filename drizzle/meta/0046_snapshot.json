@@ -2441,7 +2441,7 @@
         },
         "artifactEditAnnouncements_kind_check": {
           "name": "artifactEditAnnouncements_kind_check",
-          "value": "\"kind\" in ('doc', 'canvas', 'markdown')"
+          "value": "\"kind\" in ('doc', 'canvas', 'legacy-markdown')"
         },
         "artifactEditAnnouncements_target_object_check": {
           "name": "artifactEditAnnouncements_target_object_check",
@@ -3188,7 +3188,7 @@
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",
-          "value": "\"kind\" in ('html', 'doc', 'canvas', 'deck', 'markdown')"
+          "value": "\"kind\" in ('html', 'doc', 'canvas', 'deck', 'legacy-markdown')"
         },
         "artifacts_publishedSeq_check": {
           "name": "artifacts_publishedSeq_check",
@@ -3779,8 +3779,8 @@
           "name": "documentOperations_incarnation_check",
           "value": "\"incarnation\" is null or (char_length(\"incarnation\") >= 1 and char_length(\"incarnation\") <= 200)"
         },
-        "documentOperations_doc__provenance_check": {
-          "name": "documentOperations_doc__provenance_check",
+        "documentOperations_doc_provenance_check": {
+          "name": "documentOperations_doc_provenance_check",
           "value": "not (jsonb_typeof(\"ops\") = 'object' and coalesce(\"ops\" ->> 'opFormat', '') = 'doc') or (\"surface\" is not null and \"transactionId\" is not null and \"sessionId\" is not null and \"incarnation\" is not null and \"payloadDigest\" is not null)"
         }
       },
@@ -5674,7 +5674,7 @@
         },
         "generationBatches_kind_check": {
           "name": "generationBatches_kind_check",
-          "value": "\"kind\" in ('doc', 'canvas', 'markdown')"
+          "value": "\"kind\" in ('doc', 'canvas', 'legacy-markdown')"
         },
         "generationBatches_status_check": {
           "name": "generationBatches_status_check",
@@ -6087,7 +6087,7 @@
         },
         "generationSessions_kind_check": {
           "name": "generationSessions_kind_check",
-          "value": "\"kind\" in ('doc', 'canvas', 'markdown')"
+          "value": "\"kind\" in ('doc', 'canvas', 'legacy-markdown')"
         },
         "generationSessions_status_check": {
           "name": "generationSessions_status_check",

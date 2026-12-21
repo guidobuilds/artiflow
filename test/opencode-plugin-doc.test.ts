@@ -73,7 +73,7 @@ test("document_read and document_apply are declared with the shared schemas", ()
   ]);
   assert.match(read.description, /structured-docs/);
   assert.match(apply.description, /set_attrs/);
-  assert.match(apply.description, /doc__write_transport_required/);
+  assert.match(apply.description, /doc_write_transport_required/);
 });
 
 test("plugin howto answers structured-docs with native tool names and the no-MCP policy", () => {
@@ -83,7 +83,7 @@ test("plugin howto answers structured-docs with native tool names and the no-MCP
   assert.match(reply.body, /artiflow_document_read/);
   assert.match(reply.body, /artiflow_document_apply/);
   assert.doesNotMatch(reply.body, /\bdocument_read\b|\bdocument_apply\b/);
-  assert.match(reply.body, /doc__write_transport_required/);
+  assert.match(reply.body, /doc_write_transport_required/);
   assert.ok(HOWTO_TOPICS.some((topic) => topic.id === "structured-docs"));
 });
 
@@ -217,10 +217,10 @@ test("docRead builds the query string and docApply posts the batch body", async 
 test("the plugin client keeps typed refusals from the instance verbatim", async () => {
   const refusal = {
     error: "unavailable",
-    message: "doc__write_transport_required",
+    message: "doc_write_transport_required",
     artifactId,
     tabId: "main",
-    guide: "refusal.doc__write_transport_required",
+    guide: "refusal.doc_write_transport_required",
   };
   const { request } = transport([() => Response.json(refusal, { status: 503 })]);
   assert.deepEqual(

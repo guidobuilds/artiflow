@@ -15,6 +15,7 @@ import {
   type ArtifactKind,
 } from "@artiflow/domain/kinds";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { canonicalDocBytes, type DocState } from "@artiflow/domain/doc";
 
 import {
   artifactAssets,
@@ -30,9 +31,10 @@ import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/li
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { sceneCsp, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { DOCUMENT_CSP } from "../apps/api/src/viewer/artifact.ts";
-import { renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import type { ViewerActions, ViewerAudience, ViewerChrome, ViewerModel } from "../apps/api/src/viewer/model.ts";
 import { prepareViewer, type ViewerRequest } from "../apps/api/src/viewer/prepare.ts";
+import { renderDocReading } from "@artiflow/domain/doc-render";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 
 const ARTIFACT_ID = "artifact-one";
 const OWNER_ID = "user-owner";
@@ -41,7 +43,19 @@ const TOKEN = "a".repeat(43);
 const REVISION_ID = "55555555-5555-4555-8555-555555555555";
 const REVISION_NUMBER = 3;
 const TITLE = "Pricing artifact";
-const MARKDOWN_SOURCE = "# Pricing\n\nThe second paragraph target text.\n";
+const DOC_NODE_ID = "n_00000000000000000000000000000002";
+const MARKDOWN_SOURCE = JSON.stringify({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      { type: "heading", attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 }, content: [{ type: "text", text: "Pricing" }] },
+      { type: "paragraph", attrs: { nodeId: DOC_NODE_ID }, content: [{ type: "text", text: "The second paragraph target text." }] },
+    ],
+  },
+});
 const HTML_SOURCE = `<!doctype html><html><body><h1>Pinned</h1><p>body</p></body></html>`;
 const ORIGIN = "http://localhost";
 const SCENE: Scene = {
@@ -64,15 +78,22 @@ const SCENE: Scene = {
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 const bytesOf = (kind: ArtifactKind): Uint8Array =>
-  new TextEncoder().encode(
-    kind === "html" ? HTML_SOURCE : kind === "doc" ? MARKDOWN_SOURCE : canonicalScene(SCENE),
-  );
+  kind === "doc"
+    ? canonicalDocBytes(JSON.parse(MARKDOWN_SOURCE) as DocState)
+    : new TextEncoder().encode(kind === "html" ? HTML_SOURCE : canonicalScene(SCENE));
+
+const docFragmentOf = (): string => {
+  const rendered = renderDocReading(JSON.parse(MARKDOWN_SOURCE), { mode: "screen", ...docSpecializedRenderOptions() });
+  assert.equal(rendered.ok, true);
+  if (!rendered.ok) throw new Error("the Doc fixture must render");
+  return rendered.value.html;
+};
 
 const anchorOf = (kind: ArtifactKind): unknown =>
   kind === "html"
     ? { kind: "element", selector: "#hero", textHint: "Hero", point: { x: 0.5, y: 0.5 }, viewportWidth: 1200 }
     : kind === "doc"
-      ? { kind: "text-range", startLine: 3, startCol: 22, endLine: 3, endCol: 33, quotedText: "target text" }
+      ? { kind: "doc", tabId: "main", nodeId: DOC_NODE_ID, targetKind: "block", quotedText: "The second paragraph target text." }
       : kind === "canvas"
         ? { kind: "board-point", boardId: "home", nodeId: "n1", x: 0.5, y: 0.5 }
         : { kind: "slide-point", slideId: "home", nodeId: "n1", x: 0.5, y: 0.5 };
@@ -410,9 +431,13 @@ test("the page path reads the artifact, the access and the threads once; a publi
         appSurfaceOf(seat, kind) !== null
           ? 1
           : isPublic(seat)
-            ? showsComments(seat) && !rendersScene(kind)
-              ? 2
-              : 1
+            ? kind === "doc"
+              ? showsComments(seat)
+                ? 3
+                : 2
+              : showsComments(seat) && !rendersScene(kind)
+                ? 2
+                : 1
             : isBearer(seat)
               ? 2
               : 3;
@@ -538,7 +563,7 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
         if (kind === "doc")
           assert.equal(
             /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
-            renderMarkdownFragment(MARKDOWN_SOURCE),
+            docFragmentOf(),
             `${label} embed renders the document and nothing else`,
           );
       } else if (model.chrome === "none") {
@@ -558,7 +583,7 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
         if (kind === "doc")
           assert.equal(
             /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
-            renderMarkdownFragment(MARKDOWN_SOURCE),
+            docFragmentOf(),
             `${label} embed renders the document and nothing else`,
           );
       } else {

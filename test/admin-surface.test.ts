@@ -159,6 +159,7 @@ test("the stored configuration renders credential presence and never a credentia
   const parsed = parseAccessConfiguration(storedBody());
   assert.ok(parsed !== null, "a stored answer parses");
   assert.deepEqual(parsed?.providers.github, {
+    enabled: true,
     clientId: "github-client-id",
     credentialConfigured: true,
   });
@@ -212,6 +213,7 @@ test("a save sends the revision, both providers and only the credential the admi
     },
   });
   assert.deepEqual(buildUpdateAccessPayload(draft(), 3).providers.github, {
+    enabled: true,
     clientId: "github-client-id",
   });
   assert.ok(saved.ok);

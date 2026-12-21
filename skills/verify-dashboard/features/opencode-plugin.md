@@ -62,12 +62,12 @@ Preconditions:
   source .runtime/verify/env.sh
   ARTIFLOW_URL=$ARTIFLOW_API_ORIGIN ARTIFLOW_TOKEN=$(node scripts/verify-dashboard.mjs token) \
     ARTIFLOW_ARTIFACT=$(node scripts/verify-dashboard.mjs id "Canvas boards") \
-    ARTIFLOW_DOC_V2=$(node scripts/verify-dashboard.mjs id "Synthetic Docs") \
+    ARTIFLOW_DOC=$(node scripts/verify-dashboard.mjs id "Synthetic Docs") \
     node scripts/smoke-plugin-parity.mjs
   ```
 
-  The two extra steps (`docs v2 read returns structured outline with version and digest`,
-  `docs v2 write persists through the authorized room transport and replays once`) pass and the
+  The two extra steps (`docs read returns structured outline with version and digest`,
+  `docs write persists through the authorized room transport and replays once`) pass and the
   script prints `smoke-plugin-parity: all steps passed`. The write mutates only the synthetic
   fixture; re-run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` afterwards to restore
   it. The plugin tool surface and schemas are also checked by

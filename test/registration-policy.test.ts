@@ -31,6 +31,7 @@ test("public email/password sign-up is closed in every profile while login keeps
     assert.equal(options.enabled, auth.emailPasswordEnabled(profile));
   }
   assert.deepEqual(auth.emailPasswordOptions(config({ nodeEnv: "production", demoAuth: false })), {
+    enabled: true,
     disableSignUp: true,
   });
   assert.deepEqual(auth.emailPasswordOptions(config({ nodeEnv: "test" })), { enabled: false, disableSignUp: true });

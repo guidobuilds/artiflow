@@ -483,7 +483,7 @@ test("document_read refuses v1 drafts, unknown versions and missing read scope w
     ops: [{ op: "set_attrs", node: { nodeId: nodeIdOf(1) }, attrs: { level: 2 } }],
   });
   assert.equal(slot.error, "unavailable");
-  assert.equal(slot.message, "doc__write_transport_required");
+  assert.equal(slot.message, "doc_write_transport_required");
 });
 
 test("document_apply fails closed without an authorized room transport", async () => {
@@ -496,7 +496,7 @@ test("document_apply fails closed without an authorized room transport", async (
     ops: [{ op: "set_attrs", node: { nodeId: nodeIdOf(1) }, attrs: { level: 2 } }],
   });
   assert.equal(refused.error, "unavailable");
-  assert.equal(refused.message, "doc__write_transport_required");
+  assert.equal(refused.message, "doc_write_transport_required");
   assert.equal(fake.state.commits.length, 0);
   assert.equal(fake.state.drafts.get("main")?.seq, 0);
 });

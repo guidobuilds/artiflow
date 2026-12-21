@@ -57,6 +57,6 @@ test("Docs suggestion decisions are group or individual, permission gated and ex
   assert.match(panel, /suggestion_diverged/);
   assert.match(panel, /block_protected/);
   assert.match(panel, /created and applied|Accepted and applied|accepted and applied/);
-  assert.match(panel, /\/doc\/suggestions\/decide/);
-  assert.match(panel, /\/doc\/suggestions\?/);
+  assert.match(panel, /\/document\/suggestions\/decide/);
+  assert.match(panel, /\/document\/suggestions\?/);
 });

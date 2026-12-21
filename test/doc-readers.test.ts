@@ -106,10 +106,12 @@ test("the doc v2 browser path imports no node builtin", () => {
   assert.doesNotMatch(sha256Source, /node:crypto/, "no runtime-specific crypto module");
 });
 
-test("version parsing accepts only the structured format and keeps unknown versions typed", () => {
-  assert.equal(isSupportedDocumentFormatVersion(2), true);
-  assert.deepEqual(parseDocumentFormatVersion(2), { ok: true, value: 2 });
-  for (const value of [0, 1, 3, 2.5, "1", null, undefined]) {
+test("version parsing accepts the known storage versions and keeps unknown versions typed", () => {
+  for (const value of [1, 2]) {
+    assert.equal(isSupportedDocumentFormatVersion(value), true);
+    assert.deepEqual(parseDocumentFormatVersion(value), { ok: true, value });
+  }
+  for (const value of [0, 3, 2.5, "1", null, undefined]) {
     const parsed = parseDocumentFormatVersion(value, "main");
     assert.equal(parsed.ok, false);
     if (parsed.ok) continue;

@@ -1135,7 +1135,7 @@ export async function textAt(input: TextAtInput): Promise<DocumentResult<OpenedD
           actualFormatVersion: 1,
         });
       if (parsedLog.value.ops.length > 0) {
-        if (input.applyDocOperations === undefined) return fail("error", "doc__operation_applier_unavailable");
+        if (input.applyDocOperations === undefined) return fail("error", "doc_operation_applier_unavailable");
         const replayed = await input.applyDocOperations({
           state: doc,
           ops: parsedLog.value.ops,

@@ -33,7 +33,7 @@ instance.
 
 | Capability        | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Native tools      | `artiflow_get`, `artiflow_get_markdown`, `artiflow_edit_lines`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link`, `artiflow_howto` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`, the progressive session tools `artiflow_generation_start`, `artiflow_generation_get` and `artiflow_generation_update`, and the document tools `artiflow_document_apply`, `artiflow_document_read` and `artiflow_document_apply`. |
+| Native tools      | `artiflow_get`, `artiflow_write`, `artiflow_write_file`, `artiflow_list_comments`, `artiflow_add_comment`, `artiflow_reply_comment`, `artiflow_resolve_comment`, `artiflow_unresolve_comment`, `artiflow_resolve_link`, `artiflow_howto` and `artiflow_viewer_url` call your instance's API directly, alongside the canvas tools `artiflow_scene_outline`, `artiflow_scene_system`, `artiflow_scene_read` and `artiflow_scene_apply`, the progressive session tools `artiflow_generation_start`, `artiflow_generation_get` and `artiflow_generation_update`, and the Doc tools `artiflow_document_read` and `artiflow_document_apply`. |
 | Skills            | `creating-artifacts`, `designing-artifacts`, `using-artiflow` and `opencode-large-artifacts` register automatically, adapted to the native tools, with no manual skill installation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `/artiflow` panel | In OpenCode Desktop: an artifact library and a viewer panel with OAuth sign-in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
@@ -42,17 +42,17 @@ The panel opens the artifact read-only in the Artiflow frame: the 52px app top b
 with no Back to library, Share or editing tools. A Doc opens in its reading view; Designs, Decks and
 Pages render as the viewer shows them.
 
-## Docs and legacy Markdown
+## Docs
 
-The plugin serves both document draft formats. `artiflow_document_read` and
-`artiflow_document_apply` drive a Docs draft (format 2) by tab, selector, guard, granular
-operation and Markdown snippet; `artiflow_document_apply`, `artiflow_get_markdown` and
-`artiflow_edit_lines` keep working on a format 1 legacy Markdown draft. Each side refuses the other
-format with `version_mismatch` instead of falling back to Markdown. Markdown remains the exchange
-projection through `artiflow_document_read` `mode: "markdown"`, Markdown operations and export.
-Call `artiflow_howto` with the topic a tool description names (`structured-docs`, `documents`,
-`comments` or `progressive`) before the first write of that kind; the plugin serves the same rule
-topics as the MCP server, renamed to its native tools.
+The plugin serves the structured Doc surface: `artiflow_document_read` and
+`artiflow_document_apply` drive a format 2 Doc by tab, selector, guard, granular operation and
+Markdown snippet. Markdown is the exchange projection through `artiflow_document_read`
+`mode: "markdown"`, Markdown operations and export; there is no legacy draft format. Writing a
+`.md` file with `artiflow_write_file` is refused because Docs use the progressive flow: start with
+`artiflow_generation_start` (`kind: "doc"` by default) and deliver content with
+`artiflow_document_apply`. Call `artiflow_howto` with the topic a tool description names
+(`structured-docs`, `comments` or `progressive`) before the first write of that kind; the plugin
+serves the same rule topics as the MCP server, renamed to its native tools.
 
 ## Progressive writing
 

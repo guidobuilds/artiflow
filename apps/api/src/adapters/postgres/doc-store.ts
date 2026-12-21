@@ -435,7 +435,7 @@ class CommitRollback extends Error {
   readonly outcome: DocCommitOutcome;
 
   constructor(outcome: DocCommitOutcome) {
-    super("doc__commit_rollback");
+    super("doc_commit_rollback");
     this.outcome = outcome;
   }
 }

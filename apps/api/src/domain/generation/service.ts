@@ -131,7 +131,7 @@ export type GenerationTarget = { sessionId: string } | { artifactId: string; tab
 export type StartGenerationInput = {
   ownerId: string;
   idempotencyKey: string;
-  kind: string;
+  kind?: string;
   title: string;
   tabId?: string;
   outline?: readonly {
@@ -346,7 +346,7 @@ const writeDocGenerationOps = async (
   },
 ): Promise<GenerationResult<{ seq: number }>> => {
   const transport = ports.doc?.writeTransport;
-  if (transport === undefined) return generationFailure("error", "doc__write_transport_required");
+  if (transport === undefined) return generationFailure("error", "doc_write_transport_required");
   const payload: DocWriteTransportInput = {
     artifactId: session.artifactId,
     tabId: session.tabId,
@@ -535,7 +535,7 @@ export async function startGeneration(
 ): Promise<GenerationResult<GenerationSnapshot>> {
   if (typeof input?.ownerId !== "string" || input.ownerId.length === 0)
     return generationFailure("validation", "owner_id_required");
-  const kind = parseGenerationKind(input.kind);
+  const kind = parseGenerationKind(input.kind ?? "doc");
   if (!kind.ok) return kind;
   const title = parseGenerationTitle(input.title);
   if (!title.ok) return title;

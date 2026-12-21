@@ -44,7 +44,7 @@ const harness = (
       auth: auth(options.userId === undefined ? "owner-1" : options.userId),
       publicOrigin: ORIGIN,
       writer,
-      ...(options.withV2 === true
+      ...(options.withV2 !== false
         ? {
             docWriter: async (input: { ownerId: string; title: string; state?: DocState }) => {
               v2Calls.push(input);
@@ -96,23 +96,19 @@ test("import requires a session, same origin and JSON content", async () => {
   assert.equal(foreign.v1Calls.length, 0);
 });
 
-test("v1 import writes Markdown with a title derived from the filename", async () => {
-  const { request, v1Calls } = harness();
+test("import writes a structured Doc with a title derived from the filename", async () => {
+  const { request, v2Calls, v1Calls } = harness();
   const response = await request({
     filename: "Informe anual.md",
     text: "# Hola\n\nVer [docs](https://example.com).\n",
   });
   assert.equal(response.status, 201);
-  assert.deepEqual(response.body, {
-    artifactId: "artifact-v1",
-    kind: "doc",
-    title: "Informe anual",
-    revisionId: "revision-v1",
-    format: "markdown",
-  });
-  assert.equal(v1Calls.length, 1);
-  assert.equal(v1Calls[0]?.kind, "markdown");
-  assert.equal(new TextDecoder().decode(v1Calls[0]?.bytes), "# Hola\n\nVer [docs](https://example.com).\n");
+  assert.equal((response.body as Record<string, unknown>).kind, "doc");
+  assert.equal((response.body as Record<string, unknown>).title, "Informe anual");
+  assert.equal((response.body as Record<string, unknown>).formatVersion, 2);
+  assert.equal(v1Calls.length, 0);
+  assert.equal(v2Calls.length, 1);
+  assert.ok(v2Calls[0]?.state !== undefined);
 });
 
 test("v2 import hands a sanitized Doc state to the v2 writer for HTML and CSV", async () => {

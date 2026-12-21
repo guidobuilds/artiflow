@@ -31,7 +31,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "list_comments",
     description:
-      "Read-only listing of an owned markdown document's comment threads: roots with ordered nested replies, plus source anchors, quotes and resolution timestamps. Creates no revisions. Results reflect the latest document state, so anchors and quotes can be stale after edits — treat ambiguity as uncertainty, do not guess.",
+      "Read-only listing of an owned Doc's comment threads: roots with ordered nested replies, plus source anchors, quotes and resolution timestamps. Creates no revisions. Results reflect the latest document state, so anchors and quotes can be stale after edits — treat ambiguity as uncertainty, do not guess.",
     properties: { artifactId: string },
     required: ["artifactId"],
   },
@@ -45,14 +45,14 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "write",
     description:
-      "Inline write for small payloads; use write_file for large HTML/markdown (model output-token limit). Optional kind html/markdown/canvas/deck and title. For a NEW Doc or canvas of any size, start with generation_start first: it is the required primary creation path; write remains for Pages, decks, imports and legacy whole-document revisions. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
+      "Inline write for small payloads; use write_file for large HTML/canvas/deck (model output-token limit). Optional kind html/canvas/deck and title; Docs (kind doc) are refused with document_kind_requires_document_tools. For a NEW Doc use generation_start with kind doc (default) and deliver with document_apply replace_markdown or insert_markdown; for a NEW Design start with generation_start too. write remains for Pages, decks and imports. To update an existing artifact pass artifactId together with expectedRevisionId; a stale expectedRevisionId refuses with concurrent_commit or concurrent_edit and currentRevisionId instead of overwriting. Instance validation and typed errors are returned unchanged.",
     properties: { text: string, kind: string, title: string, artifactId: string, expectedRevisionId: string },
     required: ["text"],
   },
   {
     name: "write_file",
     description:
-      "Inline `write` for small payloads; write large HTML/markdown to a file with normal file tools first, then call write_file — tool arguments cannot carry very large payloads (model output-token limit). Reads a local UTF-8 file; relative paths resolve against process.cwd(). .md/.markdown default to markdown, otherwise html; kind overrides. For a NEW Doc or canvas of any size, start with generation_start first; write_file remains for Pages, decks, imports and legacy whole-document revisions, not the creation path for new Docs or Designs. artifactId is only used together with expectedRevisionId, which must be the current revision. File-not-found and invalid-UTF-8 errors do not submit a write.",
+      "Inline `write` for small payloads; write large HTML/canvas/deck to a file with normal file tools first, then call write_file — tool arguments cannot carry very large payloads (model output-token limit). Reads a local UTF-8 file; relative paths resolve against process.cwd(). .md/.markdown/.txt/.html/.csv map to Docs (kind doc) and are refused by write_file with wrong_kind/document_kind_requires_document_tools: Markdown is only the exchange projection, so start a new Doc with generation_start (kind doc, the default) and deliver its content with document_apply replace_markdown or insert_markdown; otherwise .html defaults to html and kind overrides among html/canvas/deck. For a NEW Design start with generation_start first. artifactId is only used together with expectedRevisionId, which must be the current revision. File-not-found and invalid-UTF-8 errors do not submit a write.",
     properties: { path: string, kind: writeKind, title: string, artifactId: string, expectedRevisionId: string },
     required: ["path"],
   },
@@ -66,7 +66,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "generation_get",
     description:
-      "Read one generation session of an owned artifact and return its snapshot: status, activity, currentIntent, progressSeq, shareableSeq, reservations with state and placement, draftSeq and url. Reading reconciles pending markdown reservations whose placeholder a person deleted or edited, marking them withdrawn. Requires artifactId; tabId is optional and defaults to main. Read-only, creates no revision: use it only to recover when a reply was lost or to reconcile withdrawn reservations, never to re-read delivered content. The flow and the call model are in howto topic progressive.",
+      "Read one generation session of an owned artifact and return its snapshot: status, activity, currentIntent, progressSeq, shareableSeq, reservations with state and placement, draftSeq and url. Reading reconciles pending Doc reservations whose placeholder node a person deleted or edited, marking them withdrawn. Requires artifactId; tabId is optional and defaults to main. Read-only, creates no revision: use it only to recover when a reply was lost or to reconcile withdrawn reservations, never to re-read delivered content. The flow and the call model are in howto topic progressive.",
     properties: generationGetInputSchema.properties,
     required: generationGetInputSchema.required,
   },
@@ -80,14 +80,14 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "document_read",
     description:
-      "Read one owned Docs draft selectively by tab: outline mode by default, nodes by nodeIds, heading section, ordinal range and pagination with subtree guards, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence and digest. Legacy format 1 drafts refuse with validation/version_mismatch. Read-only. Read howto topic structured-docs.",
+      "Read one owned Docs draft selectively by tab: outline mode by default, nodes by nodeIds, heading section, ordinal range and pagination with subtree guards, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence and digest; stored documents that are not formatVersion 2 refuse with validation/version_mismatch. Read-only. Read howto topic structured-docs.",
     properties: docReadInputSchema.properties,
     required: docReadInputSchema.required,
   },
   {
     name: "document_apply",
     description:
-      "Apply one atomic batch of granular Docs operations against baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through B7. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Returns compact sequence, digest, replay and markdown losses; a stale baseSeq refuses with concurrent_edit and currentSeq, and a stale guard with guard_mismatch. When the artifact has an active Docs progressive generation session include generation: { sessionId, nextIntent?, close? }: only replace_markdown or replace_node operations on distinct live pending reservation node ids are accepted, alone or grouped; closing withdraws and cleans pending placeholders and no pending reservation or private note is public. Requires an authorized room write transport; when none is configured it refuses with unavailable/doc__write_transport_required and writes nothing. Read howto topic structured-docs.",
+      "Apply one atomic batch of granular Docs operations against baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through B7. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Returns compact sequence, digest, replay and markdown losses; a stale baseSeq refuses with concurrent_edit and currentSeq, and a stale guard with guard_mismatch. When the artifact has an active Docs progressive generation session include generation: { sessionId, nextIntent?, close? }: only replace_markdown or replace_node operations on distinct live pending reservation node ids are accepted, alone or grouped; closing withdraws and cleans pending placeholders and no pending reservation or private note is public. Requires an authorized room write transport; when none is configured it refuses with unavailable/doc_write_transport_required and writes nothing. Read howto topic structured-docs.",
     properties: docApplyInputSchema.properties,
     required: docApplyInputSchema.required,
   },

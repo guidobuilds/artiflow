@@ -4,9 +4,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { rendersDoc, rendersScene } from "@artiflow/domain/kinds";
+import type { DocumentBlock } from "@artiflow/domain/document-operations";
 import type { DocState } from "@artiflow/domain/doc";
 import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
-import { documentBlocks, type DocumentBlock } from "@artiflow/domain/document-operations";
 import { type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { ARTIFACT_LINK_MAX_LENGTH } from "@artiflow/domain/artifact-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
@@ -29,7 +29,6 @@ import {
   type McpDocumentBlockRow,
   type McpDocumentState,
   type McpExecutor,
-  type McpSuggestionBlock,
 } from "@artiflow/mcp-server/ports";
 import { resolveViewerLink } from "@artiflow/mcp-server/link-resolution";
 import {
@@ -208,6 +207,7 @@ export type ArtifactToolOptions = {
   backend: McpBackend;
   viewerHtml: () => string;
   sceneDocument?: SceneDocumentRender;
+  docDocument?: (input: { text: string; revisionNumber: number; sha256: string }) => string | Promise<string>;
   markdownDocument?: MarkdownDocumentRender;
   documentPdf?: DocumentPdfRender;
   documentExportImages?: DocumentExportImagesResolver;
@@ -602,7 +602,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (row.deletedAt) return refusal("gone", "artifact_deleted", { artifactId: input.artifactId });
         if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
           return refusal("not_found", "revision_not_found", { artifactId: input.artifactId });
-        const drafted = input.revisionId === undefined && rendersScene(row.kind);
+        const sceneDraft = rendersScene(row.kind);
+        const docDraft = rendersDoc(row.kind);
+        const drafted = input.revisionId === undefined && (sceneDraft || docDraft);
         if (input.metadataOnly) {
           const metadata: ArtifactMetadata = artifactMetadataSchema.parse({
             artifactId: input.artifactId,
@@ -629,9 +631,20 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sizeBytes: read.value.sizeBytes,
           contentBase64: Buffer.from(read.value.bytes).toString("base64"),
         };
-        if (!drafted) return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
         const version =
           drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
+        if (docDraft && options.docDocument !== undefined) {
+          const documentHtml = await options.docDocument({
+            text: Buffer.from(read.value.bytes).toString("utf8"),
+            revisionNumber: row.revisionNumber,
+            sha256: row.sha256,
+          });
+          return replyWith(
+            { ...envelope, title: row.title, revisionNumber: row.revisionNumber, documentHtml },
+            { external: ["contentBase64", "documentHtml"], ...(version === undefined ? {} : { version }) },
+          );
+        }
+        if (!drafted) return { content: [{ type: "text", text: JSON.stringify(envelope) }] };
         return replyWith(envelope, { external: ["contentBase64"], ...(version === undefined ? {} : { version }) });
       },
     );
@@ -781,7 +794,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       endLine: block.endLine,
       ...(block.level === undefined ? {} : { level: block.level }),
     });
-    const trimBlockMarkdown = (markdown: string): string => markdown.replace(/^\n+/, "").replace(/\n+$/, "");
     const generationRefusal = (failure: DocumentRefusal): ToolReply => {
       const detail: Record<string, unknown> = {};
       if (failure.currentSeq !== undefined) detail.currentSeq = failure.currentSeq;
@@ -844,7 +856,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(scope);
         if (!access.ok) return access.reply;
         if (backend.docCreate === undefined)
-          return refusal("unavailable", "doc__backend_unavailable");
+          return refusal("unavailable", "doc_backend_unavailable");
         if ((input.format !== undefined || input.filename !== undefined) && input.markdown === undefined)
           return refusal("validation", "markdown_required");
         if (input.markdown !== undefined && input.format !== undefined && input.format !== "markdown")
@@ -969,7 +981,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         if (backend.docRead === undefined)
-          return refusal("unavailable", "doc__backend_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_backend_unavailable", { artifactId: input.artifactId });
         const outcome = await docReadOf(
           { readDraft: (call) => backend.docRead!(call) },
           { ...input, caller: { userId: access.userId, scopes: claims.scopes } },
@@ -1021,7 +1033,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         if (options.docHistory === undefined)
-          return refusal("unavailable", "doc__history_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_history_unavailable", { artifactId: input.artifactId });
         const outcome = await options.docHistory.list({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
@@ -1050,7 +1062,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(scope);
         if (!access.ok) return access.reply;
         if (options.docHistory === undefined)
-          return refusal("unavailable", "doc__history_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_history_unavailable", { artifactId: input.artifactId });
         const outcome = await options.docHistory.createVersion({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
@@ -1070,7 +1082,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(scope);
         if (!access.ok) return access.reply;
         if (options.docHistory === undefined)
-          return refusal("unavailable", "doc__history_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_history_unavailable", { artifactId: input.artifactId });
         const outcome = await options.docHistory.restore({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
@@ -1090,7 +1102,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(scope);
         if (!access.ok) return access.reply;
         if (options.docSuggestions === undefined)
-          return refusal("unavailable", "doc__suggestions_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_suggestions_unavailable", { artifactId: input.artifactId });
         const outcome = await options.docSuggestions.create({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
@@ -1119,7 +1131,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         if (options.docSuggestions === undefined)
-          return refusal("unavailable", "doc__suggestions_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_suggestions_unavailable", { artifactId: input.artifactId });
         const outcome = await options.docSuggestions.list({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
@@ -1147,7 +1159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const access = allow(scope);
         if (!access.ok) return access.reply;
         if (options.docSuggestions === undefined)
-          return refusal("unavailable", "doc__suggestions_unavailable", { artifactId: input.artifactId });
+          return refusal("unavailable", "doc_suggestions_unavailable", { artifactId: input.artifactId });
         const outcome = await options.docSuggestions.decide({
           ...input,
           caller: { userId: access.userId, scopes: claims.scopes },
@@ -1167,8 +1179,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_publish",
       {
-        title: "Publish a markdown document",
-        description: `Snapshot one markdown document's draft and move the published pointer to it in one transaction, so the viewer and public links serve recent edits. Returns revisionId and the covered seqFrom through seqTo. Requires ${scope}. Rules: howto topic "documents".`,
+        title: "Publish a Doc",
+        description: `Snapshot one Doc draft and move the published pointer to it in one transaction, so the viewer and public links serve recent edits. Returns revisionId and the covered seqFrom through seqTo. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema },
         outputSchema: {
           artifactId: z.string(),
@@ -1190,9 +1202,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_export",
       {
-        title: "Export a markdown document as a file",
+        title: "Export a Doc as a file",
         annotations: { readOnlyHint: true },
-        description: `Hand back one markdown document's current draft as a file: markdown, text, html, docx or pdf. Returns file name, mime type, byte count, sha256 and base64 bytes. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `Hand back one Doc's current draft as a file: markdown, text, html, docx or pdf. Returns file name, mime type, byte count, sha256 and base64 bytes. Requires ${readScope}. Rules: howto topic "structured-docs".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1311,9 +1323,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_tabs",
       {
-        title: "List the tabs of a markdown document",
+        title: "List the tabs of a Doc",
         annotations: { readOnlyHint: true },
-        description: `List the tabs one markdown document holds, ordered by position: each tab's tabId, name, position, publishedSeq and currentRevisionId. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `List the tabs one Doc holds, ordered by position: each tab's tabId, name, position, publishedSeq and currentRevisionId. Requires ${readScope}. Rules: howto topic "structured-docs".`,
         inputSchema: { artifactId: documentIdSchema },
         outputSchema: { artifactId: z.string(), tabs: z.array(tabSchema) },
       },
@@ -1328,8 +1340,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_tab_create",
       {
-        title: "Create a tab on a markdown document",
-        description: `Create one tab on a markdown document: returns it with an empty draft, sequence 0 and no published revision; tabId names it for other document tools and position orders it. Requires ${scope}. Rules: howto topic "documents".`,
+        title: "Create a tab on a Doc",
+        description: `Create one tab on a Doc: returns it with an empty format 2 draft, sequence 0 and no published revision; tabId names it for other document tools and position orders it. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdRequired,
@@ -1355,8 +1367,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_tab_rename",
       {
-        title: "Rename a tab of a markdown document",
-        description: `Rename one tab of a markdown document, the main tab included, and answer the tab with its new name. Only the name changes: the tab keeps its id, position, draft sequence and published revision. Requires ${scope}. Rules: howto topic "documents".`,
+        title: "Rename a tab of a Doc",
+        description: `Rename one tab of a Doc, the main tab included, and answer the tab with its new name. Only the name changes: the tab keeps its id, position, draft sequence and published revision. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdRequired, name: tabName },
         outputSchema: tabSchema,
       },
@@ -1371,8 +1383,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_tab_reorder",
       {
-        title: "Reorder the tabs of a markdown document",
-        description: `Set the order of every tab of a markdown document and answer them in that order: tabIds must name every tab the document holds exactly once. Returns the tabs in their new order. Requires ${scope}. Rules: howto topic "documents".`,
+        title: "Reorder the tabs of a Doc",
+        description: `Set the order of every tab of a Doc and answer them in that order: tabIds must name every tab the document holds exactly once. Returns the tabs in their new order. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabIds: z.array(tabIdRequired).min(1).max(50),
@@ -1390,8 +1402,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     server.registerTool(
       "document_tab_delete",
       {
-        title: "Delete a tab of a markdown document",
-        description: `Delete one tab of a markdown document together with its draft, pending operations and tab-scoped revisions. Returns the artifactId and the deleted tab. Requires ${scope}. Rules: howto topic "documents".`,
+        title: "Delete a tab of a Doc",
+        description: `Delete one tab of a Doc together with its draft, pending operations and tab-scoped revisions. Returns the artifactId and the deleted tab. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdRequired },
         outputSchema: { artifactId: z.string(), tabId: z.string() },
       },
@@ -1769,7 +1781,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           userId: access.userId,
           ...(limit === undefined ? {} : { limit }),
         });
-        return replyWith(listed as unknown as Record<string, unknown>, {
+        return replyWith(objectRecord(listed), {
           external: ["groups[].artifactTitle", "groups[].events[].actorName"],
         });
       },
@@ -1793,7 +1805,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           if (!UUID_RE.test(artifactId))
             return refusal("invalid_artifact_id", "artifactId must be a canonical lowercase uuid (8-4-4-4-12 hex)");
           const addDoc = backend.docCommentAdd;
-          if (addDoc === undefined) return refusal("unavailable", "doc__backend_unavailable", { artifactId });
+          if (addDoc === undefined) return refusal("unavailable", "doc_backend_unavailable", { artifactId });
           const rejected = bodyError(body);
           if (rejected) return rejected;
           const added = await addDoc({
@@ -1943,7 +1955,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         `artifact_${operation}_comment`,
         {
           title: `${operation === "resolve" ? "Resolve" : "Unresolve"} a markdown comment thread`,
-          description: `Set or clear resolvedAt on an owned markdown document's root comment: resolve marks the thread resolved and unresolve reopens it. Returns the comment id. Requires ${scope}. Rules: howto topic "comments".`,
+          description: `Set or clear resolvedAt on an owned Doc's root comment: resolve marks the thread resolved and unresolve reopens it. Returns the comment id. Requires ${scope}. Rules: howto topic "comments".`,
           inputSchema: { artifactId: artifactIdSchema, commentId: commentIdSchema },
         },
         async ({ artifactId, commentId }) => {

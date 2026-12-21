@@ -1,5 +1,4 @@
 import type { GenerationLiveAnnouncement, GenerationLiveShareable, GenerationLiveSnapshot } from "./generation-live.ts";
-import type { DocumentViewBlock } from "./suggestions-api.ts";
 
 export const EDIT_ANNOUNCEMENT_TTL_MS = 30_000;
 
@@ -173,7 +172,19 @@ export function planReveal(blocks: readonly RevealBlock[], input: RevealInput): 
   return fresh.map((block) => ({ key: block.key, durationMs: revealDuration(block.text.length, queued) }));
 }
 
-export type ReaderBlock = DocumentViewBlock & { origin: "shared" | "generation" };
+export type ReaderBlock = {
+  id: string;
+  kind: string;
+  line: number;
+  endLine: number;
+  hash: string;
+  rev: number;
+  text: string;
+  truncated: boolean;
+  intent: string | null;
+  suggestion: null;
+  origin: "shared" | "generation";
+};
 
 const PENDING_LINE = /^\s*>\s*(?:\\\[!pending\\\]|\[!pending\])\s*/;
 

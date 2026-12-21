@@ -165,7 +165,7 @@ export function createDocV1App({ database, docWriteTransport, docApply, docHisto
       return c.json(
         {
           error: "unavailable",
-          message: "doc__history_unavailable",
+          message: "doc_history_unavailable",
           artifactId,
         },
         503,
@@ -215,7 +215,7 @@ export function createDocV1App({ database, docWriteTransport, docApply, docHisto
     const artifactId = c.req.param("id") ?? "";
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
     if (docHistory === undefined)
-      return c.json({ error: "unavailable", message: "doc__history_unavailable", artifactId }, 503);
+      return c.json({ error: "unavailable", message: "doc_history_unavailable", artifactId }, 503);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = docVersionCreateInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);
@@ -236,7 +236,7 @@ export function createDocV1App({ database, docWriteTransport, docApply, docHisto
     const artifactId = c.req.param("id") ?? "";
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
     if (docHistory === undefined)
-      return c.json({ error: "unavailable", message: "doc__history_unavailable", artifactId }, 503);
+      return c.json({ error: "unavailable", message: "doc_history_unavailable", artifactId }, 503);
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = docRestoreInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);

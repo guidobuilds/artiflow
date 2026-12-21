@@ -413,7 +413,7 @@ export function createMcpBackend(
         ownerId,
         bytes,
         title,
-        kind: kind ?? "markdown",
+        kind: kind ?? "doc",
       });
       if (!written.ok) return { ok: false, kind: written.kind, reason: written.reason };
       const opened = await openDraft({
@@ -949,7 +949,7 @@ export function createMcpBackend(
       const started = await startGeneration(generationPorts, {
         ownerId: input.ownerId,
         idempotencyKey: input.idempotencyKey,
-        kind: input.kind ?? "markdown",
+        kind: input.kind ?? "doc",
         title: input.title,
         ...(input.outline === undefined ? {} : { outline: [...input.outline] }),
       });

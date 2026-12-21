@@ -273,5 +273,5 @@ test("suggesting mode proposes text and paragraph edits instead of changing the 
   assert.match(page, /suggestOperationsBetween\(base, converted\.value\)/);
   assert.match(page, /createDocSuggestion\(artifactId, \{ tabId, ops: draft\.ops \}\)/);
   assert.match(panel, /export async function createDocSuggestion/);
-  assert.match(panel, /\/doc\/suggestions`/);
+  assert.match(panel, /\/document\/suggestions`/);
 });

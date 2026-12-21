@@ -7,6 +7,9 @@ import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artboards.ts";
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
+import { renderDocReading } from "@artiflow/domain/doc-render";
+import { readRevisionBytes } from "@artiflow/domain/doc-readers";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import type {
   DocApplyHandler,
@@ -140,6 +143,17 @@ export function createArtifactTools(options: {
         kind,
         await artboardsOf(userId, scene),
       ),
+    docDocument: ({ text, revisionNumber, sha256 }) => {
+      const decoded = readRevisionBytes(new TextEncoder().encode(text), 2, { tabId: "main" });
+      if (!decoded.ok) throw new Error("artifact_document_invalid");
+      const rendered = renderDocReading(decoded.value, { mode: "screen", ...docSpecializedRenderOptions() });
+      if (!rendered.ok) throw new Error("artifact_document_invalid");
+      return markdownViewerPage(rendered.value.html, "none", {
+        plan: { kind: "none" },
+        revisionNumber,
+        sha256,
+      }).html;
+    },
     markdownDocument: ({ text, revisionNumber, sha256 }) =>
       markdownViewerPage(renderMarkdownFragment(text), "none", { plan: { kind: "none" }, revisionNumber, sha256 }).html,
   });

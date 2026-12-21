@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { stageHistoryMigrations, removeStagedHistoryMigrations } from "./helpers/docs-history-migrations.ts";
 
 const REPO_DRIZZLE = fileURLToPath(new URL("../drizzle", import.meta.url));
-const HISTORY_SQL_MARKER = 'CREATE TABLE "documentVersions"';
+const HISTORY_SQL_MARKER = 'CREATE TABLE "documentV2Versions"';
 
 type Journal = { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
 

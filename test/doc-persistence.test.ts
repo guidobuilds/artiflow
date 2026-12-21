@@ -308,7 +308,7 @@ test("doc v2 persistence refuses client limits and types invalid server limits",
   assert.equal(invalidServerLimits.ok, false);
   if (!invalidServerLimits.ok) {
     assert.equal(invalidServerLimits.kind, "error");
-    assert.equal(invalidServerLimits.reason, "doc__limits_invalid");
+    assert.equal(invalidServerLimits.reason, "doc_limits_invalid");
   }
   assert.equal(fake.state.commits.length, 0);
 
@@ -409,5 +409,5 @@ test("doc v2 persistence accepts multiple sequential tab batches with their own 
     { serverLimits: { unknownLimit: 1 } as never },
   );
   assert.equal(unknownServerLimit.ok, false);
-  if (!unknownServerLimit.ok) assert.equal(unknownServerLimit.reason, "doc__limits_invalid");
+  if (!unknownServerLimit.ok) assert.equal(unknownServerLimit.reason, "doc_limits_invalid");
 });

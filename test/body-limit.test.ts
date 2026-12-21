@@ -38,7 +38,7 @@ test("an over-limit declared body refuses before any session or parse work", asy
   const app = createApiApp(deps());
   const huge = 17 * 1024 * 1024;
   const response = await app.fetch(
-    new Request("http://127.0.0.1:5173/api/artifacts/11111111-1111-4111-8111-111111111111/document", {
+    new Request("http://127.0.0.1:5173/api/artifacts/11111111-1111-4111-8111-111111111111/scene", {
       method: "PUT",
       headers: { "content-type": "application/json", "content-length": String(huge), origin: "http://127.0.0.1:5173" },
       body: "",

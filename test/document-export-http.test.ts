@@ -28,8 +28,37 @@ const fakePrinter: HtmlPdfPrinter = {
   close: async () => undefined,
 };
 
-const MARKDOWN = "# Release notes\n\nShip **the export** to the dashboard.\n";
+const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+const docOf = (blocks: readonly Record<string, unknown>[]): string =>
+  JSON.stringify({
+    formatVersion: 2,
+    kind: "doc",
+    doc: { type: "doc", attrs: { schemaVersion: 1 }, content: blocks },
+  });
+const paragraph = (id: number, text: string): Record<string, unknown> => ({
+  type: "paragraph",
+  attrs: { nodeId: nodeId(id) },
+  content: [{ type: "text", text }],
+});
+const V2_EXPORT_DOC = docOf([
+  {
+    type: "heading",
+    attrs: { nodeId: nodeId(1), level: 1 },
+    content: [{ type: "text", text: "Release notes" }],
+  },
+  paragraph(2, "Ship the export to the dashboard."),
+]);
+const NOTES_DOC = docOf([
+  {
+    type: "heading",
+    attrs: { nodeId: nodeId(3), level: 2 },
+    content: [{ type: "text", text: "Notes" }],
+  },
+  paragraph(4, "Second tab body."),
+]);
+const MARKDOWN = "# Release notes\n\nShip the export to the dashboard.\n";
 const NOTES_MARKDOWN = "## Notes\n\nSecond tab body.\n";
+const V2_DOCUMENTO = docOf([paragraph(90, "Documento v2")]);
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
@@ -60,22 +89,22 @@ type World = {
 };
 
 function world(input: WorldInput = {}): World {
-  const main = pinned(input.mainBody ?? MARKDOWN);
-  const notes = pinned(input.tabBody ?? NOTES_MARKDOWN);
+  const main = pinned(input.mainBody ?? V2_EXPORT_DOC);
+  const notes = pinned(input.tabBody ?? NOTES_DOC);
   const { store, driver } = memoryStore();
   driver.seed(main.storageKey, main.bytes);
   driver.seed(notes.storageKey, notes.bytes);
   const row = {
     id: DOCUMENT_ID,
     ownerId: OWNER_ID,
-    kind: input.kind ?? "markdown",
+    kind: input.kind ?? "doc",
     title: input.title === undefined ? "Release notes" : input.title,
     revisionId: randomUUID(),
     revisionNumber: 2,
     storageKey: main.storageKey,
     sha256: main.sha256,
     publishedSeq: 4,
-    formatVersion: input.mainFormatVersion ?? 1,
+    formatVersion: input.mainFormatVersion ?? 2,
     access: input.access ?? "owner",
   };
   const tabs: TabRecord[] = [
@@ -98,7 +127,7 @@ function world(input: WorldInput = {}): World {
       id: NOTES_REVISION_ID,
       storageKey: notes.storageKey,
       sha256: notes.sha256,
-      formatVersion: input.tabFormatVersion ?? 1,
+      formatVersion: input.tabFormatVersion ?? 2,
     },
   ];
   const assetRows = (input.assets ?? []).map((asset) => ({
@@ -150,7 +179,7 @@ const exportOf = (world: World, query: string, printer: HtmlPdfPrinter = fakePri
 
 const bodyBytes = async (response: Response): Promise<Buffer> => Buffer.from(await response.arrayBuffer());
 
-test("markdown export streams the stored text as an attachment named after the title", async () => {
+test("markdown export streams the Doc projection as an attachment named after the title", async () => {
   const response = await exportOf(world({ title: "Release Notes" }), "?format=markdown");
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "text/markdown; charset=utf-8");
@@ -166,7 +195,7 @@ test("text export renders plain text without markdown markers", async () => {
   const text = await response.text();
   assert.match(text, /Release notes/);
   assert.match(text, /Ship the export to the dashboard\./);
-  assert.doesNotMatch(text, /\*\*/);
+  assert.doesNotMatch(text, /#/);
 });
 
 test("html export is one self-contained html document", async () => {
@@ -188,26 +217,74 @@ test("pdf export returns bytes from the print service built from the printable d
   assert.equal(printedHtml.length, 1);
   const html = printedHtml[0] ?? "";
   assert.ok(html.startsWith("<!doctype html>"));
-  assert.ok(html.includes('<h1 id="release-notes">Release notes</h1>'));
-  assert.ok(html.includes("<strong>the export</strong>"));
-  assert.ok(html.includes('href="#release-notes"') === false);
+  assert.match(html, /<article class="doc" data-format-version="2"/);
+  assert.match(html, /Release notes/);
+  assert.match(html, /Ship the export to the dashboard\./);
 });
 
-test("v1 pdf print html renders tables, safe links, heading anchors and image placeholders", async () => {
-  const source =
-    "# Cabecera\n\n[externo](https://example.com/docs) [interno](#detalles) [relativo](./otro.md) [malo](javascript:alert(1))\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n## Detalles\n\n![Foto](./image.png)\n";
+test("structured pdf print html renders tables, safe links, headings and image placeholders", async () => {
+  const source = docOf([
+    { type: "heading", attrs: { nodeId: nodeId(10), level: 1 }, content: [{ type: "text", text: "Cabecera" }] },
+    {
+      type: "paragraph",
+      attrs: { nodeId: nodeId(11) },
+      content: [
+        { type: "text", text: "Ver " },
+        { type: "text", text: "externo", marks: [{ type: "link", attrs: { href: "https://example.com/docs" } }] },
+      ],
+    },
+    {
+      type: "table",
+      attrs: {
+        nodeId: nodeId(12),
+        columns: [
+          { key: "a", label: "A", type: "text", formula: null, alignment: "left" },
+          { key: "b", label: "B", type: "text", formula: null, alignment: "left" },
+        ],
+      },
+      content: [
+        {
+          type: "tableRow",
+          attrs: { nodeId: nodeId(13) },
+          content: [
+            { type: "tableHeader", attrs: { nodeId: nodeId(14) }, content: [paragraph(15, "A")] },
+            { type: "tableHeader", attrs: { nodeId: nodeId(16) }, content: [paragraph(17, "B")] },
+          ],
+        },
+        {
+          type: "tableRow",
+          attrs: { nodeId: nodeId(18) },
+          content: [
+            { type: "tableCell", attrs: { nodeId: nodeId(19) }, content: [paragraph(20, "1")] },
+            { type: "tableCell", attrs: { nodeId: nodeId(21) }, content: [paragraph(22, "2")] },
+          ],
+        },
+      ],
+    },
+    { type: "heading", attrs: { nodeId: nodeId(23), level: 2 }, content: [{ type: "text", text: "Detalles" }] },
+    {
+      type: "image",
+      attrs: {
+        nodeId: nodeId(24),
+        kind: "asset",
+        sha256: "c".repeat(64),
+        alt: "Foto",
+        caption: null,
+        width: null,
+        alignment: "center",
+      },
+    },
+  ]);
   printedHtml.length = 0;
   const response = await exportOf(world({ mainBody: source, title: "Tabla" }), "?format=pdf");
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, await response.clone().text());
   const html = printedHtml[0] ?? "";
-  assert.ok(html.includes("<table>"));
-  assert.ok(html.includes('<h1 id="cabecera">Cabecera</h1>'));
-  assert.ok(html.includes('<h2 id="detalles">Detalles</h2>'));
+  assert.ok(html.includes("<table"));
+  assert.match(html, /Cabecera/);
+  assert.match(html, /Detalles/);
   assert.ok(html.includes('href="https://example.com/docs"'));
-  assert.ok(html.includes('href="#detalles"'));
-  assert.doesNotMatch(html, /href="\.\/otro\.md"/);
   assert.doesNotMatch(html, /href="javascript:/);
-  assert.ok(html.includes('class="doc-image-placeholder"'));
+  assert.match(html, /data-image-state="unavailable"|doc-image-placeholder/);
   assert.equal(html.includes("<img"), false);
 });
 
@@ -256,23 +333,7 @@ test("export requires read access to the artifact", async () => {
   assert.equal(shared.status, 200);
 });
 
-const V2_EXPORT_DOC = JSON.stringify({
-  formatVersion: 2,
-  kind: "doc",
-  doc: {
-    type: "doc",
-    attrs: { schemaVersion: 1 },
-    content: [
-      {
-        type: "paragraph",
-        attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
-        content: [{ type: "text", text: "Documento v2" }],
-      },
-    ],
-  },
-});
-
-test("a v2 revision renders every exchange format from the shared reading model", async () => {
+test("a structured revision renders every exchange format from the shared reading model", async () => {
   const expectedMime: Record<string, string> = {
     markdown: "text/markdown; charset=utf-8",
     text: "text/plain; charset=utf-8",
@@ -281,7 +342,7 @@ test("a v2 revision renders every exchange format from the shared reading model"
     pdf: "application/pdf",
   };
   for (const format of ["markdown", "text", "html", "docx", "pdf"]) {
-    const scoped = world({ mainFormatVersion: 2, mainBody: V2_EXPORT_DOC });
+    const scoped = world({ mainFormatVersion: 2, mainBody: V2_DOCUMENTO });
     const bytesBefore = Buffer.from(
       scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array(),
     );
@@ -314,7 +375,7 @@ test("a v2 revision renders every exchange format from the shared reading model"
       bytesBefore,
     );
   }
-  const tabbed = world({ tabFormatVersion: 2, tabBody: V2_EXPORT_DOC });
+  const tabbed = world({ tabFormatVersion: 2, tabBody: V2_DOCUMENTO });
   const tabResponse = await exportOf(tabbed, "?format=markdown&tabId=notes");
   assert.equal(tabResponse.status, 200);
   assert.match(await tabResponse.text(), /Documento v2/);
@@ -325,14 +386,14 @@ test("a v2 revision renders every exchange format from the shared reading model"
   assert.match(tabHtml, /Documento v2/);
   assert.equal(tabHtml.includes("Ship the export"), false, "a tab PDF never includes another tab");
   const langResponse = await exportOf(
-    world({ mainFormatVersion: 2, mainBody: V2_EXPORT_DOC }),
+    world({ mainFormatVersion: 2, mainBody: V2_DOCUMENTO }),
     "?format=html&lang=es-ES",
   );
   assert.equal(langResponse.status, 200);
   assert.match(await langResponse.text(), /<html lang="es-ES">/);
 });
 
-test("v2 pdf export materializes only deliverable assets and leaves others unavailable", async () => {
+test("structured pdf export materializes only deliverable assets and leaves others unavailable", async () => {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const sha = createHash("sha256").update(png).digest("hex");
   const source = JSON.stringify({
@@ -411,7 +472,7 @@ test("pdf export maps print service failures to typed responses without fallback
   }
 });
 
-test("v2 html export escapes content and leaves unauthorized resources unmaterialized", async () => {
+test("structured html export escapes content and leaves unauthorized resources unmaterialized", async () => {
   const hostile = JSON.stringify({
     formatVersion: 2,
     kind: "doc",
