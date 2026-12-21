@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -18,13 +20,6 @@ const PROFILE_PATH = "/etc/apparmor.d/artiflow-ci-chromium";
 const USERNS_RESTRICTION_PATH = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 const ABI_4_PATH = "/etc/apparmor.d/abi/4.0";
 const BROWSER_FILES = new Set(["chrome", "chrome-headless-shell", "headless_shell", "chromium"]);
-const SYSTEM_BROWSERS = [
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/google-chrome",
-  "/usr/bin/google-chrome-stable",
-  "/opt/google/chrome/chrome",
-];
 const SAFE_PATH = /^\/[A-Za-z0-9_./+@%-]+$/;
 
 export function playwrightCacheRoot(platform = process.platform, env = process.env, home = os.homedir()) {
@@ -38,39 +33,47 @@ export function playwrightCacheRoot(platform = process.platform, env = process.e
 
 export function discoverPlaywrightBrowsers(cacheRoot = playwrightCacheRoot()) {
   if (!existsSync(cacheRoot)) return [];
-  const found = new Set();
-  for (const entry of readdirSync(cacheRoot, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !BROWSER_FILES.has(entry.name)) continue;
-    const full = path.join(entry.parentPath, entry.name);
-    const top = path.relative(cacheRoot, full).split(path.sep)[0] ?? "";
-    if (!top.startsWith("chromium")) continue;
-    try {
-      const real = realpathSync(full);
-      if (statSync(real).isFile()) found.add(real);
-    } catch {
-      continue;
-    }
+  let realRoot;
+  try {
+    realRoot = realpathSync(cacheRoot);
+    if (!statSync(realRoot).isDirectory()) return [];
+  } catch {
+    return [];
   }
-  return [...found].sort();
-}
-
-export function discoverSystemBrowsers(candidates = SYSTEM_BROWSERS) {
   const found = new Set();
-  for (const candidate of candidates) {
+  const walk = (directory, top) => {
+    let entries;
     try {
-      const real = realpathSync(candidate);
-      if (statSync(real).isFile()) found.add(real);
+      entries = readdirSync(directory, { withFileTypes: true });
     } catch {
-      continue;
+      return;
     }
-  }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(directory, entry.name);
+      if (top === "" && !entry.name.startsWith("chromium")) continue;
+      if (entry.isDirectory()) {
+        walk(full, top === "" ? entry.name : top);
+        continue;
+      }
+      if (!entry.isFile() || !BROWSER_FILES.has(entry.name)) continue;
+      try {
+        const real = realpathSync(full);
+        if (real !== full || !real.startsWith(`${realRoot}${path.sep}`)) continue;
+        if (!statSync(real).isFile()) continue;
+        accessSync(real, constants.X_OK);
+        found.add(real);
+      } catch {
+        continue;
+      }
+    }
+  };
+  walk(realRoot, "");
   return [...found].sort();
 }
 
 export function chromiumExecutables(platform = process.platform) {
-  const playwright = discoverPlaywrightBrowsers(playwrightCacheRoot(platform));
-  if (platform !== "linux") return playwright;
-  return [...new Set([...playwright, ...discoverSystemBrowsers()])].sort();
+  return discoverPlaywrightBrowsers(playwrightCacheRoot(platform));
 }
 
 export function renderAppArmorProfile(executables, { abi = existsSync(ABI_4_PATH) } = {}) {
