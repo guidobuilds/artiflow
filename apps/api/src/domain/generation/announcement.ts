@@ -133,7 +133,12 @@ export async function readActiveEditAnnouncement(
   if (record === null) return null;
   if (!isGenerationKind(record.kind)) return null;
   if (record.expiresAt.getTime() <= input.now.getTime()) {
-    await store.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId: input.tabId });
+    await store.clear({
+      ownerId: input.ownerId,
+      artifactId: input.artifactId,
+      tabId: input.tabId,
+      announcementId: record.announcementId,
+    });
     return null;
   }
   return record;

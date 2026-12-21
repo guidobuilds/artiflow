@@ -980,6 +980,17 @@ const handleExisting = async (
   return successValue(deps, input, stored, fresh, true);
 };
 
+const clearAnnouncementQuietly = async (
+  store: EditAnnouncementStore,
+  input: { ownerId: string; artifactId: string; tabId: string; announcementId: string },
+): Promise<void> => {
+  try {
+    await clearEditAnnouncement(store, input);
+  } catch (error) {
+    console.error(`[generation] announcement clear failed: ${error instanceof Error ? error.name : "unknown"}`);
+  }
+};
+
 export async function applyDocWithGeneration(
   deps: DocGenerationDeliveryDeps,
   input: DocGenerationDeliveryInput,
@@ -998,7 +1009,7 @@ export async function applyDocWithGeneration(
   const finish = async (outcome: DocApplyOutcome): Promise<DocApplyOutcome> => {
     if (!outcome.ok || outcome.value.replayed || activeAnnouncement === null || deps.announcements === undefined)
       return outcome;
-    await clearEditAnnouncement(deps.announcements, {
+    await clearAnnouncementQuietly(deps.announcements, {
       ownerId: input.caller.userId,
       artifactId: input.artifactId,
       tabId,

@@ -26,6 +26,7 @@ import {
   updateGeneration,
   type GenerationDocSupport,
 } from "../apps/api/src/domain/generation/service.ts";
+import type { EditAnnouncementStore } from "../apps/api/src/domain/generation/store.ts";
 import { MemoryAnnouncementStore, MemoryGenerationStore, NOW, OWNER } from "./generation-fakes.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
@@ -328,13 +329,14 @@ function createDocApplyWorld() {
     tabId?: string;
     generation?: { sessionId: string; nextIntent?: { label: string; reservationId?: string } | null; close?: boolean };
     transportOverride?: typeof transport;
+    announcementsOverride?: EditAnnouncementStore;
   }) =>
     applyDocWithGeneration(
       {
         store: generationStore,
         documents,
         transport: input.transportOverride ?? transport,
-        announcements,
+        announcements: input.announcementsOverride ?? announcements,
         now: () => NOW,
       },
       {
@@ -603,4 +605,83 @@ test("a progressive document_apply clears its announcement and a replay keeps a 
     mutation: { kind: "complete" },
   });
   assert.equal(closed.ok, true, JSON.stringify(closed));
+});
+
+test("expired announcement cleanup only removes the record it read and keeps a newer one", async () => {
+  const announcements = new MemoryAnnouncementStore();
+  const artifactId = "artifact-expired-race";
+  const expiredAt = new Date(NOW.getTime() - 1);
+  await announcements.write({
+    record: {
+      announcementId: "ann_expired",
+      artifactId,
+      ownerId: OWNER,
+      tabId: "main",
+      kind: "doc",
+      target: { kind: "replace-block", blockId: BLOCK_B },
+      createdAt: new Date(expiredAt.getTime() - 30_000),
+      expiresAt: expiredAt,
+    },
+    now: NOW,
+  });
+  const newerRecord = {
+    announcementId: "ann_newer",
+    artifactId,
+    ownerId: OWNER,
+    tabId: "main",
+    kind: "doc" as const,
+    target: { kind: "replace-block" as const, blockId: BLOCK_C },
+    createdAt: NOW,
+    expiresAt: new Date(NOW.getTime() + 30_000),
+  };
+  let replaced = false;
+  const racingStore: EditAnnouncementStore = {
+    write: (input) => announcements.write(input),
+    read: async (input) => {
+      const record = await announcements.read(input);
+      if (!replaced && record?.announcementId === "ann_expired") {
+        replaced = true;
+        await announcements.write({ record: newerRecord, now: NOW });
+      }
+      return record;
+    },
+    clear: (input) => announcements.clear(input),
+  };
+  const read = await readActiveEditAnnouncement(racingStore, {
+    ownerId: OWNER,
+    artifactId,
+    tabId: "main",
+    now: NOW,
+  });
+  assert.equal(read, null);
+  assert.equal(replaced, true);
+  const kept = await announcements.read({ ownerId: OWNER, artifactId, tabId: "main" });
+  assert.equal(kept?.announcementId, "ann_newer");
+});
+
+test("a cleanup failure after the committed document_apply still reports success", async () => {
+  const world = createDocApplyWorld();
+  const artifactId = world.seedDoc(fixtureState());
+  const announced = await world.announce(artifactId, BLOCK_B);
+  let clearCalls = 0;
+  const failingStore: EditAnnouncementStore = {
+    write: (input) => world.announcements.write(input),
+    read: (input) => world.announcements.read(input),
+    clear: async () => {
+      clearCalls += 1;
+      throw new Error("announcement_clear_failed");
+    },
+  };
+  const applied = await world.deliver({
+    artifactId,
+    baseSeq: 0,
+    idempotencyKey: "apply-with-clear-failure",
+    ops: [{ op: "replace_markdown", node: { nodeId: BLOCK_B }, markdown: "Aplicado pese a la limpieza.\n" }],
+    announcementsOverride: failingStore,
+  });
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  if (applied.ok) assert.equal(applied.value.replayed, false);
+  assert.equal(clearCalls, 1);
+  assert.equal(world.draftSeq(artifactId), 1);
+  assert.equal((await world.announcementOf(artifactId))?.announcementId, announced.announcementId);
 });
