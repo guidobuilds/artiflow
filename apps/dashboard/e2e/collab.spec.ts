@@ -53,7 +53,13 @@ async function typeAtEnd(page: Page, text: string): Promise<void> {
 
 async function reconnect(page: Page): Promise<void> {
   const button = page.getByRole("button", { name: "Reconnect", exact: true });
-  await button.click({ timeout: 2_000 }).catch(() => undefined);
+  if (await button.isVisible()) {
+    try {
+      await button.click({ timeout: 2_000 });
+    } catch (error) {
+      if ((await connectionStatus(page).textContent())?.trim() !== "Connected") throw error;
+    }
+  }
   await expect(connectionStatus(page)).toHaveText("Connected", { timeout: 15_000 });
   await expect(saveStatus(page)).toHaveText("Saved", { timeout: 30_000 });
 }

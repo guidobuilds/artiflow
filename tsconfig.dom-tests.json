@@ -6,6 +6,7 @@
   "include": [
     "test/editor-reservation-focus.test.ts",
     "test/doc-reservations.test.ts",
+    "test/doc-announcement.test.ts",
     "test/document-links.test.ts",
     "test/doc-f2a-fixes.test.ts",
     "test/doc-f2c-fixes.test.ts",

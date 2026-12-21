@@ -53,7 +53,9 @@ test("an edit announcement shows the Agent cursor and blinking block in a docume
   await page.goto(`/edit/${id}`);
   const cursor = page.locator("[data-agent-cursor]");
   await expect(cursor).toHaveCount(1);
+  await expect(cursor).toHaveAttribute("data-agent-announcement", "replace-block");
   await expect(page.locator(".af-agent-blink")).toHaveCount(1);
+  await expect(page.locator(`[data-node-id="${blockId}"]`)).toHaveAttribute("data-agent-announcement", "replace-block");
   await expect(cursor).toHaveAttribute("role", "status");
   await expect(cursor).toHaveAttribute("aria-label", "Agent");
   const editorLabel = page.locator(".af-agent-caret-label");
@@ -70,6 +72,225 @@ test("an edit announcement shows the Agent cursor and blinking block in a docume
   await expect(cursor).toHaveCount(0, { timeout: TTL_MS + 4_000 });
   await expect(page.locator(".af-agent-blink")).toHaveCount(0);
   await expect(editorLabel).toHaveCount(0);
+  await expect(page.locator(`[data-node-id="${blockId}"]`)).not.toHaveAttribute(
+    "data-agent-announcement",
+    "replace-block",
+  );
+});
+
+test("an edit announcement leaves content, history, selection, focus and scroll untouched on its own", async ({
+  ownerPage: page,
+}) => {
+  const paragraphs = Array.from({ length: 80 }, (_, index) => `Paragraph ${index + 1} for announcement stability.`);
+  const longText = `# Announcement stability\n\n${paragraphs.join("\n\n")}\n`;
+  const created = await page.request.post("/api/artifacts/import", {
+    headers: { origin: ORIGIN },
+    data: { filename: "announcement-stability.md", title: "Announcement stability", text: longText },
+  });
+  expect(created.status()).toBe(201);
+  const { artifactId: id } = (await created.json()) as { artifactId: string };
+  try {
+    const read = (await (await page.request.get(`/api/artifacts/${id}/document`)).json()) as {
+      doc?: { content?: { attrs?: { nodeId?: string } }[] };
+    };
+    const blocks = read.doc?.content ?? [];
+    const firstParagraphId = blocks[1]?.attrs?.nodeId;
+    const lastParagraphId = blocks[blocks.length - 1]?.attrs?.nodeId;
+    if (firstParagraphId === undefined || lastParagraphId === undefined)
+      throw new Error("the stability document has no paragraphs");
+    const snapshot = liveBody({
+      artifactId: id,
+      kind: "doc",
+      announcementId: "ann_e2e_stability",
+      target: { kind: "replace-block", blockId: lastParagraphId },
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    let releaseLive: () => void = () => {};
+    const liveGate = new Promise<void>((resolve) => {
+      releaseLive = resolve;
+    });
+    await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+      await liveGate;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+    });
+    await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+      await liveGate;
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+    });
+    await page.goto(`/edit/${id}`);
+    const editor = page.locator(".markdown-editor");
+    await expect(editor).toContainText("Paragraph 1 for announcement stability.", { timeout: 15_000 });
+    await expect(page.locator('[data-testid="doc-connection"]')).toHaveText("Connected", { timeout: 15_000 });
+    await expect(page.locator('[data-testid="doc-save"]')).toHaveText("Saved", { timeout: 15_000 });
+    await editor.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("!");
+    await expect(editor).toContainText("!");
+    await expect(page.locator('[data-testid="doc-save"]')).toHaveText("Saved", { timeout: 15_000 });
+    const scroller = page.locator(".doc-editor-scroller");
+    const firstParagraphBox = await page.locator(`[data-node-id="${firstParagraphId}"]`).boundingBox();
+    if (firstParagraphBox === null) throw new Error("the first paragraph has no box");
+    await page.mouse.move(firstParagraphBox.x + 4, firstParagraphBox.y + firstParagraphBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(firstParagraphBox.x + 150, firstParagraphBox.y + firstParagraphBox.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await scroller.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await page.waitForTimeout(100);
+    const documentBefore = JSON.stringify(
+      ((await (await page.request.get(`/api/artifacts/${id}/document`)).json()) as { doc?: unknown }).doc,
+    );
+    const snapshotOfPage = () =>
+      page.evaluate(() => {
+        const root = document.querySelector(".markdown-editor");
+        if (root === null) return { content: "", selection: "", active: "", scrollTop: -1 };
+        const clone = root.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll("[data-agent-cursor]").forEach((node) => node.remove());
+        return {
+          content: clone.textContent ?? "",
+          selection: window.getSelection()?.toString() ?? "",
+          active: document.activeElement instanceof HTMLElement ? document.activeElement.className : "",
+          scrollTop: document.querySelector(".doc-editor-scroller")?.scrollTop ?? -1,
+        };
+      });
+    const before = await snapshotOfPage();
+    expect(before.content).toContain("!");
+    expect(before.selection.trim().length).toBeGreaterThan(5);
+    expect(before.selection).toMatch(/[A-Za-z]/);
+    expect(before.active).toContain("markdown-editor");
+    expect(before.scrollTop).toBe(0);
+    releaseLive();
+    await expect(page.locator("[data-agent-cursor]")).toHaveCount(1, { timeout: 8_000 });
+    await expect(page.locator(".af-agent-blink")).toHaveCount(1);
+    await expect(page.locator(`[data-node-id="${lastParagraphId}"]`)).toHaveAttribute(
+      "data-agent-announcement",
+      "replace-block",
+    );
+    await page.waitForTimeout(300);
+    const after = await snapshotOfPage();
+    expect(after.content).toBe(before.content);
+    expect(after.selection).toBe(before.selection);
+    expect(after.active).toBe(before.active);
+    expect(after.scrollTop).toBe(before.scrollTop);
+    const documentAfter = JSON.stringify(
+      ((await (await page.request.get(`/api/artifacts/${id}/document`)).json()) as { doc?: unknown }).doc,
+    );
+    expect(documentAfter).toBe(documentBefore);
+    await expect(page.locator('[data-testid="doc-save"]')).toHaveText("Saved");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(editor).not.toContainText("!");
+    await expect(page.locator("[data-agent-cursor]")).toHaveCount(1);
+    await expect(page.locator(".af-agent-blink")).toHaveCount(1);
+    await expect(page.locator('[data-testid="doc-save"]')).toHaveText("Saved", { timeout: 15_000 });
+  } finally {
+    await page.request.delete(`/api/artifacts/${id}`, { headers: { origin: ORIGIN }, data: {} });
+  }
+});
+
+test("an edit announcement stays hidden on another tab, for a lost block and in embedded view", async ({
+  ownerPage: page,
+}) => {
+  const id = artifactOf("Release notes");
+  const view = await page.request.get(`/api/artifacts/${id}/document`);
+  expect(view.ok()).toBe(true);
+  const body = (await view.json()) as { doc?: { content?: { attrs?: { nodeId?: string } }[] } };
+  const blockId = body.doc?.content?.[0]?.attrs?.nodeId;
+  if (blockId === undefined) throw new Error("the seeded document has no blocks");
+  const routeLive = async (snapshot: unknown) => {
+    await page.unroute(`**/api/artifacts/${id}/generation/live**`);
+    await page.unroute(`**/api/artifacts/${id}/generation/events**`);
+    await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+    });
+    await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+    });
+  };
+  await routeLive(
+    liveBody({
+      artifactId: id,
+      kind: "doc",
+      tabId: "chapter",
+      announcementId: "ann_e2e_other_tab",
+      target: { kind: "replace-block", blockId },
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+  await page.goto(`/edit/${id}`);
+  await expect(page.locator(".markdown-editor")).toContainText("The first paragraph seeds an e2e comment.", {
+    timeout: 15_000,
+  });
+  await page.waitForTimeout(800);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(0);
+  await expect(page.locator(".af-agent-blink")).toHaveCount(0);
+  await routeLive(
+    liveBody({
+      artifactId: id,
+      kind: "doc",
+      announcementId: "ann_e2e_missing_block",
+      target: { kind: "replace-block", blockId: "n_deadbeefdeadbeefdeadbeefdeadbeef" },
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+  await page.reload();
+  await expect(page.locator(".markdown-editor")).toContainText("The first paragraph seeds an e2e comment.", {
+    timeout: 15_000,
+  });
+  await page.waitForTimeout(800);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(0);
+  await expect(page.locator(".af-agent-blink")).toHaveCount(0);
+  await routeLive(
+    liveBody({
+      artifactId: id,
+      kind: "doc",
+      announcementId: "ann_e2e_embed",
+      target: { kind: "replace-block", blockId },
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  );
+  await page.goto(`/edit/${id}?embed=1`);
+  await expect(page.locator(".markdown-editor")).toContainText("The first paragraph seeds an e2e comment.", {
+    timeout: 15_000,
+  });
+  await page.waitForTimeout(800);
+  await expect(page.locator("[data-agent-cursor]")).toHaveCount(0);
+  await expect(page.locator(".af-agent-blink")).toHaveCount(0);
+});
+
+test("a reduced-motion session keeps the Agent cursor visible without animations", async ({ ownerPage: page }) => {
+  const id = artifactOf("Release notes");
+  const view = await page.request.get(`/api/artifacts/${id}/document`);
+  expect(view.ok()).toBe(true);
+  const body = (await view.json()) as { doc?: { content?: { attrs?: { nodeId?: string } }[] } };
+  const blockId = body.doc?.content?.[0]?.attrs?.nodeId;
+  if (blockId === undefined) throw new Error("the seeded document has no blocks");
+  const snapshot = liveBody({
+    artifactId: id,
+    kind: "doc",
+    announcementId: "ann_e2e_reduced_motion",
+    target: { kind: "replace-block", blockId },
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
+  });
+  await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/edit/${id}`);
+  const cursor = page.locator("[data-agent-cursor]");
+  await expect(cursor).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator(".af-agent-caret-label")).toBeVisible();
+  await expect(page.locator(".af-agent-caret-label")).toHaveText("Agent");
+  const animations = await page.evaluate(() => ({
+    caret: getComputedStyle(document.querySelector(".af-agent-caret")!).animationName,
+    blink: getComputedStyle(document.querySelector(".af-agent-blink")!).animationName,
+  }));
+  expect(animations.caret).toBe("none");
+  expect(animations.blink).toBe("none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 });
 
 test("an edit announcement blinks the targeted canvas frame, shows the Agent cursor and offers no prose label", async ({

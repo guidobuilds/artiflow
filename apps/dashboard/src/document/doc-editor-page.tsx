@@ -183,7 +183,7 @@ import { captureReaderScroll, restoreReaderScroll } from "./doc-reader-scroll.ts
 import { DocSyncCoordinator, type DocCoordinatorSnapshot } from "./doc-sync-coordinator.ts";
 import { DocLocalDraftStore } from "./doc-draft-storage.ts";
 import { deriveDocSyncView } from "./doc-sync-state.ts";
-import { useGenerationLive } from "../components/editor/agent-presence.tsx";
+import { useActiveAnnouncement, useGenerationLive } from "../components/editor/agent-presence.tsx";
 import { docPeoplePresenceOf, docPresenceTargetId } from "./doc-presence.ts";
 import { createDocSearchMarksPlugin, DOC_SEARCH_MARKS_KEY } from "./doc-search-marks.ts";
 import {
@@ -192,6 +192,13 @@ import {
   localPresenceAtSelection,
 } from "./doc-presence-marks.ts";
 import { DocPresenceBar, useDocPeoplePresence, useDocPresenceFollow } from "./doc-presence-ui.tsx";
+import {
+  DOC_ANNOUNCEMENT_REFRESH_META,
+  docAnnouncementExtension,
+  docAnnouncementTargetIdOf,
+  docAnnouncementView,
+  type DocEditAnnouncement,
+} from "./doc-announcement.ts";
 import {
   DOC_RESERVATION_REFRESH_META,
   docReservationExtension,
@@ -660,6 +667,7 @@ export function DocEditorPage({
     kind: "doc",
   });
   const liveSnapshot = generationLive?.snapshot ?? null;
+  const activeDocAnnouncement = useActiveAnnouncement(liveSnapshot, "doc", tabId);
   const liveReservations: readonly DocReservationInfo[] = useMemo(
     () =>
       (liveSnapshot?.generation?.reservations ?? []).map((entry) => ({
@@ -694,6 +702,7 @@ export function DocEditorPage({
   const applyingEditorRef = useRef(false);
   const historyApplyingRef = useRef(false);
   const lastAnnouncementRef = useRef<string | null>(null);
+  const docAnnouncementRef = useRef<DocEditAnnouncement | null>(null);
   const protectedNodesRef = useRef<string[]>(initialDocument.protectedNodes);
   const reservationInfoRef = useRef<{
     pending: readonly DocReservationInfo[];
@@ -701,13 +710,6 @@ export function DocEditorPage({
     activeReservationId: string | null;
     generationActive: boolean;
   }>({ pending: [], all: [], activeReservationId: null, generationActive: false });
-  reservationInfoRef.current = {
-    pending: pendingReservations,
-    all: liveReservations,
-    activeReservationId,
-    generationActive,
-  };
-  const reservationSignature = `${liveReservations.map((entry) => `${entry.id}:${entry.label}:${entry.state}:${entry.withdrawnExplicitly === true ? "explicit" : ""}`).join("|")}|${generationActive ? "active" : "idle"}|${activeReservationId ?? ""}`;
   const selectedBlocksRef = useRef<string[]>([]);
   const editableNowRef = useRef(false);
   const slashStateRef = useRef<SlashState | null>(null);
@@ -814,6 +816,22 @@ export function DocEditorPage({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const navigate = useNavigate();
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
+  const docAnnouncement = canEdit && !embed && !localPermissionLost ? docAnnouncementView(activeDocAnnouncement) : null;
+  docAnnouncementRef.current = docAnnouncement;
+  const docAnnouncementTargetId = docAnnouncementTargetIdOf(docAnnouncement);
+  const presenceTargetId = docAnnouncementTargetId ?? activeReservationId;
+  const reservationActiveId = docAnnouncement === null ? activeReservationId : null;
+  reservationInfoRef.current = {
+    pending: pendingReservations,
+    all: liveReservations,
+    activeReservationId: reservationActiveId,
+    generationActive,
+  };
+  const reservationSignature = `${liveReservations.map((entry) => `${entry.id}:${entry.label}:${entry.state}:${entry.withdrawnExplicitly === true ? "explicit" : ""}`).join("|")}|${generationActive ? "active" : "idle"}|${reservationActiveId ?? ""}`;
+  const docAnnouncementKey =
+    docAnnouncement === null
+      ? ""
+      : `${docAnnouncement.announcementId}|${docAnnouncement.expiresAt}|${JSON.stringify(docAnnouncement.target)}`;
   const commentsRef = useRef<DocCommentsHandle | null>(null);
   const suggestionsRef = useRef<DocSuggestionsHandle | null>(null);
   const [suggestionEntries, setSuggestionEntries] = useState<readonly DocSuggestionMarkEntry[]>([]);
@@ -1109,6 +1127,7 @@ export function DocEditorPage({
       }),
       protectionExtension,
       reservationExtension,
+      docAnnouncementExtension({ announcement: () => docAnnouncementRef.current }),
     ],
     [artifactId, protectionExtension, reservationExtension],
   );
@@ -1341,7 +1360,7 @@ export function DocEditorPage({
     };
   }, [editor, artifactId, tabId]);
   const presenceFollow = useDocPresenceFollow({
-    targetId: activeReservationId,
+    targetId: presenceTargetId,
     contentKey: liveSnapshot?.shareableSeq ?? 0,
     live: liveSnapshot?.generation?.status === "active",
     enabled: canEdit && !embed && !localPermissionLost,
@@ -1516,8 +1535,13 @@ export function DocEditorPage({
   useEffect(() => {
     const currentEditor = editorRef.current;
     if (currentEditor === null || currentEditor.isDestroyed) return;
-    currentEditor.view.dispatch(currentEditor.state.tr.setMeta(DOC_RESERVATION_REFRESH_META, true));
-  }, [reservationSignature]);
+    currentEditor.view.dispatch(
+      currentEditor.state.tr
+        .setMeta(DOC_RESERVATION_REFRESH_META, true)
+        .setMeta(DOC_ANNOUNCEMENT_REFRESH_META, true)
+        .setMeta("addToHistory", false),
+    );
+  }, [reservationSignature, docAnnouncementKey]);
 
   useEffect(() => {
     if (!readOnlyView) return;
@@ -3924,6 +3948,7 @@ export function DocEditorPage({
           tabId={tabId}
           client={clientRef.current}
           snapshot={liveSnapshot}
+          targetId={presenceTargetId}
           saveLabel={saveLabel}
           following={presenceFollow.following}
           onFollow={presenceFollow.follow}

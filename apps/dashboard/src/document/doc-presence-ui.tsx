@@ -183,6 +183,7 @@ export type DocPresenceBarProps = {
   tabId: string;
   client: DocSyncClient | null;
   snapshot: GenerationLiveSnapshot | null;
+  targetId?: string | null;
   saveLabel: string;
   following: boolean;
   onFollow: () => void;
@@ -195,6 +196,7 @@ export function DocPresenceBar({
   tabId,
   client,
   snapshot,
+  targetId,
   saveLabel,
   following,
   onFollow,
@@ -208,7 +210,8 @@ export function DocPresenceBar({
     rawMcp === null || statusPhase.kind === "none"
       ? null
       : { ...rawMcp, phase: statusPhase, label: generationPhaseLabel(statusPhase, "doc") };
-  const canFollow = mcp !== null && isPhaseLive(mcp.phase) && (mcp.targetId !== null || following);
+  const followTargetId = targetId !== undefined ? targetId : (mcp?.targetId ?? null);
+  const canFollow = mcp !== null && isPhaseLive(mcp.phase) && (followTargetId !== null || following);
   const generationText = mcp === null ? "No MCP session" : mcp.label;
   const pillVisible = mcp !== null;
   useEffect(() => {
