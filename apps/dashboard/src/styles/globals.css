@@ -3950,6 +3950,9 @@ mark.viewer-comment-mark-resolved {
 .docv2-table-total[data-aggregate-error] {
   color: var(--danger-text, #c0392b);
 }
+.docv2-presence-group[hidden] {
+  display: none;
+}
 .docv2-remote-cursor {
   display: inline-block;
   width: 2px;

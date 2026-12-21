@@ -165,3 +165,11 @@ test("presence carries remote cursors and selections and renders them in the doc
   assert.match(marks, /docv2-remote-selection/);
   assert.match(ui, /" · selection"/);
 });
+
+test("header presence hides the duplicate save label and the empty MCP session status", () => {
+  const ui = read("../apps/dashboard/src/doc-v2/doc-v2-presence-ui.tsx");
+  const css = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(ui, /data-testid="docv2-presence-save"[\s\S]*hidden/);
+  assert.match(ui, /data-testid="docv2-presence-mcp"[\s\S]*hidden=\{mcp === null\}/);
+  assert.match(css, /\.docv2-presence-group\[hidden\] \{\s*display: none;/);
+});
