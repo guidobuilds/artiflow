@@ -73,6 +73,18 @@ const stagedBeforePersistence = (): string => {
   return folder;
 };
 
+const stagedBeforeCut = (): string => {
+  const folder = mkdtempSync(join(tmpdir(), "artiflow-b4-precut-migrations-"));
+  cpSync(MIGRATIONS, folder, { recursive: true });
+  const journalPath = join(folder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: Array<{ idx: number }> };
+  journal.entries = journal.entries.filter((entry) => entry.idx < 46);
+  writeFileSync(journalPath, JSON.stringify(journal));
+  rmSync(join(folder, "0046_docs_architecture_cut.sql"), { force: true });
+  rmSync(join(folder, "meta", "0046_snapshot.json"), { force: true });
+  return folder;
+};
+
 const expectSqlState = (query: Promise<unknown>, code: string): Promise<void> =>
   assert.rejects(query, (error: { code?: string }) => {
     assert.equal(error.code, code, `expected SQLSTATE ${code}`);
@@ -118,12 +130,13 @@ const insertUser = async (pool: Pool, label: string): Promise<string> => {
   return id;
 };
 
-const insertArtifact = async (pool: Pool, ownerId: string): Promise<string> => {
+const insertArtifact = async (pool: Pool, ownerId: string, kind = "doc"): Promise<string> => {
   const id = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, $4)`, [
     id,
     ownerId,
     "B4 persistence",
+    kind,
   ]);
   return id;
 };
@@ -232,7 +245,7 @@ test(
       try {
         await migrate(drizzle(database.pool), { migrationsFolder: staged });
         const ownerId = await insertUser(database.pool, "B4 Migration");
-        const artifactId = await insertArtifact(database.pool, ownerId);
+        const artifactId = await insertArtifact(database.pool, ownerId, "markdown");
         const v1State = { formatVersion: 1, text: "# Documento v1\n" };
         const v2State = okState(rawState([paragraph(nodeIdOf(1), "V2")]));
         await database.pool.query(
@@ -378,9 +391,38 @@ test(
           ),
           "23514",
         );
+        const dropped = await database.pool.query<{ name: string | null }>(
+          `select to_regclass('public."documentConversionMaps"')::text as name`,
+        );
+        assert.equal(dropped.rows[0]?.name, null, "the cut drops the retired conversion map table");
+      } finally {
+        rmSync(staged, { recursive: true, force: true });
+        await database.close().catch(() => undefined);
+      }
+    });
+  },
+);
+
+test(
+  "the pre-cut 0035 migration enforces conversion map constraints before 0046 retires the table",
+  { skip: SKIP },
+  async () => {
+    await withDisposableDatabase("b4_conversion_maps", async ({ url }) => {
+      const beforeCut = stagedBeforeCut();
+      const database = createDatabase(url);
+      try {
+        await migrate(drizzle(database.pool), { migrationsFolder: beforeCut });
+        const ownerId = await insertUser(database.pool, "B4 Conversion Maps");
+        const artifactId = await insertArtifact(database.pool, ownerId, "markdown");
+        await database.pool.query(
+          `insert into "documentBlocks"
+             ("artifactId", "tabId", "blockId", "kind", "ordinal", "line", "endLine", "hash", "seq", "rev")
+           values ($1, 'main', 'b_12345678', 'paragraph', 0, 1, 1, '0123456789abcdef', 1, 1)`,
+          [artifactId],
+        );
         const conversionMap = {
           formatVersion: 1,
-          kind: "doc-conversion-map",
+          kind: "doc-v2-conversion-map",
           schemaVersion: 1,
           artifactId,
           tabs: {
@@ -443,7 +485,7 @@ test(
           "23505",
         );
       } finally {
-        rmSync(staged, { recursive: true, force: true });
+        rmSync(beforeCut, { recursive: true, force: true });
         await database.close().catch(() => undefined);
       }
     });

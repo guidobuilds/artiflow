@@ -100,7 +100,7 @@ const insertUser = async (pool: Pool, label: string): Promise<string> => {
 
 const insertArtifact = async (pool: Pool, ownerId: string): Promise<string> => {
   const id = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     id,
     ownerId,
     "Synthetic Docs",

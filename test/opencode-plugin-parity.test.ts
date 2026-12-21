@@ -402,6 +402,95 @@ test("generation_start without kind asks the instance for the default Doc and wr
   assert.equal(startedWithKind.kind, "canvas");
 });
 
+test("write_file description matches the runtime extension and kind inference", async () => {
+  const { fileKind } = await import("@artiflow/plugin-core/write-kind");
+  for (const [file, kind] of [
+    ["notes.md", "doc"],
+    ["notes.markdown", "doc"],
+    ["page.html", "html"],
+    ["page.htm", "html"],
+    ["notes.txt", "html"],
+    ["table.csv", "html"],
+    ["board.canvas", "canvas"],
+    ["scene.scene.json", "canvas"],
+    ["slides.deck", "deck"],
+    ["README", "html"],
+  ] as const)
+    assert.equal(fileKind(file), kind, file);
+  const description = byName.get("write_file")?.description ?? "";
+  assert.match(
+    description,
+    /Only \.md and \.markdown map to Docs \(kind doc\) and are refused by write_file with wrong_kind\/document_kind_requires_document_tools/,
+  );
+  assert.match(description, /\.html and \.htm default to html/);
+  assert.match(description, /\.canvas and \.scene\.json to canvas/);
+  assert.match(description, /\.deck to deck/);
+  assert.match(description, /any other extension, including \.txt and \.csv, defaults to html/);
+  assert.doesNotMatch(description, /\.txt and \.csv map to Docs/);
+  assert.doesNotMatch(description, /\.txt\/\.html\/\.csv/);
+});
+
+test("write_file routes .txt, .csv and .html to an HTML write and refuses Markdown extensions", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { executeArtifactTool } = await import("@artiflow/plugin-core/tools");
+  const directory = mkdtempSync(join(tmpdir(), "artiflow-write-file-kinds-"));
+  try {
+    for (const file of ["notes.txt", "table.csv", "page.html"]) {
+      const path = join(directory, file);
+      writeFileSync(path, "plain text\n");
+      const calls: { operation: string; kind: string }[] = [];
+      const result = await executeArtifactTool(
+        "write_file",
+        { path, title: file },
+        { sessionID: "s", signal: new AbortController().signal },
+        {
+          api: async (run) => {
+            calls.push({ operation: "dispatch", kind: "write" });
+            return run({
+              write: async (input: { kind: string }) => {
+                calls.push({ operation: "write", kind: input.kind });
+                return { kind: input.kind };
+              },
+            } as never);
+          },
+        },
+        { record: async (name: string, _session: string, input: { kind: string }) => {
+          calls.push({ operation: `record:${name}`, kind: input.kind });
+        } } as never,
+      );
+      assert.deepEqual(calls, [
+        { operation: "dispatch", kind: "write" },
+        { operation: "write", kind: "html" },
+        { operation: "record:write", kind: "html" },
+      ]);
+      assert.equal((JSON.parse(result.content) as { kind: string; error?: string }).error, undefined, file);
+      assert.equal((JSON.parse(result.content) as { kind: string }).kind, "html", file);
+    }
+    for (const file of ["notes.markdown", "notes.md"]) {
+      const path = join(directory, file);
+      writeFileSync(path, "# Notes\n");
+      const result = await executeArtifactTool(
+        "write_file",
+        { path, title: file },
+        { sessionID: "s", signal: new AbortController().signal },
+        {
+          api: async () => {
+            throw new Error("write_file must not dispatch a Doc write");
+          },
+        },
+        { record: async () => undefined } as never,
+      );
+      const body = JSON.parse(result.content) as { error: string; message: string };
+      assert.equal(body.error, "wrong_kind", file);
+      assert.equal(body.message, "document_kind_requires_document_tools", file);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("write_file refuses a Doc file without dispatching a write and names the document path", async () => {
   const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

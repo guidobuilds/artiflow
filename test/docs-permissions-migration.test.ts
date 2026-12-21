@@ -120,12 +120,13 @@ const insertUser = async (pool: Pool, label: string): Promise<string> => {
   return id;
 };
 
-const insertArtifact = async (pool: Pool, ownerId: string): Promise<string> => {
+const insertArtifact = async (pool: Pool, ownerId: string, kind = "doc"): Promise<string> => {
   const id = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, $4)`, [
     id,
     ownerId,
     "B6 permissions",
+    kind,
   ]);
   return id;
 };
@@ -225,7 +226,7 @@ test(
       try {
         await migrate(drizzle(database.pool), { migrationsFolder: staged });
         const ownerId = await insertUser(database.pool, "B6 Migration");
-        const artifactId = await insertArtifact(database.pool, ownerId);
+        const artifactId = await insertArtifact(database.pool, ownerId, "markdown");
         const v1 = { formatVersion: 1, text: "# v1\n" };
         const v2 = okState(rawState([paragraph(nodeIdOf(1), "V2")]));
         await database.pool.query(

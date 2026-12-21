@@ -21,11 +21,12 @@ Choose the path by kind first, then by payload size.
   `artiflow_write_file` with its path, not its contents; tool arguments cannot carry very
   large payloads (model output-token limit). A file write is for HTML and decks, never the
   creation path for a new Doc or Design.
-- `.md`, `.markdown`, `.txt` and `.csv` files map to Docs and `artiflow_write_file` refuses
-  them: Markdown is only the exchange projection. A new Doc starts with
+- `.md` and `.markdown` files map to Docs and `artiflow_write_file` refuses them:
+  Markdown is only the exchange projection. A new Doc starts with
   `artiflow_generation_start` (`kind: "doc"` by default) and delivers content with
-  `artiflow_document_apply` `replace_markdown` or `insert_markdown`; other extensions default
-  to HTML.
+  `artiflow_document_apply` `replace_markdown` or `insert_markdown`. `.html` and `.htm` files
+  default to HTML, `.canvas` and `.scene.json` to a Design and `.deck` to a deck; any other
+  extension, including `.txt` and `.csv`, defaults to HTML.
 - Relative paths resolve against the OpenCode server's working directory; the file must
   exist there and contain valid UTF-8.
 - Override `kind` when needed, and supply `title` for a display name.
