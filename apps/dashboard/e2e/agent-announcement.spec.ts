@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { artifactOf, expect, test } from "./helpers";
 
 const TTL_MS = 6_000;
@@ -7,7 +5,7 @@ const ORIGIN = process.env.ARTIFLOW_PUBLIC_ORIGIN ?? "http://127.0.0.1:4173";
 
 const liveBody = (input: {
   artifactId: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   tabId?: string;
   announcementId: string;
   target: Record<string, unknown>;
@@ -34,14 +32,14 @@ test("an edit announcement shows the Agent cursor and blinking block in a docume
   ownerPage: page,
 }) => {
   const id = artifactOf("Release notes");
-  const view = await page.request.get(`/api/artifacts/${id}/document-view`);
+  const view = await page.request.get(`/api/artifacts/${id}/document`);
   expect(view.ok()).toBe(true);
-  const body = (await view.json()) as { blocks: { id: string }[] };
-  const blockId = body.blocks[0]?.id;
+  const body = (await view.json()) as { doc?: { content?: { attrs?: { nodeId?: string } }[] } };
+  const blockId = body.doc?.content?.[0]?.attrs?.nodeId;
   if (blockId === undefined) throw new Error("the seeded document has no blocks");
   const snapshot = liveBody({
     artifactId: id,
-    kind: "markdown",
+    kind: "doc",
     announcementId: "ann_e2e_editor",
     target: { kind: "replace-block", blockId },
     expiresAt: new Date(Date.now() + TTL_MS).toISOString(),
@@ -566,26 +564,24 @@ test("an active canvas target does not move the view until Follow is clicked", a
 });
 
 test("an active document target does not scroll the editor until Follow is clicked", async ({ ownerPage: page }) => {
-  const created = await page.request.post("/api/artifacts/new", {
+  const paragraphs = Array.from({ length: 80 }, (_, index) => `Paragraph ${index + 1} for viewport stability.`);
+  const longText = `# Long follow doc\n\n${paragraphs.join("\n\n")}\n\n> [!pending] Bottom section\n`;
+  const created = await page.request.post("/api/artifacts/import", {
     headers: { origin: ORIGIN },
-    data: { kind: "markdown" },
+    data: { filename: "long-follow.md", title: "Long follow doc", text: longText },
   });
   expect(created.status()).toBe(201);
-  const { artifactId: id } = (await created.json()) as { artifactId: string };
+  const { artifactId: id, kind } = (await created.json()) as { artifactId: string; kind: string };
+  expect(kind).toBe("doc");
   try {
-    const initialDoc = (await (await page.request.get(`/api/artifacts/${id}/document`)).json()) as { seq: number };
-    const paragraphs = Array.from({ length: 80 }, (_, index) => `Paragraph ${index + 1} for viewport stability.`);
-    const longText = `# Long follow doc\n\n${paragraphs.join("\n\n")}\n\n> [!pending] Bottom section\n`;
-    const saved = await page.request.put(`/api/artifacts/${id}/document`, {
-      headers: { origin: ORIGIN },
-      data: { text: longText, expectedSeq: initialDoc.seq, requestId: randomUUID() },
-    });
-    expect(saved.ok()).toBe(true);
-    const view = (await (await page.request.get(`/api/artifacts/${id}/document-view`)).json()) as {
-      blocks: { id: string; kind: string; text: string }[];
+    const read = (await (await page.request.get(`/api/artifacts/${id}/document`)).json()) as {
+      doc?: { content?: unknown[] };
     };
-    const pending = view.blocks.find((block) => block.kind === "pending" || block.text.includes("Bottom section"));
-    if (pending === undefined) throw new Error("the pending block is indexed");
+    const pending = (read.doc?.content ?? []).find((block) =>
+      JSON.stringify(block).includes("[!pending] Bottom section"),
+    ) as { attrs?: { nodeId?: string } } | undefined;
+    const reservationId = pending?.attrs?.nodeId;
+    if (reservationId === undefined) throw new Error("the pending block is indexed");
     const now = new Date().toISOString();
     const snapshot = {
       progressSeq: 1,
@@ -594,33 +590,46 @@ test("an active document target does not scroll the editor until Follow is click
         sessionId: "session-follow-doc",
         artifactId: id,
         tabId: "main",
-        kind: "markdown",
+        kind: "doc",
         title: "Long follow doc",
         status: "active",
         activity: "working",
-        currentIntent: { label: "Bottom", reservationId: pending.id },
+        currentIntent: { label: "Bottom", reservationId },
         progressSeq: 1,
         shareableSeq: 0,
-        reservations: [{ id: pending.id, label: "Bottom section", state: "pending" }],
+        reservations: [{ id: reservationId, label: "Bottom section", state: "pending" }],
         createdAt: now,
         updatedAt: now,
         lastActivityAt: now,
         closedAt: null,
       },
-      shareable: { kind: "markdown", formatVersion: 1, text: longText, blocks: [] },
+      shareable: { kind: "doc", formatVersion: 2, text: longText, blocks: [] },
     };
+    let releaseLive: () => void = () => {};
+    const liveGate = new Promise<void>((resolve) => {
+      releaseLive = resolve;
+    });
     await page.route(`**/api/artifacts/${id}/generation/live**`, async (route) => {
+      await liveGate;
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(snapshot) });
     });
     await page.route(`**/api/artifacts/${id}/generation/events**`, async (route) => {
+      await liveGate;
       await route.fulfill({ status: 200, contentType: "text/event-stream", body: sseBody(snapshot) });
     });
     await page.goto(`/edit/${id}`);
-    const scroller = page.locator(".document-editor");
+    const scroller = page.locator(".doc-editor-scroller");
     await expect(scroller).toBeVisible();
-    const pendingBlock = page.locator(`[data-pending-id="${pending.id}"]`);
-    await expect(pendingBlock).toHaveCount(1, { timeout: 8_000 });
-    await expect(page.locator(".af-agent-presence-cursor")).toHaveCount(1);
+    await page.waitForTimeout(400);
+    releaseLive();
+    const target = page.locator(`[data-node-id="${reservationId}"]`);
+    await expect(target).toHaveCount(1, { timeout: 8_000 });
+    await expect(target).toHaveAttribute("data-agent-target", "true", { timeout: 8_000 });
+    await expect(target).toHaveClass(/doc-reservation-active/);
+    await expect(target.locator(".doc-reservation-badge")).toHaveText("Agent is writing: Bottom section");
+    await expect(page.locator('[data-testid="doc-generation-status"]')).toHaveText("Agent is writing Bottom");
+    const follow = page.locator('[data-testid="doc-presence-follow"]');
+    await expect(follow).toBeVisible();
     const dims = await scroller.evaluate((node) => ({
       scrollHeight: node.scrollHeight,
       clientHeight: node.clientHeight,
@@ -631,13 +640,9 @@ test("an active document target does not scroll the editor until Follow is click
     });
     await page.waitForTimeout(900);
     expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
-    await page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first().click();
-    const statusWindow = page.locator("#artifact-status-window");
-    await expect(statusWindow).toBeVisible();
-    const follow = statusWindow.getByRole("button", { name: "Follow" });
-    await expect(follow).toBeVisible();
     await follow.click();
     await expect.poll(() => scroller.evaluate((node) => node.scrollTop), { timeout: 5_000 }).toBeGreaterThan(0);
+    await expect(follow).toHaveText("Stop following");
   } finally {
     await page.request.delete(`/api/artifacts/${id}`, { headers: { origin: ORIGIN }, data: {} });
   }

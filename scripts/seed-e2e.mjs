@@ -18,7 +18,7 @@ const READER = {
 const RESOURCE = `${ORIGIN}/mcp`;
 const MCP_ENDPOINT = `${BASE}/mcp`;
 const SCOPES = "artifacts:write artifacts:read";
-const RUNTIME = path.resolve(".runtime");
+const RUNTIME = path.resolve(process.env.ARTIFLOW_E2E_RUNTIME ?? ".runtime");
 const SEED = path.join(RUNTIME, "e2e-seed.json");
 const CANVAS_ARTBOARD_HTML = (heading, body) =>
   `<!doctype html><html style="width:1280px;height:800px"><head><meta charset="utf-8"></head><body style="margin:0;width:1280px;height:800px;font:16px/1.5 system-ui"><h1 id="hero">${heading}</h1><p>${body}</p></body></html>`;

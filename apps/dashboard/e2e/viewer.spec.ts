@@ -2,11 +2,29 @@ import type { Page } from "@playwright/test";
 
 import { artifactOf, expect, test } from "./helpers";
 
-const DOC = `/edit/${artifactOf("Release notes")}`;
-const MD_PAGE = `/view/${artifactOf("Status page")}`;
+const DOC_ID = artifactOf("Release notes");
+const DOC = `/edit/${DOC_ID}`;
+const STATUS_PAGE = `/view/${artifactOf("Status page")}`;
 const HTML_PAGE = `/view/${artifactOf("Pricing page")}`;
 
-const statusButton = (page: Page) => page.locator('[data-artifact-bar] button[aria-haspopup="dialog"]').first();
+const connectionStatus = (page: Page) => page.locator('[data-testid="doc-connection"]');
+const saveStatus = (page: Page) => page.locator('[data-testid="doc-save"]');
+const commentsToggle = (page: Page) =>
+  page.getByRole("group", { name: "Comments" }).getByRole("button", { name: "Show comments" });
+
+const textOfNode = (node: unknown): string => {
+  if (typeof node !== "object" || node === null) return "";
+  const record = node as { type?: unknown; text?: unknown; content?: unknown };
+  if (record.type === "text") return typeof record.text === "string" ? record.text : "";
+  return Array.isArray(record.content) ? record.content.map(textOfNode).join("") : "";
+};
+
+async function documentText(page: Page): Promise<string> {
+  const response = await page.request.get(`/api/artifacts/${DOC_ID}/document`);
+  if (!response.ok()) return "";
+  const body = (await response.json()) as { doc?: unknown };
+  return textOfNode(body.doc);
+}
 
 test.describe.configure({ mode: "serial" });
 
@@ -15,11 +33,14 @@ test.describe("document editor and viewer", () => {
     await page.goto(DOC);
     await expect(page.getByRole("button", { name: "Menu: Release notes" })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator(".markdown-editor")).toContainText("The first paragraph seeds an e2e comment.");
-    await expect(statusButton(page)).toHaveAttribute("aria-label", /Saved and published/, { timeout: 10_000 });
-    await expect(page.locator("[data-artifact-bar]").getByRole("button", { name: "Comments", exact: true })).toHaveText(
-      "1",
-    );
-    await expect(page.getByRole("toolbar", { name: "Tabs" }).getByRole("button", { name: "Tabs" })).toBeVisible();
+    await expect(connectionStatus(page)).toHaveText("Connected", { timeout: 10_000 });
+    await expect(saveStatus(page)).toHaveText("Saved", { timeout: 10_000 });
+    await expect(commentsToggle(page)).toHaveText("1");
+    const tabs = page.getByRole("button", { name: "Tabs", exact: true });
+    await expect(tabs).toBeVisible();
+    await tabs.click();
+    await expect(page.getByRole("button", { name: /^Open tab: / }).first()).toBeVisible();
+    await tabs.click();
   });
 
   test("the comment thread opens with the seeded body and quoted text", async ({ ownerPage: page }) => {
@@ -27,33 +48,45 @@ test.describe("document editor and viewer", () => {
     await expect(page.locator(".markdown-editor")).toContainText("The first paragraph seeds an e2e comment.", {
       timeout: 15_000,
     });
-    await page.locator("[data-artifact-bar]").getByRole("button", { name: "Comments", exact: true }).click();
-    const panel = page.getByRole("complementary", { name: "Comments" });
+    await commentsToggle(page).click();
+    const panel = page.getByRole("complementary", { name: "Comments panel" });
     await expect(panel).toBeVisible({ timeout: 10_000 });
-    const thread = panel.locator("article").filter({ hasText: "Seed thread from the e2e pass" });
+    const thread = panel
+      .getByRole("region", { name: "Comment thread" })
+      .filter({ hasText: "Seed thread from the e2e pass" });
     await expect(thread).toBeVisible({ timeout: 10_000 });
-    await thread.getByRole("button", { name: "You" }).click();
     await expect(thread).toContainText("Seed thread from the e2e pass");
     await expect(thread).toContainText("The first paragraph seeds an e2e comment.");
+    await expect(thread.getByRole("textbox", { name: "Reply to e2e owner" })).toBeVisible();
   });
 
-  test("editing keeps working and the history control names the current version", async ({ ownerPage: page }) => {
+  test("editing keeps working and the history panel opens from the header", async ({ ownerPage: page }) => {
     await page.goto(DOC);
     await expect(page.getByRole("button", { name: "Menu: Release notes" })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("button", { name: /^Version history\. Current: v\d+$/ })).toBeVisible();
+    const history = page.getByRole("button", { name: "History", exact: true });
+    await expect(history).toBeVisible();
+    await history.click();
+    const panel = page.locator('aside[aria-label="Version history"]');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Version history" })).toBeVisible();
+    await expect(panel.getByLabel("History type")).toBeVisible();
+    await panel.getByRole("button", { name: "Close version history" }).click();
+    await expect(panel).toHaveCount(0);
+    const marker = ` typed after load ${Date.now()}`;
     const editor = page.locator(".markdown-editor");
     await editor.click();
-    await page.keyboard.type(" typed after load");
-    await expect(statusButton(page)).toHaveAttribute("aria-label", /Saving|Saved and published/, {
-      timeout: 10_000,
-    });
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(marker);
+    await expect(editor).toContainText(marker);
+    await expect.poll(() => documentText(page), { timeout: 30_000 }).toContain(marker);
+    await expect(saveStatus(page)).toHaveText("Saved", { timeout: 15_000 });
   });
 
-  test("opening a markdown artifact in the viewer hands the kind off to the editor", async ({ ownerPage: page }) => {
-    await page.goto(MD_PAGE);
+  test("opening a document in the viewer hands the kind off to the editor", async ({ ownerPage: page }) => {
+    await page.goto(STATUS_PAGE);
     await expect(page.getByRole("button", { name: "Menu: Status page" })).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/edit\//);
-    await expect(page.locator(".markdown-editor")).toContainText("A markdown document the viewer e2e reads.", {
+    await expect(page.locator(".markdown-editor")).toContainText("A structured document the viewer e2e reads.", {
       timeout: 15_000,
     });
   });
