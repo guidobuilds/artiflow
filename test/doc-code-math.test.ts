@@ -35,7 +35,47 @@ const unescapeHtml = (html: string): string =>
     .replaceAll("&#39;", "'")
     .replaceAll("&amp;", "&");
 
-const stripTags = (html: string): string => unescapeHtml(html.replace(/<[^>]*>/g, ""));
+const stripTags = (html: string): string => {
+  let text = "";
+  let index = 0;
+  while (index < html.length) {
+    const char = html[index]!;
+    if (char !== "<") {
+      text += char;
+      index += 1;
+      continue;
+    }
+    let cursor = index + 1;
+    let quote = "";
+    let closed = false;
+    while (cursor < html.length) {
+      const current = html[cursor]!;
+      if (quote !== "") {
+        if (current === quote) quote = "";
+        cursor += 1;
+        continue;
+      }
+      if (current === '"' || current === "'") {
+        quote = current;
+        cursor += 1;
+        continue;
+      }
+      if (current === ">") {
+        closed = true;
+        cursor += 1;
+        break;
+      }
+      cursor += 1;
+    }
+    if (!closed) {
+      text += char;
+      index += 1;
+      continue;
+    }
+    index = cursor;
+  }
+  return unescapeHtml(text);
+};
 
 const noDangerousMarkup = (html: string, label: string): void => {
   assert.equal(/<script\b/i.test(html), false, `${label} emits no script element`);

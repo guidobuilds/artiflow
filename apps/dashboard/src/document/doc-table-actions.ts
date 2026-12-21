@@ -386,7 +386,7 @@ export function tableCopyText(state: DocState, cellId: string, format: "markdown
     if (row !== undefined) row[entry.columnIndex] = cellCopyText(entry.cell);
   }
   if (format === "tsv") return rows.map((cells) => cells.join("\t")).join("\n");
-  const sanitize = (value: string): string => value.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  const sanitize = (value: string): string => value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ");
   const lines = rows.map((cells) => `| ${cells.map(sanitize).join(" | ")} |`);
   const separator = `| ${table.attrs.columns.map(() => "---").join(" | ")} |`;
   return [lines[0] ?? separator, separator, ...lines.slice(1)].join("\n");

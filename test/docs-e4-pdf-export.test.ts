@@ -25,6 +25,21 @@ const BROWSER_UNAVAILABLE = (() => {
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
+const safeAnnotationUri = (uri: string | null): boolean => {
+  if (uri === null || uri.startsWith("#")) return true;
+  try {
+    const parsed = new URL(uri);
+    return (
+      parsed.protocol === "http:" ||
+      parsed.protocol === "https:" ||
+      parsed.protocol === "mailto:" ||
+      parsed.protocol === "tel:"
+    );
+  } catch {
+    return false;
+  }
+};
+
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
 const docWithRows = (rowCount: number): string => {
@@ -273,8 +288,9 @@ test(
       assert.ok(external !== undefined, "external links become URI annotations");
       assert.equal(external.pageIndex, 0);
       assert.equal(
-        inspected.annotations.some((entry) => (entry.uri ?? "").startsWith("javascript:")),
+        inspected.annotations.some((entry) => !safeAnnotationUri(entry.uri)),
         false,
+        "only safe link schemes become URI annotations",
       );
       t.diagnostic(
         `e4 pdf export: ${elapsedMs} ms wall, ${bytes.length} bytes, ${inspected.pageCount} pages, ${inspected.annotations.length} annots, rss ${Math.round(process.memoryUsage().rss / 1024 / 1024)} MB`,
@@ -325,8 +341,9 @@ test(
       assert.ok(external !== undefined, "external links become URI annotations");
       assert.equal(external.pageIndex, 0);
       assert.equal(
-        inspected.annotations.some((entry) => (entry.uri ?? "").startsWith("javascript:")),
+        inspected.annotations.some((entry) => !safeAnnotationUri(entry.uri)),
         false,
+        "only safe link schemes become URI annotations",
       );
       t.diagnostic(
         `e4 pdf export: ${elapsedMs} ms wall, ${bytes.length} bytes, ${inspected.pageCount} pages, ${inspected.annotations.length} annots, rss ${Math.round(process.memoryUsage().rss / 1024 / 1024)} MB`,

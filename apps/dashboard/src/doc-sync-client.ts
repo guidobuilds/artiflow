@@ -100,9 +100,13 @@ const bytesOf = (data: unknown): Uint8Array | null => {
 };
 
 const defaultRandomId = (): string => {
-  const cryptoApi = globalThis.crypto as { randomUUID?: () => string } | undefined;
+  const cryptoApi = globalThis.crypto as
+    { randomUUID?: () => string; getRandomValues?: (array: Uint8Array) => Uint8Array } | undefined;
   if (cryptoApi?.randomUUID !== undefined) return cryptoApi.randomUUID();
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  if (cryptoApi?.getRandomValues === undefined) throw new Error("a secure random source is required");
+  const bytes = new Uint8Array(12);
+  cryptoApi.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 
 const defaultSocketConstructor = (): DocSyncSocketConstructor | undefined => {

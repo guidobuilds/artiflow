@@ -44,6 +44,16 @@ declare const document: {
 declare const navigator: { clipboard: { writeText(value: string): Promise<void> } };
 declare const location: { href: string };
 
+const unsafeLinkScheme = (href: string): boolean => {
+  if (href.startsWith("#")) return false;
+  try {
+    const parsed = new URL(href, "https://dashboard.test/");
+    return parsed.protocol !== "http:" && parsed.protocol !== "https:" && parsed.protocol !== "mailto:";
+  } catch {
+    return true;
+  }
+};
+
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
 const okState = (input: unknown): DocState => {
@@ -452,7 +462,7 @@ test(
         await page.keyboard.press("End");
         await writeClipboardAndPaste(
           page,
-          "[interno](#destino) y [externo](https://example.com) y `[codigo](#destino)` y [malo](javascript:alert(1))",
+          "[interno](#destino) y [externo](https://example.com) y `[codigo](#destino)` y [malo](javascript:alert(1)) y [dato](data:text/html,hola) y [vbs](vbscript:msgbox(1))",
         );
         await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content a[href]").length >= 2, null, {
           timeout: 6000,
@@ -484,8 +494,10 @@ test(
         assert.equal(await page.locator(".doc-editor-content code", { hasText: "[codigo](#destino)" }).count(), 1);
         assert.equal(await page.locator(".doc-editor-content a", { hasText: "codigo" }).count(), 0);
         assert.equal(pasted.includes("[malo](javascript:alert(1))"), true, "an unsafe URL stays literal");
+        assert.equal(pasted.includes("[dato](data:text/html,hola)"), true, "a data URL stays literal");
+        assert.equal(pasted.includes("[vbs](vbscript:msgbox(1))"), true, "a vbscript URL stays literal");
         assert.equal(
-          links.some((link) => (link.href ?? "").toLowerCase().startsWith("javascript:")),
+          links.some((link) => unsafeLinkScheme(link.href ?? "")),
           false,
           "unsafe schemes never become links",
         );
@@ -513,8 +525,8 @@ test(
           const payload = (await api(harness.uiUrl, cookie, `/api/artifacts/${artifactId}/document`)) as {
             doc?: unknown;
           };
-          const hrefs = linkHrefsOf(payload.doc);
-          if (hrefs.includes("#destino") && hrefs.includes("https://example.com")) {
+          const hrefs = new Set(linkHrefsOf(payload.doc));
+          if (hrefs.has("#destino") && hrefs.has("https://example.com")) {
             persisted = true;
             break;
           }
@@ -732,7 +744,7 @@ test(
         await page.keyboard.press("End");
         await writeClipboardAndPaste(
           page,
-          "[interno](#destino) y [externo](https://example.com) y `[codigo](#destino)` y [malo](javascript:alert(1))",
+          "[interno](#destino) y [externo](https://example.com) y `[codigo](#destino)` y [malo](javascript:alert(1)) y [dato](data:text/html,hola) y [vbs](vbscript:msgbox(1))",
         );
         await page.waitForFunction(
           () =>

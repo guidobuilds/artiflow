@@ -98,8 +98,15 @@ export type FollowLinkView = Pick<EditorView, "state" | "dispatch" | "dom" | "fo
 
 const openSafeDestination = (href: string): void => {
   if (typeof document === "undefined") return;
+  let parsed: URL;
+  try {
+    parsed = new URL(href, document.baseURI);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:" && parsed.protocol !== "mailto:") return;
   const anchor = document.createElement("a");
-  anchor.href = href;
+  anchor.href = parsed.href;
   anchor.target = "_blank";
   anchor.rel = "noopener noreferrer";
   anchor.style.display = "none";
