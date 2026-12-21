@@ -149,11 +149,16 @@ databaseTest("legacy line/column comments migrate into text-range anchors withou
   assert.deepEqual(names, [
     "anchor",
     "artifactId",
+    "assigneeId",
     "authorId",
     "body",
     "createdAt",
+    "editedAt",
     "id",
+    "mentions",
     "parentId",
+    "reactions",
+    "readBy",
     "resolvedAt",
     "resolvedBy",
     "revisionId",
@@ -246,7 +251,38 @@ databaseTest("legacy line/column comments migrate into text-range anchors withou
         }),
       ],
     ),
+    /anchor_kind_check/,
+  );
+  const oversizedAnchor = {
+    kind: "text-range",
+    startLine: 3,
+    startCol: 1,
+    endLine: 4,
+    endCol: 12,
+    quotedText: "x".repeat(2001),
+  };
+  await assert.rejects(
+    pool.query(`update "artifactComments" set "anchor" = $1::jsonb where "id" = $2`, [
+      JSON.stringify(oversizedAnchor),
+      root,
+    ]),
     /quote_cap_check/,
+  );
+  const preserved = await pool.query<{ anchor: Record<string, unknown> }>(
+    `select "anchor" from "artifactComments" where "id" = $1`,
+    [root],
+  );
+  assert.deepEqual(
+    preserved.rows[0]?.anchor,
+    {
+      kind: "text-range",
+      startLine: 3,
+      startCol: 1,
+      endLine: 4,
+      endCol: 12,
+      quotedText: "multi\nline",
+    },
+    "a rejected oversized update leaves the migrated legacy anchor untouched",
   );
   await pool.query(
     `insert into "artifactComments" ("id", "artifactId", "authorId", "parentId", "anchor", "body") values ($1, $2, $3, null, $4, 'html shape is a valid row')`,
