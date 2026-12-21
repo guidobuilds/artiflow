@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
@@ -34,6 +35,7 @@ import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
 import { editsDocumentInApp, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
 import {
   LINK_TOKEN_RE,
+  assetIdsInPublicText,
   decodeSceneBytes,
   generateLinkToken,
   hashLinkToken,
@@ -70,6 +72,7 @@ import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../doma
 import { announceShareAccessChanged } from "../collab/share-changes.ts";
 import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
+import { createPreviewAssetToken } from "./preview-token.ts";
 import {
   DEFAULT_SHARE_ROLE,
   isShareRole,
@@ -330,6 +333,7 @@ export type ShareViewerOptions = {
   maxArtifactBytes?: number;
   printClient?: HtmlPdfPrinter;
   auth?: SharingAuth;
+  previewSecret?: string;
 };
 
 async function ownedArtifactOf(
@@ -873,9 +877,26 @@ const contentDispositionOf = (title: string, format: DocumentExportFormat): stri
   return `attachment; filename="${stem}.${extension}"; filename*=UTF-8''${encoded}`;
 };
 
+const rewritePreviewAssetUrls = (
+  html: string,
+  artifactId: string,
+  token: string,
+  digests: ReadonlySet<string>,
+): string => {
+  if (token.length === 0 || digests.size === 0) return html;
+  let rewritten = html;
+  const base = `/artifact/${encodeURIComponent(artifactId)}/asset/`;
+  for (const digest of digests) {
+    const path = `${base}${digest}`;
+    rewritten = rewritten.replaceAll(path, `${path}?preview=${encodeURIComponent(token)}`);
+  }
+  return rewritten;
+};
+
 export function createShareViewerApp(options: ShareViewerOptions): Hono {
   const { database, store } = options;
   const db = database.db;
+  const previewSecret = options.previewSecret ?? randomBytes(32).toString("hex");
   const maxBytes = Math.min(options.maxArtifactBytes ?? MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES);
   const documents = drizzleDocumentStore(database);
   const deps = { db, store, documents, maxBytes };
@@ -1462,11 +1483,16 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       let source: string | null = null;
       if (result.formatVersion === 1) {
         source = result.text ?? "";
-        fragment = renderShareMarkdown(source);
+        const digests = new Set(assetIdsInPublicText(source, link.artifactId));
+        const token = createPreviewAssetToken(previewSecret, { artifactId: link.artifactId, digests: [...digests] });
+        fragment = rewritePreviewAssetUrls(renderShareMarkdown(source), link.artifactId, token, digests);
       } else if (result.formatVersion === 2 && result.doc !== undefined) {
+        const digests = docV2AssetDigests(result.doc);
+        const token = createPreviewAssetToken(previewSecret, { artifactId: link.artifactId, digests: [...digests] });
+        const previewQuery = `?preview=${encodeURIComponent(token)}`;
         const renderOptions = await publicRenderOptionsOf(deps, link, "preview", tabId, result, {
           baseHref,
-          assetHref: (sha256) => `/artifact/${link.artifactId}/asset/${sha256}`,
+          assetHref: (sha256) => `/artifact/${encodeURIComponent(link.artifactId)}/asset/${sha256}${previewQuery}`,
         });
         const rendered = renderDocV2Reading(result.doc, {
           mode: "screen",
@@ -1486,13 +1512,19 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       const sceneValue = decodeSceneBytes(result.bytes ?? new Uint8Array());
       if (sceneValue === null) return missing();
       const origin = originOf(c.req.url);
+      const digests = await sceneAssetDigests(db, link.artifactId, sceneValue);
+      const previewToken = createPreviewAssetToken(previewSecret, {
+        artifactId: link.artifactId,
+        digests: [...digests],
+      });
       const images =
         origin === null
           ? undefined
           : {
               origin,
               artifactId: link.artifactId,
-              digests: await sceneAssetDigests(db, link.artifactId, sceneValue),
+              digests,
+              previewToken,
             };
       const model = await prepareViewer({ ...preparation, source: null });
       const sceneLink = parseSceneLink(new URL(c.req.url).searchParams);
@@ -1512,7 +1544,10 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       return c.html(page.html, 200, { ...page.headers, "cache-control": "no-store", "x-robots-tag": "noindex" });
     }
     const model = await prepareViewer({ ...preparation, source: null });
-    const page = htmlView(model, new TextDecoder().decode(result.bytes ?? new Uint8Array()));
+    const htmlText = new TextDecoder().decode(result.bytes ?? new Uint8Array());
+    const digests = new Set(assetIdsInPublicText(htmlText, link.artifactId));
+    const token = createPreviewAssetToken(previewSecret, { artifactId: link.artifactId, digests: [...digests] });
+    const page = htmlView(model, rewritePreviewAssetUrls(htmlText, link.artifactId, token, digests));
     return c.html(page.html, 200, { ...page.headers, "cache-control": "no-store", "x-robots-tag": "noindex" });
   });
   return app;

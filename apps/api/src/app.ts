@@ -234,7 +234,16 @@ export function createApiApp({
     "/",
     createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin, printClient }),
   );
-  app.route("/", createAssetsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route(
+    "/",
+    createAssetsApp({
+      database: databaseView,
+      auth,
+      store,
+      publicOrigin: config.publicOrigin,
+      previewSecret: config.authSecret,
+    }),
+  );
   app.route(
     "/",
     createShareViewerApp({
@@ -243,6 +252,7 @@ export function createApiApp({
       maxArtifactBytes: MAX_ARTIFACT_BYTES,
       printClient,
       auth,
+      previewSecret: config.authSecret,
     }),
   );
   app.route(

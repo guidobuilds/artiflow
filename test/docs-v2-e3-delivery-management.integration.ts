@@ -17,9 +17,12 @@ import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { applyOperationsAndFreeze, createTab } from "../apps/api/src/domain/documents/service.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
+import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
+import { createPreviewAssetToken } from "../apps/api/src/routes/preview-token.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createTabsApp } from "../apps/api/src/routes/tabs.ts";
 import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount, trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -28,6 +31,7 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const READY = Boolean(DATABASE_URL && process.env.ARTIFLOW_AUTH_SECRET);
 const SKIP = READY ? false : "DATABASE_URL or ARTIFLOW_AUTH_SECRET missing";
 const DB_PREFIX = "artiflow_e3_delivery_test_";
+const PREVIEW_SECRET = "artiflow-e3-preview-secret-for-tests";
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -118,6 +122,24 @@ const internalRef = (id: string, targetNodeId: string, label: string) => ({
   type: "internalRef",
   attrs: { nodeId: id, targetNodeId, label },
 });
+const imageNode = (id: string, sha256: string, alt: string) => ({
+  type: "image",
+  attrs: { nodeId: id, kind: "asset", sha256, alt, caption: null, width: null, alignment: "left" },
+});
+const pngBytes = (marker: number): Uint8Array =>
+  new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, marker, marker, marker, marker]);
+const seedPng = async (artifactId: string, marker: number): Promise<string> => {
+  const stored = await storeArtifactAsset({
+    db: database.db,
+    artifactStore: sharedStore,
+    artifactId,
+    contentType: "image/png",
+    bytes: pngBytes(marker),
+  });
+  assert.equal(stored.ok, true, JSON.stringify(stored));
+  if (!stored.ok) assert.fail("unreachable");
+  return stored.value.sha256;
+};
 
 const stateOf = (content: unknown[]): DocV2State => {
   const validated = validateDocV2State({
@@ -214,6 +236,17 @@ before(async () => {
       database,
       store: sharedStore,
       auth,
+      previewSecret: PREVIEW_SECRET,
+    }),
+  );
+  app.route(
+    "/",
+    createAssetsApp({
+      database,
+      auth,
+      store: sharedStore,
+      publicOrigin: config.publicOrigin,
+      previewSecret: PREVIEW_SECRET,
     }),
   );
   app.route("/", createTabsApp({ database, auth, store: sharedStore, publicOrigin: config.publicOrigin }));
@@ -642,5 +675,87 @@ test(
     assert.equal(pinnedPreview.text.includes("Pinned to version"), true);
     assert.equal(pinnedPreview.text.includes("SECRET-V2-PENDING"), false);
     assert.equal(pinnedPreview.text.includes("SECRET-NOTAS-TARGET"), false);
+  },
+);
+
+test(
+  "recipient preview fetches only its authorized images through signed same-origin asset urls",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const mainImageNode = node(2);
+    const notasImageNode = node(5);
+    const shaMain = sha(pngBytes(41));
+    const shaNotas = sha(pngBytes(42));
+    assert.notEqual(shaMain, shaNotas);
+    const mainState = stateOf([
+      heading(node(1), 1, "Preview image main"),
+      imageNode(mainImageNode, shaMain, "Main image"),
+    ]);
+    const notasState = stateOf([
+      heading(node(4), 1, "Preview image notas"),
+      imageNode(notasImageNode, shaNotas, "Notas image"),
+    ]);
+    await insertV2Revision({ artifactId, tabId: "main", title: "Preview image", state: mainState, position: 0 });
+    await insertV2Revision({ artifactId, tabId: "notas", title: "Notas", state: notasState, position: 1 });
+    await seedV2Draft(artifactId, "main", mainState);
+    await seedV2Draft(artifactId, "notas", notasState);
+    assert.equal(await seedPng(artifactId, 41), shaMain);
+    assert.equal(await seedPng(artifactId, 42), shaNotas);
+
+    const preview = await read(
+      `/api/artifacts/${artifactId}/delivery-preview?tabs=main,notas&mode=live`,
+      {},
+      owner.cookie,
+    );
+    assert.equal(preview.status, 200, preview.text.slice(0, 200));
+    assert.equal(preview.text.includes("data:image/"), false, "the preview uses a signed same-origin asset URL");
+    assert.equal(preview.text.includes(`/asset/${shaNotas}`), false, "excluded tab images are not referenced");
+    const mainSrcMatch = /<img[^>]+src="([^"]+)"/.exec(preview.text);
+    assert.ok(mainSrcMatch, "the authorized image is rendered");
+    const mainSrc = mainSrcMatch[1] ?? "";
+    assert.match(mainSrc, new RegExp(`^/artifact/${artifactId}/asset/${shaMain}\\?preview=`));
+    assert.equal(preview.headers.get("content-security-policy")?.includes("img-src 'self'"), true);
+    assert.equal(preview.headers.get("content-security-policy")?.includes("data:"), false);
+
+    const direct = await fetch(`${baseUrl}${mainSrc}`, { signal: AbortSignal.timeout(15_000) });
+    assert.equal(direct.status, 200, "the signed preview asset loads without a session cookie");
+    assert.equal(direct.headers.get("content-type"), "image/png");
+    assert.deepEqual(new Uint8Array(await direct.arrayBuffer()), pngBytes(41));
+
+    const token = new URLSearchParams(mainSrc.split("?")[1] ?? "").get("preview") ?? "";
+    assert.notEqual(token, "");
+    const excluded = await read(`/artifact/${artifactId}/asset/${shaNotas}?preview=${encodeURIComponent(token)}`);
+    assert.equal(excluded.status, 404, "the signed preview token never authorizes another tab asset");
+    const tampered = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
+    const tamperedReply = await read(
+      `/artifact/${artifactId}/asset/${shaMain}?preview=${encodeURIComponent(tampered)}`,
+    );
+    assert.equal(tamperedReply.status, 404, "a modified preview token is refused");
+    const expired = createPreviewAssetToken(
+      PREVIEW_SECRET,
+      { artifactId, digests: [shaMain] },
+      Date.now() - 10 * 60_000,
+      60_000,
+    );
+    const expiredReply = await read(`/artifact/${artifactId}/asset/${shaMain}?preview=${encodeURIComponent(expired)}`);
+    assert.equal(expiredReply.status, 404, "an expired preview token is refused");
+    const noToken = await read(`/artifact/${artifactId}/asset/${shaMain}`);
+    assert.equal(noToken.status, 401, "the preview token does not weaken the normal asset rule");
+
+    const notasPreview = await read(
+      `/api/artifacts/${artifactId}/delivery-preview?tabs=main,notas&mode=live&tab=notas`,
+      {},
+      owner.cookie,
+    );
+    assert.equal(notasPreview.status, 200);
+    assert.equal(notasPreview.text.includes(`/asset/${shaMain}`), false);
+    const notasSrcMatch = /<img[^>]+src="([^"]+)"/.exec(notasPreview.text);
+    assert.ok(notasSrcMatch, "the authorized Notas image is rendered");
+    const notasSrc = notasSrcMatch[1] ?? "";
+    assert.match(notasSrc, new RegExp(`^/artifact/${artifactId}/asset/${shaNotas}\\?preview=`));
+    const notasAsset = await fetch(`${baseUrl}${notasSrc}`, { signal: AbortSignal.timeout(15_000) });
+    assert.equal(notasAsset.status, 200);
+    assert.deepEqual(new Uint8Array(await notasAsset.arrayBuffer()), pngBytes(42));
   },
 );
