@@ -218,7 +218,10 @@ migration.
 The workflow installs the workspace (including the plugin) once via
 `bun install --frozen-lockfile` before typechecking: the API project includes the
 plugin tests, and without the plugin's type dependencies a clean clone would
-fail there.
+fail there. The root `package.json` pins `trustedDependencies` to `esbuild` and
+`vue-demi`, the only two packages in the tree with lifecycle scripts; the field
+replaces Bun's default allowlist, so a future dependency with an install script
+needs explicit trust (`bun pm trust <pkg>`) before its script runs.
 
 Formatting and lint use a ratchet: CI checks only the files a pull request
 changes, so the existing codebase can be paid down gradually without a
