@@ -31,6 +31,11 @@ export type BlockActionKind =
 
 export type BlockInsertKind = BlockActionKind | "divider" | "table" | "mermaid" | "math" | "index";
 
+export const DOC_INDEX_DEFAULT_CONFIG: DocIndexConfig = {
+  levels: [1, 2, 3, 4, 5, 6],
+  scope: "document",
+};
+
 export type BlockActionResult =
   { ok: true; value: DocState; newNodeId?: string; focusNodeId?: string } | { ok: false; reason: string };
 
@@ -416,10 +421,12 @@ export function insertBlockAfter(
     replaceEmpty?: boolean;
     callout?: { kind: string; title: string | null };
     toggle?: { title: string; open: boolean };
+    tabs?: readonly { tabId: string; state: DocState }[];
+    tabId?: string;
   } = {},
 ): BlockActionResult {
   if (kind === "index") {
-    return insertIndexAfter(state, afterNodeId, { levels: [1, 2, 3], scope: "tab" }, options);
+    return insertIndexAfter(state, afterNodeId, DOC_INDEX_DEFAULT_CONFIG, options);
   }
   const mint = createDocNodeMint(state);
   const node: LooseNode = buildInsertNode(kind, mint, options);
@@ -631,11 +638,7 @@ const clearMarksFromNode = (node: LooseNode): void => {
   }
 };
 
-export function formatBlocks(
-  state: DocState,
-  nodeIds: readonly string[],
-  mark: DocMark | "clear",
-): BlockActionResult {
+export function formatBlocks(state: DocState, nodeIds: readonly string[], mark: DocMark | "clear"): BlockActionResult {
   if (nodeIds.length === 0) return { ok: false, reason: "selection_required" };
   const blocks = topBlocks(state);
   const indexes = selectedIndexes(blocks, nodeIds);

@@ -1,14 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import type { DocIndexConfig, DocState } from "@artiflow/domain/doc";
-import {
-  docOutline,
-  docSectionOrderAfterMove,
-  searchDoc,
-  type DocOutlineEntry,
-} from "@artiflow/domain/doc-navigation";
+import { docOutline, searchDoc, type DocOutlineEntry, type DocSearchMatch } from "@artiflow/domain/doc-navigation";
 
 import { queryKeys } from "@/query/keys.ts";
 import { editorTabSearch } from "@/route-search.ts";
@@ -25,12 +20,373 @@ import {
   tabMessage,
 } from "@/tabs-api.ts";
 import { Icon } from "@/components/ui/icon.tsx";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { floatingSurfaceClass } from "@/components/ui/popover.tsx";
 
-const PANEL_TAB_LABEL = (tab: DocumentTab): string => tabLabel(tab);
+export type DocReplaceOutcome = { replacements: number; skippedLocked: number } | { error: string };
+
+const LABEL_OF = (tab: DocumentTab): string => tabLabel(tab);
+
+export type DocOutlineTab = {
+  tabId: string;
+  label: string;
+  active: boolean;
+  entries: readonly DocOutlineEntry[];
+};
+
+export type DocOutlinePanelProps = {
+  entries: readonly DocOutlineEntry[];
+  tabs: readonly DocOutlineTab[];
+  activeNodeId: string | null;
+  onSelect: (nodeId: string) => void;
+  onSelectInTab: (tabId: string, nodeId: string) => void;
+  onCollapse: () => void;
+};
+
+export function DocOutlinePanel({
+  entries,
+  tabs,
+  activeNodeId,
+  onSelect,
+  onSelectInTab,
+  onCollapse,
+}: DocOutlinePanelProps) {
+  const grouped = tabs.length > 1;
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const tab of tabs) initial[tab.tabId] = !tab.active;
+    return initial;
+  });
+  useEffect(() => {
+    setCollapsed((current) => {
+      const next: Record<string, boolean> = { ...current };
+      for (const tab of tabs) {
+        if (!(tab.tabId in next)) next[tab.tabId] = !tab.active;
+      }
+      return next;
+    });
+  }, [tabs]);
+
+  const row = (entry: DocOutlineEntry, tab: DocOutlineTab): ReactNode => {
+    const active = tab.active && entry.nodeId === activeNodeId;
+    const title = entry.title === "" ? "Untitled section" : entry.title;
+    return (
+      <li key={entry.nodeId}>
+        <button
+          type="button"
+          className={`doc-outline-entry${active ? " is-active" : ""}`}
+          style={{ paddingLeft: `${22 + Math.min(5, Math.max(0, entry.level - 1)) * 10}px` } as CSSProperties}
+          aria-label={`Go to section: ${title}`}
+          aria-current={active ? "location" : undefined}
+          onClick={() => {
+            if (tab.active) onSelect(entry.nodeId);
+            else onSelectInTab(tab.tabId, entry.nodeId);
+          }}
+        >
+          <span className="doc-outline-tag" aria-hidden="true">
+            H{entry.level}
+          </span>
+          <span className="doc-outline-text">{title}</span>
+        </button>
+      </li>
+    );
+  };
+
+  const empty = grouped ? tabs.every((tab) => tab.entries.length === 0) : entries.length === 0;
+
+  return (
+    <nav aria-label="Outline" className="doc-outline z-14">
+      <div className="doc-outline-head">
+        <span className="doc-outline-label">Outline</span>
+        <button type="button" className="doc-outline-collapse" aria-label="Collapse outline" onClick={onCollapse}>
+          <Icon name="list" className="size-[15px]" />
+        </button>
+      </div>
+      {empty ? (
+        <p className="doc-outline-empty">Add headings and they will appear here.</p>
+      ) : grouped ? (
+        <div className="doc-outline-groups">
+          {tabs.map((tab) => {
+            const isCollapsed = collapsed[tab.tabId] === true;
+            return (
+              <section key={tab.tabId} aria-label={`${tab.label} outline`} className="doc-outline-group">
+                <button
+                  type="button"
+                  className={`doc-outline-group-head${tab.active ? " is-active-tab" : ""}`}
+                  aria-expanded={!isCollapsed}
+                  aria-label={`${tab.label} headings`}
+                  onClick={() => setCollapsed((current) => ({ ...current, [tab.tabId]: !isCollapsed }))}
+                >
+                  <Icon name={isCollapsed ? "right" : "chev"} className="size-3.5 shrink-0 text-fg-subtle" />
+                  <span className="truncate">{tab.label}</span>
+                </button>
+                {isCollapsed ? null : (
+                  <ul className="doc-outline-list">{tab.entries.map((entry) => row(entry, tab))}</ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <ul className="doc-outline-list">
+          {entries.map((entry) =>
+            row(entry, tabs[0] ?? { tabId: DEFAULT_TAB_ID, label: "Main", active: true, entries }),
+          )}
+        </ul>
+      )}
+    </nav>
+  );
+}
+
+export type DocFindBarProps = {
+  state: DocState;
+  protectedNodes: readonly string[];
+  canEdit: boolean;
+  tabLabel?: string;
+  onReplaceAll: (input: { query: string; replacement: string; caseSensitive: boolean }) => DocReplaceOutcome;
+  onReplaceMatch?: (match: DocSearchMatch, replacement: string) => DocReplaceOutcome;
+  onSearchStateChange: (state: { query: string; caseSensitive: boolean; activeIndex: number }) => void;
+  onClose: () => void;
+  focusSignal: number;
+  returnFocus?: RefObject<HTMLElement | null>;
+};
+
+export function DocFindBar({
+  state,
+  protectedNodes,
+  canEdit,
+  tabLabel: tabName,
+  onReplaceAll,
+  onReplaceMatch,
+  onSearchStateChange,
+  onClose,
+  focusSignal,
+  returnFocus,
+}: DocFindBarProps) {
+  const [query, setQuery] = useState("");
+  const [replacement, setReplacement] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [replaceMessage, setReplaceMessage] = useState("");
+  const [replaceError, setReplaceError] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const matches = useMemo(
+    () => (query === "" ? [] : searchDoc(state, query, { caseSensitive, lockedNodeIds: protectedNodes })),
+    [caseSensitive, protectedNodes, query, state],
+  );
+  const lockedMatches = useMemo(
+    () =>
+      query === ""
+        ? 0
+        : searchDoc(state, query, { caseSensitive, lockedNodeIds: protectedNodes, includeLocked: true }).length -
+          matches.length,
+    [caseSensitive, matches.length, protectedNodes, query, state],
+  );
+
+  useEffect(() => {
+    if (focusSignal <= 0) return;
+    const input = searchInputRef.current;
+    if (input === null) return;
+    input.focus({ preventScroll: true });
+    input.select();
+  }, [focusSignal]);
+
+  useEffect(() => {
+    setActiveMatchIndex((current) => (matches.length === 0 ? 0 : Math.min(current, matches.length - 1)));
+  }, [matches.length]);
+
+  useEffect(() => {
+    onSearchStateChange({ query, caseSensitive, activeIndex: activeMatchIndex });
+  }, [query, caseSensitive, activeMatchIndex, onSearchStateChange]);
+
+  const activeMatch = matches[Math.min(activeMatchIndex, Math.max(0, matches.length - 1))];
+  const replacementBlocked = !canEdit || query === "" || matches.length === 0;
+
+  const runReplaceOne = (): void => {
+    setReplaceError("");
+    setReplaceMessage("");
+    if (replacementBlocked || activeMatch === undefined) return;
+    const outcome = onReplaceMatch?.(activeMatch, replacement) ?? { error: "unavailable" };
+    if ("error" in outcome) {
+      setReplaceError("The replacement could not be saved. Nothing was changed.");
+      return;
+    }
+    const remaining = matches.length - outcome.replacements;
+    setReplaceMessage(
+      outcome.replacements === 0
+        ? "That match sits in a protected block. Unprotect it to replace."
+        : remaining === 0
+          ? "No more matches in this tab."
+          : `${outcome.replacements} replacement made.`,
+    );
+  };
+
+  const runReplaceAll = (): void => {
+    setReplaceError("");
+    setReplaceMessage("");
+    if (replacementBlocked) return;
+    const outcome = onReplaceAll({ query, replacement, caseSensitive });
+    if ("error" in outcome) {
+      setReplaceError("The replacement could not be saved. Nothing was changed.");
+      return;
+    }
+    if (outcome.replacements === 0) {
+      setReplaceMessage(
+        outcome.skippedLocked > 0
+          ? "Every match is in a protected block. Unprotect it to replace."
+          : "No matches to replace.",
+      );
+      return;
+    }
+    setReplaceMessage(
+      `${outcome.replacements} replacement${outcome.replacements === 1 ? "" : "s"} made.${
+        outcome.skippedLocked > 0 ? ` ${outcome.skippedLocked} skipped in protected blocks.` : ""
+      } Undo reverts them together.`,
+    );
+  };
+
+  const move = (delta: 1 | -1): void => {
+    setActiveMatchIndex((current) => (matches.length === 0 ? 0 : (current + delta + matches.length) % matches.length));
+  };
+
+  return (
+    <div role="dialog" aria-label="Find and replace" className={`doc-find ${floatingSurfaceClass}`}>
+      <div className="doc-find-row">
+        <Icon name="search" className="size-4 shrink-0 text-fg-subtle" />
+        <input
+          ref={searchInputRef}
+          aria-label="Search text"
+          className="doc-find-input"
+          placeholder="Find in this tab"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveMatchIndex(0);
+            setReplaceMessage("");
+            setReplaceError("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              move(event.shiftKey ? -1 : 1);
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose();
+              window.requestAnimationFrame(() => returnFocus?.current?.focus({ preventScroll: true }));
+            }
+          }}
+        />
+        <span className="doc-find-count" data-testid="doc-search-position">
+          {matches.length === 0
+            ? query === ""
+              ? ""
+              : "No matches"
+            : `${Math.min(activeMatchIndex, matches.length - 1) + 1} of ${matches.length}`}
+        </span>
+        <button
+          type="button"
+          className={`doc-find-toggle${caseSensitive ? " is-active" : ""}`}
+          aria-label="Case sensitive"
+          aria-pressed={caseSensitive}
+          title="Match case"
+          onClick={() => {
+            setCaseSensitive((current) => !current);
+            setActiveMatchIndex(0);
+          }}
+        >
+          Aa
+        </button>
+        <button
+          type="button"
+          aria-label="Previous match"
+          className="doc-find-icon"
+          disabled={matches.length === 0}
+          onClick={() => move(-1)}
+        >
+          <Icon name="chev-up" className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label="Next match"
+          className="doc-find-icon"
+          disabled={matches.length === 0}
+          onClick={() => move(1)}
+        >
+          <Icon name="chev" className="size-4" />
+        </button>
+        <button type="button" aria-label="Close find" className="doc-find-icon" onClick={onClose}>
+          <Icon name="x" className="size-4" />
+        </button>
+      </div>
+      <div className="doc-find-row">
+        <input
+          aria-label="Replace with"
+          className="doc-find-input doc-find-replace"
+          placeholder="Replace with"
+          value={replacement}
+          onChange={(event) => {
+            setReplacement(event.target.value);
+            setReplaceMessage("");
+            setReplaceError("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              runReplaceAll();
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="doc-find-action"
+          disabled={replacementBlocked || onReplaceMatch === undefined}
+          onClick={runReplaceOne}
+        >
+          Replace
+        </button>
+        <button type="button" className="doc-find-action" disabled={replacementBlocked} onClick={runReplaceAll}>
+          Replace all
+        </button>
+      </div>
+      {replaceError !== "" ? (
+        <p role="alert" className="doc-find-status is-error">
+          {replaceError}
+        </p>
+      ) : replaceMessage !== "" ? (
+        <p role="status" className="doc-find-status">
+          {replaceMessage}
+        </p>
+      ) : lockedMatches > 0 && matches.length > 0 ? (
+        <p role="status" className="doc-find-status">
+          {lockedMatches === 1
+            ? "1 match in protected blocks is skipped when replacing."
+            : `${lockedMatches} matches in protected blocks are skipped when replacing.`}
+        </p>
+      ) : query !== "" ? (
+        <p role="status" className="doc-find-status">
+          {matches.length === 0
+            ? `No matches in ${tabName ?? "this tab"}.`
+            : lockedMatches > 0
+              ? "Every match is in a protected block. Unprotect it to replace."
+              : `${matches.length} match${matches.length === 1 ? "" : "es"} in ${tabName ?? "this tab"}.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 const nextTabDraft = (tabs: readonly DocumentTab[]): { tabId: string; name: string } => {
   const takenIds = new Set(tabs.map((tab) => tab.tabId));
-  const takenNames = new Set(tabs.map((tab) => PANEL_TAB_LABEL(tab).toLowerCase()));
+  const takenNames = new Set(tabs.map((tab) => LABEL_OF(tab).toLowerCase()));
   for (let index = 1; index < 1000; index += 1) {
     const name = index === 1 ? "Untitled tab" : `Untitled tab ${index}`;
     const tabId = newTabId(name);
@@ -40,58 +396,32 @@ const nextTabDraft = (tabs: readonly DocumentTab[]): { tabId: string; name: stri
   return { tabId: newTabId(fallback), name: fallback };
 };
 
-export type DocReplaceOutcome = { replacements: number; skippedLocked: number } | { error: string };
-
-export type DocSidePanelProps = {
+export type DocTabsDockProps = {
   artifactId: string;
   activeTabId: string;
-  state: DocState;
   canEdit: boolean;
-  protectedNodes: readonly string[];
-  onSelectHeading: (nodeId: string) => void;
-  onMoveSection: (headingNodeId: string, direction: "up" | "down") => void;
-  onInsertReference: (entry: { nodeId: string; title: string }) => void;
-  onInsertIndex: (config: DocIndexConfig) => void;
-  onReplaceAll: (input: { query: string; replacement: string; caseSensitive: boolean }) => DocReplaceOutcome;
-  onClose: () => void;
-  onSearchStateChange?: (state: { query: string; caseSensitive: boolean; activeIndex: number }) => void;
-  searchFocusSignal?: number;
 };
 
-const inputClass =
-  "h-7 w-full rounded-md border border-line bg-bg px-2 text-[12.5px] text-fg outline-none focus-visible:border-accent";
-const smallButtonClass =
-  "inline-flex h-6 cursor-pointer items-center justify-center gap-1 rounded-md border border-line bg-bg px-1.5 text-[11px] text-fg-muted hover:bg-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
-
-export function DocSidePanel({
-  artifactId,
-  activeTabId,
-  state,
-  canEdit,
-  protectedNodes,
-  onSelectHeading,
-  onMoveSection,
-  onInsertReference,
-  onInsertIndex,
-  onReplaceAll,
-  onClose,
-  onSearchStateChange,
-  searchFocusSignal = 0,
-}: DocSidePanelProps) {
+export function DocTabsDock({ artifactId, activeTabId, canEdit }: DocTabsDockProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [panelMessage, setPanelMessage] = useState("");
+  const [message, setMessage] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [indexLevels, setIndexLevels] = useState<number[]>([1, 2, 3]);
-  const [indexScope, setIndexScope] = useState<"tab" | "document">("tab");
-  const [query, setQuery] = useState("");
-  const [replacement, setReplacement] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [replaceMessage, setReplaceMessage] = useState("");
-  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useDismissLayer(
+    open,
+    () => {
+      setOpen(false);
+      setRowMenu(null);
+      setTrashOpen(false);
+    },
+    DISMISS_LEVEL.popover,
+  );
 
   const tabsQuery = useQuery({
     queryKey: queryKeys.artifact.tabs(artifactId),
@@ -100,65 +430,34 @@ export function DocSidePanel({
   const trashQuery = useQuery({
     queryKey: [...queryKeys.artifact.tabs(artifactId), "trash"],
     queryFn: () => listTabTrash(artifactId),
-    enabled: canEdit,
+    enabled: open,
   });
   const tabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
   const trash = trashQuery.data?.ok ? trashQuery.data.value.tabs : [];
-
-  const outline = useMemo(() => docOutline(state), [state]);
-  const matches = useMemo(
-    () =>
-      query === ""
-        ? []
-        : searchDoc(state, query, {
-            caseSensitive,
-            lockedNodeIds: protectedNodes,
-          }),
-    [caseSensitive, protectedNodes, query, state],
+  const activeLabel = LABEL_OF(
+    tabs.find((tab) => tab.tabId === activeTabId) ?? { tabId: activeTabId, name: "", position: 0 },
   );
-  const lockedMatches = useMemo(
-    () =>
-      query === ""
-        ? 0
-        : searchDoc(state, query, {
-            caseSensitive,
-            lockedNodeIds: protectedNodes,
-            includeLocked: true,
-          }).length - matches.length,
-    [caseSensitive, matches.length, protectedNodes, query, state],
-  );
-
-  useEffect(() => {
-    if (searchFocusSignal <= 0) return;
-    const input = searchInputRef.current;
-    if (input === null) return;
-    input.focus();
-    input.select();
-  }, [searchFocusSignal]);
-
-  useEffect(() => {
-    setActiveMatchIndex((current) => (matches.length === 0 ? 0 : Math.min(current, matches.length - 1)));
-  }, [matches.length]);
-
-  useEffect(() => {
-    onSearchStateChange?.({ query, caseSensitive, activeIndex: activeMatchIndex });
-  }, [query, caseSensitive, activeMatchIndex, onSearchStateChange]);
 
   const refreshTabs = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
   };
+  const refreshTrash = async (): Promise<void> => {
+    await queryClient.invalidateQueries({ queryKey: [...queryKeys.artifact.tabs(artifactId), "trash"] });
+  };
   const openTab = (tabId: string): void => {
+    setOpen(false);
+    setRowMenu(null);
     void navigate({ to: "/edit/$artifactId", params: { artifactId }, search: editorTabSearch(tabId) });
   };
   const run = async (
     action: () => Promise<{ ok: true } | { ok: false; code: string; error: string }>,
   ): Promise<boolean> => {
     setBusy(true);
-    setPanelMessage("");
+    setMessage("");
     const result = await action();
     setBusy(false);
     if (!result.ok) {
-      setPanelMessage(tabMessage(result.code, result.error));
+      setMessage(tabMessage(result.code, result.error));
       return false;
     }
     await refreshTabs();
@@ -172,409 +471,437 @@ export function DocSidePanel({
   };
   const duplicate = async (tabId: string): Promise<void> => {
     setBusy(true);
-    setPanelMessage("");
+    setMessage("");
     const result = await duplicateTab(artifactId, tabId);
     setBusy(false);
+    setRowMenu(null);
     if (!result.ok) {
-      setPanelMessage(tabMessage(result.code, result.error));
+      setMessage(tabMessage(result.code, result.error));
       return;
     }
     await refreshTabs();
     openTab(result.value.tabId);
   };
   const remove = async (tabId: string): Promise<void> => {
+    setRowMenu(null);
     const ok = await run(() => deleteTab(artifactId, tabId));
     if (!ok) return;
-    setPanelMessage("Tab deleted. Recover it from Deleted tabs.");
-    await queryClient.invalidateQueries({ queryKey: [...queryKeys.artifact.tabs(artifactId), "trash"] });
+    setMessage("Tab deleted. Recover it from Deleted tabs.");
+    await refreshTrash();
     if (tabId === activeTabId) openTab(DEFAULT_TAB_ID);
   };
   const recover = async (trashId: string): Promise<void> => {
     setBusy(true);
-    setPanelMessage("");
+    setMessage("");
     const result = await recoverTab(artifactId, trashId);
     setBusy(false);
     if (!result.ok) {
-      setPanelMessage(tabMessage(result.code, result.error));
+      setMessage(tabMessage(result.code, result.error));
       return;
     }
-    await queryClient.invalidateQueries({ queryKey: [...queryKeys.artifact.tabs(artifactId), "trash"] });
+    await refreshTrash();
     await refreshTabs();
-    setPanelMessage(`Tab "${tabLabel(result.value)}" restored.`);
+    setMessage(`Tab "${tabLabel(result.value)}" restored.`);
     openTab(result.value.tabId);
   };
-  const moveTab = async (tabId: string, direction: "left" | "right"): Promise<void> => {
+  const moveTab = async (tabId: string, direction: "up" | "down"): Promise<void> => {
     const order = tabs.map((tab) => tab.tabId);
-    const next = orderAfterMove(order, tabId, direction);
+    const next = orderAfterMove(order, tabId, direction === "up" ? "left" : "right");
     if (next.every((entry, index) => entry === order[index])) return;
+    setRowMenu(null);
     await run(() => reorderTabs(artifactId, next));
   };
   const startRename = (tab: DocumentTab): void => {
+    setRowMenu(null);
     setRenamingId(tab.tabId);
-    setRenameValue(tabLabel(tab));
+    setRenameValue(LABEL_OF(tab));
   };
   const commitRename = async (tab: DocumentTab): Promise<void> => {
     const next = renameValue.trim();
     setRenamingId(null);
-    if (next === "" || next === tabLabel(tab)) return;
+    if (next === "" || next === LABEL_OF(tab)) return;
     await run(() => renameTab(artifactId, tab.tabId, next));
   };
 
-  const toggleLevel = (level: number): void => {
-    setIndexLevels((current) =>
-      current.includes(level) ? current.filter((entry) => entry !== level) : [...current, level].sort((a, b) => a - b),
-    );
-  };
-  const insertIndex = (): void => {
-    if (!canEdit || indexLevels.length === 0) return;
-    onInsertIndex({ levels: [...indexLevels].sort((a, b) => a - b), scope: indexScope });
-  };
-  const runReplace = (): void => {
-    if (!canEdit || query === "") return;
-    const outcome = onReplaceAll({ query, replacement, caseSensitive });
-    if ("error" in outcome) {
-      setReplaceMessage(`Replace failed (${outcome.error}).`);
-      return;
-    }
-    setReplaceMessage(
-      outcome.replacements === 0
-        ? `No unlocked matches replaced${outcome.skippedLocked > 0 ? ` (${outcome.skippedLocked} in protected blocks)` : ""}.`
-        : `Replaced ${outcome.replacements} match${outcome.replacements === 1 ? "" : "es"}${
-            outcome.skippedLocked > 0 ? `; skipped ${outcome.skippedLocked} in protected blocks` : ""
-          }.`,
-    );
-  };
-  const sectionMoveAllowed = (entry: DocOutlineEntry, direction: "up" | "down"): boolean =>
-    docSectionOrderAfterMove(state, entry.nodeId, direction) !== null;
-
   return (
-    <aside
-      aria-label="Document side panel"
-      className="doc-side-panel top-0 z-30 flex max-h-full w-[310px] max-w-[46vw] shrink-0 flex-col overflow-y-auto border-l border-line bg-bg-raised text-fg"
-    >
-      <div className="flex items-center justify-between border-b border-line px-3 py-2">
-        <strong className="text-[12px] tracking-[0.06em] text-fg-subtle uppercase">Side panel</strong>
-        <button type="button" aria-label="Close side panel" className={smallButtonClass} onClick={onClose}>
-          <Icon name="x" className="size-3" />
-        </button>
-      </div>
-      {panelMessage !== "" ? (
-        <p role="status" className="m-0 border-b border-line bg-accent-wash px-3 py-1.5 text-[12px] text-accent-text">
-          {panelMessage}
-        </p>
-      ) : null}
-
-      <section aria-label="Tabs" className="grid gap-1.5 border-b border-line px-3 py-3">
-        <div className="flex items-center justify-between">
-          <h2 className="m-0 text-[12px] tracking-[0.06em] text-fg-subtle uppercase">Tabs</h2>
-          <button
-            type="button"
-            className={smallButtonClass}
-            aria-label="Add tab"
-            disabled={!canEdit || busy}
-            onClick={() => void addTab()}
-          >
-            <Icon name="plus" className="size-3" /> Add tab
-          </button>
-        </div>
-        <ul className="m-0 grid list-none gap-1 p-0">
-          {tabs.map((tab) => {
-            const label = tabLabel(tab);
-            const active = tab.tabId === activeTabId;
-            const index = tabs.findIndex((entry) => entry.tabId === tab.tabId);
-            return (
-              <li key={tab.tabId} className="grid gap-1">
-                {renamingId === tab.tabId ? (
-                  <div className="flex items-center gap-1">
-                    <input
-                      aria-label="Rename tab"
-                      className={inputClass}
-                      value={renameValue}
-                      autoFocus
-                      disabled={busy}
-                      onChange={(event) => setRenameValue(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") void commitRename(tab);
-                        if (event.key === "Escape") setRenamingId(null);
-                      }}
-                    />
+    <div ref={rootRef} className="doc-tabs-dock z-14">
+      <button
+        type="button"
+        className="doc-dock-trigger"
+        aria-label="Tabs"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((current) => !current);
+          setRowMenu(null);
+          setTrashOpen(false);
+        }}
+      >
+        <Icon name="layers" className="size-4" />
+        <span className="doc-dock-trigger-label">{activeLabel}</span>
+        <Icon name="chev" className="size-3.5 text-fg-subtle" />
+      </button>
+      {open ? (
+        <div role="menu" aria-label="Tabs" className={`doc-tabs-menu ${floatingSurfaceClass}`}>
+          <p className="doc-menu-eyebrow">Tabs</p>
+          {message !== "" ? (
+            <p role="status" className="doc-tabs-message">
+              {message}
+            </p>
+          ) : null}
+          <ul className="doc-tabs-list">
+            {tabs.map((tab) => {
+              const label = LABEL_OF(tab);
+              const active = tab.tabId === activeTabId;
+              return (
+                <li key={tab.tabId} className="doc-tab-row">
+                  {renamingId === tab.tabId ? (
+                    <div className="doc-tab-rename">
+                      <input
+                        aria-label="Rename tab"
+                        className="doc-tab-input"
+                        value={renameValue}
+                        autoFocus
+                        disabled={busy}
+                        onChange={(event) => setRenameValue(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") void commitRename(tab);
+                          if (event.key === "Escape") setRenamingId(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="doc-tab-save"
+                        aria-label="Save tab name"
+                        disabled={busy}
+                        onClick={() => void commitRename(tab)}
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      className={smallButtonClass}
-                      aria-label="Save tab name"
-                      disabled={busy}
-                      onClick={() => void commitRename(tab)}
+                      className={`doc-tab-option${active ? " is-active" : ""}`}
+                      aria-current={active ? "page" : undefined}
+                      aria-label={`Open tab: ${label}`}
+                      onClick={() => openTab(tab.tabId)}
                     >
-                      Save
+                      <Icon name="layers" className="size-4 shrink-0 text-fg-subtle" />
+                      <span className="truncate">{label}</span>
                     </button>
-                  </div>
-                ) : (
+                  )}
                   <button
                     type="button"
-                    aria-current={active ? "page" : undefined}
-                    className={`flex h-7 w-full cursor-pointer items-center justify-between rounded-md border px-2 text-left text-[12.5px] ${
-                      active ? "border-accent bg-accent-wash text-fg" : "border-transparent hover:bg-hover"
-                    }`}
-                    onClick={() => {
-                      if (!active) openTab(tab.tabId);
-                    }}
+                    className="doc-tab-more"
+                    aria-label={`Tab actions: ${label}`}
+                    aria-haspopup="menu"
+                    aria-expanded={rowMenu === tab.tabId}
+                    onClick={() => setRowMenu((current) => (current === tab.tabId ? null : tab.tabId))}
                   >
-                    <span className="truncate">{label}</span>
+                    <Icon name="more" className="size-4" />
                   </button>
-                )}
-                <div className="flex flex-wrap items-center gap-1 pl-1">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Rename tab: ${label}`}
-                    disabled={!canEdit || busy}
-                    onClick={() => startRename(tab)}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Duplicate tab: ${label}`}
-                    disabled={!canEdit || busy}
-                    onClick={() => void duplicate(tab.tabId)}
-                  >
-                    Duplicate
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Move tab left: ${label}`}
-                    disabled={!canEdit || busy || index <= 0}
-                    onClick={() => void moveTab(tab.tabId, "left")}
-                  >
-                    ←
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Move tab right: ${label}`}
-                    disabled={!canEdit || busy || index >= tabs.length - 1}
-                    onClick={() => void moveTab(tab.tabId, "right")}
-                  >
-                    →
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Delete tab: ${label}`}
-                    disabled={!canEdit || busy || !canDeleteTab(tab, tabs.length)}
-                    onClick={() => void remove(tab.tabId)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {trash.length > 0 ? (
-          <div className="mt-1 grid gap-1 border-t border-line pt-2">
-            <h3 className="m-0 text-[11px] tracking-[0.05em] text-fg-subtle uppercase">Deleted tabs</h3>
-            <ul className="m-0 grid list-none gap-1 p-0">
-              {trash.map((entry) => (
-                <li key={entry.id} className="flex items-center justify-between gap-1">
-                  <span className="truncate text-[12px] text-fg-muted">{entry.name}</span>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Recover tab: ${entry.name}`}
-                    disabled={!canEdit || busy}
-                    onClick={() => void recover(entry.id)}
-                  >
-                    Recover
-                  </button>
+                  {rowMenu === tab.tabId ? (
+                    <div
+                      role="menu"
+                      aria-label={`Tab actions: ${label}`}
+                      className={`doc-tab-submenu ${floatingSurfaceClass}`}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="doc-tab-action"
+                        aria-label={`Rename tab: ${label}`}
+                        disabled={!canEdit || busy}
+                        onClick={() => startRename(tab)}
+                      >
+                        <Icon name="text" className="size-4" /> Rename
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="doc-tab-action"
+                        aria-label={`Duplicate tab: ${label}`}
+                        disabled={!canEdit || busy}
+                        onClick={() => void duplicate(tab.tabId)}
+                      >
+                        <Icon name="copy" className="size-4" /> Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="doc-tab-action"
+                        aria-label={`Move tab up: ${label}`}
+                        disabled={!canEdit || busy || tab.position <= 0}
+                        onClick={() => void moveTab(tab.tabId, "up")}
+                      >
+                        <Icon name="chev-up" className="size-4" /> Move up
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="doc-tab-action"
+                        aria-label={`Move tab down: ${label}`}
+                        disabled={!canEdit || busy || tab.position >= tabs.length - 1}
+                        onClick={() => void moveTab(tab.tabId, "down")}
+                      >
+                        <Icon name="chev" className="size-4" /> Move down
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="doc-tab-action is-danger"
+                        aria-label={`Delete tab: ${label}`}
+                        disabled={!canEdit || busy || !canDeleteTab(tab, tabs.length)}
+                        onClick={() => void remove(tab.tabId)}
+                      >
+                        <Icon name="trash" className="size-4" /> Delete
+                      </button>
+                    </div>
+                  ) : null}
                 </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </section>
-
-      <section aria-label="Outline" className="grid gap-1.5 border-b border-line px-3 py-3">
-        <h2 className="m-0 text-[12px] tracking-[0.06em] text-fg-subtle uppercase">Outline</h2>
-        {outline.length === 0 ? (
-          <p className="m-0 text-[12px] text-fg-subtle">Add a heading to build the outline automatically.</p>
-        ) : (
-          <ul className="m-0 grid list-none gap-1 p-0">
-            {outline.map((entry) => (
-              <li
-                key={entry.nodeId}
-                className="grid gap-1"
-                style={{ paddingLeft: `${Math.min(4, Math.max(0, entry.level - 1)) * 10}px` }}
-              >
-                <button
-                  type="button"
-                  className="truncate rounded-md px-1 py-0.5 text-left text-[12.5px] text-fg-muted hover:bg-hover hover:text-fg"
-                  aria-label={`Go to section: ${entry.title || "Untitled"}`}
-                  onClick={() => onSelectHeading(entry.nodeId)}
-                >
-                  {entry.title || "Untitled section"}
-                </button>
-                <div className="flex flex-wrap items-center gap-1 pl-1">
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Move section up: ${entry.title || "Untitled"}`}
-                    disabled={!canEdit || !sectionMoveAllowed(entry, "up")}
-                    onClick={() => onMoveSection(entry.nodeId, "up")}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Move section down: ${entry.title || "Untitled"}`}
-                    disabled={!canEdit || !sectionMoveAllowed(entry, "down")}
-                    onClick={() => onMoveSection(entry.nodeId, "down")}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    className={smallButtonClass}
-                    aria-label={`Insert reference: ${entry.title || "Untitled"}`}
-                    disabled={!canEdit}
-                    onClick={() => onInsertReference({ nodeId: entry.nodeId, title: entry.title })}
-                  >
-                    Reference
-                  </button>
-                </div>
-              </li>
-            ))}
+              );
+            })}
           </ul>
-        )}
-      </section>
+          <div className="doc-tabs-footer">
+            <button
+              type="button"
+              className="doc-tab-footer-button"
+              aria-label="Add tab"
+              disabled={!canEdit || busy}
+              onClick={() => void addTab()}
+            >
+              <Icon name="plus" className="size-4" /> Add tab
+            </button>
+            <button
+              type="button"
+              className="doc-tab-footer-button"
+              aria-label="Deleted tabs"
+              aria-expanded={trashOpen}
+              onClick={() => setTrashOpen((current) => !current)}
+            >
+              <Icon name="trash" className="size-4" />
+              <span className="flex-1 text-left">Deleted tabs</span>
+              <span className="tabular-nums text-fg-subtle">{trash.length}</span>
+            </button>
+          </div>
+          {trashOpen ? (
+            <div aria-label="Deleted tabs" className="doc-tabs-trash">
+              {trash.length === 0 ? (
+                <p className="doc-tabs-empty">No deleted tabs.</p>
+              ) : (
+                <ul className="doc-tabs-list">
+                  {trash.map((entry) => (
+                    <li key={entry.id} className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-[12.5px] text-fg-muted">
+                        {entry.name}
+                        <span className="ml-1.5 text-[11px] text-fg-subtle">
+                          {new Date(entry.deletedAt).toLocaleDateString()}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="doc-tab-save"
+                        aria-label={`Recover tab: ${entry.name}`}
+                        disabled={!canEdit || busy}
+                        onClick={() => void recover(entry.id)}
+                      >
+                        Recover
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
-      <section aria-label="Index" className="grid gap-2 border-b border-line px-3 py-3">
-        <h2 className="m-0 text-[12px] tracking-[0.06em] text-fg-subtle uppercase">Index</h2>
-        <div className="flex flex-wrap gap-2">
+export type DocIndexSettingsProps = {
+  config: DocIndexConfig;
+  canEdit: boolean;
+  hasHeadings: boolean;
+  onChange: (config: DocIndexConfig) => void;
+  onClose: () => void;
+};
+
+export function DocIndexSettings({ config, canEdit, hasHeadings, onChange, onClose }: DocIndexSettingsProps) {
+  const [message, setMessage] = useState("");
+  const toggleLevel = (level: number): void => {
+    if (!canEdit) return;
+    const has = config.levels.includes(level);
+    if (has && config.levels.length === 1) {
+      setMessage("Keep at least one heading level.");
+      return;
+    }
+    setMessage("");
+    const levels = has
+      ? config.levels.filter((entry) => entry !== level)
+      : [...config.levels, level].sort((a, b) => a - b);
+    onChange({ levels, scope: config.scope });
+  };
+  return (
+    <aside role="region" aria-label="Table of contents settings" className={`doc-toc-settings ${floatingSurfaceClass}`}>
+      <div className="doc-toc-settings-head">
+        <p className="doc-menu-eyebrow m-0">Table of contents</p>
+        <button type="button" className="doc-find-icon" aria-label="Close table of contents settings" onClick={onClose}>
+          <Icon name="x" className="size-3.5" />
+        </button>
+      </div>
+      <p className="doc-toc-note">
+        The table of contents is generated and cannot be edited. Change the headings instead.
+      </p>
+      {hasHeadings ? null : <p className="doc-toc-note">Add headings and they will appear here.</p>}
+      <fieldset className="doc-toc-levels" disabled={!canEdit}>
+        <legend className="doc-menu-eyebrow">Levels</legend>
+        <div className="doc-toc-level-grid">
           {[1, 2, 3, 4, 5, 6].map((level) => (
-            <label key={level} className="flex items-center gap-1 text-[12px] text-fg-muted">
+            <label key={level} className="doc-toc-level">
               <input
                 type="checkbox"
                 aria-label={`Include level ${level}`}
-                checked={indexLevels.includes(level)}
+                checked={config.levels.includes(level)}
                 onChange={() => toggleLevel(level)}
               />
               H{level}
             </label>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-[12px] text-fg-muted">
-          <span>Scope</span>
-          <select
-            aria-label="Index scope"
-            className={inputClass}
-            value={indexScope}
-            onChange={(event) => setIndexScope(event.target.value === "document" ? "document" : "tab")}
-          >
-            <option value="tab">This tab</option>
-            <option value="document">Whole document</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          className={`${smallButtonClass} h-7`}
-          aria-label="Insert index"
-          disabled={!canEdit || indexLevels.length === 0}
-          onClick={insertIndex}
+      </fieldset>
+      <label className="doc-toc-scope">
+        <span className="doc-menu-eyebrow">Scope</span>
+        <select
+          aria-label="Index scope"
+          className="doc-tab-input"
+          value={config.scope}
+          disabled={!canEdit}
+          onChange={(event) =>
+            onChange({ levels: config.levels, scope: event.target.value === "document" ? "document" : "tab" })
+          }
         >
-          Insert index
-        </button>
-      </section>
-
-      <section aria-label="Search and replace" className="grid gap-2 px-3 py-3">
-        <h2 className="m-0 text-[12px] tracking-[0.06em] text-fg-subtle uppercase">Search and replace</h2>
-        <input
-          ref={searchInputRef}
-          aria-label="Search text"
-          className={inputClass}
-          placeholder="Search all blocks"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActiveMatchIndex(0);
-            setReplaceMessage("");
-          }}
-        />
-        <input
-          aria-label="Replace with"
-          className={inputClass}
-          placeholder="Replacement"
-          value={replacement}
-          onChange={(event) => setReplacement(event.target.value)}
-        />
-        <label className="flex items-center gap-1 text-[12px] text-fg-muted">
-          <input
-            type="checkbox"
-            aria-label="Case sensitive search"
-            checked={caseSensitive}
-            onChange={() => {
-              setCaseSensitive((current) => !current);
-              setActiveMatchIndex(0);
-            }}
-          />
-          Case sensitive
-        </label>
-        <button
-          type="button"
-          className={`${smallButtonClass} h-7`}
-          aria-label="Replace all"
-          disabled={!canEdit || query === "" || matches.length === 0}
-          onClick={runReplace}
-        >
-          Replace all
-        </button>
-        <div role="group" aria-label="Search matches" className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label="Previous match"
-            className={`${smallButtonClass} h-7`}
-            disabled={matches.length === 0}
-            onClick={() =>
-              setActiveMatchIndex((current) =>
-                matches.length === 0 ? 0 : (current - 1 + matches.length) % matches.length,
-              )
-            }
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            aria-label="Next match"
-            className={`${smallButtonClass} h-7`}
-            disabled={matches.length === 0}
-            onClick={() =>
-              setActiveMatchIndex((current) => (matches.length === 0 ? 0 : (current + 1) % matches.length))
-            }
-          >
-            Next
-          </button>
-          {matches.length > 0 ? (
-            <span className="text-[11px] text-fg-muted" data-testid="doc-search-position">
-              {Math.min(activeMatchIndex, matches.length - 1) + 1} of {matches.length}
-            </span>
-          ) : null}
-        </div>
-        <p role="status" className="m-0 text-[12px] text-fg-muted">
-          {query === ""
-            ? "Type to search every block in this tab."
-            : `${matches.length} match${matches.length === 1 ? "" : "es"}${
-                lockedMatches > 0 ? ` (${lockedMatches} in protected blocks skipped)` : ""
-              }.`}
+          <option value="document">Whole document</option>
+          <option value="tab">This tab</option>
+        </select>
+      </label>
+      {message !== "" ? (
+        <p role="status" className="doc-toc-note">
+          {message}
         </p>
-        {replaceMessage !== "" ? (
-          <p role="status" className="m-0 text-[12px] text-fg-muted">
-            {replaceMessage}
-          </p>
-        ) : null}
-      </section>
+      ) : null}
     </aside>
   );
+}
+
+export type DocReferenceEntry = {
+  nodeId: string;
+  title: string;
+  level: number;
+  tabId: string;
+  tabLabel: string;
+  active: boolean;
+};
+
+export type DocReferencePickerProps = {
+  entries: readonly DocReferenceEntry[];
+  canEdit: boolean;
+  onSelect: (entry: DocReferenceEntry) => void;
+  onClose: () => void;
+};
+
+export function DocReferencePicker({ entries, canEdit, onSelect, onClose }: DocReferencePickerProps) {
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (needle === "") return entries;
+    return entries.filter((entry) => entry.title.toLowerCase().includes(needle));
+  }, [entries, query]);
+  const groups = useMemo(() => {
+    const byTab = new Map<string, { tabId: string; label: string; entries: DocReferenceEntry[] }>();
+    for (const entry of filtered) {
+      const existing = byTab.get(entry.tabId);
+      if (existing !== undefined) existing.entries.push(entry);
+      else byTab.set(entry.tabId, { tabId: entry.tabId, label: entry.tabLabel, entries: [entry] });
+    }
+    return [...byTab.values()];
+  }, [filtered]);
+  return (
+    <div className="doc-table-dialog-backdrop">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Reference to section"
+        className="doc-reference-dialog"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          }
+        }}
+      >
+        <p className="doc-table-dialog-title">Reference to section</p>
+        <input
+          ref={inputRef}
+          aria-label="Search headings"
+          className="doc-find-input doc-reference-search"
+          placeholder="Search headings"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <div className="doc-reference-list">
+          {entries.length === 0 ? (
+            <p role="status" className="doc-reference-empty">
+              Add a heading first to reference it.
+            </p>
+          ) : filtered.length === 0 ? (
+            <p role="status" className="doc-reference-empty">
+              No headings match.
+            </p>
+          ) : (
+            groups.map((group) => (
+              <section key={group.tabId} aria-label={`${group.label} headings`} className="doc-reference-group">
+                <p className="doc-menu-eyebrow">{group.label}</p>
+                <ul className="list-none p-0 m-0 grid gap-0.5">
+                  {group.entries.map((entry) => (
+                    <li key={entry.nodeId}>
+                      <button
+                        type="button"
+                        className="doc-reference-entry"
+                        disabled={!canEdit}
+                        style={
+                          { paddingLeft: `${10 + Math.min(5, Math.max(0, entry.level - 1)) * 10}px` } as CSSProperties
+                        }
+                        onClick={() => onSelect(entry)}
+                      >
+                        <span aria-hidden="true" className="text-[11px] text-fg-subtle">
+                          H{entry.level}
+                        </span>
+                        <span className="truncate">{entry.title === "" ? "Untitled section" : entry.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
+        </div>
+        <div className="doc-table-dialog-actions">
+          <button type="button" className="doc-secondary-button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function docOutlineEntriesOf(state: DocState): DocOutlineEntry[] {
+  return docOutline(state);
 }

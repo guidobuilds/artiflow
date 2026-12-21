@@ -1,5 +1,7 @@
 import {
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -12,9 +14,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact, renameNotice, renameState } from "../artifact-api.ts";
 import { ShareWindow } from "../ShareModal.tsx";
+import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
 import {
   DropdownMenu,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -23,8 +28,11 @@ import {
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { floatingSurfaceClass } from "@/components/ui/popover.tsx";
+import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { queryKeys } from "@/query/keys.ts";
-import { INSERT_ITEMS, STYLE_ITEMS, type InsertItem, type InsertItemId } from "./doc-controls.ts";
+import { filterSlashItems, INSERT_GROUPS, STYLE_ITEMS, type InsertItem, type InsertItemId } from "./doc-controls.ts";
 import type { BlockActionKind } from "./doc-actions.ts";
 import { TABLE_ACTION_ITEMS, type TableActionId } from "./doc-table-actions.ts";
 import { EXPORT_OFFERINGS, exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
@@ -81,6 +89,113 @@ export const useNarrowViewport = (query = "(max-width: 900px)"): boolean => {
   return narrow;
 };
 
+export type DocModeValue = "editing" | "suggesting" | "viewing";
+
+const MODE_ICON: Record<DocModeValue, "pencil" | "suggest" | "eye"> = {
+  editing: "pencil",
+  suggesting: "suggest",
+  viewing: "eye",
+};
+
+const MODE_LABEL: Record<DocModeValue, string> = {
+  editing: "Editing",
+  suggesting: "Suggesting",
+  viewing: "Viewing",
+};
+
+const MODE_DESCRIPTION: Record<DocModeValue, string> = {
+  editing: "Edit document directly",
+  suggesting: "Edits become suggestions",
+  viewing: "Read or print final document",
+};
+
+export type DocModeSelectorProps = {
+  mode: DocModeValue;
+  canEdit: boolean;
+  canSuggest: boolean;
+  localPermissionLost: boolean;
+  onEditing: () => void;
+  onSuggesting: () => void;
+  onViewing: () => void;
+  returnFocus?: RefObject<HTMLElement | null>;
+};
+
+export function DocModeSelector({
+  mode,
+  canEdit,
+  canSuggest,
+  localPermissionLost,
+  onEditing,
+  onSuggesting,
+  onViewing,
+  returnFocus,
+}: DocModeSelectorProps) {
+  const editingBlocked = !canEdit || localPermissionLost ? "Read-only access" : undefined;
+  return (
+    <DropdownMenu
+      label={`Mode: ${MODE_LABEL[mode]}`}
+      size="lg"
+      align="end"
+      side="bottom"
+      sideOffset={4}
+      className="w-[288px]"
+      returnFocus={returnFocus}
+      trigger={
+        <button
+          type="button"
+          className="doc-mode-selector"
+          aria-label={`Mode: ${MODE_LABEL[mode]}`}
+          aria-haspopup="menu"
+        >
+          <Icon name={MODE_ICON[mode]} className="size-[15px]" />
+          <span>{MODE_LABEL[mode]}</span>
+          <Icon name="chev" className="size-3.5 text-fg-subtle" />
+        </button>
+      }
+    >
+      <DropdownMenuRadioGroup value={mode}>
+        <DropdownMenuRadioItem
+          value="editing"
+          icon="pencil"
+          description={MODE_DESCRIPTION.editing}
+          disabledReason={editingBlocked}
+          onSelect={() => {
+            if (canEdit && !localPermissionLost) onEditing();
+          }}
+        >
+          Editing
+        </DropdownMenuRadioItem>
+        {canSuggest ? (
+          <DropdownMenuRadioItem
+            value="suggesting"
+            icon="suggest"
+            description={MODE_DESCRIPTION.suggesting}
+            onSelect={onSuggesting}
+          >
+            Suggesting
+          </DropdownMenuRadioItem>
+        ) : null}
+        <DropdownMenuRadioItem value="viewing" icon="eye" description={MODE_DESCRIPTION.viewing} onSelect={onViewing}>
+          Viewing
+        </DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+    </DropdownMenu>
+  );
+}
+
+const copyPageLink = async (onNotice: (message: string) => void): Promise<void> => {
+  if (navigator.clipboard?.writeText === undefined) {
+    onNotice("The link could not be copied.");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    onNotice("Link copied.");
+  } catch {
+    onNotice("The link could not be copied.");
+  }
+};
+
 export type DocHeaderProps = {
   artifactId: string;
   title: string;
@@ -111,6 +226,11 @@ export type DocHeaderProps = {
   onToggleHistory?: () => void;
   onPublish?: () => void;
   publishing?: boolean;
+  onOpenFind?: () => void;
+  onOpenShortcuts?: () => void;
+  onReload?: () => void;
+  onToggleFullScreen?: () => void;
+  canDelete?: boolean;
 };
 
 export function DocHeader({
@@ -143,14 +263,23 @@ export function DocHeader({
   onToggleHistory,
   onPublish,
   publishing = false,
+  onOpenFind,
+  onOpenShortcuts,
+  onReload,
+  onToggleFullScreen,
+  canDelete = false,
 }: DocHeaderProps) {
   const queryClient = useQueryClient();
   const narrow = useNarrowViewport();
   const [draft, setDraftTitle] = useState(title);
   const [renaming, setRenaming] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [titleWidth, setTitleWidth] = useState(0);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleMeasureRef = useRef<HTMLSpanElement>(null);
   const shareRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
   const didAutoFocus = useRef(false);
   const cancelRename = useRef(false);
   const canRename = role === "owner" && canEdit && !embed && !localPermissionLost;
@@ -166,7 +295,31 @@ export function DocHeader({
     if (input === null) return;
     input.focus({ preventScroll: true });
     input.select();
-  }, [autoFocusTitle, canEdit, embed, draft]);
+  }, [autoFocusTitle, canEdit, embed, draft, canRename]);
+
+  useLayoutEffect(() => {
+    const measure = (): void => {
+      const node = titleMeasureRef.current;
+      if (node === null) return;
+      const next = Math.ceil(node.getBoundingClientRect().width);
+      setTitleWidth((current) => (Math.abs(current - next) > 0.5 ? next : current));
+    };
+    measure();
+    if (typeof document !== "undefined" && "fonts" in document) {
+      void document.fonts.ready.then(measure).catch(() => {});
+    }
+  }, [draft, canEdit, embed]);
+
+  const focusTitle = (): void => {
+    if (!canRename) {
+      onNotice("Only the owner can rename this document.");
+      return;
+    }
+    const input = titleInputRef.current;
+    if (input === null) return;
+    input.focus({ preventScroll: true });
+    input.select();
+  };
 
   const commitTitle = async (value: string): Promise<void> => {
     if (renaming) return;
@@ -187,7 +340,7 @@ export function DocHeader({
     setRenaming(false);
     if (!result.ok) {
       setDraftTitle(title);
-      onNotice(result.error);
+      onNotice("The name could not be saved. Press Enter to try again.");
       return;
     }
     setDraftTitle(result.value.title);
@@ -198,83 +351,48 @@ export function DocHeader({
 
   const titleControl =
     canEdit && !embed ? (
-      <input
-        ref={titleInputRef}
-        aria-label="Document title"
-        className="doc-title-input"
-        value={draft}
-        readOnly={renaming || !canRename}
-        aria-readonly={renaming || !canRename ? true : undefined}
-        spellCheck={false}
-        onChange={(event) => {
-          if (canRename) setDraftTitle(event.target.value);
-        }}
-        onBlur={(event) => {
-          if (cancelRename.current) {
-            cancelRename.current = false;
-            setDraftTitle(title);
-            return;
-          }
-          void commitTitle(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            event.currentTarget.blur();
-            onTitleEnter?.();
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            cancelRename.current = true;
-            setDraftTitle(title);
-            event.currentTarget.blur();
-          }
-        }}
-      />
+      <>
+        <span ref={titleMeasureRef} aria-hidden="true" className="doc-title-measure">
+          {draft === "" ? "Untitled" : draft}
+        </span>
+        <input
+          ref={titleInputRef}
+          aria-label="Document title"
+          className="doc-title-input"
+          style={{ width: `${Math.max(24, Math.ceil(titleWidth) + 22)}px` } as CSSProperties}
+          value={draft}
+          readOnly={renaming || !canRename}
+          aria-readonly={renaming || !canRename ? true : undefined}
+          spellCheck={false}
+          onChange={(event) => {
+            if (canRename) setDraftTitle(event.target.value);
+          }}
+          onBlur={(event) => {
+            if (cancelRename.current) {
+              cancelRename.current = false;
+              setDraftTitle(title);
+              return;
+            }
+            void commitTitle(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+              onTitleEnter?.();
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              cancelRename.current = true;
+              setDraftTitle(title);
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      </>
     ) : (
       <span className="min-w-0 truncate">{title}</span>
     );
-
-  const desktopModeControl = (
-    <div
-      className="doc-mode-desktop flex items-center rounded-[9px] border border-line bg-surface p-0.5"
-      role="group"
-      aria-label="Editor mode"
-    >
-      <button
-        type="button"
-        aria-label="Editing"
-        aria-pressed={!reading && !suggesting && canEdit && !localPermissionLost}
-        aria-disabled={!canEdit || localPermissionLost ? true : undefined}
-        className={`doc-mode-button ${!reading && !suggesting && canEdit && !localPermissionLost ? "is-active" : ""}`}
-        onClick={() => {
-          if (canEdit && !localPermissionLost) onEditing();
-        }}
-      >
-        Editing
-      </button>
-      {canSuggest ? (
-        <button
-          type="button"
-          aria-label="Suggesting"
-          aria-pressed={!reading && suggesting}
-          className={`doc-mode-button ${!reading && suggesting ? "is-active" : ""}`}
-          onClick={onSuggesting}
-        >
-          Suggesting
-        </button>
-      ) : null}
-      <button
-        type="button"
-        aria-label="Viewing"
-        aria-pressed={reading || (!canEdit && !suggesting) || localPermissionLost}
-        className={`doc-mode-button ${reading || (!canEdit && !suggesting) || localPermissionLost ? "is-active" : ""}`}
-        onClick={onViewing}
-      >
-        Viewing
-      </button>
-    </div>
-  );
 
   const exportSubmenu = (
     <DropdownMenuSub>
@@ -295,7 +413,7 @@ export function DocHeader({
 
   if (embed) {
     return (
-      <header className="doc-shell-header flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
+      <header className="doc-shell-header relative z-20 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
         <span className="flex items-center gap-1.5 px-2 text-base font-semibold tracking-tight">
           <span>artiflow</span>
         </span>
@@ -317,68 +435,129 @@ export function DocHeader({
     );
   }
 
+  const visibleConnection = connectionLabel !== "Connected";
   return (
-    <header className="doc-shell-header flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
-      {embed ? null : (
-        <Tooltip disableHoverableContent>
-          <TooltipTrigger asChild>
-            <a href="/library" aria-label="Back to library" className="doc-back-link">
-              <Icon name="left" className="size-[18px]" />
-            </a>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" align="start">
-            Back to library
-          </TooltipContent>
-        </Tooltip>
-      )}
-      <h1 id="doc-title" className="m-0 flex min-w-0 flex-1 items-center text-[14px] font-medium text-fg">
-        {titleControl}
-      </h1>
-      {!embed && !narrow ? (
-        <DropdownMenu
-          label={`Menu: ${title}`}
-          trigger={<ToolbarButton label={`Menu: ${title}`} icon="more" size="sm" />}
-          align="start"
-          className="w-[244px]"
-        >
-          {exportSubmenu}
-        </DropdownMenu>
-      ) : null}
-      {narrow ? null : <span className="doc-role-badge">{role}</span>}
-      <div className="doc-header-actions ml-auto flex min-w-0 shrink-0 items-center gap-2">
-        <div className="doc-status-group" aria-label="Sync status">
-          <span
-            data-testid="doc-connection"
-            data-state={connectionLabel}
-            aria-label={connectionLabel}
-            className={`doc-status doc-status-${statusTone}`}
+    <header className="doc-shell-header relative z-20 flex h-[52px] shrink-0 items-center gap-1 border-b border-line bg-bg px-3">
+      <Tooltip disableHoverableContent>
+        <TooltipTrigger asChild>
+          <a href="/library" aria-label="Back to library" className="doc-back-link">
+            <Icon name="left" className="size-[18px]" />
+          </a>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start">
+          Back to library
+        </TooltipContent>
+      </Tooltip>
+      <div className="doc-title-row flex min-w-0 items-center">
+        <h1 id="doc-title" className="m-0 flex min-w-0 items-center text-[15px] font-semibold text-fg">
+          {titleControl}
+        </h1>
+        {!narrow ? (
+          <DropdownMenu
+            label={`Menu: ${title}`}
+            trigger={
+              <button ref={menuRef} type="button" aria-label={`Menu: ${title}`} className="doc-title-menu">
+                <Icon name="more" className="size-[18px]" />
+              </button>
+            }
+            align="start"
+            className="w-[244px]"
           >
-            <span aria-hidden="true" className="doc-status-dot" />
-            <span className="doc-status-label">{connectionLabel}</span>
-          </span>
-          <span
-            data-testid="doc-save"
-            data-state={saveLabel}
-            aria-label={saveLabel}
-            className={`doc-status ${saveLabel === "Saved" ? "doc-status-ok" : saveLabel === "Conflict" || saveLabel === "Error" ? "doc-status-bad" : "doc-status-warn"}`}
-          >
-            <span aria-hidden="true" className="doc-status-dot doc-status-dot-save" />
-            <span className="doc-status-label">{saveLabel}</span>
-          </span>
-          <span role="status" aria-live="polite" data-testid="doc-announcer" className="sr-only">
-            {announcement ?? ""}
-          </span>
-        </div>
-        {!narrow && connectionLabel === "Offline" && onReconnect !== undefined ? (
-          <button type="button" className="doc-secondary-button" onClick={onReconnect}>
-            Reconnect
-          </button>
+            <DropdownMenuItem
+              icon="pencil"
+              disabledReason={canRename ? undefined : "Only the owner can rename"}
+              onSelect={focusTitle}
+            >
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem icon="link" onSelect={() => void copyPageLink(onNotice)}>
+              Copy link
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="search"
+              shortcut="⌘F"
+              disabledReason={onOpenFind === undefined ? "Unavailable" : undefined}
+              onSelect={() => onOpenFind?.()}
+            >
+              Find and replace
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="keyboard"
+              shortcut="?"
+              disabledReason={onOpenShortcuts === undefined ? "Unavailable" : undefined}
+              onSelect={() => onOpenShortcuts?.()}
+            >
+              Keyboard shortcuts
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {exportSubmenu}
+            <DropdownMenuItem
+              icon="max"
+              shortcut="F"
+              disabledReason={onToggleFullScreen === undefined ? "Unavailable" : undefined}
+              onSelect={() => onToggleFullScreen?.()}
+            >
+              Read full screen
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="refresh"
+              disabledReason={onReload === undefined ? "Unavailable" : undefined}
+              onSelect={() => onReload?.()}
+            >
+              Reload
+            </DropdownMenuItem>
+            {canDelete ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem icon="trash" danger onSelect={() => setDeleteOpen(true)}>
+                  Delete
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenu>
         ) : null}
+      </div>
+      <div className="doc-status-group ml-1" aria-label="Sync status">
+        <span
+          data-testid="doc-connection"
+          data-state={connectionLabel}
+          aria-label={connectionLabel}
+          className={visibleConnection ? `doc-status doc-status-${statusTone}` : "sr-only"}
+        >
+          {visibleConnection ? <span aria-hidden="true" className="doc-status-dot" /> : null}
+          <span className="doc-status-label">{connectionLabel}</span>
+        </span>
+        <span
+          data-testid="doc-save"
+          data-state={saveLabel}
+          aria-label={saveLabel}
+          className={`doc-status ${
+            saveLabel === "Saved"
+              ? "doc-status-ok"
+              : saveLabel === "Conflict" || saveLabel === "Error"
+                ? "doc-status-bad"
+                : "doc-status-warn"
+          }`}
+        >
+          <Icon name={connectionLabel === "Offline" ? "offline" : "cloud"} className="size-4 text-fg-subtle" />
+          <span className="doc-status-label">{saveLabel}</span>
+        </span>
+        <span role="status" aria-live="polite" data-testid="doc-announcer" className="sr-only">
+          {announcement ?? ""}
+        </span>
+      </div>
+      {connectionLabel === "Offline" && onReconnect !== undefined ? (
+        <button type="button" className="doc-secondary-button" onClick={onReconnect}>
+          Reconnect
+        </button>
+      ) : null}
+      <div className="doc-header-actions ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
         {!embed && canEdit && onPublish !== undefined ? (
           <ToolbarButton
             label="Publish"
             icon="cloud"
             size="sm"
+            showLabel={!narrow}
             disabledReason={publishing ? "Publishing…" : localPermissionLost ? "Read-only access" : undefined}
             onClick={onPublish}
           />
@@ -392,6 +571,8 @@ export function DocHeader({
             label="Share"
             icon="users"
             size="sm"
+            tone="exit"
+            showLabel={!narrow}
             pressed={shareOpen}
             aria-haspopup="dialog"
             aria-expanded={shareOpen}
@@ -407,12 +588,48 @@ export function DocHeader({
           >
             {compactMenu}
             {compactMenu === undefined ? null : <DropdownMenuSeparator />}
-            {!embed ? exportSubmenu : null}
-            {connectionLabel === "Offline" && onReconnect !== undefined ? (
-              <DropdownMenuItem icon="refresh" onSelect={onReconnect}>
-                Reconnect
+            <DropdownMenuItem
+              icon="pencil"
+              disabledReason={canRename ? undefined : "Only the owner can rename"}
+              onSelect={focusTitle}
+            >
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem icon={reading ? "check" : "eye"} onSelect={onViewing}>
+              Viewing
+            </DropdownMenuItem>
+            {canEdit ? (
+              <DropdownMenuItem
+                icon={!reading && !suggesting ? "check" : "pencil"}
+                disabledReason={localPermissionLost ? "Read-only access" : undefined}
+                onSelect={onEditing}
+              >
+                Editing
               </DropdownMenuItem>
             ) : null}
+            {canSuggest && canEdit ? (
+              <DropdownMenuItem icon={!reading && suggesting ? "check" : "suggest"} onSelect={onSuggesting}>
+                Suggesting
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem icon="search" onSelect={() => onOpenFind?.()}>
+              Find and replace
+            </DropdownMenuItem>
+            <DropdownMenuItem icon="keyboard" onSelect={() => onOpenShortcuts?.()}>
+              Keyboard shortcuts
+            </DropdownMenuItem>
+            {exportSubmenu}
+            <DropdownMenuItem icon="max" onSelect={() => onToggleFullScreen?.()}>
+              Read full screen
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="refresh"
+              disabledReason={onReload === undefined ? "Unavailable" : undefined}
+              onSelect={() => onReload?.()}
+            >
+              Reload
+            </DropdownMenuItem>
             {!embed && onToggleHistory !== undefined ? (
               <DropdownMenuItem icon="history" onSelect={onToggleHistory}>
                 History
@@ -423,26 +640,13 @@ export function DocHeader({
                 Share
               </DropdownMenuItem>
             ) : null}
-            {!embed && onToggleHistory !== undefined ? <DropdownMenuSeparator /> : null}
-            <DropdownMenuItem
-              icon="pencil"
-              disabledReason={!canEdit || localPermissionLost ? "Read-only access" : undefined}
-              onSelect={onEditing}
-            >
-              Editing
-            </DropdownMenuItem>
-            {canSuggest ? (
-              <DropdownMenuItem icon="chat" onSelect={onSuggesting}>
-                Suggesting
+            {canDelete ? (
+              <DropdownMenuItem icon="trash" danger onSelect={() => setDeleteOpen(true)}>
+                Delete
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem icon="eye" onSelect={onViewing}>
-              Viewing
-            </DropdownMenuItem>
           </DropdownMenu>
-        ) : (
-          desktopModeControl
-        )}
+        ) : null}
       </div>
       {!embed && canEdit ? (
         <ShareWindow
@@ -454,7 +658,158 @@ export function DocHeader({
           returnFocus={shareRef}
         />
       ) : null}
+      {canDelete ? (
+        <ArtifactDeleteWindow
+          open={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          artifactId={artifactId}
+          returnFocus={menuRef}
+        />
+      ) : null}
     </header>
+  );
+}
+
+export type DocInsertMenuProps = {
+  disabledReason?: string;
+  onInsert: (kind: InsertItemId) => void;
+  onInsertImage?: () => void;
+  returnFocus?: RefObject<HTMLElement | null>;
+  keepFocusOnPointerOpen?: boolean;
+};
+
+export function DocInsertMenu({ disabledReason, onInsert, onInsertImage, returnFocus }: DocInsertMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [position, setPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useDismissLayer(open, () => setOpen(false), DISMISS_LEVEL.popover);
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const trigger = triggerRef.current;
+    if (trigger === null) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(470, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.left - 180, window.innerWidth - width - 8));
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 380);
+    setPosition({ top: Math.max(8, top), left });
+    window.requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
+  }, [open]);
+  const groups = useMemo(
+    () =>
+      INSERT_GROUPS.map((group) => ({
+        ...group,
+        items: query.trim() === "" ? group.items : filterSlashItems(query, group.items),
+      })).filter((group) => group.items.length > 0),
+    [query],
+  );
+  const pick = (kind: InsertItemId): void => {
+    if (disabledReason !== undefined) return;
+    setOpen(false);
+    if (kind === "image") onInsertImage?.();
+    else onInsert(kind);
+  };
+  if (disabledReason !== undefined) {
+    return (
+      <Tooltip disableHoverableContent>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="doc-insert-trigger"
+            aria-label="Insert"
+            aria-disabled="true"
+            aria-haspopup="menu"
+          >
+            <Icon name="plus" className="size-4" />
+            <span>Insert</span>
+            <Icon name="chev" className="size-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top">{[disabledReason, "Insert"].join("\n")}</TooltipContent>
+      </Tooltip>
+    );
+  }
+  return (
+    <div className="doc-insert-root">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="doc-insert-trigger"
+        aria-label="Insert"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Icon name="plus" className="size-4" />
+        <span>Insert</span>
+        <Icon name="chev" className="size-3.5 text-fg-subtle" />
+      </button>
+      {open ? (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="Insert block"
+          className={`${floatingSurfaceClass} doc-insert-menu fixed z-30 w-[min(470px,calc(100vw-16px))] p-1.5`}
+          style={{ top: position.top, left: position.left } as CSSProperties}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            setOpen(false);
+            window.requestAnimationFrame(() => {
+              if (returnFocus?.current != null) returnFocus.current.focus({ preventScroll: true });
+              else triggerRef.current?.focus({ preventScroll: true });
+            });
+          }}
+        >
+          <input
+            ref={searchRef}
+            aria-label="Find a block"
+            className="doc-insert-search"
+            placeholder="Find a block"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              const first = groups[0]?.items[0];
+              if (first !== undefined) pick(first.id);
+            }}
+          />
+          <div className="doc-insert-groups">
+            {groups.length === 0 ? (
+              <p role="status" className="m-0 px-1 py-2 text-[12.5px] text-fg-subtle">
+                No blocks match
+              </p>
+            ) : (
+              groups.map((group) => (
+                <section key={group.id} aria-label={group.label} className="grid content-start gap-0.5">
+                  <h3 className="doc-insert-group-label">{group.label}</h3>
+                  {group.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      title={item.hint}
+                      className="doc-insert-item"
+                      onClick={() => pick(item.id)}
+                    >
+                      <Icon name={item.icon} className="size-4 shrink-0 text-fg-muted" />
+                      <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+                    </button>
+                  ))}
+                </section>
+              ))
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -530,8 +885,10 @@ export function DocToolbar({
   onToggleTableData,
 }: DocToolbarProps) {
   const stop = (event: ReactMouseEvent): void => event.preventDefault();
+  const alignIcon =
+    activeAlignment === "center" ? "align-center" : activeAlignment === "right" ? "align-right" : "align-left";
   return (
-    <Toolbar label="Formatting" className="doc-toolbar" onMouseDown={stop}>
+    <Toolbar label="Formatting" className="doc-toolbar doc-toolbar-pill" onMouseDown={stop}>
       <ToolbarButton
         label="Undo"
         icon="undo"
@@ -596,48 +953,49 @@ export function DocToolbar({
         onMouseDown={stop}
         onClick={() => onCommand("underline")}
       />
-      <ToolbarButton
-        label="Strikethrough"
-        icon="strike"
-        shortcut="⌘⇧S"
-        pressed={activeTools?.strike === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onCommand("strike")}
-      />
-      <ToolbarButton
-        label="Highlight"
-        icon="highlight"
-        pressed={activeTools?.highlight === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onCommand("highlight")}
-      />
-      <ToolbarButton
-        label="Subscript"
-        icon="subscript"
-        pressed={activeTools?.subscript === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onCommand("subscript")}
-      />
-      <ToolbarButton
-        label="Superscript"
-        icon="superscript"
-        pressed={activeTools?.superscript === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onCommand("superscript")}
-      />
-      <ToolbarButton
-        label="Inline code"
-        icon="code"
-        shortcut="⌘E"
-        pressed={activeTools?.code === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onCommand("code")}
-      />
+      <DropdownMenu
+        label="More text formatting"
+        className="doc-scroll-menu"
+        returnFocus={returnFocus}
+        keepFocusOnPointerOpen={keepFocusOnPointerOpen}
+        trigger={<ToolbarButton label="More text formatting" icon="more" chevron disabledReason={disabledReason} />}
+      >
+        <DropdownMenuItem
+          icon="strike"
+          shortcut="⌘⇧S"
+          disabledReason={disabledReason}
+          onSelect={() => onCommand("strike")}
+        >
+          Strikethrough
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon="highlight"
+          shortcut="⌘⇧H"
+          disabledReason={disabledReason}
+          onSelect={() => onCommand("highlight")}
+        >
+          Highlight
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon="subscript"
+          shortcut="⌘⌥S"
+          disabledReason={disabledReason}
+          onSelect={() => onCommand("subscript")}
+        >
+          Subscript
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          icon="superscript"
+          shortcut="⌘⌥X"
+          disabledReason={disabledReason}
+          onSelect={() => onCommand("superscript")}
+        >
+          Superscript
+        </DropdownMenuItem>
+        <DropdownMenuItem icon="code" shortcut="⌘E" disabledReason={disabledReason} onSelect={() => onCommand("code")}>
+          Inline code
+        </DropdownMenuItem>
+      </DropdownMenu>
       <ToolbarButton
         label="Link"
         icon="link"
@@ -648,78 +1006,76 @@ export function DocToolbar({
         onClick={onLink}
       />
       <ToolbarSeparator />
-      <ToolbarButton
-        label="Align left"
-        icon="align-left"
-        pressed={activeAlignment === "left"}
-        disabledReason={alignmentDisabledReason ?? disabledReason}
-        onMouseDown={stop}
-        onClick={() => onAlign?.("left")}
-      />
-      <ToolbarButton
-        label="Align center"
-        icon="align-center"
-        pressed={activeAlignment === "center"}
-        disabledReason={alignmentDisabledReason ?? disabledReason}
-        onMouseDown={stop}
-        onClick={() => onAlign?.("center")}
-      />
-      <ToolbarButton
-        label="Align right"
-        icon="align-right"
-        pressed={activeAlignment === "right"}
-        disabledReason={alignmentDisabledReason ?? disabledReason}
-        onMouseDown={stop}
-        onClick={() => onAlign?.("right")}
-      />
-      <ToolbarSeparator />
-      <ToolbarButton
-        label="Bullet list"
-        icon="list"
-        pressed={activeTools?.bulletList === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onConvert("bulletList")}
-      />
-      <ToolbarButton
-        label="Numbered list"
-        icon="numbers"
-        pressed={activeTools?.orderedList === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onConvert("orderedList")}
-      />
-      <ToolbarButton
-        label="Task list"
-        icon="check"
-        pressed={activeTools?.taskList === true}
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onConvert("taskList")}
-      />
-      <ToolbarButton
-        label="Indent list item"
-        icon="right"
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onIndent(1)}
-      />
-      <ToolbarButton
-        label="Outdent list item"
-        icon="left"
-        disabledReason={disabledReason}
-        onMouseDown={stop}
-        onClick={() => onIndent(-1)}
-      />
-      <ToolbarSeparator />
+      <DropdownMenu
+        label="Alignment"
+        className="doc-scroll-menu"
+        returnFocus={returnFocus}
+        keepFocusOnPointerOpen={keepFocusOnPointerOpen}
+        trigger={
+          <ToolbarButton
+            label="Alignment"
+            icon={alignIcon}
+            chevron
+            disabledReason={alignmentDisabledReason ?? disabledReason}
+          />
+        }
+      >
+        {(
+          [
+            { id: "left", label: "Align left", icon: "align-left" },
+            { id: "center", label: "Align center", icon: "align-center" },
+            { id: "right", label: "Align right", icon: "align-right" },
+          ] as const
+        ).map((item) => (
+          <DropdownMenuItem
+            key={item.id}
+            icon={item.icon}
+            disabledReason={alignmentDisabledReason ?? disabledReason}
+            onSelect={() => onAlign?.(item.id)}
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenu>
+      <DropdownMenu
+        label="Lists and indentation"
+        className="doc-scroll-menu"
+        returnFocus={returnFocus}
+        keepFocusOnPointerOpen={keepFocusOnPointerOpen}
+        trigger={
+          <ToolbarButton
+            label="Lists and indentation"
+            icon={activeTools?.taskList ? "check" : activeTools?.orderedList ? "numbers" : "list"}
+            chevron
+            disabledReason={disabledReason}
+          />
+        }
+      >
+        <DropdownMenuItem icon="list" disabledReason={disabledReason} onSelect={() => onConvert("bulletList")}>
+          Bullet list
+        </DropdownMenuItem>
+        <DropdownMenuItem icon="numbers" disabledReason={disabledReason} onSelect={() => onConvert("orderedList")}>
+          Numbered list
+        </DropdownMenuItem>
+        <DropdownMenuItem icon="check" disabledReason={disabledReason} onSelect={() => onConvert("taskList")}>
+          Task list
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem icon="right" disabledReason={disabledReason} onSelect={() => onIndent(1)}>
+          Indent
+        </DropdownMenuItem>
+        <DropdownMenuItem icon="left" disabledReason={disabledReason} onSelect={() => onIndent(-1)}>
+          Outdent
+        </DropdownMenuItem>
+      </DropdownMenu>
       {tableCellActive ? (
         <>
           <DropdownMenu
-            label="Table actions"
+            label="Table"
             className="doc-scroll-menu"
             returnFocus={returnFocus}
             keepFocusOnPointerOpen={keepFocusOnPointerOpen}
-            trigger={<ToolbarButton label="Table actions" icon="grid" chevron disabledReason={disabledReason} />}
+            trigger={<ToolbarButton label="Table" icon="grid" chevron disabledReason={disabledReason} />}
           >
             {TABLE_ACTION_ITEMS.map((item) => (
               <DropdownMenuItem
@@ -736,7 +1092,7 @@ export function DocToolbar({
           </DropdownMenu>
           <ToolbarButton
             label="Table data"
-            icon="list"
+            icon="sliders"
             pressed={tablePanelOpen}
             disabledReason={disabledReason}
             onMouseDown={stop}
@@ -752,28 +1108,12 @@ export function DocToolbar({
           onMouseDown={stop}
           onClick={() => onInsertImage?.()}
         />
-        <DropdownMenu
-          label="Insert block"
-          className="doc-scroll-menu"
+        <DocInsertMenu
+          disabledReason={disabledReason}
+          onInsert={onInsert}
+          onInsertImage={onInsertImage}
           returnFocus={returnFocus}
-          keepFocusOnPointerOpen={keepFocusOnPointerOpen}
-          trigger={
-            <ToolbarButton label="Insert" icon="plus" shortcut="/" chevron showLabel disabledReason={disabledReason} />
-          }
-        >
-          {INSERT_ITEMS.map((item) => (
-            <DropdownMenuItem
-              key={item.id}
-              icon={item.icon}
-              onSelect={() => {
-                if (disabledReason !== undefined) return;
-                onInsert(item.id);
-              }}
-            >
-              {item.label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenu>
+        />
       </div>
     </Toolbar>
   );
@@ -813,7 +1153,7 @@ export function DocSelectionBar({
   return (
     <div
       role="region"
-      aria-label="Block selection actions"
+      aria-label="Selected blocks"
       className="doc-selection-bar flex flex-wrap items-center gap-2 border-b border-line-strong bg-surface px-3 py-2"
     >
       <span className="text-[12px] font-medium text-fg-muted">
@@ -851,7 +1191,7 @@ export function DocSelectionBar({
         ))}
       </DropdownMenu>
       <button type="button" className="doc-secondary-button" disabled={!canEdit} onClick={onToggleProtection}>
-        {allProtected ? "Unprotect from MCP edits" : "Protect from MCP edits"}
+        {allProtected ? "Unprotect" : "Protect from MCP edits"}
       </button>
       <button type="button" className="doc-secondary-button" onClick={onCopy}>
         Copy text

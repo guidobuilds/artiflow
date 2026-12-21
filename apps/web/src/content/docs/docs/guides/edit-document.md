@@ -23,22 +23,28 @@ states, collaboration and conflict rules below apply to all of them.
 ## Edit a Docs document
 
 1. Open the library and choose **Open** on the Doc, or click its card. The Docs editor opens on the
-   document, with the mode buttons **Editing**, **Suggesting** and **Viewing** in the top bar.
-2. Stay in **Editing** to change the draft. The save indicator reads `Saving…` and returns to `Saved`
-   when the draft and the published revision agree. The connection indicator reads `Connected`; if the
-   connection drops it reads `Offline`, the save state reads `Unsaved changes`, and **Reconnect**
-   appears.
+   document, with one mode selector at the right of the tools bar (`Mode: Editing`) that lists
+   **Editing**, **Suggesting** and **Viewing** with what each one does.
+2. Stay in **Editing** to change the draft. The save indicator next to the title reads `Saving…` and
+   returns to `Saved` when the draft and the published revision agree. If the connection drops it
+   reads `Offline`, the save state reads `Unsaved changes`, and **Reconnect** appears.
 3. Write in the page. Paragraphs are created as you type; **Insert** in the tools bar, `/` at the
    start of a line or a block selection opens the block menu: Text, headings, Quote, Bullet list,
    Numbered list, Task list, Callout, Toggle, Date, Mention, Local select, Code block, Mermaid
-   diagram, Math block, Table, Index, Image and Divider. Select text to format it, add links or
-   comment on it.
-4. Open **Toggle side panel** for the tab list, the heading **Outline**, the insertable **Index** and
-   **Search and replace**. Choose **Add tab**, rename, duplicate, move, delete or recover a tab from
-   the **Deleted tabs** list. Choose a heading to jump to it, move its section, or insert a reference.
-   Choose the index levels and scope, then **Insert index**. For search, type `Search text`, move with
-   **Previous match** and **Next match**, or fill `Replace with` and choose **Replace all** (protected
-   blocks are skipped; **Undo** reverts the whole replacement).
+   diagram, Math block, Table, Table of contents, Reference to section, Image and Divider. Select text
+   to format it, add links or comment on it.
+4. The floating **Outline** at the left lists every heading (H1–H6) with the active section marked;
+   choose a heading to jump to it, and collapse the outline without moving the page. When the Doc has
+   more than one tab the outline groups headings by tab. Choose the **Tabs** button at the bottom left
+   to switch tabs; each row's menu renames, duplicates, moves or deletes it, and **Deleted tabs**
+   offers **Recover**. Choose the zoom control at the bottom right (or ⌘−, ⌘+, ⌘0) to change the page
+   size between 80 % and 160 %. Press ⌘F or Ctrl+F for the floating find and replace box: type
+   `Search text`, move with **Previous match** and **Next match**, toggle **Case sensitive**, or fill
+   `Replace with` and choose **Replace** for the current match or **Replace all** (protected blocks are
+   skipped and **Undo** reverts the replacement). **Insert** offers **Table of contents** (every
+   heading level across the whole document) and **Reference to section**; select a table of contents
+   to adjust its levels or scope in its contextual settings, and use the heading's block menu for
+   **Move section up** or **Move section down**.
 5. For a table, select a cell and choose **Table actions** to insert or move rows and columns, merge
    or split cells, set column widths or copy the table as Markdown or TSV. Choose **Table data** to set
    a column's label, type, formula and aggregation, add filters or sorting, paste TSV and edit values;
@@ -49,8 +55,8 @@ states, collaboration and conflict rules below apply to all of them.
 7. Switch to **Suggesting** to propose edits without changing the draft. Typing in Suggesting mode
    creates a proposal that is sent when you pause; review proposals in **Show suggestions** and see
    [Review a suggested edit](/docs/guides/suggestions/).
-8. Select one or more blocks and use **Block selection actions** to duplicate or delete them, or
-   choose **Protect from MCP edits** / **Unprotect from MCP edits**. Protection blocks direct agent
+8. Select one or more blocks and use **Selected blocks** to duplicate or delete them, or choose
+   **Protect from MCP edits** / **Unprotect**. Protection blocks direct agent
    edits; it is recorded in **Version history**.
 9. Check the result in a second tab or browser. Both sessions share the document, show the other
    cursor and selection in its own colour, and list the people and the agent session in **Document
@@ -77,8 +83,8 @@ states, collaboration and conflict rules below apply to all of them.
 | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **You can view** appears in the status window                                                                               | You are reading a Doc shared with you as **Can view**                                             | Ask the owner to change your role to **Can comment** or **Can edit**                          |
 | **Someone changed the same part** appears in the status window and saving stops                                             | Another session or the agent saved a newer revision first                                         | Reload the page, then make the edit again on the current revision                             |
-| `Conflict` in the Docs save status                                                                                       | Two sessions changed the same content and neither version was overwritten                         | Keep your version in this tab or load the server version from the conflict panel              |
-| `Error` in the Docs save status                                                                                          | The last change could not be saved                                                                | Read the notice, retry the change and reload if it persists                                   |
+| `Conflict` in the Docs save status                                                                                          | Two sessions changed the same content and neither version was overwritten                         | Keep your version in this tab or load the server version from the conflict panel              |
+| `Error` in the Docs save status                                                                                             | The last change could not be saved                                                                | Read the notice, retry the change and reload if it persists                                   |
 | **Live collaboration is unavailable right now. Your edits are still saved automatically.**                                  | The live session could not connect                                                                | Keep editing; autosave still runs                                                             |
 | **Live collaboration was refused for this document. Your edits are saved automatically only if your permissions allow it.** | The session was refused, for example after access changed                                         | Stop editing and reload; if it persists, ask the owner about your access                      |
 | A change disappeared after closing the tab                                                                                  | The last edit was never confirmed                                                                 | Reopen the Doc and make the change again; the browser warns before leaving with unsaved work  |

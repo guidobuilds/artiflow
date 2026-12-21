@@ -1,6 +1,7 @@
 import type { BlockActionKind, BlockInsertKind } from "./doc-actions.ts";
 
-export type InsertItemId = BlockInsertKind | "callout" | "toggle" | "date" | "mention" | "localSelect" | "image";
+export type InsertItemId =
+  BlockInsertKind | "callout" | "toggle" | "date" | "mention" | "localSelect" | "image" | "reference";
 export type RichInsertId = "callout" | "toggle" | "date" | "mention" | "localSelect";
 
 export const isRichInsertId = (id: InsertItemId): id is RichInsertId =>
@@ -23,7 +24,8 @@ export type ControlIcon =
   | "chev"
   | "calendar"
   | "at"
-  | "image";
+  | "image"
+  | "link";
 export type InsertItem = { id: InsertItemId; label: string; icon: ControlIcon; hint?: string };
 export type StyleItem = { id: BlockActionKind; label: string; icon: ControlIcon };
 
@@ -48,14 +50,52 @@ export const INSERT_ITEMS: ReadonlyArray<InsertItem> = [
   { id: "mermaid", label: "Mermaid diagram", icon: "code", hint: "Static diagram block" },
   { id: "math", label: "Math block", icon: "text", hint: "LaTeX display formula" },
   { id: "table", label: "Table", icon: "grid", hint: "2 × 2 starter table" },
-  { id: "index", label: "Index", icon: "list", hint: "Headings and sections" },
+  { id: "index", label: "Table of contents", icon: "list", hint: "Every heading in the document" },
+  { id: "reference", label: "Reference to section", icon: "link", hint: "Jump to a heading" },
   { id: "image", label: "Image", icon: "image", hint: "Upload an image asset" },
   { id: "divider", label: "Divider", icon: "divider" },
 ];
 
 export const BLOCK_INSERT_ITEMS: ReadonlyArray<InsertItem> = INSERT_ITEMS.filter(
-  (item) => item.id !== "date" && item.id !== "mention" && item.id !== "localSelect",
+  (item) => item.id !== "date" && item.id !== "mention" && item.id !== "localSelect" && item.id !== "reference",
 );
+
+export type InsertGroup = { id: string; label: string; items: ReadonlyArray<InsertItem> };
+
+const GROUPED_IDS: ReadonlyArray<{ id: string; label: string; ids: ReadonlyArray<InsertItemId> }> = [
+  {
+    id: "basic",
+    label: "Basic",
+    ids: [
+      "paragraph",
+      "heading1",
+      "heading2",
+      "heading3",
+      "heading4",
+      "heading5",
+      "heading6",
+      "quote",
+      "bulletList",
+      "orderedList",
+      "taskList",
+    ],
+  },
+  { id: "document", label: "Document", ids: ["index", "reference", "callout", "toggle", "divider"] },
+  {
+    id: "media",
+    label: "Media and data",
+    ids: ["image", "table", "code", "mermaid", "math"],
+  },
+  { id: "inline", label: "Inline", ids: ["date", "mention", "localSelect"] },
+];
+
+export const INSERT_GROUPS: ReadonlyArray<InsertGroup> = GROUPED_IDS.map((group) => ({
+  id: group.id,
+  label: group.label,
+  items: group.ids
+    .map((id) => INSERT_ITEMS.find((item) => item.id === id))
+    .filter((item): item is InsertItem => item !== undefined),
+}));
 
 export const STYLE_ITEMS: ReadonlyArray<StyleItem> = [
   { id: "paragraph", label: "Text", icon: "doc" },

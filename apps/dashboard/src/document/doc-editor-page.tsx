@@ -8,7 +8,8 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
@@ -18,7 +19,18 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 
 import { validateDocState, type DocIndexConfig, type DocMark, type DocState } from "@artiflow/domain/doc";
-import { moveDocSection, refreshDocIndexBlocks, replaceAllDoc } from "@artiflow/domain/doc-navigation";
+import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import {
+  docOutline,
+  docSectionOrderAfterMove,
+  indexConfigOf,
+  moveDocSection,
+  refreshDocIndexBlocks,
+  replaceAllDoc,
+  replaceDocMatch,
+  setDocIndexConfig,
+  type DocSearchMatch,
+} from "@artiflow/domain/doc-navigation";
 import {
   createInitialDocState,
   docStateToEditorJson,
@@ -27,12 +39,26 @@ import {
 } from "@artiflow/domain/doc-editor";
 import { mergeDocStates, type DocCollabConflict } from "@artiflow/domain/doc-collab";
 import { ARTIFACT_TITLE_LIMIT } from "@artiflow/contracts/artifacts";
+import { artifactShortcuts } from "../artifact-shortcuts.ts";
+import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact } from "../artifact-api.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { createDocSyncClient, type DocSyncClient } from "../doc-sync-client.ts";
 import { getArtifactDetail, getDocument, isDocDocument, type Document } from "../editor-api.ts";
+import { listTabs } from "../tabs-api.ts";
+import { editorTabSearch } from "../route-search.ts";
+import { DEFAULT_TAB_ID, tabLabel } from "../viewer-tabs.ts";
+import {
+  browserPageZoomStorage,
+  clampPageZoom,
+  nextPageZoom,
+  pageZoomLabel,
+  PAGE_ZOOM_DEFAULT,
+  readPageZoom,
+  writePageZoom,
+} from "../document-page.ts";
 import { useSession } from "../query/session.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -85,7 +111,6 @@ import {
   duplicateBlocks,
   formatBlocks,
   insertBlockAfter,
-  insertIndexAfter,
   insertReferenceAfter,
   moveBlocks,
   moveBlocksToIndex,
@@ -112,14 +137,25 @@ import {
   DocHeader,
   DocInsertTableDialog,
   DocMentionMenu,
+  DocModeSelector,
   DocSelectionBar,
   DocSlashMenu,
   DocTableMenu,
   DocToolbar,
   useNarrowViewport,
   useTouchInput,
+  type DocModeValue,
 } from "./doc-editor-ui.tsx";
-import { DocSidePanel, type DocReplaceOutcome } from "./doc-side-panel.tsx";
+import {
+  DocFindBar,
+  DocIndexSettings,
+  DocOutlinePanel,
+  DocReferencePicker,
+  DocTabsDock,
+  type DocOutlineTab,
+  type DocReferenceEntry,
+  type DocReplaceOutcome,
+} from "./doc-side-panel.tsx";
 import {
   applyTableAction,
   insertTableBlockAfter,
@@ -751,7 +787,16 @@ export function DocEditorPage({
   const [gutterTop, setGutterTop] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [publishing, setPublishing] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(() => !compact);
+  const [outlineOpen, setOutlineOpen] = useState(() => !compact);
+  const [findOpen, setFindOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [referenceDialog, setReferenceDialog] = useState<
+    { mode: "inline" } | { mode: "block"; afterId: string | null } | null
+  >(null);
+  const [closedIndexSettingsId, setClosedIndexSettingsId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(() => readPageZoom(browserPageZoomStorage()));
+  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const navigate = useNavigate();
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
   const commentsRef = useRef<DocCommentsHandle | null>(null);
   const suggestionsRef = useRef<DocSuggestionsHandle | null>(null);
@@ -767,6 +812,97 @@ export function DocEditorPage({
   const searchStateRef = useRef(searchState);
   searchStateRef.current = searchState;
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const changeZoom = useCallback((next: number): void => {
+    const clamped = clampPageZoom(next);
+    setZoom(clamped);
+    writePageZoom(browserPageZoomStorage(), clamped);
+  }, []);
+  const tabsQuery = useQuery({
+    queryKey: queryKeys.artifact.tabs(artifactId),
+    queryFn: () => listTabs(artifactId),
+    enabled: !embed,
+  });
+  const listedTabs = tabsQuery.data?.ok ? tabsQuery.data.value.tabs : [];
+  const otherTabs = listedTabs.filter((tab) => tab.tabId !== tabId);
+  const otherTabDocuments = useQueries({
+    queries: otherTabs.map((tab) => ({
+      queryKey: queryKeys.artifact.document(artifactId, tab.tabId),
+      queryFn: () => getDocument(artifactId, tab.tabId),
+      staleTime: 30_000,
+      retry: false,
+      enabled: !embed,
+    })),
+  });
+  const otherTabSignature = otherTabDocuments
+    .map((result) =>
+      result.data !== undefined && result.data.ok && isDocDocument(result.data.value) ? result.data.value.seq : "x",
+    )
+    .join(",");
+  const otherTabStates = useMemo(() => {
+    const out: { tabId: string; state: DocState }[] = [];
+    otherTabs.forEach((tab, index) => {
+      const result = otherTabDocuments[index]?.data;
+      if (result !== undefined && result.ok && isDocDocument(result.value)) {
+        out.push({ tabId: tab.tabId, state: result.value.doc });
+      }
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listedTabs, otherTabSignature, tabId]);
+  const tabsWithState = useCallback(
+    (current: DocState): { tabId: string; state: DocState }[] => {
+      const entries: { tabId: string; state: DocState }[] = [{ tabId, state: current }];
+      for (const entry of otherTabStates) {
+        if (entry.tabId !== tabId) entries.push(entry);
+      }
+      if (listedTabs.length === 0) return entries;
+      const byId = new Map(entries.map((entry) => [entry.tabId, entry]));
+      return listedTabs
+        .map((tab) => byId.get(tab.tabId))
+        .filter((entry): entry is { tabId: string; state: DocState } => entry !== undefined);
+    },
+    [listedTabs, otherTabStates, tabId],
+  );
+  const tabsWithStateRef = useRef(tabsWithState);
+  tabsWithStateRef.current = tabsWithState;
+  const currentOutline = useMemo(() => docOutline(localState), [localState]);
+  const outlineTabs: DocOutlineTab[] = useMemo(() => {
+    if (listedTabs.length <= 1) {
+      return [{ tabId, label: tabId === DEFAULT_TAB_ID ? "Main" : "Tab", active: true, entries: currentOutline }];
+    }
+    return listedTabs.map((tab) => {
+      if (tab.tabId === tabId) {
+        return { tabId: tab.tabId, label: tabLabel(tab), active: true, entries: currentOutline };
+      }
+      const other = otherTabStates.find((entry) => entry.tabId === tab.tabId);
+      return {
+        tabId: tab.tabId,
+        label: tabLabel(tab),
+        active: false,
+        entries: other === undefined ? [] : docOutline(other.state),
+      };
+    });
+  }, [currentOutline, listedTabs, otherTabStates, tabId]);
+  const referenceEntries: DocReferenceEntry[] = useMemo(() => {
+    const entries: DocReferenceEntry[] = [];
+    for (const tab of outlineTabs) {
+      for (const entry of tab.entries) {
+        entries.push({
+          nodeId: entry.nodeId,
+          title: entry.title,
+          level: entry.level,
+          tabId: tab.tabId,
+          tabLabel: tab.label,
+          active: tab.active,
+        });
+      }
+    }
+    return entries;
+  }, [outlineTabs]);
+  const referenceEntriesRef = useRef<DocReferenceEntry[]>([]);
+  referenceEntriesRef.current = referenceEntries;
   const [slashState, setSlashStateState] = useState<SlashState | null>(null);
   const setSlashState = useCallback((next: SlashState | null): void => {
     slashStateRef.current = next;
@@ -810,9 +946,17 @@ export function DocEditorPage({
       }
     });
   }, []);
-  const closeSidePanel = useCallback((): void => {
-    setPanelOpen(false);
-    focusVisibleToggle("Toggle side panel");
+  const closeFind = useCallback((): void => {
+    setFindOpen(false);
+    setSearchState({ query: "", caseSensitive: false, activeIndex: 0 });
+  }, []);
+  const openFind = useCallback((): void => {
+    setFindOpen(true);
+    setSearchFocusSignal((count) => count + 1);
+  }, []);
+  const closeOutline = useCallback((): void => {
+    setOutlineOpen(false);
+    focusVisibleToggle("Show outline");
   }, [focusVisibleToggle]);
   const closeHistory = useCallback((): void => {
     setHistoryOpen(false);
@@ -1110,15 +1254,43 @@ export function DocEditorPage({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.altKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
-        setPanelOpen(true);
-        setSearchFocusSignal((count) => count + 1);
+        openFind();
+        return;
+      }
+      if (mod && !event.altKey && (event.key === "+" || event.key === "=")) {
+        event.preventDefault();
+        changeZoom(nextPageZoom(zoomRef.current, 1));
+        return;
+      }
+      if (mod && !event.altKey && event.key === "-") {
+        event.preventDefault();
+        changeZoom(nextPageZoom(zoomRef.current, -1));
+        return;
+      }
+      if (mod && !event.altKey && event.key === "0") {
+        event.preventDefault();
+        changeZoom(PAGE_ZOOM_DEFAULT);
+        return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const typing = target !== null && target.closest("input, textarea, select, [contenteditable='true']") !== null;
+      if (mod || event.altKey || typing) return;
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      if (event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        onReadingChange(!reading);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [changeZoom, onReadingChange, openFind, reading]);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;
@@ -1155,10 +1327,65 @@ export function DocEditorPage({
   const editorEditableNow = editableNow || suggestEditableNow;
   const readOnlySession = !canEdit || localPermissionLost;
   const readOnlyView = reading || (readOnlySession && !suggesting);
+  const modeValue: DocModeValue = readOnlyView ? "viewing" : suggesting && canSuggest ? "suggesting" : "editing";
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) return;
+    let frame = 0;
+    const update = (): void => {
+      frame = 0;
+      const content = editorRef.current?.view.dom ?? null;
+      if (content === null) return;
+      const threshold = scroller.getBoundingClientRect().top + 140;
+      let active: string | null = null;
+      for (const heading of content.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")) {
+        if (heading.getBoundingClientRect().top <= threshold) {
+          active =
+            heading.getAttribute("data-node-id") ??
+            heading.closest<HTMLElement>("[data-node-id]")?.getAttribute("data-node-id") ??
+            active;
+        } else break;
+      }
+      setActiveHeadingId(active ?? currentOutline[0]?.nodeId ?? null);
+    };
+    const onScroll = (): void => {
+      if (frame === 0) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+    };
+  }, [currentOutline, editor, localState]);
+
+  useEffect(() => {
+    setClosedIndexSettingsId(null);
+  }, [activeBlockId]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    try {
+      const raw = sessionStorage.getItem("artiflow:doc-ref-jump");
+      if (raw === null) return;
+      const pending = JSON.parse(raw) as { tabId?: string; nodeId?: string };
+      if (pending.tabId !== tabId || typeof pending.nodeId !== "string") return;
+      sessionStorage.removeItem("artiflow:doc-ref-jump");
+      const targetNodeId = pending.nodeId;
+      window.requestAnimationFrame(() => {
+        const element = editor.view.dom.querySelector<HTMLElement>(`[data-node-id="${targetNodeId}"]`);
+        element?.scrollIntoView({ block: "center" });
+        focusBlockById(editor, targetNodeId);
+      });
+    } catch (error) {
+      void error;
+    }
+  }, [editor, tabId]);
 
   callbacksRef.current.canEditNow = () => editableNow;
   callbacksRef.current.indexEditBlocked = () => {
-    setNotice("The index is generated and cannot be edited. Type in the paragraph below or change the headings.");
+    setNotice("The table of contents is generated and cannot be edited. Change the headings instead.");
   };
   callbacksRef.current.sourceKey = (event) => {
     const current = editorRef.current;
@@ -1319,7 +1546,7 @@ export function DocEditorPage({
     ): boolean => {
       const coordinator = coordinatorRef.current;
       if (coordinator === null) return false;
-      const refreshed = refreshDocIndexBlocks(next, { tabId });
+      const refreshed = refreshDocIndexBlocks(next, { tabId, tabs: tabsWithStateRef.current(next) });
       if ("value" in refreshed && refreshed.changed) next = refreshed.value;
       if (options.recordHistoryFrom !== undefined && !historyApplyingRef.current) {
         historyRef.current.record(
@@ -1810,7 +2037,7 @@ export function DocEditorPage({
         return;
       }
       let refreshedIndex = false;
-      const withRefreshedIndex = refreshDocIndexBlocks(next, { tabId });
+      const withRefreshedIndex = refreshDocIndexBlocks(next, { tabId, tabs: tabsWithStateRef.current(next) });
       if ("value" in withRefreshedIndex && withRefreshedIndex.changed) {
         next = withRefreshedIndex.value;
         refreshedIndex = true;
@@ -2381,16 +2608,28 @@ export function DocEditorPage({
   };
 
   const insertWithFocus = useCallback(
-    (afterId: string | null, kind: Exclude<InsertItemId, "image">): void => {
+    (afterId: string | null, kind: Exclude<InsertItemId, "image" | "reference">): void => {
       if (!editableNow || isRichInsertId(kind)) return;
-      runAction((state) => insertBlockAfter(state, afterId, kind, { replaceEmpty: true }), { focusNew: true });
+      runAction(
+        (state) =>
+          insertBlockAfter(state, afterId, kind, {
+            replaceEmpty: true,
+            tabs: tabsWithStateRef.current(state),
+            tabId,
+          }),
+        { focusNew: true },
+      );
     },
-    [editableNow, runAction],
+    [editableNow, runAction, tabId],
   );
 
   const requestInsert = useCallback(
     (afterId: string | null, kind: InsertItemId): void => {
       if (!editableNow) return;
+      if (kind === "reference") {
+        setReferenceDialog({ mode: "inline" });
+        return;
+      }
       if (kind === "table") {
         setTableDialog({ afterId });
         return;
@@ -2482,18 +2721,44 @@ export function DocEditorPage({
       .run();
   };
 
-  const followRef = useCallback((targetNodeId: string): void => {
-    const current = editorRef.current;
-    if (current === null || current.isDestroyed) return;
-    const found = positionOfNodeId(current, targetNodeId);
-    if (found === null) {
-      setNotice("That reference target is not in this tab.");
-      return;
-    }
-    const element = current.view.dom.querySelector<HTMLElement>(`[data-node-id="${targetNodeId}"]`);
-    element?.scrollIntoView({ block: "center" });
-    focusBlockById(current, targetNodeId);
-  }, []);
+  const jumpToTabNode = useCallback(
+    (targetTabId: string, targetNodeId: string): void => {
+      try {
+        sessionStorage.setItem("artiflow:doc-ref-jump", JSON.stringify({ tabId: targetTabId, nodeId: targetNodeId }));
+      } catch (error) {
+        void error;
+      }
+      void navigate({
+        to: "/edit/$artifactId",
+        params: { artifactId },
+        search: editorTabSearch(targetTabId),
+      });
+    },
+    [navigate],
+  );
+
+  const followRef = useCallback(
+    (targetNodeId: string): void => {
+      const current = editorRef.current;
+      if (current === null || current.isDestroyed) return;
+      const found = positionOfNodeId(current, targetNodeId);
+      if (found === null) {
+        const elsewhere = referenceEntriesRef.current.find(
+          (entry) => entry.nodeId === targetNodeId && entry.tabId !== tabId,
+        );
+        if (elsewhere !== undefined) {
+          jumpToTabNode(elsewhere.tabId, targetNodeId);
+          return;
+        }
+        setNotice("That section no longer exists.");
+        return;
+      }
+      const element = current.view.dom.querySelector<HTMLElement>(`[data-node-id="${targetNodeId}"]`);
+      element?.scrollIntoView({ block: "center" });
+      focusBlockById(current, targetNodeId);
+    },
+    [jumpToTabNode, tabId],
+  );
   callbacksRef.current.followRef = followRef;
 
   const selectHeading = useCallback((nodeId: string): void => {
@@ -2514,52 +2779,60 @@ export function DocEditorPage({
     applyTargetState(result.value, captureSelection(editorRef.current));
   };
 
-  const insertIndex = (config: DocIndexConfig): void => {
-    runAction((state) => insertIndexAfter(state, activeBlockId, config, { tabId }), { focusNew: true });
-  };
-
-  const insertReference = (entry: { nodeId: string; title: string }): void => {
+  const insertReference = (entry: { nodeId: string; title: string; tabId?: string }, afterId?: string | null): void => {
     if (!editableNow) return;
     const current = editorRef.current;
-    if (current === null || current.isDestroyed) return;
     const label = entry.title === "" ? "Untitled section" : entry.title;
-    const parentName = current.state.selection.$from.parent.type.name;
-    if (parentName === "paragraph" || parentName === "heading") {
-      const mint = createDocNodeMint(localStateRef.current);
-      const inserted = current
-        .chain()
-        .focus()
-        .insertContent({
-          type: "internalRef",
-          attrs: { nodeId: mint(), targetNodeId: entry.nodeId, label },
-        })
-        .run();
-      if (!inserted) setNotice("The reference could not be inserted here.");
-      return;
+    if (afterId === undefined) {
+      if (current === null || current.isDestroyed) return;
+      const parentName = current.state.selection.$from.parent.type.name;
+      if (parentName === "paragraph" || parentName === "heading") {
+        const mint = createDocNodeMint(localStateRef.current);
+        const inserted = current
+          .chain()
+          .focus()
+          .insertContent({
+            type: "internalRef",
+            attrs: { nodeId: mint(), targetNodeId: entry.nodeId, label },
+          })
+          .run();
+        if (!inserted) setNotice("The reference could not be inserted here.");
+        return;
+      }
     }
-    runAction((state) => insertReferenceAfter(state, activeBlockId, entry.nodeId, label));
+    runAction((state) =>
+      insertReferenceAfter(state, afterId === undefined ? activeBlockId : afterId, entry.nodeId, label),
+    );
   };
 
-  const replaceGlobally = (input: {
-    query: string;
-    replacement: string;
-    caseSensitive: boolean;
-  }): DocReplaceOutcome => {
-    if (!editableNow) return { error: "read_only" };
-    const result = replaceAllDoc(localStateRef.current, {
-      query: input.query,
-      replacement: input.replacement,
-      caseSensitive: input.caseSensitive,
-      lockedNodeIds: protectedNodesRef.current,
-    });
-    if (!result.ok) return { error: result.reason };
-    if (result.value.replacements === 0) {
-      return { replacements: 0, skippedLocked: result.value.skippedLocked };
-    }
-    const beforeTitle = linkedHeadingTitle(localStateRef.current);
-    const accepted = applyTargetState(result.value.state, captureSelection(editorRef.current));
+  const applyIndexConfig = (config: DocIndexConfig): void => {
+    if (activeBlockId === null) return;
+    if (!editableNow) return;
+    const blockId = activeBlockId;
+    const result = runAction(
+      (state) => {
+        const updated = setDocIndexConfig(state, blockId, config, {
+          tabId,
+          tabs: tabsWithStateRef.current(state),
+        });
+        if (!updated.ok) return { ok: false, reason: updated.reason };
+        return { ok: true, value: updated.value };
+      },
+      { focusNew: false },
+    );
+    if (result !== null && !result.ok) setNotice("The table of contents could not be updated.");
+  };
+
+  const applyReplacedState = (
+    previous: DocState,
+    nextState: DocState,
+    outcome: { replacements: number; skippedLocked: number },
+  ): DocReplaceOutcome => {
+    if (outcome.replacements === 0) return outcome;
+    const beforeTitle = linkedHeadingTitle(previous);
+    const accepted = applyTargetState(nextState, captureSelection(editorRef.current));
     if (!accepted) return { error: "unsaved" };
-    const afterTitle = linkedHeadingTitle(result.value.state);
+    const afterTitle = linkedHeadingTitle(nextState);
     if (
       role === "owner" &&
       beforeTitle !== null &&
@@ -2585,7 +2858,44 @@ export function DocEditorPage({
         });
       }
     }
-    return { replacements: result.value.replacements, skippedLocked: result.value.skippedLocked };
+    return outcome;
+  };
+
+  const replaceGlobally = (input: {
+    query: string;
+    replacement: string;
+    caseSensitive: boolean;
+  }): DocReplaceOutcome => {
+    if (!editableNow) return { error: "read_only" };
+    const previous = localStateRef.current;
+    const result = replaceAllDoc(previous, {
+      query: input.query,
+      replacement: input.replacement,
+      caseSensitive: input.caseSensitive,
+      lockedNodeIds: protectedNodesRef.current,
+    });
+    if (!result.ok) return { error: result.reason };
+    return applyReplacedState(previous, result.value.state, {
+      replacements: result.value.replacements,
+      skippedLocked: result.value.skippedLocked,
+    });
+  };
+
+  const replaceSingleMatch = (match: DocSearchMatch, replacement: string): DocReplaceOutcome => {
+    if (!editableNow) return { error: "read_only" };
+    const previous = localStateRef.current;
+    const result = replaceDocMatch(previous, {
+      blockNodeId: match.blockNodeId,
+      start: match.start,
+      end: match.end,
+      replacement,
+      lockedNodeIds: protectedNodesRef.current,
+    });
+    if (!result.ok) return { error: result.reason };
+    return applyReplacedState(previous, result.value.state, {
+      replacements: result.value.replacements,
+      skippedLocked: result.value.skippedLocked,
+    });
   };
 
   const slashKey = useCallback(
@@ -2974,8 +3284,7 @@ export function DocEditorPage({
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== "Escape") return;
-      if (document.querySelector("[data-doc-suggestions], [data-doc-comments], [data-doc-history]") !== null)
-        return;
+      if (document.querySelector("[data-doc-suggestions], [data-doc-comments], [data-doc-history]") !== null) return;
       const intent = docEscapeIntent({
         tablePanelOpen,
         linkOpen,
@@ -2984,7 +3293,7 @@ export function DocEditorPage({
         slashOpen: slashStateRef.current !== null,
         selectionCount: selectedBlocks.length,
         handleMenuOpen,
-        sidePanelOpen: panelOpen,
+        sidePanelOpen: findOpen || referenceDialog !== null || shortcutsOpen,
       });
       if (intent === null) return;
       event.preventDefault();
@@ -2996,12 +3305,23 @@ export function DocEditorPage({
         closeLinkEditor();
         return;
       }
-      closeSidePanel();
+      if (referenceDialog !== null) {
+        setReferenceDialog(null);
+        return;
+      }
+      if (shortcutsOpen) {
+        setShortcutsOpen(false);
+        return;
+      }
+      closeFind();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    panelOpen,
+    findOpen,
+    referenceDialog,
+    shortcutsOpen,
+    closeFind,
     selectedBlocks.length,
     imageDialog,
     richDialog,
@@ -3010,7 +3330,6 @@ export function DocEditorPage({
     tablePanelOpen,
     linkOpen,
     handleMenuOpen,
-    closeSidePanel,
     closeTablePanel,
     closeLinkEditor,
   ]);
@@ -3403,8 +3722,46 @@ export function DocEditorPage({
     return undefined;
   };
 
+  const selectedIndex = (() => {
+    if (activeBlockId === null) return null;
+    for (const block of localState.doc.content as unknown[]) {
+      if (typeof block !== "object" || block === null) continue;
+      const record = block as { attrs?: { nodeId?: unknown } };
+      if (record.attrs?.nodeId !== activeBlockId) continue;
+      const config = indexConfigOf(record);
+      if (config !== null) return { nodeId: activeBlockId, config };
+    }
+    return null;
+  })();
+  const gutterHeading = (() => {
+    if (gutterBlockId === null) return null;
+    for (const block of localState.doc.content as unknown[]) {
+      if (typeof block !== "object" || block === null) continue;
+      const record = block as { type?: unknown; attrs?: { nodeId?: unknown; level?: unknown } };
+      if (record.type === "heading" && record.attrs?.nodeId === gutterBlockId) return true;
+    }
+    return false;
+  })();
+  const docShortcuts = artifactShortcuts(
+    "doc",
+    artifactControlsOf({
+      access: role,
+      artifact: "doc",
+      entry: "app",
+      phase: "ready",
+      playing: reading,
+      agentWorking: false,
+      step: null,
+      fixedWidth: false,
+    }),
+  );
+
   return (
-    <div className="doc-editor-shell flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg" data-doc-editor="">
+    <div
+      className="doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg"
+      data-doc-editor=""
+      style={{ "--doc-page-zoom": String(zoom) } as CSSProperties}
+    >
       <DocHeader
         artifactId={artifactId}
         title={displayTitle}
@@ -3480,7 +3837,6 @@ export function DocEditorPage({
               currentUserId={sessionUser?.id ?? null}
               onNotice={setNotice}
               layout="inline"
-              sidePanelOpen={panelOpen}
               hideControl={compact}
               onStateChange={setCommentsSummary}
             />
@@ -3511,6 +3867,11 @@ export function DocEditorPage({
         onToggleHistory={() => setHistoryOpen((open) => !open)}
         onPublish={() => void publishDocument()}
         publishing={publishing}
+        onOpenFind={openFind}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onReload={() => window.location.reload()}
+        onToggleFullScreen={() => onReadingChange(!reading)}
+        canDelete={role === "owner" && !embed && !localPermissionLost}
       />
       {canEdit && !embed && !localPermissionLost ? (
         <DocPresenceBar
@@ -3524,22 +3885,8 @@ export function DocEditorPage({
           onStopFollowing={presenceFollow.stopFollowing}
         />
       ) : null}
-      {readOnlyView && !panelOpen ? (
-        <div className="flex justify-end border-b border-line bg-bg px-3 py-1.5">
-          <button
-            type="button"
-            aria-label="Toggle side panel"
-            aria-pressed={panelOpen}
-            className="doc-secondary-button"
-            onClick={() => setPanelOpen(true)}
-          >
-            <Icon name="list" className="mr-1 inline size-3.5" />
-            Side panel
-          </button>
-        </div>
-      ) : null}
       {readOnlyView ? null : (
-        <div className="doc-toolbar-row sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-bg px-3 py-1.5">
+        <div className="doc-toolbar-row relative z-20 flex shrink-0 items-start justify-center px-3 pt-1.5">
           <DocToolbar
             activeTools={activeTools ?? null}
             activeBlockLabel={activeBlockLabel}
@@ -3572,18 +3919,58 @@ export function DocEditorPage({
             returnFocus={editorFocusRef}
             keepFocusOnPointerOpen={touchInput}
           />
-          <button
-            type="button"
-            aria-label="Toggle side panel"
-            aria-pressed={panelOpen}
-            className="doc-secondary-button ml-auto shrink-0"
-            onClick={() => setPanelOpen((current) => !current)}
-          >
-            <Icon name="list" className="mr-1 inline size-3.5" />
-            Side panel
-          </button>
+          {compact ? null : (
+            <div className="doc-mode-dock absolute top-1.5 right-4">
+              <DocModeSelector
+                mode={modeValue}
+                canEdit={canEdit}
+                canSuggest={canSuggest}
+                localPermissionLost={localPermissionLost}
+                onEditing={() => {
+                  if (canEdit && !localPermissionLost) {
+                    setSuggesting(false);
+                    onReadingChange(false);
+                  }
+                }}
+                onSuggesting={() => {
+                  setSuggesting(true);
+                  onReadingChange(false);
+                }}
+                onViewing={() => {
+                  setSuggesting(false);
+                  onReadingChange(true);
+                }}
+                returnFocus={editorFocusRef}
+              />
+            </div>
+          )}
         </div>
       )}
+      {readOnlyView && !compact ? (
+        <div className="doc-mode-row relative z-20 flex h-[46px] shrink-0 items-start justify-end px-4">
+          <DocModeSelector
+            mode={modeValue}
+            canEdit={canEdit}
+            canSuggest={canSuggest}
+            localPermissionLost={localPermissionLost}
+            onEditing={() => {
+              if (canEdit && !localPermissionLost) {
+                setSuggesting(false);
+                onReadingChange(false);
+              }
+            }}
+            onSuggesting={() => {
+              setSuggesting(true);
+              onReadingChange(false);
+            }}
+            onViewing={() => {
+              setSuggesting(false);
+              onReadingChange(true);
+            }}
+            returnFocus={editorFocusRef}
+          />
+        </div>
+      ) : null}
       {activeImageNode !== null ? (
         <DocImagePanel
           artifactId={artifactId}
@@ -3779,11 +4166,7 @@ export function DocEditorPage({
               until you retry.
             </p>
           </div>
-          <button
-            type="button"
-            className="doc-primary-button"
-            onClick={() => coordinatorRef.current?.retryRejected()}
-          >
+          <button type="button" className="doc-primary-button" onClick={() => coordinatorRef.current?.retryRejected()}>
             Retry
           </button>
         </div>
@@ -3793,243 +4176,347 @@ export function DocEditorPage({
           {notice}
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div
-          ref={scrollerRef}
-          className="doc-editor-scroller min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
-          onPointerMove={onEditorPointerMove}
-        >
-          <div ref={stageRef} className="doc-stage relative mx-auto my-8 w-full max-w-[840px] px-4 sm:px-[72px]">
-            {dropIndicator !== null ? (
-              <div
-                className="doc-drop-indicator"
-                data-testid="doc-drop-indicator"
-                aria-hidden="true"
-                style={{ top: dropIndicator.top } as CSSProperties}
-              />
-            ) : null}
-            {!readOnlyView && gutterTop !== null && gutterBlockId !== null ? (
-              <div className="doc-gutter" style={{ top: gutterTop } as CSSProperties}>
-                <div className="doc-gutter-insert">
+      <div className="doc-editor-body relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="doc-editor-workspace relative min-w-0 flex-1 overflow-hidden">
+          <div
+            ref={scrollerRef}
+            className="doc-editor-scroller h-full min-w-0 overflow-y-auto overflow-x-hidden"
+            onPointerMove={onEditorPointerMove}
+          >
+            <div ref={stageRef} className="doc-stage relative mx-auto my-8 w-full max-w-[840px] px-4 sm:px-[72px]">
+              {dropIndicator !== null ? (
+                <div
+                  className="doc-drop-indicator"
+                  data-testid="doc-drop-indicator"
+                  aria-hidden="true"
+                  style={{ top: dropIndicator.top } as CSSProperties}
+                />
+              ) : null}
+              {!readOnlyView && gutterTop !== null && gutterBlockId !== null ? (
+                <div className="doc-gutter" style={{ top: gutterTop } as CSSProperties}>
+                  <div className="doc-gutter-insert">
+                    <DropdownMenu
+                      label="Insert block below"
+                      side="bottom"
+                      align="start"
+                      className="doc-scroll-menu"
+                      returnFocus={touchInput ? editorFocusRef : undefined}
+                      trigger={
+                        <button
+                          type="button"
+                          aria-label="Insert block below"
+                          className="doc-gutter-button"
+                          disabled={disabledReason !== undefined}
+                        >
+                          <Icon name="plus" className="size-4" />
+                        </button>
+                      }
+                    >
+                      {BLOCK_INSERT_ITEMS.map((item) => (
+                        <DropdownMenuItem
+                          key={item.id}
+                          icon={item.icon}
+                          onSelect={() => {
+                            if (disabledReason !== undefined) return;
+                            insertAfterBlock(gutterBlockId, item.id);
+                          }}
+                        >
+                          {item.label}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenu>
+                  </div>
                   <DropdownMenu
-                    label="Insert block below"
+                    label="Block actions"
                     side="bottom"
                     align="start"
                     className="doc-scroll-menu"
                     returnFocus={touchInput ? editorFocusRef : undefined}
+                    open={handleMenuOpen}
+                    onOpenChange={setHandleMenuOpen}
+                    keepFocusOnPointerOpen={touchInput}
                     trigger={
                       <button
                         type="button"
-                        aria-label="Insert block below"
-                        className="doc-gutter-button"
-                        disabled={disabledReason !== undefined}
+                        aria-label={`Block actions: ${gutterLabel}`}
+                        className="doc-gutter-button doc-gutter-handle"
+                        data-dragging={dragBlockId === gutterBlockId ? "true" : undefined}
+                        onPointerDown={onHandlePointerDown}
+                        onPointerMove={onHandlePointerMove}
+                        onPointerUp={(event) => onHandlePointerEnd(event, false)}
+                        onPointerCancel={(event) => onHandlePointerEnd(event, true)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setHandleMenuOpen(true);
+                          }
+                        }}
                       >
-                        <Icon name="plus" className="size-4" />
+                        <span aria-hidden="true" className="doc-grip">
+                          ⋮⋮
+                        </span>
                       </button>
                     }
                   >
-                    {BLOCK_INSERT_ITEMS.map((item) => (
+                    <DropdownMenuItem
+                      icon="check"
+                      onSelect={() => {
+                        if (gutterBlockId !== null) selectBlock(gutterBlockId, false, true);
+                      }}
+                    >
+                      {selectedBlocks.includes(gutterBlockId ?? "") ? "Deselect block" : "Select block"}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem icon="chev-up" onSelect={() => moveSelected(-1, gutterTargetIds)}>
+                      Move block up
+                    </DropdownMenuItem>
+                    <DropdownMenuItem icon="chev" onSelect={() => moveSelected(1, gutterTargetIds)}>
+                      Move block down
+                    </DropdownMenuItem>
+                    {gutterHeading && gutterBlockId !== null ? (
+                      <>
+                        <DropdownMenuItem
+                          icon="chev-up"
+                          disabledReason={
+                            docSectionOrderAfterMove(localState, gutterBlockId, "up") === null
+                              ? "This section cannot move further up"
+                              : undefined
+                          }
+                          onSelect={() => moveSection(gutterBlockId, "up")}
+                        >
+                          Move section up
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          icon="chev"
+                          disabledReason={
+                            docSectionOrderAfterMove(localState, gutterBlockId, "down") === null
+                              ? "This section cannot move further down"
+                              : undefined
+                          }
+                          onSelect={() => moveSection(gutterBlockId, "down")}
+                        >
+                          Move section down
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                    <DropdownMenuItem icon="copy" onSelect={() => duplicateSelected(gutterTargetIds)}>
+                      Duplicate block
+                    </DropdownMenuItem>
+                    {gutterHeading ? (
+                      <DropdownMenuItem
+                        icon="link"
+                        onSelect={() => setReferenceDialog({ mode: "block", afterId: gutterBlockId })}
+                      >
+                        Reference to section
+                      </DropdownMenuItem>
+                    ) : null}
+                    <DropdownMenuSeparator />
+                    {STYLE_ITEMS.map((item) => (
                       <DropdownMenuItem
                         key={item.id}
                         icon={item.icon}
-                        onSelect={() => {
-                          if (disabledReason !== undefined) return;
-                          insertAfterBlock(gutterBlockId, item.id);
-                        }}
+                        onSelect={() => convertSelected(item.id, gutterTargetIds)}
                       >
-                        {item.label}
+                        Turn into {item.label}
                       </DropdownMenuItem>
                     ))}
-                  </DropdownMenu>
-                </div>
-                <DropdownMenu
-                  label="Block actions"
-                  side="bottom"
-                  align="start"
-                  className="doc-scroll-menu"
-                  returnFocus={touchInput ? editorFocusRef : undefined}
-                  open={handleMenuOpen}
-                  onOpenChange={setHandleMenuOpen}
-                  keepFocusOnPointerOpen={touchInput}
-                  trigger={
-                    <button
-                      type="button"
-                      aria-label={`Block actions: ${gutterLabel}`}
-                      className="doc-gutter-button doc-gutter-handle"
-                      data-dragging={dragBlockId === gutterBlockId ? "true" : undefined}
-                      onPointerDown={onHandlePointerDown}
-                      onPointerMove={onHandlePointerMove}
-                      onPointerUp={(event) => onHandlePointerEnd(event, false)}
-                      onPointerCancel={(event) => onHandlePointerEnd(event, true)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setHandleMenuOpen(true);
-                        }
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem icon="lock" onSelect={() => toggleProtectionForTarget(gutterTargetIds)}>
+                      {gutterProtected ? "Unprotect" : "Protect from MCP edits"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon="trash"
+                      danger
+                      onSelect={() => {
+                        if (gutterBlockId !== null) deleteSelected(gutterTargetIds);
                       }}
                     >
-                      <span aria-hidden="true" className="doc-grip">
-                        ⋮⋮
-                      </span>
-                    </button>
-                  }
-                >
-                  <DropdownMenuItem
-                    icon="check"
-                    onSelect={() => {
-                      if (gutterBlockId !== null) selectBlock(gutterBlockId, false, true);
-                    }}
-                  >
-                    {selectedBlocks.includes(gutterBlockId ?? "") ? "Deselect block" : "Select block"}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem icon="chev-up" onSelect={() => moveSelected(-1, gutterTargetIds)}>
-                    Move block up
-                  </DropdownMenuItem>
-                  <DropdownMenuItem icon="chev" onSelect={() => moveSelected(1, gutterTargetIds)}>
-                    Move block down
-                  </DropdownMenuItem>
-                  <DropdownMenuItem icon="copy" onSelect={() => duplicateSelected(gutterTargetIds)}>
-                    Duplicate block
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  {STYLE_ITEMS.map((item) => (
-                    <DropdownMenuItem
-                      key={item.id}
-                      icon={item.icon}
-                      onSelect={() => convertSelected(item.id, gutterTargetIds)}
-                    >
-                      Turn into {item.label}
+                      Delete block
                     </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem icon="lock" onSelect={() => toggleProtectionForTarget(gutterTargetIds)}>
-                    {gutterProtected ? "Unprotect from MCP edits" : "Protect from MCP edits"}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    icon="trash"
-                    danger
-                    onSelect={() => {
-                      if (gutterBlockId !== null) deleteSelected(gutterTargetIds);
+                  </DropdownMenu>
+                </div>
+              ) : null}
+              {editor === null ? (
+                <p className="text-[14px] text-fg-muted">Loading editor…</p>
+              ) : (
+                <>
+                  <BubbleMenu
+                    editor={editor}
+                    options={{
+                      placement: "top",
+                      offset: 8,
+                      flip: { fallbackPlacements: ["bottom"], boundary: scrollerRef.current ?? undefined, padding: 8 },
+                      shift: { boundary: scrollerRef.current ?? undefined, padding: 8 },
+                      scrollTarget: scrollerRef.current ?? undefined,
                     }}
+                    shouldShow={({ from, to, view, state }) =>
+                      editableNow && view.hasFocus() && from < to && state.doc.textBetween(from, to).trim() !== ""
+                    }
                   >
-                    Delete block
-                  </DropdownMenuItem>
-                </DropdownMenu>
-              </div>
-            ) : null}
-            {editor === null ? (
-              <p className="text-[14px] text-fg-muted">Loading editor…</p>
-            ) : (
-              <>
-                <BubbleMenu
-                  editor={editor}
-                  options={{
-                    placement: "top",
-                    offset: 8,
-                    flip: { fallbackPlacements: ["bottom"], boundary: scrollerRef.current ?? undefined, padding: 8 },
-                    shift: { boundary: scrollerRef.current ?? undefined, padding: 8 },
-                    scrollTarget: scrollerRef.current ?? undefined,
+                    <Toolbar
+                      label="Selection actions"
+                      floating
+                      className="gap-0.5 bg-bg-raised p-1"
+                      onMouseDown={(event) => event.preventDefault()}
+                    >
+                      <ToolbarButton
+                        label="Bold"
+                        icon="bold"
+                        pressed={activeTools?.bold === true}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => runCommand((current) => current.chain().focus().toggleMark("bold").run())}
+                      />
+                      <ToolbarButton
+                        label="Italic"
+                        icon="italic"
+                        pressed={activeTools?.italic === true}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => runCommand((current) => current.chain().focus().toggleMark("italic").run())}
+                      />
+                      <ToolbarButton
+                        label="Strikethrough"
+                        icon="strike"
+                        pressed={activeTools?.strike === true}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => runCommand((current) => current.chain().focus().toggleMark("strike").run())}
+                      />
+                      <ToolbarButton
+                        label="Inline code"
+                        icon="code"
+                        pressed={activeTools?.code === true}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => runCommand((current) => current.chain().focus().toggleMark("code").run())}
+                      />
+                      <ToolbarButton
+                        label="Link"
+                        icon="link"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={openLinkInEditorState}
+                      />
+                      <ToolbarButton
+                        label="Comment"
+                        icon="chat"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => commentsRef.current?.startDraft()}
+                      />
+                    </Toolbar>
+                  </BubbleMenu>
+                  <EditorContent editor={editor} />
+                </>
+              )}
+              {slashState !== null && !readOnlyView ? (
+                <DocSlashMenu
+                  items={slashItems}
+                  activeIndex={slashActiveIndex}
+                  top={slashState.top}
+                  left={slashState.left}
+                  onSelect={insertSlashItem}
+                  onHover={(index) => {
+                    if (slashStateRef.current !== null) setSlashState({ ...slashStateRef.current, index });
                   }}
-                  shouldShow={({ from, to, view, state }) =>
-                    editableNow && view.hasFocus() && from < to && state.doc.textBetween(from, to).trim() !== ""
-                  }
-                >
-                  <Toolbar
-                    label="Selection actions"
-                    floating
-                    className="gap-0.5 bg-bg-raised p-1"
-                    onMouseDown={(event) => event.preventDefault()}
-                  >
-                    <ToolbarButton
-                      label="Bold"
-                      icon="bold"
-                      pressed={activeTools?.bold === true}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("bold").run())}
-                    />
-                    <ToolbarButton
-                      label="Italic"
-                      icon="italic"
-                      pressed={activeTools?.italic === true}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("italic").run())}
-                    />
-                    <ToolbarButton
-                      label="Strikethrough"
-                      icon="strike"
-                      pressed={activeTools?.strike === true}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("strike").run())}
-                    />
-                    <ToolbarButton
-                      label="Inline code"
-                      icon="code"
-                      pressed={activeTools?.code === true}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => runCommand((current) => current.chain().focus().toggleMark("code").run())}
-                    />
-                    <ToolbarButton
-                      label="Link"
-                      icon="link"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={openLinkInEditorState}
-                    />
-                    <ToolbarButton
-                      label="Comment"
-                      icon="chat"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => commentsRef.current?.startDraft()}
-                    />
-                  </Toolbar>
-                </BubbleMenu>
-                <EditorContent editor={editor} />
-              </>
-            )}
-            {slashState !== null && !readOnlyView ? (
-              <DocSlashMenu
-                items={slashItems}
-                activeIndex={slashActiveIndex}
-                top={slashState.top}
-                left={slashState.left}
-                onSelect={insertSlashItem}
-                onHover={(index) => {
-                  if (slashStateRef.current !== null) setSlashState({ ...slashStateRef.current, index });
-                }}
-              />
-            ) : null}
-            {mentionState !== null && !readOnlyView ? (
-              <DocMentionMenu
-                people={filteredPeople}
-                activeIndex={Math.min(mentionState.index, Math.max(0, filteredPeople.length - 1))}
-                top={mentionState.top}
-                left={mentionState.left}
-                query={mentionState.query}
-                onSelect={insertMentionPerson}
-                onHover={(index) => {
-                  if (mentionStateRef.current !== null) setMentionState({ ...mentionStateRef.current, index });
-                }}
-              />
-            ) : null}
+                />
+              ) : null}
+              {mentionState !== null && !readOnlyView ? (
+                <DocMentionMenu
+                  people={filteredPeople}
+                  activeIndex={Math.min(mentionState.index, Math.max(0, filteredPeople.length - 1))}
+                  top={mentionState.top}
+                  left={mentionState.left}
+                  query={mentionState.query}
+                  onSelect={insertMentionPerson}
+                  onHover={(index) => {
+                    if (mentionStateRef.current !== null) setMentionState({ ...mentionStateRef.current, index });
+                  }}
+                />
+              ) : null}
+            </div>
           </div>
+          {!readOnlyView && outlineOpen ? (
+            <DocOutlinePanel
+              entries={currentOutline}
+              tabs={outlineTabs}
+              activeNodeId={activeHeadingId}
+              onSelect={selectHeading}
+              onSelectInTab={jumpToTabNode}
+              onCollapse={closeOutline}
+            />
+          ) : null}
+          {!readOnlyView && !outlineOpen ? (
+            <button
+              type="button"
+              className="doc-outline-open"
+              aria-label="Show outline"
+              onClick={() => setOutlineOpen(true)}
+            >
+              <Icon name="list" className="size-4" />
+            </button>
+          ) : null}
+          {!embed ? <DocTabsDock artifactId={artifactId} activeTabId={tabId} canEdit={editableNow} /> : null}
+          <div className="doc-zoom-dock" role="group" aria-label="Page zoom">
+            <button
+              type="button"
+              className="doc-zoom-button"
+              aria-label="Zoom out"
+              disabled={zoom <= 0.8}
+              onClick={() => changeZoom(nextPageZoom(zoom, -1))}
+            >
+              <Icon name="minus" className="size-4" />
+            </button>
+            <button
+              type="button"
+              className="doc-zoom-value"
+              aria-label="Back to 100%"
+              onClick={() => changeZoom(PAGE_ZOOM_DEFAULT)}
+            >
+              {pageZoomLabel(zoom)}
+            </button>
+            <button
+              type="button"
+              className="doc-zoom-button"
+              aria-label="Zoom in"
+              disabled={zoom >= 1.6}
+              onClick={() => changeZoom(nextPageZoom(zoom, 1))}
+            >
+              <Icon name="plus" className="size-4" />
+            </button>
+            <span aria-hidden="true" className="doc-zoom-sep" />
+            <button
+              type="button"
+              className="doc-zoom-button"
+              aria-label="Fit to screen"
+              onClick={() => changeZoom(PAGE_ZOOM_DEFAULT)}
+            >
+              <Icon name="min" className="size-4" />
+            </button>
+          </div>
+          {findOpen ? (
+            <DocFindBar
+              state={localState}
+              protectedNodes={protectedNodes}
+              canEdit={editableNow}
+              tabLabel={
+                listedTabs.find((tab) => tab.tabId === tabId) === undefined
+                  ? "this tab"
+                  : tabLabel(listedTabs.find((tab) => tab.tabId === tabId) ?? { tabId, name: "" })
+              }
+              onReplaceAll={replaceGlobally}
+              onReplaceMatch={replaceSingleMatch}
+              onSearchStateChange={setSearchState}
+              onClose={closeFind}
+              focusSignal={searchFocusSignal}
+              returnFocus={editorFocusRef}
+            />
+          ) : null}
+          {selectedIndex !== null && !readOnlyView && closedIndexSettingsId !== selectedIndex.nodeId ? (
+            <DocIndexSettings
+              config={selectedIndex.config}
+              canEdit={editableNow}
+              hasHeadings={currentOutline.length > 0}
+              onChange={applyIndexConfig}
+              onClose={() => setClosedIndexSettingsId(selectedIndex.nodeId)}
+            />
+          ) : null}
         </div>
-        {panelOpen ? (
-          <DocSidePanel
-            artifactId={artifactId}
-            activeTabId={tabId}
-            state={localState}
-            canEdit={editableNow}
-            protectedNodes={protectedNodes}
-            onSelectHeading={selectHeading}
-            onMoveSection={moveSection}
-            onInsertReference={insertReference}
-            onInsertIndex={insertIndex}
-            onReplaceAll={replaceGlobally}
-            onClose={closeSidePanel}
-            onSearchStateChange={setSearchState}
-            searchFocusSignal={searchFocusSignal}
-          />
-        ) : null}
       </div>
       {richDialog !== null && !readOnlyView ? (
         <DocRichInsertDialog
@@ -4123,6 +4610,36 @@ export function DocEditorPage({
           }}
         />
       ) : null}
+      {referenceDialog !== null && !readOnlyView ? (
+        <DocReferencePicker
+          entries={referenceEntries}
+          canEdit={editableNow}
+          onSelect={(entry) => {
+            const pending = referenceDialog;
+            setReferenceDialog(null);
+            if (pending === null) return;
+            if (pending.mode === "inline") insertReference(entry);
+            else insertReference(entry, pending.afterId);
+            window.requestAnimationFrame(() => {
+              const currentEditor = editorRef.current;
+              if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+            });
+          }}
+          onClose={() => {
+            setReferenceDialog(null);
+            window.requestAnimationFrame(() => {
+              const currentEditor = editorRef.current;
+              if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+            });
+          }}
+        />
+      ) : null}
+      <ArtifactShortcutsWindow
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        shortcuts={docShortcuts}
+        returnFocus={editorFocusRef}
+      />
       {historyOpen && !embed ? (
         <DocHistoryPanel
           artifactId={artifactId}

@@ -21,11 +21,12 @@ and its appendix, two languages, or two chapters without publishing separate art
 
 ## Docs tabs
 
-1. Open the Docs document and choose **Toggle side panel** in the top bar. The **Tabs** region lists
-   the tabs of the document.
+1. Open the Docs document and choose the **Tabs** button at the bottom left. Its menu lists the tabs
+   of the document.
 2. Choose a tab name to switch to it. The address keeps `?tab=<id>`, so a link you copy opens the same
    tab. Choose **Add tab** to create an empty tab.
-3. Use the tab actions to rename, **Duplicate tab**, move it left or right, or delete it. A duplicated
+3. Use each row's **Tab actions** menu to rename, **Duplicate tab**, move it up or down, or delete
+   it. A duplicated
    tab opens as a copy with fresh node ids and its own draft, so editing one copy never changes the
    other.
 4. A deleted tab moves to the **Deleted tabs** list and can be restored with **Recover tab** while it
@@ -57,17 +58,17 @@ delete action is disabled, with that reason, when either rule applies.
 
 ## Troubleshooting
 
-| Symptom                                                          | Likely cause                                  | Fix                                                                                      |
-| ---------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **Delete** is disabled with "The main tab cannot be deleted."    | You are on the first tab                      | Rename or use another tab; the main tab always stays                                     |
-| **Delete** is disabled with "A document keeps at least one tab." | This is the only tab                          | Add a tab first, or delete the whole artifact                                            |
-| An old link opens **Main**                                       | The tab in the link no longer exists          | The editor falls back to the main tab; choose the tab in the side panel or **Tabs** list |
-| A tab shows older text than another                              | Each tab publishes on its own                 | Publish or ask the agent to publish the tab you are looking at                           |
-| **Export** downloads one tab                                     | **Export** always works on the tab you are on | Switch to the tab you need, then export                                                  |
+| Symptom                                                          | Likely cause                                  | Fix                                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| **Delete** is disabled with "The main tab cannot be deleted."    | You are on the first tab                      | Rename or use another tab; the main tab always stays                       |
+| **Delete** is disabled with "A document keeps at least one tab." | This is the only tab                          | Add a tab first, or delete the whole artifact                              |
+| An old link opens **Main**                                       | The tab in the link no longer exists          | The editor falls back to the main tab; choose the tab in the **Tabs** menu |
+| A tab shows older text than another                              | Each tab publishes on its own                 | Publish or ask the agent to publish the tab you are looking at             |
+| **Export** downloads one tab                                     | **Export** always works on the tab you are on | Switch to the tab you need, then export                                    |
 
 ## Related
 
-- [Docs](/docs/artifacts/markdown/) lists the side panel tabs, outline, index and search.
+- [Docs](/docs/artifacts/markdown/) lists the tabs, outline, table of contents and search.
 - [Fill a pending section](/docs/guides/pending-sections/) covers the placeholder blocks inside a tab.
 - [Review a suggested edit](/docs/guides/suggestions/) decides a proposal for the current tab.
 - [Edit a document in the browser](/docs/guides/edit-document/) covers autosave and conflicts.

@@ -335,6 +335,7 @@ export function DropdownMenuRadioGroup({
 export function DropdownMenuRadioItem({
   value,
   icon,
+  description,
   disabled,
   disabledReason,
   onSelect,
@@ -342,6 +343,7 @@ export function DropdownMenuRadioItem({
 }: {
   value: string;
   icon?: IconName;
+  description?: string;
   disabled?: boolean;
   disabledReason?: string;
   onSelect?: () => void;
@@ -349,10 +351,15 @@ export function DropdownMenuRadioItem({
 }) {
   const { size } = useContext(MenuConfigContext);
   const blocked = disabled === true || disabledReason !== undefined;
+  const twoLine = description !== undefined;
   const item = (
     <MenuPrimitive.RadioItem
       value={value}
-      className={itemClass(false, size)}
+      className={cn(
+        itemClass(false, size),
+        twoLine && "h-auto min-h-[48px] items-center gap-3 py-1.5 pr-2.5 pl-2.5",
+        twoLine && size === "lg" && blocked && "text-fg-disabled",
+      )}
       {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
       onSelect={(event) => {
@@ -363,24 +370,43 @@ export function DropdownMenuRadioItem({
         onSelect?.();
       }}
     >
-      {size === "lg" ? (
-        <span className="grid size-[18px] shrink-0 place-items-center">
-          <MenuPrimitive.ItemIndicator>
-            <Icon name="check" className="size-[18px]" />
-          </MenuPrimitive.ItemIndicator>
-        </span>
-      ) : null}
       {icon === undefined ? null : (
-        <Icon name={icon} className={cn(size === "lg" ? "size-[18px] text-current" : "size-4 text-fg-subtle")} />
+        <Icon
+          name={icon}
+          className={cn(
+            twoLine ? "size-[18px] shrink-0" : size === "lg" ? "size-[18px]" : "size-4",
+            twoLine ? "text-current" : size === "lg" ? "text-current" : "text-fg-subtle",
+          )}
+        />
       )}
-      <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
-        {children}
-      </span>
-      {size === "lg" ? null : (
-        <MenuPrimitive.ItemIndicator>
-          <Icon name="check" className="size-3.5" />
-        </MenuPrimitive.ItemIndicator>
+      {twoLine ? (
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn("block truncate", size === "lg" ? "text-[14px] leading-[20px] font-medium" : "text-[13px]")}
+          >
+            {children}
+          </span>
+          <span
+            className={cn(
+              "block truncate",
+              size === "lg" ? "text-[12.5px] leading-[17px]" : "text-[11.5px]",
+              blocked ? "text-fg-disabled" : "text-fg-muted",
+            )}
+          >
+            {description}
+          </span>
+        </span>
+      ) : (
+        <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
+          {children}
+        </span>
       )}
+      <MenuPrimitive.ItemIndicator>
+        <Icon
+          name="check"
+          className={twoLine || size === "lg" ? "size-[18px] shrink-0 text-fg" : "size-3.5 shrink-0"}
+        />
+      </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.RadioItem>
   );
   if (disabledReason === undefined) return item;

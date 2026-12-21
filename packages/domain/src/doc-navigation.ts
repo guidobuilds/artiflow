@@ -260,9 +260,7 @@ export type DocHeadingTarget = {
   tabId?: string;
 };
 
-export function docHeadingTargets(
-  tabs: readonly { tabId: string; state: DocState }[],
-): Map<string, DocHeadingTarget> {
+export function docHeadingTargets(tabs: readonly { tabId: string; state: DocState }[]): Map<string, DocHeadingTarget> {
   const targets = new Map<string, DocHeadingTarget>();
   for (const tab of tabs) {
     for (const entry of docOutline(tab.state)) {
@@ -532,13 +530,15 @@ export type DocReplaceValue = {
 
 export type DocReplaceResult = { ok: true; value: DocReplaceValue } | { ok: false; reason: string };
 
+type TextRange = { start: number; end: number };
+
 const replaceInTextRuns = (
   inlines: readonly unknown[],
-  query: string,
+  query: string | TextRange,
   replacement: string,
-  caseSensitive: boolean,
+  caseSensitive = false,
 ): { content: unknown[]; count: number } => {
-  const ranges = findRanges(inlineTextOf(inlines), query, caseSensitive);
+  const ranges = typeof query === "string" ? findRanges(inlineTextOf(inlines), query, caseSensitive) : [query];
   if (ranges.length === 0) return { content: [...inlines], count: 0 };
   const segments: { node: LooseNode; start: number; end: number }[] = [];
   let offset = 0;
@@ -649,6 +649,77 @@ export function replaceAllDoc(state: DocState, input: DocReplaceInput): DocRepla
       skippedLocked,
       affectedNodeIds: [...affected],
     },
+  };
+}
+
+export type DocReplaceMatchInput = {
+  blockNodeId: string;
+  start: number;
+  end: number;
+  replacement: string;
+  lockedNodeIds?: readonly string[];
+};
+
+export function replaceDocMatch(state: DocState, input: DocReplaceMatchInput): DocReplaceResult {
+  if (input.blockNodeId === "" || input.end <= input.start || input.start < 0)
+    return { ok: false, reason: "invalid_match" };
+  const locked = lockedSetOf(input.lockedNodeIds);
+  let replacements = 0;
+  let skippedLocked = 0;
+  const affected = new Set<string>();
+  const rewrite = (nodes: readonly unknown[], ancestorLocked: boolean): unknown[] => {
+    const out: unknown[] = [];
+    for (const node of nodes) {
+      if (!isLooseNode(node)) {
+        out.push(node);
+        continue;
+      }
+      const id = nodeIdOf(node);
+      const nodeLocked = ancestorLocked || (id !== null && locked.has(id));
+      if ((node.type === "paragraph" || node.type === "heading") && Array.isArray(node.content)) {
+        if (id !== input.blockNodeId) {
+          out.push(node);
+          continue;
+        }
+        const text = inlineTextOf(node.content);
+        if (input.end > text.length || text.slice(input.start, input.end).includes("\uFFFC")) {
+          out.push(node);
+          continue;
+        }
+        if (nodeLocked) {
+          skippedLocked += 1;
+          out.push(node);
+          continue;
+        }
+        const replaced = replaceInTextRuns(node.content, { start: input.start, end: input.end }, input.replacement);
+        if (replaced.count === 0) {
+          out.push(node);
+          continue;
+        }
+        replacements += replaced.count;
+        affected.add(input.blockNodeId);
+        out.push({ ...node, content: replaced.content });
+        continue;
+      }
+      if (Array.isArray(node.content)) {
+        out.push({ ...node, content: rewrite(node.content, nodeLocked) });
+        continue;
+      }
+      out.push(node);
+    }
+    return out;
+  };
+  const content = rewrite(state.doc.content as unknown[], false);
+  if (replacements === 0) return { ok: true, value: { state, replacements: 0, skippedLocked, affectedNodeIds: [] } };
+  const validated = validateDocState({
+    formatVersion: DOC_FORMAT_VERSION,
+    kind: DOC_KIND,
+    doc: { type: "doc", attrs: { schemaVersion: DOC_SCHEMA_VERSION }, content },
+  });
+  if (!validated.ok) return { ok: false, reason: validated.error.reason };
+  return {
+    ok: true,
+    value: { state: validated.value, replacements, skippedLocked, affectedNodeIds: [...affected] },
   };
 }
 
@@ -782,11 +853,48 @@ const mintLocalId = (): string => {
   return `n_${hex}`;
 };
 
-const collectIdsInOrder = (node: LooseNode, out: string[]): void => {
-  if (node.attrs !== undefined && typeof node.attrs.nodeId === "string") out.push(node.attrs.nodeId);
-  if (!Array.isArray(node.content)) return;
-  for (const child of node.content) if (isLooseNode(child)) collectIdsInOrder(child, out);
+export type DocIndexConfigResult = { ok: true; value: DocState } | { ok: false; reason: string };
+
+const stateNodeIdSetOf = (state: DocState): Set<string> => {
+  const ids = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (!isLooseNode(node)) return;
+    if (node.attrs !== undefined && typeof node.attrs.nodeId === "string") ids.add(node.attrs.nodeId);
+    if (!Array.isArray(node.content)) return;
+    for (const child of node.content) visit(child);
+  };
+  visit(state.doc as unknown);
+  return ids;
 };
+
+export function setDocIndexConfig(
+  state: DocState,
+  nodeId: string,
+  config: DocIndexConfig,
+  options: DocIndexScopeOptions = {},
+): DocIndexConfigResult {
+  const levels = [...new Set(config.levels)]
+    .filter((level) => Number.isInteger(level) && level >= 1 && level <= 6)
+    .sort((a, b) => a - b);
+  if (levels.length === 0) return { ok: false, reason: "empty_levels" };
+  let found = false;
+  const content = state.doc.content.map((block) => {
+    if (!isLooseNode(block) || nodeIdOf(block) !== nodeId) return block;
+    if (indexConfigOf(block) === null) return block;
+    found = true;
+    return { ...block, attrs: { ...block.attrs, index: { levels, scope: config.scope } } };
+  });
+  if (!found) return { ok: false, reason: "index_not_found" };
+  const validated = validateDocState({
+    formatVersion: DOC_FORMAT_VERSION,
+    kind: DOC_KIND,
+    doc: { ...state.doc, content },
+  });
+  if (!validated.ok) return { ok: false, reason: validated.error.reason };
+  const refreshed = refreshDocIndexBlocks(validated.value, options);
+  if ("error" in refreshed) return { ok: false, reason: refreshed.error };
+  return { ok: true, value: refreshed.value };
+}
 
 export function refreshDocIndexBlocks(
   state: DocState,
@@ -799,18 +907,12 @@ export function refreshDocIndexBlocks(
     if (config === null) return block;
     const entries = docIndexEntries(state, config, options);
     if (materializedIndexSignature(block) === indexSignature(entries)) return block;
-    const existingIds: string[] = [];
-    collectIdsInOrder(block, existingIds);
+    const taken = stateNodeIdSetOf(state);
     const ownId = nodeIdOf(block);
-    const pool = existingIds.filter((value) => value !== ownId);
-    let cursor = 0;
     const mint = (): string => {
-      const reused = pool[cursor];
-      cursor += 1;
-      if (reused !== undefined) return reused;
       let candidate = mintLocalId();
-      while (existingIds.includes(candidate)) candidate = mintLocalId();
-      existingIds.push(candidate);
+      while (taken.has(candidate)) candidate = mintLocalId();
+      taken.add(candidate);
       return candidate;
     };
     const rebuilt = createDocIndexBlock({ nodeId: ownId ?? mint(), config, entries, mintNodeId: mint });

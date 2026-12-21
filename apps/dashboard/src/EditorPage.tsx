@@ -9,13 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { DocumentLoadingColumn } from "@/components/editor/document-states.tsx";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import {
-  artifactRoleOf,
-  getArtifactDetail,
-  getDocument,
-  getDocumentAtRevision,
-  isDocDocument,
-} from "./editor-api.ts";
+import { artifactRoleOf, getArtifactDetail, getDocument, getDocumentAtRevision, isDocDocument } from "./editor-api.ts";
 import { DocEditorPage } from "./document/doc-editor-page.tsx";
 import { editorSearch } from "./route-search.ts";
 import { documentStatus } from "./artifact-status.ts";
@@ -66,12 +60,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     failure === null || !particular
       ? ""
       : failure.code === "wrong_kind"
-        ? detail?.kind === "html"
-          ? "HTML artifacts use the viewer, not the document editor."
-          : detail?.kind === "canvas" || detail?.kind === "deck"
-            ? "Designs and decks use their own viewer, not the document editor."
-            : "This is a legacy Markdown document from an earlier version. It is kept unchanged and cannot be opened in this editor."
-
+        ? "This document type is not supported by the document editor."
         : failure.code === "unsupported_document_version"
           ? "This document uses a format this editor cannot read safely."
           : failure.code === "version_mismatch"
@@ -79,7 +68,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
             : "Read-only: this document is not available for editing.";
   const documentError =
     result !== undefined && result.ok && document !== null && !isDocDocument(document)
-      ? "This document uses an older format that is no longer supported."
+      ? "This document uses a format the editor does not support."
       : "";
 
   const openRevision = (next: string | null) => {
@@ -115,8 +104,7 @@ export default function EditorPage({ artifactId }: { artifactId: string }) {
     step: null,
     fixedWidth: false,
   });
-  const fallbackFailure =
-    failure ?? (documentError !== "" ? ({ code: "version_mismatch" } as const) : null);
+  const fallbackFailure = failure ?? (documentError !== "" ? ({ code: "version_mismatch" } as const) : null);
   const fallbackError = error !== "" ? error : documentError;
   return (
     <TooltipProvider>
