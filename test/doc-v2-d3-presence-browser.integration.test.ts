@@ -262,7 +262,7 @@ const presenceOf = (page: Page): Promise<PresenceView | null> =>
     if (bar === null) return null;
     const people = Array.from(bar.querySelectorAll(".docv2-presence-person")).map((node) => ({
       id: node.getAttribute("data-person-id") ?? "",
-      name: (node.textContent ?? "").trim(),
+      name: (node.textContent ?? "").trim().replace(/ · (cursor|selection)$/, ""),
       self: node.getAttribute("data-self") === "true",
     }));
     const follow = bar.querySelector('[data-testid="docv2-presence-follow"]');

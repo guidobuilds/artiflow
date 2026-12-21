@@ -9,7 +9,7 @@ const PAGE = "../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx";
 test("Docs v2 editor mounts the isolated suggestions panel with minimal editor-page wiring", () => {
   const page = read(PAGE);
   const panel = read(PANEL);
-  assert.match(page, /import \{ DocV2Suggestions \} from "\.\/doc-v2-suggestions\.tsx";/);
+  assert.match(page, /import \{[^}]*\bDocV2Suggestions\b[^}]*\} from "\.\/doc-v2-suggestions\.tsx";/);
   assert.match(page, /<DocV2Suggestions\s+artifactId=\{artifactId\}\s+tabId=\{tabId\}\s+role=\{role\}/);
   assert.match(page, /locked=\{localPermissionLost \|\| embed\}/);
   assert.match(page, /documentSeq=\{coordinatorSnapshot\.serverSeq\}/);

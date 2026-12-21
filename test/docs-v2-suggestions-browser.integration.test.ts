@@ -595,11 +595,13 @@ test(
           timeout: 12_000,
         });
         const seqBeforeRefusal = (await draftOf(harness.database, artifactId)).seq;
-        await ownerDivergentGroup.getByRole("button", { name: "Accept", exact: true }).click();
-        await ownerPanel
-          .getByText(
-            "The document changed since this suggestion was made. Compare original, proposed and current text before deciding.",
-          )
+        assert.equal(
+          await ownerDivergentGroup.getByRole("button", { name: "Accept", exact: true }).count(),
+          0,
+          "a diverged suggestion cannot be accepted",
+        );
+        await ownerDivergentGroup
+          .getByText("Accept is unavailable while the text differs; reject or withdraw it instead.")
           .waitFor({ state: "visible", timeout: 12_000 });
         await new Promise((resolve) => setTimeout(resolve, 500));
         const afterRefusal = await draftOf(harness.database, artifactId);

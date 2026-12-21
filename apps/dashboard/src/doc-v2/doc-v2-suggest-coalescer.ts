@@ -14,8 +14,8 @@ export type DocV2SuggestionCoalescerOptions = {
 
 export type DocV2TimerHandle = ReturnType<typeof setTimeout> | number;
 
-const defaultSchedule = (callback: () => void, delayMs: number): DocV2DocV2TimerHandle => setTimeout(callback, delayMs);
-const defaultCancel = (handle: DocV2DocV2TimerHandle): void => clearTimeout(handle);
+const defaultSchedule = (callback: () => void, delayMs: number): DocV2TimerHandle => setTimeout(callback, delayMs);
+const defaultCancel = (handle: DocV2TimerHandle): void => clearTimeout(handle);
 
 const sameOps = (left: readonly DocV2SuggestedOperation[], right: readonly DocV2SuggestedOperation[]): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
