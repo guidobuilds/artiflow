@@ -1,4 +1,17 @@
-import { Document as DocxDocument, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from "docx";
+import {
+  Bookmark,
+  Document as DocxDocument,
+  ExternalHyperlink,
+  HeadingLevel,
+  InternalHyperlink,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  type ParagraphChild,
+} from "docx";
 import MarkdownIt, { type Token } from "markdown-it";
 
 import type { DocumentExportFormat } from "@artiflow/contracts/document";
@@ -16,7 +29,13 @@ export const exportFileStem = (title: string): string => {
   return stem.length === 0 ? "document" : stem;
 };
 
-export type ExportRun = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
+export type ExportRun = {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  href?: string;
+};
 
 export type ExportBlock =
   | { kind: "heading"; level: number; runs: ExportRun[] }
@@ -26,13 +45,7 @@ export type ExportBlock =
   | { kind: "table"; rows: ExportRun[][][] }
   | { kind: "rule" };
 
-type ExportToken = {
-  type: string;
-  tag: string;
-  content: string;
-  children: ExportToken[] | null;
-  attrGet: (name: string) => string | null;
-};
+type ExportToken = Token;
 
 const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false });
 
@@ -57,10 +70,23 @@ export function withoutPendingBlocks(text: string): string {
   return lines.filter((_, index) => !dropped.has(index)).join("\n");
 }
 
+export function selectMarkdownText(text: string, ids: readonly string[]): string | null {
+  if (ids.length === 0) return null;
+  const visible = withoutPendingBlocks(text);
+  const blocks = documentBlocks(visible);
+  const wanted = new Set(ids);
+  const found = new Set(blocks.map((block) => block.id));
+  if (ids.some((id) => !found.has(id))) return null;
+  const chosen = blocks.filter((block) => wanted.has(block.id));
+  if (chosen.length === 0) return null;
+  return `${chosen.map((block) => block.content).join("\n\n")}\n`;
+}
+
 const sameFlags = (left: ExportRun, right: ExportRun): boolean =>
   (left.bold ?? false) === (right.bold ?? false) &&
   (left.italic ?? false) === (right.italic ?? false) &&
-  (left.code ?? false) === (right.code ?? false);
+  (left.code ?? false) === (right.code ?? false) &&
+  (left.href ?? null) === (right.href ?? null);
 
 const appendRun = (runs: ExportRun[], run: ExportRun): void => {
   if (run.text.length === 0) return;
@@ -73,8 +99,24 @@ const runsOf = (token: ExportToken): ExportRun[] => {
   const runs: ExportRun[] = [];
   let bold = 0;
   let italic = 0;
+  const links: (string | null)[] = [];
   for (const child of token.children ?? []) {
+    const activeHref = (): string | undefined => {
+      for (let index = links.length - 1; index >= 0; index -= 1) {
+        const value = links[index];
+        if (value !== null && value !== undefined && value.length > 0) return value;
+      }
+      return undefined;
+    };
     switch (child.type) {
+      case "link_open": {
+        const href = child.attrGet("href");
+        links.push(typeof href === "string" ? href : null);
+        break;
+      }
+      case "link_close":
+        links.pop();
+        break;
       case "strong_open":
         bold += 1;
         break;
@@ -93,13 +135,22 @@ const runsOf = (token: ExportToken): ExportRun[] => {
           text: child.content,
           ...(bold > 0 ? { bold: true } : {}),
           ...(italic > 0 ? { italic: true } : {}),
+          ...(activeHref() === undefined ? {} : { href: activeHref() }),
         });
         break;
       case "code_inline":
-        appendRun(runs, { text: child.content, code: true });
+        appendRun(runs, {
+          text: child.content,
+          code: true,
+          ...(activeHref() === undefined ? {} : { href: activeHref() }),
+        });
         break;
       case "image":
-        appendRun(runs, { text: child.content, ...(italic > 0 ? { italic: true } : {}) });
+        appendRun(runs, {
+          text: child.content,
+          ...(italic > 0 ? { italic: true } : {}),
+          ...(activeHref() === undefined ? {} : { href: activeHref() }),
+        });
         break;
       case "softbreak":
       case "hardbreak":
@@ -118,7 +169,7 @@ const headingLevelOf = (tag: string): number => {
 };
 
 export function exportBlocks(markdownText: string): ExportBlock[] {
-  const tokens = markdown.parse(markdownText, {}) as unknown as ExportToken[];
+  const tokens = markdown.parse(markdownText, {});
   const blocks: ExportBlock[] = [];
   const lists: { ordered: boolean; counter: number }[] = [];
   let headingLevel: number | null = null;
@@ -143,7 +194,7 @@ export function exportBlocks(markdownText: string): ExportBlock[] {
         break;
       case "bullet_list_open":
       case "ordered_list_open": {
-        const start = Number.parseInt(token.attrGet("start") ?? "1", 10);
+        const start = Number.parseInt(String(token.attrGet("start") ?? "1"), 10);
         lists.push({ ordered: token.type === "ordered_list_open", counter: Number.isFinite(start) ? start - 1 : 0 });
         break;
       }
@@ -212,11 +263,31 @@ export function exportBlocks(markdownText: string): ExportBlock[] {
   return blocks;
 }
 
-const plainOf = (runs: readonly ExportRun[]): string =>
-  runs
-    .map((run) => run.text)
-    .join("")
-    .trimEnd();
+const isExternalDocHref = (href: string): boolean => /^(?:https?:\/\/|mailto:|tel:)/i.test(href);
+
+const plainOf = (runs: readonly ExportRun[]): string => {
+  let out = "";
+  let index = 0;
+  while (index < runs.length) {
+    const run = runs[index] as ExportRun;
+    const href = run.href;
+    if (href !== undefined && isExternalDocHref(href)) {
+      let next = index;
+      let linked = "";
+      while (next < runs.length && runs[next]?.href === href) {
+        linked += runs[next]?.text ?? "";
+        next += 1;
+      }
+      out += linked;
+      if (linked.trim() !== href) out += ` (${href})`;
+      index = next;
+      continue;
+    }
+    out += run.text;
+    index += 1;
+  }
+  return out.trimEnd();
+};
 
 export function renderPlainText(markdownText: string): string {
   const lines: string[] = [];
@@ -290,12 +361,15 @@ const HTML_STYLES = `:root { color-scheme: light dark; }
     a { color: #4493f8; }
   }`;
 
-export function renderHtml(markdownText: string, title: string): string {
+const normalizedLang = (lang: string | undefined): string =>
+  lang !== undefined && /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(lang) ? lang : "en";
+
+export function renderHtml(markdownText: string, title: string, options: { lang?: string } = {}): string {
   const renderer = new MarkdownIt({ html: false, linkify: false, typographer: false });
   renderer.renderer.rules.image = (tokens, index) => escapeHtml((tokens[index] as { content: string }).content);
   const body = renderer.render(markdownText, {});
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(normalizedLang(options.lang))}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -312,6 +386,13 @@ ${body}</main>
 `;
 }
 
+const headingSlugOf = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "")
+    .replace(/\s+/g, "-");
+
 const docxHeading = (level: number): (typeof HeadingLevel)[keyof typeof HeadingLevel] => {
   const levels = [
     HeadingLevel.HEADING_1,
@@ -324,28 +405,114 @@ const docxHeading = (level: number): (typeof HeadingLevel)[keyof typeof HeadingL
   return levels[Math.min(Math.max(level, 1), 6) - 1] as (typeof HeadingLevel)[keyof typeof HeadingLevel];
 };
 
-const docxRuns = (runs: readonly ExportRun[]): TextRun[] =>
-  runs.map(
-    (run) =>
-      new TextRun({
-        text: run.text,
-        ...(run.bold === true ? { bold: true } : {}),
-        ...(run.italic === true ? { italics: true } : {}),
-        ...(run.code === true ? { font: "Courier New" } : {}),
-      }),
-  );
+const DOCX_EXTERNAL_HREF = /^(?:https?:\/\/|mailto:|tel:)/i;
+const DOCX_BOOKMARK = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+const docxBookmarkName = (slug: string, used: Set<string>): string => {
+  let candidate = DOCX_BOOKMARK.test(slug) ? slug : `B_${slug.replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+/, "")}`;
+  if (!DOCX_BOOKMARK.test(candidate)) candidate = "B_section";
+  candidate = candidate.slice(0, 40);
+  let unique = candidate;
+  let suffix = 1;
+  while (used.has(unique)) {
+    suffix += 1;
+    const tail = `_${suffix}`;
+    unique = `${candidate.slice(0, 40 - tail.length)}${tail}`;
+  }
+  used.add(unique);
+  return unique;
+};
+
+const docxRun = (run: ExportRun, forceBold = false): TextRun =>
+  new TextRun({
+    text: run.text,
+    ...(run.bold === true || forceBold ? { bold: true } : {}),
+    ...(run.italic === true ? { italics: true } : {}),
+    ...(run.code === true ? { font: "Courier New" } : {}),
+  });
+
+const docxChildren = (
+  runs: readonly ExportRun[],
+  slugToBookmark: ReadonlyMap<string, string>,
+  forceBold = false,
+): ParagraphChild[] => {
+  const children: ParagraphChild[] = [];
+  const styled = (run: ExportRun): TextRun => docxRun(run, forceBold);
+  let index = 0;
+  while (index < runs.length) {
+    const run = runs[index] as ExportRun;
+    const href = run.href;
+    if (href !== undefined && DOCX_EXTERNAL_HREF.test(href)) {
+      let next = index;
+      const group: ParagraphChild[] = [];
+      while (next < runs.length && runs[next]?.href === href) {
+        const current = runs[next] as ExportRun;
+        group.push(styled(current));
+        next += 1;
+      }
+      children.push(new ExternalHyperlink({ link: href, children: group }));
+      index = next;
+      continue;
+    }
+    if (href !== undefined && href.startsWith("#")) {
+      let target = href.slice(1);
+      try {
+        target = decodeURIComponent(target);
+      } catch {
+        target = "";
+      }
+      const bookmark = slugToBookmark.get(target);
+      if (bookmark !== undefined) {
+        let next = index;
+        const group: ParagraphChild[] = [];
+        while (next < runs.length && runs[next]?.href === href) {
+          group.push(styled(runs[next] as ExportRun));
+          next += 1;
+        }
+        children.push(new InternalHyperlink({ anchor: bookmark, children: group }));
+        index = next;
+        continue;
+      }
+    }
+    children.push(styled(run));
+    index += 1;
+  }
+  return children;
+};
 
 export async function renderDocx(markdownText: string): Promise<Uint8Array> {
+  const blocks = exportBlocks(markdownText);
+  const slugToBookmark = new Map<string, string>();
+  const usedBookmarks = new Set<string>();
+  const slugCounts = new Map<string, number>();
+  const headingSlugs = blocks.map((block) => {
+    if (block.kind !== "heading") return null;
+    const base = headingSlugOf(plainOf(block.runs)) || "section";
+    const count = slugCounts.get(base) ?? 0;
+    slugCounts.set(base, count + 1);
+    const slug = count === 0 ? base : `${base}-${count}`;
+    const bookmark = docxBookmarkName(slug, usedBookmarks);
+    slugToBookmark.set(slug, bookmark);
+    return bookmark;
+  });
   const children: (Paragraph | Table)[] = [];
-  for (const block of exportBlocks(markdownText)) {
+  for (const [blockIndex, block] of blocks.entries()) {
     switch (block.kind) {
-      case "heading":
-        children.push(new Paragraph({ heading: docxHeading(block.level), children: docxRuns(block.runs) }));
+      case "heading": {
+        const bookmark = headingSlugs[blockIndex] ?? null;
+        const runs = docxChildren(block.runs, slugToBookmark);
+        children.push(
+          new Paragraph({
+            heading: docxHeading(block.level),
+            children: bookmark === null ? runs : [new Bookmark({ id: bookmark, children: runs })],
+          }),
+        );
         break;
+      }
       case "paragraph":
         children.push(
           new Paragraph({
-            children: docxRuns(block.runs),
+            children: docxChildren(block.runs, slugToBookmark),
             ...(block.quote ? { indent: { left: 360 } } : {}),
           }),
         );
@@ -354,11 +521,11 @@ export async function renderDocx(markdownText: string): Promise<Uint8Array> {
         children.push(
           block.ordered
             ? new Paragraph({
-                children: [new TextRun({ text: `${block.index}. ` }), ...docxRuns(block.runs)],
+                children: [new TextRun({ text: `${block.index}. ` }), ...docxChildren(block.runs, slugToBookmark)],
                 indent: { left: 360 * (block.depth + 1) },
               })
             : new Paragraph({
-                children: docxRuns(block.runs),
+                children: docxChildren(block.runs, slugToBookmark),
                 bullet: { level: Math.min(block.depth, 4) },
               }),
         );
@@ -382,10 +549,18 @@ export async function renderDocx(markdownText: string): Promise<Uint8Array> {
         children.push(
           new Table({
             rows: block.rows.map(
-              (row) =>
+              (row, rowIndex) =>
                 new TableRow({
+                  ...(rowIndex === 0 ? { tableHeader: true } : {}),
                   children: row.map(
-                    (cells) => new TableCell({ children: [new Paragraph({ children: docxRuns(cells) })] }),
+                    (cells) =>
+                      new TableCell({
+                        children: [
+                          new Paragraph({
+                            children: docxChildren(cells, slugToBookmark, rowIndex === 0),
+                          }),
+                        ],
+                      }),
                   ),
                 }),
             ),
@@ -400,13 +575,6 @@ export async function renderDocx(markdownText: string): Promise<Uint8Array> {
   const document = new DocxDocument({ sections: [{ children }] });
   return new Uint8Array(await Packer.toBuffer(document));
 }
-
-const headingSlugOf = (text: string): string =>
-  text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "")
-    .replace(/\s+/g, "-");
 
 const plainInlineOf = (token: Token | undefined): string => {
   if (token === undefined) return "";
@@ -512,6 +680,7 @@ export async function renderDocumentExport(input: {
   text: string;
   format: DocumentExportFormat;
   title: string;
+  lang?: string;
   pdfRenderer?: DocumentPdfRenderer;
 }): Promise<Uint8Array> {
   const visible = withoutPendingBlocks(input.text);
@@ -521,7 +690,9 @@ export async function renderDocumentExport(input: {
     case "text":
       return new TextEncoder().encode(renderPlainText(visible));
     case "html":
-      return new TextEncoder().encode(renderHtml(visible, input.title));
+      return new TextEncoder().encode(
+        renderHtml(visible, input.title, input.lang === undefined ? {} : { lang: input.lang }),
+      );
     case "docx":
       return renderDocx(visible);
     case "pdf": {

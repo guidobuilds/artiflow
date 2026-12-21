@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
 import { serve } from "@hono/node-server";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
@@ -26,9 +28,12 @@ import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
+import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
+import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
 import { HtmlPdfError, type HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
+import { docxXml } from "./helpers/docx-inspect.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -556,6 +561,29 @@ test(
     assert.equal(legacyExport.text.includes("SECRET-NOTAS-TARGET"), false);
     assert.equal(legacyExport.text.includes(`#${notasNode}`), false, "downloads do not reveal the hidden target");
     assert.equal(legacyExport.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyExport.text.includes(mainDataUrl), true, "authorized image bytes are in the standalone HTML");
+    assert.equal(legacyExport.text.includes(notasDataUrl), false, "unauthorized tab image bytes never enter HTML");
+    assert.equal(legacyExport.text.includes(shaNotas), false, "no excluded tab digest appears in HTML export");
+    for (const format of ["markdown", "text"]) {
+      const shared = await read(`/api/share/${legacy.token}/export?format=${format}`);
+      assert.equal(shared.status, 200, `${format}: ${shared.text.slice(0, 120)}`);
+      assert.equal(shared.text.includes("Visible main content."), true, `${format} keeps the selected tab`);
+      assert.equal(shared.text.includes("SECRET-NOTAS-TARGET"), false, `${format} hides unauthorized tabs`);
+      assert.equal(shared.text.includes("SECRET-V2-PENDING"), false, `${format} hides pending reservations`);
+      assert.equal(shared.text.includes(notasNode), false, `${format} hides unauthorized reference targets`);
+    }
+    const legacyDocxResponse = await fetch(`${baseUrl}/api/share/${legacy.token}/export?format=docx`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    assert.equal(legacyDocxResponse.status, 200);
+    assert.equal(legacyDocxResponse.headers.get("cache-control"), "no-store");
+    const legacyDocx = docxXml(new Uint8Array(await legacyDocxResponse.arrayBuffer()));
+    assert.ok(legacyDocx.documentXml.includes("Visible main content."));
+    assert.equal(legacyDocx.documentXml.includes("SECRET-NOTAS-TARGET"), false);
+    assert.equal(legacyDocx.documentXml.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyDocx.documentXml.includes(notasNode), false);
+    assert.equal((await read(`/api/share/${legacy.token}/export?format=text&tab=notas`)).status, 404);
+    assert.equal((await read(`/api/share/${legacy.token}/export?format=docx&tab=notas`)).status, 404);
     printedHtml.length = 0;
     const legacyPdf = await read(`/api/share/${legacy.token}/export?format=pdf`);
     assert.equal(legacyPdf.status, 200);
@@ -592,13 +620,22 @@ test(
     assert.deepEqual((gen.json?.generation as { reservations?: unknown[] })?.reservations, []);
     assert.equal((gen.json?.generation as { currentIntent?: unknown })?.currentIntent, null);
 
-    const explicit = await createLink(artifactId, { tabs: ["main", "notas"] });
+    const explicit = await createLink(artifactId, { tabs: ["main", "notas"], downloads: true });
     const mainPage = await read(`/share/${explicit.token}`);
     assert.equal(mainPage.status, 200);
     assert.equal(mainPage.text.includes(`?tab=notas#${notasNode}`), true, "an authorized reference links across tabs");
     const notasPage = await read(`/share/${explicit.token}?tab=notas`);
     assert.equal(notasPage.status, 200);
     assert.equal(notasPage.text.includes("SECRET-NOTAS-TARGET"), true);
+    const explicitMainText = await read(`/api/share/${explicit.token}/export?format=text`);
+    assert.equal(explicitMainText.status, 200);
+    assert.equal(explicitMainText.text.includes("Visible main content."), true);
+    assert.equal(explicitMainText.text.includes("SECRET-NOTAS-TARGET"), false, "a tab export carries its own tab only");
+    const explicitNotasText = await read(`/api/share/${explicit.token}/export?format=text&tab=notas`);
+    assert.equal(explicitNotasText.status, 200);
+    assert.equal(explicitNotasText.text.includes("SECRET-NOTAS-TARGET"), true);
+    assert.equal(explicitNotasText.text.includes("Visible main content."), false);
+    assert.equal((await read(`/api/share/${explicit.token}/export?format=docx&tab=other`)).status, 404);
     const notasAsset = await read(`/artifact/${artifactId}/asset/${shaNotas}?token=${explicit.token}`);
     assert.equal(notasAsset.status, 200);
     const reduced = await patchLink(artifactId, explicit.id, { tabs: ["main"] });
@@ -718,6 +755,96 @@ test(
     assert.equal((await read(`/share/${link.token}?tab=main`)).status, 404);
     assert.equal((await read(`/share/${link.token}?tab=notas`)).status, 200);
     await reader.cancel().catch(() => undefined);
+  },
+);
+
+test(
+  "MCP document_export embeds only authorized images in HTML and PDF",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const mainNode = node(40);
+    const authorizedImageNode = node(41);
+    const excludedImageNode = node(42);
+    const pendingNode = node(43);
+    await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "MCP export images",
+      state: stateOf([paragraph(mainNode, [textNode("Initial content.")])]),
+      position: 0,
+    });
+    const authorizedPng = pngBytes(5);
+    const excludedPng = pngBytes(6);
+    const authorizedDataUrl = `data:image/png;base64,${Buffer.from(authorizedPng).toString("base64")}`;
+    const excludedDataUrl = `data:image/png;base64,${Buffer.from(excludedPng).toString("base64")}`;
+    const shaAuthorized = await seedPng(artifactId, 5);
+    const otherArtifactId = randomUUID();
+    await insertV2Revision({
+      artifactId: otherArtifactId,
+      tabId: "main",
+      title: "Other export images",
+      state: stateOf([paragraph(node(50), [textNode("Other content.")])]),
+      position: 0,
+    });
+    const shaExcluded = await seedPng(otherArtifactId, 6);
+    assert.notEqual(shaAuthorized, shaExcluded, "the two image fixtures are distinct");
+    await seedV2Draft(
+      artifactId,
+      "main",
+      stateOf([
+        heading(node(44), 1, "MCP export images"),
+        paragraph(mainNode, [textNode("Visible MCP content.")]),
+        image(authorizedImageNode, shaAuthorized, "Authorized image"),
+        image(excludedImageNode, shaExcluded, "Excluded image"),
+        paragraph(pendingNode, [textNode("[!pending] SECRET-MCP-PENDING")]),
+      ]),
+    );
+    const tools = createArtifactTools({
+      backend: createMcpBackend(database, store),
+      database,
+      store,
+      publicOrigin: ORIGIN,
+      requireScope: "artifacts:write",
+      readScope: "artifacts:read",
+      printClient: fakePrinter,
+    });
+    const server = tools({ userId: owner.userId, scopes: ["artifacts:read"] });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "e5-mcp-export", version: "0.1.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const exportOf = async (args: Record<string, unknown>) => {
+        const result = (await client.callTool({ name: "document_export", arguments: args })) as {
+          isError?: boolean;
+          content?: { text?: string }[];
+        };
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        const payload = JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, unknown>;
+        return new TextDecoder().decode(Buffer.from(String(payload.bytesBase64), "base64"));
+      };
+      const html = await exportOf({ artifactId, tabId: "main", format: "html" });
+      assert.ok(html.includes("Visible MCP content."));
+      assert.ok(html.includes('data-image-state="authorized"'), "the authorized image is embedded");
+      assert.ok(html.includes(authorizedDataUrl), "the authorized image bytes become a data URL");
+      assert.equal(html.includes(excludedDataUrl), false, "an image owned by another artifact never leaks");
+      assert.equal(html.includes(shaExcluded), false, "the excluded digest never appears");
+      assert.ok(html.includes('data-image-state="unavailable"'), "the excluded image is a placeholder");
+      assert.equal(html.includes("SECRET-MCP-PENDING"), false, "pending blocks stay out of MCP exports");
+
+      const selected = await exportOf({ artifactId, tabId: "main", format: "html", selection: [mainNode] });
+      assert.ok(selected.includes("Visible MCP content."));
+      assert.equal(selected.includes(authorizedDataUrl), false, "a selection only embeds its own images");
+
+      printedHtml.length = 0;
+      const pdf = await exportOf({ artifactId, tabId: "main", format: "pdf" });
+      const pdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+      assert.ok(pdf.includes("%PDF"));
+      assert.ok(pdfHtml.includes(authorizedDataUrl), "MCP PDF embeds the authorized image");
+      assert.equal(pdfHtml.includes(excludedDataUrl), false, "MCP PDF omits the excluded image");
+    } finally {
+      await client.close();
+    }
   },
 );
 

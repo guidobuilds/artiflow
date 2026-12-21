@@ -30,6 +30,8 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-doc-v2-history-filters` narrows the Docs v2 history by **History type**, **History tab**, **History channel** and **Search history**.
 - `editor-doc-v2-granular-restore` restores a Docs v2 version at document, tab, block, section or cell scope as a new automatic version while keeping compatible later edits, comments anchored to surviving content, current permissions and current protections; expired protections are not restored and there is no visual comparison.
 - `editor-doc-v2-protection-history` records protect and unprotect changes with the authenticated user, channel, time, tab, block and action.
+- `editor-export-formats` offers Markdown, Word, standalone HTML, plain text and PDF from the title menu for the current tab.
+- `library-import-document` imports Markdown, TXT, sanitized HTML or CSV into a new Doc from the library **New** menu.
 
 ## How to get to it (user POV)
 
@@ -140,6 +142,13 @@ Preconditions:
   actor and channel; changing protection from the block actions menu or the protection route logs the
   event.
 - **Docs v2 suggestions and grouped review.** With the instance started and `ARTIFLOW_DOC_V2_NEW_DOCS=1`, run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` and resolve `Synthetic Docs v2` with `node scripts/verify-dashboard.mjs id "Synthetic Docs v2"`. Create a text suggestion on the second paragraph with `node scripts/verify-dashboard.mjs mcp call document_v2_suggest --args '{"artifactId":"<Synthetic Docs v2 id>","tabId":"main","intervention":"verify-d5","ops":[{"op":"replace_range","target":{"nodeId":"n_00000000000000000000000000000002"},"start":0,"end":9,"content":[{"type":"text","text":"Revised"}]}]}'`. Run `node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs v2 id>` and `node scripts/verify-dashboard.mjs click --role button --name "Show suggestions"`. Wait for `[data-doc-v2-suggestions]`: the panel shows `Revised paragraph for Docs v2 verification.` as Proposed, `Synthetic paragraph for Docs v2 verification.` as Original and the author as `e2e owner (MCP)`. Choose `Intervention` in `Group suggestions by`, click `button "Accept group Intervention verify-d5"`, and the editor paragraph becomes `Revised paragraph for Docs v2 verification.`; a reload keeps it and `mcp call document_v2_suggestions` with `status` `accepted` lists the suggestion. Capture `node scripts/verify-dashboard.mjs aria doc-v2-suggestions-open` and `node scripts/verify-dashboard.mjs shot doc-v2-suggestions-open`. Re-run `seed-doc-v2-fixture.mjs` to restore the fixture.
+- **Docs v2 export formats.** Open a Docs v2 document, click its title menu, choose `Export` and
+  confirm the submenu lists `Markdown`, `Word document (.docx)`, `HTML document (.html)`,
+  `Plain text (.txt)` and `PDF`; fetch `/api/artifacts/<id>/export?format=html&tabId=main` and confirm
+  the standalone HTML opens offline with embedded styles and no external asset reference.
+- **Library import.** In the library choose `New` and confirm `Import document` is offered. Dispatch a
+  `.md` or `.csv` file through the hidden `Import document file` input with `eval`, and confirm the
+  browser opens `/edit/<new id>` with the imported text or table and the library lists the new Doc.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 

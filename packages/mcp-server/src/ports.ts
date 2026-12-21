@@ -345,6 +345,8 @@ export type McpDocumentSource = {
   seq: number;
   text: string;
   tabId?: string;
+  formatVersion?: 1 | 2;
+  docV2?: DocV2State;
 };
 export type McpDocumentApplyInput = {
   artifactId: string;

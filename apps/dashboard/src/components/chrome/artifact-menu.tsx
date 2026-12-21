@@ -13,9 +13,11 @@ import { EXPORT_OFFERINGS, type ExportFormat } from "@/viewer-tabs.ts";
 export const blockedReasonOf = (control: ControlState): string | undefined =>
   control.kind === "blocked" ? control.reason : undefined;
 
-const EXPORT_ICONS: Record<ExportFormat, "markdown" | "doc" | "ext"> = {
+const EXPORT_ICONS: Record<ExportFormat, "markdown" | "doc" | "html" | "text" | "ext"> = {
   markdown: "markdown",
   docx: "doc",
+  html: "html",
+  text: "text",
   pdf: "ext",
 };
 

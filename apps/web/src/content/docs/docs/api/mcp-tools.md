@@ -1129,7 +1129,7 @@ snapshot, so the viewer and a public link serve the edits immediately. A draft w
 
 ### `document_export`: download the document as a file
 
-Input `{ artifactId, tabId?, format }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`.
+Input `{ artifactId, tabId?, format, selection? }`, where `format` is `markdown`, `text`, `html`, `docx` or `pdf`, and `selection` optionally names the draft nodes or block ids to export.
 The reply carries the file itself, base64 encoded, with the name, the mime type and the digest of those
 exact bytes:
 
@@ -1155,13 +1155,17 @@ exact bytes:
 | `pdf`      | `application/pdf`                                                         | `.pdf`           |
 
 The draft is exported as it stands, so the reply always reflects the current sequence and needs no
-`baseSeq`. The one thing left out is an **unresolved pending block**: a section created from an outline or
-pending reservation is a placeholder, not content, so `> [!pending] …` and the blank line after it are dropped
-from every format. `markdown` is therefore the stored text minus those blocks, and the other four render
-that same markdown: `text` as plain text, `html` as one self-contained document whose styles are
-embedded and which references no external asset, `docx` and `pdf` drawing headings, paragraphs, bullet
-and ordered lists, code blocks, blockquotes and tables. A document whose pending blocks are all resolved
-exports byte-for-byte the draft text in `markdown`.
+`baseSeq`. Both format 1 and format 2 drafts export; a format 2 draft uses its shared reading model, so
+tables, links, images and specialized blocks render from the structured tree. The one thing left out is
+an **unresolved pending block**: a section created from an outline or pending reservation is a
+placeholder, not content, so pending markers and the blank line after them are dropped from every
+format. `markdown` is therefore the draft projection minus those blocks, and the other four render it:
+`text` as readable plain text with tables and link addresses, `html` as one self-contained document
+whose styles are embedded and which references no external asset (authorized images become data URLs;
+missing images show a placeholder without their digest), `docx` with native Word tables and hyperlinks,
+and `pdf` from the same printable renderer. Private comments, suggestions, reservation notes and
+unauthorized tabs never enter the file. A document whose pending blocks are all resolved exports
+byte-for-byte the draft text in `markdown` (format 1).
 
 `notes` is reserved and always empty today. The rendered file is capped at the artifact cap, **16 MiB**;
 anything bigger is `too_large` with `maxBytes` and `observedBytes`, because a tool reply is not a place

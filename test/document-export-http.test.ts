@@ -272,7 +272,14 @@ const V2_EXPORT_DOC = JSON.stringify({
   },
 });
 
-test("a v2 revision renders html and pdf from the shared reader and refuses other formats typed", async () => {
+test("a v2 revision renders every exchange format from the shared reading model", async () => {
+  const expectedMime: Record<string, string> = {
+    markdown: "text/markdown; charset=utf-8",
+    text: "text/plain; charset=utf-8",
+    html: "text/html; charset=utf-8",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    pdf: "application/pdf",
+  };
   for (const format of ["markdown", "text", "html", "docx", "pdf"]) {
     const scoped = world({ mainFormatVersion: 2, mainBody: V2_EXPORT_DOC });
     const bytesBefore = Buffer.from(
@@ -280,34 +287,27 @@ test("a v2 revision renders html and pdf from the shared reader and refuses othe
     );
     printedHtml.length = 0;
     const response = await exportOf(scoped, `?format=${format}`);
-    if (format === "html") {
-      assert.equal(response.status, 200);
-      assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
-      assert.equal(response.headers.get("cache-control"), "no-store");
-      assert.match(response.headers.get("content-disposition") ?? "", /name="release-notes\.html"/i);
-      const html = await response.text();
-      assert.ok(html.startsWith("<!doctype html>"));
-      assert.match(html, /<article class="docv2" data-format-version="2"/);
-      assert.match(html, /Documento v2/);
-      assert.match(html, /@media print/);
-    } else if (format === "pdf") {
-      assert.equal(response.status, 200, await response.clone().text());
-      assert.equal(response.headers.get("content-type"), "application/pdf");
-      assert.equal(response.headers.get("cache-control"), "no-store");
-      assert.match(response.headers.get("content-disposition") ?? "", /name="release-notes\.pdf"/i);
-      assert.equal((await bodyBytes(response)).subarray(0, 4).toString("latin1"), "%PDF");
+    assert.equal(response.status, 200, `${format}: ${await response.clone().text()}`);
+    assert.equal(response.headers.get("content-type"), expectedMime[format]);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const bytes = await bodyBytes(response);
+    if (format === "pdf") {
+      assert.equal(bytes.subarray(0, 4).toString("latin1"), "%PDF");
       const html = printedHtml[0] ?? "";
       assert.match(html, /<article class="docv2" data-format-version="2"/);
       assert.match(html, /<body class="docv2-page">/);
       assert.match(html, /Documento v2/);
+    } else if (format === "docx") {
+      assert.equal(bytes.subarray(0, 2).toString("latin1"), "PK");
     } else {
-      assert.equal(response.status, 409, format);
-      assert.deepEqual(await response.json(), {
-        error: "version_mismatch",
-        expectedFormatVersion: 1,
-        actualFormatVersion: 2,
-        format,
-      });
+      const body = bytes.toString("utf8");
+      assert.match(body, /Documento v2/);
+      if (format === "html") {
+        assert.ok(body.startsWith("<!doctype html>"));
+        assert.match(body, /<article class="docv2" data-format-version="2"/);
+        assert.match(body, /@media print/);
+        assert.match(body, /<html lang="en">/);
+      }
     }
     assert.deepEqual(
       Buffer.from(scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array()),
@@ -316,19 +316,20 @@ test("a v2 revision renders html and pdf from the shared reader and refuses othe
   }
   const tabbed = world({ tabFormatVersion: 2, tabBody: V2_EXPORT_DOC });
   const tabResponse = await exportOf(tabbed, "?format=markdown&tabId=notes");
-  assert.equal(tabResponse.status, 409);
-  assert.deepEqual(await tabResponse.json(), {
-    error: "version_mismatch",
-    expectedFormatVersion: 1,
-    actualFormatVersion: 2,
-    format: "markdown",
-  });
+  assert.equal(tabResponse.status, 200);
+  assert.match(await tabResponse.text(), /Documento v2/);
   printedHtml.length = 0;
   const tabPdf = await exportOf(tabbed, "?format=pdf&tabId=notes");
   assert.equal(tabPdf.status, 200);
   const tabHtml = printedHtml[printedHtml.length - 1] ?? "";
   assert.match(tabHtml, /Documento v2/);
   assert.equal(tabHtml.includes("Ship the export"), false, "a tab PDF never includes another tab");
+  const langResponse = await exportOf(
+    world({ mainFormatVersion: 2, mainBody: V2_EXPORT_DOC }),
+    "?format=html&lang=es-ES",
+  );
+  assert.equal(langResponse.status, 200);
+  assert.match(await langResponse.text(), /<html lang="es-ES">/);
 });
 
 test("v2 pdf export materializes only deliverable assets and leaves others unavailable", async () => {

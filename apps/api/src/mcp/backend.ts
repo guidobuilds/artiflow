@@ -59,6 +59,7 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
+import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
 import { createDocV2ReadPort } from "../domain/documents/doc-v2-tool-transport.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
@@ -435,11 +436,16 @@ export function createMcpBackend(
         };
       if ("doc" in opened.value)
         return {
-          ok: false,
-          kind: "validation",
-          reason: "version_mismatch",
-          expectedFormatVersion: 1,
-          actualFormatVersion: 2,
+          ok: true,
+          value: {
+            artifactId,
+            title: titled.title ?? null,
+            kind: described.value.kind,
+            seq: opened.value.seq,
+            text: projectMarkdown(opened.value.doc).markdown,
+            formatVersion: 2,
+            docV2: opened.value.doc,
+          },
         };
       return {
         ok: true,

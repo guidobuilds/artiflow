@@ -41,7 +41,7 @@ or picking before leaving.
 
 The top bar carries the back link, the title menu, the status button, the version button, the people
 who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to
-the owner, **Copy link to this artifact**, **Export** with the Markdown, Word and PDF formats,
+the owner, **Copy link to this artifact**, **Export** with the Markdown, Word, HTML, text and PDF formats,
 **Reload**, **Shortcuts** and **Delete**. The version button reads `v1`,
 `v2` and so on and toggles the history panel; a previous version opens read-only and the version button
 turns to **Viewing version N. Open the history** with **Back to the current version** beside it.
@@ -119,9 +119,12 @@ invitation cannot comment, so that reader sees the document without the comment 
 older version appends it as a new revision, so earlier versions stay in the list.
 
 **Export** in the title menu downloads the version you are looking at as **Markdown**, a **Word
-document (.docx)** or a **PDF**. The draft is exported as it stands, so nothing has to be published first, and an unresolved
+document (.docx)**, a standalone **HTML document**, **plain text** or a **PDF**. Word keeps native
+tables and links, HTML opens offline with styles embedded, and text keeps tables and link addresses
+readable. The draft is exported as it stands, so nothing has to be published first, and an unresolved
 pending section is left out of the file. The filename comes from the artifact title, lowercased and
-reduced to letters, digits and single hyphens.
+reduced to letters, digits and single hyphens. **Import document** in the library creates a new Doc
+from Markdown, TXT, sanitized HTML or CSV; DOCX/PDF import and native backup remain deferred.
 
 ## What it does not do yet
 
@@ -129,11 +132,13 @@ reduced to letters, digits and single hyphens.
 - **No remote assets.** A remote image or web font renders as missing.
 - **No page layout.** A Doc is one column of prose; use a Page for a designed screen.
 - **No editor for suggestions.** You review and decide proposals here; an agent writes them.
+- **No DOCX/PDF import or native backup yet.** Import accepts Markdown, plain text, sanitized HTML
+  and CSV; other formats are refused for now.
 - **No per-section access.** Sharing covers the whole document and all of its tabs.
 
 ## Related
 
 - [Edit a document in the browser](/docs/guides/edit-document/) covers autosave, live sessions and
   conflicts step by step.
-- [Export a document](/docs/guides/export/) covers the three download formats.
+- [Export a document](/docs/guides/export/) covers the download formats and file import.
 - [Pages](/docs/artifacts/pages/) are the type for a single visual screen.
