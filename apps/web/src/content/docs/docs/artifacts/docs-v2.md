@@ -118,8 +118,9 @@ image after it is placed. An image can come from three sources:
    non-raster response or a response over 2 MiB is refused.
 3. **Authorized asset**: reuse an asset already stored for the artifact.
 
-The image node keeps `alt`, `caption`, `width` (32 to 8,192 pixels), `alignment` (`left`, `center` or
-`right`), and an optional safe `link`. The resize handle adjusts the width, **Copy image link** copies
+The image node keeps `alt`, `caption`, `width` (an integer from 1 to 8,192 pixels; the editor's resize
+handle and width field clamp to 32 to 8,192), `alignment` (`left`, `center` or `right`), and an
+optional safe `link`. The resize handle adjusts the width, **Copy image link** copies
 the artifact asset address, **Download image** saves the stored bytes, and **Replace image** keeps the
 node's settings. A missing or unauthorized asset renders as an unavailable placeholder with its alt
 text; an export never prints its digest. Public links and downloads serve only assets referenced by

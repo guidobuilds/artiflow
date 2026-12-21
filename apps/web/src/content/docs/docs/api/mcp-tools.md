@@ -585,10 +585,12 @@ and is refused on other kinds.
 | quote  | non-empty, at most 2000 Unicode characters, must match the current source                  |
 | anchor | legacy Markdown: safe integers ≥ 1 inside the document; on one line, a non-empty selection |
 
-Refusals: `validation` with `body_required`, `quote_required` or `invalid_anchor`; `too_large` with
-`comment_body_exceeds_cap` / `comment_quote_exceeds_cap` and `{ maxCharacters }`; `anchor_mismatch`
-when the quote no longer matches; `unsupported_anchor_kind` when the artifact kind does not accept the
-anchor; `not_found`, `gone` and `wrong_kind` for the document itself.
+Refusals: `validation` with `body_required` or `invalid_anchor`; a missing or malformed anchor,
+including an empty legacy quote or a malformed `doc-v2` quote (`doc_v2_quote_required`), is refused
+by the declared anchor schema before the handler runs; `too_large` with `comment_body_exceeds_cap`
+/ `comment_quote_exceeds_cap` and `{ maxCharacters }`; `anchor_mismatch` when the quote no longer
+matches; `unsupported_anchor_kind` when the artifact kind does not accept the anchor; `not_found`,
+`gone` and `wrong_kind` for the document itself.
 
 ### `artifact_reply_comment`
 
@@ -1936,41 +1938,41 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 
 ## Limits
 
-| Limit                                     | Value                                                                        |
-| ----------------------------------------- | ---------------------------------------------------------------------------- |
-| One `artifact_write` call                 | 1,048,576 decoded bytes (1024 KiB)                                           |
-| Largest artifact                          | 16,777,216 bytes (16 MiB)                                                    |
-| Largest staged chunk                      | 1,048,576 decoded bytes, indices `0`–`15`                                    |
-| `contentBase64` length                    | at most 1,398,104 characters                                                 |
-| Staging TTL                               | 60 minutes from upload creation                                              |
-| Operations per `artifact_edit_lines` call | 50                                                                           |
-| One `document_create` call                | 1,048,576 decoded bytes                                                      |
-| One `document_create` outline             | 20 sections, each intent 1–200 characters on one line                        |
-| One `document_read` window                | 20 blocks or 200 lines, and 65,536 bytes                                     |
-| One `document_query` reply                | 50 matches                                                                   |
-| Changes per `document_diff` reply         | 200                                                                          |
-| Operations per `document_apply` call      | 50                                                                           |
-| One `document_v2_read` window             | 50 entries or blocks, and 65,536 bytes (262,144 bytes of projected Markdown) |
-| Docs v2 document                          | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes                |
-| One Docs v2 table                         | 500 rows, 32 columns, 64 tables per document                                 |
-| One Docs v2 formula                       | 512 characters, 128 tokens, 32 nested levels                                 |
-| One Docs v2 code or Mermaid source        | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8         |
-| One Docs v2 math source                   | 8,192 bytes, 32 nested levels, 512 nodes                                     |
-| Docs v2 images                            | 256 per document, each asset 2,097,152 bytes, width 32 to 8,192 pixels       |
-| Operations per Docs v2 apply or suggest   | 50                                                                           |
-| Operations per `document_suggest` call    | 50                                                                           |
-| Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one   |
-| Scene revision                            | one per `scene_apply` batch, published when the batch applies                |
-| One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                           |
-| One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                            |
-| Operations per `scene_apply` call         | 50                                                                           |
-| Tokens per design system                  | 60                                                                           |
-| Components per design system              | 24                                                                           |
-| Element presets per component             | 20                                                                           |
-| Components bound to one artboard          | 8                                                                            |
-| One `asset_upload` payload                | 1,569,792 raw bytes (2,093,056 base64 characters)                            |
-| Comment body / quote                      | 4000 / 2000 Unicode characters                                               |
-| MCP request body                          | 2 MiB                                                                        |
+| Limit                                     | Value                                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| One `artifact_write` call                 | 1,048,576 decoded bytes (1024 KiB)                                                                |
+| Largest artifact                          | 16,777,216 bytes (16 MiB)                                                                         |
+| Largest staged chunk                      | 1,048,576 decoded bytes, indices `0`–`15`                                                         |
+| `contentBase64` length                    | at most 1,398,104 characters                                                                      |
+| Staging TTL                               | 60 minutes from upload creation                                                                   |
+| Operations per `artifact_edit_lines` call | 50                                                                                                |
+| One `document_create` call                | 1,048,576 decoded bytes                                                                           |
+| One `document_create` outline             | 20 sections, each intent 1–200 characters on one line                                             |
+| One `document_read` window                | 20 blocks or 200 lines, and 65,536 bytes                                                          |
+| One `document_query` reply                | 50 matches                                                                                        |
+| Changes per `document_diff` reply         | 200                                                                                               |
+| Operations per `document_apply` call      | 50                                                                                                |
+| One `document_v2_read` window             | 50 entries or blocks, and 65,536 bytes (262,144 bytes of projected Markdown)                      |
+| Docs v2 document                          | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes                                     |
+| One Docs v2 table                         | 500 rows, 32 columns, 64 tables per document                                                      |
+| One Docs v2 formula                       | 512 characters, 128 tokens, 32 nested levels                                                      |
+| One Docs v2 code or Mermaid source        | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8                              |
+| One Docs v2 math source                   | 8,192 bytes, 32 nested levels, 512 nodes                                                          |
+| Docs v2 images                            | 256 per document, each asset 2,097,152 bytes, width 1 to 8,192 pixels (editor clamps 32 to 8,192) |
+| Operations per Docs v2 apply or suggest   | 50                                                                                                |
+| Operations per `document_suggest` call    | 50                                                                                                |
+| Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one                        |
+| Scene revision                            | one per `scene_apply` batch, published when the batch applies                                     |
+| One `document_export` reply               | 16,777,216 rendered bytes (16 MiB)                                                                |
+| One `scene_read` window                   | 200 nodes or 65,536 bytes of frame or canvas JSON                                                 |
+| Operations per `scene_apply` call         | 50                                                                                                |
+| Tokens per design system                  | 60                                                                                                |
+| Components per design system              | 24                                                                                                |
+| Element presets per component             | 20                                                                                                |
+| Components bound to one artboard          | 8                                                                                                 |
+| One `asset_upload` payload                | 1,569,792 raw bytes (2,093,056 base64 characters)                                                 |
+| Comment body / quote                      | 4000 / 2000 Unicode characters                                                                    |
+| MCP request body                          | 2 MiB                                                                                             |
 
 The single-call cap and the artifact cap are different limits on purpose:
 `artifact_write` keeps one tool argument bounded to a single chunk, while an artifact itself may
