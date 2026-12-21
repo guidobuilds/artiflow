@@ -110,7 +110,7 @@ const seedV2Artifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -150,7 +150,7 @@ const seedV2PublicArtifact = async (
   driver.seed(storageKey, bytes, "application/json");
   await pool.query(
     `insert into artifacts ("id", "ownerId", "title", "kind", "observedSizeBytes", "publishedSeq")
-     values ($1, $2, $3, 'markdown', $4, 1)`,
+     values ($1, $2, $3, 'doc', $4, 1)`,
     [artifactId, input.ownerId, input.title, bytes.length],
   );
   await pool.query(
@@ -234,6 +234,7 @@ const startHarness = async (): Promise<Harness> => {
       process.execPath,
       [
         path.join(ROOT, "node_modules/vite/bin/vite.js"),
+        "--bypass-lock",
         "--config",
         "apps/dashboard/vite.config.ts",
         "--port",
@@ -335,41 +336,28 @@ const api = async (uiUrl: string, cookie: string, pathname: string, init: Reques
   return text === "" ? null : JSON.parse(text);
 };
 
-const seedV1Document = async (input: {
-  uiUrl: string;
-  cookie: string;
-  text: string;
-  comment?: { quotedText: string; body: string };
-}): Promise<string> => {
-  const created = (await api(input.uiUrl, input.cookie, "/api/artifacts/new", {
-    method: "POST",
-    body: JSON.stringify({ kind: "doc" }),
-  })) as { artifactId: string; revisionId: string };
-  const saved = (await api(input.uiUrl, input.cookie, `/api/artifacts/${created.artifactId}/document`, {
-    method: "PUT",
-    body: JSON.stringify({ text: input.text, expectedSeq: 0 }),
-  })) as { revisionId?: string; revisionNumber?: number };
-  if (input.comment !== undefined) {
-    const view = (await api(input.uiUrl, input.cookie, `/api/artifacts/${created.artifactId}/document-view`)) as {
-      blocks: Array<{ id: string; kind: string; text: string }>;
-    };
-    const block = view.blocks.find(
-      (entry) => entry.kind === "paragraph" && entry.text.includes(input.comment!.quotedText),
-    );
-    assert.ok(block, "the seeded paragraph for the comment exists");
-    const offset = block.text.indexOf(input.comment.quotedText);
-    assert.ok(offset >= 0);
-    const revisionId = typeof saved.revisionId === "string" ? saved.revisionId : created.revisionId;
-    await api(input.uiUrl, input.cookie, `/api/artifacts/${created.artifactId}/comments`, {
-      method: "POST",
-      body: JSON.stringify({
-        anchor: { kind: "block", blockId: block.id, offset, quotedText: input.comment.quotedText },
-        body: input.comment.body,
-        expectedRevisionId: revisionId,
-      }),
-    });
-  }
-  return created.artifactId;
+const linkHrefsOf = (value: unknown): string[] => {
+  const found: string[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (node === null || typeof node !== "object") return;
+    const record = node as Record<string, unknown>;
+    if (record.type === "link" && typeof record.attrs === "object" && record.attrs !== null) {
+      const href = (record.attrs as { href?: unknown }).href;
+      if (typeof href === "string") found.push(href);
+    }
+    Object.values(record).forEach(visit);
+  };
+  visit(value);
+  return found;
+};
+
+const switchMode = async (page: Page, target: "Editing" | "Suggesting" | "Viewing"): Promise<void> => {
+  await page.getByRole("button", { name: /^Mode: / }).click();
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${target}\\b`) }).click();
 };
 
 const writeClipboardAndPaste = async (page: Page, text: string): Promise<void> => {
@@ -399,7 +387,7 @@ const noPopupAfter = async (page: Page, action: () => Promise<void>): Promise<vo
 const waitSavedText = async (page: Page, expected: string, timeout = 12_000): Promise<void> => {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    if ((await page.locator(".markdown-editor").innerText()).includes(expected)) return;
+    if ((await page.locator(".doc-editor-content").innerText()).includes(expected)) return;
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
   throw new Error(`editor text never contained ${JSON.stringify(expected)}`);
@@ -414,10 +402,34 @@ test(
     try {
       const account = await seedTrustedAccount(harness.database, { name: "C2 Paste Owner" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
-      const artifactId = await seedV1Document({
-        uiUrl: harness.uiUrl,
-        cookie,
-        text: "# Pegado\n\n## Destino\n\nPega aquí",
+      const artifactId = await seedV2Artifact(harness.database.pool, {
+        ownerId: account.userId,
+        title: "C2 Paste doc",
+        state: okState({
+          formatVersion: 2,
+          kind: "doc",
+          doc: {
+            type: "doc",
+            attrs: { schemaVersion: 1 },
+            content: [
+              {
+                type: "heading",
+                attrs: { nodeId: nodeIdOf(1), level: 1 },
+                content: [{ type: "text", text: "Pegado" }],
+              },
+              {
+                type: "heading",
+                attrs: { nodeId: nodeIdOf(2), level: 2 },
+                content: [{ type: "text", text: "Destino" }],
+              },
+              {
+                type: "paragraph",
+                attrs: { nodeId: nodeIdOf(3) },
+                content: [{ type: "text", text: "Pega aquí" }],
+              },
+            ],
+          },
+        }),
       });
       const { context, page } = await openPage({
         browser,
@@ -427,19 +439,26 @@ test(
         installClipboardPermission: true,
       });
       try {
-        await page.waitForSelector(".markdown-editor", { timeout: 15_000 });
-        const target = page.locator(".markdown-editor p", { hasText: "Pega aquí" }).last();
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="doc-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        const target = page.locator(".doc-editor-content p", { hasText: "Pega aquí" }).last();
         await target.click();
         await page.keyboard.press("End");
         await writeClipboardAndPaste(
           page,
           "[interno](#destino) y [externo](https://example.com) y `[codigo](#destino)` y [malo](javascript:alert(1))",
         );
-        await page.waitForFunction(() => document.querySelectorAll(".markdown-editor a[href]").length >= 2, null, {
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content a[href]").length >= 2, null, {
           timeout: 6000,
         });
         const links = await page.evaluate(() =>
-          Array.from(document.querySelectorAll(".markdown-editor a[href]")).map((anchor) => ({
+          Array.from(document.querySelectorAll(".doc-editor-content a[href]")).map((anchor) => ({
             text: anchor.textContent,
             href: anchor.getAttribute("href"),
             target: anchor.getAttribute("target"),
@@ -458,12 +477,12 @@ test(
           links.every((link) => link.target === "_blank" && (link.rel ?? "").includes("noopener")),
           true,
         );
-        const pasted = await page.locator(".markdown-editor").innerText();
+        const pasted = await page.locator(".doc-editor-content").innerText();
         assert.equal(pasted.includes("[interno]"), false, "the Markdown source is not stored literally");
         assert.equal(pasted.includes("[externo]"), false, "the external Markdown source is not stored literally");
         assert.equal(pasted.includes("[codigo](#destino)"), true, "a Markdown link inside code stays literal");
-        assert.equal(await page.locator(".markdown-editor code", { hasText: "[codigo](#destino)" }).count(), 1);
-        assert.equal(await page.locator(".markdown-editor a", { hasText: "codigo" }).count(), 0);
+        assert.equal(await page.locator(".doc-editor-content code", { hasText: "[codigo](#destino)" }).count(), 1);
+        assert.equal(await page.locator(".doc-editor-content a", { hasText: "codigo" }).count(), 0);
         assert.equal(pasted.includes("[malo](javascript:alert(1))"), true, "an unsafe URL stays literal");
         assert.equal(
           links.some((link) => (link.href ?? "").toLowerCase().startsWith("javascript:")),
@@ -471,36 +490,42 @@ test(
           "unsafe schemes never become links",
         );
         await page.keyboard.press(`${MODIFIER}+z`);
-        await page.waitForFunction(() => document.querySelectorAll(".markdown-editor a[href]").length === 0, null, {
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content a[href]").length === 0, null, {
           timeout: 5000,
         });
         assert.equal(
-          (await page.locator(".markdown-editor").innerText()).includes("[interno](#destino)"),
+          (await page.locator(".doc-editor-content").innerText()).includes("[interno](#destino)"),
           false,
           "one undo removes the whole pasted block",
         );
         assert.equal(
-          (await page.locator(".markdown-editor").innerText()).includes("[codigo](#destino)"),
+          (await page.locator(".doc-editor-content").innerText()).includes("[codigo](#destino)"),
           false,
           "one undo removes the literal code part too",
         );
         await page.keyboard.press(`${MODIFIER}+Shift+z`);
-        await page.waitForFunction(() => document.querySelectorAll(".markdown-editor a[href]").length >= 2, null, {
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content a[href]").length >= 2, null, {
           timeout: 5000,
         });
         const deadline = Date.now() + 10_000;
+        let persisted = false;
         while (Date.now() < deadline) {
-          const document = (await api(harness.uiUrl, cookie, `/api/artifacts/${artifactId}/document`)) as {
-            text?: string;
+          const payload = (await api(harness.uiUrl, cookie, `/api/artifacts/${artifactId}/document`)) as {
+            doc?: unknown;
           };
-          if (typeof document.text === "string" && document.text.includes("[interno](#destino)")) break;
+          const hrefs = linkHrefsOf(payload.doc);
+          if (hrefs.includes("#destino") && hrefs.includes("https://example.com")) {
+            persisted = true;
+            break;
+          }
           await new Promise((resolve) => setTimeout(resolve, 200));
         }
+        assert.equal(persisted, true, "the structured draft persists both link marks");
         await page.reload({ waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".markdown-editor a[href]", { timeout: 15_000 });
+        await page.waitForSelector(".doc-editor-content a[href]", { timeout: 15_000 });
         await waitSavedText(page, "externo");
         const reloaded = await page.evaluate(() =>
-          Array.from(document.querySelectorAll(".markdown-editor a[href]")).map((anchor) => [
+          Array.from(document.querySelectorAll(".doc-editor-content a[href]")).map((anchor) => [
             anchor.textContent,
             anchor.getAttribute("href"),
           ]),
@@ -528,11 +553,82 @@ test(
     try {
       const account = await seedTrustedAccount(harness.database, { name: "C2 Link Owner" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
-      const artifactId = await seedV1Document({
-        uiUrl: harness.uiUrl,
-        cookie,
-        text: "# Enlaces\n\nPega [External](https://example.com) y [Docs](https://example.com/docs) aquí.\n\nTambién [Jump](#destino) y [Unsafe](javascript:alert(1)).\n\n## Destino\n\nFinal del documento.",
-        comment: { quotedText: "External", body: "Seed thread for link marker" },
+      const artifactId = await seedV2Artifact(harness.database.pool, {
+        ownerId: account.userId,
+        title: "C2 Link doc",
+        state: okState({
+          formatVersion: 2,
+          kind: "doc",
+          doc: {
+            type: "doc",
+            attrs: { schemaVersion: 1 },
+            content: [
+              {
+                type: "heading",
+                attrs: { nodeId: nodeIdOf(1), level: 1 },
+                content: [{ type: "text", text: "Enlaces" }],
+              },
+              {
+                type: "paragraph",
+                attrs: { nodeId: nodeIdOf(2) },
+                content: [
+                  { type: "text", text: "Pega " },
+                  {
+                    type: "text",
+                    text: "External",
+                    marks: [{ type: "link", attrs: { href: "https://example.com", title: null } }],
+                  },
+                  { type: "text", text: " y " },
+                  {
+                    type: "text",
+                    text: "Docs",
+                    marks: [{ type: "link", attrs: { href: "https://example.com/docs", title: null } }],
+                  },
+                  { type: "text", text: " aquí." },
+                ],
+              },
+              {
+                type: "paragraph",
+                attrs: { nodeId: nodeIdOf(3) },
+                content: [
+                  { type: "text", text: "También " },
+                  {
+                    type: "text",
+                    text: "Jump",
+                    marks: [{ type: "link", attrs: { href: "#destino", title: null } }],
+                  },
+                  { type: "text", text: " y [Unsafe](javascript:alert(1))." },
+                ],
+              },
+              {
+                type: "heading",
+                attrs: { nodeId: nodeIdOf(4), level: 2 },
+                content: [{ type: "text", text: "Destino" }],
+              },
+              {
+                type: "paragraph",
+                attrs: { nodeId: nodeIdOf(5) },
+                content: [{ type: "text", text: "Final del documento." }],
+              },
+            ],
+          },
+        }),
+      });
+      await api(harness.uiUrl, cookie, `/api/artifacts/${artifactId}/comments`, {
+        method: "POST",
+        body: JSON.stringify({
+          anchor: {
+            kind: "doc",
+            tabId: "main",
+            nodeId: nodeIdOf(2),
+            targetKind: "text",
+            start: 5,
+            end: 13,
+            quotedText: "External",
+          },
+          body: "Seed thread for link marker",
+          expectedRevisionId: "",
+        }),
       });
       const { context, page } = await openPage({
         browser,
@@ -541,23 +637,36 @@ test(
         path: `/edit/${artifactId}`,
       });
       try {
-        await page.waitForSelector(".markdown-editor a[href]", { timeout: 15_000 });
-        await page.waitForSelector(".markdown-editor [data-comment-id]", { timeout: 15_000 });
-        const external = page.locator(".markdown-editor a", { hasText: /^External$/ });
+        await page.waitForSelector(".doc-editor-content a[href]", { timeout: 15_000 });
+        await page.waitForSelector(".doc-editor-content [data-comment-id]", { timeout: 15_000 });
+        const external = page.locator(".doc-editor-content a", { hasText: /^External$/ });
         const targetAttr = await external.getAttribute("target");
         const relAttr = await external.getAttribute("rel");
         assert.equal(targetAttr, "_blank");
         assert.match(relAttr ?? "", /noopener/);
         assert.match(relAttr ?? "", /noreferrer/);
-        const unsafe = await page.locator(".markdown-editor a", { hasText: "Unsafe" }).getAttribute("href");
-        assert.equal((unsafe ?? "").toLowerCase().startsWith("javascript:"), false, "unsafe link href is not rendered");
-        await noPopupAfter(page, () =>
-          page.locator(".markdown-editor span[data-comment-id]", { hasText: "External" }).click(),
+        assert.equal(
+          await page.locator(".doc-editor-content a", { hasText: "Unsafe" }).count(),
+          0,
+          "unsafe link is not rendered as an anchor",
         );
-        const panel = page.getByRole("complementary", { name: "Comments" });
+        assert.equal(await page.locator('.doc-editor-content a[href^="javascript:"]').count(), 0);
+        assert.equal(
+          (await page.locator(".doc-editor-content").innerText()).includes("[Unsafe](javascript:alert(1))"),
+          true,
+          "an unsafe URL stays literal",
+        );
+        await noPopupAfter(page, () =>
+          page.locator(".doc-editor-content span[data-comment-id]", { hasText: "External" }).click(),
+        );
+        await page.getByRole("button", { name: "Show comments", exact: true }).click();
+        const panel = page.getByRole("complementary", { name: "Comments panel" });
         await panel.waitFor({ state: "visible", timeout: 5000 });
-        assert.equal(await panel.innerText().then((text) => text.includes("Seed thread for link marker")), true);
-        const docs = page.locator(".markdown-editor a", { hasText: /^Docs$/ });
+        const panelText = await panel.innerText();
+        assert.equal(panelText.includes("Seed thread for link marker"), true);
+        assert.equal(panelText.includes("External"), true, "the comment thread keeps the quoted text");
+        await page.getByRole("button", { name: "Hide comments", exact: true }).click();
+        const docs = page.locator(".doc-editor-content a", { hasText: /^Docs$/ });
         await noPopupAfter(page, () => docs.click());
         const popup = await popupAfter(page, () =>
           docs.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] }),
@@ -565,17 +674,17 @@ test(
         assert.match(popup.url(), /^https:\/\/example\.com\/docs/);
         await popup.close();
         await page.goto(`${harness.uiUrl}/edit/${artifactId}?view=read`, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".markdown-editor a[href]", { timeout: 15_000 });
-        const docsReading = page.locator(".markdown-editor a", { hasText: /^Docs$/ });
+        await page.waitForSelector(".doc-editor-content a[href]", { timeout: 15_000 });
+        const docsReading = page.locator(".doc-editor-content a", { hasText: /^Docs$/ });
         const readingPopup = await popupAfter(page, () => docsReading.click());
         assert.match(readingPopup.url(), /^https:\/\/example\.com\/docs/);
         await readingPopup.close();
-        const externalReading = page.locator(".markdown-editor a", { hasText: /^External$/ });
+        const externalReading = page.locator(".doc-editor-content a", { hasText: /^External$/ });
         await externalReading.focus();
         const enterPopup = await popupAfter(page, () => page.keyboard.press("Enter"));
         assert.match(enterPopup.url(), /^https:\/\/example\.com\//);
         await enterPopup.close();
-        const jump = page.locator(".markdown-editor a", { hasText: /^Jump$/ });
+        const jump = page.locator(".doc-editor-content a", { hasText: /^Jump$/ });
         await noPopupAfter(page, () => jump.click());
         assert.equal(page.url().includes("?view=read"), true, "an internal anchor does not navigate away");
       } finally {
@@ -589,7 +698,7 @@ test(
 );
 
 test(
-  "C2 docs v2: real clipboard Markdown links, safe URLs, literal code, one undo, opening gestures and reload",
+  "C2 browser: real clipboard Markdown links, safe URLs, literal code, one undo, opening gestures and reload",
   { skip: SKIP_BROWSER, timeout: 150_000 },
   async () => {
     const harness = await startHarness();
@@ -704,7 +813,7 @@ test(
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForSelector('.doc-editor-content a[href="https://example.com"]', { timeout: 15_000 });
         assert.equal(await page.locator(".doc-editor-content a").count(), 2, "links survive a reload after autosave");
-        await page.getByRole("button", { name: "Viewing" }).click();
+        await switchMode(page, "Viewing");
         await page.waitForFunction(() => new URL(location.href).searchParams.get("view") === "read", null, {
           timeout: 5000,
         });

@@ -166,6 +166,7 @@ const startHarness = async (): Promise<Harness> => {
       process.execPath,
       [
         viteBin,
+        "--bypass-lock",
         "--config",
         "apps/dashboard/vite.config.ts",
         "--port",
@@ -350,7 +351,7 @@ const seedArtifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,

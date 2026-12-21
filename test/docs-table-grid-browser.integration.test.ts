@@ -165,6 +165,7 @@ const startHarness = async (): Promise<Harness> => {
       process.execPath,
       [
         viteBin,
+        "--bypass-lock",
         "--config",
         "apps/dashboard/vite.config.ts",
         "--port",
@@ -365,7 +366,7 @@ const seedArtifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -548,8 +549,8 @@ test(
         await page.getByRole("menuitem", { name: "Table", exact: true }).click();
         const picker = page.getByRole("dialog", { name: "Insert table" });
         await picker.waitFor({ state: "visible", timeout: 3_000 });
-        await picker.getByLabel("Rows").fill("3");
-        await picker.getByLabel("Columns").fill("5");
+        await picker.getByLabel("Rows", { exact: true }).fill("3");
+        await picker.getByLabel("Columns", { exact: true }).fill("5");
         await page.keyboard.press("Escape");
         await picker.waitFor({ state: "hidden", timeout: 3_000 });
         await page.waitForTimeout(500);
@@ -562,8 +563,8 @@ test(
         await page.getByRole("menuitem", { name: "Table", exact: true }).click();
         const picker2 = page.getByRole("dialog", { name: "Insert table" });
         await picker2.waitFor({ state: "visible", timeout: 3_000 });
-        await picker2.getByLabel("Rows").fill("2");
-        await picker2.getByLabel("Columns").fill("4");
+        await picker2.getByLabel("Rows", { exact: true }).fill("2");
+        await picker2.getByLabel("Columns", { exact: true }).fill("4");
         await picker2.getByRole("button", { name: "Insert table" }).click();
         await page.waitForFunction(() => document.querySelectorAll("table[data-node-id]").length === 2, null, {
           timeout: 8_000,

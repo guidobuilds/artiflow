@@ -105,7 +105,7 @@ const seedV2Artifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -192,6 +192,7 @@ const startHarness = async (): Promise<Harness> => {
       process.execPath,
       [
         path.join(ROOT, "node_modules/vite/bin/vite.js"),
+        "--bypass-lock",
         "--config",
         "apps/dashboard/vite.config.ts",
         "--port",
@@ -287,6 +288,14 @@ const readDraftState = async (pool: Pool, artifactId: string): Promise<DocState>
   return okState(state);
 };
 
+const formattingMenuItem = async (page: Page, label: string): Promise<void> => {
+  const trigger = page.getByRole("button", { name: "More text formatting", exact: true });
+  const item = page.getByRole("menuitem", { name: new RegExp(`^${label}\\b`) });
+  await trigger.click();
+  await item.waitFor({ state: "visible", timeout: 5000 });
+  await item.click();
+};
+
 const insertMenuItem = async (page: Page, label: string): Promise<void> => {
   const trigger = page.getByRole("button", { name: "Insert", exact: true });
   const item = page.getByRole("menuitem", { name: label, exact: true });
@@ -304,7 +313,7 @@ const insertMenuItem = async (page: Page, label: string): Promise<void> => {
 };
 
 test(
-  "C6 docs v2: rich blocks, inline elements, editing and reopen without loss, and mentions never grant access",
+  "C6 browser: rich blocks, inline elements, editing and reopen without loss, and mentions never grant access",
   { skip: SKIP_BROWSER, timeout: 180_000 },
   async () => {
     const harness = await startHarness();
@@ -334,9 +343,9 @@ test(
         await page.keyboard.type(" marcado");
         for (let index = 0; index < 7; index += 1) await page.keyboard.press("Shift+ArrowLeft");
         await page.getByRole("button", { name: "Underline", exact: true }).click();
-        await page.getByRole("button", { name: "Highlight", exact: true }).click();
-        await page.getByRole("button", { name: "Subscript", exact: true }).click();
-        await page.getByRole("button", { name: "Superscript", exact: true }).click();
+        await formattingMenuItem(page, "Highlight");
+        await formattingMenuItem(page, "Subscript");
+        await formattingMenuItem(page, "Superscript");
         await page.keyboard.press("ArrowRight");
         await page.waitForFunction(
           () =>
@@ -463,7 +472,11 @@ test(
         }
         const savedJson = JSON.stringify(saved);
         for (const fragment of expectedFragments) {
-          assert.equal(savedJson.includes(fragment), true, `draft state persisted ${fragment}`);
+          assert.equal(
+            savedJson.includes(fragment),
+            true,
+            `draft state persisted ${fragment}; missing ${expectedFragments.filter((item) => !savedJson.includes(item)).join(", ")}; types ${saved.doc.content.map((block) => block.type).join(",")}; json ${savedJson.slice(0, 4000)}`,
+          );
         }
         assert.equal(savedJson.includes('"type":"callout"'), true);
         assert.equal(savedJson.includes('"type":"localSelect"'), true);

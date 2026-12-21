@@ -126,6 +126,7 @@ const startHarness = async (): Promise<Harness> => {
       process.execPath,
       [
         viteBin,
+        "--bypass-lock",
         "--config",
         "apps/dashboard/vite.config.ts",
         "--port",
@@ -214,7 +215,7 @@ const seedArtifact = async (
   const revisionId = randomUUID();
   const bytes = JSON.stringify(input.state);
   await pool.query(
-    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D5 Sugerencias', 'markdown')`,
+    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D5 Sugerencias', 'doc')`,
     [artifactId, input.ownerId],
   );
   await pool.query(
@@ -501,7 +502,7 @@ test(
           .getByRole("button", { name: "Show suggestions", exact: true })
           .waitFor({ state: "visible" });
         const commenterToggleGroup = commenterPage.page.getByRole("group", { name: "Suggestions" });
-        await commenterToggleGroup.getByText("2 open").waitFor({ state: "visible", timeout: 10_000 });
+        await commenterToggleGroup.getByText("2", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
         await openSuggestions(commenterPage.page);
         const commenterPanel = commenterPage.page.locator("[data-doc-suggestions]");
         await commenterPanel.getByLabel("Group suggestions by").selectOption("intervention");
@@ -613,7 +614,7 @@ test(
         assert.equal(afterRefusal.price, "El precio es $18.000 por mes. ajustado");
         const suggestionStatus = async (targetLabel: string): Promise<string | null> => {
           const rows = await harness.database.pool.query<{ status: string }>(
-            `select "status" from "documentSuggestions" where "artifactId" = $1 and "intervention" = $2`,
+            `select "status" from "documentReviewSuggestions" where "artifactId" = $1 and "intervention" = $2`,
             [artifactId, targetLabel],
           );
           return rows.rows[0]?.status ?? null;
@@ -718,7 +719,7 @@ test(
           ],
         });
         const httpSuggestionRows = await harness.database.pool.query<{ id: string }>(
-          `select "id" from "documentSuggestions" where "artifactId" = $1 and "intervention" = 'browser-http-path'`,
+          `select "id" from "documentReviewSuggestions" where "artifactId" = $1 and "intervention" = 'browser-http-path'`,
           [artifactId],
         );
         const httpSuggestionId = httpSuggestionRows.rows[0]?.id;

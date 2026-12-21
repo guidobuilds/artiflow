@@ -203,6 +203,7 @@ const startHarness = async (): Promise<Harness> => {
       process.execPath,
       [
         `${ROOT}node_modules/vite/bin/vite.js`,
+        "--bypass-lock",
         "--config",
         "apps/dashboard/vite.config.ts",
         "--port",
@@ -260,7 +261,7 @@ const seedArtifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -482,9 +483,10 @@ test(
         await diagramButton.click();
         const merError = mermaidBlock.getByRole("alert");
         await merError.waitFor({ state: "visible", timeout: 5_000 });
-        assert.ok((await merError.textContent())?.toLowerCase().includes("mermaid"));
+        const merErrorText = (await merError.textContent()) ?? "";
+        assert.match(merErrorText.toLowerCase(), /diagram has an error/);
         assert.equal(await mermaidBlock.locator("script").count(), 0, "error fallback escapes untrusted source");
-        assert.ok((await merError.textContent())?.includes("graph TD; A -->"));
+        assert.ok(merErrorText.includes("graph TD; A -->"));
 
         await sourceButton.click();
         await mermaidSource.fill('graph LR; A[<script>alert(1)</script>] --> B[Fin]; click A "javascript:alert(1)"');
@@ -506,7 +508,8 @@ test(
         await mathSource.fill("\\frac{a}");
         const mathError = mathBlock.getByRole("alert");
         await mathError.waitFor({ state: "visible", timeout: 5_000 });
-        assert.ok((await mathError.textContent())?.includes("missing argument"));
+        assert.match((await mathError.textContent())?.toLowerCase() ?? "", /formula/);
+        assert.ok((await mathError.textContent())?.includes("\\frac{a}"));
         await mathSource.fill("\\text{<script>alert(1)</script>}");
         await page.waitForFunction(
           (selector) => document.querySelector(selector)?.querySelector("script") === null,
