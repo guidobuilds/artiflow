@@ -20,6 +20,7 @@ import {
   type GenerationSessionRecord,
 } from "../apps/api/src/domain/generation/model.ts";
 import type {
+  EditAnnouncementClearInput,
   EditAnnouncementLookup,
   EditAnnouncementStore,
   EditAnnouncementWriteInput,
@@ -540,10 +541,15 @@ export class MemoryAnnouncementStore implements EditAnnouncementStore {
     if (row === undefined || row.ownerId !== input.ownerId) return null;
     return structuredClone(row);
   }
-  async clear(input: EditAnnouncementLookup): Promise<void> {
+  async clear(input: EditAnnouncementClearInput): Promise<void> {
     const key = this.keyOf(input);
     const row = this.rows.get(key);
-    if (row !== undefined && row.ownerId === input.ownerId) this.rows.delete(key);
+    if (
+      row !== undefined &&
+      row.ownerId === input.ownerId &&
+      (input.announcementId === undefined || row.announcementId === input.announcementId)
+    )
+      this.rows.delete(key);
   }
 }
 

@@ -44,6 +44,7 @@ import { createNotificationsApp } from "./routes/notifications.ts";
 import { createDocSuggestionNotifier } from "./domain/notifications/notifications.ts";
 import { drizzleDocGenerationCreate } from "./adapters/postgres/generation-service.ts";
 import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
+import { drizzleEditAnnouncementStore } from "./adapters/postgres/announcement-store.ts";
 import { applyDocWithGeneration } from "./domain/generation/doc-delivery.ts";
 import type { GenerationDocSupport } from "./domain/generation/service.ts";
 import type { Rooms } from "./collab/rooms.ts";
@@ -335,6 +336,7 @@ export function createApiApp({
 
   const generationStore = drizzleGenerationStore(databaseView);
   const generationDocuments = drizzleDocumentStore(databaseView);
+  const docAnnouncements = drizzleEditAnnouncementStore(databaseView);
   const docGenerationOf = (transport: typeof docWriteTransport): GenerationDocSupport => ({
     createArtifact: drizzleDocGenerationCreate(databaseView, store),
     ...(transport === undefined ? {} : { writeTransport: transport }),
@@ -348,7 +350,16 @@ export function createApiApp({
     | undefined =>
     transport === undefined
       ? undefined
-      : (input) => applyDocWithGeneration({ store: generationStore, documents: generationDocuments, transport }, input);
+      : (input) =>
+          applyDocWithGeneration(
+            {
+              store: generationStore,
+              documents: generationDocuments,
+              transport,
+              announcements: docAnnouncements,
+            },
+            input,
+          );
   const mcpDocGeneration = docGenerationOf(docWriteTransports.mcp);
   const apiDocGeneration = docGenerationOf(docWriteTransports.api);
   const mcpDocApply = docApplyOfTransport(docWriteTransports.mcp);

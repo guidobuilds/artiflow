@@ -23,6 +23,7 @@ import {
 } from "@artiflow/mcp-server/doc-tools";
 
 import type { DocumentStore } from "../documents/service.ts";
+import { clearEditAnnouncement, readActiveEditAnnouncement } from "./announcement.ts";
 import {
   parseGenerationIntent,
   type GenerationCurrentIntent,
@@ -40,12 +41,13 @@ import {
   subtreeDigestOf,
 } from "./doc.ts";
 import { nextGenerationDelivery, reconcileGenerationSession, snapshotOf } from "./session-state.ts";
-import type { GenerationStore } from "./store.ts";
+import type { EditAnnouncementStore, GenerationStore } from "./store.ts";
 
 export type DocGenerationDeliveryDeps = {
   store: GenerationStore;
   documents: Pick<DocumentStore, "readDraft" | "readTabs" | "readArtifact">;
   transport: DocWriteTransport;
+  announcements?: EditAnnouncementStore;
   now?: () => Date;
 };
 
@@ -984,6 +986,26 @@ export async function applyDocWithGeneration(
 ): Promise<DocApplyOutcome> {
   const tabId = input.tabId ?? "main";
   const now = deps.now?.() ?? new Date();
+  const activeAnnouncement =
+    deps.announcements === undefined
+      ? null
+      : await readActiveEditAnnouncement(deps.announcements, {
+          ownerId: input.caller.userId,
+          artifactId: input.artifactId,
+          tabId,
+          now,
+        });
+  const finish = async (outcome: DocApplyOutcome): Promise<DocApplyOutcome> => {
+    if (!outcome.ok || outcome.value.replayed || activeAnnouncement === null || deps.announcements === undefined)
+      return outcome;
+    await clearEditAnnouncement(deps.announcements, {
+      ownerId: input.caller.userId,
+      artifactId: input.artifactId,
+      tabId,
+      announcementId: activeAnnouncement.announcementId,
+    });
+    return outcome;
+  };
   let session = await readSessionForArtifact(deps, {
     artifactId: input.artifactId,
     tabId,
@@ -1005,25 +1027,29 @@ export async function applyDocWithGeneration(
         tabId,
       });
     }
-    return docApplyOf(
-      { writeTransport: deps.transport },
-      {
-        ...input,
-        tabId,
-        ops: input.ops.map((op) => (isRecord(op) ? op : {})),
-        caller: input.caller,
-      },
+    return finish(
+      await docApplyOf(
+        { writeTransport: deps.transport },
+        {
+          ...input,
+          tabId,
+          ops: input.ops.map((op) => (isRecord(op) ? op : {})),
+          caller: input.caller,
+        },
+      ),
     );
   }
   if (session.status !== "active" && input.generation === undefined)
-    return docApplyOf(
-      { writeTransport: deps.transport },
-      {
-        ...input,
-        tabId,
-        ops: input.ops.map((op) => (isRecord(op) ? op : {})),
-        caller: input.caller,
-      },
+    return finish(
+      await docApplyOf(
+        { writeTransport: deps.transport },
+        {
+          ...input,
+          tabId,
+          ops: input.ops.map((op) => (isRecord(op) ? op : {})),
+          caller: input.caller,
+        },
+      ),
     );
   if (input.generation === undefined)
     return refusal({
@@ -1073,7 +1099,7 @@ export async function applyDocWithGeneration(
     ops: input.ops,
   });
   const existing = await deps.store.readBatch({ sessionId: session.id, key: input.idempotencyKey });
-  if (existing !== null) return handleExisting(deps, input, { session, existing, payloadDigest, now });
+  if (existing !== null) return finish(await handleExisting(deps, input, { session, existing, payloadDigest, now }));
   if (session.status !== "active")
     return refusal({
       error: "generation_not_active",
@@ -1157,8 +1183,8 @@ export async function applyDocWithGeneration(
     now,
   });
   if (claim.outcome === "existing")
-    return handleExisting(deps, input, { session, existing: claim.record, payloadDigest, now });
-  return commitPlan(deps, input, { session, plan, replayed: false, now });
+    return finish(await handleExisting(deps, input, { session, existing: claim.record, payloadDigest, now }));
+  return finish(await commitPlan(deps, input, { session, plan, replayed: false, now }));
 }
 
 export type { GenerationSnapshot };

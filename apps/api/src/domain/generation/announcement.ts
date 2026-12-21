@@ -141,9 +141,14 @@ export async function readActiveEditAnnouncement(
 
 export async function clearEditAnnouncement(
   store: EditAnnouncementStore,
-  input: { ownerId: string; artifactId: string; tabId: string },
+  input: { ownerId: string; artifactId: string; tabId: string; announcementId?: string },
 ): Promise<void> {
-  await store.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId: input.tabId });
+  await store.clear({
+    ownerId: input.ownerId,
+    artifactId: input.artifactId,
+    tabId: input.tabId,
+    ...(input.announcementId === undefined ? {} : { announcementId: input.announcementId }),
+  });
 }
 
 export async function announceArtifactEdit(

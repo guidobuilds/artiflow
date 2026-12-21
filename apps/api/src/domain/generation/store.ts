@@ -92,10 +92,12 @@ export type EditAnnouncementLookup = {
   ownerId: string;
 };
 
+export type EditAnnouncementClearInput = EditAnnouncementLookup & { announcementId?: string };
+
 export type EditAnnouncementStore = {
   write(input: EditAnnouncementWriteInput): Promise<EditAnnouncementRecord>;
   read(input: EditAnnouncementLookup): Promise<EditAnnouncementRecord | null>;
-  clear(input: EditAnnouncementLookup): Promise<void>;
+  clear(input: EditAnnouncementClearInput): Promise<void>;
 };
 
 export type GenerationStore = {
