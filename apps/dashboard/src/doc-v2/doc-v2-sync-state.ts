@@ -8,6 +8,7 @@ export type DocV2SyncViewInput = {
   queuedPending: boolean;
   hasConflict: boolean;
   rejected: boolean;
+  preparationFailed?: boolean;
 };
 
 export type DocV2StatusLabel =
@@ -42,7 +43,7 @@ export function deriveDocV2SyncView(input: DocV2SyncViewInput): DocV2SyncView {
   const pending = input.localPending || input.queuedPending;
   const saveLabel: DocV2SyncView["saveLabel"] = input.hasConflict
     ? "Conflict"
-    : input.rejected
+    : input.rejected || input.preparationFailed === true
       ? "Error"
       : offline
         ? pending
@@ -59,7 +60,7 @@ export function deriveDocV2SyncView(input: DocV2SyncViewInput): DocV2SyncView {
     ? "Connection lost. Changes are kept locally."
     : input.hasConflict
       ? "Conflict: both versions are kept until you resolve it."
-      : input.rejected
+      : input.rejected || input.preparationFailed === true
         ? "The last change could not be saved."
         : null;
   const tone: DocV2SyncView["tone"] =

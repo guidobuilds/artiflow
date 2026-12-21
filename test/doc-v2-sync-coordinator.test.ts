@@ -3,6 +3,10 @@ import { test } from "node:test";
 
 import { deriveDocV2SyncView } from "../apps/dashboard/src/doc-v2/doc-v2-sync-state.ts";
 import { DocV2LocalDraftStore } from "../apps/dashboard/src/doc-v2/doc-v2-draft-storage.ts";
+import {
+  DocV2SyncCoordinator,
+  type DocV2CoordinatorTransport,
+} from "../apps/dashboard/src/doc-v2/doc-v2-sync-coordinator.ts";
 import { DocV2LocalOutbox, docV2OutboxKey } from "../apps/dashboard/src/doc-v2/doc-v2-local-storage.ts";
 import type { DocV2State } from "@artiflow/domain/doc-v2";
 import { editorJsonToDocV2State } from "@artiflow/domain/doc-v2-editor";
@@ -88,6 +92,69 @@ test("sync view keeps a single coherent offline state and never announces Saving
   });
   assert.equal(conflict.saveLabel, "Conflict");
   assert.match(conflict.announcement ?? "", /Conflict/);
+
+  const preparation = deriveDocV2SyncView({
+    readOnly: false,
+    browserOnline: true,
+    connection: "online",
+    localPending: true,
+    queuedPending: false,
+    hasConflict: false,
+    rejected: false,
+    preparationFailed: true,
+  });
+  assert.equal(preparation.saveLabel, "Error");
+  assert.match(preparation.announcement ?? "", /could not be saved/);
+});
+
+test("coordinator exposes a preparation failure until a change can be prepared", async () => {
+  const transport: DocV2CoordinatorTransport = {
+    outbox: () => [],
+    yState: () => ({ ok: false, reason: "y_state_missing" }),
+    enqueueTabOperations: () => "queued",
+    resolveConflict: () => null,
+  };
+  const coordinator = new DocV2SyncCoordinator({
+    tabId: "main",
+    transport,
+    initial: stateOf("base"),
+    initialSeq: 0,
+    quietDelayMs: 1,
+    onEditorState: () => {},
+    onChange: () => {},
+    onNotice: () => {},
+  });
+  const valid = stateOf("base");
+  const invalid = {
+    ...valid,
+    doc: {
+      ...valid.doc,
+      content: [
+        {
+          type: "listItem",
+          attrs: { nodeId: "n_00000000000000000000000000000009" },
+          content: [{ type: "paragraph", attrs: { nodeId: "n_0000000000000000000000000000000a" }, content: [] }],
+        },
+      ],
+    },
+  } as unknown as DocV2State;
+  coordinator.syncFromEditor(invalid);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const failed = coordinator.snapshot();
+  assert.ok(failed.preparationError !== null);
+  assert.equal(
+    deriveDocV2SyncView({
+      ...failed,
+      readOnly: false,
+      browserOnline: true,
+      preparationFailed: failed.preparationError !== null,
+    }).saveLabel,
+    "Error",
+  );
+  coordinator.syncFromEditor(valid);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(coordinator.snapshot().preparationError, null);
+  coordinator.dispose();
 });
 
 test("draft storage is segregated and clears when the synced state matches", () => {

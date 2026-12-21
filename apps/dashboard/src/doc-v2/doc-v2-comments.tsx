@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 
@@ -49,6 +49,13 @@ export type DocV2CommentsProps = {
   onNotice?: (message: string) => void;
   layout?: "floating" | "inline";
   sidePanelOpen?: boolean;
+  hideControl?: boolean;
+  onStateChange?: (state: { visible: boolean; openCount: number; canWrite: boolean }) => void;
+};
+
+export type DocV2CommentsHandle = {
+  toggleVisible: () => void;
+  startDraft: () => void;
 };
 
 type Draft = {
@@ -62,20 +69,25 @@ const authorName = (author: CommentAuthor): string => author.name || author.id;
 const mentionTokensOf = (participants: readonly CommentAuthor[]): CommentAuthor[] =>
   participants.filter((entry) => entry.id.length > 0);
 
-export function DocV2Comments({
-  artifactId,
-  tabId,
-  revisionId,
-  canCreate,
-  commentLocked,
-  editor,
-  state,
-  documentSeq,
-  currentUserId,
-  onNotice,
-  layout = "floating",
-  sidePanelOpen = false,
-}: DocV2CommentsProps) {
+export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>(function DocV2Comments(
+  {
+    artifactId,
+    tabId,
+    revisionId,
+    canCreate,
+    commentLocked,
+    editor,
+    state,
+    documentSeq,
+    currentUserId,
+    onNotice,
+    layout = "floating",
+    sidePanelOpen = false,
+    hideControl = false,
+    onStateChange,
+  },
+  ref,
+) {
   const storage = useMemo(() => browserCommentStorage(), []);
   const [visible, setVisible] = useState<boolean>(() => readCommentsVisible(storage, false));
   const [showResolved, setShowResolved] = useState(false);
@@ -170,6 +182,17 @@ export function DocV2Comments({
     setRegionPickerOpen(false);
     setActiveId(null);
   };
+
+  useImperativeHandle(ref, () => ({
+    toggleVisible,
+    startDraft: () => {
+      if (canWrite) startDraft();
+    },
+  }));
+
+  useEffect(() => {
+    onStateChange?.({ visible, openCount, canWrite });
+  }, [visible, openCount, canWrite, onStateChange]);
 
   const pickImageRegion = (region: NonNullable<DocV2CommentAnchor["region"]>): void => {
     if (draft === null || draft.anchor.targetKind !== "image") return;
@@ -332,25 +355,27 @@ export function DocV2Comments({
 
   return (
     <>
-      <div
-        role="group"
-        aria-label="Comments"
-        className={
-          layout === "inline"
-            ? "flex items-center gap-1 text-[12px]"
-            : "fixed right-3 top-3 z-40 flex items-center gap-1 rounded-lg border border-line bg-bg/95 px-2 py-1 text-[12px] shadow"
-        }
-      >
-        <span className="font-medium">{openCount} open</span>
-        <button type="button" className="rounded px-1.5 py-0.5 underline" onClick={toggleVisible}>
-          {visible ? "Hide comments" : "Show comments"}
-        </button>
-        {visible ? (
-          <button type="button" className="rounded px-1.5 py-0.5 underline" disabled={!canWrite} onClick={startDraft}>
-            New comment
+      {hideControl ? null : (
+        <div
+          role="group"
+          aria-label="Comments"
+          className={
+            layout === "inline"
+              ? "flex items-center gap-1 text-[12px]"
+              : "fixed right-3 top-3 z-40 flex items-center gap-1 rounded-lg border border-line bg-bg/95 px-2 py-1 text-[12px] shadow"
+          }
+        >
+          <span className="font-medium">{openCount} open</span>
+          <button type="button" className="rounded px-1.5 py-0.5 underline" onClick={toggleVisible}>
+            {visible ? "Hide comments" : "Show comments"}
           </button>
-        ) : null}
-      </div>
+          {visible ? (
+            <button type="button" className="rounded px-1.5 py-0.5 underline" disabled={!canWrite} onClick={startDraft}>
+              New comment
+            </button>
+          ) : null}
+        </div>
+      )}
       {visible ? (
         <aside
           aria-label="Comments panel"
@@ -702,4 +727,4 @@ export function DocV2Comments({
       ) : null}
     </>
   );
-}
+});

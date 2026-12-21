@@ -10,6 +10,7 @@
   "exclude": [
     "test/editor-reservation-focus.test.ts",
     "test/doc-v2-reservations.test.ts",
-    "test/document-links.test.ts"
+    "test/document-links.test.ts",
+    "test/doc-v2-f2a-fixes.test.ts"
   ]
 }

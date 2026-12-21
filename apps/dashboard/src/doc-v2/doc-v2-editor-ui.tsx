@@ -50,7 +50,7 @@ export const useTouchInput = (): boolean => {
   return touch;
 };
 
-const useNarrowViewport = (query = "(max-width: 640px)"): boolean => {
+export const useNarrowViewport = (query = "(max-width: 900px)"): boolean => {
   const [narrow, setNarrow] = useState<boolean>(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query).matches : false,
   );
@@ -85,6 +85,7 @@ export type DocV2HeaderProps = {
   onTitleRenamed?: (nextTitle: string) => void;
   onTitleEnter?: () => void;
   commentsControl?: ReactNode;
+  compactMenu?: ReactNode;
   currentTabId?: string;
   historyOpen?: boolean;
   onToggleHistory?: () => void;
@@ -110,6 +111,7 @@ export function DocV2Header({
   onTitleRenamed,
   onTitleEnter,
   commentsControl,
+  compactMenu,
   currentTabId,
   historyOpen = false,
   onToggleHistory,
@@ -166,8 +168,6 @@ export function DocV2Header({
     void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
   };
 
-  const readOnlySession = !canEdit || localPermissionLost;
-  const modeLabel = reading || readOnlySession ? "Viewing" : "Editing";
   const titleControl =
     canEdit && !embed ? (
       <input
@@ -237,34 +237,6 @@ export function DocV2Header({
     </div>
   );
 
-  const mobileModeMenu = (
-    <div className="docv2-mode-mobile">
-      <DropdownMenu
-        label="Editor mode"
-        trigger={
-          <ToolbarButton
-            label={`Editor mode: ${modeLabel}`}
-            icon={reading || readOnlySession ? "eye" : "pencil"}
-            chevron
-            size="sm"
-            tooltip={modeLabel}
-          />
-        }
-      >
-        <DropdownMenuItem
-          icon="pencil"
-          disabledReason={!canEdit || localPermissionLost ? "Read-only access" : undefined}
-          onSelect={onEditing}
-        >
-          Editing
-        </DropdownMenuItem>
-        <DropdownMenuItem icon="eye" onSelect={onViewing}>
-          Viewing
-        </DropdownMenuItem>
-      </DropdownMenu>
-    </div>
-  );
-
   return (
     <header className="docv2-shell-header flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
       {embed ? null : (
@@ -282,8 +254,8 @@ export function DocV2Header({
       <h1 id="docv2-title" className="m-0 flex min-w-0 flex-1 items-center text-[14px] font-medium text-fg">
         {titleControl}
       </h1>
-      <span className="docv2-role-badge">{role}</span>
-      <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
+      {narrow ? null : <span className="docv2-role-badge">{role}</span>}
+      <div className="docv2-header-actions ml-auto flex min-w-0 shrink-0 items-center gap-2">
         <div className="docv2-status-group" aria-label="Sync status">
           <span
             data-testid="docv2-connection"
@@ -307,15 +279,15 @@ export function DocV2Header({
             {announcement ?? ""}
           </span>
         </div>
-        {connectionLabel === "Offline" && onReconnect !== undefined ? (
+        {!narrow && connectionLabel === "Offline" && onReconnect !== undefined ? (
           <button type="button" className="docv2-secondary-button" onClick={onReconnect}>
             Reconnect
           </button>
         ) : null}
-        {!embed && onToggleHistory !== undefined ? (
+        {!narrow && !embed && onToggleHistory !== undefined ? (
           <ToolbarButton label="History" icon="history" size="sm" pressed={historyOpen} onClick={onToggleHistory} />
         ) : null}
-        {!embed && canEdit ? (
+        {!narrow && !embed && canEdit ? (
           <ToolbarButton
             ref={shareRef}
             label="Share"
@@ -328,7 +300,44 @@ export function DocV2Header({
           />
         ) : null}
         {commentsControl ?? null}
-        {narrow ? mobileModeMenu : desktopModeControl}
+        {narrow ? (
+          <DropdownMenu
+            label="Document menu"
+            align="end"
+            trigger={<ToolbarButton label="Document menu" icon="more" size="sm" />}
+          >
+            {compactMenu}
+            {compactMenu === undefined ? null : <DropdownMenuSeparator />}
+            {connectionLabel === "Offline" && onReconnect !== undefined ? (
+              <DropdownMenuItem icon="refresh" onSelect={onReconnect}>
+                Reconnect
+              </DropdownMenuItem>
+            ) : null}
+            {!embed && onToggleHistory !== undefined ? (
+              <DropdownMenuItem icon="history" onSelect={onToggleHistory}>
+                History
+              </DropdownMenuItem>
+            ) : null}
+            {!embed && canEdit ? (
+              <DropdownMenuItem icon="users" onSelect={() => setShareOpen(true)}>
+                Share
+              </DropdownMenuItem>
+            ) : null}
+            {!embed && onToggleHistory !== undefined ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem
+              icon="pencil"
+              disabledReason={!canEdit || localPermissionLost ? "Read-only access" : undefined}
+              onSelect={onEditing}
+            >
+              Editing
+            </DropdownMenuItem>
+            <DropdownMenuItem icon="eye" onSelect={onViewing}>
+              Viewing
+            </DropdownMenuItem>
+          </DropdownMenu>
+        ) : (
+          desktopModeControl
+        )}
       </div>
       {!embed && canEdit ? (
         <ShareWindow

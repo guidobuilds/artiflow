@@ -46,6 +46,7 @@ export type DocV2CoordinatorSnapshot = {
   queuedPending: boolean;
   rejected: boolean;
   rejectedReason: string | null;
+  preparationError: string | null;
   localState: DocV2State;
   serverSeq: number;
   synced: boolean;
@@ -89,6 +90,7 @@ export class DocV2SyncCoordinator {
   private localHold = false;
   private rejected = false;
   private rejectedReason: string | null = null;
+  private preparationError: string | null = null;
   private connection: DocV2ServerConnection = "connecting";
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -137,6 +139,7 @@ export class DocV2SyncCoordinator {
       queuedPending,
       rejected: this.rejected,
       rejectedReason: this.rejectedReason,
+      preparationError: this.preparationError,
       localState: this.editorState,
       serverSeq: this.serverSeq,
       synced: !localPending && !queuedPending && this.conflicts.length === 0,
@@ -301,6 +304,7 @@ export class DocV2SyncCoordinator {
   retryRejected(): void {
     this.rejected = false;
     this.rejectedReason = null;
+    this.preparationError = null;
     this.scheduleFlush();
     this.onChange();
   }
@@ -490,9 +494,14 @@ export class DocV2SyncCoordinator {
       if (this.rejected) return;
       const diff = diffDocV2States(this.serverState, this.localSyncState, { tabId: this.tabId });
       if (!diff.ok) {
-        this.onNotice(`Pending changes could not be prepared (${diff.reason}).`);
+        const nextError = diff.reason;
+        if (this.preparationError !== nextError) {
+          this.preparationError = nextError;
+          this.onChange();
+        }
         return;
       }
+      if (this.preparationError !== null) this.preparationError = null;
       if (diff.operations.length === 0) {
         if (this.transport.outbox().length > 0) this.discardOutbox();
         this.pendingMeta.clear();
@@ -517,7 +526,11 @@ export class DocV2SyncCoordinator {
           const chunk = diff.operations.slice(offset, offset + 50);
           const applied = applyDocV2Operations(running, chunk, { tabId: this.tabId });
           if (!applied.ok) {
-            this.onNotice(`Pending changes could not be applied locally (${applied.error.reason}).`);
+            const nextError = applied.error.reason;
+            if (this.preparationError !== nextError) {
+              this.preparationError = nextError;
+              this.onChange();
+            }
             return;
           }
           const targetState = applied.value.state;

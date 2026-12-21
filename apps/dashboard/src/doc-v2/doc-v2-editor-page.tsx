@@ -60,8 +60,8 @@ import {
   updateImageBlock,
 } from "./doc-v2-image-actions.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
-import { DocV2Comments } from "./doc-v2-comments.tsx";
-import { DocV2Suggestions } from "./doc-v2-suggestions.tsx";
+import { DocV2Comments, type DocV2CommentsHandle } from "./doc-v2-comments.tsx";
+import { DocV2Suggestions, type DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,
@@ -100,6 +100,7 @@ import {
   DocV2SlashMenu,
   DocV2TableMenu,
   DocV2Toolbar,
+  useNarrowViewport,
   useTouchInput,
 } from "./doc-v2-editor-ui.tsx";
 import { DocV2SidePanel, type DocV2ReplaceOutcome } from "./doc-v2-side-panel.tsx";
@@ -488,6 +489,7 @@ const defaultCoordinatorSnapshot = (state: DocV2State): DocV2CoordinatorSnapshot
   queuedPending: false,
   rejected: false,
   rejectedReason: null,
+  preparationError: null,
   localState: state,
   serverSeq: 0,
   synced: false,
@@ -523,6 +525,7 @@ export function DocV2EditorPage({
   const session = useSession();
   const browserOnline = useOnline();
   const touchInput = useTouchInput();
+  const compact = useNarrowViewport();
   const queryClient = useQueryClient();
   const [displayTitle, setDisplayTitle] = useState(title);
   const displayTitleRef = useRef(title);
@@ -663,8 +666,11 @@ export function DocV2EditorPage({
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
   const [gutterTop, setGutterTop] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(() => !compact);
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
+  const commentsRef = useRef<DocV2CommentsHandle | null>(null);
+  const suggestionsRef = useRef<DocV2SuggestionsHandle | null>(null);
+  const [commentsSummary, setCommentsSummary] = useState({ visible: false, openCount: 0, canWrite: false });
   const [slashState, setSlashStateState] = useState<SlashState | null>(null);
   const setSlashState = useCallback((next: SlashState | null): void => {
     slashStateRef.current = next;
@@ -1032,15 +1038,24 @@ export function DocV2EditorPage({
 
   useEffect(() => {
     const flush = (): void => coordinatorRef.current?.flushNow(true);
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      const snapshot = coordinatorRef.current?.snapshot();
+      if (snapshot === undefined) return;
+      flush();
+      if (snapshot.preparationError !== null) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
     const onVisibility = (): void => {
       if (document.visibilityState === "hidden") flush();
     };
     window.addEventListener("pagehide", flush);
-    window.addEventListener("beforeunload", flush);
+    window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", flush);
-      window.removeEventListener("beforeunload", flush);
+      window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("visibilitychange", onVisibility);
       flush();
     };
@@ -2517,6 +2532,7 @@ export function DocV2EditorPage({
     queuedPending: coordinatorSnapshot.queuedPending,
     hasConflict: coordinatorSnapshot.hasConflict,
     rejected: coordinatorSnapshot.rejected,
+    preparationFailed: coordinatorSnapshot.preparationError !== null,
   });
   const connectionLabel = syncView.connectionLabel;
   const saveLabel = syncView.saveLabel;
@@ -2740,15 +2756,18 @@ export function DocV2EditorPage({
               currentUserId={sessionUser?.id ?? null}
               documentSeq={coordinatorSnapshot.serverSeq}
               onNotice={setNotice}
+              hideControl={compact}
+              ref={suggestionsRef}
             />
             <DocV2Comments
+              ref={commentsRef}
               artifactId={artifactId}
               tabId={tabId}
               revisionId={initialDocument.revisionId}
               canCreate={
                 (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed
               }
-              commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
+              commentLocked={localPermissionLost || embed}
               editor={editor}
               state={localState}
               documentSeq={coordinatorSnapshot.serverSeq}
@@ -2756,7 +2775,30 @@ export function DocV2EditorPage({
               onNotice={setNotice}
               layout="inline"
               sidePanelOpen={panelOpen}
+              hideControl={compact}
+              onStateChange={setCommentsSummary}
             />
+          </>
+        }
+        compactMenu={
+          <>
+            <DropdownMenuItem icon="list" onSelect={() => suggestionsRef.current?.open()}>
+              Show suggestions
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="chat"
+              shortcut={`${commentsSummary.openCount} open`}
+              onSelect={() => commentsRef.current?.toggleVisible()}
+            >
+              {commentsSummary.visible ? "Hide comments" : "Show comments"}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon="plus"
+              disabledReason={commentsSummary.canWrite ? undefined : "Read-only comments"}
+              onSelect={() => commentsRef.current?.startDraft()}
+            >
+              New comment
+            </DropdownMenuItem>
           </>
         }
         historyOpen={historyOpen}
@@ -2999,6 +3041,19 @@ export function DocV2EditorPage({
               </span>
             ) : null}
           </div>
+        </div>
+      ) : coordinatorSnapshot.preparationError !== null ? (
+        <div role="alert" className="docv2-conflict-bar">
+          <div className="min-w-0 flex-1">
+            <p className="m-0 text-[13px] font-medium text-fg">The last change could not be saved</p>
+            <p className="mt-0.5 mb-0 text-[12px] text-fg-muted">
+              Pending changes could not be prepared ({coordinatorSnapshot.preparationError}). Your draft stays in the
+              editor; undo the last change or reload after fixing it.
+            </p>
+          </div>
+          <button type="button" className="docv2-primary-button" onClick={() => coordinatorRef.current?.flushNow(true)}>
+            Retry
+          </button>
         </div>
       ) : coordinatorSnapshot.rejected ? (
         <div role="alert" className="docv2-conflict-bar">

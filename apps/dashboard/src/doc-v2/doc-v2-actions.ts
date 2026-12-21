@@ -386,10 +386,11 @@ const isEmptyParagraph = (node: LooseNode | undefined): boolean =>
 const insertPreparedNode = (
   state: DocV2State,
   afterNodeId: string | null,
-  node: LooseNode,
+  node: LooseNode | LooseNode[],
   options: { replaceEmpty?: boolean } = {},
 ): BlockActionResult => {
   const blocks = topBlocks(state);
+  const nodes = Array.isArray(node) ? node : [node];
   let insertAt = blocks.length;
   let replace = false;
   if (afterNodeId !== null) {
@@ -400,9 +401,9 @@ const insertPreparedNode = (
       replace = true;
     } else insertAt = index + 1;
   }
-  const newNodeId = idOf(node);
-  if (replace) blocks.splice(insertAt, 1, node);
-  else blocks.splice(insertAt, 0, node);
+  const newNodeId = idOf(nodes[0] as LooseNode);
+  if (replace) blocks.splice(insertAt, 1, ...nodes);
+  else blocks.splice(insertAt, 0, ...nodes);
   const result = finish(blocks);
   return result.ok && newNodeId !== undefined ? { ...result, newNodeId } : result;
 };
@@ -475,7 +476,10 @@ export function insertIndexAfter(
     entries,
     mintNodeId: mint,
   });
-  return insertPreparedNode(state, afterNodeId, node, options);
+  const paragraph: LooseNode = { type: "paragraph", attrs: { nodeId: mint() }, content: [] };
+  const result = insertPreparedNode(state, afterNodeId, [node, paragraph], options);
+  const focusNodeId = idOf(paragraph);
+  return result.ok && focusNodeId !== undefined ? { ...result, focusNodeId } : result;
 }
 
 export function insertImageBlockAfter(

@@ -95,14 +95,16 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   assert.match(css, /\.docv2-scroll-menu \{[\s\S]*max-height: var\(--radix-dropdown-menu-content-available-height/);
   assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-stage \{[\s\S]*padding-left: 68px;/);
   assert.equal(css.includes("\n  .docv2-gutter-insert {\n    display: none;"), false);
-  assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*\.docv2-status-label \{\s*display: none;/);
+  assert.equal(css.includes(".docv2-status-label {\n    display: none;"), false);
+  assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.docv2-editor-content table \{[\s\S]*overflow-x: auto;/);
   assert.match(
     css,
     /@media \(max-width: 640px\) \{[\s\S]*\.docv2-selection-bar \{[\s\S]*position: fixed;[\s\S]*bottom: 0;/,
   );
   const ui = read(UI);
   assert.match(ui, /showLabel/);
-  assert.match(ui, /Editor mode: \$\{modeLabel\}/);
+  assert.match(ui, /label="Document menu"/);
+  assert.match(ui, /compactMenu/);
   assert.match(ui, /useTouchInput/);
   const page = read(PAGE);
   assert.match(
