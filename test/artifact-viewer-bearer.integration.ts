@@ -9,7 +9,10 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
+import { validateDocState } from "@artiflow/domain/doc";
+
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
@@ -40,6 +43,30 @@ const apiResource = publicApiResource(config);
 const issuer = publicIssuer(config);
 const html = `<!doctype html><h1>Bearer viewer ${randomUUID()}</h1>`;
 const digest = createHash("sha256").update(html).digest("hex");
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+const docStateInput = {
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "heading",
+        attrs: { nodeId: nodeIdOf(1), level: 1 },
+        content: [{ type: "text", text: "Bearer viewer" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: nodeIdOf(2) },
+        content: [{ type: "text", text: 'Raw <script>alert("x")</script> stays text' }],
+      },
+    ],
+  },
+};
+const validatedDoc = validateDocState(docStateInput);
+if (!validatedDoc.ok) throw new Error("invalid Doc fixture");
+const docState = validatedDoc.value;
 type Identity = { cookie: string; id: string; email: string; token: string };
 let admin: Pool, database: Database, storage: Storage, driver: S3Driver, store: ArtifactStore;
 let server: ReturnType<typeof serve>;
@@ -52,7 +79,7 @@ let databaseName = "",
   narrowToken = "",
   apiToken = "";
 let owner: Identity, reader: Identity, stranger: Identity;
-let markdownId = "";
+let docId = "";
 const usedKeys: string[] = [];
 let baselineKeys = new Set<string>();
 const revisionKeyOf = async (revisionId: string): Promise<string> => {
@@ -202,6 +229,19 @@ async function seed(kind = "html"): Promise<string> {
   return result.value.artifactId;
 }
 
+async function seedDoc(): Promise<string> {
+  const result = await createDocArtifact({
+    database,
+    artifactStore: store,
+    ownerId: owner.id,
+    title: "Bearer viewer",
+    state: docState,
+  });
+  if (!result.ok) throw new Error(`seed refused: ${result.reason}`);
+  usedKeys.push(await revisionKeyOf(result.value.revisionId));
+  return result.value.artifactId;
+}
+
 before(async () => {
   const url = new URL(config.databaseUrl);
   assert.ok(["127.0.0.1", "localhost"].includes(url.hostname));
@@ -254,7 +294,7 @@ before(async () => {
   narrowToken = await earnToken(owner.cookie, "artifacts:write");
   apiToken = await earnToken(owner.cookie, "artifacts:read", apiResource);
   artifactId = await seed();
-  markdownId = await seed("markdown");
+  docId = await seedDoc();
   deletedId = await seed();
   assert.equal((await markArtifactDeleted(database.db, deletedId, owner.id)).ok, true);
   const grant = await post(`/api/artifacts/${artifactId}/shares`, { email: reader.email }, owner.cookie);
@@ -326,32 +366,32 @@ test("a signed-in read is sent to the app, and embed=1 rides along", async () =>
   assert.equal(embedded.headers.get("location"), `/view/${artifactId}?embed=1`, "and keeps embed=1");
 });
 
-test("a markdown document is sent to the editor and keeps only the revision it names", async () => {
-  const revision = await currentRevisionOf(markdownId);
+test("a Doc is sent to the editor and keeps only the revision it names", async () => {
+  const revision = await currentRevisionOf(docId);
   for (const query of ["", "?view=canvas", "?page=one", "?frame=home", "?width=390", "?embed=0"]) {
-    const response = await viewer(undefined, owner.cookie, markdownId, undefined, query);
+    const response = await viewer(undefined, owner.cookie, docId, undefined, query);
     assert.equal(response.status, 302, query);
-    assert.equal(response.headers.get("location"), `/edit/${markdownId}`, query);
+    assert.equal(response.headers.get("location"), `/edit/${docId}`, query);
   }
-  const pinned = await viewer(undefined, owner.cookie, markdownId, undefined, `?revision=${revision}&view=canvas`);
+  const pinned = await viewer(undefined, owner.cookie, docId, undefined, `?revision=${revision}&view=canvas`);
   assert.equal(pinned.status, 302);
   assert.equal(
     pinned.headers.get("location"),
-    `/edit/${markdownId}?revision=${revision}`,
+    `/edit/${docId}?revision=${revision}`,
     "the editor opens the named revision and drops the viewer parameters it cannot use",
   );
-  const embedded = await viewer(undefined, owner.cookie, markdownId, undefined, "?embed=1");
+  const embedded = await viewer(undefined, owner.cookie, docId, undefined, "?embed=1");
   assert.equal(embedded.status, 302);
   assert.equal(
     embedded.headers.get("location"),
-    `/edit/${markdownId}?view=read&embed=1`,
+    `/edit/${docId}?view=read&embed=1`,
     "a document embed read appends the reading view and embed=1",
   );
-  const embeddedPinned = await viewer(undefined, owner.cookie, markdownId, undefined, `?embed=1&revision=${revision}`);
+  const embeddedPinned = await viewer(undefined, owner.cookie, docId, undefined, `?embed=1&revision=${revision}`);
   assert.equal(embeddedPinned.status, 302);
   assert.equal(
     embeddedPinned.headers.get("location"),
-    `/edit/${markdownId}?revision=${revision}&view=read&embed=1`,
+    `/edit/${docId}?revision=${revision}&view=read&embed=1`,
     "the revision rides before view=read and embed=1",
   );
 });
@@ -425,35 +465,40 @@ test("a v1-audience token without artifacts:read keeps the insufficient_scope re
   assert.deepEqual(await response.json(), { error: "insufficient_scope" });
 });
 
-test("markdown embed carries the design bar over the escaped document", async () => {
-  const response = await request(`/artifact/${markdownId}?embed=1`, {
+test("Doc embed carries the design bar over the escaped document", async () => {
+  const response = await request(`/artifact/${docId}?embed=1`, {
     headers: { authorization: `Bearer ${owner.token}` },
   });
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.match(page, /<header class="vembed-bar">/, "the embed bar wraps the document");
-  assert.ok(page.includes(`<a class="vembed-open" href="/artifact/${markdownId}"`), "Open in Artiflow links back");
+  assert.ok(page.includes(`<a class="vembed-open" href="/artifact/${docId}"`), "Open in Artiflow links back");
   assert.ok(page.includes(">Bearer viewer<"), "the bar carries the title");
   assert.ok(page.includes(">You can view<"), "the bar carries the viewer status");
   assert.ok(page.includes(">v1<"), "the bar carries the version");
   assert.equal(page.includes('class="vbar-'), false, "embed never reuses the anonymous bar");
   assert.equal(page.includes("Rendered document:"), false);
   assert.doesNotMatch(page, /<iframe\b|sandbox=/);
-  assert.match(page, /&lt;h1&gt;Bearer viewer/);
+  assert.match(page, /<h1 id="n_[0-9a-f]{32}"[^>]*>Bearer viewer<\/h1>/);
+  assert.match(
+    page,
+    /<p id="n_[0-9a-f]{32}"[^>]*>Raw &lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt; stays text<\/p>/,
+  );
+  assert.equal(page.includes('Raw <script>alert("x")</script>'), false, "raw HTML stays escaped text");
   assert.doesNotMatch(page, /sandbox="[^"]*allow-scripts/);
-  const normal = await viewer(owner.token, undefined, markdownId);
+  const normal = await viewer(owner.token, undefined, docId);
   assert.equal(normal.status, 200);
   const normalPage = await normal.text();
   assert.doesNotMatch(normalPage, /<a\b|<b>|<header|class="vbar-/);
   assert.notEqual(normalPage, page, "embed adds the bar the bare bearer page does not carry");
-  const zero = await request(`/artifact/${markdownId}?embed=0`, {
+  const zero = await request(`/artifact/${docId}?embed=0`, {
     headers: { authorization: `Bearer ${owner.token}` },
   });
   assert.equal(zero.status, 200);
   assert.equal(await zero.text(), normalPage);
-  const editor = await viewer(undefined, owner.cookie, markdownId);
+  const editor = await viewer(undefined, owner.cookie, docId);
   assert.equal(editor.status, 302);
-  assert.equal(editor.headers.get("location"), `/edit/${markdownId}`);
+  assert.equal(editor.headers.get("location"), `/edit/${docId}`);
 });
 
 test("the comparison route sends every kind to its surface and needs a credential", async () => {
@@ -461,9 +506,9 @@ test("the comparison route sends every kind to its surface and needs a credentia
   const html = await viewer(undefined, owner.cookie, `${artifactId}/compare?from=${revision}&to=${revision}`);
   assert.equal(html.status, 302);
   assert.equal(html.headers.get("location"), `/view/${artifactId}`);
-  const markdown = await viewer(undefined, owner.cookie, `${markdownId}/compare?from=${revision}&to=${revision}`);
-  assert.equal(markdown.status, 302);
-  assert.equal(markdown.headers.get("location"), `/edit/${markdownId}`);
+  const doc = await viewer(undefined, owner.cookie, `${docId}/compare?from=${revision}&to=${revision}`);
+  assert.equal(doc.status, 302);
+  assert.equal(doc.headers.get("location"), `/edit/${docId}`);
   const anonymous = await viewer(undefined, undefined, `${artifactId}/compare?from=${revision}&to=${revision}`);
   assert.equal(anonymous.status, 401, "compare needs a credential");
 });
@@ -486,7 +531,7 @@ test("embed does not change authentication or artifact permissions", async () =>
 });
 
 test("public viewers ignore embed: they are browser-facing pages", async () => {
-  for (const id of [artifactId, markdownId]) {
+  for (const id of [artifactId, docId]) {
     const created = await post(`/api/artifacts/${id}/links`, {}, owner.cookie);
     assert.equal(created.status, 201);
     const { token } = (await created.json()) as { token: string };

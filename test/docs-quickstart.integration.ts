@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
-import { ARTIFACT_KINDS } from "@artiflow/domain/kinds";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -376,13 +375,23 @@ integration("a public link opens without a session and revoking it denies access
   assert.equal(createdLink.status, 201);
   const link = createdLink.json ?? {};
   assert.deepEqual(Object.keys(link).sort(), [
+    "downloads",
     "id",
+    "name",
     "pinnedRevisionId",
     "pinnedRevisionNumber",
+    "pinnedRevisions",
     "showComments",
+    "showGeneration",
+    "tabs",
     "token",
     "url",
   ]);
+  assert.deepEqual(
+    [link.name, link.downloads, link.showGeneration, link.pinnedRevisions, link.tabs],
+    [null, false, true, null, ["main"]],
+    "a fresh link carries the current default flags and the main tab scope",
+  );
   assert.equal(link.showComments, false);
   assert.deepEqual(
     [link.pinnedRevisionId, link.pinnedRevisionNumber],
@@ -461,7 +470,11 @@ integration("the documented limits refuse an oversized write and an unsupported 
     assert.equal(unsupported.isError, true);
     const message = unsupported.content?.[0]?.text ?? "";
     assert.match(message, /Invalid arguments for tool artifact_write/);
-    for (const kind of ARTIFACT_KINDS) assert.equal(message.includes(kind), true, kind);
+    for (const kind of ["html", "canvas", "deck"]) assert.equal(message.includes(kind), true, kind);
+    assert.equal(message.includes("doc"), false, "artifact_write no longer accepts or advertises doc");
+    const docWrite = await callTool(client, "artifact_write", { text: "x", kind: "doc", title: "Legacy doc" });
+    assert.equal(docWrite.isError, true, "artifact_write refuses kind doc by contract");
+    assert.match(docWrite.content?.[0]?.text ?? "", /Invalid arguments for tool artifact_write/);
   } finally {
     await client.close();
   }
