@@ -120,6 +120,9 @@ export const requiredDocV2Scope = (
 
 export const canWriteDocV2Role = (role: string): boolean => role === "owner" || role === "editor";
 
+export const canSuggestDocV2Role = (role: string): boolean =>
+  role === "owner" || role === "editor" || role === "commenter";
+
 export const canReadDocV2Role = (role: string): boolean => isArtifactRole(role) && role !== "none";
 
 export const docV2SurfaceLabel = (surface: DocV2PermissionSurface): string => {
@@ -207,6 +210,43 @@ export const authorizeDocV2Read = (input: {
   readonly role: string;
   readonly scopes?: readonly string[];
 }): DocV2PermissionResult => authorizeDocV2Access({ ...input, mode: "read" });
+
+export const authorizeDocV2SuggestionCreate = (input: {
+  readonly actor: DocV2PermissionActor;
+  readonly role: string;
+  readonly scopes?: readonly string[];
+}): DocV2PermissionResult => {
+  if (typeof input !== "object" || input === null) return fail("validation", "actor_required");
+  const actor = validateActor(input.actor);
+  if ("ok" in actor) return actor;
+  if (normalizeDocV2Role(input.role) === null)
+    return fail("validation", "unknown_role", { detail: { role: input.role } });
+  const scopeFailure = checkScopes(actor, "write", input.scopes);
+  if (scopeFailure !== null) return scopeFailure;
+  if (!canSuggestDocV2Role(input.role)) return fail("forbidden", "artifact_forbidden");
+  return { ok: true };
+};
+
+export const authorizeDocV2SuggestionDecision = (input: {
+  readonly actor: DocV2PermissionActor;
+  readonly role: string;
+  readonly scopes?: readonly string[];
+  readonly verdict: "accept" | "reject" | "withdraw";
+}): DocV2PermissionResult => {
+  if (typeof input !== "object" || input === null) return fail("validation", "actor_required");
+  const actor = validateActor(input.actor);
+  if ("ok" in actor) return actor;
+  if (normalizeDocV2Role(input.role) === null)
+    return fail("validation", "unknown_role", { detail: { role: input.role } });
+  const scopeFailure = checkScopes(actor, "write", input.scopes);
+  if (scopeFailure !== null) return scopeFailure;
+  if (input.verdict === "withdraw") {
+    if (!canSuggestDocV2Role(input.role)) return fail("forbidden", "artifact_forbidden");
+    return { ok: true };
+  }
+  if (!canWriteDocV2Role(input.role)) return fail("forbidden", "artifact_forbidden");
+  return { ok: true };
+};
 
 export const authorizeDocV2Replay = (input: {
   readonly actor: DocV2PermissionActor;

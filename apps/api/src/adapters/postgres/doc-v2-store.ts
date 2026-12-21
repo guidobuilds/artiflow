@@ -10,13 +10,17 @@ import {
   documentTabs,
   documentV2ProtectionEvents,
   documentV2Requests,
+  documentV2SuggestionRequests,
+  documentV2Suggestions,
   documentV2Versions,
 } from "./db/artifact-schema.ts";
 import type { AppDb, AppTx, Database } from "./db/client.ts";
-import { canonicalJsonValue, type DocV2State } from "@artiflow/domain/doc-v2";
+import { canonicalJsonValue, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
 import {
   authorizeDocV2Access,
   authorizeDocV2ProtectionChange,
+  authorizeDocV2SuggestionCreate,
+  authorizeDocV2SuggestionDecision,
   normalizeDocV2Role,
 } from "@artiflow/domain/doc-v2-permissions";
 import type {
@@ -35,6 +39,13 @@ import type {
   DocV2PublishedRevisionRow,
   DocV2RequestRecord,
   DocV2StoredDraft,
+  DocV2SuggestionCreateStoreInput,
+  DocV2SuggestionCreateStoreOutcome,
+  DocV2SuggestionDecisionRecord,
+  DocV2SuggestionDecisionResult,
+  DocV2SuggestionDecisionStoreInput,
+  DocV2SuggestionDecisionStoreOutcome,
+  DocV2SuggestionRecord,
   DocV2VersionRow,
   DocV2VersionSummaryRow,
 } from "../../domain/documents/doc-v2-persistence.ts";
@@ -47,10 +58,19 @@ import {
   DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX,
   DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN,
 } from "../../domain/documents/constants.ts";
-import type {
-  DocV2Anchor as DocV2AnchorType,
-  DocV2AnchorMap as DocV2AnchorMapType,
+import {
+  buildAnchorMap,
+  validateAnchors,
+  type DocV2Anchor as DocV2AnchorType,
+  type DocV2AnchorMap as DocV2AnchorMapType,
+  type DocV2TabOperation,
 } from "@artiflow/domain/doc-v2-operations";
+import type {
+  DocV2SuggestionCategory,
+  DocV2SuggestionPreview,
+  DocV2SuggestionStatus,
+  DocV2SuggestionVerdict,
+} from "@artiflow/domain/doc-v2-suggestions";
 
 type Queryable = Pick<AppDb, "select">;
 
@@ -189,6 +209,229 @@ const syncCommentAnchorsForTabs = async (
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+type SuggestionDbRow = typeof documentV2Suggestions.$inferSelect;
+type SuggestionDecisionDbRow = typeof documentV2SuggestionRequests.$inferSelect;
+
+type SuggestionDecisionRowInput = {
+  requestKey: string;
+  artifactId: string;
+  requestDigest: string;
+  verdict: DocV2SuggestionVerdict;
+  suggestionIds: readonly string[];
+  actor: DocV2CommitInput["actor"];
+  result: DocV2SuggestionDecisionResult;
+  now: Date;
+};
+
+const suggestionPreviewsOf = (value: unknown): DocV2SuggestionPreview[] => {
+  if (!Array.isArray(value)) return [];
+  const previews: DocV2SuggestionPreview[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const nodeId = typeof entry.nodeId === "string" ? entry.nodeId : "";
+    if (nodeId === "") continue;
+    previews.push({
+      nodeId,
+      exists: entry.exists === true,
+      kind: typeof entry.kind === "string" ? entry.kind : null,
+      text: typeof entry.text === "string" ? entry.text : null,
+      guard: typeof entry.guard === "string" ? entry.guard : null,
+    });
+  }
+  return previews;
+};
+
+const suggestionStringsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+
+const suggestionRowOf = (row: SuggestionDbRow, authorName: string | null): DocV2SuggestionRecord => ({
+  id: row.id,
+  artifactId: row.artifactId,
+  tabId: row.tabId,
+  status: row.status as DocV2SuggestionStatus,
+  authorId: row.authorId,
+  authorKind: row.authorKind as DocV2SuggestionRecord["authorKind"],
+  surface: row.surface as DocV2SuggestionRecord["surface"],
+  sessionId: row.sessionId,
+  incarnation: row.incarnation,
+  baseSeq: row.baseSeq,
+  baseDigest: row.baseDigest,
+  category: row.category as DocV2SuggestionCategory,
+  intervention: row.intervention,
+  members: suggestionStringsOf(row.members),
+  operations: Array.isArray(row.operations) ? (row.operations as DocV2TabOperation[]) : [],
+  original: suggestionPreviewsOf(row.original),
+  proposed: suggestionPreviewsOf(row.proposed),
+  sectionNodeId: row.sectionNodeId,
+  anchorNodeId: row.anchorNodeId,
+  asOf: row.asOf,
+  createdAt: row.createdAt,
+  decidedAt: row.decidedAt,
+  decidedBy: row.decidedBy,
+  decidedKind: row.decidedKind as DocV2SuggestionRecord["decidedKind"],
+  decidedSurface: row.decidedSurface as DocV2SuggestionRecord["decidedSurface"],
+  decidedSessionId: row.decidedSessionId,
+  decidedIncarnation: row.decidedIncarnation,
+  authorName,
+});
+
+const suggestionDecisionResultOf = (
+  value: unknown,
+  fallbackVerdict: DocV2SuggestionVerdict,
+  fallbackIds: readonly string[],
+): DocV2SuggestionDecisionResult => {
+  if (!isRecord(value)) return { verdict: fallbackVerdict, suggestionIds: [...fallbackIds], summary: null };
+  const verdict =
+    value.verdict === "accept" || value.verdict === "reject" || value.verdict === "withdraw"
+      ? value.verdict
+      : fallbackVerdict;
+  return {
+    verdict,
+    suggestionIds: suggestionStringsOf(value.suggestionIds),
+    summary: isRecord(value.summary) ? (JSON.parse(JSON.stringify(value.summary)) as DocV2BatchSummary) : null,
+  };
+};
+
+const suggestionDecisionRowOf = (row: SuggestionDecisionDbRow): DocV2SuggestionDecisionRecord => ({
+  requestKey: row.requestKey,
+  artifactId: row.artifactId,
+  requestDigest: row.requestDigest,
+  verdict: row.verdict as DocV2SuggestionVerdict,
+  suggestionIds: suggestionStringsOf(row.suggestionIds),
+  authorId: row.authorId,
+  authorKind: row.authorKind as DocV2SuggestionDecisionRecord["authorKind"],
+  surface: row.surface as DocV2SuggestionDecisionRecord["surface"],
+  sessionId: row.sessionId,
+  incarnation: row.incarnation,
+  result: suggestionDecisionResultOf(
+    row.result,
+    row.verdict as DocV2SuggestionVerdict,
+    suggestionStringsOf(row.suggestionIds),
+  ),
+  createdAt: row.createdAt,
+});
+
+const readSuggestionDecisionRow = async (
+  executor: Queryable,
+  requestKey: string,
+): Promise<DocV2SuggestionDecisionRecord | null> => {
+  const rows = await executor
+    .select()
+    .from(documentV2SuggestionRequests)
+    .where(eq(documentV2SuggestionRequests.requestKey, requestKey))
+    .limit(1);
+  const row = rows[0];
+  return row === undefined ? null : suggestionDecisionRowOf(row);
+};
+
+const insertSuggestionDecisionRow = async (
+  tx: Pick<AppDb, "insert">,
+  input: SuggestionDecisionRowInput,
+): Promise<void> => {
+  await tx.insert(documentV2SuggestionRequests).values({
+    requestKey: input.requestKey,
+    artifactId: input.artifactId,
+    requestDigest: input.requestDigest,
+    verdict: input.verdict,
+    suggestionIds: [...input.suggestionIds],
+    authorId: input.actor.authorId,
+    authorKind: input.actor.authorKind,
+    surface: input.actor.surface,
+    sessionId: input.actor.sessionId,
+    incarnation: input.actor.incarnation,
+    result: input.result as Record<string, unknown>,
+    createdAt: input.now,
+  });
+};
+
+const removeSuggestionAnchors = async (
+  tx: Pick<AppDb, "select" | "update">,
+  artifactId: string,
+  suggestionIds: readonly string[],
+): Promise<void> => {
+  if (suggestionIds.length === 0) return;
+  const ids = new Set(suggestionIds);
+  const rows = await tx
+    .select({ tabId: documentDrafts.tabId, anchors: documentDrafts.anchors })
+    .from(documentDrafts)
+    .where(eq(documentDrafts.artifactId, artifactId))
+    .for("update");
+  for (const row of rows) {
+    const anchors = Array.isArray(row.anchors) ? (row.anchors as DocV2AnchorType[]) : [];
+    if (!anchors.some((anchor) => ids.has(anchor.id))) continue;
+    const next = anchors.filter((anchor) => !ids.has(anchor.id));
+    await tx
+      .update(documentDrafts)
+      .set({ anchors: next, anchorMap: buildAnchorMap(next) })
+      .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, row.tabId)));
+  }
+};
+
+const decideSuggestionRows = async (
+  tx: Pick<AppDb, "select" | "update">,
+  input: {
+    artifactId: string;
+    suggestionIds: readonly string[];
+    verdict: DocV2SuggestionVerdict;
+    actor: DocV2CommitInput["actor"];
+    now: Date;
+  },
+): Promise<{ ok: true } | { ok: false; reason: "suggestion_not_found" | "suggestion_conflict"; ids: string[] }> => {
+  const ids = [...new Set(input.suggestionIds)].sort();
+  if (ids.length === 0) return { ok: false, reason: "suggestion_not_found", ids: [] };
+  const rows = await tx
+    .select()
+    .from(documentV2Suggestions)
+    .where(and(eq(documentV2Suggestions.artifactId, input.artifactId), inArray(documentV2Suggestions.id, ids)))
+    .orderBy(asc(documentV2Suggestions.id))
+    .for("update");
+  const found = new Set(rows.map((row) => row.id));
+  const missing = ids.filter((id) => !found.has(id));
+  if (missing.length > 0) return { ok: false, reason: "suggestion_not_found", ids: missing };
+  const notOpen = rows.filter((row) => row.status !== "open").map((row) => row.id);
+  if (notOpen.length > 0) return { ok: false, reason: "suggestion_conflict", ids: notOpen };
+  const status = input.verdict === "accept" ? "accepted" : input.verdict === "reject" ? "rejected" : "withdrawn";
+  for (const row of rows) {
+    const updated = await tx
+      .update(documentV2Suggestions)
+      .set({
+        status,
+        decidedAt: input.now,
+        decidedBy: input.actor.authorId,
+        decidedKind: input.actor.authorKind,
+        decidedSurface: input.actor.surface,
+        decidedSessionId: input.actor.sessionId,
+        decidedIncarnation: input.actor.incarnation,
+      })
+      .where(and(eq(documentV2Suggestions.id, row.id), eq(documentV2Suggestions.status, "open")))
+      .returning({ id: documentV2Suggestions.id });
+    if (updated.length === 0) return { ok: false, reason: "suggestion_conflict", ids: [row.id] };
+  }
+  return { ok: true };
+};
+
+const lockSuggestionRows = async (
+  tx: Pick<AppDb, "select">,
+  artifactId: string,
+  suggestionIds: readonly string[],
+): Promise<PredictableSuggestionRows | null> => {
+  const ids = [...new Set(suggestionIds)].sort();
+  if (ids.length === 0) return null;
+  const rows = await tx
+    .select()
+    .from(documentV2Suggestions)
+    .where(and(eq(documentV2Suggestions.artifactId, artifactId), inArray(documentV2Suggestions.id, ids)))
+    .orderBy(asc(documentV2Suggestions.id))
+    .for("update");
+  const found = new Set(rows.map((row) => row.id));
+  const missing = ids.filter((id) => !found.has(id));
+  if (missing.length > 0) return { missing, notOpen: [] };
+  const notOpen = rows.filter((row) => row.status !== "open").map((row) => row.id);
+  return { missing, notOpen };
+};
+
+type PredictableSuggestionRows = { missing: string[]; notOpen: string[] };
 
 const CONVERSION_TAB_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const LEGACY_BLOCK_PATTERN = /^b_[0-9a-f]{8}$/;
@@ -637,6 +880,16 @@ export function postgresDocV2Store(
                     : "artifact_forbidden",
             });
 
+          if (input.suggestionDecision !== undefined) {
+            const locked = await lockSuggestionRows(tx, input.artifactId, input.suggestionDecision.suggestionIds);
+            if (locked !== null) {
+              if (locked.missing.length > 0)
+                throw new CommitRollback({ status: "suggestion_not_found", suggestionIds: locked.missing });
+              if (locked.notOpen.length > 0)
+                throw new CommitRollback({ status: "suggestion_conflict", suggestionIds: locked.notOpen });
+            }
+          }
+
           const tabRows = await tx
             .select({ tabId: documentTabs.tabId })
             .from(documentTabs)
@@ -692,6 +945,28 @@ export function postgresDocV2Store(
           await syncCommentAnchorsForTabs(tx, input.artifactId, input.affectedTabs);
           await insertVersionRows(tx, input);
           await pruneAutomaticVersions(tx, input.artifactId, automaticVersionLimit);
+          if (input.suggestionDecision !== undefined) {
+            const decision = input.suggestionDecision;
+            const decided = await decideSuggestionRows(tx, {
+              artifactId: input.artifactId,
+              suggestionIds: decision.suggestionIds,
+              verdict: "accept",
+              actor: input.actor,
+              now: input.now,
+            });
+            if (!decided.ok) throw new CommitRollback({ status: decided.reason, suggestionIds: decided.ids });
+            await removeSuggestionAnchors(tx, input.artifactId, decision.suggestionIds);
+            await insertSuggestionDecisionRow(tx, {
+              requestKey: decision.requestKey,
+              artifactId: input.artifactId,
+              requestDigest: decision.requestDigest,
+              verdict: "accept",
+              suggestionIds: decision.suggestionIds,
+              actor: input.actor,
+              result: { verdict: "accept", suggestionIds: [...decision.suggestionIds], summary: input.summary },
+              now: input.now,
+            });
+          }
 
           await tx.insert(documentV2Requests).values({
             requestKey: input.requestKey,
@@ -1136,6 +1411,196 @@ export function postgresDocV2Store(
         });
       } catch {
         return { saved: false as const, reason: "map_conflict" as const };
+      }
+    },
+    async readDocV2Suggestion(suggestionId) {
+      const rows = await db
+        .select({ row: documentV2Suggestions, authorName: user.name })
+        .from(documentV2Suggestions)
+        .leftJoin(user, eq(user.id, documentV2Suggestions.authorId))
+        .where(eq(documentV2Suggestions.id, suggestionId))
+        .limit(1);
+      const found = rows[0];
+      return found === undefined ? null : suggestionRowOf(found.row, found.authorName ?? null);
+    },
+    async listDocV2Suggestions({ artifactId, tabId, status, limit = 200 }) {
+      const conditions = [eq(documentV2Suggestions.artifactId, artifactId)];
+      if (tabId !== undefined) conditions.push(eq(documentV2Suggestions.tabId, tabId));
+      if (status !== undefined) conditions.push(eq(documentV2Suggestions.status, status));
+      const rows = await db
+        .select({ row: documentV2Suggestions, authorName: user.name })
+        .from(documentV2Suggestions)
+        .leftJoin(user, eq(user.id, documentV2Suggestions.authorId))
+        .where(and(...conditions))
+        .orderBy(asc(documentV2Suggestions.createdAt), asc(documentV2Suggestions.id))
+        .limit(limit);
+      return rows.map((entry) => suggestionRowOf(entry.row, entry.authorName ?? null));
+    },
+    async createDocV2Suggestion(input: DocV2SuggestionCreateStoreInput): Promise<DocV2SuggestionCreateStoreOutcome> {
+      const suggestion = input.suggestion;
+      try {
+        return await db.transaction(async (tx) => {
+          const artifactRows = await tx
+            .select({ id: artifacts.id })
+            .from(artifacts)
+            .where(and(eq(artifacts.id, suggestion.artifactId), isNull(artifacts.deletedAt)))
+            .for("update");
+          if (artifactRows.length === 0) return { status: "not_found" as const };
+          const access = await readAccessOf(tx, suggestion.artifactId, input.actor.authorId);
+          if (!access.exists) return { status: "not_found" as const };
+          if (!access.active) return { status: "forbidden" as const, reason: "artifact_forbidden" };
+          const permission = authorizeDocV2SuggestionCreate({
+            actor: input.actor,
+            role: access.role,
+            ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
+          });
+          if (!permission.ok)
+            return {
+              status: "forbidden" as const,
+              reason: permission.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden",
+            };
+          const draftRows = await tx
+            .select({
+              tabId: documentDrafts.tabId,
+              seq: documentDrafts.seq,
+              formatVersion: documentDrafts.formatVersion,
+              state: documentDrafts.state,
+              anchors: documentDrafts.anchors,
+              anchorMap: documentDrafts.anchorMap,
+            })
+            .from(documentDrafts)
+            .where(
+              and(eq(documentDrafts.artifactId, suggestion.artifactId), eq(documentDrafts.tabId, suggestion.tabId)),
+            )
+            .for("update");
+          const draft = draftRows[0];
+          if (draft === undefined) return { status: "not_found" as const };
+          if (draft.formatVersion !== 2) return { status: "failed" as const };
+          if (draft.seq !== suggestion.baseSeq) return { status: "concurrent_edit" as const, currentSeq: draft.seq };
+          const validatedState = validateDocV2State(draft.state, { tabId: suggestion.tabId });
+          if (!validatedState.ok) return { status: "failed" as const };
+          await tx.insert(documentV2Suggestions).values({
+            id: suggestion.id,
+            artifactId: suggestion.artifactId,
+            tabId: suggestion.tabId,
+            status: "open",
+            authorId: suggestion.authorId,
+            authorKind: suggestion.authorKind,
+            surface: suggestion.surface,
+            sessionId: suggestion.sessionId,
+            incarnation: suggestion.incarnation,
+            baseSeq: suggestion.baseSeq,
+            baseDigest: suggestion.baseDigest,
+            category: suggestion.category,
+            intervention: suggestion.intervention,
+            members: [...suggestion.members],
+            operations: [...suggestion.operations],
+            original: [...suggestion.original],
+            proposed: [...suggestion.proposed],
+            sectionNodeId: suggestion.sectionNodeId,
+            anchorNodeId: suggestion.anchorNodeId,
+            asOf: suggestion.asOf,
+            createdAt: input.now,
+          });
+          if (suggestion.anchorNodeId !== null) {
+            const currentAnchors = Array.isArray(draft.anchors) ? (draft.anchors as DocV2AnchorType[]) : [];
+            if (!currentAnchors.some((anchor) => anchor.id === suggestion.id)) {
+              const nextAnchors = [
+                ...currentAnchors,
+                {
+                  id: suggestion.id,
+                  type: "suggestion" as const,
+                  tabId: suggestion.tabId,
+                  target: { kind: "node" as const, nodeId: suggestion.anchorNodeId },
+                },
+              ];
+              let validatedAnchors: DocV2AnchorType[];
+              try {
+                validatedAnchors = validateAnchors(nextAnchors, validatedState.value, { tabId: suggestion.tabId });
+              } catch {
+                return { status: "failed" as const };
+              }
+              await tx
+                .update(documentDrafts)
+                .set({ anchors: validatedAnchors, anchorMap: buildAnchorMap(validatedAnchors) })
+                .where(
+                  and(eq(documentDrafts.artifactId, suggestion.artifactId), eq(documentDrafts.tabId, suggestion.tabId)),
+                );
+            }
+          }
+          return { status: "created" as const };
+        });
+      } catch {
+        return { status: "failed" as const };
+      }
+    },
+    async readDocV2SuggestionDecision(requestKey) {
+      return readSuggestionDecisionRow(db, requestKey);
+    },
+    async commitDocV2SuggestionDecision(
+      input: DocV2SuggestionDecisionStoreInput,
+    ): Promise<DocV2SuggestionDecisionStoreOutcome> {
+      try {
+        return await db.transaction(async (tx) => {
+          const existing = await readSuggestionDecisionRow(tx, input.requestKey);
+          if (existing !== null) {
+            if (existing.artifactId !== input.artifactId || existing.requestDigest !== input.requestDigest)
+              return { status: "payload_mismatch" as const };
+            if (
+              existing.authorId !== input.actor.authorId ||
+              existing.surface !== input.actor.surface ||
+              existing.authorKind !== input.actor.authorKind
+            )
+              return { status: "forbidden" as const, reason: "request_actor_mismatch" };
+            return { status: "replayed" as const, record: existing };
+          }
+          const artifactRows = await tx
+            .select({ id: artifacts.id })
+            .from(artifacts)
+            .where(and(eq(artifacts.id, input.artifactId), isNull(artifacts.deletedAt)))
+            .for("update");
+          if (artifactRows.length === 0) return { status: "not_found" as const, reason: "artifact_not_found" };
+          const access = await readAccessOf(tx, input.artifactId, input.actor.authorId);
+          if (!access.exists) return { status: "not_found" as const, reason: "artifact_not_found" };
+          if (!access.active) return { status: "forbidden" as const, reason: "artifact_forbidden" };
+          const permission = authorizeDocV2SuggestionDecision({
+            actor: input.actor,
+            role: access.role,
+            verdict: input.verdict,
+            ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
+          });
+          if (!permission.ok)
+            return {
+              status: "forbidden" as const,
+              reason: permission.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden",
+            };
+          if (input.verdict === "accept") return { status: "failed" as const };
+          const decided = await decideSuggestionRows(tx, {
+            artifactId: input.artifactId,
+            suggestionIds: input.suggestionIds,
+            verdict: input.verdict,
+            actor: input.actor,
+            now: input.now,
+          });
+          if (!decided.ok)
+            return decided.reason === "suggestion_not_found"
+              ? { status: "not_found" as const, reason: "suggestion_not_found" }
+              : { status: "conflict" as const, suggestionIds: decided.ids };
+          await removeSuggestionAnchors(tx, input.artifactId, input.suggestionIds);
+          await insertSuggestionDecisionRow(tx, {
+            requestKey: input.requestKey,
+            artifactId: input.artifactId,
+            requestDigest: input.requestDigest,
+            verdict: input.verdict,
+            suggestionIds: input.suggestionIds,
+            actor: input.actor,
+            result: { verdict: input.verdict, suggestionIds: [...input.suggestionIds], summary: null },
+            now: input.now,
+          });
+          return { status: "committed" as const };
+        });
+      } catch {
+        return { status: "failed" as const };
       }
     },
     async readConversionMap({ artifactId }) {

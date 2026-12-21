@@ -25,6 +25,7 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-docv2-replace` searches and replaces every unlocked block in the tab, skips protected blocks and reverts the whole replacement with one undo.
 - `editor-docv2-permissions` keeps every side-panel mutation disabled for a read-only reader and refuses tab mutations over HTTP.
 - `editor-doc-v2-history` opens **Version history** on a Docs v2 document and lists automatic versions, published revisions and block protection changes with actor and channel.
+- `editor-doc-v2-suggestions` lists Docs v2 suggestions with views grouped by block, section, category, author or intervention, author and channel, original, proposed and current previews, divergence notices and atomic accept, reject and own withdraw decisions.
 - `editor-doc-v2-version-name` saves a named version of every Docs v2 tab without changing its content.
 - `editor-doc-v2-history-filters` narrows the Docs v2 history by **History type**, **History tab**, **History channel** and **Search history**.
 - `editor-doc-v2-granular-restore` restores a Docs v2 version at document, tab, block, section or cell scope as a new automatic version while keeping compatible later edits, comments anchored to surviving content, current permissions and current protections; expired protections are not restored and there is no visual comparison.
@@ -38,6 +39,7 @@ exposes the published version, switches between the artifact's pages and shows t
 - Choose the artifact title in the top bar for the version menu and `Share…`.
 - Choose a page in the page switcher to change pages.
 - On a Docs v2 document, choose **History** in the top bar to open **Version history**, save a named version, filter entries and restore a scope.
+- On a Docs v2 document, choose **Show suggestions** beside the comments control to open the **Suggestions** panel, group the list and accept, reject or withdraw suggestions.
 
 ## Driving it with verify-dashboard
 
@@ -137,6 +139,7 @@ Preconditions:
   fixture. Protection changes appear as `Protected block` or `Unprotected block` entries with the
   actor and channel; changing protection from the block actions menu or the protection route logs the
   event.
+- **Docs v2 suggestions and grouped review.** With the instance started and `ARTIFLOW_DOC_V2_NEW_DOCS=1`, run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs` and resolve `Synthetic Docs v2` with `node scripts/verify-dashboard.mjs id "Synthetic Docs v2"`. Create a text suggestion on the second paragraph with `node scripts/verify-dashboard.mjs mcp call document_v2_suggest --args '{"artifactId":"<Synthetic Docs v2 id>","tabId":"main","intervention":"verify-d5","ops":[{"op":"replace_range","target":{"nodeId":"n_00000000000000000000000000000002"},"start":0,"end":9,"content":[{"type":"text","text":"Revised"}]}]}'`. Run `node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs v2 id>` and `node scripts/verify-dashboard.mjs click --role button --name "Show suggestions"`. Wait for `[data-doc-v2-suggestions]`: the panel shows `Revised paragraph for Docs v2 verification.` as Proposed, `Synthetic paragraph for Docs v2 verification.` as Original and the author as `e2e owner (MCP)`. Choose `Intervention` in `Group suggestions by`, click `button "Accept group Intervention verify-d5"`, and the editor paragraph becomes `Revised paragraph for Docs v2 verification.`; a reload keeps it and `mcp call document_v2_suggestions` with `status` `accepted` lists the suggestion. Capture `node scripts/verify-dashboard.mjs aria doc-v2-suggestions-open` and `node scripts/verify-dashboard.mjs shot doc-v2-suggestions-open`. Re-run `seed-doc-v2-fixture.mjs` to restore the fixture.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 

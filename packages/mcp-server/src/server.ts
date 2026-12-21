@@ -107,14 +107,18 @@ import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 import {
   docV2ApplyInput,
   docV2ApplyOf,
+  docV2DecideInput,
   docV2HistoryInput,
   docV2ReadInput,
   docV2ReadOf,
   docV2RestoreInput,
+  docV2SuggestInput,
+  docV2SuggestionsInput,
   docV2VersionCreateInput,
   type DocV2ApplyHandler,
   type DocV2HistoryHandlers,
   type DocV2RefusalBody,
+  type DocV2SuggestionHandlers,
   type DocV2WriteTransport,
 } from "./doc-v2-tools.ts";
 import {
@@ -230,6 +234,7 @@ export type ArtifactToolOptions = {
   docV2Write?: DocV2WriteTransport;
   docV2Apply?: DocV2ApplyHandler;
   docV2History?: DocV2HistoryHandlers;
+  docV2Suggestions?: DocV2SuggestionHandlers;
 };
 
 export function createArtifactTools(options: ArtifactToolOptions): (claims: McpClaims) => McpServer {
@@ -528,7 +533,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create from text you hold, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Larger or binary content goes through upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Create from text, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Larger or binary content uses upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -598,7 +603,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one artifact revision",
         annotations: { readOnlyHint: true },
-        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or exactly that pinned revision, with kind so a viewer can route the bytes. metadataOnly answers the revision row's metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
+        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or that pinned revision, with kind for routing bytes. metadataOnly answers metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           revisionId: z.string().min(1).max(100).optional(),
@@ -1154,7 +1159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a generation session",
         annotations: { readOnlyHint: true },
-        description: `Read one progressive session by artifactId or sessionId (exactly one; tabId optional): returns status, activity, currentIntent, progressSeq, shareableSeq, reservations with state and placement, draftSeq and url. Reading reconciles pending markdown reservations whose placeholder a person deleted or edited, marking them withdrawn; completed or withdrawn reservations never revive. Read-only; use it to recover a lost reply. Requires ${readScope}. Rules: howto topic "progressive".`,
+        description: `Read one progressive session by artifactId or sessionId (one; tabId optional): returns status, activity, currentIntent, progressSeq, shareableSeq, reservations, draftSeq and url. Reading marks pending reservations with deleted or edited placeholders withdrawn; closed ones never revive. Requires ${readScope}. Rules: howto topic "progressive".`,
         inputSchema: generationGetInputSchema.shape,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
@@ -1204,7 +1209,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_edit_announce",
       {
         title: "Announce where the agent is about to write",
-        description: `Announce an upcoming agent write in an existing Doc or Design before content lands: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId; it expires in 30 seconds and clears when the batch applies; a write without one applies. Requires ${scope}. Rules: howto topic "workflow".`,
+        description: `Announce an upcoming agent write in an existing Doc or Design: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId; it expires in 30s and clears when the batch applies; a write without one applies. Requires ${scope}. Rules: howto topic "workflow".`,
         inputSchema: editAnnounceInputSchema.shape,
         outputSchema: editAnnounceOutputSchema.shape,
       },
@@ -1226,7 +1231,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_create",
       {
         title: "Create a markdown document",
-        description: `Create a markdown document in one call: text or outline builds the first content. For a NEW Doc use artifact_generation_start instead. Returns the artifact identity, seq as the baseSeq document_apply takes, pending skeleton blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Create a markdown document: text or outline builds the first content. For a NEW Doc use artifact_generation_start instead. Returns the artifact identity, baseSeq for document_apply, pending skeleton blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           title: z.string().min(1).max(200),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -1550,7 +1555,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply one atomic batch of operations to a markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and four block ops with ifHash and ifRev. With a generation session pass generation: { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids; reply adds stored and generation. A refusal writes nothing and names unavailable and remaining. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Apply one atomic batch to a markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and four block ops with ifHash/ifRev. With generation { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids; reply adds stored and generation. Refusals write nothing. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1756,6 +1761,91 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
     server.registerTool(
+      "document_v2_suggest",
+      {
+        title: "Propose granular operations on a Docs v2 draft",
+        description: `Store a Docs v2 suggestion: guarded B2 text, attribute, structure and table ops. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2SuggestInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (options.docV2Suggestions === undefined)
+          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2Suggestions.create({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return replyWith(outcome.value, {
+          external: [
+            "author.authorName",
+            "original[].text",
+            "proposed[].text",
+            "current[].text",
+            "decidedAuthor.authorName",
+          ],
+        });
+      },
+    );
+    server.registerTool(
+      "document_v2_suggestions",
+      {
+        title: "List Docs v2 suggestions and grouped review views",
+        annotations: { readOnlyHint: true },
+        description: `List Docs v2 suggestions with previews, divergence and groups by block, section, category, author or intervention. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2SuggestionsInput.shape,
+      },
+      async (input) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (options.docV2Suggestions === undefined)
+          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2Suggestions.list({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return replyWith(outcome.value, {
+          external: [
+            "suggestions[].author.authorName",
+            "suggestions[].original[].text",
+            "suggestions[].proposed[].text",
+            "suggestions[].current[].text",
+            "suggestions[].decidedAuthor.authorName",
+          ],
+        });
+      },
+    );
+    server.registerTool(
+      "document_v2_decide",
+      {
+        title: "Accept, reject or withdraw a Docs v2 suggestion or group",
+        description: `Accept, reject or withdraw one Docs v2 suggestion or group atomically; accept applies guarded ops; idempotencyKey replays safely. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2DecideInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (options.docV2Suggestions === undefined)
+          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2Suggestions.decide({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok)
+          return docV2RefusalReply(outcome.refusal, {
+            tool: "document_v2_suggestions",
+            request: {
+              artifactId: input.artifactId,
+              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+              ...(input.suggestionId === undefined ? {} : { suggestionId: input.suggestionId }),
+            },
+          });
+        return reply(outcome.value);
+      },
+    );
+    server.registerTool(
       "document_suggest",
       {
         title: "Propose operations on a markdown document",
@@ -1802,7 +1892,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List suggestions on a markdown document",
         annotations: { readOnlyHint: true },
-        description: `List the proposals stored against one markdown document, oldest first, without touching its text; status filters open, accepted, rejected or withdrawn. Returns each id, status, author, createdAt, asOf and guarded blocks. Requires ${readScope}. Rules: howto topic "documents".`,
+        description: `List the proposals stored against one markdown document, oldest first, without touching its text; status filters open, accepted, rejected or withdrawn. Returns id, status, author, createdAt, asOf and guarded blocks. Requires ${readScope}. Rules: howto topic "documents".`,
         inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, status: suggestionStatus.optional() },
         outputSchema: {
           artifactId: z.string(),
@@ -1844,7 +1934,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_decide",
       {
         title: "Decide a suggestion on a markdown document",
-        description: `Accept, reject or withdraw one stored suggestion; accept applies its operations through the same guarded batch document_apply uses. Returns the decided status and, for an accept, the sequence, blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Accept, reject or withdraw one stored suggestion; accept applies its operations through the guarded document_apply batch. Returns decided status and, on accept, sequence, blocks and notices. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           suggestionId: z.string().min(1).max(100),
           tabId: tabIdSchema,
@@ -2191,7 +2281,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply one atomic batch of canvas operations under baseSeq and idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, frames when frame html changed, and publish state. With a generation session pass generation: { sessionId, nextIntent?, close? }: only add_frame naming a pending reservation as frame.id, honoring its placement; reply adds stored and generation. Requires ${scope}. Rules: howto topic "scenes".`,
+        description: `Apply one atomic canvas batch under baseSeq and idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, changed frames and publish state. With generation { sessionId, nextIntent?, close? }: only add_frame on a pending reservation; reply adds stored and generation. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
@@ -2430,7 +2520,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point for an HTML slide; tabId defaults to main. Body is nonblank and bounded; returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Add a root comment to an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point for an HTML slide; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,

@@ -19,6 +19,10 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "GET", path: "/api/artifacts/:id/scene/read", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/doc-v2/read", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/doc-v2/history", scope: "artifacts:read" },
+  { method: "GET", path: "/api/artifacts/:id/doc-v2/suggestions", scope: "artifacts:read" },
+  { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions/decide", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions/:suggestionId/decide", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/apply", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/versions", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/restore", scope: "artifacts:write" },
@@ -51,13 +55,7 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "DELETE", path: "/api/artifacts/:id/links/:cid", scope: "shares:manage" },
 ];
 
-const exact = (pattern: string): RegExp =>
-  new RegExp(
-    `^${pattern
-      .replace(/\/:rid/g, "/[^/]+")
-      .replace(/\/:cid/g, "/[^/]+")
-      .replace(/\/:id/g, "/[^/]+")}$`,
-  );
+const exact = (pattern: string): RegExp => new RegExp(`^${pattern.replace(/\/:[A-Za-z0-9_]+/g, "/[^/]+")}$`);
 
 const RULES = API_V1_RULES.map((rule) => ({ ...rule, pattern: exact(rule.path) }));
 

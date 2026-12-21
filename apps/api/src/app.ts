@@ -39,6 +39,8 @@ import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { postgresDocV2Store } from "./adapters/postgres/doc-v2-store.ts";
 import { createDocV2WriteTransport } from "./domain/documents/doc-v2-tool-transport.ts";
 import { createDocV2HistoryHandlers } from "./domain/documents/doc-v2-history.ts";
+import { createDocV2SuggestionHandlers } from "./domain/documents/doc-v2-suggestions.ts";
+import { createDocV2SuggestionsApp } from "./routes/doc-v2-suggestions.ts";
 import { drizzleDocV2GenerationCreate } from "./adapters/postgres/generation-service.ts";
 import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
 import { applyDocV2WithGeneration } from "./domain/generation/doc-v2-delivery.ts";
@@ -201,6 +203,15 @@ export function createApiApp({
   const webDocV2History = historyHandlers("web");
   const apiDocV2History = historyHandlers("api");
   const mcpDocV2History = historyHandlers("mcp");
+  const suggestionHandlers = (surface: "web" | "mcp" | "api") =>
+    createDocV2SuggestionHandlers({
+      store: docV2PersistenceStore,
+      surface,
+      ...(applyExternalDocV2 === undefined ? {} : { applyExternal: applyExternalDocV2 }),
+    });
+  const webDocV2Suggestions = suggestionHandlers("web");
+  const apiDocV2Suggestions = suggestionHandlers("api");
+  const mcpDocV2Suggestions = suggestionHandlers("mcp");
 
   app.route("/", createAdminApp({ database: databaseView, auth, publicOrigin: config.publicOrigin, config }));
   app.route("/", createAccountSessionsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
@@ -228,6 +239,16 @@ export function createApiApp({
     }),
   );
   app.route("/", createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route(
+    "/",
+    createDocV2SuggestionsApp({
+      database: databaseView,
+      auth,
+      store,
+      publicOrigin: config.publicOrigin,
+      handlers: webDocV2Suggestions,
+    }),
+  );
   app.route("/", createSuggestionsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
   app.route("/", createTabsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
   app.route(
@@ -344,6 +365,7 @@ export function createApiApp({
     ...(docV2WriteTransports.mcp === undefined ? {} : { docV2Write: docV2WriteTransports.mcp }),
     ...(mcpDocV2Apply === undefined ? {} : { docV2Apply: mcpDocV2Apply }),
     docV2History: mcpDocV2History,
+    docV2Suggestions: mcpDocV2Suggestions,
     printClient,
   });
 
@@ -416,6 +438,17 @@ export function createApiApp({
       store,
       publicOrigin: config.publicOrigin,
       principal: true,
+    }),
+  );
+  v1Target.route(
+    "/",
+    createDocV2SuggestionsApp({
+      database: databaseView,
+      auth,
+      store,
+      publicOrigin: config.publicOrigin,
+      principal: true,
+      handlers: apiDocV2Suggestions,
     }),
   );
   v1Target.route(

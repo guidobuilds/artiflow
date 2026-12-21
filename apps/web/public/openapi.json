@@ -2639,6 +2639,554 @@
         }
       }
     },
+    "/artifacts/{artifactId}/doc-v2/suggestions": {
+      "get": {
+        "operationId": "listDocV2Suggestions",
+        "summary": "List Docs v2 suggestions and grouped review views",
+        "description": "Lists suggestions for one tab with original, proposed and current previews, divergence flags, authorship with channel, status filters and optional groups by block, section, category, author or intervention.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tabId",
+            "in": "query",
+            "required": false,
+            "description": "Tab id; defaults to main.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Suggestion status filter.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "accepted",
+                "rejected",
+                "withdrawn"
+              ]
+            }
+          },
+          {
+            "name": "groupBy",
+            "in": "query",
+            "required": false,
+            "description": "Grouping for review views.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "block",
+                "section",
+                "category",
+                "author",
+                "intervention"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions and optional groups.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocV2SuggestionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A suggestion filter is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or tab is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft is not format 2.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDocV2Suggestion",
+        "summary": "Propose guarded operations against a Docs v2 draft",
+        "description": "Stores a Docs v2 suggestion without changing the draft or its sequence. Accepts text, attribute, structure and table operations; attribution comes from the authenticated principal and channel, never from the body.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The proposed operations and optional base sequence and intervention.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocV2SuggestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored suggestion with previews and guards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocV2Suggestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The operations, target or intervention are invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or tab is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed or is not format 2.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/doc-v2/suggestions/decide": {
+      "post": {
+        "operationId": "decideDocV2SuggestionGroup",
+        "summary": "Accept, reject or withdraw a Docs v2 suggestion group",
+        "description": "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The verdict, target and optional idempotency key and expected sequence.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocV2DecideRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The decided suggestions and optional applied result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocV2SuggestionDecision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body, target or verdict is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, suggestion or group is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The suggestion is closed, divergent or the draft changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/doc-v2/suggestions/{suggestionId}/decide": {
+      "post": {
+        "operationId": "decideDocV2Suggestion",
+        "summary": "Accept, reject or withdraw one Docs v2 suggestion",
+        "description": "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "suggestionId",
+            "in": "path",
+            "required": true,
+            "description": "Path parameter.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The verdict, target and optional idempotency key and expected sequence.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocV2DecideRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The decided suggestions and optional applied result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocV2SuggestionDecision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body, target or verdict is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, suggestion or group is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The suggestion is closed, divergent or the draft changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/artifacts/{artifactId}/doc-v2/apply": {
       "post": {
         "operationId": "applyDocV2Operations",
@@ -12717,6 +13265,387 @@
           "tabs",
           "affectedTabIds",
           "documentDigest"
+        ],
+        "additionalProperties": {}
+      },
+      "DocV2Suggestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "rejected",
+              "withdrawn"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "author": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "original": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "proposed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "current": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "diverged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "artifactId",
+          "tabId",
+          "status",
+          "category",
+          "author",
+          "members",
+          "original",
+          "proposed",
+          "current",
+          "diverged"
+        ],
+        "additionalProperties": {}
+      },
+      "DocV2SuggestionList": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "artifactId": {
+                  "type": "string"
+                },
+                "tabId": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "accepted",
+                    "rejected",
+                    "withdrawn"
+                  ]
+                },
+                "category": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                "members": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "original": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "proposed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "current": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "diverged": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "artifactId",
+                "tabId",
+                "status",
+                "category",
+                "author",
+                "members",
+                "original",
+                "proposed",
+                "current",
+                "diverged"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "suggestions"
+        ],
+        "additionalProperties": {}
+      },
+      "DocV2SuggestRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "baseSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ops": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "Doc v2 B2 operations, each stored with subtree guards against the current draft."
+          },
+          "intervention": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "additionalProperties": false
+      },
+      "DocV2SuggestionsRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "rejected",
+              "withdrawn"
+            ]
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "block",
+              "section",
+              "category",
+              "author",
+              "intervention"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DocV2DecideRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "suggestionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "block",
+              "section",
+              "category",
+              "author",
+              "intervention"
+            ]
+          },
+          "groupKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject",
+              "withdraw"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+          },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "asOf": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      "DocV2SuggestionDecision": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject",
+              "withdraw"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "applied": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "verdict",
+          "replayed",
+          "suggestions",
+          "applied"
         ],
         "additionalProperties": {}
       },

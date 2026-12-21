@@ -115,6 +115,43 @@ export const docV2RestoreInput = z.object({
 });
 export type DocV2RestoreToolInput = z.infer<typeof docV2RestoreInput>;
 
+export const docV2SuggestInput = z.object({
+  artifactId: z.string().min(1).max(100),
+  tabId: tabIdSchema.optional(),
+  baseSeq: z.number().int().min(0).optional(),
+  ops: z
+    .array(z.record(z.string(), z.unknown()))
+    .min(1)
+    .max(MAX_DOC_V2_APPLY_OPS)
+    .describe("Doc v2 B2 operations, each stored with subtree guards against the current draft."),
+  intervention: z.string().min(1).max(200).optional(),
+});
+export type DocV2SuggestToolInput = z.infer<typeof docV2SuggestInput>;
+
+export const docV2SuggestionsInput = z.object({
+  artifactId: z.string().min(1).max(100),
+  tabId: tabIdSchema.optional(),
+  status: z.enum(["open", "accepted", "rejected", "withdrawn"]).optional(),
+  groupBy: z.enum(["block", "section", "category", "author", "intervention"]).optional(),
+});
+export type DocV2SuggestionsToolInput = z.infer<typeof docV2SuggestionsInput>;
+
+export const docV2DecideInput = z.object({
+  artifactId: z.string().min(1).max(100),
+  tabId: tabIdSchema.optional(),
+  suggestionId: z.string().min(1).max(100).optional(),
+  groupBy: z.enum(["block", "section", "category", "author", "intervention"]).optional(),
+  groupKey: z.string().min(1).max(400).optional(),
+  verdict: z.enum(["accept", "reject", "withdraw"]),
+  idempotencyKey: z.string().min(1).max(160).regex(REQUEST_KEY_PATTERN).optional(),
+  expectedSeq: z.number().int().min(0).optional(),
+  asOf: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+});
+export type DocV2DecideToolInput = z.infer<typeof docV2DecideInput>;
+
 export type DocV2JsonObject = {
   type: "object";
   properties: Record<string, unknown>;
@@ -134,6 +171,9 @@ export const docV2ApplyInputSchema = objectFragmentOf(docV2ApplyInput);
 export const docV2HistoryInputSchema = objectFragmentOf(docV2HistoryInput);
 export const docV2VersionCreateInputSchema = objectFragmentOf(docV2VersionCreateInput);
 export const docV2RestoreInputSchema = objectFragmentOf(docV2RestoreInput);
+export const docV2SuggestInputSchema = objectFragmentOf(docV2SuggestInput);
+export const docV2SuggestionsInputSchema = objectFragmentOf(docV2SuggestionsInput);
+export const docV2DecideInputSchema = objectFragmentOf(docV2DecideInput);
 
 export type DocV2RefusalBody = { error: string; message: string } & Record<string, unknown>;
 
@@ -277,6 +317,104 @@ export type DocV2HistoryHandlers = {
     input: DocV2VersionCreateToolInput & { caller: DocV2ToolCaller },
   ): Promise<DocV2HistoryOutcome<DocV2VersionCreateValue>>;
   restore(input: DocV2RestoreToolInput & { caller: DocV2ToolCaller }): Promise<DocV2HistoryOutcome<DocV2RestoreValue>>;
+};
+
+export type DocV2SuggestionActorWire = {
+  authorId: string;
+  authorKind: "person" | "agent";
+  surface: "web" | "mcp" | "plugin" | "api";
+  authorName: string | null;
+};
+
+export type DocV2SuggestionPreviewWire = {
+  nodeId: string;
+  exists: boolean;
+  kind: string | null;
+  text: string | null;
+};
+
+export type DocV2SuggestionEntryWire = {
+  id: string;
+  artifactId: string;
+  tabId: string;
+  status: "open" | "accepted" | "rejected" | "withdrawn";
+  category: "text" | "attributes" | "structure" | "table" | "mixed";
+  intervention: string | null;
+  author: DocV2SuggestionActorWire;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decidedAuthor: DocV2SuggestionActorWire | null;
+  baseSeq: number;
+  baseDigest: string;
+  asOf: string;
+  members: string[];
+  sectionNodeId: string | null;
+  operations: Record<string, unknown>[];
+  original: DocV2SuggestionPreviewWire[];
+  proposed: DocV2SuggestionPreviewWire[];
+  current: DocV2SuggestionPreviewWire[];
+  diverged: boolean;
+};
+
+export type DocV2SuggestionGroupWire = {
+  groupBy: "block" | "section" | "category" | "author" | "intervention";
+  groupKey: string;
+  label: string;
+  suggestionIds: string[];
+  openSuggestionIds: string[];
+  count: number;
+  openCount: number;
+};
+
+export type DocV2SuggestionListValue = {
+  artifactId: string;
+  tabId: string;
+  suggestions: DocV2SuggestionEntryWire[];
+  groups?: DocV2SuggestionGroupWire[];
+};
+
+export type DocV2SuggestionDecisionEntryWire = {
+  id: string;
+  tabId: string;
+  status: "open" | "accepted" | "rejected" | "withdrawn";
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decidedAuthor: DocV2SuggestionActorWire | null;
+};
+
+export type DocV2SuggestionAppliedWire = {
+  requestKey: string;
+  seq: number;
+  tabs: { tabId: string; seq: number; digest: string }[];
+  affectedTabIds: string[];
+  documentDigest: string;
+  appliedOps: number;
+};
+
+export type DocV2SuggestionDecisionValue = {
+  artifactId: string;
+  tabId: string;
+  verdict: "accept" | "reject" | "withdraw";
+  replayed: boolean;
+  suggestions: DocV2SuggestionDecisionEntryWire[];
+  applied: DocV2SuggestionAppliedWire | null;
+};
+
+export type DocV2SuggestionOutcome<T> = { ok: true; value: T } | { ok: false; refusal: DocV2RefusalBody };
+
+export type DocV2SuggestionLooseCall = { caller: DocV2ToolCaller } & Record<string, unknown>;
+
+export type DocV2SuggestionHandlers = {
+  list(
+    input: (DocV2SuggestionsToolInput & { caller: DocV2ToolCaller }) | DocV2SuggestionLooseCall,
+  ): Promise<DocV2SuggestionOutcome<DocV2SuggestionListValue>>;
+  create(
+    input: (DocV2SuggestToolInput & { caller: DocV2ToolCaller }) | DocV2SuggestionLooseCall,
+  ): Promise<DocV2SuggestionOutcome<DocV2SuggestionEntryWire>>;
+  decide(
+    input: (DocV2DecideToolInput & { caller: DocV2ToolCaller }) | DocV2SuggestionLooseCall,
+  ): Promise<DocV2SuggestionOutcome<DocV2SuggestionDecisionValue>>;
 };
 
 export type DocV2WriteTransportInput = {

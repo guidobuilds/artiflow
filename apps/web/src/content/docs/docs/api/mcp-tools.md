@@ -1,6 +1,6 @@
 ---
 title: MCP tool reference
-description: All 46 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
+description: All 49 Artiflow MCP tools with their exact arguments, success payloads, typed errors and limits, checked against the server implementation.
 quadrant: reference
 reader: integrator
 sidebar:
@@ -10,11 +10,11 @@ next:
   label: Staged transfers and commit
 ---
 
-Artiflow registers **46** MCP tools on one endpoint, `POST /mcp`. This page is the
+Artiflow registers **49** MCP tools on one endpoint, `POST /mcp`. This page is the
 complete contract: field names, required and optional arguments, defaults, validation, success
 payloads, error kinds and limits. It describes the code, not an earlier draft of it.
 
-Fourteen tools move artifact bytes, resolve or label an artifact, twenty-one work on a Markdown document in
+Fourteen tools move artifact bytes, resolve or label an artifact, twenty-four work on a Markdown document in
 place (the draft, its tabs, its stored edit proposals, its download, its structured Docs v2 surface and
 its version history), four on a canvas scene, three
 start, read and update a progressive generation session shared by documents and canvases, one
@@ -41,10 +41,10 @@ Every call is re-authorized inside the tool, so a transport that accepted the to
 word: a token without a subject is refused with `invalid_token`, and a token missing the scope the
 tool needs is refused with `insufficient_scope` naming that scope.
 
-| Scope             | Tools                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `artifacts:write` | the mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs v2, version, restore, tab, scene and asset write                                                                                                                                                                |
-| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_v2_read`, `document_v2_history`, `scene_outline`, `scene_system`, `scene_read` |
+| Scope             | Tools                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `artifacts:write` | the mutating tools: upload, commit, write, rename, edit, every comment mutation, every generation session write, and every document, Docs v2, version, restore, tab, scene and asset write                                                                                                                                                                                           |
+| `artifacts:read`  | `howto`, `artifact_get`, `artifact_get_markdown`, `artifact_get_scene`, `artifact_generation_get`, `artifact_list_comments`, `document_outline`, `document_read`, `document_query`, `document_diff`, `document_export`, `document_suggestions`, `document_tabs`, `document_v2_read`, `document_v2_history`, `document_v2_suggestions`, `scene_outline`, `scene_system`, `scene_read` |
 
 The token's subject **is** the owner. No tool accepts an owner or user id, and every artifact,
 upload and comment is resolved inside that owner's scope; a foreign row reads as `not_found`
@@ -183,7 +183,7 @@ over the live routes tell a person watching that the agent is working, and a gen
 publishes the historical revision, so `published` stays `false` and `publishedSeq` and
 `currentRevisionId` do not move.
 
-## The 46 tools
+## The 49 tools
 
 | Tool                         | Scope             | What it does                                                             |
 | ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
@@ -213,6 +213,9 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 | `document_v2_history`        | `artifacts:read`  | List Docs v2 versions, revisions and protection changes with filters     |
 | `document_v2_version_create` | `artifacts:write` | Save every format 2 tab as a named Docs v2 version                       |
 | `document_v2_restore`        | `artifacts:write` | Restore a Docs v2 version at document, tab, section, block or cell scope |
+| `document_v2_suggest`        | `artifacts:write` | Store a guarded Docs v2 suggestion without changing the draft            |
+| `document_v2_suggestions`    | `artifacts:read`  | List Docs v2 suggestions and grouped review views                        |
+| `document_v2_decide`         | `artifacts:write` | Accept, reject or withdraw a Docs v2 suggestion or group atomically      |
 | `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                        |
 | `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                      |
 | `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |

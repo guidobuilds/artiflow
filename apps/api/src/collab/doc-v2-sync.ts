@@ -12,6 +12,7 @@ import type { DocV2DocumentOperation } from "@artiflow/domain/doc-v2-operations"
 
 import {
   persistDocV2DocumentBatch,
+  type DocV2SuggestionDecisionCommit,
   type DocV2Actor,
   type DocV2PersistFailure,
   type DocV2PersistValue,
@@ -52,6 +53,7 @@ export type DocV2SyncExternalInput = {
   readonly actor: DocV2SyncActor;
   readonly bases: readonly DocV2SyncBase[];
   readonly operations: readonly DocV2DocumentOperation[];
+  readonly suggestionDecision?: DocV2SuggestionDecisionCommit;
 };
 
 export type DocV2SyncAuthority = {
@@ -233,7 +235,11 @@ export function createDocV2SyncAuthority(input: DocV2SyncAuthorityInput): DocV2S
     });
   };
 
-  const applyAuthorized = async (request: DocV2SyncRequest, transport: DocV2SyncTransport): Promise<DocV2SyncAck> => {
+  const applyAuthorized = async (
+    request: DocV2SyncRequest,
+    transport: DocV2SyncTransport,
+    suggestionDecision?: DocV2SuggestionDecisionCommit,
+  ): Promise<DocV2SyncAck> => {
     const access = await store
       .readDocV2Access({ artifactId: request.artifactId, authorId: transport.userId })
       .catch(() => null);
@@ -308,6 +314,7 @@ export function createDocV2SyncAuthority(input: DocV2SyncAuthorityInput): DocV2S
       actor: derivedActor,
       operations: request.operations as readonly DocV2DocumentOperation[],
       now: now(),
+      ...(suggestionDecision === undefined ? {} : { suggestionDecision }),
     });
     if (!applied.ok) return failureAck(request, applied);
     await announceApplied(request, { replayed: applied.value.replayed, recovered: false });
@@ -405,6 +412,7 @@ export function createDocV2SyncAuthority(input: DocV2SyncAuthorityInput): DocV2S
   };
 
   const applyExternal = (external: DocV2SyncExternalInput): Promise<DocV2SyncAck> => {
+    const suggestionDecision = external.suggestionDecision;
     const scopes = external.actor.scopes;
     const requestActor: DocV2SyncRequest["actor"] = {
       authorId: external.actor.authorId,
@@ -431,6 +439,20 @@ export function createDocV2SyncAuthority(input: DocV2SyncAuthorityInput): DocV2S
       incarnation: external.actor.incarnation,
       ...(scopes === undefined ? {} : { scopes }),
     };
+    if (suggestionDecision !== undefined) {
+      const validated = validateRequestEnvelope(request);
+      if (!validated.ok) return Promise.resolve(validated.ack);
+      const mismatch = validateActorAgainstTransport(validated.request, transport);
+      if (mismatch !== null) return Promise.resolve(mismatch);
+      const scopeFailure = requireTransportScopes(validated.request, transport);
+      if (scopeFailure !== null) return Promise.resolve(scopeFailure);
+      return serialize(validated.request.artifactId, () =>
+        applyAuthorized(validated.request, transport, suggestionDecision).catch((caught) => {
+          log(`[collab-v2] request failed: ${reasonText(caught)}`);
+          return rejectedAck(validated.request, "error", "doc_v2_sync_failed");
+        }),
+      );
+    }
     return applyRequest({ request, transport });
   };
 
