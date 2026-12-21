@@ -765,6 +765,9 @@ export function DocV2EditorPage({
     setPanelOpen(false);
     focusVisibleToggle("Toggle side panel");
   }, [focusVisibleToggle]);
+  const closeHistory = useCallback((): void => {
+    setHistoryOpen(false);
+  }, []);
   const closeTablePanel = useCallback((): void => {
     setTablePanelOpen(false);
     focusVisibleToggle("Table data");
@@ -3972,7 +3975,7 @@ export function DocV2EditorPage({
           selectedHeadingId={headingNodeIdOf(localState, selectedBlocks[0] ?? activeBlockId)}
           selectedCellId={activeTableCell?.cellId ?? null}
           onNotice={setNotice}
-          onClose={() => setHistoryOpen(false)}
+          onClose={closeHistory}
         />
       ) : null}
     </div>
