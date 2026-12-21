@@ -106,3 +106,17 @@ test("formulas accept column names and bracketed labels, explain references and 
   assert.match(decorations, /data-table-totals/);
   assert.match(decorations, /data-total-column/);
 });
+
+test("comments offer commenting from the selection bar, mark commented text and stop calling own threads unread", () => {
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const comments = read("../apps/dashboard/src/doc-v2/doc-v2-comments.tsx");
+  const marks = read("../apps/dashboard/src/doc-v2/doc-v2-comment-marks.ts");
+  assert.match(page, /label="Comment"[\s\S]*commentsRef\.current\?\.startDraft\(\)/);
+  assert.match(comments, /editor\.registerPlugin\(createDocV2CommentMarksPlugin/);
+  assert.match(comments, /writeCommentsVisible\(storage, true\)/);
+  assert.match(comments, /thread\.unread === true && currentUserId !== thread\.author\.id \? " · unread" : ""/);
+  assert.match(marks, /docv2-comment-mark/);
+  assert.match(marks, /Decoration\.inline/);
+  assert.match(comments, /event\.key !== "Escape"/);
+  assert.match(comments, /setVisible\(false\);\n      writeCommentsVisible\(storage, false\)/);
+});
