@@ -8,7 +8,12 @@ import { ARTBOARD_MAX_INLINE_BYTES, resolveSceneArtboards } from "../viewer/artb
 import { renderSceneDocument, type SceneImages } from "../viewer/views/scene.ts";
 import { markdownViewerPage, renderMarkdownFragment } from "../viewer/views/markdown.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
-import type { DocV2ApplyHandler, DocV2HistoryHandlers, DocV2WriteTransport } from "@artiflow/mcp-server/doc-v2-tools";
+import type {
+  DocV2ApplyHandler,
+  DocV2HistoryHandlers,
+  DocV2SuggestionHandlers,
+  DocV2WriteTransport,
+} from "@artiflow/mcp-server/doc-v2-tools";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { pdfFailureOf } from "../adapters/print/document-pdf.ts";
@@ -25,10 +30,21 @@ export function createArtifactTools(options: {
   docV2Write?: DocV2WriteTransport;
   docV2Apply?: DocV2ApplyHandler;
   docV2History?: DocV2HistoryHandlers;
+  docV2Suggestions?: DocV2SuggestionHandlers;
   printClient?: HtmlPdfPrinter;
 }) {
-  const { backend, database, store, publicOrigin, requireScope, readScope, docV2Write, docV2Apply, docV2History } =
-    options;
+  const {
+    backend,
+    database,
+    store,
+    publicOrigin,
+    requireScope,
+    readScope,
+    docV2Write,
+    docV2Apply,
+    docV2History,
+    docV2Suggestions,
+  } = options;
   const printer = options.printClient ?? createPrintClient();
   const imagesOf = async (artifactId: string, scene: Scene | SceneV2): Promise<SceneImages | undefined> => {
     const images: SceneImages | undefined =
@@ -62,6 +78,7 @@ export function createArtifactTools(options: {
     ...(docV2Write === undefined ? {} : { docV2Write }),
     ...(docV2Apply === undefined ? {} : { docV2Apply }),
     ...(docV2History === undefined ? {} : { docV2History }),
+    ...(docV2Suggestions === undefined ? {} : { docV2Suggestions }),
     documentPdf: async ({ text, title }) => {
       try {
         const pdf = await renderDocumentExport({

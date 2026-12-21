@@ -16,6 +16,14 @@ import {
 
 import { MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "@artiflow/contracts/comments";
 import { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND } from "@artiflow/domain/kinds";
+import { DOC_V2_LIMITS } from "@artiflow/domain/doc-v2";
+import {
+  DOC_V2_SUGGESTION_CATEGORIES,
+  DOC_V2_SUGGESTION_INTERVENTION_MAX_CHARS,
+  DOC_V2_SUGGESTION_STATUSES,
+  DOC_V2_SUGGESTION_SURFACES,
+  DOC_V2_SUGGESTION_VERDICTS,
+} from "@artiflow/domain/doc-v2-suggestions";
 import { DEFAULT_SHARE_ROLE, SHARE_ROLES } from "@artiflow/contracts/shares";
 import {
   DOCUMENT_AUTHOR_KINDS,
@@ -647,6 +655,143 @@ export const documentV2ProtectionEvents = pgTable(
   ],
 );
 
+export const documentV2Suggestions = pgTable(
+  "documentV2Suggestions",
+  {
+    id: text("id").primaryKey(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull().default("main"),
+    status: text("status").notNull().default("open"),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    baseSeq: integer("baseSeq").notNull(),
+    baseDigest: text("baseDigest").notNull(),
+    category: text("category").notNull(),
+    intervention: text("intervention"),
+    members: jsonb("members").notNull(),
+    operations: jsonb("operations").notNull(),
+    original: jsonb("original").notNull(),
+    proposed: jsonb("proposed").notNull(),
+    sectionNodeId: text("sectionNodeId"),
+    anchorNodeId: text("anchorNodeId"),
+    asOf: text("asOf").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    decidedAt: date("decidedAt"),
+    decidedBy: text("decidedBy"),
+    decidedKind: text("decidedKind"),
+    decidedSurface: text("decidedSurface"),
+    decidedSessionId: text("decidedSessionId"),
+    decidedIncarnation: text("decidedIncarnation"),
+  },
+  (table) => [
+    index("documentV2Suggestions_artifactId_tabId_status_idx").on(table.artifactId, table.tabId, table.status),
+    check("documentV2Suggestions_id_check", sql`${sql.identifier("id")} ~ '^sgv_[0-9a-z]{12}$'`),
+    check("documentV2Suggestions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check(
+      "documentV2Suggestions_status_check",
+      sql`${sql.identifier("status")} in (${sql.raw(DOC_V2_SUGGESTION_STATUSES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check("documentV2Suggestions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentV2Suggestions_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOC_V2_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Suggestions_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentV2Suggestions_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check("documentV2Suggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
+    check("documentV2Suggestions_baseDigest_hex_check", hexSha256("baseDigest")),
+    check("documentV2Suggestions_asOf_hex_check", hexSha256("asOf")),
+    check(
+      "documentV2Suggestions_category_check",
+      sql`${sql.identifier("category")} in (${sql.raw(DOC_V2_SUGGESTION_CATEGORIES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Suggestions_intervention_check",
+      sql`${sql.identifier("intervention")} is null or (char_length(${sql.identifier("intervention")}) >= 1 and char_length(${sql.identifier("intervention")}) <= ${sql.raw(String(DOC_V2_SUGGESTION_INTERVENTION_MAX_CHARS))})`,
+    ),
+    check("documentV2Suggestions_members_array_check", sql`jsonb_typeof(${sql.identifier("members")}) = 'array'`),
+    check(
+      "documentV2Suggestions_operations_array_check",
+      sql`jsonb_typeof(${sql.identifier("operations")}) = 'array' and jsonb_array_length(${sql.identifier("operations")}) >= 1 and jsonb_array_length(${sql.identifier("operations")}) <= ${sql.raw(String(DOC_V2_LIMITS.maxOpsPerBatch))}`,
+    ),
+    check("documentV2Suggestions_original_array_check", sql`jsonb_typeof(${sql.identifier("original")}) = 'array'`),
+    check("documentV2Suggestions_proposed_array_check", sql`jsonb_typeof(${sql.identifier("proposed")}) = 'array'`),
+    check(
+      "documentV2Suggestions_sectionNodeId_check",
+      sql`${sql.identifier("sectionNodeId")} is null or ${sql.identifier("sectionNodeId")} ~ '^n_[0-9a-f]{32}$'`,
+    ),
+    check(
+      "documentV2Suggestions_anchorNodeId_check",
+      sql`${sql.identifier("anchorNodeId")} is null or ${sql.identifier("anchorNodeId")} ~ '^n_[0-9a-f]{32}$'`,
+    ),
+    check(
+      "documentV2Suggestions_decision_check",
+      sql`(${sql.identifier("status")} = 'open' and ${sql.identifier("decidedAt")} is null and ${sql.identifier("decidedBy")} is null and ${sql.identifier("decidedKind")} is null and ${sql.identifier("decidedSurface")} is null and ${sql.identifier("decidedSessionId")} is null and ${sql.identifier("decidedIncarnation")} is null) or (${sql.identifier("status")} in ('accepted', 'rejected', 'withdrawn') and ${sql.identifier("decidedAt")} is not null and ${sql.identifier("decidedBy")} is not null and char_length(${sql.identifier("decidedBy")}) >= 1 and char_length(${sql.identifier("decidedBy")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))} and ${sql.identifier("decidedKind")} in ('person', 'agent') and ${sql.identifier("decidedSurface")} in (${sql.raw(DOC_V2_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))}) and ${sql.identifier("decidedSessionId")} is not null and ${sql.identifier("decidedIncarnation")} is not null)`,
+    ),
+  ],
+);
+
+export const documentV2SuggestionRequests = pgTable(
+  "documentV2SuggestionRequests",
+  {
+    requestKey: text("requestKey").primaryKey(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    requestDigest: text("requestDigest").notNull(),
+    verdict: text("verdict").notNull(),
+    suggestionIds: jsonb("suggestionIds").notNull(),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("documentV2SuggestionRequests_artifactId_idx").on(table.artifactId),
+    check(
+      "documentV2SuggestionRequests_requestKey_check",
+      sql`char_length(${sql.identifier("requestKey")}) >= 1 and char_length(${sql.identifier("requestKey")}) <= ${sql.raw(String(DOCUMENT_V2_REQUEST_KEY_MAX_CHARS))}`,
+    ),
+    check("documentV2SuggestionRequests_requestDigest_hex_check", hexSha256("requestDigest")),
+    check(
+      "documentV2SuggestionRequests_verdict_check",
+      sql`${sql.identifier("verdict")} in (${sql.raw(DOC_V2_SUGGESTION_VERDICTS.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2SuggestionRequests_suggestionIds_array_check",
+      sql`jsonb_typeof(${sql.identifier("suggestionIds")}) = 'array'`,
+    ),
+    check("documentV2SuggestionRequests_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentV2SuggestionRequests_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOC_V2_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2SuggestionRequests_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentV2SuggestionRequests_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check("documentV2SuggestionRequests_result_object_check", sql`jsonb_typeof(${sql.identifier("result")}) = 'object'`),
+  ],
+);
+
 export const documentConversionMaps = pgTable(
   "documentConversionMaps",
   {
@@ -955,6 +1100,8 @@ export const artifactSchema = {
   documentV2Requests,
   documentV2Versions,
   documentV2ProtectionEvents,
+  documentV2Suggestions,
+  documentV2SuggestionRequests,
   documentConversionMaps,
   documentBlocks,
   documentSuggestions,

@@ -107,14 +107,18 @@ import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 import {
   docV2ApplyInput,
   docV2ApplyOf,
+  docV2DecideInput,
   docV2HistoryInput,
   docV2ReadInput,
   docV2ReadOf,
   docV2RestoreInput,
+  docV2SuggestInput,
+  docV2SuggestionsInput,
   docV2VersionCreateInput,
   type DocV2ApplyHandler,
   type DocV2HistoryHandlers,
   type DocV2RefusalBody,
+  type DocV2SuggestionHandlers,
   type DocV2WriteTransport,
 } from "./doc-v2-tools.ts";
 import {
@@ -230,6 +234,7 @@ export type ArtifactToolOptions = {
   docV2Write?: DocV2WriteTransport;
   docV2Apply?: DocV2ApplyHandler;
   docV2History?: DocV2HistoryHandlers;
+  docV2Suggestions?: DocV2SuggestionHandlers;
 };
 
 export function createArtifactTools(options: ArtifactToolOptions): (claims: McpClaims) => McpServer {
@@ -1752,6 +1757,91 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           caller: { userId: access.userId, scopes: claims.scopes },
         });
         if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return reply(outcome.value);
+      },
+    );
+    server.registerTool(
+      "document_v2_suggest",
+      {
+        title: "Propose granular operations on a Docs v2 draft",
+        description: `Store a Docs v2 suggestion without touching its text or sequence: ops accepts the B2 text, attribute, structure and table operations, guarded and validated against the current draft. Returns the stored suggestion with id, members, category and asOf. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2SuggestInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (options.docV2Suggestions === undefined)
+          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2Suggestions.create({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return replyWith(outcome.value, {
+          external: [
+            "author.authorName",
+            "original[].text",
+            "proposed[].text",
+            "current[].text",
+            "decidedAuthor.authorName",
+          ],
+        });
+      },
+    );
+    server.registerTool(
+      "document_v2_suggestions",
+      {
+        title: "List Docs v2 suggestions and grouped review views",
+        annotations: { readOnlyHint: true },
+        description: `List Docs v2 suggestions for one tab, oldest first, with status filters, original/proposed/current previews, divergence and optional groups by block, section, category, author or intervention. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2SuggestionsInput.shape,
+      },
+      async (input) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (options.docV2Suggestions === undefined)
+          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2Suggestions.list({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return replyWith(outcome.value, {
+          external: [
+            "suggestions[].author.authorName",
+            "suggestions[].original[].text",
+            "suggestions[].proposed[].text",
+            "suggestions[].current[].text",
+            "suggestions[].decidedAuthor.authorName",
+          ],
+        });
+      },
+    );
+    server.registerTool(
+      "document_v2_decide",
+      {
+        title: "Accept, reject or withdraw a Docs v2 suggestion or group",
+        description: `Atomically accept, reject or withdraw one Docs v2 suggestion or every open suggestion in a group. Accept applies the stored operations with guards and the decision state in one transaction, refusing divergent content with original/proposed/current; an idempotencyKey replays the same decision without applying twice. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2DecideInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (options.docV2Suggestions === undefined)
+          return refusal("unavailable", "doc_v2_suggestions_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2Suggestions.decide({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok)
+          return docV2RefusalReply(outcome.refusal, {
+            tool: "document_v2_suggestions",
+            request: {
+              artifactId: input.artifactId,
+              ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
+              ...(input.suggestionId === undefined ? {} : { suggestionId: input.suggestionId }),
+            },
+          });
         return reply(outcome.value);
       },
     );

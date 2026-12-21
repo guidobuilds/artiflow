@@ -36,6 +36,11 @@ import {
 } from "./doc-v2-provenance.ts";
 
 import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_V2_SURFACES, DOCUMENT_V2_VERSION_NAME_MAX_CHARS } from "./constants.ts";
+import type {
+  DocV2SuggestionRowLike,
+  DocV2SuggestionStatus,
+  DocV2SuggestionVerdict,
+} from "@artiflow/domain/doc-v2-suggestions";
 
 export type DocumentAuthorKind = (typeof DOCUMENT_AUTHOR_KINDS)[number];
 export type DocV2Surface = (typeof DOCUMENT_V2_SURFACES)[number];
@@ -234,6 +239,19 @@ export type DocV2NamedVersionCommitOutcome =
   | { status: "forbidden"; reason?: string }
   | { status: "failed"; reason?: string };
 
+export type DocV2SuggestionDecisionCommit = {
+  requestKey: string;
+  requestDigest: string;
+  verdict: "accept";
+  suggestionIds: readonly string[];
+};
+
+export type DocV2SuggestionDecisionResult = {
+  verdict: DocV2SuggestionVerdict;
+  suggestionIds: string[];
+  summary: DocV2BatchSummary | null;
+};
+
 export type DocV2CommitInput = {
   artifactId: string;
   requestKey: string;
@@ -245,6 +263,7 @@ export type DocV2CommitInput = {
   logs: readonly DocV2LogEntry[];
   summary: DocV2BatchSummary;
   version: DocV2VersionCommit;
+  suggestionDecision?: DocV2SuggestionDecisionCommit;
 };
 
 export type DocV2CommitOutcome =
@@ -252,8 +271,59 @@ export type DocV2CommitOutcome =
   | { status: "replayed"; record: DocV2RequestRecord }
   | { status: "payload_mismatch"; record: DocV2RequestRecord }
   | { status: "concurrent_edit"; currentSeqs: Record<string, number> }
+  | { status: "suggestion_conflict"; suggestionIds?: string[] }
+  | { status: "suggestion_not_found"; suggestionIds?: string[] }
   | { status: "forbidden"; reason?: string }
   | { status: "not_found" }
+  | { status: "failed" };
+
+export type DocV2SuggestionRecord = DocV2SuggestionRowLike & { readonly authorName?: string | null };
+
+export type DocV2SuggestionCreateStoreInput = {
+  suggestion: DocV2SuggestionRecord;
+  actor: DocV2Actor;
+  now: Date;
+};
+
+export type DocV2SuggestionCreateStoreOutcome =
+  | { status: "created" }
+  | { status: "concurrent_edit"; currentSeq?: number }
+  | { status: "forbidden"; reason?: string }
+  | { status: "not_found" }
+  | { status: "failed" };
+
+export type DocV2SuggestionDecisionRecord = {
+  requestKey: string;
+  artifactId: string;
+  requestDigest: string;
+  verdict: DocV2SuggestionVerdict;
+  suggestionIds: string[];
+  authorId: string;
+  authorKind: DocumentAuthorKind;
+  surface: DocV2Surface;
+  sessionId: string;
+  incarnation: string;
+  result: DocV2SuggestionDecisionResult;
+  createdAt: Date;
+};
+
+export type DocV2SuggestionDecisionStoreInput = {
+  artifactId: string;
+  requestKey: string;
+  requestDigest: string;
+  verdict: DocV2SuggestionVerdict;
+  suggestionIds: readonly string[];
+  actor: DocV2Actor;
+  now: Date;
+};
+
+export type DocV2SuggestionDecisionStoreOutcome =
+  | { status: "committed" }
+  | { status: "replayed"; record: DocV2SuggestionDecisionRecord }
+  | { status: "payload_mismatch" }
+  | { status: "conflict"; suggestionIds?: string[] }
+  | { status: "forbidden"; reason?: string }
+  | { status: "not_found"; reason?: string }
   | { status: "failed" };
 
 export type DocV2ProvenanceLogEntry = {
@@ -292,6 +362,18 @@ export type DocV2ProtectionCommitOutcome =
   | { status: "failed" };
 
 export type DocV2PersistenceStore = {
+  readDocV2Suggestion?(suggestionId: string): Promise<DocV2SuggestionRecord | null>;
+  listDocV2Suggestions?(input: {
+    artifactId: string;
+    tabId?: string;
+    status?: DocV2SuggestionStatus;
+    limit?: number;
+  }): Promise<DocV2SuggestionRecord[]>;
+  createDocV2Suggestion?(input: DocV2SuggestionCreateStoreInput): Promise<DocV2SuggestionCreateStoreOutcome>;
+  readDocV2SuggestionDecision?(requestKey: string): Promise<DocV2SuggestionDecisionRecord | null>;
+  commitDocV2SuggestionDecision?(
+    input: DocV2SuggestionDecisionStoreInput,
+  ): Promise<DocV2SuggestionDecisionStoreOutcome>;
   readDocV2Access(input: { artifactId: string; authorId: string }): Promise<DocV2Access | null>;
   readDocV2Request(requestKey: string): Promise<DocV2RequestRecord | null>;
   readDocV2Drafts(input: { artifactId: string }): Promise<{ tabIds: string[]; drafts: DocV2StoredDraft[] }>;
@@ -318,6 +400,7 @@ export type DocV2PersistenceStore = {
 };
 
 export type DocV2PersistInput = {
+  suggestionDecision?: DocV2SuggestionDecisionCommit;
   readonly store: DocV2PersistenceStore;
   readonly artifactId: string;
   readonly requestKey: string;
@@ -745,20 +828,22 @@ export async function persistDocV2DocumentBatch(
   }
   if (snapshots.length === 0) return fail("not_found", "draft_not_found");
 
-  const permissions = authorizeDocV2Operations({
-    actor,
-    role: roleOfAccess(access),
-    tabs: snapshots.map((snapshot) => ({
-      tabId: snapshot.tabId,
-      state: snapshot.state,
-      protectedNodes: protectedNodesOf(
-        context.drafts.find((draft) => draft.tabId === snapshot.tabId) as DocV2StoredDraft,
-      ),
-    })),
-    operations: input.operations,
-    ...(actor.scopes === undefined ? {} : { scopes: actor.scopes }),
-  });
-  if (!permissions.ok) return mapPermissionFailure(permissions);
+  if (input.suggestionDecision === undefined) {
+    const permissions = authorizeDocV2Operations({
+      actor,
+      role: roleOfAccess(access),
+      tabs: snapshots.map((snapshot) => ({
+        tabId: snapshot.tabId,
+        state: snapshot.state,
+        protectedNodes: protectedNodesOf(
+          context.drafts.find((draft) => draft.tabId === snapshot.tabId) as DocV2StoredDraft,
+        ),
+      })),
+      operations: input.operations,
+      ...(actor.scopes === undefined ? {} : { scopes: actor.scopes }),
+    });
+    if (!permissions.ok) return mapPermissionFailure(permissions);
+  }
 
   if (!serverLimitsValid(options.serverLimits)) return fail("error", "doc_v2_limits_invalid");
   const batchInput: DocV2DocumentBatchInput = {
@@ -868,6 +953,7 @@ export async function persistDocV2DocumentBatch(
     logs: reduced.value.logs,
     summary,
     version,
+    ...(input.suggestionDecision === undefined ? {} : { suggestionDecision: input.suggestionDecision }),
   });
   if (outcome.status === "committed")
     return {
@@ -878,6 +964,14 @@ export async function persistDocV2DocumentBatch(
   if (outcome.status === "payload_mismatch")
     return fail("operation_rejected", "request_payload_mismatch", { detail: { requestKey } });
   if (outcome.status === "concurrent_edit") return currentSeqsFailure(input.operations, outcome.currentSeqs);
+  if (outcome.status === "suggestion_conflict")
+    return fail("operation_rejected", "suggestion_is_not_open", {
+      detail: { suggestionIds: outcome.suggestionIds ?? [] },
+    });
+  if (outcome.status === "suggestion_not_found")
+    return fail("not_found", "suggestion_not_found", {
+      detail: { suggestionIds: outcome.suggestionIds ?? [] },
+    });
   if (outcome.status === "forbidden") {
     if (outcome.reason === "scopes_invalid") return fail("validation", "scopes_invalid");
     if (outcome.reason === "insufficient_scope") return fail("forbidden", "insufficient_scope");

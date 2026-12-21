@@ -44,6 +44,7 @@
     "./doc-v2-render": "./src/doc-v2-render.ts",
     "./doc-v2-rich": "./src/doc-v2-rich.ts",
     "./doc-v2-specialized": "./src/doc-v2-specialized.ts",
+    "./doc-v2-suggestions": "./src/doc-v2-suggestions.ts",
     "./doc-v2-operations": "./src/doc-v2-operations.ts",
     "./doc-v2-sync": "./src/doc-v2-sync.ts",
     "./doc-v2-table-grid": "./src/doc-v2-table-grid.ts",
