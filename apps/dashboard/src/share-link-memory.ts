@@ -23,7 +23,7 @@ export const rememberRevealedLinkUrl = (artifactId: string, linkId: string, url:
   try {
     store.setItem(keyOf(artifactId, linkId), url);
   } catch {
-    // The address is still copied in the open dialog even when storage is unavailable.
+    return;
   }
 };
 
@@ -44,6 +44,6 @@ export const forgetRevealedLinkUrl = (artifactId: string, linkId: string): void 
   try {
     store.removeItem(keyOf(artifactId, linkId));
   } catch {
-    // Nothing to clear when storage is unavailable.
+    return;
   }
 };
