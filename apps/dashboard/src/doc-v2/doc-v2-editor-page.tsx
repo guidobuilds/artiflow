@@ -63,8 +63,13 @@ import {
 } from "./doc-v2-image-actions.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
 import { DocV2Comments, type DocV2CommentsHandle } from "./doc-v2-comments.tsx";
-import { DocV2Suggestions, createDocV2Suggestion, type DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
-import { suggestionKeyOf, suggestOperationsBetween } from "./doc-v2-suggest-edits.ts";
+import {
+  DocV2Suggestions,
+  createDocV2Suggestion,
+  decideDocV2Suggestion,
+  type DocV2SuggestionsHandle,
+} from "./doc-v2-suggestions.tsx";
+import { groupSuggestedOperations, suggestionKeyOf, suggestOperationsBetween } from "./doc-v2-suggest-edits.ts";
 import { DocV2SuggestionCoalescer, type DocV2SuggestionDraft } from "./doc-v2-suggest-coalescer.ts";
 import { docV2EscapeIntent } from "./doc-v2-escape.ts";
 import {
@@ -437,19 +442,54 @@ const mappedSelectionKept = (editor: Editor, saved: SavedSelection | null): bool
   return !selection.empty;
 };
 
+const isIndexBlockNode = (node: ProseMirrorNode): boolean =>
+  node.type.name === "bulletList" && node.attrs.index !== null && node.attrs.index !== undefined;
+
+const indexSpansOf = (doc: ProseMirrorNode): { from: number; to: number }[] => {
+  const spans: { from: number; to: number }[] = [];
+  doc.forEach((node, offset) => {
+    if (isIndexBlockNode(node)) spans.push({ from: offset, to: offset + node.nodeSize });
+  });
+  return spans;
+};
+
+const insideIndexSpan = (spans: readonly { from: number; to: number }[], pos: number): boolean =>
+  spans.some((span) => pos >= span.from && pos < span.to);
+
+const nearestEditableTextblock = (
+  doc: ProseMirrorNode,
+  spans: readonly { from: number; to: number }[],
+  before: number,
+  after: number,
+): number | null => {
+  let next: number | null = null;
+  let previous: number | null = null;
+  doc.descendants((child, pos) => {
+    if (!child.isTextblock || insideIndexSpan(spans, pos)) return true;
+    if (pos >= after && next === null) {
+      next = pos + 1;
+      return false;
+    }
+    if (pos < before) previous = pos + 1;
+    return true;
+  });
+  return next ?? previous;
+};
+
 const focusBlockById = (editor: Editor, nodeId: string): boolean => {
   const found = positionOfNodeId(editor, nodeId);
   if (found === null) return false;
   const node = editor.state.doc.nodeAt(found.pos);
   if (node === null) return false;
+  const spans = indexSpansOf(editor.state.doc);
   let targetPos: number | null = null;
-  if (node.isTextblock) targetPos = found.pos + 1;
-  else {
+  if (node.isTextblock && !insideIndexSpan(spans, found.pos)) targetPos = found.pos + 1;
+  else if (!isIndexBlockNode(node)) {
     const start = found.pos;
     const end = found.pos + found.node.nodeSize;
     editor.state.doc.descendants((child, pos) => {
       if (targetPos !== null) return false;
-      if (pos > start && pos < end && child.isTextblock) {
+      if (pos > start && pos < end && child.isTextblock && !insideIndexSpan(spans, pos)) {
         targetPos = pos + 1;
         return false;
       }
@@ -462,7 +502,11 @@ const focusBlockById = (editor: Editor, nodeId: string): boolean => {
     focusSourceBlockById(editor, nodeId)
   )
     return true;
-  else editor.commands.setNodeSelection(found.pos);
+  else if (isIndexBlockNode(node) || insideIndexSpan(spans, found.pos)) {
+    const nearby = nearestEditableTextblock(editor.state.doc, spans, found.pos, found.pos + found.node.nodeSize);
+    if (nearby === null) return false;
+    editor.commands.setTextSelection(nearby);
+  } else editor.commands.setNodeSelection(found.pos);
   editor.view.focus();
   return true;
 };
@@ -661,6 +705,7 @@ export function DocV2EditorPage({
     imageFiles: (files: File[], afterNodeId: string | null) => void;
     imageUrl: (url: string, afterNodeId: string | null) => void;
     imageResize: (nodeId: string, width: number) => void;
+    indexEditBlocked: () => void;
   };
   const callbacksRef = useRef<EditorCallbacks>({
     onUpdate: () => {},
@@ -684,6 +729,7 @@ export function DocV2EditorPage({
     imageFiles: () => {},
     imageUrl: () => {},
     imageResize: () => {},
+    indexEditBlocked: () => {},
   });
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
@@ -750,6 +796,9 @@ export function DocV2EditorPage({
   const suggestBaseStateRef = useRef<DocV2State | null>(null);
   const suggestDraftStatesRef = useRef<DocV2State[]>([]);
   const suggestDraftKeyRef = useRef<string | null>(null);
+  const activeSuggestionsRef = useRef<Map<string, { id: string; opsKey: string }>>(new Map());
+  const suggestionQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const suggestInterventionKeysRef = useRef<Set<string>>(new Set());
   const focusVisibleToggle = useCallback((label: string): void => {
     window.requestAnimationFrame(() => {
       const buttons = Array.from(document.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`));
@@ -882,6 +931,7 @@ export function DocV2EditorPage({
         link: () => callbacksRef.current.openLink(),
         imageSrc: (sha256) => docV2AssetUrl(artifactId, sha256),
         onResize: (nodeId, width) => callbacksRef.current.imageResize(nodeId, width),
+        onIndexEditBlocked: () => callbacksRef.current.indexEditBlocked(),
       }),
       docV2LinkNavigation({ editable: () => editableNowRef.current }),
       docV2Clipboard({ editable: () => editableNowRef.current }),
@@ -1104,6 +1154,9 @@ export function DocV2EditorPage({
   const readOnlyView = reading || (readOnlySession && !suggesting);
 
   callbacksRef.current.canEditNow = () => editableNow;
+  callbacksRef.current.indexEditBlocked = () => {
+    setNotice("The index is generated and cannot be edited. Type in the paragraph below or change the headings.");
+  };
   callbacksRef.current.sourceKey = (event) => {
     const current = editorRef.current;
     return current !== null && !current.isDestroyed && redirectSourceBlockKey(current, event);
@@ -1528,41 +1581,117 @@ export function DocV2EditorPage({
     syncLocalPresence(editor);
   }, [editor, localState, syncLocalPresence]);
 
+  const enqueueSuggestionTask = useCallback((task: () => Promise<void>): Promise<void> => {
+    const next = suggestionQueueRef.current.then(task, task);
+    suggestionQueueRef.current = next.catch(() => {});
+    return next;
+  }, []);
+
+  const withdrawActiveSuggestion = useCallback(
+    (key: string): Promise<void> =>
+      enqueueSuggestionTask(async () => {
+        const active = activeSuggestionsRef.current.get(key);
+        if (active === undefined) return;
+        activeSuggestionsRef.current.delete(key);
+        suggestInterventionKeysRef.current.delete(key);
+        await decideDocV2Suggestion(artifactId, {
+          tabId,
+          suggestionId: active.id,
+          verdict: "withdraw",
+          idempotencyKey: `sug-coalesce-withdraw-${active.id}-${crypto.randomUUID()}`,
+        });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2Suggestions(artifactId) });
+      }),
+    [artifactId, enqueueSuggestionTask, queryClient, tabId],
+  );
+
   const getSuggestionCoalescer = useCallback((): DocV2SuggestionCoalescer => {
     if (suggestionCoalescerRef.current === null) {
       suggestionCoalescerRef.current = new DocV2SuggestionCoalescer({
         delayMs: 650,
-        submit: (draft: DocV2SuggestionDraft) => {
-          const base = suggestBaseStateRef.current;
-          if (base !== null) {
-            suggestBaseStateRef.current = null;
-            suggestDraftStatesRef.current = [];
-            suggestDraftKeyRef.current = null;
-            const currentEditor = editorRef.current;
-            if (currentEditor !== null && !currentEditor.isDestroyed) {
-              patchEditorToState(base, { selectionBefore: captureSelection(currentEditor) });
+        submit: (draft: DocV2SuggestionDraft) =>
+          enqueueSuggestionTask(async () => {
+            const opsKey = JSON.stringify(draft.ops);
+            const active = activeSuggestionsRef.current.get(draft.key);
+            if (active !== undefined && active.opsKey === opsKey) {
+              setNotice("Suggestion sent for review.");
+              return;
             }
-          }
-          setNotice("Sending suggestion…");
-          return createDocV2Suggestion(artifactId, { tabId, ops: draft.ops }).then((result) => {
+            if (active !== undefined) {
+              activeSuggestionsRef.current.delete(draft.key);
+              await decideDocV2Suggestion(artifactId, {
+                tabId,
+                suggestionId: active.id,
+                verdict: "withdraw",
+                idempotencyKey: `sug-coalesce-withdraw-${active.id}-${crypto.randomUUID()}`,
+              });
+            }
+            setNotice("Sending suggestion…");
+            const result = await createDocV2Suggestion(artifactId, { tabId, ops: draft.ops });
             if (!result.ok) {
               suggestionCoalescerRef.current?.restore(draft, { schedule: false });
               setNotice(result.message);
               return;
             }
+            if (result.id !== "") {
+              activeSuggestionsRef.current.set(draft.key, { id: result.id, opsKey });
+              suggestInterventionKeysRef.current.add(draft.key);
+            }
             setNotice("Suggestion sent for review.");
             void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2Suggestions(artifactId) });
-          });
-        },
+          }),
       });
     }
     return suggestionCoalescerRef.current;
-  }, [artifactId, patchEditorToState, queryClient, tabId]);
+  }, [artifactId, enqueueSuggestionTask, queryClient, tabId]);
 
   useEffect(() => {
     if (suggesting) return;
     suggestionCoalescerRef.current?.flush();
-  }, [suggesting]);
+    const base = suggestBaseStateRef.current;
+    if (base === null) return;
+    suggestBaseStateRef.current = null;
+    suggestDraftStatesRef.current = [];
+    suggestDraftKeyRef.current = null;
+    suggestInterventionKeysRef.current.clear();
+    const currentEditor = editorRef.current;
+    if (currentEditor !== null && !currentEditor.isDestroyed) {
+      patchEditorToState(base, { selectionBefore: captureSelection(currentEditor) });
+    }
+  }, [suggesting, patchEditorToState]);
+
+  useEffect(() => {
+    if (!suggesting) return;
+    const active = activeSuggestionsRef.current;
+    if (active.size === 0) return;
+    const byId = new Map(suggestionEntries.map((entry) => [entry.id, entry] as const));
+    let reverted = false;
+    let baselineAdvanced = false;
+    for (const [key, info] of [...active]) {
+      const entry = byId.get(info.id);
+      if (entry === undefined || entry.status === "open") continue;
+      active.delete(key);
+      suggestInterventionKeysRef.current.delete(key);
+      if (entry.status === "accepted") baselineAdvanced = true;
+      else reverted = true;
+    }
+    if (baselineAdvanced) {
+      suggestBaseStateRef.current = null;
+      suggestDraftStatesRef.current = [];
+      suggestDraftKeyRef.current = null;
+    }
+    if (reverted) {
+      suggestBaseStateRef.current = null;
+      suggestDraftStatesRef.current = [];
+      suggestDraftKeyRef.current = null;
+      suggestInterventionKeysRef.current.clear();
+      const committed = coordinatorRef.current?.editorSnapshot();
+      if (committed !== undefined) {
+        patchEditorToState(committed, { selectionBefore: captureSelection(editorRef.current) });
+        setNotice("The suggestion was rejected or withdrawn, so the text returned to the saved version.");
+      }
+    }
+  }, [suggestionEntries, suggesting, patchEditorToState]);
 
   useEffect(
     () => () => {
@@ -1592,22 +1721,29 @@ export function DocV2EditorPage({
       }
       if (suggesting) {
         const coalescer = getSuggestionCoalescer();
-        const pendingBefore = coalescer.pendingDraft;
-        const base = suggestBaseStateRef.current ?? previous;
-        if (suggestBaseStateRef.current === null) {
+        let base = suggestBaseStateRef.current ?? previous;
+        if (suggestBaseStateRef.current !== null && !docV2StatesSemanticallyEqual(suggestBaseStateRef.current, previous)) {
+          base = previous;
+        }
+        if (suggestBaseStateRef.current === null || suggestBaseStateRef.current !== base) {
           suggestBaseStateRef.current = base;
           suggestDraftStatesRef.current = [base];
           suggestDraftKeyRef.current = null;
         }
         const selectionAfterEdit = captureSelection(updated);
+        const anchorKey =
+          selectionAfterEdit?.anchorNodeId === null || selectionAfterEdit?.anchorNodeId === undefined
+            ? null
+            : `block:${selectionAfterEdit.anchorNodeId}`;
         const ops = suggestOperationsBetween(base, converted.value);
-        const editKey =
-          suggestionKeyOf(ops) ?? selectionAfterEdit?.anchorNodeId ?? activeBlockIdRef.current ?? "document";
         if (docV2StatesSemanticallyEqual(base, converted.value)) {
+          const key =
+            suggestDraftKeyRef.current ?? anchorKey ?? suggestionKeyOf(ops) ?? activeBlockIdRef.current ?? "document";
           suggestBaseStateRef.current = null;
           suggestDraftStatesRef.current = [];
           suggestDraftKeyRef.current = null;
-          coalescer.push(editKey, []);
+          suggestionCoalescerRef.current?.cancel();
+          void withdrawActiveSuggestion(key);
           setNotice("");
           return;
         }
@@ -1615,15 +1751,20 @@ export function DocV2EditorPage({
           setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
           return;
         }
+        const groups = groupSuggestedOperations(ops);
+        const editKey =
+          groups.find((group) => group.key === anchorKey)?.key ??
+          groups[0]?.key ??
+          suggestionKeyOf(ops) ??
+          anchorKey ??
+          activeBlockIdRef.current ??
+          "document";
         if (suggestDraftKeyRef.current !== editKey) {
           suggestDraftStatesRef.current = [base];
           suggestDraftKeyRef.current = editKey;
         }
-        if (pendingBefore !== null && pendingBefore.key !== editKey) {
-          suggestDraftStatesRef.current = [base];
-        }
         suggestDraftStatesRef.current.push(converted.value);
-        coalescer.push(editKey, ops);
+        for (const group of groups) coalescer.push(group.key, group.ops);
         setNotice("Suggestion pending; it will be sent when you pause.");
         return;
       }
@@ -1914,6 +2055,12 @@ export function DocV2EditorPage({
         if (currentEditor !== null && !currentEditor.isDestroyed) {
           if (focusId !== undefined) {
             focusBlockById(currentEditor, focusId);
+            window.requestAnimationFrame(() => {
+              const latest = editorRef.current;
+              if (latest === null || latest.isDestroyed) return;
+              if (latest.view.dom.contains(document.activeElement)) return;
+              focusBlockById(latest, focusId);
+            });
           } else {
             restoreSelection(currentEditor, selectionBefore);
             currentEditor.view.focus();
@@ -2558,16 +2705,22 @@ export function DocV2EditorPage({
     if (target === undefined || base === undefined) return true;
     patchEditorToState(target, { selectionBefore });
     const ops = suggestOperationsBetween(base, target);
-    const key = suggestionKeyOf(ops) ?? suggestDraftKeyRef.current ?? activeBlockIdRef.current ?? "document";
     if (ops === null) {
-      suggestionCoalescerRef.current?.push(key, []);
+      for (const key of [...suggestInterventionKeysRef.current]) void withdrawActiveSuggestion(key);
+      suggestionCoalescerRef.current?.cancel();
       suggestBaseStateRef.current = null;
       suggestDraftStatesRef.current = [];
       suggestDraftKeyRef.current = null;
-      setNotice("");
+      suggestInterventionKeysRef.current.clear();
+      setNotice("Suggestion undone and withdrawn.");
       return true;
     }
-    suggestionCoalescerRef.current?.push(key, ops);
+    const groups = groupSuggestedOperations(ops);
+    const nextKeys = new Set(groups.map((group) => group.key));
+    for (const key of [...suggestInterventionKeysRef.current]) {
+      if (!nextKeys.has(key)) void withdrawActiveSuggestion(key);
+    }
+    for (const group of groups) suggestionCoalescerRef.current?.push(group.key, group.ops);
     setNotice("Suggestion pending; it will be sent when you pause.");
     return true;
   };

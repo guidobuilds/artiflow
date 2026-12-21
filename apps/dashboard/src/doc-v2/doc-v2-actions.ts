@@ -418,16 +418,11 @@ export function insertBlockAfter(
     toggle?: { title: string; open: boolean };
   } = {},
 ): BlockActionResult {
+  if (kind === "index") {
+    return insertIndexAfter(state, afterNodeId, { levels: [1, 2, 3], scope: "tab" }, options);
+  }
   const mint = createDocV2NodeMint(state);
-  const node: LooseNode =
-    kind === "index"
-      ? createDocV2IndexBlock({
-          nodeId: mint(),
-          config: { levels: [1, 2, 3], scope: "tab" },
-          entries: docV2IndexEntries(state, { levels: [1, 2, 3], scope: "tab" }),
-          mintNodeId: mint,
-        })
-      : buildInsertNode(kind, mint, options);
+  const node: LooseNode = buildInsertNode(kind, mint, options);
   return insertPreparedNode(state, afterNodeId, node, options);
 }
 

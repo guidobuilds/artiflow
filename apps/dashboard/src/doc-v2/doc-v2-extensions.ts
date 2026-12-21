@@ -1125,23 +1125,30 @@ const indexBlocksOf = (doc: ProseMirrorNode): Map<string, ProseMirrorNode> => {
   return blocks;
 };
 
-export const DocV2IndexLock = Extension.create({
+export const DocV2IndexLock = Extension.create<{ onEditBlocked?: () => void }>({
   name: "docV2IndexLock",
+  addOptions() {
+    return {};
+  },
   addProseMirrorPlugins() {
+    const blocked = (): false => {
+      this.options.onEditBlocked?.();
+      return false;
+    };
     return [
       new Plugin({
-        filterTransaction(transaction, state) {
+        filterTransaction: (transaction, state) => {
           if (!transaction.docChanged) return true;
           if (transaction.getMeta("docV2SyncPatch") === true || transaction.getMeta("preventUpdate") === true) {
             return true;
           }
-          if (selectionTouchesIndex(state) || selectionTouchesIndex(transaction)) return false;
+          if (selectionTouchesIndex(state) || selectionTouchesIndex(transaction)) return blocked();
           const before = indexBlocksOf(state.doc);
           if (before.size === 0) return true;
           const after = indexBlocksOf(transaction.doc);
           for (const [id, node] of before) {
             const next = after.get(id);
-            if (next === undefined || !node.content.eq(next.content)) return false;
+            if (next === undefined || !node.content.eq(next.content)) return blocked();
           }
           return true;
         },
@@ -1280,6 +1287,7 @@ export const docV2EditorExtensions = (options: {
   link: () => void;
   imageSrc?: (sha256: string) => string;
   onResize?: (nodeId: string, width: number) => void;
+  onIndexEditBlocked?: () => void;
 }) => [
   DocV2Document,
   DocV2Text,
@@ -1324,6 +1332,6 @@ export const docV2EditorExtensions = (options: {
   DocV2Formatting.configure({ link: options.link }),
   DocV2History.configure({ undo: options.undo, redo: options.redo }),
   DocV2TableDataExtension,
-  DocV2IndexLock,
+  DocV2IndexLock.configure({ ...(options.onIndexEditBlocked === undefined ? {} : { onEditBlocked: options.onIndexEditBlocked }) }),
   DocV2Keymap,
 ];

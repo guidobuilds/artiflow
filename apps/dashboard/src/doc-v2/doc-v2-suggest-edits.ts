@@ -61,6 +61,29 @@ export const suggestionKeyOf = (ops: readonly DocV2SuggestedOperation[] | null):
   return null;
 };
 
+export type DocV2SuggestedOperationsGroup = {
+  readonly key: string;
+  readonly ops: readonly DocV2SuggestedOperation[];
+};
+
+export const groupSuggestedOperations = (
+  ops: readonly DocV2SuggestedOperation[],
+): DocV2SuggestedOperationsGroup[] => {
+  const groups = new Map<string, DocV2SuggestedOperation[]>();
+  const order: string[] = [];
+  for (const op of ops) {
+    const key = suggestionKeyOf([op]) ?? "document";
+    let list = groups.get(key);
+    if (list === undefined) {
+      list = [];
+      groups.set(key, list);
+      order.push(key);
+    }
+    list.push(op);
+  }
+  return order.map((key) => ({ key, ops: groups.get(key) ?? [] }));
+};
+
 export const suggestOperationsBetween = (
   previous: { readonly doc: { readonly content: readonly unknown[] } },
   next: { readonly doc: { readonly content: readonly unknown[] } },
