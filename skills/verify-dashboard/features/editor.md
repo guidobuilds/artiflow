@@ -20,8 +20,10 @@ the comment rail.
 - `editor-doc-presence` lists the people in the current tab and the MCP generation session separately from the document save status.
 - `editor-doc-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
 - `editor-doc-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
-- `editor-doc-side-panel` shows one-level tabs, the automatic heading outline and the per-tab context beside a Docs document.
-- `editor-doc-outline-index` moves complete sections, jumps to headings, inserts a nested index with levels and scope, and inserts a stable internal reference.
+- `editor-doc-outline` lists every heading (H1–H6) with the active section in a floating, collapsible outline grouped by tab, without shifting the page.
+- `editor-doc-outline-index` moves complete sections from a heading block menu, jumps to headings, inserts a table of contents with levels and scope, adjusts it in contextual settings, and inserts a stable internal reference to any tab from Insert or slash.
+- `editor-doc-chrome` docks tabs at the bottom left and zoom at the bottom right, puts the document menu beside the auto-sized title, and offers one mode selector with descriptions and a check mark.
+- `editor-doc-find` opens a floating find and replace box with ⌘F or Ctrl+F, traverses matches, toggles case sensitivity, replaces the current match or all matches and skips protected blocks.
 - `editor-doc-tabs` creates, renames, reorders, duplicates, deletes and recovers tabs; a deleted tab returns from the Deleted tabs list.
 - `editor-doc-replace` searches and replaces every unlocked block in the tab, skips protected blocks and reverts the whole replacement with one undo.
 - `editor-doc-permissions` keeps every side-panel mutation disabled for a read-only reader and refuses tab mutations over HTTP.
@@ -41,8 +43,8 @@ the comment rail.
 - Open a document from the library, or go to `/edit/<artifactId>`.
 - Open `/view/<artifactId>` for a Markdown artifact and let it hand off to the editor.
 - Type in the document body; the status in the top bar moves from `Unsaved` to `Saved`.
-- Choose the artifact title in the top bar for the version menu and `Share…`.
-- Choose a page in the page switcher to change pages.
+- Choose the document menu next to the title (`…`) for Rename, Copy link, Find and replace, Keyboard shortcuts, Export, Read full screen, Reload and Delete.
+- Choose the Tabs button at the bottom left to switch tabs, and the zoom control at the bottom right to zoom.
 - On a Docs document, choose **History** in the top bar to open **Version history**, save a named version, filter entries and restore a scope.
 - On a Docs document, choose **Publish** in the top bar to freeze the current tab as a published revision.
 - On a Docs document, choose **Show suggestions** beside the comments control to open the **Suggestions** panel, group the list and accept, reject or withdraw suggestions.
@@ -97,28 +99,35 @@ Preconditions:
   `node scripts/verify-dashboard.mjs goto /edit/<Presence doc id>` and the same presence, save and target
   state returns. Capture `node scripts/verify-dashboard.mjs aria doc-presence-ui` and
   `node scripts/verify-dashboard.mjs shot doc-presence-ui`.
-- **Docs side panel, outline, index and references.** Precondition: the fixture is a Doc with at least two sibling
-  headings. Open it at `/edit/<id>` and wait for `aside[aria-label='Document side panel']`. The
-  `Tabs` region lists the tabs, the `Outline` region lists each heading and
-  `button "Move section down: <heading>"` reorders the complete section while keeping its nested
-  subsections. Check the box `Include level 1` to narrow the index, choose `Index scope` and click
-  `button "Insert index"`: a nested list of references appears in `.doc-editor-shell`, survives a
-  reload. Place the caret in a
-  paragraph and click `button "Insert reference: <heading>"`; the block gains an inline reference with
-  `data-ref-target` pointing at the heading node id. Clicking the reference jumps to that heading.
-- **Docs tabs duplicate and recovery.** In the side panel click `button "Duplicate tab: Main"`; the
-  URL moves to `?tab=main-copy` with a fresh copy whose block ids differ from Main. Use
-  `button "Rename tab: <label>"`, fill `Rename tab` and press Enter, then click
-  `button "Delete tab: <label>"`. The `Deleted tabs` list offers `button "Recover tab: <label>"`;
-  clicking it restores the tab and its content, and a reload keeps it. `Add tab` creates an empty Docs
-  v2 tab.
+- **Docs outline, table of contents and references.** Precondition: the fixture is a Doc with at least two sibling
+  headings. Open it at `/edit/<id>` and wait for `nav[aria-label='Outline']`. The outline lists the
+  headings as `button "Go to section: <title>"` with `aria-current="location"` on the active one; click
+  `button "Collapse outline"` and the outline disappears while the stage keeps its position
+  (`eval --expr "document.querySelector('.doc-stage').getBoundingClientRect().left"` stays the same).
+  Use `button "Show outline"` to reopen it. Choose `button "Insert"` and click `Table of contents`: a
+  nested list of references appears in `.doc-editor-shell` with every level and the whole document,
+  survives a reload, and selecting it opens `region "Table of contents settings"` with
+  `checkbox "Include level <n>"` and `combobox "Index scope"` that rebuild it. Place the caret in a
+  paragraph, choose `Insert` then `Reference to section`, and pick a heading in `dialog "Reference to
+section"`: the block gains an inline reference with `data-ref-target` pointing at the heading node
+  id, and clicking the reference jumps to that heading. In a heading's block menu choose
+  `menuitem "Move section down"` and the complete section moves while keeping its nested subsections.
+- **Docs tabs duplicate and recovery.** Open the floating tabs button `button "Tabs"` at the bottom
+  left. Choose `button "Tab actions: Main"` and `menuitem "Duplicate tab: Main"`; the URL moves to
+  `?tab=main-copy` with a fresh copy whose block ids differ from Main. Open `button "Tab actions:
+<label>"`, choose `menuitem "Rename tab: <label>"`, fill `Rename tab` and press Enter, then choose
+  `menuitem "Delete tab: <label>"`. Open `button "Deleted tabs"`: `button "Recover tab: <label>"`
+  restores the tab and its content, and a reload keeps it. `button "Add tab"` creates an empty tab.
 - **Docs search, replace and undo.** Protect one block from the block menu or protection endpoint,
-  then fill `Search text` and `Replace with`. The status line reports how many matches are skipped in
-  protected blocks; `button "Replace all"` changes the unlocked blocks only, and one click on
-  `Undo` restores every replacement. Reload to confirm the committed state.
+  then press ⌘F or Ctrl+F and wait for `dialog "Find and replace"`. Fill `Search text` and
+  `Replace with`. The status line reports `1 match in protected blocks is skipped when replacing.`
+  when one locked match exists; `button "Replace all"` changes the unlocked blocks only and reports
+  how many were skipped, `button "Replace"` replaces only the current match, **Case sensitive**
+  narrows the matches, **Previous match** and **Next match** traverse them, and one click on `Undo`
+  restores every replacement. Escape closes the box. Reload to confirm the committed state.
 - **Docs read-only permissions.** Sign in as an invited `reader` and open the same document. The
-  panel stays visible, `Add tab`, `Insert index`, `Replace all`, `Move section down` and
-  `Duplicate tab` are disabled, the editor has `aria-readonly="true"`, and
+  editor has `aria-readonly="true"` and the **Insert** trigger is disabled; opening `button "Tabs"`
+  shows `button "Add tab"`, `button "Tab actions: Main"` actions disabled, and
   `POST /api/artifacts/<id>/tabs/<tab>/duplicate`, `GET /api/artifacts/<id>/tabs/trash` and
   `DELETE /api/artifacts/<id>/tabs/<tab>` answer 403.
 - **Docs history panel and named version.** Seed the synthetic format 2 fixture with
@@ -144,7 +153,7 @@ Preconditions:
   actor and channel; changing protection from the block actions menu or the protection route logs the
   event.
 - **Docs suggestions and grouped review.** With the instance started, run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` and resolve `Synthetic Docs` with `node scripts/verify-dashboard.mjs id "Synthetic Docs"`. Create a text suggestion on the second paragraph with `node scripts/verify-dashboard.mjs mcp call document_suggest --args '{"artifactId":"<Synthetic Docs id>","tabId":"main","intervention":"verify-d5","ops":[{"op":"replace_range","target":{"nodeId":"n_00000000000000000000000000000002"},"start":0,"end":9,"content":[{"type":"text","text":"Revised"}]}]}'`. Run `node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs id>` and `node scripts/verify-dashboard.mjs click --role button --name "Show suggestions"`. Wait for `[data-doc-suggestions]`: the panel shows `Revised paragraph for Docs verification.` as Proposed, `Synthetic paragraph for Docs verification.` as Original and the author as `e2e owner (MCP)`. Choose `Intervention` in `Group suggestions by`, click `button "Accept group Intervention verify-d5"`, and the editor paragraph becomes `Revised paragraph for Docs verification.`; a reload keeps it and `mcp call document_suggestions` with `status` `accepted` lists the suggestion. Capture `node scripts/verify-dashboard.mjs aria doc-suggestions-open` and `node scripts/verify-dashboard.mjs shot doc-suggestions-open`. Re-run `seed-doc-fixture.mjs` to restore the fixture.
-- **Docs export formats.** Open a Docs document, click its title menu, choose `Export` and
+- **Docs export formats.** Open a Docs document, click `button "Menu: <title>"` next to the title, choose `Export` and
   confirm the submenu lists `Markdown`, `Word document (.docx)`, `HTML document (.html)`,
   `Plain text (.txt)` and `PDF`; fetch `/api/artifacts/<id>/export?format=html&tabId=main` and confirm
   the standalone HTML opens offline with embedded styles and no external asset reference.
@@ -168,8 +177,8 @@ Preconditions:
   text until the artifact is published again.
 - The announcement cursor lives as long as the announcement stays active (thirty seconds); take the
   `aria` and `shot` proof while `[data-agent-cursor]` is present and expect it to vanish on apply or expiry.
-- Docs presence needs a format 2 Doc with a current revision; a legacy `markdown` artifact shows the
-  explicit unsupported legacy document message instead. The two-session, MCP and permission path is also covered by
+- Docs presence needs a format 2 Doc with a current revision; any other artifact kind shows the
+  generic unsupported document type message instead. The two-session, MCP and permission path is also covered by
   `node --env-file=.env.local --test test/doc-d3-presence-browser.integration.test.ts`.
 - The Docs history panel is a right overlay; close it with **Close version history** before clicking
   editor blocks that fall under it. Named versions and restores mutate the synthetic fixture, so

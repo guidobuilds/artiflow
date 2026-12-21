@@ -1,0 +1,319 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc-navigation.ts";
+import { validateDocState, type DocState } from "../packages/domain/src/doc.ts";
+import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/document/doc-actions.ts";
+
+const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+const UI = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
+const PAGE = read("../apps/dashboard/src/document/doc-editor-page.tsx");
+const CHROME = read("../apps/dashboard/src/document/doc-side-panel.tsx");
+const CSS = read("../apps/dashboard/src/styles/globals.css");
+const EDITOR_PAGE = read("../apps/dashboard/src/EditorPage.tsx");
+
+const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+
+const stateOf = (content: unknown[]): DocState => {
+  const validated = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
+  });
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.error.reason} ${validated.error.pointer}`);
+  if (!validated.ok) throw new Error("invalid fixture");
+  return validated.value;
+};
+
+const heading = (nodeId: string, level: number, text: string) => ({
+  type: "heading",
+  attrs: { nodeId, level },
+  content: [{ type: "text", text }],
+});
+
+const paragraph = (nodeId: string, text: string) => ({
+  type: "paragraph",
+  attrs: { nodeId },
+  content: text === "" ? [] : [{ type: "text", text }],
+});
+
+test("the title auto-sizes to its text with no fixed minimum and keeps Enter and Escape", () => {
+  assert.match(UI, /doc-title-measure/);
+  assert.match(UI, /Math\.max\(24, Math\.ceil\(titleWidth\) \+ 22\)/);
+  assert.match(UI, /Math\.ceil\(titleWidth\) \+ 22/);
+  assert.match(UI, /getBoundingClientRect\(\)\.width/);
+  assert.equal(/min-width:\s*80px/.test(CSS), false);
+  assert.match(CSS, /\.doc-title-input \{[\s\S]*max-width: min\(480px, 40vw\);/);
+  assert.match(CSS, /@media \(max-width: 900px\) \{[\s\S]*\.doc-title-input \{[\s\S]*width: 100% !important;/);
+  assert.match(UI, /event\.key === "Enter"[\s\S]*onTitleEnter\?\.\(\)/);
+  assert.match(UI, /event\.key === "Escape"[\s\S]*cancelRename\.current = true/);
+  assert.match(UI, /The name could not be saved\. Press Enter to try again\./);
+});
+
+test("the document menu sits beside the title with the full action set", () => {
+  assert.match(UI, /className="doc-title-menu"/);
+  assert.match(UI, /label=\{`Menu: \$\{title\}`\}/);
+  for (const label of [
+    "Rename",
+    "Copy link",
+    "Find and replace",
+    "Keyboard shortcuts",
+    "Export",
+    "Read full screen",
+    "Reload",
+    "Delete",
+  ]) {
+    assert.ok(UI.includes(label), `document menu offers ${label}`);
+  }
+  assert.match(UI, /ArtifactDeleteWindow/);
+  assert.match(UI, /copyPageLink\(onNotice\)/);
+  assert.match(
+    UI,
+    /window\.location\.assign\(exportUrl\(artifactId, offering\.format, currentTabId \?\? undefined\)\)/,
+  );
+});
+
+test("the mode selector is one control with descriptions and a check mark", () => {
+  assert.match(UI, /export function DocModeSelector/);
+  assert.match(UI, /aria-label=\{`Mode: \$\{MODE_LABEL\[mode\]\}`\}/);
+  assert.match(UI, /Edit document directly/);
+  assert.match(UI, /Edits become suggestions/);
+  assert.match(UI, /Read or print final document/);
+  assert.match(UI, /DropdownMenuRadioGroup value=\{mode\}/);
+  assert.match(UI, /DropdownMenuRadioItem[\s\S]*value="editing"/);
+  assert.match(UI, /value="suggesting"[\s\S]*canSuggest/);
+  assert.match(UI, /value="viewing"/);
+  assert.match(UI, /description=\{MODE_DESCRIPTION\.editing\}/);
+  const menu = read("../apps/dashboard/src/components/ui/dropdown-menu.tsx");
+  assert.match(menu, /MenuPrimitive\.ItemIndicator/);
+  assert.match(PAGE, /<DocModeSelector/);
+  assert.match(PAGE, /const modeValue: DocModeValue/);
+});
+
+test("the outline floats left, collapses without moving the page and holds only headings", () => {
+  assert.match(CHROME, /export function DocOutlinePanel/);
+  assert.match(CHROME, /aria-label="Outline"/);
+  assert.match(CHROME, /aria-label="Collapse outline"/);
+  assert.match(CHROME, /aria-current=\{active \? "location" : undefined\}/);
+  assert.match(CHROME, /22 \+ Math\.min\(5, Math\.max\(0, entry\.level - 1\)\) \* 10/);
+  assert.match(CHROME, /onSelectInTab/);
+  assert.match(CHROME, /aria-expanded=\{!isCollapsed\}/);
+  const outline = CHROME.slice(
+    CHROME.indexOf("export function DocOutlinePanel"),
+    CHROME.indexOf("export type DocFindBarProps"),
+  );
+  for (const forbidden of [
+    "Insert index",
+    "Include level",
+    "Index scope",
+    "Move section",
+    "Insert reference",
+    "Duplicate",
+    "Delete",
+  ]) {
+    assert.equal(outline.includes(forbidden), false, `outline must not offer ${forbidden}`);
+  }
+  assert.match(CSS, /\.doc-outline \{[\s\S]*position: absolute;[\s\S]*left: 16px;/);
+  assert.match(PAGE, /activeHeadingId/);
+  assert.match(PAGE, /querySelectorAll<HTMLElement>\("h1,h2,h3,h4,h5,h6"\)/);
+  assert.match(PAGE, /<DocOutlinePanel/);
+  assert.match(PAGE, /aria-label="Show outline"/);
+});
+
+test("tabs dock at the bottom left with menu actions and deleted tabs recovery", () => {
+  assert.match(CHROME, /export function DocTabsDock/);
+  assert.match(CHROME, /aria-label="Tabs"/);
+  assert.match(CHROME, /aria-label="Add tab"/);
+  assert.match(CHROME, /aria-label="Deleted tabs"/);
+  assert.match(CHROME, /No deleted tabs\./);
+  assert.match(CHROME, /Recover tab: \$\{entry\.name\}/);
+  assert.match(CHROME, /Rename tab: \$\{label\}/);
+  assert.match(CHROME, /Duplicate tab: \$\{label\}/);
+  assert.match(CHROME, /Move tab up: \$\{label\}/);
+  assert.match(CHROME, /Move tab down: \$\{label\}/);
+  assert.match(CHROME, /Delete tab: \$\{label\}/);
+  assert.match(CSS, /\.doc-tabs-dock \{[\s\S]*left: 16px;[\s\S]*bottom: 16px;/);
+  assert.match(PAGE, /<DocTabsDock/);
+});
+
+test("zoom docks at the bottom right and persists the preference with keyboard shortcuts", () => {
+  assert.match(PAGE, /aria-label="Page zoom"/);
+  assert.match(PAGE, /aria-label="Zoom out"/);
+  assert.match(PAGE, /aria-label="Zoom in"/);
+  assert.match(PAGE, /aria-label="Back to 100%"/);
+  assert.match(PAGE, /aria-label="Fit to screen"/);
+  assert.match(PAGE, /pageZoomLabel\(zoom\)/);
+  assert.match(PAGE, /writePageZoom\(browserPageZoomStorage\(\), clamped\)/);
+  assert.match(PAGE, /"--doc-page-zoom": String\(zoom\)/);
+  assert.match(PAGE, /nextPageZoom\(zoomRef\.current, 1\)/);
+  assert.match(PAGE, /event\.key === "0"/);
+  assert.match(CSS, /\.doc-zoom-dock \{[\s\S]*right: 16px;[\s\S]*bottom: 16px;/);
+  assert.match(CSS, /\.doc-zoom-dock \{[\s\S]*height: 46px;[\s\S]*border-radius: 13px;/);
+});
+
+test("find and replace floats, opens with Cmd/Ctrl+F, replaces once or all and closes with Escape", () => {
+  assert.match(CHROME, /export function DocFindBar/);
+  assert.match(CHROME, /aria-label="Find and replace"/);
+  assert.match(CHROME, /placeholder="Find in this tab"/);
+  assert.match(CHROME, /aria-label="Case sensitive"/);
+  assert.match(CHROME, /aria-label="Previous match"/);
+  assert.match(CHROME, /aria-label="Next match"/);
+  assert.match(CHROME, /aria-label="Replace with"/);
+  assert.match(CHROME, /aria-label="Close find"/);
+  assert.match(CHROME, />\s*Replace\s*</);
+  assert.match(CHROME, /Replace all/);
+  assert.match(CHROME, /1 match in protected blocks is skipped when replacing\./);
+  assert.match(CHROME, /Every match is in a protected block\. Unprotect it to replace\./);
+  assert.match(CHROME, /The replacement could not be saved\. Nothing was changed\./);
+  assert.match(PAGE, /event\.key\.toLowerCase\(\) === "f"/);
+  assert.match(PAGE, /openFind\(\)/);
+  assert.match(PAGE, /<DocFindBar/);
+  assert.match(PAGE, /onReplaceMatch=\{replaceSingleMatch\}/);
+  assert.match(CSS, /\.doc-find \{[\s\S]*position: absolute;[\s\S]*right: 16px;/);
+});
+
+test("the insert menu groups blocks with search and offers the table of contents and section references", () => {
+  assert.match(UI, /export function DocInsertMenu/);
+  assert.match(UI, /aria-label="Find a block"/);
+  assert.match(UI, /INSERT_GROUPS/);
+  assert.match(UI, /aria-label=\{group\.label\}/);
+  assert.match(UI, /label="Insert"/);
+  const controls = read("../apps/dashboard/src/document/doc-controls.ts");
+  assert.match(controls, /label: "Table of contents", icon: "list", hint: "Every heading in the document"/);
+  assert.match(controls, /id: "reference", label: "Reference to section"/);
+  assert.match(controls, /label: "Basic"/);
+  assert.match(controls, /label: "Document"/);
+  assert.match(controls, /label: "Media and data"/);
+  assert.match(controls, /label: "Inline"/);
+  const actions = read("../apps/dashboard/src/document/doc-actions.ts");
+  assert.match(
+    actions,
+    /DOC_INDEX_DEFAULT_CONFIG: DocIndexConfig = \{\s*levels: \[1, 2, 3, 4, 5, 6\],\s*scope: "document",\s*\}/,
+  );
+  assert.deepEqual(DOC_INDEX_DEFAULT_CONFIG, { levels: [1, 2, 3, 4, 5, 6], scope: "document" });
+  assert.match(PAGE, /if \(kind === "reference"\) \{[\s\S]*setReferenceDialog\(\{ mode: "inline" \}\)/);
+  assert.match(PAGE, /<DocReferencePicker/);
+  assert.match(CHROME, /export function DocReferencePicker/);
+  assert.match(CHROME, /aria-label="Reference to section"/);
+  assert.match(CHROME, /Add a heading first to reference it\./);
+});
+
+test("the table of contents settings are contextual and moving a section lives in the heading menu", () => {
+  assert.match(CHROME, /export function DocIndexSettings/);
+  assert.match(CHROME, /The table of contents is generated and cannot be edited\. Change the headings instead\./);
+  assert.match(CHROME, /Keep at least one heading level\./);
+  assert.match(CHROME, /aria-label={`Include level \$\{level\}`}/);
+  assert.match(CHROME, /aria-label="Index scope"/);
+  assert.match(PAGE, /<DocIndexSettings/);
+  assert.match(PAGE, /setDocIndexConfig/);
+  assert.match(PAGE, /Move section up/);
+  assert.match(PAGE, /Move section down/);
+  assert.match(PAGE, /docSectionOrderAfterMove/);
+  assert.match(PAGE, /Reference to section/);
+});
+
+test("tabs, references and table of contents read authorized tabs without mixing revisions", () => {
+  assert.match(PAGE, /const otherTabStates = useMemo/);
+  assert.match(PAGE, /getDocument\(artifactId, tab\.tabId\)/);
+  assert.match(PAGE, /const outlineTabs: DocOutlineTab\[\] = useMemo/);
+  assert.match(PAGE, /docOutline\(other\.state\)/);
+  assert.match(PAGE, /tabsWithStateRef\.current\(state\)/);
+  assert.match(PAGE, /refreshDocIndexBlocks\(next, \{ tabId, tabs: tabsWithStateRef\.current\(next\) \}\)/);
+  assert.match(PAGE, /jumpToTabNode/);
+  assert.match(PAGE, /artiflow:doc-ref-jump/);
+  assert.match(PAGE, /That section no longer exists\./);
+});
+
+test("the legacy markdown fallback is gone and unsupported kinds get one generic error", () => {
+  assert.equal(EDITOR_PAGE.includes("legacy Markdown"), false);
+  assert.equal(EDITOR_PAGE.includes("HTML artifacts use the viewer"), false);
+  assert.match(EDITOR_PAGE, /This document type is not supported by the document editor\./);
+  assert.equal(EDITOR_PAGE.includes("documentError"), true);
+});
+
+test("the product does not embed the prototype HTML or mocks", () => {
+  for (const source of [UI, PAGE, CHROME]) {
+    assert.equal(source.includes("Simulate offline"), false);
+    assert.equal(source.includes("prototipo.html"), false);
+    assert.equal(source.includes("docs-editor.scene.json"), false);
+  }
+  assert.match(CSS, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(CSS, /@media \(max-width: 900px\)/);
+  assert.match(CSS, /@media \(max-width: 680px\)/);
+});
+
+test("section references keep their target and resolve, and TOC settings rebuild the index", () => {
+  const base = stateOf([heading(id(1), 1, "Plan"), paragraph(id(2), "Body text"), heading(id(3), 2, "Goals")]);
+  const ref = {
+    type: "paragraph",
+    attrs: { nodeId: id(9) },
+    content: [{ type: "internalRef", attrs: { nodeId: id(10), targetNodeId: id(3), label: "Goals" } }],
+  };
+  const withRef = stateOf([heading(id(1), 1, "Plan"), paragraph(id(2), "Body text"), heading(id(3), 2, "Goals"), ref]);
+  assert.ok(withRef);
+
+  const replaced = replaceDocMatch(base, {
+    blockNodeId: id(2),
+    start: 0,
+    end: 4,
+    replacement: "Copy",
+    lockedNodeIds: [],
+  });
+  assert.equal(replaced.ok, true);
+  if (replaced.ok) {
+    assert.equal(replaced.value.replacements, 1);
+    const paragraphNode = replaced.value.state.doc.content[1] as { content?: { text?: string }[] };
+    assert.equal(paragraphNode.content?.[0]?.text, "Copy text");
+    assert.deepEqual(replaced.value.affectedNodeIds, [id(2)]);
+  }
+  const locked = replaceDocMatch(base, {
+    blockNodeId: id(2),
+    start: 0,
+    end: 4,
+    replacement: "Copy",
+    lockedNodeIds: [id(2)],
+  });
+  assert.equal(locked.ok, true);
+  if (locked.ok) assert.equal(locked.value.replacements, 0);
+
+  const toc = stateOf([
+    heading(id(1), 1, "Plan"),
+    paragraph(id(2), "Body text"),
+    heading(id(3), 2, "Goals"),
+    {
+      type: "bulletList",
+      attrs: { nodeId: id(4), index: { levels: [1, 2], scope: "tab" } },
+      content: [
+        {
+          type: "listItem",
+          attrs: { nodeId: id(5) },
+          content: [
+            {
+              type: "paragraph",
+              attrs: { nodeId: id(6) },
+              content: [{ type: "internalRef", attrs: { nodeId: id(7), targetNodeId: id(1), label: "Plan" } }],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  const configured = setDocIndexConfig(
+    toc,
+    id(4),
+    { levels: [1, 2, 3, 4, 5, 6], scope: "document" },
+    { tabId: "main" },
+  );
+  assert.equal(configured.ok, true);
+  if (configured.ok) {
+    const block = configured.value.doc.content[3] as { attrs?: { index?: unknown }; content?: unknown[] };
+    assert.deepEqual(block.attrs?.index, { levels: [1, 2, 3, 4, 5, 6], scope: "document" });
+    const topItems = (block.content ?? []) as { content?: { type?: string; content?: unknown[] }[] }[];
+    assert.equal(topItems.length, 1);
+    const nested = topItems[0]?.content?.find((child) => child.type === "bulletList");
+    assert.equal((nested?.content ?? []).length, 1);
+  }
+  const empty = setDocIndexConfig(toc, id(4), { levels: [], scope: "document" });
+  assert.equal(empty.ok, false);
+});

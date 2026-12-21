@@ -51,7 +51,7 @@ test("slash menu filters and navigates with the keyboard, replacing the empty pa
   assert.match(page, /event\.key === "ArrowDown" \|\| event\.key === "ArrowUp"/);
   assert.match(page, /event\.key === "Enter"/);
   assert.match(page, /event\.key === "Backspace"/);
-  assert.match(page, /insertBlockAfter\(state, afterId, kind, \{ replaceEmpty: true \}\)/);
+  assert.match(page, /insertBlockAfter\(state, afterId, kind, \{[\s\S]*?replaceEmpty: true,[\s\S]*?\}\)/);
   assert.match(page, /<DocSlashMenu/);
   assert.match(page, /focusNew: true/);
 });

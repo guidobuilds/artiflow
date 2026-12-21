@@ -192,14 +192,16 @@ test("search highlights matches, traverses them and opens with Cmd+F", () => {
   assert.match(css, /\.doc-search-match\.is-active \{/);
 });
 
-test("Escape closes the side panel and history, returning focus to their toggles", () => {
+test("Escape closes the floating outline, find box and history, returning focus to their toggles", () => {
   const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
   const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  const find = read("../apps/dashboard/src/document/doc-side-panel.tsx");
   assert.match(history, /event\.key !== "Escape"[\s\S]*onClose\(\)/);
   assert.match(history, /panelRef\.current\?\.focus\(\)/);
-  assert.match(page, /focusVisibleToggle\("Toggle side panel"\)/);
+  assert.match(page, /focusVisibleToggle\("Show outline"\)/);
   assert.match(page, /focusVisibleToggle\("History"\)/);
-  assert.match(page, /onClose=\{closeSidePanel\}/);
+  assert.match(page, /onClose=\{closeFind\}/);
+  assert.match(find, /aria-label="Close find"/);
 });
 
 test("mentions open a people search and slash works mid-sentence", () => {
@@ -265,8 +267,10 @@ test("suggesting mode proposes text and paragraph edits instead of changing the 
   const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
   const ui = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
   const panel = read("../apps/dashboard/src/document/doc-suggestions.tsx");
-  assert.match(ui, /aria-label="Suggesting"/);
-  assert.match(ui, /Suggesting\n\s*<\/button>/);
+  assert.match(ui, /Edits become suggestions/);
+  assert.match(ui, /Edit document directly/);
+  assert.match(ui, /Read or print final document/);
+  assert.match(page, /<DocModeSelector/);
   assert.match(page, /const canSuggest =/);
   assert.match(page, /const suggestEditableNow =/);
   assert.match(page, /editor\.setEditable\(editorEditableNow\)/);

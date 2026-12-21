@@ -96,7 +96,7 @@ const seedArtifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -193,16 +193,29 @@ const openEditor = async (input: {
     input.readOnly === true,
     { timeout: 20_000 },
   );
-  await page.waitForSelector("aside[aria-label='Document side panel']", { timeout: 10_000 });
+  await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+  if (input.readOnly !== true) await page.waitForSelector("nav[aria-label='Outline']", { timeout: 10_000 });
   return { context, page };
 };
 
 const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
-    null,
-    { timeout },
-  );
+  try {
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
+      null,
+      { timeout },
+    );
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      save: document.querySelector('[data-testid="doc-save"]')?.textContent,
+      connection: document.querySelector('[data-testid="doc-connection"]')?.textContent,
+      notice: document.querySelector(".doc-notice")?.textContent,
+      conflict: document.querySelector(".doc-conflict-bar")?.textContent,
+      indexBlock: document.querySelector("[data-node-id]")?.outerHTML?.slice(0, 120),
+    }));
+    console.error("waitSaved state", JSON.stringify(state));
+    throw error;
+  }
 };
 
 const placeCaretAtEnd = async (page: Page, nodeId: string): Promise<void> => {
@@ -365,7 +378,9 @@ test(
       assert.equal(await owner.page.getByRole("button", { name: "Go to section: Subsection" }).count(), 1);
       assert.equal(await editor.page.getByRole("button", { name: "Go to section: Second section" }).count(), 1);
 
-      await editor.page.getByRole("button", { name: "Move section down: First section" }).click();
+      await editor.page.locator(`.doc-editor-content [data-node-id="${id(3)}"]`).click();
+      await editor.page.getByRole("button", { name: /Block actions:/ }).click();
+      await editor.page.getByRole("menuitem", { name: "Move section down" }).click();
       const expectedOrder = [id(1), id(2), id(7), id(8), id(9), id(3), id(4), id(5), id(6)];
       for (const session of [owner.page, editor.page]) {
         await session.waitForFunction(
@@ -397,10 +412,11 @@ test(
       assert.equal(protectedResponse.status, 200);
       await owner.page.reload({ waitUntil: "domcontentloaded" });
       await owner.page.waitForSelector(".doc-editor-content");
-      await owner.page.waitForSelector("aside[aria-label='Document side panel']");
+      await owner.page.keyboard.press("ControlOrMeta+f");
+      await owner.page.getByRole("dialog", { name: "Find and replace" }).waitFor({ timeout: 10_000 });
       await owner.page.getByRole("textbox", { name: "Search text" }).fill("old");
       await owner.page.getByRole("textbox", { name: "Replace with" }).fill("new");
-      await owner.page.getByText("4 matches (1 in protected blocks skipped).").waitFor({ timeout: 10_000 });
+      await owner.page.getByText("1 match in protected blocks is skipped when replacing.").waitFor({ timeout: 10_000 });
       await owner.page.getByRole("button", { name: "Replace all" }).click();
       await waitSaved(owner.page, 20_000);
       const replacedText = await owner.page.locator(".doc-editor-content").innerText();
@@ -421,8 +437,8 @@ test(
       assert.ok(afterReloadText.includes("Intro alpha old"));
       assert.ok(afterReloadText.includes("Locked old"));
 
-      await owner.page.getByRole("checkbox", { name: "Include level 1" }).click();
-      await owner.page.getByRole("button", { name: "Insert index" }).click();
+      await owner.page.getByRole("button", { name: "Insert", exact: true }).click();
+      await owner.page.getByRole("menuitem", { name: "Table of contents" }).click();
       await waitSaved(owner.page, 20_000);
       const withIndex = await draftStateOf(database, artifactId);
       const indexNode = withIndex.state.doc.content.find(
@@ -430,11 +446,29 @@ test(
       );
       assert.ok(indexNode !== undefined && indexNode.type === "bulletList");
       if (indexNode?.type === "bulletList") {
-        assert.deepEqual(indexNode.attrs.index, { levels: [2, 3], scope: "tab" });
+        assert.deepEqual(indexNode.attrs.index, { levels: [1, 2, 3, 4, 5, 6], scope: "document" });
         assert.ok(JSON.stringify(indexNode).includes(id(3)), "index references stable heading ids");
+        assert.ok(JSON.stringify(indexNode).includes(id(7)), "document scope keeps every heading");
+      }
+      await owner.page.locator(".doc-editor-content li").first().click();
+      await owner.page.getByRole("region", { name: "Table of contents settings" }).waitFor({ timeout: 10_000 });
+      await owner.page.getByRole("checkbox", { name: "Include level 1" }).click();
+      await waitSaved(owner.page, 20_000);
+      const narrowed = await draftStateOf(database, artifactId);
+      const narrowedNode = narrowed.state.doc.content.find(
+        (node) => node.type === "bulletList" && node.attrs.index !== undefined,
+      );
+      assert.ok(narrowedNode !== undefined && narrowedNode.type === "bulletList");
+      if (narrowedNode?.type === "bulletList") {
+        assert.deepEqual(narrowedNode.attrs.index, { levels: [2, 3, 4, 5, 6], scope: "document" });
       }
       await placeCaretAtEnd(owner.page, id(2));
-      await owner.page.getByRole("button", { name: "Insert reference: Second section" }).click();
+      await owner.page.getByRole("button", { name: "Insert", exact: true }).click();
+      await owner.page.getByRole("menuitem", { name: "Reference to section" }).click();
+      await owner.page
+        .getByRole("dialog", { name: "Reference to section" })
+        .getByRole("button", { name: /Second section/ })
+        .click();
       await waitSaved(owner.page, 20_000);
       const withReference = await draftStateOf(database, artifactId);
       const intro = withReference.state.doc.content.find((node) => node.attrs.nodeId === id(2));
@@ -449,6 +483,7 @@ test(
       await owner.page.waitForSelector(".doc-editor-content");
       assert.ok((await owner.page.locator(".doc-editor-content").innerText()).includes("↗ Second section"));
 
+      await owner.page.getByRole("button", { name: "Tabs", exact: true }).click();
       await owner.page.getByRole("button", { name: "Add tab" }).click();
       await owner.page.waitForURL(/tab=untitled-tab/, { timeout: 10_000 });
       await owner.page.waitForSelector(".doc-editor-content");
@@ -460,7 +495,9 @@ test(
       assert.ok(JSON.stringify(notesDraft.state).includes("Notes body"));
       await owner.page.goto(`${uiUrl}/edit/${artifactId}`, { waitUntil: "domcontentloaded" });
       await owner.page.waitForSelector(".doc-editor-content");
-      await owner.page.getByRole("button", { name: "Duplicate tab: Main" }).click();
+      await owner.page.getByRole("button", { name: "Tabs", exact: true }).click();
+      await owner.page.getByRole("button", { name: "Tab actions: Main" }).click();
+      await owner.page.getByRole("menuitem", { name: "Duplicate tab: Main" }).click();
       await owner.page.waitForURL(/tab=main-copy/, { timeout: 10_000 });
       await owner.page.waitForSelector(".doc-editor-content");
       const originalIds = new Set(
@@ -471,12 +508,17 @@ test(
       assert.ok(copyIds.length > 0);
       for (const nodeId of copyIds) assert.ok(!originalIds.has(nodeId), `copied node ${nodeId} has a fresh id`);
       assert.ok((await owner.page.locator(".doc-editor-content").innerText()).includes("C8 verification"));
-      await owner.page.getByRole("button", { name: "Rename tab: Main copy" }).click();
+      await owner.page.getByRole("button", { name: "Tabs", exact: true }).click();
+      await owner.page.getByRole("button", { name: "Tab actions: Main copy" }).click();
+      await owner.page.getByRole("menuitem", { name: "Rename tab: Main copy" }).click();
       await owner.page.getByRole("textbox", { name: "Rename tab" }).fill("Notes copy");
       await owner.page.getByRole("textbox", { name: "Rename tab" }).press("Enter");
-      await owner.page.getByRole("button", { name: "Delete tab: Notes copy" }).waitFor({ timeout: 10_000 });
-      await owner.page.getByRole("button", { name: "Delete tab: Notes copy" }).click();
+      await owner.page.getByRole("button", { name: "Tab actions: Notes copy" }).waitFor({ timeout: 10_000 });
+      await owner.page.getByRole("button", { name: "Tab actions: Notes copy" }).click();
+      await owner.page.getByRole("menuitem", { name: "Delete tab: Notes copy" }).click();
       await owner.page.waitForURL((url) => !url.searchParams.has("tab"), { timeout: 10_000 });
+      await owner.page.getByRole("button", { name: "Tabs", exact: true }).click();
+      await owner.page.getByRole("button", { name: "Deleted tabs" }).click();
       await owner.page.getByRole("button", { name: "Recover tab: Notes copy" }).waitFor({ timeout: 10_000 });
       await owner.page.getByRole("button", { name: "Recover tab: Notes copy" }).click();
       await owner.page.waitForURL(/tab=main-copy/, { timeout: 10_000 });
@@ -484,7 +526,11 @@ test(
       assert.ok((await owner.page.locator(".doc-editor-content").innerText()).includes("C8 verification"));
       await owner.page.reload({ waitUntil: "domcontentloaded" });
       await owner.page.waitForSelector(".doc-editor-content");
-      await owner.page.getByRole("button", { name: "Notes copy", exact: true }).waitFor({ timeout: 10_000 });
+      await owner.page.waitForFunction(
+        () => document.querySelector("button[aria-label='Tabs']")?.textContent?.includes("Notes copy") === true,
+        null,
+        { timeout: 10_000 },
+      );
 
       const reader = await openEditor({
         browser,
@@ -493,15 +539,13 @@ test(
         cookie: readerCookie,
         readOnly: true,
       });
-      const readerPanel = reader.page.getByRole("complementary", { name: "Document side panel" });
-      assert.equal(await readerPanel.getByRole("button", { name: "Add tab" }).isDisabled(), true);
-      assert.equal(await readerPanel.getByRole("button", { name: "Insert index" }).isDisabled(), true);
-      assert.equal(await readerPanel.getByRole("button", { name: "Replace all" }).isDisabled(), true);
-      assert.equal(
-        await readerPanel.getByRole("button", { name: "Move section down: First section" }).isDisabled(),
-        true,
-      );
-      assert.equal(await readerPanel.getByRole("button", { name: "Duplicate tab: Main" }).isDisabled(), true);
+      assert.equal(await reader.page.locator(".doc-editor-content").getAttribute("aria-readonly"), "true");
+      assert.equal(await reader.page.getByRole("button", { name: "Insert", exact: true }).count(), 0);
+      assert.equal(await reader.page.getByRole("button", { name: "Mode: Viewing" }).count(), 1);
+      await reader.page.getByRole("button", { name: "Tabs", exact: true }).click();
+      assert.equal(await reader.page.getByRole("button", { name: "Add tab" }).isDisabled(), true);
+      await reader.page.getByRole("button", { name: "Tab actions: Main" }).click();
+      assert.equal(await reader.page.getByRole("menuitem", { name: "Duplicate tab: Main" }).isDisabled(), true);
       const duplicateStatus = await apiMutation(
         apiUrl,
         uiUrl,

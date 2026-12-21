@@ -60,7 +60,7 @@ test("inserting an index always lands an editable paragraph below it and returns
   assert.match(page, /isIndexBlockNode\(node\)/);
   assert.match(page, /nearestEditableTextblock\(/);
   assert.match(page, /indexEditBlocked/);
-  assert.match(page, /The index is generated and cannot be edited/);
+  assert.match(page, /The table of contents is generated and cannot be edited/);
   assert.match(page, /window\.requestAnimationFrame\(\(\) => \{[\s\S]*?focusBlockById\(latest, focusId\)/);
   assert.match(extensions, /DocIndexLock = Extension\.create<\{ onEditBlocked\?: \(\) => void \}>/);
   assert.match(extensions, /onEditBlocked\?\.\(\)/);
