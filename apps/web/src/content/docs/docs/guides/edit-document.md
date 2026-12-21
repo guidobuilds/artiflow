@@ -79,7 +79,7 @@ states, collaboration and conflict rules below apply to all of them.
     history type, tab, channel or search text, or restore at document, tab, section, block or cell
     scope. See [Restore an earlier revision](/docs/guides/restore-revision/).
 
-![The Doc editor with the floating tools bar, the Tabs button and the comments panel next to the text.](../../../../assets/docs/doc-editor.png)
+![The Doc editor with the floating outline on the left, the Mode selector in the tools bar and the Tabs button at the bottom left.](../../../../assets/docs/doc-editor.png)
 
 ## Verify it worked
 
