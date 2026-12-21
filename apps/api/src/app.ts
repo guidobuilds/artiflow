@@ -303,12 +303,17 @@ export function createApiApp({
       writer: manualArtifactWriteOf(databaseView, store),
       ...(config.docV2NewDocs === true
         ? {
-            docV2Writer: async (input: { ownerId: string; title: string }) => {
+            docV2Writer: async (input: {
+              ownerId: string;
+              title: string;
+              state?: import("@artiflow/domain/doc-v2").DocV2State;
+            }) => {
               const created = await createDocV2Artifact({
                 database: databaseView,
                 artifactStore: store,
                 ownerId: input.ownerId,
                 title: input.title,
+                ...(input.state === undefined ? {} : { state: input.state }),
               });
               return created.ok
                 ? {

@@ -28,6 +28,7 @@
     "./document-blocks": "./src/document-blocks.ts",
     "./document-block-resolve": "./src/document-block-resolve.ts",
     "./document-export": "./src/document-export.ts",
+    "./document-import": "./src/document-import.ts",
     "./document-operations": "./src/document-operations.ts",
     "./document-links": "./src/document-links.ts",
     "./doc-v2": "./src/doc-v2.ts",

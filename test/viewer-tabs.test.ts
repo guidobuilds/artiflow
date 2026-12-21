@@ -57,7 +57,7 @@ test("the export url names the artifact, the format and the tab", () => {
   );
   assert.deepEqual(
     EXPORT_OFFERINGS.map((offering) => offering.format),
-    ["markdown", "docx", "pdf"],
+    ["markdown", "docx", "html", "text", "pdf"],
   );
 });
 

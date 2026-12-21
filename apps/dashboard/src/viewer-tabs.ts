@@ -5,7 +5,7 @@ export type TabWithRevision = { tabId: string; currentRevisionId: string | null 
 export const tabRevisionIdOf = (tabs: readonly TabWithRevision[], tabId: string): string | null =>
   tabs.find((tab) => tab.tabId === tabId)?.currentRevisionId ?? null;
 
-export type ExportFormat = "markdown" | "docx" | "pdf";
+export type ExportFormat = "markdown" | "docx" | "html" | "text" | "pdf";
 
 export const DEFAULT_TAB_ID = "main";
 
@@ -14,6 +14,8 @@ const TAB_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const EXPORT_OFFERINGS: readonly { format: ExportFormat; label: string }[] = [
   { format: "markdown", label: "Markdown" },
   { format: "docx", label: "Word document (.docx)" },
+  { format: "html", label: "HTML document (.html)" },
+  { format: "text", label: "Plain text (.txt)" },
   { format: "pdf", label: "PDF" },
 ];
 
