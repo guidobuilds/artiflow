@@ -29,6 +29,7 @@ import {
   normalizedLinkOf,
   publicDocumentOf,
   readPublicLinkRow,
+  readPublicLinkRowById,
   resolvePublicLinkTab,
   type NormalizedLink,
 } from "./public-access.ts";
@@ -277,6 +278,13 @@ export function createAssetsApp(options: AssetsOptions): Hono {
     if (previewToken !== undefined) {
       const grant = verifyPreviewAssetToken(previewSecret, previewToken);
       if (grant === null || grant.artifactId !== artifactId || !grant.digests.includes(sha256)) return missing(c);
+      if (grant.linkId !== null && grant.linkId !== undefined) {
+        const publicRow = await readPublicLinkRowById(db, grant.linkId);
+        const link = publicRow === undefined ? null : normalizedLinkOf(publicRow);
+        if (link === null || link.state !== "live" || link.artifactId !== artifactId) return missing(c);
+        const allowed = await collectPublicAssetDigests({ db, store, documents, link, artifactId });
+        if (!allowed.has(sha256)) return missing(c);
+      }
       const row = await artifactAsset(db, artifactId, sha256);
       if (!row) return missing(c);
       const read = await store.getAsset(row.storageKey, sha256);

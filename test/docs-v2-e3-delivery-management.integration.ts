@@ -759,3 +759,75 @@ test(
     assert.deepEqual(new Uint8Array(await notasAsset.arrayBuffer()), pngBytes(42));
   },
 );
+
+test(
+  "revoked, rotated and narrowed deliveries immediately stop serving issued preview assets",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const shaMain = sha(pngBytes(51));
+    const shaNotas = sha(pngBytes(52));
+    const mainState = stateOf([
+      heading(node(1), 1, "Revocable preview main"),
+      imageNode(node(2), shaMain, "Main image"),
+    ]);
+    const notasState = stateOf([
+      heading(node(3), 1, "Revocable preview notas"),
+      imageNode(node(4), shaNotas, "Notas image"),
+    ]);
+    await insertV2Revision({ artifactId, tabId: "main", title: "Revocable preview", state: mainState, position: 0 });
+    await insertV2Revision({ artifactId, tabId: "notas", title: "Notas", state: notasState, position: 1 });
+    await seedV2Draft(artifactId, "main", mainState);
+    await seedV2Draft(artifactId, "notas", notasState);
+    assert.equal(await seedPng(artifactId, 51), shaMain);
+    assert.equal(await seedPng(artifactId, 52), shaNotas);
+
+    const imageSrcOf = async (linkId: string, tabId: string): Promise<string> => {
+      const preview = await read(
+        `/api/artifacts/${artifactId}/delivery-preview?linkId=${linkId}&tab=${tabId}`,
+        {},
+        owner.cookie,
+      );
+      assert.equal(preview.status, 200, preview.text.slice(0, 200));
+      const match = /<img[^>]+src="([^"]+)"/.exec(preview.text);
+      assert.ok(match, `the ${tabId} preview renders its image`);
+      return match[1] ?? "";
+    };
+    const statusOf = async (src: string): Promise<number> =>
+      (await fetch(`${baseUrl}${src}`, { signal: AbortSignal.timeout(15_000) })).status;
+
+    const link = await createLink(artifactId, { name: "Revocable", tabs: ["main", "notas"] });
+    const mainSrc = await imageSrcOf(link.id, "main");
+    const notasSrc = await imageSrcOf(link.id, "notas");
+    assert.equal(await statusOf(mainSrc), 200, "the live link preview serves its main image");
+    assert.equal(await statusOf(notasSrc), 200, "the live link preview serves its notas image");
+
+    const narrowed = await patchLink(artifactId, link.id, { tabs: ["main"] });
+    assert.equal(narrowed.status, 200, narrowed.text);
+    assert.equal(await statusOf(notasSrc), 404, "narrowing tabs invalidates the removed tab preview asset");
+    assert.equal(await statusOf(mainSrc), 200, "the remaining authorized tab asset keeps loading");
+
+    const active = await createLink(artifactId, { name: "Still active", tabs: ["notas"] });
+    const activeSrc = await imageSrcOf(active.id, "notas");
+    assert.equal(await statusOf(activeSrc), 200, "another active delivery preview still loads");
+
+    const revoked = await read(
+      `/api/artifacts/${artifactId}/links/${link.id}`,
+      { method: "DELETE", headers: mutation, body: "{}" },
+      owner.cookie,
+    );
+    assert.equal(revoked.status, 200, revoked.text);
+    assert.equal(await statusOf(mainSrc), 404, "revoking the link invalidates its issued preview asset token");
+    assert.equal(await statusOf(activeSrc), 200, "an unrelated active link preview keeps loading");
+
+    const rotated = await read(
+      `/api/artifacts/${artifactId}/links/${active.id}/rotate`,
+      { method: "POST", headers: mutation, body: "{}" },
+      owner.cookie,
+    );
+    assert.equal(rotated.status, 201, rotated.text);
+    assert.equal(await statusOf(activeSrc), 404, "rotating the link invalidates its old preview asset token");
+    const rotatedSrc = await imageSrcOf(String(rotated.json?.id), "notas");
+    assert.equal(await statusOf(rotatedSrc), 200, "the rotated delivery preview serves a fresh authorized asset");
+  },
+);

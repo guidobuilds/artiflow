@@ -5,16 +5,19 @@ export const PREVIEW_ASSET_TOKEN_TTL_MS = 5 * 60_000;
 export type PreviewAssetGrant = {
   artifactId: string;
   digests: readonly string[];
+  linkId?: string | null;
 };
 
 type PreviewTokenPayload = {
   v: 1;
   a: string;
+  l: string | null;
   d: string[];
   e: number;
 };
 
 const DIGEST_RE = /^[0-9a-f]{64}$/;
+const LINK_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const signatureOf = (secret: string, payload: string): string =>
   createHmac("sha256", secret).update(`preview-asset:${payload}`).digest("base64url");
@@ -26,9 +29,11 @@ export function createPreviewAssetToken(
   ttlMs: number = PREVIEW_ASSET_TOKEN_TTL_MS,
 ): string {
   if (secret.length === 0) return "";
+  const linkId = typeof grant.linkId === "string" && LINK_ID_RE.test(grant.linkId) ? grant.linkId.toLowerCase() : null;
   const payload: PreviewTokenPayload = {
     v: 1,
     a: grant.artifactId,
+    l: linkId,
     d: [...new Set(grant.digests)].filter((digest) => DIGEST_RE.test(digest)),
     e: now + ttlMs,
   };
@@ -62,5 +67,9 @@ export function verifyPreviewAssetToken(
   if (!Array.isArray(record.d) || record.d.some((entry) => typeof entry !== "string" || !DIGEST_RE.test(entry)))
     return null;
   if (typeof record.e !== "number" || !Number.isFinite(record.e) || record.e <= now) return null;
-  return { artifactId: record.a, digests: record.d as string[] };
+  if (record.l === undefined || record.l === null) {
+    return { artifactId: record.a, digests: record.d as string[], linkId: null };
+  }
+  if (typeof record.l !== "string" || !LINK_ID_RE.test(record.l.toLowerCase())) return null;
+  return { artifactId: record.a, digests: record.d as string[], linkId: record.l.toLowerCase() };
 }

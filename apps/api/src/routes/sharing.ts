@@ -1439,6 +1439,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       link = normalizedLinkOf(row);
       if (link.state !== "live") return missing();
     }
+    const previewLinkId = link.row.linkId ?? null;
     const tabSelection = tabOfRequest(c, link);
     if (!tabSelection.ok) return missing();
     const tabId = tabSelection.tabId;
@@ -1484,11 +1485,19 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       if (result.formatVersion === 1) {
         source = result.text ?? "";
         const digests = new Set(assetIdsInPublicText(source, link.artifactId));
-        const token = createPreviewAssetToken(previewSecret, { artifactId: link.artifactId, digests: [...digests] });
+        const token = createPreviewAssetToken(previewSecret, {
+          artifactId: link.artifactId,
+          linkId: previewLinkId,
+          digests: [...digests],
+        });
         fragment = rewritePreviewAssetUrls(renderShareMarkdown(source), link.artifactId, token, digests);
       } else if (result.formatVersion === 2 && result.doc !== undefined) {
         const digests = docV2AssetDigests(result.doc);
-        const token = createPreviewAssetToken(previewSecret, { artifactId: link.artifactId, digests: [...digests] });
+        const token = createPreviewAssetToken(previewSecret, {
+          artifactId: link.artifactId,
+          linkId: previewLinkId,
+          digests: [...digests],
+        });
         const previewQuery = `?preview=${encodeURIComponent(token)}`;
         const renderOptions = await publicRenderOptionsOf(deps, link, "preview", tabId, result, {
           baseHref,
@@ -1515,6 +1524,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       const digests = await sceneAssetDigests(db, link.artifactId, sceneValue);
       const previewToken = createPreviewAssetToken(previewSecret, {
         artifactId: link.artifactId,
+        linkId: previewLinkId,
         digests: [...digests],
       });
       const images =
@@ -1546,7 +1556,11 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const model = await prepareViewer({ ...preparation, source: null });
     const htmlText = new TextDecoder().decode(result.bytes ?? new Uint8Array());
     const digests = new Set(assetIdsInPublicText(htmlText, link.artifactId));
-    const token = createPreviewAssetToken(previewSecret, { artifactId: link.artifactId, digests: [...digests] });
+    const token = createPreviewAssetToken(previewSecret, {
+      artifactId: link.artifactId,
+      linkId: previewLinkId,
+      digests: [...digests],
+    });
     const page = htmlView(model, rewritePreviewAssetUrls(htmlText, link.artifactId, token, digests));
     return c.html(page.html, 200, { ...page.headers, "cache-control": "no-store", "x-robots-tag": "noindex" });
   });
