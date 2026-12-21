@@ -3953,6 +3953,14 @@ mark.viewer-comment-mark-resolved {
 .docv2-presence-group[hidden] {
   display: none;
 }
+.docv2-search-match {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warning, #d9a441) 35%, transparent);
+}
+.docv2-search-match.is-active {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+}
 .docv2-remote-cursor {
   display: inline-block;
   width: 2px;

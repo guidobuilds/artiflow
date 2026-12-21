@@ -139,6 +139,7 @@ import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
 import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
 import { useGenerationLive } from "../components/editor/agent-presence.tsx";
 import { docV2PeoplePresenceOf, docV2PresenceTargetId } from "./doc-v2-presence.ts";
+import { createDocV2SearchMarksPlugin, DOC_V2_SEARCH_MARKS_KEY } from "./doc-v2-search-marks.ts";
 import {
   createDocV2PresenceMarksPlugin,
   DOC_V2_PRESENCE_MARKS_KEY,
@@ -694,6 +695,14 @@ export function DocV2EditorPage({
   const [suggestionEntries, setSuggestionEntries] = useState<readonly DocV2SuggestionMarkEntry[]>([]);
   const suggestionEntriesRef = useRef(suggestionEntries);
   suggestionEntriesRef.current = suggestionEntries;
+  const [searchState, setSearchState] = useState({
+    query: "",
+    caseSensitive: false,
+    activeIndex: 0,
+  });
+  const searchStateRef = useRef(searchState);
+  searchStateRef.current = searchState;
+  const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const [slashState, setSlashStateState] = useState<SlashState | null>(null);
   const setSlashState = useCallback((next: SlashState | null): void => {
     slashStateRef.current = next;
@@ -941,6 +950,42 @@ export function DocV2EditorPage({
     if (editor === null || editor.isDestroyed) return;
     editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_SUGGESTION_MARKS_KEY, true));
   }, [editor, suggestionEntries]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(createDocV2SearchMarksPlugin(() => searchStateRef.current));
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_SEARCH_MARKS_KEY);
+    };
+  }, [editor]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_SEARCH_MARKS_KEY, true));
+  }, [editor, searchState]);
+
+  useEffect(() => {
+    if (searchState.query === "") return;
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return;
+    const frame = window.requestAnimationFrame(() => {
+      const active = currentEditor.view.dom.querySelector<HTMLElement>(".docv2-search-match.is-active");
+      active?.scrollIntoView({ block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [searchState]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setPanelOpen(true);
+        setSearchFocusSignal((count) => count + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;
@@ -3382,6 +3427,8 @@ export function DocV2EditorPage({
             onInsertIndex={insertIndex}
             onReplaceAll={replaceGlobally}
             onClose={() => setPanelOpen(false)}
+            onSearchStateChange={setSearchState}
+            searchFocusSignal={searchFocusSignal}
           />
         ) : null}
       </div>

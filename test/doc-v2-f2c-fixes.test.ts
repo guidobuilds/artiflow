@@ -173,3 +173,21 @@ test("header presence hides the duplicate save label and the empty MCP session s
   assert.match(ui, /data-testid="docv2-presence-mcp"[\s\S]*hidden=\{mcp === null\}/);
   assert.match(css, /\.docv2-presence-group\[hidden\] \{\s*display: none;/);
 });
+
+test("search highlights matches, traverses them and opens with Cmd+F", () => {
+  const marks = read("../apps/dashboard/src/doc-v2/doc-v2-search-marks.ts");
+  const panel = read("../apps/dashboard/src/doc-v2/doc-v2-side-panel.tsx");
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const css = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(marks, /docv2-search-match/);
+  assert.match(marks, /is-active/);
+  assert.match(panel, /aria-label="Previous match"/);
+  assert.match(panel, /aria-label="Next match"/);
+  assert.match(panel, /data-testid="docv2-search-position"/);
+  assert.match(panel, /searchInputRef/);
+  assert.match(page, /event\.key\.toLowerCase\(\) === "f"/);
+  assert.match(page, /setSearchFocusSignal\(\(count\) => count \+ 1\)/);
+  assert.match(page, /createDocV2SearchMarksPlugin/);
+  assert.match(page, /docv2-search-match\.is-active/);
+  assert.match(css, /\.docv2-search-match\.is-active \{/);
+});

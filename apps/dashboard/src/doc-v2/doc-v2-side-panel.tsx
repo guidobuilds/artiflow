@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -54,6 +54,8 @@ export type DocV2SidePanelProps = {
   onInsertIndex: (config: DocV2IndexConfig) => void;
   onReplaceAll: (input: { query: string; replacement: string; caseSensitive: boolean }) => DocV2ReplaceOutcome;
   onClose: () => void;
+  onSearchStateChange?: (state: { query: string; caseSensitive: boolean; activeIndex: number }) => void;
+  searchFocusSignal?: number;
 };
 
 const inputClass =
@@ -73,6 +75,8 @@ export function DocV2SidePanel({
   onInsertIndex,
   onReplaceAll,
   onClose,
+  onSearchStateChange,
+  searchFocusSignal = 0,
 }: DocV2SidePanelProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -86,6 +90,8 @@ export function DocV2SidePanel({
   const [replacement, setReplacement] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [replaceMessage, setReplaceMessage] = useState("");
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const tabsQuery = useQuery({
     queryKey: queryKeys.artifact.tabs(artifactId),
@@ -121,6 +127,22 @@ export function DocV2SidePanel({
           }).length - matches.length,
     [caseSensitive, matches.length, protectedNodes, query, state],
   );
+
+  useEffect(() => {
+    if (searchFocusSignal <= 0) return;
+    const input = searchInputRef.current;
+    if (input === null) return;
+    input.focus();
+    input.select();
+  }, [searchFocusSignal]);
+
+  useEffect(() => {
+    setActiveMatchIndex((current) => (matches.length === 0 ? 0 : Math.min(current, matches.length - 1)));
+  }, [matches.length]);
+
+  useEffect(() => {
+    onSearchStateChange?.({ query, caseSensitive, activeIndex: activeMatchIndex });
+  }, [query, caseSensitive, activeMatchIndex, onSearchStateChange]);
 
   const refreshTabs = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
@@ -470,12 +492,14 @@ export function DocV2SidePanel({
       <section aria-label="Search and replace" className="grid gap-2 px-3 py-3">
         <h2 className="m-0 text-[12px] tracking-[0.06em] text-fg-subtle uppercase">Search and replace</h2>
         <input
+          ref={searchInputRef}
           aria-label="Search text"
           className={inputClass}
           placeholder="Search all blocks"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            setActiveMatchIndex(0);
             setReplaceMessage("");
           }}
         />
@@ -491,7 +515,10 @@ export function DocV2SidePanel({
             type="checkbox"
             aria-label="Case sensitive search"
             checked={caseSensitive}
-            onChange={() => setCaseSensitive((current) => !current)}
+            onChange={() => {
+              setCaseSensitive((current) => !current);
+              setActiveMatchIndex(0);
+            }}
           />
           Case sensitive
         </label>
@@ -504,6 +531,37 @@ export function DocV2SidePanel({
         >
           Replace all
         </button>
+        <div role="group" aria-label="Search matches" className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Previous match"
+            className={`${smallButtonClass} h-7`}
+            disabled={matches.length === 0}
+            onClick={() =>
+              setActiveMatchIndex((current) =>
+                matches.length === 0 ? 0 : (current - 1 + matches.length) % matches.length,
+              )
+            }
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            aria-label="Next match"
+            className={`${smallButtonClass} h-7`}
+            disabled={matches.length === 0}
+            onClick={() =>
+              setActiveMatchIndex((current) => (matches.length === 0 ? 0 : (current + 1) % matches.length))
+            }
+          >
+            Next
+          </button>
+          {matches.length > 0 ? (
+            <span className="text-[11px] text-fg-muted" data-testid="docv2-search-position">
+              {Math.min(activeMatchIndex, matches.length - 1) + 1} of {matches.length}
+            </span>
+          ) : null}
+        </div>
         <p role="status" className="m-0 text-[12px] text-fg-muted">
           {query === ""
             ? "Type to search every block in this tab."
