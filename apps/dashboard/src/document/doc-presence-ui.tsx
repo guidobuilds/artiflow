@@ -187,6 +187,7 @@ export type DocPresenceBarProps = {
   following: boolean;
   onFollow: () => void;
   onStopFollowing: () => void;
+  onVisibleChange?: (visible: boolean) => void;
 };
 
 export function DocPresenceBar({
@@ -198,6 +199,7 @@ export function DocPresenceBar({
   following,
   onFollow,
   onStopFollowing,
+  onVisibleChange,
 }: DocPresenceBarProps) {
   const people = useDocPeoplePresence(client, artifactId, tabId);
   const rawMcp = docMcpSessionPresenceOf(snapshot, { artifactId, tabId, kind: "doc" });
@@ -208,6 +210,16 @@ export function DocPresenceBar({
       : { ...rawMcp, phase: statusPhase, label: generationPhaseLabel(statusPhase, "doc") };
   const canFollow = mcp !== null && isPhaseLive(mcp.phase) && (mcp.targetId !== null || following);
   const generationText = mcp === null ? "No MCP session" : mcp.label;
+  const pillVisible = mcp !== null;
+  useEffect(() => {
+    onVisibleChange?.(pillVisible);
+  }, [onVisibleChange, pillVisible]);
+  useEffect(
+    () => () => {
+      onVisibleChange?.(false);
+    },
+    [onVisibleChange],
+  );
   return (
     <section
       className="doc-presence-layer"

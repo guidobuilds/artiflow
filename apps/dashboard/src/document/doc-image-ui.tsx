@@ -148,7 +148,7 @@ export function DocImageDialog({ artifactId, mode, initial, onCancel, onInsert, 
       const uploaded = await uploadDocImage(artifactId, file);
       setBusy(false);
       if (!uploaded.ok) {
-        setError(`Image upload failed (${uploaded.error}).`);
+        setError("That image could not be used. Try PNG, JPEG, WebP or GIF.");
         return;
       }
       asset = uploaded.asset;
@@ -162,7 +162,7 @@ export function DocImageDialog({ artifactId, mode, initial, onCancel, onInsert, 
       const imported = await importDocImageUrl(artifactId, safe);
       setBusy(false);
       if (!imported.ok) {
-        setError(`Image URL import failed (${imported.error}).`);
+        setError("That image could not be used. Try PNG, JPEG, WebP or GIF.");
         return;
       }
       asset = imported.asset;
@@ -190,7 +190,7 @@ export function DocImageDialog({ artifactId, mode, initial, onCancel, onInsert, 
       mode === "insert"
         ? (onInsert?.({ asset, ...details }) ?? "insert_unavailable")
         : (onReplace?.({ asset, ...details }) ?? "replace_unavailable");
-    if (failure !== null) setError(`The image could not be saved (${failure}).`);
+    if (failure !== null) setError("The image could not be saved.");
   };
 
   return (
@@ -412,7 +412,7 @@ export function DocImagePanel({
       caption: caption.trim() === "" ? null : caption.trim(),
       link: link.trim() === "" ? null : link,
     });
-    setError(result === null ? "" : `The image details could not be saved (${result}).`);
+    setError(result === null ? "" : "The image details could not be saved.");
   };
 
   const applyWidth = (): void => {

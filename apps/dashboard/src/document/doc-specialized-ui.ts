@@ -3,11 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view";
 
-import {
-  DOC_CODE_LANGUAGE_OPTIONS,
-  normalizeDocCodeLanguage,
-  tokenizeDocCode,
-} from "@artiflow/domain/doc-code";
+import { DOC_CODE_LANGUAGE_OPTIONS, normalizeDocCodeLanguage, tokenizeDocCode } from "@artiflow/domain/doc-code";
 import { renderDocSpecializedBlock, renderDocSpecializedInline } from "@artiflow/domain/doc-specialized";
 
 import type { DocSourceFocusElement } from "./doc-source-focus.ts";
@@ -286,6 +282,9 @@ const setRenderedMarkup = (container: HTMLElement, markup: string): void => {
   container.replaceChildren(...nodes);
 };
 
+const formulaIncomplete = (reason: string, source: string): boolean =>
+  /syntax|parse|unclosed|incomplete|unexpected|empty/.test(reason) || /[+\-*/^_(=\\]\s*$/.test(source.trim());
+
 const renderBlockInto = (
   container: HTMLElement,
   kind: "mermaidBlock" | "mathBlock",
@@ -293,7 +292,23 @@ const renderBlockInto = (
   source: string,
 ): void => {
   const rendered = renderDocSpecializedBlock({ kind, nodeId, source });
-  setRenderedMarkup(container, rendered.ok ? rendered.html : rendered.fallbackHtml);
+  if (rendered.ok) {
+    setRenderedMarkup(container, rendered.html);
+    return;
+  }
+  setRenderedMarkup(container, rendered.fallbackHtml);
+  const messageNode = container.querySelector(".doc-specialized-error-message");
+  if (messageNode === null) return;
+  if (kind === "mermaidBlock") {
+    messageNode.textContent =
+      rendered.error.line === undefined
+        ? "This diagram has an error."
+        : `This diagram has an error on line ${rendered.error.line}.`;
+    return;
+  }
+  messageNode.textContent = formulaIncomplete(rendered.error.reason, source)
+    ? "This formula is not complete."
+    : "This formula could not be shown.";
 };
 
 export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProps): NodeView => {
@@ -624,7 +639,9 @@ export const mathInlineNodeView = ({ node, getPos, editor }: NodeViewRendererPro
     }
     preview.replaceChildren();
     error.hidden = false;
-    error.textContent = `Math error (${rendered.error.reason.replaceAll("_", " ")}): ${rendered.error.message}`;
+    error.textContent = formulaIncomplete(rendered.error.reason, sourceOf(currentNode))
+      ? "This formula is not complete."
+      : "This formula could not be shown.";
   };
 
   const applyNode = (next: ProseMirrorNode): void => {

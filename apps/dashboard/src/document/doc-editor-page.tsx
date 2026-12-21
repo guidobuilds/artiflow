@@ -792,6 +792,18 @@ export function DocEditorPage({
   const [outlineOpen, setOutlineOpen] = useState(() =>
     outlineOpenByDefault(typeof window === "undefined" ? 1440 : window.innerWidth),
   );
+  const outlineExplicitRef = useRef(false);
+  const [agentPillVisible, setAgentPillVisible] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(min-width: 1280px)");
+    const onChange = (event: MediaQueryListEvent): void => {
+      if (outlineExplicitRef.current) return;
+      setOutlineOpen(event.matches);
+    };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
   const [findOpen, setFindOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [referenceDialog, setReferenceDialog] = useState<
@@ -958,9 +970,14 @@ export function DocEditorPage({
     setSearchFocusSignal((count) => count + 1);
   }, []);
   const closeOutline = useCallback((): void => {
+    outlineExplicitRef.current = true;
     setOutlineOpen(false);
     focusVisibleToggle("Show outline");
   }, [focusVisibleToggle]);
+  const openOutline = useCallback((): void => {
+    outlineExplicitRef.current = true;
+    setOutlineOpen(true);
+  }, []);
   const closeHistory = useCallback((): void => {
     setHistoryOpen(false);
   }, []);
@@ -1957,7 +1974,7 @@ export function DocEditorPage({
         mintNodeId: createDocNodeMint(previous),
       });
       if (!converted.ok) {
-        setNotice(`This edit cannot be represented in the structured document (${converted.error.reason}).`);
+        setNotice("This edit cannot be represented in the structured document.");
         patchEditorToState(previous);
         return;
       }
@@ -2285,7 +2302,7 @@ export function DocEditorPage({
       const selectionBefore = captureSelection(editorRef.current);
       const result = action(localStateRef.current);
       if (!result.ok) {
-        setNotice(`The action could not be applied (${result.reason}).`);
+        setNotice("The action could not be applied.");
         return result;
       }
       const focusId = result.focusNodeId ?? (options.focusNew === true ? result.newNodeId : undefined);
@@ -2330,12 +2347,11 @@ export function DocEditorPage({
     async (
       load: () => Promise<{ ok: true; asset: { sha256: string } } | { ok: false; error: string }>,
       afterNodeId: string | null,
-      label: string,
     ): Promise<string | null> => {
       setNotice("Uploading image…");
       const loaded = await load();
       if (!loaded.ok) {
-        setNotice(`Image ${label} failed (${loaded.error}).`);
+        setNotice(`That image could not be used. Try PNG, JPEG, WebP or GIF.`);
         return null;
       }
       const applied = runAction(
@@ -2343,7 +2359,7 @@ export function DocEditorPage({
         { focusNew: true },
       );
       if (applied === null || !applied.ok) {
-        setNotice(`The image could not be inserted (${applied?.reason ?? "unavailable"}).`);
+        setNotice("The image could not be inserted.");
         return null;
       }
       setNotice("Image inserted.");
@@ -2357,7 +2373,7 @@ export function DocEditorPage({
       let target = afterNodeId;
       for (const file of files) {
         if (!editableNowRef.current) break;
-        const next = await insertImageFromSource(() => uploadDocImage(artifactId, file), target, "upload");
+        const next = await insertImageFromSource(() => uploadDocImage(artifactId, file), target);
         if (next !== null) target = next;
       }
     })();
@@ -2365,7 +2381,7 @@ export function DocEditorPage({
 
   callbacksRef.current.imageUrl = (url, afterNodeId) => {
     void (async () => {
-      await insertImageFromSource(() => importDocImageUrl(artifactId, url), afterNodeId, "URL import");
+      await insertImageFromSource(() => importDocImageUrl(artifactId, url), afterNodeId);
     })();
   };
 
@@ -2541,7 +2557,7 @@ export function DocEditorPage({
     event.preventDefault();
     const preview = applyTablePaste(localStateRef.current, context.tableId, context.cellId, text);
     if (!preview.ok) {
-      setNotice(`The table could not be pasted (${preview.reason}).`);
+      setNotice("The table could not be pasted.");
       return true;
     }
     runAction((state) => applyTablePaste(state, context.tableId, context.cellId, text));
@@ -2576,7 +2592,7 @@ export function DocEditorPage({
       if (!canEdit || (add.length === 0 && remove.length === 0)) return;
       const result = await saveDocProtection(artifactId, { tabId, add, remove });
       if (!result.ok) {
-        setNotice(`Protection could not be updated (${result.error}).`);
+        setNotice("Protection could not be updated.");
         return;
       }
       setProtectedNodes(result.protectedNodes);
@@ -2784,7 +2800,7 @@ export function DocEditorPage({
     if (!editableNow) return;
     const result = moveDocSection(localStateRef.current, headingNodeId, direction, { tabId });
     if (!result.ok) {
-      setNotice(`The section could not be moved (${result.reason}).`);
+      setNotice("The section could not be moved.");
       return;
     }
     applyTargetState(result.value, captureSelection(editorRef.current));
@@ -3535,7 +3551,7 @@ export function DocEditorPage({
         setNotice("You do not have permission to publish.");
         return;
       }
-      setNotice(`Publish failed (${result.message ?? result.error}).`);
+      setNotice("The document could not be published. Try again.");
       return;
     }
     setNotice(`Published version ${result.revisionNumber}.`);
@@ -3688,17 +3704,16 @@ export function DocEditorPage({
 
   const tableDataErrorText = (reason: string): string => {
     const messages: Record<string, string> = {
-      invalid_formula: "The formula is not valid",
-      unknown_column: "The formula references an unknown column",
-      formula_cycle: "The formula cannot reference itself",
-      invalid_attribute: "The column settings are not valid",
-      selection_missing: "The table cell is no longer there",
-      merged_cells: "A table with merged cells cannot grow by pasting",
-      limit_exceeded: "The pasted block exceeds the table limits",
-      empty_clipboard: "The clipboard has no table data",
+      invalid_formula: "This formula is not complete.",
+      unknown_column: "The formula references an unknown column.",
+      formula_cycle: "The formula cannot reference itself.",
+      invalid_attribute: "The column settings are not valid.",
+      selection_missing: "Select another cell first.",
+      merged_cells: "A table with merged cells cannot grow by pasting.",
+      limit_exceeded: "The pasted block exceeds the table limits.",
+      empty_clipboard: "The clipboard has no table data.",
     };
-    const message = messages[reason];
-    return message === undefined ? `The change could not be applied (${reason}).` : `${message} (${reason}).`;
+    return messages[reason] ?? "The change could not be applied.";
   };
 
   const commitTableDataAction = (action: (state: DocState) => BlockActionResult): string | undefined => {
@@ -3787,7 +3802,7 @@ export function DocEditorPage({
 
   return (
     <div
-      className="doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg"
+      className={`doc-editor-shell relative flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg${agentPillVisible ? " doc-agent-active" : ""}`}
       data-doc-editor=""
       style={{ "--doc-page-zoom": String(zoom) } as CSSProperties}
     >
@@ -3872,6 +3887,7 @@ export function DocEditorPage({
           following={presenceFollow.following}
           onFollow={presenceFollow.follow}
           onStopFollowing={presenceFollow.stopFollowing}
+          onVisibleChange={setAgentPillVisible}
         />
       ) : null}
       {localPermissionLost ? (
@@ -4472,12 +4488,7 @@ export function DocEditorPage({
             />
           ) : null}
           {!readOnlyView && !outlineOpen ? (
-            <button
-              type="button"
-              className="doc-outline-open"
-              aria-label="Show outline"
-              onClick={() => setOutlineOpen(true)}
-            >
+            <button type="button" className="doc-outline-open" aria-label="Show outline" onClick={openOutline}>
               <Icon name="list" className="size-4" />
             </button>
           ) : null}

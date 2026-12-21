@@ -61,7 +61,7 @@ const restoreErrorText = (failure: DocHistoryFailure): string => {
   if (code === "not_found" || failure.status === 404) return "You no longer have access to restore this document.";
   if (code === "forbidden" || code === "artifact_forbidden" || failure.status === 403)
     return "You do not have permission to restore this document.";
-  return `Could not restore that version (${code}).`;
+  return "Could not restore that version.";
 };
 
 export type DocHistoryPanelProps = {

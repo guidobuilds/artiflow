@@ -860,6 +860,9 @@ export function ShareContent({
         />
       ) : null}
 
+      {links.kind === "ready" && !publicOn ? (
+        <p className="mt-1 mb-0 text-[12px] text-fg-muted">Only people you invite can open it.</p>
+      ) : null}
       {links.kind === "error" ? (
         <p role="alert" className="mt-2 mb-0 text-[13px] text-danger-text">
           {links.detail}

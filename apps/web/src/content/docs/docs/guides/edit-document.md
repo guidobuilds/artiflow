@@ -39,10 +39,13 @@ states, collaboration and conflict rules below apply to all of them.
 4. The floating **Outline** at the left lists every heading (H1–H6) with the active section marked;
    choose a heading to jump to it, and collapse the outline without moving the page. When there are
    fewer than 200 px free on the left (for example on a tablet) the outline starts folded and
-   **Show outline** opens it over the page without moving the text. When the Doc has more than one
-   tab the outline groups headings by tab. On a phone the text keeps a 20 px margin and the **Tabs**
-   button, the outline toggle and the block actions sit in a bottom strip that never covers the
-   page. Choose the **Tabs** button at the bottom left
+   **Show outline** opens it over the page without moving the text. Resizing the window across that
+   width folds or restores it on its own, while collapsing or opening it by hand keeps your choice.
+   When the Doc has more than one tab the outline groups headings by tab. On a phone the text keeps
+   a 20 px margin, the formatting bar scrolls with **Show more formatting**, and the **Tabs** button,
+   the outline toggle and the block actions sit in a bottom strip that never covers the page; while
+   an agent is writing, its floating pill takes its own space above that strip. Choose the **Tabs**
+   button at the bottom left
    to switch tabs; each row's menu renames, duplicates, moves or deletes it, and **Deleted tabs**
    offers **Recover**. Choose the zoom control at the bottom right (or ⌘−, ⌘+, ⌘0) to change the page
    size between 80 % and 160 %. Press ⌘F or Ctrl+F for the floating find and replace box: type
