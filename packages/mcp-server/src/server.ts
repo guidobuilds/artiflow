@@ -533,7 +533,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_write",
       {
         title: "Write a whole text artifact in one call",
-        description: `Create from text, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start. Returns artifactId, revisionId and url. Larger or binary content uses upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
+        description: `Create from text, or with artifactId and expectedRevisionId commit a compare-and-set revision. kind is "html" (Page, default), "canvas" (Design) or "markdown". For a NEW Doc or Design use artifact_generation_start instead. Returns artifactId, revisionId and url. Larger or binary content uses upload tools. Requires ${scope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           text: z.string().min(1),
           kind: z.enum(ARTIFACT_KINDS).optional(),
@@ -603,7 +603,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read one artifact revision",
         annotations: { readOnlyHint: true },
-        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or that pinned revision, with kind so a viewer can route the bytes. metadataOnly answers revision metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
+        description: `Return one artifact revision as base64: the current revision when revisionId is omitted, or that pinned revision, with kind for routing bytes. metadataOnly answers metadata instead of bytes. Requires ${readScope}. Rules: howto topic "artifacts".`,
         inputSchema: {
           artifactId: z.string().min(1).max(100),
           revisionId: z.string().min(1).max(100).optional(),
@@ -1135,7 +1135,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_generation_start",
       {
         title: "Start a progressive artifact generation session",
-        description: `FIRST call for a NEW markdown document or canvas: creates the artifact, first revision, draft at seq 0 and reservations from title, kind ("markdown" default or "canvas"), idempotencyKey and optional outline. Returns artifactId, sessionId, draftSeq, reservations, url; apply with document_apply or scene_apply. Open url once unless already open, else show the link. Requires ${scope}. Rules: howto topic "progressive".`,
+        description: `FIRST call for a NEW markdown document or canvas, BEFORE drafting or research: creates the artifact, first revision, draft at seq 0 and pending reservations from title, kind ("markdown" default or "canvas"), idempotencyKey and outline labels (omit outline if unknown, append later). Returns artifactId, sessionId, draftSeq, reservations, url; apply increments with document_apply or scene_apply. Open the canonical url once unless the client already opened it; if unable, show the clickable link. Requires ${scope}. Rules: howto topic "progressive".`,
         inputSchema: generationStartInputSchema.shape,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
@@ -1159,7 +1159,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read a generation session",
         annotations: { readOnlyHint: true },
-        description: `Read one progressive session by artifactId or sessionId (exactly one; tabId optional): returns status, activity, currentIntent, progressSeq, shareableSeq, reservations, draftSeq and url. Reading reconciles pending reservations whose placeholder was deleted or edited and marks them withdrawn; closed ones never revive. Requires ${readScope}. Rules: howto topic "progressive".`,
+        description: `Read one progressive session by artifactId or sessionId (one; tabId optional): returns status, activity, currentIntent, progressSeq, shareableSeq, reservations, draftSeq and url. Reading marks pending reservations with deleted or edited placeholders withdrawn; closed ones never revive. Requires ${readScope}. Rules: howto topic "progressive".`,
         inputSchema: generationGetInputSchema.shape,
         outputSchema: generationSnapshotWithUrlSchema.shape,
       },
@@ -1209,7 +1209,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_edit_announce",
       {
         title: "Announce where the agent is about to write",
-        description: `Announce an upcoming agent write in an existing Doc or Design before content lands: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId; it expires in 30s and clears when the batch applies; a write without one applies. Requires ${scope}. Rules: howto topic "workflow".`,
+        description: `Announce an upcoming agent write in an existing Doc or Design: target insert-block or replace-block (markdown) or add-frame, edit-frame or move-frame (canvas). Returns announcementId; it expires in 30s and clears when the batch applies; a write without one applies. Requires ${scope}. Rules: howto topic "workflow".`,
         inputSchema: editAnnounceInputSchema.shape,
         outputSchema: editAnnounceOutputSchema.shape,
       },
@@ -1555,7 +1555,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_apply",
       {
         title: "Apply operations to a markdown document",
-        description: `Apply one atomic batch of operations to a markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and four block ops with ifHash/ifRev. With generation pass { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids; reply adds stored and generation. Refusals write nothing. Requires ${scope}. Rules: howto topic "documents".`,
+        description: `Apply one atomic batch to a markdown document under baseSeq and idempotencyKey: replace_text, insert_text, delete_range, append_blocks, replace_document and four block ops with ifHash/ifRev. With generation { sessionId, nextIntent?, close? }: only replace_block on distinct live pending reservation ids; reply adds stored and generation. Refusals write nothing. Requires ${scope}. Rules: howto topic "documents".`,
         inputSchema: {
           artifactId: documentIdSchema,
           tabId: tabIdSchema,
@@ -1793,7 +1793,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "List Docs v2 suggestions and grouped review views",
         annotations: { readOnlyHint: true },
-        description: `List one tab's Docs v2 suggestions with previews, divergence and groups by block, section, category, author or intervention. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        description: `List Docs v2 suggestions with previews, divergence and groups by block, section, category, author or intervention. Requires ${readScope}. Rules: howto topic "structured-docs".`,
         inputSchema: docV2SuggestionsInput.shape,
       },
       async (input) => {
@@ -2281,7 +2281,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "scene_apply",
       {
         title: "Apply operations to a canvas scene",
-        description: `Apply one atomic batch of canvas operations under baseSeq and idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, frames on html change, and publish state. With generation pass { sessionId, nextIntent?, close? }: only add_frame on a pending reservation; reply adds stored and generation. Requires ${scope}. Rules: howto topic "scenes".`,
+        description: `Apply one atomic canvas batch under baseSeq and idempotencyKey: frames, nodes, pages, edit_artboard, delivery, design system and replace_scene. Returns seq, boxes, violations, changed frames and publish state. With generation { sessionId, nextIntent?, close? }: only add_frame on a pending reservation; reply adds stored and generation. Requires ${scope}. Rules: howto topic "scenes".`,
         inputSchema: sceneApplyInput.shape,
         outputSchema: {
           artifactId: z.string(),
@@ -2520,7 +2520,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Add a root comment to an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point for an HTML slide; tabId defaults to main. Returns the created root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Add a root comment to an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point for an HTML slide; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
