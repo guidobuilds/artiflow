@@ -2381,6 +2381,7 @@ export function DocV2EditorPage({
             tableActionDisabled={tableActionDisabledFor}
             onTableAction={runToolbarTableAction}
             returnFocus={editorFocusRef}
+            keepFocusOnPointerOpen={touchInput}
           />
         </div>
       )}
@@ -2596,6 +2597,7 @@ export function DocV2EditorPage({
                   align="start"
                   className="docv2-scroll-menu"
                   returnFocus={touchInput ? editorFocusRef : undefined}
+                  keepFocusOnPointerOpen={touchInput}
                   trigger={
                     <button
                       type="button"
@@ -2627,6 +2629,7 @@ export function DocV2EditorPage({
                 align="start"
                 className="docv2-scroll-menu"
                 returnFocus={touchInput ? editorFocusRef : undefined}
+                keepFocusOnPointerOpen={touchInput}
                 open={handleMenuOpen}
                 onOpenChange={setHandleMenuOpen}
                 trigger={

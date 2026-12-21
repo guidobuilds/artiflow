@@ -1,12 +1,16 @@
 import * as MenuPrimitive from "@radix-ui/react-dropdown-menu";
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -50,6 +54,7 @@ export function DropdownMenu({
   portalContainer,
   returnFocus,
   shouldReturnFocus,
+  keepFocusOnPointerOpen = false,
   className,
   children,
 }: {
@@ -66,12 +71,14 @@ export function DropdownMenu({
   portalContainer?: HTMLElement | null;
   returnFocus?: RefObject<HTMLElement | null>;
   shouldReturnFocus?: () => boolean;
+  keepFocusOnPointerOpen?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const [submenuOpen, setSubmenuOpen] = useState(false);
   const submenuTriggerRef = useRef<HTMLDivElement | null>(null);
+  const pointerOpenedRef = useRef(false);
   const open = controlledOpen ?? innerOpen;
   const setOpen = useCallback(
     (next: boolean) => {
@@ -92,10 +99,32 @@ export function DropdownMenu({
     setOpen(false);
   }, [setOpen, submenuOpen]);
   useDismissLayer(open, closeTop, DISMISS_LEVEL.popover);
+  const trackedTrigger = isValidElement(trigger)
+    ? cloneElement(
+        trigger as ReactElement<{
+          onPointerDownCapture?: (event: ReactPointerEvent<HTMLElement>) => void;
+          onKeyDownCapture?: (event: ReactKeyboardEvent<HTMLElement>) => void;
+        }>,
+        {
+          onPointerDownCapture: (event: ReactPointerEvent<HTMLElement>) => {
+            pointerOpenedRef.current = true;
+            (
+              trigger.props as { onPointerDownCapture?: (event: ReactPointerEvent<HTMLElement>) => void }
+            ).onPointerDownCapture?.(event);
+          },
+          onKeyDownCapture: (event: ReactKeyboardEvent<HTMLElement>) => {
+            pointerOpenedRef.current = false;
+            (
+              trigger.props as { onKeyDownCapture?: (event: ReactKeyboardEvent<HTMLElement>) => void }
+            ).onKeyDownCapture?.(event);
+          },
+        },
+      )
+    : trigger;
   return (
     <MenuConfigContext.Provider value={{ size, portalContainer, submenuOpen, setSubmenuOpen, submenuTriggerRef }}>
       <MenuPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
-        <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
+        <MenuPrimitive.Trigger asChild>{trackedTrigger}</MenuPrimitive.Trigger>
         <MenuPrimitive.Portal container={portalContainer ?? undefined}>
           <MenuPrimitive.Content
             aria-label={label}
@@ -113,6 +142,14 @@ export function DropdownMenu({
               className,
             )}
             onEscapeKeyDown={(event) => event.preventDefault()}
+            {...{
+              onOpenAutoFocus: (event: Event) => {
+                if (keepFocusOnPointerOpen && pointerOpenedRef.current) event.preventDefault();
+              },
+            }}
+            onMouseDown={(event) => {
+              if (keepFocusOnPointerOpen && pointerOpenedRef.current) event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               if (shouldReturnFocus !== undefined && !shouldReturnFocus()) {
                 event.preventDefault();
@@ -121,7 +158,17 @@ export function DropdownMenu({
               if (returnFocus === undefined) return;
               event.preventDefault();
               const target = returnFocus.current;
-              if (target !== null && target.isConnected) target.focus({ preventScroll: true });
+              if (target === null || !target.isConnected) return;
+              const active = document.activeElement;
+              const content = event.currentTarget as HTMLElement | null;
+              const focusInsideContent = content !== null && active !== null && content.contains(active);
+              const focusStayed =
+                active === null ||
+                active === document.body ||
+                active === target ||
+                target.contains(active) ||
+                focusInsideContent;
+              if (focusStayed) target.focus({ preventScroll: true });
             }}
           >
             {children}

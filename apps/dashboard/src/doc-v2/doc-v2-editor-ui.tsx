@@ -364,6 +364,7 @@ export type DocV2ToolbarProps = {
   tableActionDisabled?: (id: TableActionId) => string | undefined;
   onTableAction?: (id: TableActionId) => void;
   returnFocus?: RefObject<HTMLElement | null>;
+  keepFocusOnPointerOpen?: boolean;
 };
 
 export function DocV2Toolbar({
@@ -380,6 +381,8 @@ export function DocV2Toolbar({
   onLink,
   onIndent,
   onInsert,
+  returnFocus,
+  keepFocusOnPointerOpen = false,
   activeAlignment = null,
   alignmentDisabledReason,
   onAlign,
@@ -387,7 +390,6 @@ export function DocV2Toolbar({
   tableCellActive = false,
   tableActionDisabled,
   onTableAction,
-  returnFocus,
 }: DocV2ToolbarProps) {
   const stop = (event: ReactMouseEvent): void => event.preventDefault();
   return (
@@ -413,6 +415,7 @@ export function DocV2Toolbar({
         label="Text style"
         className="docv2-scroll-menu"
         returnFocus={returnFocus}
+        keepFocusOnPointerOpen={keepFocusOnPointerOpen}
         trigger={<ToolbarButton label="Text style" text={activeBlockLabel} chevron disabledReason={disabledReason} />}
       >
         {STYLE_ITEMS.map((item) => (
@@ -543,6 +546,7 @@ export function DocV2Toolbar({
           label="Table actions"
           className="docv2-scroll-menu"
           returnFocus={returnFocus}
+          keepFocusOnPointerOpen={keepFocusOnPointerOpen}
           trigger={<ToolbarButton label="Table actions" icon="grid" chevron disabledReason={disabledReason} />}
         >
           {TABLE_ACTION_ITEMS.map((item) => (
@@ -571,6 +575,7 @@ export function DocV2Toolbar({
           label="Insert block"
           className="docv2-scroll-menu"
           returnFocus={returnFocus}
+          keepFocusOnPointerOpen={keepFocusOnPointerOpen}
           trigger={
             <ToolbarButton label="Insert" icon="plus" shortcut="/" chevron showLabel disabledReason={disabledReason} />
           }
