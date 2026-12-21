@@ -284,9 +284,17 @@ const BLOCK_TAGS = new Set([
 ]);
 const SAFE_HREF = /^(?:https?:\/\/|mailto:|tel:)/i;
 
+const hasControlOrSpace = (value: string): boolean => {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f || /\s/.test(character)) return true;
+  }
+  return false;
+};
+
 const safeImportedHref = (raw: string): string | null => {
   const value = raw.trim();
-  if (value.length === 0 || /[\u0000-\u001f\u007f\s]/.test(value) || value.includes("\\")) return null;
+  if (value.length === 0 || hasControlOrSpace(value) || value.includes("\\")) return null;
   return SAFE_HREF.test(value) ? value : null;
 };
 
@@ -339,10 +347,24 @@ export function sanitizeImportedHtml(html: string): string {
     out += text;
   };
   const skipDropped = (tag: string): void => {
-    const pattern = new RegExp(`</${tag}\\s*>`, "i");
-    const found = pattern.exec(source.slice(index));
-    if (found === null) index = source.length;
-    else index += found.index + found[0].length;
+    const needle = `</${tag}`;
+    let search = index;
+    while (search < source.length) {
+      const found = source.indexOf(needle, search);
+      if (found < 0) {
+        index = source.length;
+        return;
+      }
+      const after = found + needle.length;
+      const boundary = source[after];
+      if (boundary === undefined || boundary === ">" || /\s/.test(boundary)) {
+        const close = source.indexOf(">", after);
+        index = close < 0 ? source.length : close + 1;
+        return;
+      }
+      search = found + needle.length;
+    }
+    index = source.length;
   };
   while (index < source.length) {
     const char = source[index] as string;

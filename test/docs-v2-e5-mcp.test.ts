@@ -4,10 +4,9 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-import type { DocV2State } from "@artiflow/domain/doc-v2";
+import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
 import { documentBlocks } from "@artiflow/domain/document-operations";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
-import { validateDocV2State } from "@artiflow/domain/doc-v2";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import type { HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
