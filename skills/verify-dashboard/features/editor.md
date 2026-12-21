@@ -27,6 +27,8 @@ exposes the published version, switches between the artifact's pages and shows t
 - `editor-doc-v2-history` opens **Version history** on a Docs v2 document and lists automatic versions, published revisions and block protection changes with actor and channel.
 - `editor-doc-v2-suggestions` lists Docs v2 suggestions with views grouped by block, section, category, author or intervention, author and channel, original, proposed and current previews, divergence notices and atomic accept, reject and own withdraw decisions.
 - `editor-doc-v2-version-name` saves a named version of every Docs v2 tab without changing its content.
+- `editor-doc-v2-publish` publishes the current Docs v2 tab as a new revision and reports it in the
+  version history.
 - `editor-doc-v2-history-filters` narrows the Docs v2 history by **History type**, **History tab**, **History channel** and **Search history**.
 - `editor-doc-v2-granular-restore` restores a Docs v2 version at document, tab, block, section or cell scope as a new automatic version while keeping compatible later edits, comments anchored to surviving content, current permissions and current protections; expired protections are not restored and there is no visual comparison.
 - `editor-doc-v2-protection-history` records protect and unprotect changes with the authenticated user, channel, time, tab, block and action.
@@ -41,6 +43,7 @@ exposes the published version, switches between the artifact's pages and shows t
 - Choose the artifact title in the top bar for the version menu and `Share…`.
 - Choose a page in the page switcher to change pages.
 - On a Docs v2 document, choose **History** in the top bar to open **Version history**, save a named version, filter entries and restore a scope.
+- On a Docs v2 document, choose **Publish** in the top bar to freeze the current tab as a published revision.
 - On a Docs v2 document, choose **Show suggestions** beside the comments control to open the **Suggestions** panel, group the list and accept, reject or withdraw suggestions.
 
 ## Driving it with verify-dashboard
