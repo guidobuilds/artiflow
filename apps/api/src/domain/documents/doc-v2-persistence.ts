@@ -828,22 +828,20 @@ export async function persistDocV2DocumentBatch(
   }
   if (snapshots.length === 0) return fail("not_found", "draft_not_found");
 
-  if (input.suggestionDecision === undefined) {
-    const permissions = authorizeDocV2Operations({
-      actor,
-      role: roleOfAccess(access),
-      tabs: snapshots.map((snapshot) => ({
-        tabId: snapshot.tabId,
-        state: snapshot.state,
-        protectedNodes: protectedNodesOf(
-          context.drafts.find((draft) => draft.tabId === snapshot.tabId) as DocV2StoredDraft,
-        ),
-      })),
-      operations: input.operations,
-      ...(actor.scopes === undefined ? {} : { scopes: actor.scopes }),
-    });
-    if (!permissions.ok) return mapPermissionFailure(permissions);
-  }
+  const permissions = authorizeDocV2Operations({
+    actor,
+    role: roleOfAccess(access),
+    tabs: snapshots.map((snapshot) => ({
+      tabId: snapshot.tabId,
+      state: snapshot.state,
+      protectedNodes: protectedNodesOf(
+        context.drafts.find((draft) => draft.tabId === snapshot.tabId) as DocV2StoredDraft,
+      ),
+    })),
+    operations: input.operations,
+    ...(actor.scopes === undefined ? {} : { scopes: actor.scopes }),
+  });
+  if (!permissions.ok) return mapPermissionFailure(permissions);
 
   if (!serverLimitsValid(options.serverLimits)) return fail("error", "doc_v2_limits_invalid");
   const batchInput: DocV2DocumentBatchInput = {

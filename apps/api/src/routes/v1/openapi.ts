@@ -40,8 +40,11 @@ import {
 import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
 import {
   docV2ApplyInput,
+  docV2DecideInput,
   docV2HistoryInput,
   docV2RestoreInput,
+  docV2SuggestInput,
+  docV2SuggestionsInput,
   docV2VersionCreateInput,
 } from "@artiflow/mcp-server/doc-v2-tools";
 import {
@@ -263,6 +266,36 @@ const docV2RestoreSchema = z.looseObject({
   affectedTabIds: z.array(z.string()),
   documentDigest: z.string(),
 });
+const docV2SuggestionSchema = z.looseObject({
+  id: z.string(),
+  artifactId: z.string(),
+  tabId: z.string(),
+  status: z.enum(["open", "accepted", "rejected", "withdrawn"]),
+  category: z.string(),
+  author: z.record(z.string(), z.unknown()),
+  members: z.array(z.string()),
+  original: z.array(z.record(z.string(), z.unknown())),
+  proposed: z.array(z.record(z.string(), z.unknown())),
+  current: z.array(z.record(z.string(), z.unknown())),
+  diverged: z.boolean(),
+});
+const docV2SuggestionListSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  suggestions: z.array(docV2SuggestionSchema),
+  groups: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+const docV2SuggestRequestSchema = docV2SuggestInput.omit({ artifactId: true });
+const docV2SuggestionsRequestSchema = docV2SuggestionsInput.omit({ artifactId: true });
+const docV2DecideRequestSchema = docV2DecideInput.omit({ artifactId: true });
+const docV2SuggestionDecisionSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  verdict: z.enum(["accept", "reject", "withdraw"]),
+  replayed: z.boolean(),
+  suggestions: z.array(z.record(z.string(), z.unknown())),
+  applied: z.record(z.string(), z.unknown()).nullable(),
+});
 const documentApplyResponseSchema = z.looseObject({
   artifactId: z.string(),
   tabId: z.string(),
@@ -338,6 +371,12 @@ const schemas: Record<string, JsonObject> = {
   DocV2VersionCreate: jsonSchema(docV2VersionCreateSchema),
   DocV2RestoreRequest: jsonSchema(docV2RestoreRequestSchema),
   DocV2Restore: jsonSchema(docV2RestoreSchema),
+  DocV2Suggestion: jsonSchema(docV2SuggestionSchema),
+  DocV2SuggestionList: jsonSchema(docV2SuggestionListSchema),
+  DocV2SuggestRequest: jsonSchema(docV2SuggestRequestSchema),
+  DocV2SuggestionsRequest: jsonSchema(docV2SuggestionsRequestSchema),
+  DocV2DecideRequest: jsonSchema(docV2DecideRequestSchema),
+  DocV2SuggestionDecision: jsonSchema(docV2SuggestionDecisionSchema),
   Ok: jsonSchema(okResponseSchema),
 };
 
@@ -811,6 +850,84 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "403": insufficientScope(),
           "404": notFound("The artifact or version is unknown."),
           "409": conflict("The draft is not a readable Docs v2 draft."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/doc-v2/suggestions":
+      return {
+        operationId: "listDocV2Suggestions",
+        summary: "List Docs v2 suggestions and grouped review views",
+        description:
+          "Lists suggestions for one tab with original, proposed and current previews, divergence flags, authorship with channel, status filters and optional groups by block, section, category, author or intervention.",
+        tags: ["Revisions and bytes"],
+        parameters: [
+          queryParameter("tabId", "Tab id; defaults to main."),
+          queryParameter("status", "Suggestion status filter.", {
+            type: "string",
+            enum: ["open", "accepted", "rejected", "withdrawn"],
+          }),
+          queryParameter("groupBy", "Grouping for review views.", {
+            type: "string",
+            enum: ["block", "section", "category", "author", "intervention"],
+          }),
+        ],
+        responses: {
+          "200": jsonResponse("The suggestions and optional groups.", "DocV2SuggestionList"),
+          "400": invalidRequest("A suggestion filter is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or tab is unknown."),
+          "409": conflict("The draft is not format 2."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/doc-v2/suggestions":
+      return {
+        operationId: "createDocV2Suggestion",
+        summary: "Propose guarded operations against a Docs v2 draft",
+        description:
+          "Stores a Docs v2 suggestion without changing the draft or its sequence. Accepts text, attribute, structure and table operations; attribution comes from the authenticated principal and channel, never from the body.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocV2SuggestRequest",
+          required: true,
+          description: "The proposed operations and optional base sequence and intervention.",
+        },
+        responses: {
+          "201": jsonResponse("The stored suggestion with previews and guards.", "DocV2Suggestion"),
+          "400": invalidRequest("The operations, target or intervention are invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or tab is unknown."),
+          "409": conflict("The draft changed or is not format 2."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/doc-v2/suggestions/decide":
+    case "POST /api/artifacts/:id/doc-v2/suggestions/:suggestionId/decide":
+      return {
+        operationId:
+          path.includes(":suggestionId")
+            ? "decideDocV2Suggestion"
+            : "decideDocV2SuggestionGroup",
+        summary: path.includes(":suggestionId")
+          ? "Accept, reject or withdraw one Docs v2 suggestion"
+          : "Accept, reject or withdraw a Docs v2 suggestion group",
+        description:
+          "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocV2DecideRequest",
+          required: true,
+          description: "The verdict, target and optional idempotency key and expected sequence.",
+        },
+        responses: {
+          "200": jsonResponse("The decided suggestions and optional applied result.", "DocV2SuggestionDecision"),
+          "400": invalidRequest("The body, target or verdict is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact, suggestion or group is unknown."),
+          "409": conflict("The suggestion is closed, divergent or the draft changed."),
           "500": internalError(),
         },
       };

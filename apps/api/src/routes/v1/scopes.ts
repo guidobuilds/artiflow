@@ -22,7 +22,7 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "GET", path: "/api/artifacts/:id/doc-v2/suggestions", scope: "artifacts:read" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions/decide", scope: "artifacts:write" },
-  { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions/:cid/decide", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/doc-v2/suggestions/:suggestionId/decide", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/apply", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/versions", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/doc-v2/restore", scope: "artifacts:write" },

@@ -119,8 +119,11 @@ test("text suggestions normalize path refs, add guards, preview original and pro
   assert.equal(normalized.value.category, "text");
   assert.deepEqual(normalized.value.members, [ids.price]);
   assert.equal(normalized.value.sectionNodeId, ids.heading);
-  assert.deepEqual(normalized.value.operations[0]?.target, { nodeId: ids.price });
-  const guards = normalized.value.operations[0]?.guards ?? [];
+  const primaryOp = normalized.value.operations[0];
+  assert.equal(primaryOp?.op, "replace_range");
+  if (primaryOp?.op !== "replace_range") return;
+  assert.deepEqual(primaryOp.target, { nodeId: ids.price });
+  const guards = primaryOp.guards ?? [];
   assert.equal(guards.length, 1);
   assert.equal(guards[0]?.kind, "id");
   const original = normalized.value.original.find((entry) => entry.nodeId === ids.price);
