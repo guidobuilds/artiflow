@@ -17,6 +17,12 @@ const paths = {
       <path d="m3 6 9 7 9-7" />
     </>
   ),
+  bell: (
+    <>
+      <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6" />
+      <path d="M10 20a2.4 2.4 0 0 0 4 0" />
+    </>
+  ),
   divider: <path d="M4 12h16" />,
   image: (
     <>

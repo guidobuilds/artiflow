@@ -162,6 +162,7 @@ export const ARTIFACT_TOOL_NAMES = [
   "artifact_reply_comment",
   "artifact_resolve_comment",
   "artifact_unresolve_comment",
+  "artifact_list_notifications",
   "document_create",
   "document_outline",
   "document_read",
