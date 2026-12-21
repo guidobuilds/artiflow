@@ -147,10 +147,31 @@ const DOCUMENT_SHELL_CSS = `.docshell.solo .doc-stage{position:absolute;inset:0;
 
 export type DeliveryTab = { tabId: string; name: string; href: string; current: boolean };
 
+export type DeliveryDownload = { label: string; href: string };
+
 export type DeliveryChrome = {
   readonly banner?: ViewerBanner | undefined;
   readonly tabs?: readonly DeliveryTab[] | undefined;
+  readonly downloads?: readonly DeliveryDownload[] | undefined;
 };
+
+const SHARE_DOWNLOADS_CSS = `.share-downloads{width:660px;max-width:calc(100% - 48px);margin:0 auto 10px;font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--fg)}
+.share-downloads summary{display:inline-flex;align-items:center;min-height:34px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;list-style:none}
+.share-downloads summary::-webkit-details-marker{display:none}
+.share-downloads summary::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-2px)}
+.share-downloads[open] summary::after{transform:rotate(-135deg) translateY(-2px)}
+.share-download-menu{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.share-download-menu a{display:inline-flex;align-items:center;min-height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;color:var(--fg);text-decoration:none;background:var(--bg)}
+.share-download-menu a:hover{background:var(--surface)}
+.share-downloads summary:focus-visible,.share-download-menu a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:640px){.share-downloads{max-width:calc(100% - 40px)}.share-downloads summary,.share-download-menu a{min-height:44px}}`;
+
+const deliveryDownloadsMarkup = (downloads: readonly DeliveryDownload[] | undefined): string =>
+  downloads === undefined || downloads.length === 0
+    ? ""
+    : `<details class="share-downloads"><summary>Download</summary><div class="share-download-menu" role="group" aria-label="Download formats">${downloads
+        .map((item) => `<a href="${escapeAttribute(item.href)}">${escapeAttribute(item.label)}</a>`)
+        .join("")}</div></details>`;
 
 const SHARE_DELIVERY_CSS = `.share-tabs{display:flex;gap:4px;align-items:center;max-width:100%;margin:0 auto 14px;padding:0 4px 2px;overflow-x:auto;scrollbar-width:thin}
 .share-tabs a{display:inline-flex;align-items:center;flex:none;min-height:36px;padding:0 12px;border-radius:8px;color:var(--fg-muted);font:13.5px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;text-decoration:none;white-space:nowrap}
@@ -182,9 +203,12 @@ export function markdownViewerPage(
   const shareCss = live !== undefined || fragment.includes('class="share-pending"') ? `\n${SHARE_PENDING_CSS}` : "";
   const docV2Css = fragment.includes('class="docv2"') ? `\n${DOC_V2_READING_CSS}` : "";
   const deliveryCss = delivery?.tabs !== undefined ? `\n${SHARE_DELIVERY_CSS}` : "";
+  const downloadsCss =
+    delivery?.downloads !== undefined && delivery.downloads.length > 0 ? `\n${SHARE_DOWNLOADS_CSS}` : "";
   const noticeCss = delivery?.banner === undefined ? "" : `\n${NOTICE_CSS}`;
   const banner = bannerMarkup(delivery?.banner);
   const tabsNav = deliveryTabsMarkup(delivery?.tabs);
+  const downloads = deliveryDownloadsMarkup(delivery?.downloads);
   const liveBar =
     live === undefined
       ? ""
@@ -199,7 +223,7 @@ export function markdownViewerPage(
       : `<script type="application/json" id="viewer-comments-data">${escapeJsonText(JSON.stringify(comments.config))}</script>`;
   const assets = comments === undefined || comments.assets.script === "" ? [] : [comments.assets];
   const tail = commentsData === "" ? "" : `${commentsData}\n${assetsScripts(...assets)}`;
-  const document = `${tabsNav}${liveBar}<main class="mdpage" id="document">${fragment}</main>`;
+  const document = `${tabsNav}${downloads}${liveBar}<main class="mdpage" id="document">${fragment}</main>`;
   const providedFacts = shellInput !== undefined && !("artifactId" in shellInput) ? shellInput : undefined;
   const barIdentity = shellInput !== undefined && "artifactId" in shellInput ? shellInput : undefined;
   const shellFacts: ShellFacts | undefined =
@@ -232,7 +256,7 @@ ${assets.length === 0 ? "" : assetsHead(...assets)}
 ${VIEWER_CHROME_CSS}
 </style><style id="doc-styles">
 ${DOCUMENT_CSS}
-${DOCUMENT_SHELL_CSS}${shareCss}${docV2Css}${deliveryCss}${noticeCss}
+${DOCUMENT_SHELL_CSS}${shareCss}${docV2Css}${deliveryCss}${downloadsCss}${noticeCss}
 </style></head>
 <body>${bar}${banner}${body}
 ${shellFacts === undefined ? "" : `<script>\n${shellScript()}\n</script>\n`}${pollerTag}
@@ -246,6 +270,7 @@ export const markdownView = (
   fragment: string,
   live?: ShareLiveConfig,
   tabs?: readonly DeliveryTab[],
+  downloads?: readonly DeliveryDownload[],
 ): ArtifactPage =>
   markdownViewerPage(
     fragment,
@@ -269,5 +294,9 @@ export const markdownView = (
           title: model.title,
           revisionNumber: model.revision.number,
         },
-    { ...(model.banner === undefined ? {} : { banner: model.banner }), ...(tabs === undefined ? {} : { tabs }) },
+    {
+      ...(model.banner === undefined ? {} : { banner: model.banner }),
+      ...(tabs === undefined ? {} : { tabs }),
+      ...(downloads === undefined ? {} : { downloads }),
+    },
   );

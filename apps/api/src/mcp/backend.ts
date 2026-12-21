@@ -59,6 +59,7 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
+import { publishDocV2Drafts } from "../domain/documents/doc-v2-publish.ts";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
 import { createDocV2ReadPort } from "../domain/documents/doc-v2-tool-transport.ts";
@@ -714,6 +715,28 @@ export function createMcpBackend(
     documentPublish: async (ownerId: string, artifactId: string, tabId?: string) => {
       const described = await documentOf(ownerId, artifactId);
       if (!described.ok) return described;
+      const draft = await documents.readDraft(artifactId, tabId);
+      if (draft?.formatVersion === 2) {
+        const published = await publishDocV2Drafts({
+          database,
+          artifactStore,
+          artifactId,
+          tabIds: [tabId ?? MAIN_TAB_ID],
+        });
+        if (!published.ok) return { ok: false, kind: published.kind, reason: published.reason };
+        const tab = published.value.tabs[0];
+        if (tab === undefined) return { ok: false, kind: "nothing_to_publish", reason: "no_pending_operations" };
+        return {
+          ok: true,
+          value: {
+            artifactId,
+            revisionId: tab.revisionId,
+            revisionNumber: tab.revisionNumber,
+            seqFrom: tab.seqFrom,
+            seqTo: tab.seqTo,
+          },
+        };
+      }
       const frozen = await publish({ store: documents, artifactStore, artifactId, tabId });
       if (!frozen.ok) return { ok: false, kind: frozen.kind, reason: frozen.reason };
       const value = frozen.value;

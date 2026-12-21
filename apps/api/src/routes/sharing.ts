@@ -9,6 +9,7 @@ import {
   artifactPublicLinks,
   artifactRevisions,
   documentTabs,
+  documentV2Versions,
   generationSessions,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
@@ -20,6 +21,7 @@ import { revisionRow } from "../domain/revisions.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { originOf } from "../viewer/artifact.ts";
+import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
 import { renderDocV2Reading, type DocV2ReadingRenderOptions } from "@artiflow/domain/doc-v2-render";
 import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
@@ -55,6 +57,7 @@ import {
   revisionRowForTab,
   selectPublicTab,
   type NormalizedLink,
+  type PreviewDocV2Override,
   type PublicLinkRow,
   type PublicLinkState,
   type PublicTabResult,
@@ -64,7 +67,12 @@ import { commentThreads } from "../viewer/model.ts";
 import { liveLinkBanner, pinnedLinkBanner } from "../viewer/revisions.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
-import { markdownView, renderShareMarkdown, type DeliveryTab } from "../viewer/views/markdown.ts";
+import {
+  markdownView,
+  renderShareMarkdown,
+  type DeliveryDownload,
+  type DeliveryTab,
+} from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
@@ -333,6 +341,20 @@ async function rotateLink(db: AppDb, linkId: string, artifactId: string) {
   }
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const PUBLIC_DOWNLOAD_LABELS: Record<DocumentExportFormat, string> = {
+  markdown: "Markdown (.md)",
+  html: "HTML (.html)",
+  text: "Plain text (.txt)",
+  docx: "Word (.docx)",
+  pdf: "PDF (.pdf)",
+};
+const PUBLIC_DOWNLOAD_FORMATS: readonly DocumentExportFormat[] = ["markdown", "html", "text", "docx", "pdf"];
+const deliveryDownloadLinks = (token: string, tabId: string): DeliveryDownload[] =>
+  PUBLIC_DOWNLOAD_FORMATS.map((format) => ({
+    label: PUBLIC_DOWNLOAD_LABELS[format],
+    href: `/share/${encodeURIComponent(token)}/export?format=${format}&tab=${encodeURIComponent(tabId)}`,
+  }));
 
 export type ShareViewerOptions = {
   database: Database;
@@ -1294,7 +1316,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       }
       if (fragment === null || source === null) return missingRefusal();
       const model = await prepareViewer({ ...preparation, source });
-      const page = markdownView(model, fragment, liveConfigOf(link, token, tabId), navTabs);
+      const downloads = link.downloads ? deliveryDownloadLinks(token, tabId) : undefined;
+      const page = markdownView(model, fragment, liveConfigOf(link, token, tabId), navTabs, downloads);
       return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
     }
     if (rendersScene(link.kind)) {
@@ -1371,6 +1394,48 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
   });
 
+  const previewDocV2Of = async (
+    artifactId: string,
+    allowedTabs: readonly string[],
+    requested: string,
+  ): Promise<PreviewDocV2Override | null> => {
+    if (requested === "current") {
+      const tabs: Record<string, DocV2State> = {};
+      for (const tabId of allowedTabs) {
+        const draft = await documents.readDraft(artifactId, tabId).catch(() => null);
+        if (draft === null || draft.formatVersion !== 2) return null;
+        const validated = validateDocV2State(draft.state, { tabId });
+        if (!validated.ok) return null;
+        tabs[tabId] = validated.value;
+      }
+      return { tabs, label: "current content", createdAt: new Date() };
+    }
+    if (!UUID_RE.test(requested)) return null;
+    const rows = await db
+      .select({
+        tabId: documentV2Versions.tabId,
+        state: documentV2Versions.state,
+        name: documentV2Versions.name,
+        createdAt: documentV2Versions.createdAt,
+      })
+      .from(documentV2Versions)
+      .where(and(eq(documentV2Versions.artifactId, artifactId), eq(documentV2Versions.versionId, requested)))
+      .orderBy(asc(documentV2Versions.tabId));
+    if (rows.length === 0) return null;
+    const byTab = new Map(rows.map((row) => [row.tabId, row] as const));
+    const tabs: Record<string, DocV2State> = {};
+    for (const tabId of allowedTabs) {
+      const row = byTab.get(tabId);
+      if (row === undefined) return null;
+      const validated = validateDocV2State(row.state, { tabId });
+      if (!validated.ok) return null;
+      tabs[tabId] = validated.value;
+    }
+    const first = rows[0];
+    const label = first?.name !== null && first?.name !== undefined ? `“${first.name}”` : "saved";
+    return { tabs, label, createdAt: first?.createdAt ?? null };
+  };
+
   app.get("/api/artifacts/:id/delivery-preview", async (c) => {
     const auth = options.auth;
     if (auth === undefined) return c.json({ error: "not_found" }, 404, publicHeaders);
@@ -1384,6 +1449,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     baseParams.delete("tab");
     const baseHref = `${url.pathname}${baseParams.toString() === "" ? "" : `?${baseParams.toString()}`}`;
     const linkId = c.req.query("linkId");
+    const docV2Version = c.req.query("docv2Version")?.trim() || null;
     let link: NormalizedLink | null = null;
     if (linkId !== undefined && linkId !== "") {
       if (!UUID_RE.test(linkId)) return missing();
@@ -1440,7 +1506,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       let pinnedRevisions: Record<string, string> | null = null;
       let pinnedRevisionId: string | null = null;
       let pinnedTitle: string | null = null;
-      if (modePinned) {
+      if (modePinned && docV2Version === null) {
         const wanted = c.req.query("revision")?.trim() || artifact.currentRevisionId;
         if (wanted === null || wanted === undefined || wanted === "")
           return c.json({ error: "revision_not_found" }, 404, publicHeaders);
@@ -1505,6 +1571,18 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       };
       link = normalizedLinkOf(row);
       if (link.state !== "live") return missing();
+      if (docV2Version !== null) {
+        const override = await previewDocV2Of(link.artifactId, link.allowedTabs, docV2Version);
+        if (override === null) return c.json({ error: "revision_not_found" }, 404, publicHeaders);
+        link = {
+          ...link,
+          pinned: true,
+          pinnedTitle: link.title,
+          title: artifact.title,
+          pinnedRevisions: Object.fromEntries(link.allowedTabs.map((tabId) => [tabId, "preview"])),
+          previewDocV2: override,
+        };
+      }
     }
     const previewLinkId = link.row.linkId ?? null;
     const tabSelection = tabOfRequest(c, link);
@@ -1516,11 +1594,21 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       return missing();
     }
     const commentsShown = !link.pinned && link.showComments && !rendersScene(link.kind);
-    const banner = link.pinned
-      ? result.createdAt === null
-        ? undefined
-        : pinnedLinkBanner({ number: result.revisionNumber, publishedAt: result.createdAt })
-      : liveLinkBanner();
+    const banner =
+      link.previewDocV2 !== undefined && link.previewDocV2 !== null
+        ? {
+            tone: "info" as const,
+            text:
+              link.previewDocV2.label === "current content"
+                ? "Pinned to the current version. This link keeps its title, resources and content until the owner updates it."
+                : `Pinned to version ${link.previewDocV2.label}. This link keeps its title, resources and content until the owner updates it.`,
+            links: [],
+          }
+        : link.pinned
+          ? result.createdAt === null
+            ? undefined
+            : pinnedLinkBanner({ number: result.revisionNumber, publishedAt: result.createdAt })
+          : liveLinkBanner();
     const artifact = {
       id: link.artifactId,
       ownerId: link.ownerId ?? "",
