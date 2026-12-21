@@ -27,8 +27,9 @@ test(
       "0042_docs_v2_history",
       "0043_docs_v2_suggestions",
       "0044_docs_v2_delivery_names",
+      "0045_docs_v2_notifications",
     ]);
-    assert.equal(checks.migrations?.appliedAfter, 45);
+    assert.equal(checks.migrations?.appliedAfter, 46);
     assert.equal(checks.conversion?.status, "cut");
     assert.equal(checks.conversion?.permissionsEqual, true);
     assert.equal(checks.conversion?.linksEqual, true);

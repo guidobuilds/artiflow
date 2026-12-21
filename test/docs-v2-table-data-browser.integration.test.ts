@@ -585,7 +585,7 @@ test(
         const afterInvalid = await draftState(database, artifactId);
         assert.equal(afterInvalid.seq, beforeInvalid.seq);
         assert.equal(tableOf(afterInvalid.state).attrs.columns[3]?.formula, "[price] * [qty]");
-        assert.equal(await panel.getByLabel("Column 4 formula").inputValue(), "[price] * [qty]");
+        assert.equal(await panel.getByLabel("Column 4 formula").inputValue(), "[missing] + 1");
 
         await panel.getByLabel("Price row 2").fill("oops");
         await panel.getByLabel("Price row 2").press("Enter");

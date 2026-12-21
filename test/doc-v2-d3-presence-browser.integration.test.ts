@@ -294,9 +294,12 @@ const waitPresence = async (
     last = await presenceOf(page);
     if (last !== null) {
       const names = last.people.map((person) => person.name);
+      const matches = (actual: string, name: string): boolean => actual === name || actual.startsWith(`${name} · `);
       const peopleOk =
-        (expected.people === undefined || expected.people.every((name) => names.includes(name))) &&
-        (expected.excludes === undefined || expected.excludes.every((name) => !names.includes(name)));
+        (expected.people === undefined ||
+          expected.people.every((name) => names.some((actual) => matches(actual, name)))) &&
+        (expected.excludes === undefined ||
+          expected.excludes.every((name) => !names.some((actual) => matches(actual, name))));
       const saveOk = expected.save === undefined || last.save === expected.save;
       const generationOk = expected.generation === undefined || last.generation === expected.generation;
       const targetOk =
@@ -762,7 +765,7 @@ test(
       });
       const mainPresence = await presenceOf(owner.page);
       assert.deepEqual(
-        mainPresence?.people.map((person) => person.name),
+        mainPresence?.people.map((person) => person.name.replace(/ · (cursor|selection)$/, "")),
         ["D3 Owner (you)", "D3 Editor"],
         "a person in another tab is not present on the main tab",
       );

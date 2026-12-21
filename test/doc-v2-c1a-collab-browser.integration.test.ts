@@ -884,7 +884,7 @@ test(
         orderAfterTyping.state.doc.content.map((node) => node.attrs.nodeId),
         movedOrder,
       );
-      await oa.page.getByRole("button", { name: "Undo" }).click();
+      await oa.page.getByRole("button", { name: "Undo", exact: true }).click();
       await waitBlockOrder(oa.page, initialOrder);
       await waitBlockOrder(ob.page, initialOrder);
       await waitParagraphs(oa.page, ["Cuatro!"], 20_000);
@@ -1196,7 +1196,7 @@ test(
       await placeCaretAtEnd(cb.page, nodeIdOf(45));
       await cb.page.keyboard.type("remoto");
       await waitParagraphs(ca.page, ["Primero: local", "Cuarto: remoto"], 20_000);
-      await ca.page.getByRole("button", { name: "Undo" }).click();
+      await ca.page.getByRole("button", { name: "Undo", exact: true }).click();
       await waitParagraphs(ca.page, ["Primero: ", "Cuarto: remoto"], 20_000);
       await waitParagraphs(cb.page, ["Primero: ", "Cuarto: remoto"], 20_000);
       await waitSaved(ca.page, 20_000);
@@ -2360,7 +2360,7 @@ test(
         "typing after a remote move keeps the moved order",
       );
 
-      await oa.page.getByRole("button", { name: "Undo" }).click();
+      await oa.page.getByRole("button", { name: "Undo", exact: true }).click();
       await waitBlockOrder(oa.page, initialOrder, 20_000);
       await waitBlockOrder(ob.page, initialOrder, 20_000);
       await waitParagraphs(oa.page, [textA, textB, "Ultimo!"], 20_000);
@@ -3758,7 +3758,7 @@ test(
           `rewriting the emptied linked H1 renames once: ${JSON.stringify(titleWrites)}`,
         );
 
-        await owner.page.getByRole("button", { name: "Undo" }).click();
+        await owner.page.getByRole("button", { name: "Undo", exact: true }).click();
         await waitHeadingText(owner.page, titleId, "");
         await owner.page.keyboard.type("Nombre tras undo");
         await waitHeadingText(owner.page, titleId, "Nombre tras undo");
@@ -6049,7 +6049,7 @@ test(
           await page.keyboard.press("Backspace");
           await waitSaved(page, 20_000);
           await assertNoPrivateNote(`${viewport.name} mixed join hides both`, [title]);
-          await page.getByRole("button", { name: "Undo" }).click();
+          await page.getByRole("button", { name: "Undo", exact: true }).click();
           await waitSaved(page, 20_000);
           await assertNoPrivateNote(`${viewport.name} undo mixed join`, [title, "Primera mitad segunda mitad"]);
 

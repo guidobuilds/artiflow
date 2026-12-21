@@ -127,7 +127,12 @@ test("suggestion text marks highlight the existing original range even when the 
   ]);
   const inline = decorations
     .find()
-    .filter((decoration) => decoration.type.attrs?.class?.toString().includes("docv2-suggestion-text") === true);
+    .filter(
+      (decoration) =>
+        (decoration as unknown as { type?: { attrs?: Record<string, unknown> } }).type?.attrs?.class
+          ?.toString()
+          .includes("docv2-suggestion-text") === true,
+    );
   assert.equal(inline.length, 1);
   assert.equal(inline[0]?.from, 1);
   assert.equal(inline[0]?.to, doc.content.size - 1);
@@ -166,7 +171,6 @@ test("rapid Suggesting keystrokes coalesce per block, undo steps back and reject
   runScheduled();
   assert.deepEqual(submits, [{ key: "n04", ops: [{ op: "replace_range", text: "Suggest" }] }]);
 
-  // Undo before the delay returns to the previous typed prefix, not to an empty draft.
   coalescer.push("n04", [{ op: "replace_range", text: "Suge" }]);
   coalescer.push("n04", [{ op: "replace_range", text: "Sugex" }]);
   coalescer.undo();
@@ -178,14 +182,12 @@ test("rapid Suggesting keystrokes coalesce per block, undo steps back and reject
   coalescer.flush();
   assert.equal(submits.length, 2, "undoing the first pending edit cancels the proposal");
 
-  // Switching blocks flushes the first block before starting the second, keeping order.
   coalescer.push("n04", [{ op: "replace_range", text: "A" }]);
   coalescer.push("n05", [{ op: "replace_range", text: "B" }]);
   assert.deepEqual(submits[2], { key: "n04", ops: [{ op: "replace_range", text: "A" }] });
   runScheduled();
   assert.deepEqual(submits[3], { key: "n05", ops: [{ op: "replace_range", text: "B" }] });
 
-  // A rejected submission can be restored without reordering or losing the intention.
   const restored = coalescer.pendingDraft;
   assert.equal(restored, null);
   coalescer.restore({ key: "n05", ops: [{ op: "replace_range", text: "B" }] });
