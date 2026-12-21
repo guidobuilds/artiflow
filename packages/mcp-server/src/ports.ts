@@ -1,4 +1,5 @@
 import type { AnyCommentAnchor } from "@artiflow/domain/comment-anchors";
+import type { DocV2AnchorWire } from "@artiflow/contracts/comments";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import type { DocV2State } from "@artiflow/domain/doc-v2";
 import type { DocV2NotificationListWire } from "@artiflow/domain/doc-v2-notifications";
@@ -297,6 +298,15 @@ export type McpCommentDocument = {
   access: string;
   deletedAt: Date | null;
 };
+export type McpDocV2CommentAddInput = {
+  artifactId: string;
+  userId: string;
+  body: string;
+  anchor: DocV2AnchorWire;
+  tabId?: string;
+  surface: "mcp" | "plugin" | "api";
+  scopes: readonly string[];
+};
 export type McpCommentInsert = {
   artifactId: string;
   authorId: string;
@@ -565,6 +575,7 @@ export type McpBackend = {
   ): Promise<McpCommentDocument | null>;
   findComment(executor: McpExecutor, artifactId: string, commentId: string): Promise<McpCommentRow | null>;
   insertComment(executor: McpExecutor, input: McpCommentInsert): Promise<{ id: string }>;
+  docV2CommentAdd?(input: McpDocV2CommentAddInput): Promise<McpResult<{ id: string }>>;
   listComments(executor: McpExecutor, artifactId: string, includeAuthors: boolean): Promise<McpCommentRow[]>;
   setCommentResolved(executor: McpExecutor, commentId: string, resolved: boolean, resolvedBy?: string): Promise<void>;
   currentRevision(
