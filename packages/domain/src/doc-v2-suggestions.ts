@@ -1,15 +1,6 @@
 import { canonicalJsonValue, createDocV2SubtreeGuard, type DocV2State } from "./doc-v2.ts";
-import {
-  applyDocV2Operations,
-  type DocV2OperationError,
-  type DocV2TabOperation,
-} from "./doc-v2-operations.ts";
-import {
-  findNodeById,
-  isPlainObject,
-  locateNode,
-  type LocatedNode,
-} from "./doc-v2-operations-tree.ts";
+import { applyDocV2Operations, type DocV2OperationError, type DocV2TabOperation } from "./doc-v2-operations.ts";
+import { findNodeById, isPlainObject, locateNode, type LocatedNode } from "./doc-v2-operations-tree.ts";
 import { sha256HexOfUtf8 } from "./sha256.ts";
 
 export const DOC_V2_SUGGESTION_ID_PATTERN = /^sgv_[0-9a-z]{12}$/;
@@ -145,7 +136,9 @@ const resolveNodeRef = (
   state: DocV2State,
   value: unknown,
   pointer: string,
-): { ok: true; ref: { nodeId: string }; nodeId: string } | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
+):
+  | { ok: true; ref: { nodeId: string }; nodeId: string }
+  | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
   if (!isPlainObject(value) || (!("nodeId" in value) && !("path" in value))) {
     return {
       ok: false,
@@ -170,7 +163,9 @@ const resolveParentRef = (
   state: DocV2State,
   value: unknown,
   pointer: string,
-): { ok: true; parent: unknown; nodeId: string | null } | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
+):
+  | { ok: true; parent: unknown; nodeId: string | null }
+  | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
   if (value === "doc") return { ok: true, parent: "doc", nodeId: null };
   const resolved = resolveNodeRef(state, value, pointer);
   if (!resolved.ok) return resolved;
@@ -181,7 +176,9 @@ const resolveDestinationRef = (
   state: DocV2State,
   value: unknown,
   pointer: string,
-): { ok: true; destination: Record<string, unknown>; nodeIds: string[] } | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
+):
+  | { ok: true; destination: Record<string, unknown>; nodeIds: string[] }
+  | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
   if (!isPlainObject(value)) {
     return {
       ok: false,
@@ -243,7 +240,9 @@ const resolveOperationRefs = (
   state: DocV2State,
   raw: unknown,
   index: number,
-): { ok: true; value: ResolvedOperation } | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
+):
+  | { ok: true; value: ResolvedOperation }
+  | { ok: false; failure: NonNullable<Extract<DocV2SuggestionNormalizeResult, { ok: false }>> } => {
   const pointer = `/ops/${index}`;
   if (!isPlainObject(raw) || typeof raw.op !== "string") {
     return { ok: false, failure: { ok: false, reason: "invalid_operation", opIndex: index, pointer } };
@@ -465,8 +464,7 @@ export type DocV2SuggestionGroup = {
   readonly openCount: number;
 };
 
-const primaryMemberOf = (suggestion: DocV2SuggestionGroupInput): string | null =>
-  suggestion.members[0] ?? null;
+const primaryMemberOf = (suggestion: DocV2SuggestionGroupInput): string | null => suggestion.members[0] ?? null;
 
 export const docV2SuggestionGroupKeyOf = (
   suggestion: DocV2SuggestionGroupInput,
@@ -494,10 +492,7 @@ export const groupDocV2Suggestions = (
   suggestions: readonly DocV2SuggestionGroupInput[],
   groupBy: DocV2SuggestionGroupBy,
 ): DocV2SuggestionGroup[] => {
-  const groups = new Map<
-    string,
-    { label: string; suggestionIds: string[]; openSuggestionIds: string[] }
-  >();
+  const groups = new Map<string, { label: string; suggestionIds: string[]; openSuggestionIds: string[] }>();
   for (const suggestion of suggestions) {
     const key = docV2SuggestionGroupKeyOf(suggestion, groupBy);
     const existing = groups.get(key) ?? {

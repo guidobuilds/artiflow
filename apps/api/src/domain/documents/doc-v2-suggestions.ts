@@ -2,10 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type { DocV2SyncAck } from "@artiflow/contracts/document-sync";
 import { canonicalJsonValue, DOC_V2_LIMITS, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
-import {
-  authorizeDocV2SuggestionCreate,
-  authorizeDocV2SuggestionDecision,
-} from "@artiflow/domain/doc-v2-permissions";
+import { authorizeDocV2SuggestionCreate, authorizeDocV2SuggestionDecision } from "@artiflow/domain/doc-v2-permissions";
 import {
   docV2SuggestionAsOf,
   docV2SuggestionDiverged,
@@ -191,7 +188,9 @@ const suggestionEntryOf = (row: DocV2SuggestionRecord, state: DocV2State | null)
   const current = state === null ? row.original : docV2SuggestionPreviews(state, row.members);
   const primary = row.members[0] ?? null;
   const sectionNodeId =
-    state !== null && primary !== null ? (docV2SuggestionSectionOf(state, primary) ?? row.sectionNodeId) : row.sectionNodeId;
+    state !== null && primary !== null
+      ? (docV2SuggestionSectionOf(state, primary) ?? row.sectionNodeId)
+      : row.sectionNodeId;
   const diverged = row.status === "open" ? docV2SuggestionDiverged(row.original, current) : false;
   return {
     id: row.id,
@@ -315,7 +314,14 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
     call: DocV2SuggestionsToolInput,
     actorResult: Extract<DocV2IdentityResult, { ok: true }>,
   ): Promise<
-    | { ok: true; artifactId: string; tabId: string; state: DocV2State; rows: DocV2SuggestionRecord[]; entries: DocV2SuggestionEntryWire[] }
+    | {
+        ok: true;
+        artifactId: string;
+        tabId: string;
+        state: DocV2State;
+        rows: DocV2SuggestionRecord[];
+        entries: DocV2SuggestionEntryWire[];
+      }
     | { ok: false; refusal: DocV2RefusalBody }
   > => {
     const artifactId = call.artifactId;
@@ -373,7 +379,9 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
       suggestions: loaded.entries,
     };
     if (parsed.data.groupBy !== undefined) {
-      const groupInputs = loaded.rows.map((row, index) => groupInputOf(row, loaded.entries[index] as DocV2SuggestionEntryWire));
+      const groupInputs = loaded.rows.map((row, index) =>
+        groupInputOf(row, loaded.entries[index] as DocV2SuggestionEntryWire),
+      );
       value.groups = groupDocV2Suggestions(groupInputs, parsed.data.groupBy).map((group) => ({ ...group }));
     }
     return { ok: true, value };
@@ -609,8 +617,7 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
         existingDecision.requestDigest !== expectedDigest ||
         existingDecision.verdict !== tool.verdict ||
         (tool.suggestionId !== undefined &&
-          (existingDecision.suggestionIds.length !== 1 ||
-            existingDecision.suggestionIds[0] !== tool.suggestionId))
+          (existingDecision.suggestionIds.length !== 1 || existingDecision.suggestionIds[0] !== tool.suggestionId))
       )
         return {
           ok: false,
@@ -668,9 +675,9 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
             groupKey: tool.groupKey,
           }),
         };
-      targetRows = group.openSuggestionIds.map((id) => loaded.rows.find((row) => row.id === id)).filter(
-        (row): row is DocV2SuggestionRecord => row !== undefined,
-      );
+      targetRows = group.openSuggestionIds
+        .map((id) => loaded.rows.find((row) => row.id === id))
+        .filter((row): row is DocV2SuggestionRecord => row !== undefined);
       if (targetRows.length === 0)
         return {
           ok: false,
@@ -899,7 +906,11 @@ export function createDocV2SuggestionHandlers(input: DocV2SuggestionHandlersInpu
         ...(latestDraft === undefined ? {} : { currentSeq: latestDraft.seq }),
         ...(first === undefined
           ? {}
-          : { original: previewWire(first.original), proposed: previewWire(first.proposed), current: previewWire(current) }),
+          : {
+              original: previewWire(first.original),
+              proposed: previewWire(first.proposed),
+              current: previewWire(current),
+            }),
         detail: { reason: message },
       });
     };

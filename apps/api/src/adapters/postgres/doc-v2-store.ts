@@ -282,9 +282,10 @@ const suggestionDecisionResultOf = (
   fallbackIds: readonly string[],
 ): DocV2SuggestionDecisionResult => {
   if (!isRecord(value)) return { verdict: fallbackVerdict, suggestionIds: [...fallbackIds], summary: null };
-  const verdict = value.verdict === "accept" || value.verdict === "reject" || value.verdict === "withdraw"
-    ? value.verdict
-    : fallbackVerdict;
+  const verdict =
+    value.verdict === "accept" || value.verdict === "reject" || value.verdict === "withdraw"
+      ? value.verdict
+      : fallbackVerdict;
   return {
     verdict,
     suggestionIds: suggestionStringsOf(value.suggestionIds),
@@ -303,7 +304,11 @@ const suggestionDecisionRowOf = (row: SuggestionDecisionDbRow): DocV2SuggestionD
   surface: row.surface as DocV2SuggestionDecisionRecord["surface"],
   sessionId: row.sessionId,
   incarnation: row.incarnation,
-  result: suggestionDecisionResultOf(row.result, row.verdict as DocV2SuggestionVerdict, suggestionStringsOf(row.suggestionIds)),
+  result: suggestionDecisionResultOf(
+    row.result,
+    row.verdict as DocV2SuggestionVerdict,
+    suggestionStringsOf(row.suggestionIds),
+  ),
   createdAt: row.createdAt,
 });
 
@@ -427,7 +432,6 @@ const lockSuggestionRows = async (
 };
 
 type PredictableSuggestionRows = { missing: string[]; notOpen: string[] };
-
 
 const CONVERSION_TAB_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const LEGACY_BLOCK_PATTERN = /^b_[0-9a-f]{8}$/;
@@ -950,8 +954,7 @@ export function postgresDocV2Store(
               actor: input.actor,
               now: input.now,
             });
-            if (!decided.ok)
-              throw new CommitRollback({ status: decided.reason, suggestionIds: decided.ids });
+            if (!decided.ok) throw new CommitRollback({ status: decided.reason, suggestionIds: decided.ids });
             await removeSuggestionAnchors(tx, input.artifactId, decision.suggestionIds);
             await insertSuggestionDecisionRow(tx, {
               requestKey: decision.requestKey,
@@ -1454,8 +1457,7 @@ export function postgresDocV2Store(
           if (!permission.ok)
             return {
               status: "forbidden" as const,
-              reason:
-                permission.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden",
+              reason: permission.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden",
             };
           const draftRows = await tx
             .select({
@@ -1474,8 +1476,7 @@ export function postgresDocV2Store(
           const draft = draftRows[0];
           if (draft === undefined) return { status: "not_found" as const };
           if (draft.formatVersion !== 2) return { status: "failed" as const };
-          if (draft.seq !== suggestion.baseSeq)
-            return { status: "concurrent_edit" as const, currentSeq: draft.seq };
+          if (draft.seq !== suggestion.baseSeq) return { status: "concurrent_edit" as const, currentSeq: draft.seq };
           const validatedState = validateDocV2State(draft.state, { tabId: suggestion.tabId });
           if (!validatedState.ok) return { status: "failed" as const };
           await tx.insert(documentV2Suggestions).values({
@@ -1571,8 +1572,7 @@ export function postgresDocV2Store(
           if (!permission.ok)
             return {
               status: "forbidden" as const,
-              reason:
-                permission.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden",
+              reason: permission.reason === "insufficient_scope" ? "insufficient_scope" : "artifact_forbidden",
             };
           if (input.verdict === "accept") return { status: "failed" as const };
           const decided = await decideSuggestionRows(tx, {

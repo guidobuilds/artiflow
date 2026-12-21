@@ -12,10 +12,7 @@ import {
   normalizeDocV2SuggestionOperations,
   type DocV2SuggestionGroupInput,
 } from "@artiflow/domain/doc-v2-suggestions";
-import {
-  authorizeDocV2SuggestionCreate,
-  authorizeDocV2SuggestionDecision,
-} from "@artiflow/domain/doc-v2-permissions";
+import { authorizeDocV2SuggestionCreate, authorizeDocV2SuggestionDecision } from "@artiflow/domain/doc-v2-permissions";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const ids = {
@@ -276,18 +273,17 @@ test("grouped views group by block, section, category, author and intervention",
     ["intervention", ["intervention:mcp-1", "intervention:mcp-2"]],
   ] as const) {
     const groups = groupDocV2Suggestions([base, second], by);
-    assert.deepEqual(
-      groups.map((group) => group.groupKey).sort(),
-      [...expected].sort(),
-      by,
-    );
+    assert.deepEqual(groups.map((group) => group.groupKey).sort(), [...expected].sort(), by);
     assert.equal(
       groups.reduce((total, group) => total + group.count, 0),
       2,
       by,
     );
   }
-  const shared = groupDocV2Suggestions([base, { ...second, members: base.members, sectionNodeId: base.sectionNodeId }], "block");
+  const shared = groupDocV2Suggestions(
+    [base, { ...second, members: base.members, sectionNodeId: base.sectionNodeId }],
+    "block",
+  );
   assert.equal(shared.length, 1);
   assert.equal(shared[0]?.count, 2);
   assert.equal(shared[0]?.openCount, 2);

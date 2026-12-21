@@ -106,10 +106,7 @@ export function createDocV2SuggestionsApp({ auth, publicOrigin, principal, handl
     const groupBy = queryValue(c, "groupBy");
     if (status !== undefined && !["open", "accepted", "rejected", "withdrawn"].includes(status))
       return c.json({ error: "invalid_request", artifactId: access.artifactId }, 400);
-    if (
-      groupBy !== undefined &&
-      !["block", "section", "category", "author", "intervention"].includes(groupBy)
-    )
+    if (groupBy !== undefined && !["block", "section", "category", "author", "intervention"].includes(groupBy))
       return c.json({ error: "invalid_request", artifactId: access.artifactId }, 400);
     const outcome = await handlers.list({
       artifactId: access.artifactId,

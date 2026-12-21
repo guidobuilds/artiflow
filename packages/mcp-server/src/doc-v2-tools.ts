@@ -145,7 +145,10 @@ export const docV2DecideInput = z.object({
   verdict: z.enum(["accept", "reject", "withdraw"]),
   idempotencyKey: z.string().min(1).max(160).regex(REQUEST_KEY_PATTERN).optional(),
   expectedSeq: z.number().int().min(0).optional(),
-  asOf: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  asOf: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
 });
 export type DocV2DecideToolInput = z.infer<typeof docV2DecideInput>;
 

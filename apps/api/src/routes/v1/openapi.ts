@@ -906,10 +906,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
     case "POST /api/artifacts/:id/doc-v2/suggestions/decide":
     case "POST /api/artifacts/:id/doc-v2/suggestions/:suggestionId/decide":
       return {
-        operationId:
-          path.includes(":suggestionId")
-            ? "decideDocV2Suggestion"
-            : "decideDocV2SuggestionGroup",
+        operationId: path.includes(":suggestionId") ? "decideDocV2Suggestion" : "decideDocV2SuggestionGroup",
         summary: path.includes(":suggestionId")
           ? "Accept, reject or withdraw one Docs v2 suggestion"
           : "Accept, reject or withdraw a Docs v2 suggestion group",

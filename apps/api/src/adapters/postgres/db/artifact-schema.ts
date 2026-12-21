@@ -788,7 +788,10 @@ export const documentV2SuggestionRequests = pgTable(
       "documentV2SuggestionRequests_incarnation_check",
       sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
     ),
-    check("documentV2SuggestionRequests_result_object_check", sql`jsonb_typeof(${sql.identifier("result")}) = 'object'`),
+    check(
+      "documentV2SuggestionRequests_result_object_check",
+      sql`jsonb_typeof(${sql.identifier("result")}) = 'object'`,
+    ),
   ],
 );
 
