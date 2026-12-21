@@ -649,7 +649,7 @@
       "get": {
         "operationId": "getArtifactDocument",
         "summary": "Read a document",
-        "description": "Returns the Markdown draft of a markdown artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
+        "description": "Returns the draft of a markdown artifact (format 1 text or the format 2 structured tree), or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
         "tags": [
           "Revisions and bytes"
         ],
@@ -772,7 +772,7 @@
       "put": {
         "operationId": "saveArtifactDocument",
         "summary": "Save a document",
-        "description": "Appends a revision to a markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work.",
+        "description": "Appends a revision to a format 1 markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work. A format 2 Docs v2 draft refuses this text write with version_mismatch and is edited through /api/v1/artifacts/{artifactId}/doc-v2/apply.",
         "tags": [
           "Revisions and bytes"
         ],
@@ -6652,6 +6652,72 @@
               "revisionId",
               "revisionNumber",
               "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "artifactId": {
+                "type": "string"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "revisionId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "revisionNumber": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "formatVersion": {
+                "type": "number",
+                "const": 2
+              },
+              "schemaVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "doc": {},
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "publishedSeq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "readOnly": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "artifactId",
+              "title",
+              "kind",
+              "revisionId",
+              "revisionNumber",
+              "formatVersion",
+              "schemaVersion",
+              "doc"
             ],
             "additionalProperties": false
           },

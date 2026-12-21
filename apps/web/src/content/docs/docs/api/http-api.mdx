@@ -43,58 +43,58 @@ Each operation requires exactly one scope. A token that carries several scopes m
 those scopes cover. A token that lacks the scope answers `403 insufficient_scope` with the missing
 scope in `WWW-Authenticate`.
 
-| Method   | Path                                                     | Scope             |
-| -------- | -------------------------------------------------------- | ----------------- |
-| `GET`    | `/artifacts`                                             | `artifacts:read`  |
-| `GET`    | `/artifacts/shared`                                      | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}`                                | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/document`                       | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/generation`                     | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/generation/live`                | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/generation/events`              | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/bytes`                          | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/revisions`                      | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/comments`                       | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/comments/participants`          | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/scene/system`                   | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/scene/outline`                  | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/scene/read`                     | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/doc-v2/read`                    | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/doc-v2/history`                 | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/doc-v2/suggestions`             | `artifacts:read`  |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions`             | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions/decide`      | `artifacts:write` |
+| Method   | Path                                                               | Scope             |
+| -------- | ------------------------------------------------------------------ | ----------------- |
+| `GET`    | `/artifacts`                                                       | `artifacts:read`  |
+| `GET`    | `/artifacts/shared`                                                | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}`                                          | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/document`                                 | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation`                               | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation/live`                          | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/generation/events`                        | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/bytes`                                    | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/revisions`                                | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/comments`                                 | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/comments/participants`                    | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/scene/system`                             | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/scene/outline`                            | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/scene/read`                               | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/doc-v2/read`                              | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/doc-v2/history`                           | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/doc-v2/suggestions`                       | `artifacts:read`  |
+| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions`                       | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions/decide`                | `artifacts:write` |
 | `POST`   | `/artifacts/{artifactId}/doc-v2/suggestions/{suggestionId}/decide` | `artifacts:write` |
-| `PUT`    | `/artifacts/{artifactId}/document`                       | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/document/apply`                 | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/apply`                   | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/versions`                | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/doc-v2/restore`                 | `artifacts:write` |
-| `PUT`    | `/artifacts/{artifactId}`                                | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/revisions/{revisionId}/restore` | `artifacts:write` |
-| `DELETE` | `/artifacts/{artifactId}`                                | `artifacts:write` |
-| `POST`   | `/artifacts`                                             | `artifacts:write` |
-| `POST`   | `/artifacts/generation`                                  | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/generation/update`              | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/comments`                       | `comments:write`  |
-| `POST`   | `/artifacts/{artifactId}/scene/apply`                    | `artifacts:write` |
-| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/resolve`   | `comments:write`  |
-| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/unresolve` | `comments:write`  |
-| `PATCH`  | `/artifacts/{artifactId}/comments/{commentId}`           | `comments:write`  |
-| `DELETE` | `/artifacts/{artifactId}/comments/{commentId}`           | `comments:write`  |
-| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/assign`    | `comments:write`  |
-| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/reactions` | `comments:write`  |
-| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/read`      | `comments:write`  |
-| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/relink`    | `comments:write`  |
-| `GET`    | `/links/resolve`                                         | `artifacts:read`  |
-| `GET`    | `/artifacts/{artifactId}/shares`                         | `shares:manage`   |
-| `POST`   | `/artifacts/{artifactId}/shares`                         | `shares:manage`   |
-| `PATCH`  | `/artifacts/{artifactId}/shares/{shareId}`               | `shares:manage`   |
-| `DELETE` | `/artifacts/{artifactId}/shares/{shareId}`               | `shares:manage`   |
-| `GET`    | `/artifacts/{artifactId}/links`                          | `shares:manage`   |
-| `POST`   | `/artifacts/{artifactId}/links`                          | `shares:manage`   |
-| `POST`   | `/artifacts/{artifactId}/links/{linkId}/rotate`          | `shares:manage`   |
-| `DELETE` | `/artifacts/{artifactId}/links/{linkId}`                 | `shares:manage`   |
+| `PUT`    | `/artifacts/{artifactId}/document`                                 | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/document/apply`                           | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc-v2/apply`                             | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc-v2/versions`                          | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/doc-v2/restore`                           | `artifacts:write` |
+| `PUT`    | `/artifacts/{artifactId}`                                          | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/revisions/{revisionId}/restore`           | `artifacts:write` |
+| `DELETE` | `/artifacts/{artifactId}`                                          | `artifacts:write` |
+| `POST`   | `/artifacts`                                                       | `artifacts:write` |
+| `POST`   | `/artifacts/generation`                                            | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/generation/update`                        | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/comments`                                 | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/scene/apply`                              | `artifacts:write` |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/resolve`             | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/unresolve`           | `comments:write`  |
+| `PATCH`  | `/artifacts/{artifactId}/comments/{commentId}`                     | `comments:write`  |
+| `DELETE` | `/artifacts/{artifactId}/comments/{commentId}`                     | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/assign`              | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/reactions`           | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/read`                | `comments:write`  |
+| `POST`   | `/artifacts/{artifactId}/comments/{commentId}/relink`              | `comments:write`  |
+| `GET`    | `/links/resolve`                                                   | `artifacts:read`  |
+| `GET`    | `/artifacts/{artifactId}/shares`                                   | `shares:manage`   |
+| `POST`   | `/artifacts/{artifactId}/shares`                                   | `shares:manage`   |
+| `PATCH`  | `/artifacts/{artifactId}/shares/{shareId}`                         | `shares:manage`   |
+| `DELETE` | `/artifacts/{artifactId}/shares/{shareId}`                         | `shares:manage`   |
+| `GET`    | `/artifacts/{artifactId}/links`                                    | `shares:manage`   |
+| `POST`   | `/artifacts/{artifactId}/links`                                    | `shares:manage`   |
+| `POST`   | `/artifacts/{artifactId}/links/{linkId}/rotate`                    | `shares:manage`   |
+| `DELETE` | `/artifacts/{artifactId}/links/{linkId}`                           | `shares:manage`   |
 
 Any other method or path under `/api/v1` answers `405 {"error":"method_not_allowed"}` before the
 credential is checked. `HEAD` is accepted wherever `GET` is and returns the same headers with an empty
@@ -210,6 +210,50 @@ session ends, and live updates pause when the projection diverges instead of app
 Public pages and downloads share that projection; authorized readers keep the collaborator draft.
 Pinned links never read the draft, and v1 documents and the v1 flow keep their compatible routes and
 shapes when the flag is unset.
+
+## Docs v2 and suggestions routes
+
+A Doc artifact keeps `kind: "markdown"`; its draft is either format 1 (legacy Markdown) or format 2
+(Docs v2). The `/api/v1/artifacts/{artifactId}/document` routes above address format 1: a GET returns
+the Markdown draft or, for a format 2 draft, the structured wire shape with `formatVersion: 2`,
+`schemaVersion: 1` and the `doc` tree (the `ArtifactDocument` schema in `openapi.json` accepts both
+shapes), while a PUT refuses a format 2 draft with `version_mismatch` (`expectedFormatVersion: 1`,
+`actualFormatVersion: 2`). The format 2 tools are exposed under `/api/v1/artifacts/{artifactId}/doc-v2/`:
+
+- `GET /doc-v2/read` takes query `tabId`, `mode` (`outline` default, `nodes` or `markdown`), `section`,
+  comma-separated `nodeIds`, `rangeStart` and `rangeEnd`, `offset`, `limit`, `includeGuards` and
+  `includeAttrs`. It answers the selected structured entries or the explicit Markdown projection with
+  `losses`, plus `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and `versionState`. A v1
+  draft answers `409 version_mismatch`; an invalid query is `400 invalid_request`; an oversized
+  selection is `413 too_large`.
+- `POST /doc-v2/apply` takes `tabId?`, `baseSeq`, `idempotencyKey`, `ops` (1 to 50 granular Doc v2
+  operations, plus `insert_markdown` and `replace_markdown`) and an optional `generation` block. It
+  answers the compact batch summary (`tabs`, `affectedTabIds`, `appliedOps`, `documentDigest`,
+  `replayed`, `losses`; `stored` and `generation` for a progressive delivery). A stale `baseSeq` is
+  `409 concurrent_edit`, a stale guard `409 invalid_operation` / `guard_mismatch`, and a deployment
+  without the authorized write transport `503 unavailable` / `doc_v2_write_transport_required`.
+- `GET /doc-v2/history` filters by `kind` (`named`, `automatic` or `protection`), `tabId`, `surface`,
+  `authorKind`, `authorId`, `from`, `to`, `search` and `limit`; passing `versionId` returns that
+  version's tabs and states. `POST /doc-v2/versions` saves a named version from `{ name }`.
+  `POST /doc-v2/restore` takes `versionId`, `scope` (`document`, `tab`, `section`, `block` or `cell`),
+  optional `tabId`, `nodeId`, `expectedSeq` and `idempotencyKey`, and answers the restore summary with
+  `replayed` and any conversion `losses`.
+- `GET /doc-v2/suggestions` lists one tab's proposals with `tabId`, `status` (`open`, `accepted`,
+  `rejected` or `withdrawn`) and optional `groupBy` (`block`, `section`, `category`, `author` or
+  `intervention`). `POST /doc-v2/suggestions` stores a suggestion from `tabId?`, `baseSeq?`, `ops` and
+  an optional `intervention`, and returns every preview and `asOf`. `POST /doc-v2/suggestions/decide`
+  and `POST /doc-v2/suggestions/{suggestionId}/decide` take `verdict` (`accept`, `reject` or
+  `withdraw`), either a suggestion id or `groupBy` plus `groupKey`, and optional `idempotencyKey`,
+  `expectedSeq` and `asOf`. Accepting applies the stored guarded operations atomically and refuses a
+  diverged target with `409 invalid_operation` / `suggestion_diverged` plus the original, proposed and
+  current previews; a stale `asOf` refuses with `409 concurrent_edit` / `stale_suggestion`.
+
+Dashboard session routes under `/api/artifacts/{artifactId}/doc-v2/` handle operations that are not
+part of the public `/api/v1` surface: `protection` changes protected nodes (web editor or owner only),
+`publish` freezes a format 2 tab, `snapshots` captures pinned tabs for a delivery, and the comment,
+import and export routes serve the dashboard and public links (`GET /api/artifacts/{id}/export`,
+`POST /api/artifacts/import` and `GET /api/share/{token}/export`). The comment schema accepts the
+`doc-v2` anchor on those routes as described in the [MCP tool reference](/docs/api/mcp-tools/).
 
 ## Related
 

@@ -23,6 +23,7 @@ import {
 } from "@artiflow/contracts/comments";
 import {
   documentResponseSchema,
+  documentV2ResponseSchema,
   htmlDocumentResponseSchema,
   revisionListResponseSchema,
   savedRevisionSchema,
@@ -86,7 +87,7 @@ const saveDocumentRequestSchema = z.looseObject({
   requestId: z.string().optional(),
   tabId: z.string().optional(),
 });
-const artifactDocumentSchema = z.union([documentResponseSchema, htmlDocumentResponseSchema]);
+const artifactDocumentSchema = z.union([documentResponseSchema, documentV2ResponseSchema, htmlDocumentResponseSchema]);
 const shareGrantResponseSchema = z.looseObject({
   id: z.string().min(1),
   sharedWith: z.object({ email: z.string() }),
@@ -528,7 +529,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "getArtifactDocument",
         summary: "Read a document",
         description:
-          "Returns the Markdown draft of a markdown artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
+          "Returns the draft of a markdown artifact (format 1 text or the format 2 structured tree), or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
         tags: ["Revisions and bytes"],
         parameters: [
           queryParameter("tabId", "Tab to read. Defaults to main; markdown artifacts only."),
@@ -1010,7 +1011,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "saveArtifactDocument",
         summary: "Save a document",
         description:
-          "Appends a revision to a markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work.",
+          "Appends a revision to a format 1 markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work. A format 2 Docs v2 draft refuses this text write with version_mismatch and is edited through /api/v1/artifacts/{artifactId}/doc-v2/apply.",
         tags: ["Revisions and bytes"],
         body: {
           schema: "SaveDocumentRequest",
