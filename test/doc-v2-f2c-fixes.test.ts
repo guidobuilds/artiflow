@@ -201,3 +201,21 @@ test("Escape closes the side panel and history, returning focus to their toggles
   assert.match(page, /focusVisibleToggle\("History"\)/);
   assert.match(page, /onClose=\{closeSidePanel\}/);
 });
+
+test("mentions open a people search and slash works mid-sentence", () => {
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const ui = read("../apps/dashboard/src/doc-v2/doc-v2-editor-ui.tsx");
+  assert.match(page, /listCommentParticipants\(artifactId\)/);
+  assert.match(page, /aria-label="Mention people"|DocV2MentionMenu/);
+  assert.match(page, /callbacksRef\.current\.openMention/);
+  assert.match(page, /event\.key === "@"/);
+  assert.match(page, /event\.key === "\/"/);
+  assert.equal(
+    page.includes('if (textBefore.trim() !== "" || $from.parent.type.name === "codeBlock") return false;'),
+    false,
+  );
+  assert.match(page, /!\/\\s\$\/\.test\(textBefore\)/);
+  assert.match(ui, /aria-label="Mention people"/);
+  assert.match(ui, /No people match/);
+  assert.match(page, /insertMentionPerson/);
+});

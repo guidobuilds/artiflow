@@ -39,6 +39,7 @@ import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { saveDocV2Protection } from "./doc-v2-api.ts";
+import { listCommentParticipants, type CommentAuthor } from "../comments-api.ts";
 import { DocV2HistoryPanel } from "./doc-v2-history-panel.tsx";
 import {
   DocV2LocalOutbox,
@@ -104,6 +105,7 @@ import { DocV2RichInsertDialog, type RichInsertPayload } from "./doc-v2-rich.tsx
 import {
   DocV2Header,
   DocV2InsertTableDialog,
+  DocV2MentionMenu,
   DocV2SelectionBar,
   DocV2SlashMenu,
   DocV2TableMenu,
@@ -173,6 +175,14 @@ const headingNodeIdOf = (state: DocV2State, nodeId: string | null): string | nul
 const protectionKey = new PluginKey("docV2Protection");
 
 type SlashState = { top: number; left: number; query: string; index: number };
+
+type MentionState = {
+  top: number;
+  left: number;
+  query: string;
+  index: number;
+  people: readonly CommentAuthor[];
+};
 
 type TableCellContext = { tableId: string; cellId: string };
 
@@ -638,6 +648,8 @@ export function DocV2EditorPage({
     canEditNow: () => boolean;
     openSlash: (position: { top: number; left: number }) => void;
     slashKey: (event: KeyboardEvent) => boolean;
+    openMention: (position: { top: number; left: number }) => void;
+    mentionKey: (event: KeyboardEvent) => boolean;
     sourceKey: (event: KeyboardEvent) => boolean;
     tableKey: (event: KeyboardEvent) => boolean;
     tableClick: (event: MouseEvent) => void;
@@ -658,6 +670,8 @@ export function DocV2EditorPage({
     canEditNow: () => false,
     openSlash: () => {},
     slashKey: () => false,
+    openMention: () => {},
+    mentionKey: () => false,
     sourceKey: () => false,
     tableKey: () => false,
     tableClick: () => {},
@@ -707,6 +721,12 @@ export function DocV2EditorPage({
   const setSlashState = useCallback((next: SlashState | null): void => {
     slashStateRef.current = next;
     setSlashStateState(next);
+  }, []);
+  const mentionStateRef = useRef<MentionState | null>(null);
+  const [mentionState, setMentionStateState] = useState<MentionState | null>(null);
+  const setMentionState = useCallback((next: MentionState | null): void => {
+    mentionStateRef.current = next;
+    setMentionStateState(next);
   }, []);
   const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
@@ -918,6 +938,7 @@ export function DocV2EditorPage({
         ) => {
           if (callbacksRef.current.tableKey(event)) return true;
           if (callbacksRef.current.sourceKey(event)) return true;
+          if (callbacksRef.current.mentionKey(event)) return true;
           if (callbacksRef.current.slashKey(event)) return true;
           if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const { $from, empty } = view.state.selection;
@@ -926,11 +947,30 @@ export function DocV2EditorPage({
             const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
             if (anchorElement?.closest(".docv2-code-block, [data-block-type]") !== null) return false;
             const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
-            if (textBefore.trim() !== "" || $from.parent.type.name === "codeBlock") return false;
+            if ($from.parent.type.name === "codeBlock") return false;
+            if (textBefore !== "" && !/\s$/.test(textBefore)) return false;
             if (!callbacksRef.current.canEditNow()) return false;
             event.preventDefault();
             const coords = view.coordsAtPos(view.state.selection.from);
             callbacksRef.current.openSlash({
+              top: coords.bottom + 6,
+              left: Math.min(coords.left, window.innerWidth - 250),
+            });
+            return true;
+          }
+          if (event.key === "@" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+            const { $from, empty } = view.state.selection;
+            if (!empty) return false;
+            const anchor = window.getSelection()?.anchorNode ?? null;
+            const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+            if (anchorElement?.closest(".docv2-code-block, [data-block-type]") !== null) return false;
+            const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
+            if ($from.parent.type.name === "codeBlock") return false;
+            if (textBefore !== "" && !/\s$/.test(textBefore)) return false;
+            if (!callbacksRef.current.canEditNow()) return false;
+            event.preventDefault();
+            const coords = view.coordsAtPos(view.state.selection.from);
+            callbacksRef.current.openMention({
               top: coords.bottom + 6,
               left: Math.min(coords.left, window.innerWidth - 250),
             });
@@ -1123,6 +1163,7 @@ export function DocV2EditorPage({
     if (!readOnlyView) return;
     setLinkOpen(false);
     setSlashState(null);
+    setMentionState(null);
     setTableMenu(null);
     setTableDialog(null);
     setImageDialog(null);
@@ -1598,6 +1639,19 @@ export function DocV2EditorPage({
     if (!editableNow) return;
     setSlashState({ ...position, query: "", index: 0 });
   };
+  callbacksRef.current.openMention = (position: { top: number; left: number }) => {
+    if (!editableNow || mentionStateRef.current !== null) return;
+    setMentionState({ ...position, query: "", index: 0, people: [] });
+    void listCommentParticipants(artifactId).then((result) => {
+      if (!result.ok) return;
+      setMentionStateState((current) => {
+        if (current === null) return null;
+        const next = { ...current, people: result.value };
+        mentionStateRef.current = next;
+        return next;
+      });
+    });
+  };
 
   useEffect(() => {
     if (slashState === null) return;
@@ -1617,6 +1671,25 @@ export function DocV2EditorPage({
       window.removeEventListener("pointerdown", close);
     };
   }, [slashState, setSlashState]);
+
+  useEffect(() => {
+    if (mentionState === null) return;
+    const close = (event: Event): void => {
+      if (event instanceof KeyboardEvent && event.key === "Escape") {
+        setMentionState(null);
+        return;
+      }
+      if (event instanceof PointerEvent && event.target instanceof Element) {
+        if (event.target.closest("[data-docv2-mention-menu]") === null) setMentionState(null);
+      }
+    };
+    window.addEventListener("keydown", close);
+    window.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("pointerdown", close);
+    };
+  }, [mentionState, setMentionState]);
 
   useEffect(() => {
     if (notice === "") return;
@@ -2273,6 +2346,74 @@ export function DocV2EditorPage({
     [insertSlashItem, setSlashState],
   );
 
+  const mentionPeople = mentionState === null ? [] : mentionState.people;
+  const filteredPeople = useMemo(() => {
+    if (mentionState === null) return [];
+    const needle = mentionState.query.trim().toLowerCase();
+    if (needle === "") return mentionPeople;
+    return mentionPeople.filter(
+      (person) => person.name.toLowerCase().includes(needle) || person.id.toLowerCase().includes(needle),
+    );
+  }, [mentionPeople, mentionState]);
+  const insertMentionPerson = useCallback(
+    (person: { id: string; name: string }): void => {
+      setMentionState(null);
+      const current = editorRef.current;
+      if (current === null || current.isDestroyed) return;
+      current
+        .chain()
+        .focus()
+        .insertContent({ type: "mention", attrs: { nodeId: null, label: person.name, userId: person.id } })
+        .run();
+    },
+    [setMentionState],
+  );
+  const mentionKey = useCallback(
+    (event: KeyboardEvent): boolean => {
+      const current = mentionStateRef.current;
+      if (current === null) return false;
+      const needle = current.query.trim().toLowerCase();
+      const items =
+        needle === ""
+          ? current.people
+          : current.people.filter(
+              (person) => person.name.toLowerCase().includes(needle) || person.id.toLowerCase().includes(needle),
+            );
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const index = items.length === 0 ? 0 : moveSlashIndex(current.index, delta, items.length);
+        setMentionState({ ...current, index });
+        return true;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const person = items[Math.min(current.index, Math.max(0, items.length - 1))];
+        if (person !== undefined) insertMentionPerson(person);
+        else setMentionState(null);
+        return true;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMentionState(null);
+        return true;
+      }
+      if (event.key === "Backspace") {
+        event.preventDefault();
+        if (current.query === "") setMentionState(null);
+        else setMentionState({ ...current, query: current.query.slice(0, -1), index: 0 });
+        return true;
+      }
+      if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing) {
+        event.preventDefault();
+        setMentionState({ ...current, query: current.query + event.key, index: 0 });
+        return true;
+      }
+      return false;
+    },
+    [insertMentionPerson, setMentionState],
+  );
+  callbacksRef.current.mentionKey = mentionKey;
   callbacksRef.current.slashKey = slashKey;
 
   const applyLink = (remove: boolean): void => {
@@ -3100,7 +3241,10 @@ export function DocV2EditorPage({
             runAction((state) => deleteBlocks(state, [activeImageNode.attrs.nodeId]), { restoreFocus: false });
           }}
           onOpen={() => {
-            if (activeImageUrl !== "") window.open(activeImageUrl, "_blank", "noopener,noreferrer");
+            if (activeImageUrl === "") return;
+            const target = new URL(activeImageUrl, window.location.origin);
+            if (target.origin !== window.location.origin) return;
+            window.open(target.toString(), "_blank", "noopener,noreferrer");
           }}
           onCopyLink={() => {
             if (activeImageUrl === "") return;
@@ -3469,6 +3613,19 @@ export function DocV2EditorPage({
                 onSelect={insertSlashItem}
                 onHover={(index) => {
                   if (slashStateRef.current !== null) setSlashState({ ...slashStateRef.current, index });
+                }}
+              />
+            ) : null}
+            {mentionState !== null && !readOnlyView ? (
+              <DocV2MentionMenu
+                people={filteredPeople}
+                activeIndex={Math.min(mentionState.index, Math.max(0, filteredPeople.length - 1))}
+                top={mentionState.top}
+                left={mentionState.left}
+                query={mentionState.query}
+                onSelect={insertMentionPerson}
+                onHover={(index) => {
+                  if (mentionStateRef.current !== null) setMentionState({ ...mentionStateRef.current, index });
                 }}
               />
             ) : null}

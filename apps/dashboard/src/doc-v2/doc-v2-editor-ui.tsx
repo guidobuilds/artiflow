@@ -811,6 +811,50 @@ export function DocV2SlashMenu({ items, activeIndex, top, left, onSelect, onHove
   );
 }
 
+export type DocV2MentionMenuProps = {
+  people: readonly { id: string; name: string }[];
+  activeIndex: number;
+  top: number;
+  left: number;
+  query: string;
+  onSelect: (person: { id: string; name: string }) => void;
+  onHover: (index: number) => void;
+};
+
+export function DocV2MentionMenu({ people, activeIndex, top, left, query, onSelect, onHover }: DocV2MentionMenuProps) {
+  return (
+    <div
+      data-docv2-mention-menu=""
+      role="menu"
+      aria-label="Mention people"
+      className="docv2-slash-menu"
+      style={{ top, left } as CSSProperties}
+    >
+      <p className="docv2-slash-title">Mention {query === "" ? "someone" : `“${query}”`}</p>
+      {people.length === 0 ? (
+        <p className="docv2-slash-empty" role="status">
+          No people match
+        </p>
+      ) : (
+        people.map((person, index) => (
+          <button
+            key={person.id}
+            type="button"
+            role="menuitem"
+            aria-selected={index === activeIndex}
+            className={`docv2-slash-item ${index === activeIndex ? "is-active" : ""}`}
+            onMouseEnter={() => onHover(index)}
+            onClick={() => onSelect(person)}
+          >
+            <Icon name="at" className="size-4" />
+            <span>{person.name}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
 export type DocV2InsertTableDialogProps = {
   onInsert: (rows: number, columns: number) => void;
   onCancel: () => void;
