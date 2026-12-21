@@ -4,12 +4,17 @@ import { after, before, test } from "node:test";
 
 import { asc, eq } from "drizzle-orm";
 
+import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
+import { buildAnchorMap, type DocAnchor } from "@artiflow/domain/doc-operations";
+
 import {
   artifactComments,
   artifactPublicLinks,
   artifactRevisions,
   artifacts,
   artifactShares,
+  documentDrafts,
+  documentTabs,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { session, user } from "../apps/api/src/adapters/postgres/db/schema.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
@@ -85,36 +90,100 @@ async function storedStatus(
 
 type OwnedContent = { artifactId: string; revisionId: string; commentId: string; linkId: string };
 
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+
 async function seedOwnedContent(ownerId: string, readerId: string): Promise<OwnedContent> {
   const db = target().database.db;
   const now = new Date();
   const artifactId = `artifact-${randomUUID()}`;
   const revisionId = randomUUID();
+  const title = "Console lifecycle content";
+  const headingNodeId = nodeIdOf(1);
+  const bodyNodeId = nodeIdOf(2);
+  const validated = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: headingNodeId, level: 1 },
+          content: [{ type: "text", text: title }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: bodyNodeId },
+          content: [{ type: "text", text: "Kept through a console deactivation" }],
+        },
+      ],
+    },
+  });
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.error.reason} at ${validated.error.pointer}`);
+  if (!validated.ok) throw new Error("invalid Doc fixture");
+  const state: DocState = validated.value;
+  const bytes = Buffer.from(canonicalDocBytes(state));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
   await db.insert(artifacts).values({
     id: artifactId,
     ownerId,
-    title: "Console lifecycle content",
+    title,
     kind: "doc",
-    observedSizeBytes: 24,
+    observedSizeBytes: bytes.length,
     createdAt: now,
     updatedAt: now,
   });
   await db.insert(artifactRevisions).values({
     id: revisionId,
     artifactId,
+    tabId: "main",
     revision: 1,
-    sizeBytes: 24,
-    sha256: createHash("sha256").update(artifactId).digest("hex"),
+    formatVersion: 2,
+    seqFrom: 0,
+    seqTo: 0,
+    sizeBytes: bytes.length,
+    sha256,
     storageKey: `console-commands/${artifactId}`,
     createdAt: now,
   });
   await db.update(artifacts).set({ currentRevisionId: revisionId }).where(eq(artifacts.id, artifactId));
+  await db.insert(documentTabs).values({
+    artifactId,
+    tabId: "main",
+    name: "Main",
+    position: 0,
+    publishedSeq: 0,
+    currentRevisionId: revisionId,
+    createdAt: now,
+  });
   const commentId = randomUUID();
+  const docAnchors: DocAnchor[] = [
+    { id: commentId, type: "comment", tabId: "main", target: { kind: "node", nodeId: bodyNodeId } },
+  ];
+  await db.insert(documentDrafts).values({
+    artifactId,
+    tabId: "main",
+    seq: 0,
+    formatVersion: 2,
+    state,
+    anchors: docAnchors,
+    anchorMap: buildAnchorMap(docAnchors),
+    protectedNodes: [],
+    updatedByUserId: ownerId,
+    updatedAt: now,
+  });
   await db.insert(artifactComments).values({
     id: commentId,
     artifactId,
     authorId: ownerId,
-    anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 2, quotedText: "#" },
+    anchor: {
+      kind: "doc" as const,
+      tabId: "main",
+      nodeId: bodyNodeId,
+      targetKind: "block" as const,
+      quotedText: "Kept through a console deactivation",
+    },
     body: "Kept through a console deactivation",
     createdAt: now,
     updatedAt: now,
