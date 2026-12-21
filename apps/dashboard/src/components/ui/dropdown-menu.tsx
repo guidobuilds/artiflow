@@ -108,6 +108,7 @@ export function DropdownMenu({
             loop
             className={cn(
               floatingSurfaceClass,
+              "data-[state=closed]:pointer-events-none data-[state=closed]:animate-none",
               size === "lg" ? "min-w-0 rounded-[12px] p-[6px] shadow-pop" : "min-w-[200px] p-1",
               className,
             )}

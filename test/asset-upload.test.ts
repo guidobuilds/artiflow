@@ -305,6 +305,22 @@ test("a refused content type names the refusal and writes nothing", async () => 
   }
 });
 
+test("markup disguised as a raster image is refused before storage", async () => {
+  const state = world();
+  const disguised = Buffer.from("<!doctype html><html><body><script>alert(1)</script></body></html>");
+  const response = await upload(state, { body: disguised });
+  assert.deepEqual(
+    [response.status, await json(response), wrote(state)],
+    [415, { error: "unsupported_content_type" }, [0, 0]],
+  );
+  const xml = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>');
+  const xmlResponse = await upload(state, { body: xml });
+  assert.deepEqual(
+    [xmlResponse.status, await json(xmlResponse), wrote(state)],
+    [415, { error: "unsupported_content_type" }, [0, 0]],
+  );
+});
+
 test("an image URL import stores the fetched raster once and refuses unsafe URLs", async () => {
   const state = world();
   const bytes = png(120);

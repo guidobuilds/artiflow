@@ -47,6 +47,8 @@ declare const document: {
 };
 declare class DataTransfer {
   readonly items: { add(file: File): void };
+  setData(type: string, data: string): void;
+  getData(type: string): string;
 }
 declare class File {
   constructor(parts: unknown[], name: string, options?: { type?: string });
@@ -444,6 +446,28 @@ const dispatchImageDrop = async (page: Page, selector: string, bytes: Buffer): P
   );
 };
 
+const dispatchUrlDrop = async (page: Page, selector: string, url: string): Promise<void> => {
+  const box = await page.locator(selector).first().boundingBox();
+  assert.ok(box !== null, "drop target has a box");
+  await page.evaluate(
+    ({ droppedUrl, x, y }) => {
+      const transfer = new DataTransfer();
+      transfer.setData("text/uri-list", droppedUrl);
+      const target = document.querySelector(".docv2-editor-content");
+      if (target === null) throw new Error("missing editor");
+      const event = new DragEvent("drop", {
+        dataTransfer: transfer,
+        bubbles: true,
+        cancelable: true,
+        clientX: x,
+        clientY: y,
+      });
+      target.dispatchEvent(event);
+    },
+    { droppedUrl: url, x: box.x + 10, y: box.y + box.height / 2 },
+  );
+};
+
 const fetchExportHtml = async (uiUrl: string, cookie: string, artifactId: string): Promise<string> => {
   const response = await fetch(`${uiUrl}/api/artifacts/${artifactId}/export?format=html`, {
     headers: { cookie },
@@ -654,6 +678,33 @@ test(
         await waitDraft(database, artifactId, (state) => {
           assert.equal(imagesOf(state).length, beforeDrop + 1);
         });
+
+        const droppedUrl = "https://images.example.test/drop.png";
+        const urlDropBodies: Array<Record<string, unknown>> = [];
+        await page.route("**/assets/from-url", async (route) => {
+          urlDropBodies.push(JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>);
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ id: firstSha, sha256: firstSha, contentType: "image/png", sizeBytes: PNG_A.length }),
+          });
+        });
+        const beforeUrlDropState = await waitDraft(database, artifactId, () => undefined);
+        const beforeUrlDropIds = new Set(imagesOf(beforeUrlDropState).map((node) => node.attrs.nodeId));
+        await dispatchUrlDrop(page, `[data-node-id="${ids.final}"]`, droppedUrl);
+        const afterUrlDrop = await waitDraft(database, artifactId, (state) => {
+          const added = imagesOf(state).filter((node) => !beforeUrlDropIds.has(node.attrs.nodeId));
+          assert.equal(added.length, 1);
+          assert.equal(added[0]?.attrs.sha256, firstSha);
+        });
+        assert.ok(afterUrlDrop);
+        assert.deepEqual(urlDropBodies, [{ url: droppedUrl }]);
+        const urlDropCount = imagesOf(afterUrlDrop).length;
+        await dispatchUrlDrop(page, `[data-node-id="${ids.final}"]`, "javascript:alert(1)");
+        await page.waitForTimeout(300);
+        assert.equal(urlDropBodies.length, 1, "an unsafe dropped URL never reaches the import API");
+        assert.equal(imagesOf(await waitDraft(database, artifactId, () => undefined)).length, urlDropCount);
+        await page.unroute("**/assets/from-url");
 
         await page.locator(`[data-node-id="${ids.final}"]`).click();
         await page.getByRole("button", { name: "Image", exact: true }).click();
