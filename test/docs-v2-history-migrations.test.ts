@@ -70,7 +70,9 @@ test("staged history migrations add a uniquely tagged fixture only when the repo
     const entry = journal.entries.find((candidate) => candidate.tag.includes("docs_v2_history"));
     assert.ok(entry);
     rmSync(join(source, `${entry.tag}.sql`), { force: true });
-    journal.entries = journal.entries.filter((candidate) => candidate.tag !== entry.tag);
+    journal.entries = journal.entries
+      .filter((candidate) => candidate.tag !== entry.tag)
+      .map((candidate, index) => ({ ...candidate, idx: index }));
     writeFileSync(journalPath, JSON.stringify(journal));
 
     first = stageHistoryMigrations(source);

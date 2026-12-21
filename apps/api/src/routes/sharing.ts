@@ -206,7 +206,9 @@ const currentRevisionIdOfTab = async (
     .from(documentTabs)
     .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
     .limit(1);
-  const id = Array.isArray(rows) ? (rows[0] as { currentRevisionId?: string | null } | undefined)?.currentRevisionId : undefined;
+  const id = Array.isArray(rows)
+    ? (rows[0] as { currentRevisionId?: string | null } | undefined)?.currentRevisionId
+    : undefined;
   return typeof id === "string" && id.length > 0 ? id : null;
 };
 
@@ -638,7 +640,8 @@ export function createSharingApp(options: SharingOptions): Hono {
           nextMap[tabId] = currentId;
         }
         updates.pinnedRevisions = nextMap;
-        if (updates.pinnedRevisionId === undefined) updates.pinnedRevisionId = nextMap.main ?? current.pinnedRevisionId ?? null;
+        if (updates.pinnedRevisionId === undefined)
+          updates.pinnedRevisionId = nextMap.main ?? current.pinnedRevisionId ?? null;
       }
     }
     if (Object.keys(updates).length === 0) return c.json({ error: "invalid_request" }, 400);
@@ -917,12 +920,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       : "";
   };
 
-  const deliveryTabsOf = async (
-    link: NormalizedLink,
-    baseHref: string,
-    currentTab: string,
-  ): Promise<DeliveryTab[]> => {
-    if (!rendersInlineMarkdown(link.kind)) return [];
+  const deliveryTabsOf = async (link: NormalizedLink, baseHref: string, currentTab: string): Promise<DeliveryTab[]> => {
+    if (!rendersInlineMarkdown(link.kind) || link.allowedTabs.length <= 1) return [];
     let rows: { tabId: string; name: string }[] = [];
     try {
       rows = (await documents.readTabs?.(link.artifactId)) ?? [];
@@ -930,15 +929,14 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       rows = [];
     }
     const names = new Map(rows.map((row) => [row.tabId, row.name] as const));
-    if (names.size === 0) return [];
     const separator = baseHref.includes("?") ? "&" : "?";
     const tabs: DeliveryTab[] = [];
     for (const tabId of link.allowedTabs) {
-      const name = names.get(tabId);
+      const name = names.get(tabId) ?? (tabId === MAIN_TAB_ID ? "Main" : undefined);
       if (name === undefined) continue;
       tabs.push({
         tabId,
-        name,
+        name: name.trim() === "" ? (tabId === MAIN_TAB_ID ? "Main" : tabId) : name,
         href: `${baseHref}${separator}tab=${encodeURIComponent(tabId)}`,
         current: tabId === currentTab,
       });
@@ -1301,6 +1299,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     let link: NormalizedLink | null = null;
     if (linkId !== undefined && linkId !== "") {
       if (!UUID_RE.test(linkId)) return missing();
+      if (!(await ownedArtifactOf(db, artifactId, ownerId))) return missing();
       const row = await readPublicLinkRowById(db, linkId);
       const resolved = row === undefined ? null : normalizedLinkOf(row);
       if (resolved === null || resolved.artifactId !== artifactId || resolved.state !== "live") return missing();
@@ -1349,9 +1348,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       const downloads = c.req.query("downloads") === "1";
       const showGeneration = c.req.query("showGeneration") !== "0";
       const mainRevision =
-        artifact.currentRevisionId === null
-          ? undefined
-          : await revisionRow(db, artifactId, artifact.currentRevisionId);
+        artifact.currentRevisionId === null ? undefined : await revisionRow(db, artifactId, artifact.currentRevisionId);
       let pinnedRevisions: Record<string, string> | null = null;
       let pinnedRevisionId: string | null = null;
       let pinnedTitle: string | null = null;
@@ -1444,7 +1441,11 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       revisionNumber: result.revisionNumber,
       sha256: result.sha256,
     };
-    const request = { kind: "public", token: "preview", showComments: commentsShown ? link.showComments : false } as const;
+    const request = {
+      kind: "public",
+      token: "preview",
+      showComments: commentsShown ? link.showComments : false,
+    } as const;
     const navTabs = await deliveryTabsOf(link, baseHref, tabId);
     const preparation = {
       db,

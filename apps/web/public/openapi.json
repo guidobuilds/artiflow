@@ -8662,6 +8662,12 @@
                     "null"
                   ]
                 },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "showComments": {
                   "type": "boolean"
                 },
@@ -8684,6 +8690,12 @@
                   ]
                 },
                 "pinnedPublishedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pinnedTitle": {
                   "type": [
                     "string",
                     "null"
@@ -8742,6 +8754,17 @@
       "CreateLinkRequest": {
         "type": "object",
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pinnedRevisionId": {
             "anyOf": [
               {
@@ -8803,6 +8826,12 @@
           },
           "token": {
             "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "showComments": {
             "type": "boolean"

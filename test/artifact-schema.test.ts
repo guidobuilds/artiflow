@@ -145,6 +145,7 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["tokenHash", true],
       ["revokedAt", false],
       ["rotatedFromId", false],
+      ["name", false],
       ["showComments", true],
       ["pinnedRevisionId", false],
       ["tabs", false],

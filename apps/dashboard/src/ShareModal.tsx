@@ -195,16 +195,23 @@ export function ShareContent({
     enabled: tabsOffered,
   });
   const revisions = revisionQuery.data?.ok === true ? revisionQuery.data.value : [];
+  const listedTabs = tabsQuery.data?.ok === true ? tabsQuery.data.value.tabs : [];
   const knownTabs =
-    tabsQuery.data?.ok === true ? tabsQuery.data.value.tabs : [{ tabId: "main", name: "Main", currentRevisionId: null }];
+    listedTabs.length === 0
+      ? [{ tabId: "main", name: "Main", position: 0, publishedSeq: 0, currentRevisionId: null }]
+      : listedTabs.some((tab) => tab.tabId === "main")
+        ? [...listedTabs].sort((left, right) => left.position - right.position || left.tabId.localeCompare(right.tabId))
+        : [
+            { tabId: "main", name: "Main", position: 0, publishedSeq: 0, currentRevisionId: null },
+            ...listedTabs.map((tab) => ({ ...tab, position: tab.position + 1 })),
+          ];
   const knownTabIds = knownTabs.map((tab) => tab.tabId);
   const tabNameOf = (tabId: string): string => {
     const found = knownTabs.find((tab) => tab.tabId === tabId);
     if (found !== undefined) return found.name.trim() === "" ? (tabId === "main" ? "Main" : tabId) : found.name;
     return tabId === "main" ? "Main" : tabId;
   };
-  const initialTabId =
-    currentTabId ?? (typeof window === "undefined" ? "main" : tabFromSearch(window.location.search));
+  const initialTabId = currentTabId ?? (typeof window === "undefined" ? "main" : tabFromSearch(window.location.search));
   const shares = shareRows(shareQuery.data);
   const links = shareRows(linkQuery.data);
   const [email, setEmail] = useState("");
@@ -250,8 +257,13 @@ export function ShareContent({
     const valid = allowedNewTabs.filter((tabId) => tabId === "main" || knownTabIds.includes(tabId));
     return valid.length === 0 ? ["main"] : valid;
   })();
-  const tabsOfLink = (link: PublicLinkRow): string[] | null =>
-    Array.isArray(link.tabs) ? link.tabs : null;
+  const tabsOfLink = (link: PublicLinkRow): string[] | null => (Array.isArray(link.tabs) ? link.tabs : null);
+  const isPinned = (link: PublicLinkRow): boolean =>
+    link.pinnedRevisionId !== null ||
+    link.pinnedRevisionNumber !== null ||
+    (link.pinnedRevisions != null && Object.keys(link.pinnedRevisions).length > 0);
+  const pinnedLabel = (link: PublicLinkRow): string =>
+    link.pinnedRevisionNumber === null ? "Pinned" : `Pinned v${link.pinnedRevisionNumber}`;
   const deliveryLabel = (link: PublicLinkRow): string => {
     if (typeof link.name === "string" && link.name.trim() !== "") return link.name.trim();
     const linkTabs = tabsOfLink(link);
@@ -543,7 +555,9 @@ export function ShareContent({
 
   const previewActiveDelivery = () => {
     if (!activeLink) return;
-    setPreviewSrc(`/api/artifacts/${encodeURIComponent(artifactId)}/delivery-preview?linkId=${encodeURIComponent(activeLink.id)}`);
+    setPreviewSrc(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/delivery-preview?linkId=${encodeURIComponent(activeLink.id)}`,
+    );
   };
 
   const selectedEditTabs = (() => {
@@ -791,9 +805,7 @@ export function ShareContent({
               }}
             >
               <span className="min-w-0 truncate">{deliveryLabel(link)}</span>
-              <span className="flex-none text-[12px] text-fg-muted">
-                {link.pinnedRevisionNumber === null ? "Live" : `Pinned v${link.pinnedRevisionNumber}`}
-              </span>
+              <span className="flex-none text-[12px] text-fg-muted">{isPinned(link) ? pinnedLabel(link) : "Live"}</span>
             </button>
           ))}
         </div>
@@ -844,9 +856,11 @@ export function ShareContent({
             <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
               <p className="m-0 text-[12.5px] text-fg-muted">
                 Tabs: {tabsSummary(activeLink)} ·{" "}
-                {activeLink.pinnedRevisionNumber === null
-                  ? "Live link"
-                  : `Pinned to version ${activeLink.pinnedRevisionNumber}`}
+                {isPinned(activeLink)
+                  ? activeLink.pinnedRevisionNumber === null
+                    ? "Pinned version"
+                    : `Pinned to version ${activeLink.pinnedRevisionNumber}`
+                  : "Live link"}
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <button
@@ -1096,7 +1110,7 @@ export function ShareContent({
             </fieldset>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
-            {activeLink.pinnedRevisionNumber === null ? (
+            {!isPinned(activeLink) ? (
               <ArtifactWindowButton className={sizes.h} onClick={pinCurrentSelection} disabled={busy === "link"}>
                 Use a pinned version
               </ArtifactWindowButton>
@@ -1196,7 +1210,8 @@ export function ShareContent({
           <iframe
             title="Recipient preview"
             src={previewSrc}
-            sandbox="allow-same-origin allow-scripts"
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
             className="h-[420px] max-h-[60vh] w-full min-w-0 rounded-[8px] border border-line bg-bg"
           />
         </section>
@@ -1207,9 +1222,11 @@ export function ShareContent({
           {publicOn && activeLink ? (
             <>
               <p className="m-0 text-[13px] text-fg-muted">
-                {activeLink.pinnedRevisionNumber === null
+                {!isPinned(activeLink)
                   ? "This link follows the latest publication."
-                  : `This link stays on version ${activeLink.pinnedRevisionNumber}; newer publications do not change it.`}
+                  : activeLink.pinnedRevisionNumber === null
+                    ? "This link stays on its pinned version; newer publications do not change it."
+                    : `This link stays on version ${activeLink.pinnedRevisionNumber}; newer publications do not change it.`}
               </p>
               {renewOpen ? (
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -1325,12 +1342,7 @@ export function ShareWindow({
       shouldReturnFocus={shouldReturnFocus}
       outsideIgnoreRef={outsideIgnoreRef}
     >
-      <ShareContent
-        artifactId={artifactId}
-        kind={kind}
-        currentTabId={currentTabId}
-        portalContainer={portalContainer}
-      />
+      <ShareContent artifactId={artifactId} kind={kind} currentTabId={currentTabId} portalContainer={portalContainer} />
     </ArtifactPopover>
   );
 }

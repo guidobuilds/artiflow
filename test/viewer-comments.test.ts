@@ -405,7 +405,7 @@ test("the share dialog offers the show-comments option and persists it with the 
     "a kind that renders a scene never offers the flag",
   );
   assert.match(modal, /\{publicOn && activeLink && commentsOffered \? \(/, "and the option stays hidden there");
-  assert.match(modal, /import \{ rendersScene \} from "@artiflow\/domain\/kinds";/);
+  assert.match(modal, /import \{[^}]*\brendersScene\b[^}]*\} from "@artiflow\/domain\/kinds";/);
 });
 
 test("the shared page anchors marks with the framed viewer's one coordinate system and reveals the opened thread", () => {

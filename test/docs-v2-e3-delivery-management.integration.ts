@@ -289,7 +289,10 @@ test(
     const rows = listed.json?.links as Record<string, unknown>[];
     assert.equal(rows.length, 2, "multiple deliveries coexist");
     assert.deepEqual(rows.map((row) => row.name).sort(), ["Client proposal", "Technical team"]);
-    assert.equal(rows.every((row) => row.downloads === false), true);
+    assert.equal(
+      rows.every((row) => row.downloads === false),
+      true,
+    );
 
     const unknownTab = await read(
       `/api/artifacts/${artifactId}/links`,
@@ -354,6 +357,34 @@ test(
     assert.equal(secondNotas.text.includes("Main public paragraph."), false);
     assert.match(secondNotas.text, /aria-current="page"[^>]*>Notas</);
 
+    const notasRevisionId = saved.value.revisionId;
+    assert.equal(typeof notasRevisionId, "string");
+    const pinnedNotas = await createLink(artifactId, {
+      name: "Notas only",
+      tabs: ["notas"],
+      pinnedRevisions: { notas: notasRevisionId as string },
+    });
+    assert.equal(pinnedNotas.json.pinnedRevisionId, null);
+    const pinnedNotasPage = await read(`/share/${pinnedNotas.token}`);
+    assert.equal(pinnedNotasPage.status, 200);
+    assert.equal(pinnedNotasPage.text.includes("Pinned to version"), true);
+    assert.equal(pinnedNotasPage.text.includes("Notas secret paragraph."), true);
+    assert.equal(pinnedNotasPage.text.includes("Main public paragraph."), false);
+    const pinnedNotasPreview = await read(
+      `/api/artifacts/${artifactId}/delivery-preview?linkId=${pinnedNotas.id}`,
+      {},
+      owner.cookie,
+    );
+    assert.equal(pinnedNotasPreview.status, 200);
+    assert.equal(pinnedNotasPreview.text.includes("Pinned to version"), true);
+    assert.equal(pinnedNotasPreview.text.includes("Notas secret paragraph."), true);
+    assert.equal(pinnedNotasPreview.text.includes("Main public paragraph."), false);
+
+    const beforePreviews = await read(`/api/artifacts/${artifactId}/links`, {}, owner.cookie);
+    assert.equal(beforePreviews.status, 200);
+    const beforePreviewRows = beforePreviews.json?.links;
+    assert.equal(Array.isArray(beforePreviewRows), true);
+    const beforePreviewCount = Array.isArray(beforePreviewRows) ? beforePreviewRows.length : -1;
     const previewLive = await read(
       `/api/artifacts/${artifactId}/delivery-preview?tabs=main&mode=live`,
       {},
@@ -382,20 +413,36 @@ test(
     assert.equal(previewBoth.text.includes("NUEVO-TAB-SECRET"), false);
     const previewNoAuth = await read(`/api/artifacts/${artifactId}/delivery-preview?tabs=main`);
     assert.equal(previewNoAuth.status, 401);
-    const previewOther = await read(
-      `/api/artifacts/${artifactId}/delivery-preview?tabs=main`,
+    const previewOther = await read(`/api/artifacts/${artifactId}/delivery-preview?tabs=main`, {}, other.cookie);
+    assert.equal(previewOther.status, 404, "preview is reserved to the owner");
+    const previewOtherLink = await read(
+      `/api/artifacts/${artifactId}/delivery-preview?linkId=${first.id}`,
       {},
       other.cookie,
     );
-    assert.equal(previewOther.status, 404, "preview is reserved to the owner");
+    assert.equal(previewOtherLink.status, 404, "link preview is also reserved to the owner");
     const unknownPreview = await read(
-      `/api/artifacts/${artifactId}/delivery-preview?tabs=main,nuevo`,
+      `/api/artifacts/${artifactId}/delivery-preview?tabs=main,missing`,
       {},
       owner.cookie,
     );
     assert.equal(unknownPreview.status, 400);
+    const explicitNewPreview = await read(
+      `/api/artifacts/${artifactId}/delivery-preview?tabs=main,nuevo`,
+      {},
+      owner.cookie,
+    );
+    assert.equal(explicitNewPreview.status, 200);
+    assert.equal(explicitNewPreview.text.includes("NUEVO-TAB-SECRET"), false, "live preview omits pending notes");
     const afterPreviews = await read(`/api/artifacts/${artifactId}/links`, {}, owner.cookie);
-    assert.equal((afterPreviews.json?.links as unknown[]).length, 2, "preview never creates a link");
+    assert.equal(afterPreviews.status, 200);
+    const afterPreviewsLinks = afterPreviews.json?.links;
+    assert.equal(Array.isArray(afterPreviewsLinks), true);
+    assert.equal(
+      Array.isArray(afterPreviewsLinks) ? afterPreviewsLinks.length : -1,
+      beforePreviewCount,
+      "preview never creates a link",
+    );
 
     const pinned = await createLink(artifactId, {
       name: "Frozen invoice",
@@ -568,9 +615,18 @@ test(
       owner.cookie,
     );
     assert.equal(bothPreview.status, 200);
-    assert.equal(bothPreview.text.includes('share-tabs'), true);
-    assert.equal(bothPreview.text.includes('tab=notas'), true);
-    assert.equal((await read(`/api/artifacts/${artifactId}/delivery-preview?tabs=main,notas&mode=live&tab=notas`, {}, owner.cookie)).text.includes("SECRET-NOTAS-TARGET"), true);
+    assert.equal(bothPreview.text.includes("share-tabs"), true);
+    assert.equal(bothPreview.text.includes("tab=notas"), true);
+    assert.equal(
+      (
+        await read(
+          `/api/artifacts/${artifactId}/delivery-preview?tabs=main,notas&mode=live&tab=notas`,
+          {},
+          owner.cookie,
+        )
+      ).text.includes("SECRET-NOTAS-TARGET"),
+      true,
+    );
 
     const pinned = await createLink(artifactId, {
       name: "V2 pinned",

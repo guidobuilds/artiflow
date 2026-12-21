@@ -1054,8 +1054,7 @@ export async function publicRenderOptionsOf(
     for (const digest of docV2AssetDigests(result.doc)) assets.add(digest);
   }
   const base = hrefs.baseHref ?? `/share/${encodeURIComponent(token)}`;
-  const tabHref = (owner: string): string =>
-    `${base}${base.includes("?") ? "&" : "?"}tab=${encodeURIComponent(owner)}`;
+  const tabHref = (owner: string): string => `${base}${base.includes("?") ? "&" : "?"}tab=${encodeURIComponent(owner)}`;
   return {
     resolveImage: (image) => {
       if (!assets.has(image.sha256)) return { kind: "unavailable" };
@@ -1068,8 +1067,7 @@ export async function publicRenderOptionsOf(
     resolveInternalRef: (ref) => {
       const owner = nodeOwner.get(ref.targetNodeId);
       if (owner === undefined) return { kind: "out-of-scope" };
-      const href =
-        owner === selectedTab ? `#${ref.targetNodeId}` : `${tabHref(owner)}#${ref.targetNodeId}`;
+      const href = owner === selectedTab ? `#${ref.targetNodeId}` : `${tabHref(owner)}#${ref.targetNodeId}`;
       return { kind: "link", href };
     },
     resolveLink: (linkRef) => {
