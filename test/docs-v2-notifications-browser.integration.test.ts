@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import net from "node:net";
+import net, { type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import type { Socket } from "node:net";
 
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Locator } from "playwright-core";
 
 import { createApiApp } from "../apps/api/src/app.ts";
 import { createAuthHolder } from "../apps/api/src/auth-holder.ts";
@@ -156,17 +155,47 @@ const startHarness = async (): Promise<Harness> => {
 const signIn = (harness: Harness, account: TrustedAccount): Promise<string> =>
   signInTrustedAccount(harness.apiUrl, harness.uiUrl, { email: account.email, password: account.password });
 
-const seedArtifact = async (pool: Pool, ownerId: string): Promise<string> => {
+const seedArtifact = async (pool: Pool, ownerId: string, title = "D6 Browser Doc"): Promise<string> => {
   const artifactId = randomUUID();
-  await pool.query(
-    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D6 Browser Doc', 'markdown')`,
-    [artifactId, ownerId],
-  );
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+    artifactId,
+    ownerId,
+    title,
+  ]);
   return artifactId;
 };
 
-const openShell = async (browser: Browser, origin: string, cookie: string) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const hitTestOf = (locator: Locator) =>
+  locator.evaluate((element) => {
+    type Rect = { left: number; top: number; width: number; height: number };
+    type HitElement = { tagName: string; textContent: string | null };
+    const dom = globalThis as unknown as {
+      document: { elementFromPoint(x: number, y: number): HitElement | null };
+      innerWidth: number;
+      innerHeight: number;
+    };
+    const target = element as unknown as { getBoundingClientRect(): Rect; contains(node: unknown): boolean };
+    const rect = target.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const hit = dom.document.elementFromPoint(x, y);
+    return {
+      x,
+      y,
+      hit: hit === (element as unknown) || (hit !== null && target.contains(hit)),
+      hitTag: hit?.tagName ?? null,
+      hitText: (hit?.textContent ?? "").trim().slice(0, 60),
+      inViewport: x >= 0 && y >= 0 && x <= dom.innerWidth && y <= dom.innerHeight,
+    };
+  });
+
+const openShell = async (
+  browser: Browser,
+  origin: string,
+  cookie: string,
+  viewport: { width: number; height: number } = { width: 1280, height: 900 },
+) => {
+  const context = await browser.newContext({ viewport });
   const separator = cookie.indexOf("=");
   await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }]);
   const page = await context.newPage();
@@ -279,6 +308,109 @@ test(
       } finally {
         await ownerShell.context.close();
         await anaShell.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "D6 browser regression: notification actions receive pointer events over the library at 1440x757 and on mobile",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch({ args: ["--remote-debugging-port=0"] });
+    try {
+      const owner = await seedTrustedAccount(harness.database, { name: "D6 Stacking Owner" });
+      const ana = await seedTrustedAccount(harness.database, { name: "D6 Stacking Ana" });
+      const ownerCookie = await signIn(harness, owner);
+      const artifactId = await seedArtifact(harness.database.pool, owner.userId, "D6 Stacking Doc");
+      for (let index = 0; index < 16; index += 1) {
+        await seedArtifact(harness.database.pool, owner.userId, `D6 Stacking filler ${index + 1}`);
+      }
+      const recordMention = async (rootId: string) =>
+        recordDocV2Notifications(
+          harness.database.db,
+          commentNotificationDrafts({
+            artifactId,
+            actorId: ana.userId,
+            surface: "web",
+            rootCommentId: rootId,
+            commentId: rootId,
+            mentionIds: [owner.userId],
+            assigneeId: owner.userId,
+          }),
+        );
+      await recordMention(randomUUID());
+
+      const desktop = await openShell(browser, harness.uiUrl, ownerCookie, { width: 1440, height: 757 });
+      try {
+        const notifications = desktop.page.getByRole("button", { name: "Notifications", exact: true });
+        await notifications.waitFor({ state: "visible", timeout: 30_000 });
+        await desktop.page.locator('[data-unread-count="2"]').waitFor({ state: "visible", timeout: 10_000 });
+        await notifications.click();
+        const panel = desktop.page.getByRole("dialog", { name: "Notifications" });
+        await panel.waitFor({ state: "visible", timeout: 10_000 });
+        await panel.locator("[data-notification-group]").first().waitFor({ state: "visible", timeout: 10_000 });
+        const markAll = panel.getByRole("button", { name: "Mark all as read", exact: true });
+        const close = panel.getByRole("button", { name: "Close notifications", exact: true });
+        const markHit = await hitTestOf(markAll);
+        assert.equal(markHit.inViewport, true, JSON.stringify(markHit));
+        assert.equal(markHit.hit, true, `Mark all as read is covered at 1440x757: ${JSON.stringify(markHit)}`);
+        const closeHit = await hitTestOf(close);
+        assert.equal(closeHit.inViewport, true, JSON.stringify(closeHit));
+        assert.equal(closeHit.hit, true, `Close is covered at 1440x757: ${JSON.stringify(closeHit)}`);
+
+        await desktop.page.mouse.click(markHit.x, markHit.y);
+        await desktop.page.locator('[data-unread-count="0"]').waitFor({ state: "visible", timeout: 10_000 });
+        await panel.getByText("2 events · Read", { exact: true }).waitFor({ state: "visible", timeout: 10_000 });
+
+        const closeAgainHit = await hitTestOf(close);
+        assert.equal(closeAgainHit.hit, true, JSON.stringify(closeAgainHit));
+        await desktop.page.mouse.click(closeAgainHit.x, closeAgainHit.y);
+        await panel.waitFor({ state: "hidden", timeout: 10_000 });
+
+        await notifications.click();
+        await panel.waitFor({ state: "visible", timeout: 10_000 });
+        await desktop.page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden", timeout: 10_000 });
+      } finally {
+        await desktop.context.close();
+      }
+
+      await recordMention(randomUUID());
+      const mobile = await openShell(browser, harness.uiUrl, ownerCookie, { width: 390, height: 844 });
+      try {
+        const notifications = mobile.page.getByRole("button", { name: "Notifications", exact: true });
+        await notifications.waitFor({ state: "visible", timeout: 30_000 });
+        await mobile.page.locator('[data-unread-count="2"]').waitFor({ state: "visible", timeout: 10_000 });
+        await notifications.click();
+        const panel = mobile.page.getByRole("dialog", { name: "Notifications" });
+        await panel.waitFor({ state: "visible", timeout: 10_000 });
+        await panel.locator("[data-notification-group]").first().waitFor({ state: "visible", timeout: 10_000 });
+        const markAll = panel.getByRole("button", { name: "Mark all as read", exact: true });
+        const close = panel.getByRole("button", { name: "Close notifications", exact: true });
+        const markHit = await hitTestOf(markAll);
+        assert.equal(markHit.inViewport, true, JSON.stringify(markHit));
+        assert.equal(markHit.hit, true, `Mark all as read is covered on mobile: ${JSON.stringify(markHit)}`);
+        const closeHit = await hitTestOf(close);
+        assert.equal(closeHit.inViewport, true, JSON.stringify(closeHit));
+        assert.equal(closeHit.hit, true, `Close is covered on mobile: ${JSON.stringify(closeHit)}`);
+        await mobile.page.mouse.click(markHit.x, markHit.y);
+        await mobile.page.locator('[data-unread-count="0"]').waitFor({ state: "visible", timeout: 10_000 });
+        await panel
+          .locator("[data-notification-group]")
+          .first()
+          .getByText("2 events · Read", { exact: true })
+          .waitFor({ state: "visible", timeout: 10_000 });
+        const closeAgainHit = await hitTestOf(close);
+        assert.equal(closeAgainHit.hit, true, JSON.stringify(closeAgainHit));
+        await mobile.page.mouse.click(closeAgainHit.x, closeAgainHit.y);
+        await panel.waitFor({ state: "hidden", timeout: 10_000 });
+      } finally {
+        await mobile.context.close();
       }
     } finally {
       await browser.close();

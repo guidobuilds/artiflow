@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -95,75 +96,80 @@ export function NotificationsMenu() {
           </span>
         ) : null}
       </button>
-      {open ? (
-        <div
-          id={panelId}
-          role="dialog"
-          aria-label="Notifications"
-          data-notifications-panel=""
-          className="fixed right-4 bottom-4 z-50 grid max-h-[70dvh] w-[min(380px,calc(100vw-24px))] gap-2 overflow-y-auto rounded-xl border border-line-strong bg-bg-raised p-3 text-fg shadow-bar"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <strong className="text-[13px] font-medium">Notifications</strong>
-            <span className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void runMark({ all: true })}
-                disabled={busy || unreadCount === 0}
-                className={SMALL_BUTTON}
+      {open
+        ? createPortal(
+            <div className="scope-side contents">
+              <div
+                id={panelId}
+                role="dialog"
+                aria-label="Notifications"
+                data-notifications-panel=""
+                className="fixed right-4 bottom-4 z-50 grid max-h-[70dvh] w-[min(380px,calc(100vw-24px))] gap-2 overflow-y-auto rounded-xl border border-line-strong bg-bg-raised p-3 text-fg shadow-bar"
               >
-                Mark all as read
-              </button>
-              <button type="button" aria-label="Close notifications" onClick={close} className={SMALL_BUTTON}>
-                Close
-              </button>
-            </span>
-          </div>
-          {error ? (
-            <p role="status" className="m-0 text-[12.5px] text-fg-muted">
-              Notifications are unavailable right now.
-            </p>
-          ) : null}
-          {list === null ? (
-            <p className="m-0 text-[12.5px] text-fg-muted">Loading notifications…</p>
-          ) : list.groups.length === 0 ? (
-            <p className="m-0 text-[12.5px] text-fg-muted">No notifications yet.</p>
-          ) : (
-            <ul className="m-0 grid list-none gap-1.5 p-0">
-              {list.groups.map((group) => (
-                <li
-                  key={group.groupKey}
-                  data-notification-group={group.groupKey}
-                  data-unread={group.unreadCount > 0 ? "true" : "false"}
-                  className="grid gap-1 rounded-md border border-line px-2.5 py-2"
-                >
-                  <a
-                    href={`/edit/${group.artifactId}`}
-                    className="text-[13px] font-medium text-fg no-underline hover:underline"
-                  >
-                    {group.artifactTitle === "" ? "Untitled" : group.artifactTitle}
-                  </a>
-                  <p className="m-0 text-[12.5px] text-fg-muted">{notificationGroupSummary(group)}</p>
-                  <p className="m-0 text-[11.5px] text-fg-subtle">
-                    {group.count > 1 ? `${group.count} events · ` : ""}
-                    {group.unreadCount > 0 ? `${group.unreadCount} unread` : "Read"}
-                  </p>
-                  {group.unreadCount > 0 ? (
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-[13px] font-medium">Notifications</strong>
+                  <span className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => markGroup(group)}
-                      disabled={busy}
-                      className={`${SMALL_BUTTON} justify-self-start`}
+                      onClick={() => void runMark({ all: true })}
+                      disabled={busy || unreadCount === 0}
+                      className={SMALL_BUTTON}
                     >
-                      Mark as read
+                      Mark all as read
                     </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
+                    <button type="button" aria-label="Close notifications" onClick={close} className={SMALL_BUTTON}>
+                      Close
+                    </button>
+                  </span>
+                </div>
+                {error ? (
+                  <p role="status" className="m-0 text-[12.5px] text-fg-muted">
+                    Notifications are unavailable right now.
+                  </p>
+                ) : null}
+                {list === null ? (
+                  <p className="m-0 text-[12.5px] text-fg-muted">Loading notifications…</p>
+                ) : list.groups.length === 0 ? (
+                  <p className="m-0 text-[12.5px] text-fg-muted">No notifications yet.</p>
+                ) : (
+                  <ul className="m-0 grid list-none gap-1.5 p-0">
+                    {list.groups.map((group) => (
+                      <li
+                        key={group.groupKey}
+                        data-notification-group={group.groupKey}
+                        data-unread={group.unreadCount > 0 ? "true" : "false"}
+                        className="grid gap-1 rounded-md border border-line px-2.5 py-2"
+                      >
+                        <a
+                          href={`/edit/${group.artifactId}`}
+                          className="text-[13px] font-medium text-fg no-underline hover:underline"
+                        >
+                          {group.artifactTitle === "" ? "Untitled" : group.artifactTitle}
+                        </a>
+                        <p className="m-0 text-[12.5px] text-fg-muted">{notificationGroupSummary(group)}</p>
+                        <p className="m-0 text-[11.5px] text-fg-subtle">
+                          {group.count > 1 ? `${group.count} events · ` : ""}
+                          {group.unreadCount > 0 ? `${group.unreadCount} unread` : "Read"}
+                        </p>
+                        {group.unreadCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => markGroup(group)}
+                            disabled={busy}
+                            className={`${SMALL_BUTTON} justify-self-start`}
+                          >
+                            Mark as read
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
