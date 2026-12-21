@@ -280,7 +280,7 @@ test(
             const entries = (listedAutomatic.value as { entries: { versionId: string }[] }).entries;
             assert.deepEqual(
               entries.map((entry) => entry.versionId),
-              [...editIds.slice(2)].reverse(),
+              editIds.slice(2).reverse(),
               "history lists retained automatic versions newest first",
             );
           }

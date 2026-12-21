@@ -37,7 +37,6 @@ test("staged history migrations follow a re-chained/renamed integration migratio
     const renamed = entry.tag.replace(/^\d+_/, "0043_");
     renameSync(join(source, `${entry.tag}.sql`), join(source, `${renamed}.sql`));
     entry.tag = renamed;
-    // Simulate the integration train inserting earlier migrations before this one.
     journal.entries = journal.entries.map((candidate, index) => ({ ...candidate, idx: index }));
     writeFileSync(journalPath, JSON.stringify(journal));
 
