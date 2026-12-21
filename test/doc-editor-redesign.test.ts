@@ -481,3 +481,83 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
   assert.match(history, /Use at most 120 characters\./);
   assert.match(UI, /The PDF could not be created\. Retry/);
 });
+
+test("the mobile toolbar scrolls with accessible controls and keeps every action", () => {
+  assert.match(UI, /className="doc-toolbar doc-toolbar-pill"/);
+  assert.match(UI, /className="doc-toolbar-scroll"/);
+  assert.match(UI, /aria-label="Show earlier formatting"/);
+  assert.match(UI, /aria-label="Show more formatting"/);
+  assert.match(UI, /scrollBy\(\{ left: direction \* amount, behavior: reduced \? "auto" : "smooth" \}\)/);
+  assert.match(UI, /keepToolbarControlVisible/);
+  assert.match(UI, /onFocus=\{keepToolbarControlVisible\}/);
+  assert.match(UI, /new ResizeObserver\(onChange\)/);
+  assert.match(UI, /new MutationObserver\(onChange\)/);
+  assert.match(CSS, /\.doc-toolbar\.doc-toolbar-pill \{[\s\S]*overflow: visible;/);
+  assert.match(CSS, /\.doc-toolbar-scroll \{[\s\S]*overflow-x: auto;[\s\S]*scrollbar-width: none;/);
+  assert.match(CSS, /\.doc-toolbar-pill \.doc-toolbar-nav \{[\s\S]*cursor: pointer;/);
+  for (const label of [
+    'label="Undo"',
+    'label="Redo"',
+    'label="Text style"',
+    'label="Bold"',
+    'label="Italic"',
+    'label="Underline"',
+    'label="More text formatting"',
+    'label="Alignment"',
+    'label="Lists and indentation"',
+    "<DocInsertMenu",
+  ]) {
+    assert.ok(UI.includes(label), `toolbar keeps ${label}`);
+  }
+});
+
+test("the outline follows the live width threshold unless the reader chose explicitly", () => {
+  assert.match(PAGE, /const outlineExplicitRef = useRef\(false\);/);
+  assert.match(PAGE, /window\.matchMedia\("\(min-width: 1280px\)"\)/);
+  assert.match(PAGE, /if \(outlineExplicitRef\.current\) return;\s*setOutlineOpen\(event\.matches\);/);
+  assert.match(PAGE, /const closeOutline = useCallback\(\(\): void => \{\s*outlineExplicitRef\.current = true;/);
+  assert.match(PAGE, /const openOutline = useCallback\(\(\): void => \{\s*outlineExplicitRef\.current = true;/);
+  assert.match(PAGE, /onClick=\{openOutline\}/);
+});
+
+test("the mobile agent pill reserves its own strip instead of covering the document", () => {
+  const presence = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
+  assert.match(presence, /onVisibleChange\?\.\(pillVisible\)/);
+  assert.match(presence, /onVisibleChange\?\.\(false\)/);
+  assert.match(PAGE, /const \[agentPillVisible, setAgentPillVisible\] = useState\(false\)/);
+  assert.match(PAGE, /onVisibleChange=\{setAgentPillVisible\}/);
+  assert.match(PAGE, /doc-agent-active/);
+  assert.match(CSS, /\.doc-editor-shell\.doc-agent-active \.doc-editor-workspace \{[\s\S]*padding-bottom: 116px;/);
+  assert.match(CSS, /\.doc-editor-shell\.doc-agent-active \.doc-agent-pill \{[\s\S]*bottom: 68px;/);
+});
+
+test("notices and block errors stay friendly and the remaining inventory copy is present", () => {
+  for (const exposure of [
+    "could not be applied (${",
+    "cannot be represented in the structured document (${",
+    "The section could not be moved (${",
+    "The table could not be pasted (${",
+    "Protection could not be updated (${",
+    "The image could not be inserted (${",
+    "Publish failed (${",
+  ]) {
+    assert.equal(PAGE.includes(exposure), false, `page must not expose ${exposure}`);
+  }
+  assert.equal(PAGE.includes("(${reason})"), false);
+  assert.match(PAGE, /unknown_column: "The formula references an unknown column\."/);
+  assert.match(PAGE, /selection_missing: "Select another cell first\."/);
+  assert.match(PAGE, /return messages\[reason\] \?\? "The change could not be applied\.";/);
+  const image = read("../apps/dashboard/src/document/doc-image-ui.tsx");
+  assert.equal(image.includes("Image upload failed (${"), false);
+  assert.equal(image.includes("could not be saved (${"), false);
+  assert.match(image, /That image could not be used\. Try PNG, JPEG, WebP or GIF\./);
+  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  assert.equal(history.includes("Could not restore that version (${code})"), false);
+  assert.match(history, /return "Could not restore that version\.";/);
+  const share = read("../apps/dashboard/src/ShareModal.tsx");
+  assert.match(share, /Only people you invite can open it\./);
+  const specialized = read("../apps/dashboard/src/document/doc-specialized-ui.ts");
+  assert.equal(specialized.includes("Math error (${"), false);
+  assert.match(specialized, /This formula is not complete\./);
+  assert.match(specialized, /This diagram has an error on line \$\{rendered\.error\.line\}\./);
+});
