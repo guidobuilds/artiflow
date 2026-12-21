@@ -138,6 +138,15 @@ export const canWithdrawDocV2Suggestion = (input: {
   input.currentUserId !== null &&
   input.authorId === input.currentUserId;
 
+const requestKeyToken = (value: string): string => {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+};
+
 export const suggestionDecisionErrorText = (code: string): string => {
   if (code === "suggestion_is_not_open") return "That suggestion is no longer open.";
   if (code === "suggestion_diverged")
@@ -507,13 +516,14 @@ export function DocV2Suggestions({
   };
 
   const decideGroup = (group: DocV2SuggestionGroup, verdict: "accept" | "reject"): void => {
+    const groupToken = requestKeyToken(`${group.groupBy}:${group.groupKey}:${group.openSuggestionIds.join(",")}`);
     void runDecision(
       {
         tabId,
         groupBy: group.groupBy,
         groupKey: group.groupKey,
         verdict,
-        idempotencyKey: `sug-ui-${verdict}-${group.groupKey}-${crypto.randomUUID()}`,
+        idempotencyKey: `sug-ui-${verdict}-${group.groupBy}-${groupToken}-${crypto.randomUUID()}`,
       },
       `${verdict}:${group.groupKey}`,
       verdict === "accept" ? "Group accepted and applied atomically." : "Group rejected.",

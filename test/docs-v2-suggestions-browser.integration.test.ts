@@ -24,7 +24,9 @@ import { postgresDocV2Store } from "../apps/api/src/adapters/postgres/doc-v2-sto
 import { createRooms, type Rooms } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, createSessionAuthorizer, type CollabServer } from "../apps/api/src/collab/socket.ts";
 import { wrapDocV2PersistenceMetadata } from "../apps/api/src/domain/documents/doc-v2-tool-transport.ts";
+import { publicApiResource } from "../apps/api/src/oauth.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
+import { createPkce } from "./helpers/oauth.ts";
 import { seedTrustedAccount, signInTrustedAccount, type TrustedAccount } from "./helpers/trusted-accounts.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -379,6 +381,67 @@ const openSuggestions = async (page: Page): Promise<void> => {
 const signIn = async (harness: Harness, account: TrustedAccount): Promise<string> =>
   signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
 
+const earnApiToken = async (harness: Harness, cookie: string): Promise<string> => {
+  const redirectUri = "http://127.0.0.1:5173/oauth/callback";
+  const resource = publicApiResource({ publicOrigin: harness.uiUrl });
+  const request = (path: string, init: RequestInit = {}) =>
+    fetch(`${harness.apiUrl}${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
+  const registration = await request("/api/auth/oauth2/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "D5 suggestions e2e",
+      redirect_uris: [redirectUri],
+      application_type: "native",
+      token_endpoint_auth_method: "none",
+      resources: [resource],
+    }),
+  });
+  if (registration.status !== 201)
+    throw new Error(`registration failed: HTTP ${registration.status} ${await registration.text()}`);
+  const { client_id: clientId } = (await registration.json()) as { client_id: string };
+  const pkce = createPkce();
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope: "artifacts:read artifacts:write",
+    resource,
+    state: randomUUID(),
+    code_challenge: pkce.challenge,
+    code_challenge_method: "S256",
+  });
+  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
+    headers: { cookie },
+    redirect: "manual",
+  });
+  if (authorized.status !== 200) throw new Error(`authorize failed: HTTP ${authorized.status}`);
+  const { url } = (await authorized.json()) as { url: string };
+  const consent = await request("/api/auth/oauth2/consent", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: harness.uiUrl, cookie },
+    body: JSON.stringify({ accept: true, oauth_query: url.slice("/consent?".length) }),
+  });
+  if (consent.status !== 200) throw new Error(`consent failed: HTTP ${consent.status} ${await consent.text()}`);
+  const callback = (await consent.json()) as { url: string };
+  const code = new URL(callback.url).searchParams.get("code") ?? "";
+  assert.ok(code.length > 0);
+  const exchanged = await request("/api/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      code,
+      code_verifier: pkce.verifier,
+      resource,
+    }).toString(),
+  });
+  if (exchanged.status !== 200) throw new Error(`exchange failed: HTTP ${exchanged.status} ${await exchanged.text()}`);
+  return ((await exchanged.json()) as { access_token: string }).access_token;
+};
+
 test(
   "D5 browser flow: two sessions review grouped suggestions, commenter cannot decide, owner accepts atomically, divergence and own withdraw",
   { skip: SKIP_BROWSER, timeout: 240_000 },
@@ -585,6 +648,120 @@ test(
         assert.equal(await suggestionStatus("browser-withdraw"), "withdrawn");
         const afterWithdraw = await draftOf(harness.database, artifactId);
         assert.equal(afterWithdraw.note, "Nota de alcance.");
+
+        await createSuggestionViaSession(commenterPage.page, {
+          artifactId,
+          intervention: "dos palabras",
+          ops: [
+            {
+              op: "replace_range",
+              target: { nodeId: ids.note },
+              start: 0,
+              end: 4,
+              content: [{ type: "text", text: "Otra" }],
+            },
+          ],
+        });
+        await createSuggestionViaSession(commenterPage.page, {
+          artifactId,
+          intervention: "rechazo con espacios",
+          ops: [
+            {
+              op: "replace_range",
+              target: { nodeId: ids.inserted },
+              start: 0,
+              end: 6,
+              content: [{ type: "text", text: "Otro" }],
+            },
+          ],
+        });
+        await ownerPage.page.reload({ waitUntil: "domcontentloaded" });
+        await ownerPage.page.locator(".docv2-editor-shell").waitFor({ state: "visible", timeout: 20_000 });
+        await openSuggestions(ownerPage.page);
+        const spacedPanel = ownerPage.page.locator("[data-doc-v2-suggestions]");
+        await spacedPanel.getByLabel("Group suggestions by").selectOption("intervention");
+        await spacedPanel.getByLabel("Suggestion status").selectOption("open");
+        const spacedAcceptGroup = spacedPanel.locator('[data-suggestion-group="intervention:dos palabras"]');
+        await spacedAcceptGroup.waitFor({ state: "visible", timeout: 10_000 });
+        await spacedAcceptGroup.getByRole("button", { name: "Accept group Intervention dos palabras" }).click();
+        await waitForDraft(harness.database, artifactId, (draft) => draft.note === "Otra de alcance.");
+        assert.equal(await suggestionStatus("dos palabras"), "accepted");
+        const spacedRejectGroup = spacedPanel.locator('[data-suggestion-group="intervention:rechazo con espacios"]');
+        await spacedRejectGroup.waitFor({ state: "visible", timeout: 10_000 });
+        await spacedRejectGroup.getByRole("button", { name: "Reject group Intervention rechazo con espacios" }).click();
+        const rejectedSpacedDeadline = Date.now() + 10_000;
+        while (Date.now() < rejectedSpacedDeadline) {
+          if ((await suggestionStatus("rechazo con espacios")) === "rejected") break;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        assert.equal(await suggestionStatus("rechazo con espacios"), "rejected");
+        const afterSpaced = await draftOf(harness.database, artifactId);
+        assert.equal(afterSpaced.inserted, "Bloque sugerido");
+
+        await createSuggestionViaSession(commenterPage.page, {
+          artifactId,
+          intervention: "browser-http-path",
+          ops: [
+            {
+              op: "replace_range",
+              target: { nodeId: ids.inserted },
+              start: 0,
+              end: 6,
+              content: [{ type: "text", text: "Asunto" }],
+            },
+          ],
+        });
+        const httpSuggestionRows = await harness.database.pool.query<{ id: string }>(
+          `select "id" from "documentV2Suggestions" where "artifactId" = $1 and "intervention" = 'browser-http-path'`,
+          [artifactId],
+        );
+        const httpSuggestionId = httpSuggestionRows.rows[0]?.id;
+        assert.ok(httpSuggestionId);
+        const apiToken = await earnApiToken(harness, ownerCookie);
+        const decidePath = `${harness.apiUrl}/api/v1/artifacts/${artifactId}/doc-v2/suggestions/${httpSuggestionId}/decide`;
+        const decideBody = JSON.stringify({
+          tabId: "main",
+          verdict: "accept",
+          idempotencyKey: "d5-http-path-accept",
+        });
+        const decidedResponse = await fetch(decidePath, {
+          method: "POST",
+          headers: { authorization: `Bearer ${apiToken}`, "content-type": "application/json" },
+          body: decideBody,
+          signal: AbortSignal.timeout(20_000),
+        });
+        const decidedText = await decidedResponse.text();
+        assert.equal(decidedResponse.status, 200, decidedText);
+        const decidedBody = JSON.parse(decidedText) as {
+          verdict: string;
+          replayed: boolean;
+          suggestions: { status: string }[];
+        };
+        assert.equal(decidedBody.verdict, "accept");
+        assert.equal(decidedBody.replayed, false);
+        assert.equal(decidedBody.suggestions[0]?.status, "accepted");
+        const afterHttp = await waitForDraft(
+          harness.database,
+          artifactId,
+          (draft) => draft.inserted === "Asunto sugerido",
+        );
+        const replayResponse = await fetch(decidePath, {
+          method: "POST",
+          headers: { authorization: `Bearer ${apiToken}`, "content-type": "application/json" },
+          body: decideBody,
+          signal: AbortSignal.timeout(20_000),
+        });
+        const replayText = await replayResponse.text();
+        assert.equal(replayResponse.status, 200, replayText);
+        const replayBody = JSON.parse(replayText) as {
+          replayed: boolean;
+          suggestions: { status: string }[];
+        };
+        assert.equal(replayBody.replayed, true);
+        assert.equal(replayBody.suggestions[0]?.status, "accepted");
+        const afterReplay = await draftOf(harness.database, artifactId);
+        assert.equal(afterReplay.seq, afterHttp.seq);
+        assert.equal(afterReplay.inserted, "Asunto sugerido");
       } finally {
         await ownerPage.context.close();
         await commenterPage.context.close();
