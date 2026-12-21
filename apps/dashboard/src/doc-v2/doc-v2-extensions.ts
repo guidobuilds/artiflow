@@ -1,6 +1,7 @@
 import { Extension, Mark, Node, mergeAttributes, type Editor } from "@tiptap/core";
 import { createParagraphNear, newlineInCode, splitBlock } from "@tiptap/pm/commands";
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
+import { Plugin } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 import { DocV2TableDataExtension } from "./doc-v2-table-decorations.ts";
 
@@ -432,7 +433,7 @@ const DocV2Table = Node.create({
     const colgroup =
       widths.length === 0
         ? []
-        : ["colgroup", ...widths.map((width) => (width === null ? ["col"] : ["col", { style: `width:${width}px` }]))];
+        : [["colgroup", ...widths.map((width) => (width === null ? ["col"] : ["col", { style: `width:${width}px` }]))]];
     return ["table", cleanHTMLAttributes(HTMLAttributes, node), ...colgroup, ["tbody", 0]];
   },
 });
@@ -1102,6 +1103,53 @@ const inListItem = (editor: Editor, names: readonly string[]) => {
   return null;
 };
 
+const selectionTouchesIndex = (view: { doc: ProseMirrorNode; selection: { from: number; to: number } }): boolean => {
+  let inside = false;
+  view.doc.forEach((node, offset) => {
+    if (inside) return;
+    if (node.type.name !== "bulletList" || node.attrs.index === null || node.attrs.index === undefined) return;
+    if (view.selection.from >= offset && view.selection.to <= offset + node.nodeSize) inside = true;
+  });
+  return inside;
+};
+
+const inIndexList = (editor: Editor): boolean => selectionTouchesIndex(editor.state);
+
+const indexBlocksOf = (doc: ProseMirrorNode): Map<string, ProseMirrorNode> => {
+  const blocks = new Map<string, ProseMirrorNode>();
+  doc.forEach((node) => {
+    if (node.type.name !== "bulletList" || node.attrs.index === null || node.attrs.index === undefined) return;
+    const id = typeof node.attrs.nodeId === "string" ? node.attrs.nodeId : "";
+    if (id !== "") blocks.set(id, node);
+  });
+  return blocks;
+};
+
+export const DocV2IndexLock = Extension.create({
+  name: "docV2IndexLock",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction(transaction, state) {
+          if (!transaction.docChanged) return true;
+          if (transaction.getMeta("docV2SyncPatch") === true || transaction.getMeta("preventUpdate") === true) {
+            return true;
+          }
+          if (selectionTouchesIndex(state) || selectionTouchesIndex(transaction)) return false;
+          const before = indexBlocksOf(state.doc);
+          if (before.size === 0) return true;
+          const after = indexBlocksOf(transaction.doc);
+          for (const [id, node] of before) {
+            const next = after.get(id);
+            if (next === undefined || !node.content.eq(next.content)) return false;
+          }
+          return true;
+        },
+      }),
+    ];
+  },
+});
+
 const runListCommand = (
   editor: Editor,
   run: (itemType: NodeType, state: Editor["state"], dispatch?: Editor["view"]["dispatch"]) => boolean,
@@ -1171,6 +1219,7 @@ export const DocV2Keymap = Extension.create({
       Enter: () => {
         const editor = this.editor;
         if (!editor.isEditable) return false;
+        if (inIndexList(editor)) return true;
         if (editor.isActive("codeBlock")) return newlineInCode(editor.state, editor.view.dispatch);
         const item = inListItem(editor, ["listItem", "taskItem"]);
         if (item !== null) {
@@ -1194,18 +1243,22 @@ export const DocV2Keymap = Extension.create({
       },
       "Shift-Enter": () => {
         if (!this.editor.isEditable) return false;
+        if (inIndexList(this.editor)) return true;
         return this.editor.commands.insertContent({ type: "hardBreak" });
       },
       Tab: () => {
         if (!this.editor.isEditable) return false;
+        if (inIndexList(this.editor)) return true;
         return runListCommand(this.editor, (itemType, state, dispatch) => sinkListItem(itemType)(state, dispatch));
       },
       "Shift-Tab": () => {
         if (!this.editor.isEditable) return false;
+        if (inIndexList(this.editor)) return true;
         return runListCommand(this.editor, (itemType, state, dispatch) => liftListItem(itemType)(state, dispatch));
       },
       Backspace: () => {
         if (!this.editor.isEditable) return false;
+        if (inIndexList(this.editor)) return true;
         const item = inListItem(this.editor, ["listItem", "taskItem"]);
         if (item !== null) {
           const isEmpty =
@@ -1271,5 +1324,6 @@ export const docV2EditorExtensions = (options: {
   DocV2Formatting.configure({ link: options.link }),
   DocV2History.configure({ undo: options.undo, redo: options.redo }),
   DocV2TableDataExtension,
+  DocV2IndexLock,
   DocV2Keymap,
 ];
