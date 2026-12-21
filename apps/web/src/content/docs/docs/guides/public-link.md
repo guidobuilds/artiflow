@@ -79,7 +79,10 @@ previews it as a recipient, and turns it off again.
 - A live Doc link shows the live notice, follows the document's saved draft, including pending edits
   and human corrections to delivered text, with pending placeholders and their labels removed. A
   pinned link shows the pinned notice, its captured title, resources and version; it does not follow
-  newer publications, drafts or renames, and never shows comments.
+  newer publications, drafts or renames, and never shows comments. For a Docs v2 document, both modes
+  render the shared reading model: Mermaid, math, task lists and formula totals show as rendered or
+  computed values, images come only from assets authorized for the selected tabs, and internal
+  references to excluded tabs become plain text.
 - Downloads are off unless the owner enables **Allow downloads** for that delivery. When enabled, a
   Doc shows **Download** with Markdown, HTML, plain text, Word and PDF formats; downloads use the same
   authorized projection, tabs, pinned version and permissions as the page.

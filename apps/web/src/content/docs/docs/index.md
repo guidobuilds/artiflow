@@ -20,7 +20,8 @@ next:
 ---
 
 Artiflow is a self-hosted library for artifacts that agents write over MCP: a **Page** is a
-self-contained HTML file, a **Doc** is a Markdown document you can also edit in the browser, and a
+self-contained HTML file, a **Doc** is a document you can also edit in the browser (structured
+Docs v2 or a legacy Markdown draft), and a
 **Design** or a **Deck** is a canvas scene. PostgreSQL holds the metadata, private storage (an
 S3-compatible bucket or a local directory) holds the bytes, and the dashboard decides who can read
 each artifact. Nothing is published to a third-party service.
