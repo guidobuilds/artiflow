@@ -2627,7 +2627,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "artifact_add_comment",
       {
         title: "Comment on a document anchor",
-        description: `Comment on an owned document by anchor: markdown text-range or block, html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
+        description: `Comment on a visible document by anchor: markdown text-range, block or doc-v2 (validated against the current Docs v2 draft), html element or page-point, canvas board-point, artboard-point or interior-point, deck slide-point or artboard-point; tabId defaults to main. Returns the root. Requires ${scope}. Rules: howto topic "comments".`,
         inputSchema: {
           artifactId: artifactIdSchema,
           anchor: commentAnchorSchema,
@@ -2638,6 +2638,33 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId, anchor, body, tabId }) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
+        if (anchor.kind === "doc-v2") {
+          if (!UUID_RE.test(artifactId))
+            return refusal("invalid_artifact_id", "artifactId must be a canonical lowercase uuid (8-4-4-4-12 hex)");
+          const addDocV2 = backend.docV2CommentAdd;
+          if (addDocV2 === undefined) return refusal("unavailable", "doc_v2_backend_unavailable", { artifactId });
+          const rejected = bodyError(body);
+          if (rejected) return rejected;
+          const added = await addDocV2({
+            artifactId,
+            userId: access.userId,
+            body,
+            anchor,
+            ...(tabId === undefined ? {} : { tabId }),
+            surface: "mcp",
+            scopes: claims.scopes,
+          });
+          if (!added.ok) {
+            const detail: Record<string, unknown> = { artifactId };
+            if (added.kind === "too_large") detail.maxCharacters = MAX_COMMENT_QUOTE;
+            if (added.formatVersion !== undefined) detail.formatVersion = added.formatVersion;
+            if (added.expectedFormatVersion !== undefined) detail.expectedFormatVersion = added.expectedFormatVersion;
+            if (added.actualFormatVersion !== undefined) detail.actualFormatVersion = added.actualFormatVersion;
+            if (added.tabId !== undefined) detail.tabId = added.tabId;
+            return refusal(added.kind, added.reason, detail);
+          }
+          return reply({ id: added.value.id });
+        }
         const preGate = await commentGate(undefined, access.userId, artifactId);
         if ("content" in preGate) return preGate;
         const doc = preGate;

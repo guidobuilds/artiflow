@@ -3,6 +3,7 @@ import {
   type McpCaps,
   type McpChunkListing,
   type McpCommentRow,
+  type McpDocV2CommentAddInput,
   type McpDocumentApplyInput,
   type McpDocumentCreateInput,
   type McpDocumentBlockRow,
@@ -29,9 +30,15 @@ import {
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { acceptsTextOperations } from "@artiflow/domain/kinds";
+import { anchorKindAllowed } from "@artiflow/domain/comment-anchors";
+import { storedCommentTab } from "@artiflow/domain/comment-tabs";
+import { artifactPermissions } from "@artiflow/domain/comment-permissions";
+import { mentionIdsOfCommentBody, validateDocV2CommentAnchor } from "@artiflow/domain/doc-v2-comments";
 import {
   commentDocument,
   currentRevision,
+  readCommentUsers,
+  readDocV2CommentDraftRow,
   selectReadRevision,
   findComment,
   insertComment,
@@ -48,6 +55,7 @@ import {
   decideSuggestion,
   deleteTab,
   ensureBlocks,
+  isTabId,
   listSuggestions,
   MAIN_TAB_ID,
   openDraft,
@@ -58,6 +66,7 @@ import {
   textAt,
   type TabRecord,
 } from "../domain/documents/service.ts";
+import { addDocV2CommentAnchor, docV2DraftStateOf } from "../domain/comments/doc-v2-comment-support.ts";
 import { docV2OperationApplier } from "../domain/documents/doc-v2-persistence.ts";
 import { publishDocV2Drafts } from "../domain/documents/doc-v2-publish.ts";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
@@ -81,7 +90,11 @@ import {
 import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
 import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
-import { createDocV2GenerationNotifier } from "../domain/notifications/notifications.ts";
+import {
+  commentNotificationDrafts,
+  createDocV2GenerationNotifier,
+  recordDocV2Notifications,
+} from "../domain/notifications/notifications.ts";
 import {
   announceArtifactEdit,
   announcementViewOf,
@@ -289,6 +302,92 @@ export function createMcpBackend(
       return row === undefined ? null : { ...row, authorName: null, authorImage: null };
     },
     insertComment: (executor, input) => insertComment(executorOf(executor), input),
+    docV2CommentAdd: async (input: McpDocV2CommentAddInput): Promise<McpResult<{ id: string }>> => {
+      const activeMentionIds = async (query: AppDb | AppTx, ids: readonly string[]): Promise<string[] | null> => {
+        const unique = [...new Set(ids)].sort();
+        if (unique.length === 0) return [];
+        const users = await readCommentUsers(query, unique);
+        if (users.length !== unique.length) return null;
+        if (users.some((entry) => entry.status !== "active" || entry.banned === true)) return null;
+        return unique;
+      };
+      const run = async (tx: AppTx): Promise<McpResult<{ id: string }>> => {
+        const doc = await commentDocument(tx, input.userId, input.artifactId, "shared", true);
+        if (!doc) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_caller" };
+        if (doc.deletedAt) return { ok: false, kind: "gone", reason: "artifact_deleted" };
+        if (!anchorKindAllowed(doc.kind, "doc-v2"))
+          return { ok: false, kind: "unsupported_anchor_kind", reason: "unsupported_anchor_kind" };
+        if (!artifactPermissions(doc.access).comment)
+          return { ok: false, kind: "forbidden", reason: "comment_not_allowed" };
+        const tabId = input.tabId ?? MAIN_TAB_ID;
+        if (!isTabId(tabId)) return { ok: false, kind: "unknown_tab", reason: "unknown_tab", tabId };
+        if (tabId !== MAIN_TAB_ID) {
+          const tabs = (await documents.readTabs?.(doc.id)) ?? [];
+          if (!tabs.some((tab) => tab.tabId === tabId))
+            return { ok: false, kind: "unknown_tab", reason: "unknown_tab", tabId };
+        }
+        const draft = await readDocV2CommentDraftRow(tx, doc.id, tabId, true);
+        if (draft === null) return { ok: false, kind: "no_current_revision", reason: "no_current_revision" };
+        if (draft.formatVersion !== 2)
+          return {
+            ok: false,
+            kind: "version_mismatch",
+            reason: "version_mismatch",
+            expectedFormatVersion: 2,
+            actualFormatVersion: draft.formatVersion,
+          };
+        const state = docV2DraftStateOf(draft);
+        if (state === null)
+          return { ok: false, kind: "version_mismatch", reason: "anchor_version_incompatible", formatVersion: 2 };
+        const validation = validateDocV2CommentAnchor(state, { ...input.anchor, tabId });
+        if (!validation.ok) {
+          if (validation.reason === "too_large")
+            return { ok: false, kind: "too_large", reason: "comment_quote_exceeds_cap" };
+          return { ok: false, kind: validation.reason, reason: validation.reason };
+        }
+        const mentions = await activeMentionIds(tx, mentionIdsOfCommentBody(input.body));
+        if (mentions === null) return { ok: false, kind: "unknown_mention", reason: "unknown_mention" };
+        const revision = await currentRevision(tx, doc.id);
+        const stored = storedCommentTab(input.tabId);
+        const inserted = await insertComment(tx, {
+          artifactId: doc.id,
+          authorId: input.userId,
+          parentId: null,
+          anchor: validation.value,
+          tabId: stored,
+          revisionId: revision?.id ?? null,
+          body: input.body,
+          mentions,
+          reactions: [],
+          readBy: [],
+        });
+        const added = await addDocV2CommentAnchor(tx, doc.id, tabId, inserted.id, validation.value);
+        if (!added)
+          throw new McpRollback<McpResult<{ id: string }>>({
+            ok: false,
+            kind: "invalid_anchor",
+            reason: "invalid_anchor",
+          });
+        await recordDocV2Notifications(
+          tx,
+          commentNotificationDrafts({
+            artifactId: doc.id,
+            actorId: input.userId,
+            surface: input.surface,
+            rootCommentId: inserted.id,
+            commentId: inserted.id,
+            mentionIds: mentions,
+          }),
+        );
+        return { ok: true, value: { id: inserted.id } };
+      };
+      try {
+        return await db.transaction(run);
+      } catch (error) {
+        if (error instanceof McpRollback) return error.carried as McpResult<{ id: string }>;
+        throw error;
+      }
+    },
     listComments: (executor, artifactId, includeAuthors) =>
       listComments(executorOf(executor), artifactId, includeAuthors).then((rows) => rows as McpCommentRow[]),
     setCommentResolved: (executor, commentId, resolved, resolvedBy) =>

@@ -375,7 +375,7 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "unsupported_anchor_kind",
     meaning: "This artifact kind does not accept that anchor kind.",
-    when: "A comment used an anchor the kind does not address: a markdown document takes text-range or block, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
+    when: "A comment used an anchor the kind does not address: a markdown document takes text-range, block or doc-v2, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
     fix: "Send the anchor kinds this artifact kind accepts, and the fields the one you picked requires.",
   },
   {
@@ -383,6 +383,24 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     meaning: "The quoted text no longer matches the source it points at.",
     when: "quotedText was not found at the anchor the comment names.",
     fix: "Read the source again and quote the text exactly as it now reads.",
+  },
+  {
+    code: "invalid_anchor",
+    meaning: "The anchor fields are malformed or do not fit the target they name.",
+    when: "A comment anchor has missing or invalid fields, names the wrong node kind or tab for its targetKind, or carries an image region outside the image.",
+    fix: "Read the target with document_v2_read, copy its nodeId and text, and build the anchor shape the comments topic requires.",
+  },
+  {
+    code: "no_current_revision",
+    meaning: "The addressed document has no draft or revision to anchor against.",
+    when: "A Docs v2 comment names a tab without a current draft, or a root needs a current revision and none exists.",
+    fix: "Open the document tab first or read the artifact to confirm it still exists, then place the anchor on the live draft.",
+  },
+  {
+    code: "unknown_mention",
+    meaning: "A mentioned account is not an active member of this instance.",
+    when: "A comment body or explicit mentionIds names a user id that does not exist, is inactive or is banned.",
+    fix: "Mention only an active account id, or remove the mention token and post the comment without it.",
   },
   {
     code: "comment_not_found",
