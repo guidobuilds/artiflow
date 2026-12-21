@@ -207,7 +207,11 @@ test(
     ]);
     assert.equal(meta.json?.kind, "doc");
     assert.equal(meta.json?.revisionNumber, 1);
-    assert.equal(meta.json?.sha256, sha(canonicalDocBytes(firstState)), "meta reports the digest of the rendered draft");
+    assert.equal(
+      meta.json?.sha256,
+      sha(canonicalDocBytes(firstState)),
+      "meta reports the digest of the rendered draft",
+    );
     assert.notEqual(meta.json?.sha256, sha(canonicalDocBytes(initialState)), "not the stale frozen revision digest");
 
     const secondState = stateOf([
@@ -251,7 +255,11 @@ test(
     assert.equal(pinnedPage.text.includes("Second saved draft."), false, "the pin keeps its revision");
     const pinnedMeta = await read(`/share/${pinnedToken}?meta=1`);
     assert.equal(pinnedMeta.json?.pinned, true);
-    assert.equal(pinnedMeta.json?.sha256, sha(canonicalDocBytes(initialState)), "pinned meta keeps the frozen revision digest");
+    assert.equal(
+      pinnedMeta.json?.sha256,
+      sha(canonicalDocBytes(initialState)),
+      "pinned meta keeps the frozen revision digest",
+    );
     const livePage = await read(`/share/${token}`);
     assert.equal(livePage.text.includes("Title after pin"), true, "the live link follows the newest title");
 

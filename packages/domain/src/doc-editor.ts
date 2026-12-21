@@ -112,8 +112,7 @@ const sortedMarks = (marks: readonly DocMark[] | undefined): DocMark[] | undefin
   return order.map((type) => unique.get(type)).filter((mark): mark is DocMark => mark !== undefined);
 };
 
-const marksSignature = (marks: readonly DocMark[] | undefined): string =>
-  canonicalJsonValue(sortedMarks(marks) ?? []);
+const marksSignature = (marks: readonly DocMark[] | undefined): string => canonicalJsonValue(sortedMarks(marks) ?? []);
 
 const mergeTextRuns = (content: readonly unknown[]): unknown[] => {
   const out: unknown[] = [];
@@ -268,10 +267,7 @@ const blockToEditorJson = (node: unknown): EditorJsonNode => {
   throw new Error(`unsupported doc node type: ${type}`);
 };
 
-export function docStateToEditorJson(
-  state: DocState,
-  options: { mintNodeId?: () => string } = {},
-): DocEditorJson {
+export function docStateToEditorJson(state: DocState, options: { mintNodeId?: () => string } = {}): DocEditorJson {
   const content = state.doc.content.map((node) => blockToEditorJson(node));
   if (content.length === 0) {
     const taken = new Set<string>();
@@ -1331,11 +1327,7 @@ const rewriteRemappedRefs = (node: unknown, map: ReadonlyMap<string, string>): v
   if (Array.isArray(node.content)) for (const child of node.content) rewriteRemappedRefs(child, map);
 };
 
-export function buildKeepBothDocState(
-  local: DocState,
-  remote: DocState,
-  options: KeepBothOptions = {},
-): DocState {
+export function buildKeepBothDocState(local: DocState, remote: DocState, options: KeepBothOptions = {}): DocState {
   const takeIds = new Set<string>([...collectNodeIds(local.doc), ...collectNodeIds(remote.doc)]);
   const mint = (): string => {
     const next = options.mintNodeId?.() ?? mintFallback(takeIds);

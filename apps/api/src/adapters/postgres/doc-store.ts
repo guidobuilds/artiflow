@@ -439,7 +439,6 @@ const lockSuggestionRows = async (
 
 type PredictableSuggestionRows = { missing: string[]; notOpen: string[] };
 
-
 class CommitRollback extends Error {
   readonly outcome: DocCommitOutcome;
 
@@ -662,10 +661,7 @@ export type PostgresDocStoreOptions = {
   automaticVersionLimit?: number;
 };
 
-export function postgresDocStore(
-  database: Database,
-  options: PostgresDocStoreOptions = {},
-): DocPersistenceStore {
+export function postgresDocStore(database: Database, options: PostgresDocStoreOptions = {}): DocPersistenceStore {
   const db: AppDb = database.db;
   const automaticVersionLimit = automaticLimitOf(options.automaticVersionLimit);
 
@@ -1395,6 +1391,5 @@ export function postgresDocStore(
         return { status: "failed" as const };
       }
     },
-
   };
 }

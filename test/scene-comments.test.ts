@@ -479,8 +479,6 @@ test("html element anchors and markdown text ranges keep their existing payloads
     "the html payload gains no orphan field and names no tab",
   );
   assert.deepEqual(pinned?.anchor, htmlState.comments[0]?.anchor, "the element anchor is unchanged");
-
-
 });
 
 const mcpComments = (

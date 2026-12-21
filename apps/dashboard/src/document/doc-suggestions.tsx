@@ -486,8 +486,7 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
     enabled: suggestionsAllowed && !locked,
     staleTime: 0,
     retry: false,
-    refetchInterval: (query) =>
-      query.state.status === "error" || !suggestionsAllowed || locked ? false : 3000,
+    refetchInterval: (query) => (query.state.status === "error" || !suggestionsAllowed || locked ? false : 3000),
     refetchOnWindowFocus: suggestionsAllowed && !locked,
   });
 

@@ -138,8 +138,7 @@ test("the extended detail wire carries the additive kind the dashboard projectio
     sizeBytes: wire.revision.sizeBytes,
   });
   assert.deepEqual(metadataFromDetail(detail, "html")?.kind, "html", "the projection keeps its caller's kind");
-  for (const kind of ["html", "doc", "unknown"])
-    assert.equal(artifactDetailSchema.parse({ ...wire, kind }).kind, kind);
+  for (const kind of ["html", "doc", "unknown"]) assert.equal(artifactDetailSchema.parse({ ...wire, kind }).kind, kind);
   assert.equal(artifactDetailSchema.safeParse({ ...wire, kind: "text" }).success, false, "closed kind");
   assert.equal(artifactDetailSchema.safeParse({ ...wire, kind: undefined }).success, false, "kind is required");
   const { kind: _omitted, ...withoutKind } = wire;

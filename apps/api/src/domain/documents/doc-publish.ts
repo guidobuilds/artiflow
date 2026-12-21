@@ -31,8 +31,7 @@ export type DocPublishFailure = {
   currentSeq?: number;
 };
 
-export type DocPublishResult =
-  { ok: true; value: { artifactId: string; tabs: DocPublishedTab[] } } | DocPublishFailure;
+export type DocPublishResult = { ok: true; value: { artifactId: string; tabs: DocPublishedTab[] } } | DocPublishFailure;
 
 const fail = (
   kind: DocPublishFailure["kind"],

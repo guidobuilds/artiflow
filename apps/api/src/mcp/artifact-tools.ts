@@ -94,18 +94,10 @@ export function createArtifactTools(options: {
       }
       return images;
     },
-    documentPdf: async ({
-      title,
-      tabId,
-      doc,
-      resolveImage,
-      tabs,
-      allowedTabIds,
-      resolveInternalRef,
-      resolveLink,
-    }) => {
+    documentPdf: async ({ title, tabId, doc, resolveImage, tabs, allowedTabIds, resolveInternalRef, resolveLink }) => {
       try {
-        if (doc === undefined) return { ok: false as const, error: "validation" as const, reason: "pdf_document_invalid" };
+        if (doc === undefined)
+          return { ok: false as const, error: "validation" as const, reason: "pdf_document_invalid" };
         const { pdf } = await renderDocumentPdf(printer, {
           document: doc,
           title,

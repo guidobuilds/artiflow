@@ -624,10 +624,7 @@ export function importDocument(input: ImportDocumentInput): DocumentImportResult
       },
     });
   }
-  const validated = validateDocState(
-    converted.value.state,
-    input.limits === undefined ? {} : { limits: input.limits },
-  );
+  const validated = validateDocState(converted.value.state, input.limits === undefined ? {} : { limits: input.limits });
   if (!validated.ok) return fail("doc_invalid", { detail: { reason: validated.error.reason } });
   return {
     ok: true,

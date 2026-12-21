@@ -105,7 +105,6 @@ test("manual creation uses the v2 writer only for markdown when provided and kee
   assert.equal("formatVersion" in canvasBody, false);
   assert.equal(calls.v1.length, 1);
   assert.equal(calls.v1[0]?.kind, "canvas");
-
 });
 
 test(

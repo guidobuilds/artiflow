@@ -51,8 +51,16 @@ const MARKDOWN_SOURCE = JSON.stringify({
     type: "doc",
     attrs: { schemaVersion: 1 },
     content: [
-      { type: "heading", attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 }, content: [{ type: "text", text: "Pricing" }] },
-      { type: "paragraph", attrs: { nodeId: DOC_NODE_ID }, content: [{ type: "text", text: "The second paragraph target text." }] },
+      {
+        type: "heading",
+        attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 },
+        content: [{ type: "text", text: "Pricing" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: DOC_NODE_ID },
+        content: [{ type: "text", text: "The second paragraph target text." }],
+      },
     ],
   },
 });
@@ -93,7 +101,13 @@ const anchorOf = (kind: ArtifactKind): unknown =>
   kind === "html"
     ? { kind: "element", selector: "#hero", textHint: "Hero", point: { x: 0.5, y: 0.5 }, viewportWidth: 1200 }
     : kind === "doc"
-      ? { kind: "doc", tabId: "main", nodeId: DOC_NODE_ID, targetKind: "block", quotedText: "The second paragraph target text." }
+      ? {
+          kind: "doc",
+          tabId: "main",
+          nodeId: DOC_NODE_ID,
+          targetKind: "block",
+          quotedText: "The second paragraph target text.",
+        }
       : kind === "canvas"
         ? { kind: "board-point", boardId: "home", nodeId: "n1", x: 0.5, y: 0.5 }
         : { kind: "slide-point", slideId: "home", nodeId: "n1", x: 0.5, y: 0.5 };

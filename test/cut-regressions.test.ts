@@ -22,12 +22,7 @@ test("generation_start defaults to a structured Doc at the schema and service la
 });
 
 test("the cut leaves no legacy wire codes, collab v2 origins or markdown kind writes", () => {
-  const forbidden = [
-    "doc__",
-    "collab:v2:state",
-    "collab:v2:load",
-    'kind: "markdown"',
-  ];
+  const forbidden = ["doc__", "collab:v2:state", "collab:v2:load", 'kind: "markdown"'];
   const sources = [
     "apps/api/src/collab/rooms.ts",
     "apps/api/src/routes/editing.ts",
@@ -56,16 +51,14 @@ test("the migration keeps old rows inert and enforces the cut only on new writes
   assert.equal(/UPDATE "artifactEditAnnouncements" SET "kind"/.test(sql), false, "old announcements stay inert");
   assert.ok(
     sql.includes(
-      'ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in (\'html\', \'doc\', \'canvas\', \'deck\', \'markdown\')) NOT VALID;',
+      "ADD CONSTRAINT \"artifacts_kind_check\" CHECK (\"kind\" in ('html', 'doc', 'canvas', 'deck', 'markdown')) NOT VALID;",
     ),
     "the check keeps historical markdown rows valid while the write guard closes new ones",
   );
   assert.ok(sql.includes('CREATE TRIGGER "artifacts_kind_write_guard"'));
   assert.ok(sql.includes('CREATE TRIGGER "artifactComments_anchor_kind_write_guard"'));
   assert.ok(
-    sql.includes(
-      'ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in (\'doc\', \'canvas\')) NOT VALID;',
-    ),
+    sql.includes("ADD CONSTRAINT \"generationSessions_kind_check\" CHECK (\"kind\" in ('doc', 'canvas')) NOT VALID;"),
   );
   assert.ok(sql.includes('DROP TABLE "documentConversionMaps"'));
   assert.ok(sql.includes('ALTER COLUMN "formatVersion" SET DEFAULT 2'));
@@ -104,8 +97,7 @@ test("obsolete kinds stay out of HTML rendering and cannot be overwritten throug
           ownerId,
         },
       ]) as Promise<unknown[]> & Record<string, unknown>;
-      for (const name of ["select", "from", "leftJoin", "where", "groupBy", "for", "limit"])
-        query[name] = () => query;
+      for (const name of ["select", "from", "leftJoin", "where", "groupBy", "for", "limit"]) query[name] = () => query;
       return query;
     };
     const db = {

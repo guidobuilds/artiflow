@@ -153,8 +153,7 @@ export function createManualArtifactsApp(options: ManualArtifactsOptions): Hono 
     const requestedTitle = typeof body.title === "string" ? body.title.trim() : stem;
     const title = requestedTitle.length === 0 ? "Imported document" : requestedTitle;
     if (title.length > ARTIFACT_TITLE_LIMIT) return jsonError(c, "title_too_long", 400);
-    if (options.docWriter === undefined)
-      return c.json({ error: "document_writer_unavailable" }, 500);
+    if (options.docWriter === undefined) return c.json({ error: "document_writer_unavailable" }, 500);
     const written = await options.docWriter({ ownerId, title, state: imported.value.state });
     if (!written.ok) {
       const status = failureStatus[written.kind] ?? 500;

@@ -233,7 +233,11 @@ test("document_export scopes a document index and cross-tab references to the re
       type: "doc",
       attrs: { schemaVersion: 1 },
       content: [
-        { type: "heading", attrs: { nodeId: mainHeading, level: 1 }, content: [{ type: "text", text: "Main heading" }] },
+        {
+          type: "heading",
+          attrs: { nodeId: mainHeading, level: 1 },
+          content: [{ type: "text", text: "Main heading" }],
+        },
         index,
         {
           type: "paragraph",
@@ -253,7 +257,11 @@ test("document_export scopes a document index and cross-tab references to the re
       type: "doc",
       attrs: { schemaVersion: 1 },
       content: [
-        { type: "heading", attrs: { nodeId: notesHeading, level: 1 }, content: [{ type: "text", text: "Notes heading" }] },
+        {
+          type: "heading",
+          attrs: { nodeId: notesHeading, level: 1 },
+          content: [{ type: "text", text: "Notes heading" }],
+        },
         { type: "paragraph", attrs: { nodeId: notesTarget }, content: [{ type: "text", text: "Notes body only." }] },
       ],
     },
@@ -295,9 +303,7 @@ test("document_export scopes a document index and cross-tab references to the re
         format,
       });
       const body =
-        format === "docx"
-          ? docxXml(bytesOf(payload)).documentXml
-          : new TextDecoder().decode(bytesOf(payload));
+        format === "docx" ? docxXml(bytesOf(payload)).documentXml : new TextDecoder().decode(bytesOf(payload));
       assert.ok(body.includes("Notes heading"), `${format} TOC keeps an authorized tab`);
       assert.ok(body.includes("See notes"), `${format} keeps the cross-tab reference label`);
       assert.equal(body.includes("Notes body only."), false, `${format} keeps one tab of body`);

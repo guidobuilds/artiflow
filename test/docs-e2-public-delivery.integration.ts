@@ -691,10 +691,7 @@ test(
   async () => {
     const documents = drizzleDocumentStore(database);
     const artifactId = randomUUID();
-    const streamState = stateOf([
-      heading(node(300), 1, "Stream"),
-      paragraph(node(301), [textNode("Initial.")]),
-    ]);
+    const streamState = stateOf([heading(node(300), 1, "Stream"), paragraph(node(301), [textNode("Initial.")])]);
     await insertV2Revision({
       artifactId,
       tabId: "main",
@@ -709,12 +706,7 @@ test(
     await database.pool.query(
       `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","plan","progressSeq","shareableSeq","shareable")
        values ($1,$2,$3,'main','doc','active','working','[]'::jsonb,1,1,$4::jsonb)`,
-      [
-        randomUUID(),
-        artifactId,
-        owner.userId,
-        JSON.stringify({ formatVersion: 2, doc: streamState.doc }),
-      ],
+      [randomUUID(), artifactId, owner.userId, JSON.stringify({ formatVersion: 2, doc: streamState.doc })],
     );
     const controller = new AbortController();
     const stream = await fetch(`${baseUrl}/api/share/${link.token}/generation/events?tab=main`, {
@@ -738,10 +730,7 @@ test(
       [
         JSON.stringify({
           formatVersion: 2,
-          doc: stateOf([
-            heading(node(300), 1, "Stream"),
-            paragraph(node(301), [textNode("SECRET-LATE-EVENT")]),
-          ]).doc,
+          doc: stateOf([heading(node(300), 1, "Stream"), paragraph(node(301), [textNode("SECRET-LATE-EVENT")])]).doc,
         }),
         artifactId,
       ],
@@ -1006,7 +995,9 @@ test(
     const restrictedDocx = docxXml(
       new Uint8Array(
         await (
-          await fetch(`${baseUrl}/api/share/${restricted.token}/export?format=docx`, { signal: AbortSignal.timeout(15_000) })
+          await fetch(`${baseUrl}/api/share/${restricted.token}/export?format=docx`, {
+            signal: AbortSignal.timeout(15_000),
+          })
         ).arrayBuffer(),
       ),
     ).documentXml;
@@ -1022,8 +1013,16 @@ test(
     const explicitPage = await read(`/share/${explicit.token}`);
     assert.equal(explicitPage.status, 200);
     assert.equal(explicitPage.text.includes("SECRET-NOTAS-TITLE"), true, "an authorized tab contributes to the TOC");
-    assert.equal(explicitPage.text.includes(`?tab=notas#${notesHeading}`), true, "the TOC links across authorized tabs");
-    assert.equal(explicitPage.text.includes(`?tab=notas#${notesTarget}`), true, "a reference links across authorized tabs");
+    assert.equal(
+      explicitPage.text.includes(`?tab=notas#${notesHeading}`),
+      true,
+      "the TOC links across authorized tabs",
+    );
+    assert.equal(
+      explicitPage.text.includes(`?tab=notas#${notesTarget}`),
+      true,
+      "a reference links across authorized tabs",
+    );
     assert.equal(explicitPage.text.includes("SECRET-NOTAS-BODY"), false, "the selected tab keeps its own body");
     const explicitNotas = await read(`/share/${explicit.token}?tab=notas`);
     assert.equal(explicitNotas.status, 200);

@@ -1000,7 +1000,11 @@ test("the 0020 migration widens the stored kind to the four rows in one statemen
       /'([^']+)'/g,
     ),
   ].map((match) => match[1]);
-  assert.deepEqual(stored, ["html", "markdown", "canvas", "deck"], "the historical snapshot keeps its four stored kinds");
+  assert.deepEqual(
+    stored,
+    ["html", "markdown", "canvas", "deck"],
+    "the historical snapshot keeps its four stored kinds",
+  );
 });
 
 test("the document-block migration only adds the block index table", () => {

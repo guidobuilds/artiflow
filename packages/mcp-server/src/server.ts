@@ -625,8 +625,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           sizeBytes: read.value.sizeBytes,
           contentBase64: Buffer.from(read.value.bytes).toString("base64"),
         };
-        const version =
-          drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
+        const version = drafted ? await versionStateFor(access.userId, input.artifactId, "published") : undefined;
         if (docDraft && options.docDocument !== undefined) {
           const documentHtml = await options.docDocument({
             text: Buffer.from(read.value.bytes).toString("utf8"),
@@ -704,7 +703,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       },
     );
 
-
     const documentIdSchema = z.string().min(1).max(100);
     const tabIdSchema = z
       .string()
@@ -748,10 +746,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           : recoveryFor(context.tool, { error, message: failure.reason, ...detail }, context.request),
       );
     };
-    const docRefusalReply = (
-      body: DocRefusalBody,
-      context?: { tool: string; request: RecoveryRequest },
-    ): ToolReply => {
+    const docRefusalReply = (body: DocRefusalBody, context?: { tool: string; request: RecoveryRequest }): ToolReply => {
       const { error, message, ...extra } = body;
       return refusal(
         error,
@@ -829,8 +824,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (backend.docCreate === undefined)
-          return refusal("unavailable", "doc_backend_unavailable");
+        if (backend.docCreate === undefined) return refusal("unavailable", "doc_backend_unavailable");
         if ((input.format !== undefined || input.filename !== undefined) && input.markdown === undefined)
           return refusal("validation", "markdown_required");
         if (input.markdown !== undefined && input.format !== undefined && input.format !== "markdown")
@@ -980,10 +974,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const outcome =
           options.docApply !== undefined
             ? await options.docApply(callInput)
-            : await docApplyOf(
-                options.docWrite === undefined ? {} : { writeTransport: options.docWrite },
-                callInput,
-              );
+            : await docApplyOf(options.docWrite === undefined ? {} : { writeTransport: options.docWrite }, callInput);
         if (!outcome.ok)
           return docRefusalReply(outcome.refusal, {
             tool: "document_apply",
@@ -1739,8 +1730,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         }
         const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
         const redact = (anchor: unknown): AnyCommentAnchor | null => {
-          if (!isArtboardAnchor(anchor))
-            return anchorShapeIsValid(anchor) ? (anchor as AnyCommentAnchor) : null;
+          if (!isArtboardAnchor(anchor)) return anchorShapeIsValid(anchor) ? (anchor as AnyCommentAnchor) : null;
           return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
             ? redactArtboardAnchor(anchor)
             : anchor;
@@ -1864,10 +1854,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               retry = true;
               return refusal("concurrent_edit", "revision_changed_while_loading_anchor", { artifactId });
             };
-            if (
-              prepared.kind === "artboard" &&
-              (preRevision === null || preRevision.id !== revision.id)
-            )
+            if (prepared.kind === "artboard" && (preRevision === null || preRevision.id !== revision.id))
               return retryConflict();
             if (prepared.kind === "scene") {
               if (!prepared.loaded.ok) return sceneRefusalOf(prepared.loaded.refusal);

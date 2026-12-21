@@ -1540,7 +1540,11 @@ toolTest("an MCP Doc comment validates the current draft and refuses an anchor w
   assert.deepEqual(await commentsOf(artifactId), []);
   const outline = expectOk(await callTool(readToken, "document_read", { artifactId, mode: "outline" }));
   const blocks = outline.blocks as { nodeId?: string }[];
-  assert.equal(blocks.some((block) => block.nodeId === nodeIdOf(2)), true, "the Doc fixture exposes its paragraph node");
+  assert.equal(
+    blocks.some((block) => block.nodeId === nodeIdOf(2)),
+    true,
+    "the Doc fixture exposes its paragraph node",
+  );
   const applied = expectOk(
     await callTool(writeToken, "document_apply", {
       artifactId,
@@ -1565,9 +1569,8 @@ toolTest("an MCP Doc comment validates the current draft and refuses an anchor w
   assert.equal(typeof added.id, "string");
   const listed = await commentsOf(artifactId);
   assert.equal(listed.length, 1);
-  const row = await pool.query<{ revisionId: string }>(
-    `select "revisionId" from "artifactComments" where "id" = $1`,
-    [String(added.id)],
-  );
+  const row = await pool.query<{ revisionId: string }>(`select "revisionId" from "artifactComments" where "id" = $1`, [
+    String(added.id),
+  ]);
   assert.equal(row.rows[0]?.revisionId, created.revisionId, "the comment names the published revision it matched");
 });

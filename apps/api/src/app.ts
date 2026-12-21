@@ -299,11 +299,7 @@ export function createApiApp({
       auth,
       publicOrigin: config.publicOrigin,
       writer: manualArtifactWriteOf(databaseView, store),
-      docWriter: async (input: {
-        ownerId: string;
-        title: string;
-        state?: import("@artiflow/domain/doc").DocState;
-      }) => {
+      docWriter: async (input: { ownerId: string; title: string; state?: import("@artiflow/domain/doc").DocState }) => {
         const created = await createDocArtifact({
           database: databaseView,
           artifactStore: store,
@@ -352,8 +348,7 @@ export function createApiApp({
     | undefined =>
     transport === undefined
       ? undefined
-      : (input) =>
-          applyDocWithGeneration({ store: generationStore, documents: generationDocuments, transport }, input);
+      : (input) => applyDocWithGeneration({ store: generationStore, documents: generationDocuments, transport }, input);
   const mcpDocGeneration = docGenerationOf(docWriteTransports.mcp);
   const apiDocGeneration = docGenerationOf(docWriteTransports.api);
   const mcpDocApply = docApplyOfTransport(docWriteTransports.mcp);

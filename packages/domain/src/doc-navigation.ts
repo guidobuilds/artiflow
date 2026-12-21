@@ -301,8 +301,7 @@ const docScopeTabs = (
       seen.add(tab.tabId);
       tabs.push({ tabId: tab.tabId, state: tab.tabId === tabId ? state : tab.state });
     }
-    if (behave.includeSelectedWhenMissing && !seen.has(tabId) && permitted(tabId))
-      tabs.push({ tabId, state });
+    if (behave.includeSelectedWhenMissing && !seen.has(tabId) && permitted(tabId)) tabs.push({ tabId, state });
     return tabs;
   }
   if (permitted(tabId)) tabs.push({ tabId, state });
@@ -398,7 +397,10 @@ export function docScopedState(state: DocState, options: DocIndexScopeOptions = 
     if (node.type === "internalRef") {
       const target = typeof node.attrs?.targetNodeId === "string" ? node.attrs.targetNodeId : "";
       if (!allowedNodeIds.has(target)) {
-        const label = typeof node.attrs?.label === "string" && node.attrs.label.length > 0 ? node.attrs.label : "Reference unavailable";
+        const label =
+          typeof node.attrs?.label === "string" && node.attrs.label.length > 0
+            ? node.attrs.label
+            : "Reference unavailable";
         return { type: "text", text: label };
       }
       return { ...node, attrs: { ...node.attrs } };

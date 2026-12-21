@@ -167,7 +167,13 @@ test(
           [
             artifactId,
             user,
-            JSON.stringify({ kind: "doc", tabId: "main", nodeId: "n_00000000000000000000000000000001", targetKind: "block", quotedText: "x" }),
+            JSON.stringify({
+              kind: "doc",
+              tabId: "main",
+              nodeId: "n_00000000000000000000000000000001",
+              targetKind: "block",
+              quotedText: "x",
+            }),
           ],
         );
         await expectSqlState(
@@ -276,7 +282,14 @@ test(
               legacyCommentId,
               oldV2,
               user,
-              JSON.stringify({ kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 1, quotedText: "Old" }),
+              JSON.stringify({
+                kind: "text-range",
+                startLine: 1,
+                startCol: 1,
+                endLine: 1,
+                endCol: 1,
+                quotedText: "Old",
+              }),
             ],
           );
           await pool.query(
@@ -366,15 +379,13 @@ test(
             [oldV1],
           );
           assert.equal(softDeleted.rows[0]?.kind, "markdown");
-          assert.notEqual(softDeleted.rows[0]?.deletedAt, null, "a legacy artifact can still be soft-deleted by its owner");
-          await expectSqlState(
-            pool.query(`update artifacts set kind = 'doc' where id = $1`, [oldV2]),
-            "23514",
+          assert.notEqual(
+            softDeleted.rows[0]?.deletedAt,
+            null,
+            "a legacy artifact can still be soft-deleted by its owner",
           );
-          await expectSqlState(
-            pool.query(`update artifacts set kind = 'markdown' where id = $1`, [oldHtml]),
-            "23514",
-          );
+          await expectSqlState(pool.query(`update artifacts set kind = 'doc' where id = $1`, [oldV2]), "23514");
+          await expectSqlState(pool.query(`update artifacts set kind = 'markdown' where id = $1`, [oldHtml]), "23514");
           await pool.query(`update "artifactComments" set "resolvedAt" = now() where id = $1`, [legacyCommentId]);
           assert.notEqual(
             (await pool.query(`select "resolvedAt" from "artifactComments" where id = $1`, [legacyCommentId])).rows[0]
@@ -383,29 +394,24 @@ test(
             "an existing legacy comment stays manageable without a check violation",
           );
           await expectSqlState(
-            pool.query(
-              `update "artifactComments" set anchor = jsonb_set(anchor, '{kind}', '"doc"') where id = $1`,
-              [legacyCommentId],
-            ),
+            pool.query(`update "artifactComments" set anchor = jsonb_set(anchor, '{kind}', '"doc"') where id = $1`, [
+              legacyCommentId,
+            ]),
             "23514",
           );
           const operation = await pool.query<{ ops: { opFormat: string } }>(
             `select ops from "documentOperations" where "idempotencyKey" = 'old-op-1'`,
           );
           assert.equal(operation.rows[0]?.ops.opFormat, "doc");
-          const session = await pool.query<{ kind: string }>(
-            `select kind from "generationSessions" where id = $1`,
-            [oldSession],
-          );
+          const session = await pool.query<{ kind: string }>(`select kind from "generationSessions" where id = $1`, [
+            oldSession,
+          ]);
           assert.equal(session.rows[0]?.kind, "markdown", "old sessions stay inert without a tombstone rewrite");
           assert.equal(
             (await pool.query(`select kind from "generationBatches" where "key" = 'old-key'`)).rows[0]?.kind,
             "markdown",
           );
-          assert.equal(
-            (await pool.query(`select kind from "artifactEditAnnouncements"`)).rows[0]?.kind,
-            "markdown",
-          );
+          assert.equal((await pool.query(`select kind from "artifactEditAnnouncements"`)).rows[0]?.kind, "markdown");
           const surfaceDatabase = createDatabase(url);
           try {
             const { store: legacyStore } = memoryStore();
@@ -440,7 +446,13 @@ test(
                 ...(method === "POST"
                   ? {
                       body: JSON.stringify({
-                        anchor: { kind: "element", selector: "p", point: { x: 0.5, y: 0.5 }, textHint: "x", viewportWidth: 800 },
+                        anchor: {
+                          kind: "element",
+                          selector: "p",
+                          point: { x: 0.5, y: 0.5 },
+                          textHint: "x",
+                          viewportWidth: 800,
+                        },
                         body: "New legacy comment",
                         expectedRevisionId: "55555555-5555-4555-8555-555555555555",
                       }),
@@ -451,8 +463,11 @@ test(
               assert.deepEqual(await response.json(), { error: "wrong_kind" });
             }
             assert.equal(
-              (await pool.query(`select count(*)::int as count from "artifactComments" where "artifactId" = $1`, [oldV2]))
-                .rows[0]?.count,
+              (
+                await pool.query(`select count(*)::int as count from "artifactComments" where "artifactId" = $1`, [
+                  oldV2,
+                ])
+              ).rows[0]?.count,
               2,
               "no comment is created on a legacy artifact",
             );
@@ -523,7 +538,8 @@ test(
               mutation: { kind: "cancel" },
             });
             assert.equal(mcpCancel.ok, false);
-            if (!mcpCancel.ok) assert.deepEqual([mcpCancel.kind, mcpCancel.reason], ["not_found", "generation_not_found"]);
+            if (!mcpCancel.ok)
+              assert.deepEqual([mcpCancel.kind, mcpCancel.reason], ["not_found", "generation_not_found"]);
 
             const docApp = new Hono();
             docApp.route("/", createDocV1App({ database: surfaceDatabase, store: legacyStore }));
@@ -581,7 +597,11 @@ test(
           } finally {
             await surfaceDatabase.close();
           }
-          const legacyTables = await pool.query<{ maps: string | null; blocks: string | null; suggestions: string | null }>(
+          const legacyTables = await pool.query<{
+            maps: string | null;
+            blocks: string | null;
+            suggestions: string | null;
+          }>(
             `select replace(to_regclass('public."documentConversionMaps"')::text, '"', '') as maps,
                     replace(to_regclass('public."documentBlocks"')::text, '"', '') as blocks,
                     replace(to_regclass('public."documentSuggestions"')::text, '"', '') as suggestions`,
@@ -657,7 +677,12 @@ test(
               [
                 newDoc,
                 user,
-                JSON.stringify({ kind: "block", tabId: "main", nodeId: "n_00000000000000000000000000000001", quotedText: "x" }),
+                JSON.stringify({
+                  kind: "block",
+                  tabId: "main",
+                  nodeId: "n_00000000000000000000000000000001",
+                  quotedText: "x",
+                }),
               ],
             ),
             "23514",

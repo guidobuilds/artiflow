@@ -222,5 +222,4 @@ export const docActorChannel = (actor: DocActor): DocChannel => actor.surface as
 export const docActorLabel = (input: { name: string; actor: DocActor }): string =>
   docAuthorLabel({ name: input.name, surface: input.actor.surface as DocPermissionSurface });
 
-export const docActorSurfaceLabel = (actor: DocActor): string =>
-  docSurfaceLabel(actor.surface as DocPermissionSurface);
+export const docActorSurfaceLabel = (actor: DocActor): string => docSurfaceLabel(actor.surface as DocPermissionSurface);

@@ -535,9 +535,7 @@ export function createMcpBackend(
           kind: "validation",
           reason: draft.formatVersion === 1 ? "version_mismatch" : "unsupported_document_version",
           formatVersion: draft.formatVersion,
-          ...(draft.formatVersion === 1
-            ? { expectedFormatVersion: 2, actualFormatVersion: 1 }
-            : {}),
+          ...(draft.formatVersion === 1 ? { expectedFormatVersion: 2, actualFormatVersion: 1 } : {}),
         };
       const published = await publishDocDrafts({
         database,

@@ -44,10 +44,7 @@ const paragraph = (nodeId: string, text: string): DocEditorJson["content"][numbe
   content: text === "" ? [] : [{ type: "text", text }],
 });
 
-const diffAndApply = (
-  previous: DocState,
-  next: DocState,
-): { operations: DocTabOperation[]; state: DocState } => {
+const diffAndApply = (previous: DocState, next: DocState): { operations: DocTabOperation[]; state: DocState } => {
   const diff = diffDocStates(previous, next, { tabId: "main" });
   assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
   if (!diff.ok) throw new Error("unreachable");

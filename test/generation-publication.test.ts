@@ -13,10 +13,7 @@ import {
   seedSceneOf,
 } from "./generation-harness.ts";
 import { createSceneUseCase } from "../apps/api/src/domain/scene/use-case.ts";
-import {
-  applyOperationsAndFreeze,
-  openDraft,
-} from "../apps/api/src/domain/documents/service.ts";
+import { applyOperationsAndFreeze, openDraft } from "../apps/api/src/domain/documents/service.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
 
 test("a canvas generation publishes the combined scene: the human's pending drag and the agent's node", async () => {

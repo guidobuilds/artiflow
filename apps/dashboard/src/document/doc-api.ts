@@ -28,10 +28,7 @@ export type DocProtectionResult = DocProtectionValue | DocProtectionFailure;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-export async function saveDocProtection(
-  artifactId: string,
-  input: DocProtectionInput,
-): Promise<DocProtectionResult> {
+export async function saveDocProtection(artifactId: string, input: DocProtectionInput): Promise<DocProtectionResult> {
   let response: Response;
   try {
     response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/document/protection`, {

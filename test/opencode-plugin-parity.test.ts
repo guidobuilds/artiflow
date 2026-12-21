@@ -275,15 +275,7 @@ test("add_comment advertises the shared anchor union instead of a local copy", (
   const oneOf = (commentAnchorJsonSchema as { oneOf?: { properties?: { kind?: { const?: string } } }[] }).oneOf ?? [];
   assert.deepEqual(
     oneOf.map((entry) => entry.properties?.kind?.const),
-    [
-      "doc",
-      "element",
-      "page-point",
-      "board-point",
-      "slide-point",
-      "artboard-point",
-      "interior-point",
-    ],
+    ["doc", "element", "page-point", "board-point", "slide-point", "artboard-point", "interior-point"],
   );
   assert.deepEqual(definition.required, ["artifactId", "anchor", "body"]);
 });
@@ -375,7 +367,6 @@ for (const [name, operation, input, reply, scope] of dispatchCases)
     assert.deepEqual(h.events, []);
   });
 
-
 test("generation_start without kind asks the instance for the default Doc and write_file refuses .md", async () => {
   const { sent, request } = transport([
     () =>
@@ -456,9 +447,11 @@ test("write_file routes .txt, .csv and .html to an HTML write and refuses Markdo
             } as never);
           },
         },
-        { record: async (name: string, _session: string, input: { kind: string }) => {
-          calls.push({ operation: `record:${name}`, kind: input.kind });
-        } } as never,
+        {
+          record: async (name: string, _session: string, input: { kind: string }) => {
+            calls.push({ operation: `record:${name}`, kind: input.kind });
+          },
+        } as never,
       );
       assert.deepEqual(calls, [
         { operation: "dispatch", kind: "write" },

@@ -34,7 +34,10 @@ test("reading mode hides editing chrome and exposes a readonly document", () => 
 
 test("cursor and hover are separate and multiselect stays visible and dismissible", () => {
   const page = read(PAGE);
-  assert.match(page, /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/);
+  assert.match(
+    page,
+    /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,
+  );
   assert.match(page, /if \(typeof nodeId === "string" && nodeId !== hoverBlockId\) setHoverBlockId\(nodeId\);/);
   assert.doesNotMatch(page, /setActiveBlockId\(nodeId\)/);
   assert.match(page, /data-selected-block/);
@@ -106,7 +109,10 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   assert.match(ui, /compactMenu/);
   assert.match(ui, /useTouchInput/);
   const page = read(PAGE);
-  assert.match(page, /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/);
+  assert.match(
+    page,
+    /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,
+  );
   assert.match(page, /if \(event\.pointerType === "touch"\) return;/);
   assert.match(page, /className="doc-scroll-menu"/);
 });

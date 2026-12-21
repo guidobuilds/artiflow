@@ -40,10 +40,7 @@ test("a manual document starts with the untitled heading as its body", () => {
   if (!state.ok) return;
   const heading = state.value.doc.content.find((node) => node.type === "heading");
   assert.ok(heading);
-  assert.equal(
-    (heading.content ?? []).map((node) => ("text" in node ? node.text : "")).join(""),
-    "Untitled document",
-  );
+  assert.equal((heading.content ?? []).map((node) => ("text" in node ? node.text : "")).join(""), "Untitled document");
 });
 
 test("a manual design starts as one page holding one blank fixed artboard", () => {

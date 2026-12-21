@@ -21,7 +21,10 @@ import { MemoryGenerationStore, NOW } from "../generation-fakes.ts";
 import { memoryStore } from "./storage-fakes.ts";
 
 export function createDocWorld() {
-  const artifacts = new Map<string, { ownerId: string; title: string; revisionCount: number; publishedSeq: number; currentRevisionId: string | null }>();
+  const artifacts = new Map<
+    string,
+    { ownerId: string; title: string; revisionCount: number; publishedSeq: number; currentRevisionId: string | null }
+  >();
   const tabs = new Map<string, TabRecord[]>();
   const drafts = new Map<string, DocStoredDraft>();
   const requests = new Map<string, DocRequestRecord>();
@@ -37,7 +40,9 @@ export function createDocWorld() {
       return requests.get(requestKey) ?? null;
     },
     async readDocDrafts({ artifactId }) {
-      const list = [...drafts.entries()].filter(([key]) => key.startsWith(`${artifactId}\u0000`)).map(([, value]) => value);
+      const list = [...drafts.entries()]
+        .filter(([key]) => key.startsWith(`${artifactId}\u0000`))
+        .map(([, value]) => value);
       return { tabIds: list.map((draft) => draft.tabId), drafts: list };
     },
     async commitDocBatch(input: DocCommitInput): Promise<DocCommitOutcome> {
@@ -113,7 +118,11 @@ export function createDocWorld() {
           };
     },
   };
-  const authority = createDocSyncAuthority({ store: wrapDocPersistenceMetadata(store), now: () => NOW, log: () => undefined });
+  const authority = createDocSyncAuthority({
+    store: wrapDocPersistenceMetadata(store),
+    now: () => NOW,
+    log: () => undefined,
+  });
   const transport = createDocWriteTransport({
     store,
     documents: documents as never,
@@ -133,7 +142,14 @@ export function createDocWorld() {
       currentRevisionId: "rev-1",
     });
     tabs.set(input.artifactId, [
-      { artifactId: input.artifactId, tabId: input.tabId, name: "Main", position: 0, publishedSeq: 0, currentRevisionId: "rev-1" },
+      {
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        name: "Main",
+        position: 0,
+        publishedSeq: 0,
+        currentRevisionId: "rev-1",
+      },
     ]);
     drafts.set(draftKey(input.artifactId, input.tabId), {
       tabId: input.tabId,
@@ -144,7 +160,15 @@ export function createDocWorld() {
       anchorMap: buildAnchorMap([]),
       protectedNodes: [],
     });
-    return { ok: true, value: { revisionId: "rev-1", revisionNumber: 1, storageKey: `fake/${input.artifactId}`, sizeBytes: bytes.length } };
+    return {
+      ok: true,
+      value: {
+        revisionId: "rev-1",
+        revisionNumber: 1,
+        storageKey: `fake/${input.artifactId}`,
+        sizeBytes: bytes.length,
+      },
+    };
   };
   const ports = {
     store: generationStore,
@@ -170,4 +194,3 @@ export function createDocWorld() {
     },
   };
 }
-

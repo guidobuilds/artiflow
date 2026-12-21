@@ -195,8 +195,7 @@ export const locateNode = (state: DocState, ref: DocNodeRef): LocatedNode => {
   return found;
 };
 
-export const findNodeByPath = (state: DocState, path: readonly number[]): LocatedNode | null =>
-  nodeAtPath(state, path);
+export const findNodeByPath = (state: DocState, path: readonly number[]): LocatedNode | null => nodeAtPath(state, path);
 
 export const findNodeById = (state: DocState, nodeId: string): LocatedNode | null =>
   nodeById(state.doc, nodeId, null, -1, []);

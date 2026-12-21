@@ -181,10 +181,7 @@ export const applyMoveTableRow = (state: DocState, op: DocMoveTableRowOperation)
   return { affectedNodeIds: ids, movedNodeIds: ids, dropRemovedAnchors: false };
 };
 
-export const applyInsertTableColumn = (
-  state: DocState,
-  op: DocInsertTableColumnOperation,
-): TableOperationOutcome => {
+export const applyInsertTableColumn = (state: DocState, op: DocInsertTableColumnOperation): TableOperationOutcome => {
   const { table, columns, rows } = resolveTable(state, op.table);
   if (!Number.isSafeInteger(op.index) || op.index < 0 || op.index > columns.length) {
     return fail({
@@ -216,10 +213,7 @@ export const applyInsertTableColumn = (
   return { affectedNodeIds: affected, movedNodeIds: [], dropRemovedAnchors: false };
 };
 
-export const applyDeleteTableColumn = (
-  state: DocState,
-  op: DocDeleteTableColumnOperation,
-): TableOperationOutcome => {
+export const applyDeleteTableColumn = (state: DocState, op: DocDeleteTableColumnOperation): TableOperationOutcome => {
   const { table, columns, rows } = resolveTable(state, op.table);
   const index = assertColumnIndex(op.columnIndex, "/columnIndex", columns.length);
   if (columns.length <= 1) {
@@ -292,10 +286,7 @@ const assertRangeCoordinate = (value: unknown, pointer: string, length: number):
   return value as number;
 };
 
-const removeCellFromRow = (
-  row: DocTableRowNode,
-  cellId: string,
-): DocTableCellNode | DocTableHeaderNode | null => {
+const removeCellFromRow = (row: DocTableRowNode, cellId: string): DocTableCellNode | DocTableHeaderNode | null => {
   const index = row.content.findIndex((cell) => cell.attrs.nodeId === cellId);
   if (index === -1) return null;
   const [removed] = row.content.splice(index, 1);

@@ -33,7 +33,7 @@ so the person can ask for it instead, and say which one you opened.
 | Page            | `artifacts`                                                                                                       |
 | Design (canvas) | `progressive` and `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components |
 | Deck            | `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components                   |
-| Doc             | `progressive`, `structured-docs` and `comments` before touching a thread                                         |
+| Doc             | `progressive`, `structured-docs` and `comments` before touching a thread                                          |
 
 ## Opening the new progressive link
 

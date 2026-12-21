@@ -717,8 +717,7 @@ const successValue = async (
   replayed: boolean,
 ): Promise<DocApplyOutcome> => {
   const draft = await deps.documents.readDraft(input.artifactId, input.tabId ?? "main");
-  const validated =
-    draft?.formatVersion === 2 ? validateDocState(draft.state, { tabId: input.tabId ?? "main" }) : null;
+  const validated = draft?.formatVersion === 2 ? validateDocState(draft.state, { tabId: input.tabId ?? "main" }) : null;
   const liveState = validated?.ok ? validated.value : null;
   const remaining = usablePendingIds(session, liveState, stored.delivery.completedReservationIds);
   const generation = await buildBatchGeneration(

@@ -735,16 +735,6 @@ const startSessionRefusal = async (
     ...overrides,
   });
 
-
-
-
-
-
-
-
-
-
-
 test("withdraw canvas marks the plan withdrawn without creating or removing frames", async () => {
   const world = createWorld();
   const snapshot = await startSession(world, {
@@ -781,11 +771,3 @@ test("withdraw canvas marks the plan withdrawn without creating or removing fram
   );
   assert.equal(repeated.reason, "reservation_unavailable");
 });
-
-
-
-
-
-
-
-

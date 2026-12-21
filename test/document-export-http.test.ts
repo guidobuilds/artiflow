@@ -555,9 +555,7 @@ test("a document-scope index and cross-tab references use authorized tabs withou
     const response = await exportOf(scoped, `?format=${format}&tabId=main`);
     assert.equal(response.status, 200, `${format}: ${await response.clone().text()}`);
     const body =
-      format === "docx"
-        ? docxXml(new Uint8Array(await response.arrayBuffer())).documentXml
-        : await response.text();
+      format === "docx" ? docxXml(new Uint8Array(await response.arrayBuffer())).documentXml : await response.text();
     assert.ok(body.includes("Notes heading"), `${format} lists the authorized tab in the TOC`);
     assert.ok(body.includes("See notes"), `${format} keeps the cross-tab reference label`);
     assert.equal(body.includes("Notes body only."), false, `${format} never merges another tab's body`);

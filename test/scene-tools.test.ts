@@ -2221,8 +2221,16 @@ test("artifact_get for a Doc answers title, revisionNumber and documentHtml from
       type: "doc",
       attrs: { schemaVersion: 1 },
       content: [
-        { type: "heading", attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 }, content: [{ type: "text", text: "Plan" }] },
-        { type: "paragraph", attrs: { nodeId: "n_00000000000000000000000000000002" }, content: [{ type: "text", text: "one" }] },
+        {
+          type: "heading",
+          attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 },
+          content: [{ type: "text", text: "Plan" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: "n_00000000000000000000000000000002" },
+          content: [{ type: "text", text: "one" }],
+        },
       ],
     },
   };

@@ -46,10 +46,7 @@ const fail = (
   extra: Omit<DocRestorePlanFailure, "ok" | "kind" | "reason"> = {},
 ): DocRestorePlanFailure => ({ ok: false, kind, reason, ...extra });
 
-const validateTarget = (
-  state: DocState,
-  tabId: string,
-): { ok: true; state: DocState } | DocRestorePlanFailure => {
+const validateTarget = (state: DocState, tabId: string): { ok: true; state: DocState } | DocRestorePlanFailure => {
   const validated = validateDocState(state, { tabId });
   if (!validated.ok)
     return fail("validation", validated.error.reason, { tabId, detail: { pointer: validated.error.pointer } });

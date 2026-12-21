@@ -146,7 +146,10 @@ test("heading references become a separate focusable link without touching the h
 });
 
 test("suggestions polling stays off for readers and stops after a refusal or lock", () => {
-  assert.match(SUGGESTIONS, /const suggestionsAllowed = role === "owner" \|\| role === "editor" \|\| role === "commenter";/);
+  assert.match(
+    SUGGESTIONS,
+    /const suggestionsAllowed = role === "owner" \|\| role === "editor" \|\| role === "commenter";/,
+  );
   assert.match(SUGGESTIONS, /enabled: suggestionsAllowed && !locked/);
   assert.match(SUGGESTIONS, /retry: false/);
   assert.match(
@@ -477,7 +480,10 @@ test("mobile gives the text a 20px margin, keeps the dock in a reserved strip an
   );
   assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-tabs-dock \{[\s\S]*bottom: 12px;/);
   assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-outline-open \{[\s\S]*bottom: 12px;/);
-  assert.match(PAGE, /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/);
+  assert.match(
+    PAGE,
+    /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,
+  );
   assert.match(PAGE, /aria-label="Insert block below"/);
   assert.match(PAGE, /aria-label=\{`Block actions: \$\{gutterLabel\}`\}/);
 });

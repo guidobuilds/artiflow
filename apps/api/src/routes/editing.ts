@@ -21,11 +21,7 @@ import {
   type TabRecord,
 } from "../domain/documents/service.ts";
 import { updateDocProtectedNodes, type DocPersistenceStore } from "../domain/documents/doc-persistence.ts";
-import {
-  publishDocDrafts,
-  snapshotDocForLink,
-  type DocPublishFailure,
-} from "../domain/documents/doc-publish.ts";
+import { publishDocDrafts, snapshotDocForLink, type DocPublishFailure } from "../domain/documents/doc-publish.ts";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
 import { deriveApiDocActor, deriveWebDocActor } from "../identity/doc-actor.ts";
 import {
@@ -114,7 +110,6 @@ export async function documentFor(db: AppDb, userId: string, artifactId: string)
   )[0];
 }
 
-
 export type DocGate = { userId: string; row: DocRow };
 
 export type EditingSession = {
@@ -185,7 +180,6 @@ export const requireEditor = (c: Context, row: DocRow): Response | null =>
 
 export const requireCurrent = (c: Context, row: DocRow): Response | null =>
   row.revisionId && row.storageKey && row.sha256 ? null : c.json({ error: "no_current_revision" }, 409);
-
 
 export const tabIdFromQuery = (c: Context): string | null => {
   const raw = c.req.query("tabId");

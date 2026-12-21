@@ -398,7 +398,7 @@ the owner, editors and commenters can write comments and a reader cannot.
 | ---------------- | ---------------------------------------------------------------------------------------------- | --------------- |
 | `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive           | Legacy Markdown |
 | `block`          | `{kind, blockId, offset, quotedText}`, where `offset` is 0-indexed inside that block's content | Legacy Markdown |
-| `doc`         | `{kind, tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText}`                  | Docs         |
+| `doc`            | `{kind, tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText}`                  | Docs            |
 | `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                   | HTML            |
 | `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                                 | HTML            |
 | `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard  | Canvas          |

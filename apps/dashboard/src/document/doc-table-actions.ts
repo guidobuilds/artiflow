@@ -131,8 +131,7 @@ const emptyParagraph = (mint: () => string) => ({
 });
 
 const emptyCell = (kind: "tableCell" | "tableHeader", mint: () => string): DocTableCellNode | DocTableHeaderNode =>
-  ({ type: kind, attrs: { nodeId: mint() }, content: [emptyParagraph(mint)] }) as
-    DocTableCellNode | DocTableHeaderNode;
+  ({ type: kind, attrs: { nodeId: mint() }, content: [emptyParagraph(mint)] }) as DocTableCellNode | DocTableHeaderNode;
 
 const newRow = (table: DocTableNode, mint: () => string): DocTableRowNode => ({
   type: "tableRow",

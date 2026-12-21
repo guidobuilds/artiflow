@@ -2009,8 +2009,7 @@ const defaultRandomBytes = (length: number): Uint8Array => {
 
 export function generateDocNodeId(randomBytes: (length: number) => Uint8Array = defaultRandomBytes): string {
   const bytes = randomBytes(16);
-  if (!(bytes instanceof Uint8Array) || bytes.length < 16)
-    throw new RangeError("doc node id requires 16 random bytes");
+  if (!(bytes instanceof Uint8Array) || bytes.length < 16) throw new RangeError("doc node id requires 16 random bytes");
   let hex = "";
   for (let index = 0; index < 16; index += 1) hex += (bytes[index] as number).toString(16).padStart(2, "0");
   return `${DOC_NODE_ID_PREFIX}${hex}`;

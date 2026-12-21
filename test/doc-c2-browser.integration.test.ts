@@ -780,11 +780,9 @@ test(
           "one undo removes the pasted block",
         );
         await page.keyboard.press(`${MODIFIER}+Shift+z`);
-        await page.waitForFunction(
-          () => document.querySelectorAll(".doc-editor-content a[href]").length === 2,
-          null,
-          { timeout: 5000 },
-        );
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content a[href]").length === 2, null, {
+          timeout: 5000,
+        });
         await page.waitForFunction(
           () => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
           null,

@@ -9,17 +9,8 @@ import {
   normalizeDocCodeLanguage,
   tokenizeDocCode,
 } from "@artiflow/domain/doc-code";
-import {
-  DOC_MATH_MAX_BYTES,
-  DOC_MATH_MAX_DEPTH,
-  parseDocLatex,
-  renderDocMath,
-} from "@artiflow/domain/doc-math";
-import {
-  DOC_MERMAID_MAX_EDGES,
-  DOC_MERMAID_MAX_NODES,
-  renderDocMermaid,
-} from "@artiflow/domain/doc-mermaid";
+import { DOC_MATH_MAX_BYTES, DOC_MATH_MAX_DEPTH, parseDocLatex, renderDocMath } from "@artiflow/domain/doc-math";
+import { DOC_MERMAID_MAX_EDGES, DOC_MERMAID_MAX_NODES, renderDocMermaid } from "@artiflow/domain/doc-mermaid";
 import {
   docSpecializedRenderOptions,
   renderDocSpecializedBlock,
@@ -114,10 +105,7 @@ test("code language normalization, detection and select options are deterministi
   assert.equal(detectDocCodeLanguage("<!doctype html><main></main>"), "html");
   assert.ok(DOC_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "typescript"));
   assert.ok(DOC_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "python"));
-  assert.equal(
-    new Set(DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.id)).size,
-    DOC_CODE_LANGUAGE_OPTIONS.length,
-  );
+  assert.equal(new Set(DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.id)).size, DOC_CODE_LANGUAGE_OPTIONS.length);
 });
 
 test("code rendering enforces size and line limits with typed errors", () => {
@@ -221,9 +209,7 @@ test("math refuses untrusted content and reports typed errors with positions", (
   const defaultLimit = renderDocMath("x".repeat(DOC_MATH_MAX_BYTES + 1));
   assert.equal(defaultLimit.ok, false);
   if (!defaultLimit.ok) assert.equal(defaultLimit.error.reason, "too_long");
-  const defaultDepth = renderDocMath(
-    `${"{".repeat(DOC_MATH_MAX_DEPTH + 2)}x${"}".repeat(DOC_MATH_MAX_DEPTH + 2)}`,
-  );
+  const defaultDepth = renderDocMath(`${"{".repeat(DOC_MATH_MAX_DEPTH + 2)}x${"}".repeat(DOC_MATH_MAX_DEPTH + 2)}`);
   assert.equal(defaultDepth.ok, false);
   if (!defaultDepth.ok) assert.equal(defaultDepth.error.reason, "too_deep");
 });
@@ -360,9 +346,7 @@ test("specialized hooks render through the shared reader, print and static html 
   noDangerousMarkup(html, "reader with specialized hooks");
 
   const print = renderDocReadingHtml(
-    buildDocReadingModel(state).ok
-      ? (buildDocReadingModel(state) as { ok: true; value: never }).value
-      : ({} as never),
+    buildDocReadingModel(state).ok ? (buildDocReadingModel(state) as { ok: true; value: never }).value : ({} as never),
     { mode: "print", ...options },
   );
   assert.ok(print.includes("<math "));

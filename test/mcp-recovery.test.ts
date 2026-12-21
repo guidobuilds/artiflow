@@ -66,7 +66,11 @@ test("a stale or missing Doc node recovers by reading the draft again", () => {
     assert.equal(stale?.tool, "document_read");
     assert.deepEqual(stale?.arguments, { artifactId: "artifact-1" });
   }
-  const tabbed = recoveryOf("document_apply", { error: "guard_mismatch" }, { artifactId: "artifact-1", tabId: "tab-2" });
+  const tabbed = recoveryOf(
+    "document_apply",
+    { error: "guard_mismatch" },
+    { artifactId: "artifact-1", tabId: "tab-2" },
+  );
   assert.deepEqual(tabbed?.arguments, { artifactId: "artifact-1", tabId: "tab-2" });
 });
 

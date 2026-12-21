@@ -443,11 +443,9 @@ const openEditor = async (input: {
 };
 
 const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
-    null,
-    { timeout },
-  );
+  await page.waitForFunction(() => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved", null, {
+    timeout,
+  });
 };
 
 const waitDraft = async (

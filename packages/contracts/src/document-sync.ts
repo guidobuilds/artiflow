@@ -119,10 +119,7 @@ export const docSyncTitleSchema = z
   .strict();
 export type DocSyncTitle = z.infer<typeof docSyncTitleSchema>;
 
-export const docSyncClientMessageSchema = z.discriminatedUnion("type", [
-  docSyncHelloSchema,
-  docSyncRequestSchema,
-]);
+export const docSyncClientMessageSchema = z.discriminatedUnion("type", [docSyncHelloSchema, docSyncRequestSchema]);
 export type DocSyncClientMessage = z.infer<typeof docSyncClientMessageSchema>;
 
 export const docSyncOutboxEntrySchema = z

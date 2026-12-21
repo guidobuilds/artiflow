@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
 
-import { MAIN_TAB_ID, type DocumentAuthorKind, type DocumentStore, type OperationRecord } from "../../domain/documents/service.ts";
+import {
+  MAIN_TAB_ID,
+  type DocumentAuthorKind,
+  type DocumentStore,
+  type OperationRecord,
+} from "../../domain/documents/service.ts";
 import {
   artifacts,
   artifactRevisions,

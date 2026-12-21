@@ -25,8 +25,16 @@ const DOC_SOURCE = JSON.stringify({
     type: "doc",
     attrs: { schemaVersion: 1 },
     content: [
-      { type: "heading", attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 }, content: [{ type: "text", text: "Title" }] },
-      { type: "paragraph", attrs: { nodeId: "n_00000000000000000000000000000002" }, content: [{ type: "text", text: "the anchored sentence here" }] },
+      {
+        type: "heading",
+        attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 },
+        content: [{ type: "text", text: "Title" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_00000000000000000000000000000002" },
+        content: [{ type: "text", text: "the anchored sentence here" }],
+      },
     ],
   },
 });
@@ -97,7 +105,11 @@ const commentRow = (anchor: unknown) => ({
 });
 
 const bytesFor = (kind: string): Uint8Array =>
-  kind === "doc" ? DOC_BYTES : kind === "html" ? new TextEncoder().encode(HTML) : new TextEncoder().encode(canonicalScene(SCENE));
+  kind === "doc"
+    ? DOC_BYTES
+    : kind === "html"
+      ? new TextEncoder().encode(HTML)
+      : new TextEncoder().encode(canonicalScene(SCENE));
 
 type Page = { status: number; body: string; json: Record<string, unknown> | null; robots: string | null };
 

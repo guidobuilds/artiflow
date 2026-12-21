@@ -267,10 +267,7 @@ export function createDocV1App({ database, docWriteTransport, docApply, docHisto
     const outcome =
       docApply !== undefined
         ? await docApply(applyInput)
-        : await docApplyOf(
-            docWriteTransport === undefined ? {} : { writeTransport: docWriteTransport },
-            applyInput,
-          );
+        : await docApplyOf(docWriteTransport === undefined ? {} : { writeTransport: docWriteTransport }, applyInput);
     if (!outcome.ok) return refused(c, outcome.refusal, artifactId);
     return c.json(outcome.value, 200);
   });

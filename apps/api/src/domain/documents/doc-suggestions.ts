@@ -80,10 +80,7 @@ const actorFor = (surface: DocSuggestionSurface, caller: DocToolCaller, context:
   return deriveApiDocActor({ userId: caller.userId, scopes: caller.scopes, sessionId, incarnation });
 };
 
-const identityRefusal = (
-  failure: Extract<DocIdentityResult, { ok: false }>,
-  artifactId: string,
-): DocRefusalBody => ({
+const identityRefusal = (failure: Extract<DocIdentityResult, { ok: false }>, artifactId: string): DocRefusalBody => ({
   error: failure.kind === "unauthorized" ? "invalid_token" : "validation",
   message: failure.reason,
   artifactId,

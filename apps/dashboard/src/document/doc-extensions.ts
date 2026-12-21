@@ -5,12 +5,7 @@ import { Plugin } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 import { DocTableDataExtension } from "./doc-table-decorations.ts";
 
-import {
-  DOC_CALLOUT_KINDS,
-  DOC_CALLOUT_LABELS,
-  docDateLabel,
-  type DocCalloutKind,
-} from "@artiflow/domain/doc-rich";
+import { DOC_CALLOUT_KINDS, DOC_CALLOUT_LABELS, docDateLabel, type DocCalloutKind } from "@artiflow/domain/doc-rich";
 import { DOC_LINK_REL, DOC_LINK_TARGET, docLinkHrefAllowed } from "./doc-link-navigation.ts";
 import {
   codeBlockNodeView,
@@ -1335,8 +1330,6 @@ export const docEditorExtensions = (options: {
   DocFormatting.configure({ link: options.link }),
   DocHistory.configure({ undo: options.undo, redo: options.redo }),
   DocTableDataExtension,
-  DocIndexLock.configure(
-    options.onIndexEditBlocked === undefined ? {} : { onEditBlocked: options.onIndexEditBlocked },
-  ),
+  DocIndexLock.configure(options.onIndexEditBlocked === undefined ? {} : { onEditBlocked: options.onIndexEditBlocked }),
   DocKeymap,
 ];

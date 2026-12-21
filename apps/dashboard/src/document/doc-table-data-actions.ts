@@ -142,12 +142,7 @@ export function applyTableColumnUpdate(
   return validateState(next);
 }
 
-export function applyTableCellText(
-  state: DocState,
-  tableId: string,
-  cellId: string,
-  text: string,
-): BlockActionResult {
+export function applyTableCellText(state: DocState, tableId: string, cellId: string, text: string): BlockActionResult {
   const next = clone(state) as DocState;
   const table = findTableNode(next.doc, tableId);
   if (table === null) return { ok: false, reason: "selection_missing" };
@@ -215,8 +210,7 @@ export function applyTablePaste(
   const originalColumnCount = table.attrs.columns.length;
   const emptyParagraph = () => ({ type: "paragraph" as const, attrs: { nodeId: mint() }, content: [] });
   const newCell = (kind: "tableHeader" | "tableCell"): DocTableCellNode | DocTableHeaderNode =>
-    ({ type: kind, attrs: { nodeId: mint() }, content: [emptyParagraph()] }) as
-      DocTableCellNode | DocTableHeaderNode;
+    ({ type: kind, attrs: { nodeId: mint() }, content: [emptyParagraph()] }) as DocTableCellNode | DocTableHeaderNode;
   const columns = table.attrs.columns.slice();
   const addedColumnDefs: DocColumn[] = [];
   for (let index = 0; index < addedColumns; index += 1) {

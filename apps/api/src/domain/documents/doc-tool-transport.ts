@@ -4,11 +4,7 @@ import { createHash } from "node:crypto";
 import type { DocSyncAck } from "@artiflow/contracts/document-sync";
 import { validateDocState } from "@artiflow/domain/doc";
 import { docOperationBases } from "@artiflow/domain/doc-sync";
-import {
-  authorizeDocAccess,
-  normalizeDocRole,
-  type DocPermissionFailure,
-} from "@artiflow/domain/doc-permissions";
+import { authorizeDocAccess, normalizeDocRole, type DocPermissionFailure } from "@artiflow/domain/doc-permissions";
 import type {
   DocWriteReplayInput,
   DocWriteTransport,
@@ -495,17 +491,15 @@ export function createDocWriteTransport(input: {
     if (!derived.ok) return identityFailureToMcp(derived);
     const bases = docOperationBases(call.operations);
     if (!bases.ok) return { ok: false, kind: "validation", reason: bases.reason };
-    const ack = await docToolMetadata.run(
-      { toolInputDigest: call.toolInputDigest, appliedOps: call.appliedOps },
-      () =>
-        input.applyExternal({
-          artifactId: call.artifactId,
-          tabId: call.tabId,
-          requestKey: call.requestKey,
-          actor: derived.actor,
-          bases: bases.bases,
-          operations: call.operations,
-        }),
+    const ack = await docToolMetadata.run({ toolInputDigest: call.toolInputDigest, appliedOps: call.appliedOps }, () =>
+      input.applyExternal({
+        artifactId: call.artifactId,
+        tabId: call.tabId,
+        requestKey: call.requestKey,
+        actor: derived.actor,
+        bases: bases.bases,
+        operations: call.operations,
+      }),
     );
     if (ack.status !== "applied") return ackFailure(ack, call);
     return { ok: true, value: ackValue(ack, call) };

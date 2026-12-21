@@ -1,11 +1,7 @@
 import { highlightDocCode, type DocCodeOptions } from "./doc-code.ts";
 import { renderDocMath, type DocMathOptions } from "./doc-math.ts";
 import { renderDocMermaid, type DocMermaidOptions } from "./doc-mermaid.ts";
-import type {
-  DocReadingMathInline,
-  DocReadingRenderOptions,
-  DocReadingSpecializedBlock,
-} from "./doc-render.ts";
+import type { DocReadingMathInline, DocReadingRenderOptions, DocReadingSpecializedBlock } from "./doc-render.ts";
 
 export type DocSpecializedErrorKind = "code" | "mermaid" | "math" | "math-inline";
 

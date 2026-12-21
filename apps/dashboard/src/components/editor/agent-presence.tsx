@@ -78,11 +78,7 @@ export function useGenerationLive(input: {
   return state;
 }
 
-export function useActiveAnnouncement(
-  snapshot: GenerationLiveSnapshot | null,
-  kind: "doc" | "canvas",
-  tabId?: string,
-) {
+export function useActiveAnnouncement(snapshot: GenerationLiveSnapshot | null, kind: "doc" | "canvas", tabId?: string) {
   const announcement = snapshot?.announcement ?? null;
   const [, setTick] = useState(0);
   useEffect(() => {

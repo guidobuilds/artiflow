@@ -184,4 +184,3 @@ export function projectSceneGeneration(input: SceneProjectionInput): SceneProjec
     removedFrameIds: [...frozen.keys()].filter((frameId) => !viewIds.has(frameId)),
   };
 }
-

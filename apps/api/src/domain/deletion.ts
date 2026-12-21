@@ -34,8 +34,7 @@ export type DeleteRevisionFn = (storageKey: string) => Promise<Result<void>>;
 export type DeletionDeps = { database: Database; artifactStore: ArtifactStore; deleteRevision?: DeleteRevisionFn };
 export type DeletionWiring = { publicOrigin: string; deleteRevision?: DeleteRevisionFn };
 export type DeletionOutcome =
-  | { ok: true; deletedAt: Date }
-  | { ok: false; reason: "not_found" | "not_deletable" | "delete_failed" };
+  { ok: true; deletedAt: Date } | { ok: false; reason: "not_found" | "not_deletable" | "delete_failed" };
 
 export async function cleanupArtifactBlobs(deps: DeletionDeps, deletedArtifactId: string): Promise<string[]> {
   const remove: DeleteRevisionFn =
@@ -52,18 +51,13 @@ export async function deleteArtifact(
   artifactId: string,
   ownerId: string,
 ): Promise<DeletionOutcome> {
-  if (!(await isLiveOwnedArtifact(deps.database.db, artifactId, ownerId)))
-    return { ok: false, reason: "not_found" };
+  if (!(await isLiveOwnedArtifact(deps.database.db, artifactId, ownerId))) return { ok: false, reason: "not_found" };
   const marked = await markArtifactDeleted(deps.database.db, artifactId, ownerId);
   if (!marked.ok)
     return {
       ok: false,
       reason:
-        marked.kind === "not_found"
-          ? "not_found"
-          : marked.kind === "validation"
-            ? "not_deletable"
-            : "delete_failed",
+        marked.kind === "not_found" ? "not_found" : marked.kind === "validation" ? "not_deletable" : "delete_failed",
     };
   await dropAssetReferences(deps.database.db, artifactId);
   try {

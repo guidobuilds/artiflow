@@ -62,13 +62,21 @@ if (doc !== "") {
     const outline = await api.docRead({ artifactId: doc, mode: "outline" });
     const baseSeq = typeof outline.seq === "number" ? outline.seq : 0;
     const blocks = Array.isArray(outline.blocks) ? outline.blocks : [];
-    const target = blocks.find((entry) => typeof entry?.nodeId === "string" && entry.type === "heading") ?? blocks.find((entry) => typeof entry?.nodeId === "string");
+    const target =
+      blocks.find((entry) => typeof entry?.nodeId === "string" && entry.type === "heading") ??
+      blocks.find((entry) => typeof entry?.nodeId === "string");
     if (!target) throw new Error("the smoke document has no heading or block to edit");
     const input = {
       artifactId: doc,
       baseSeq,
       idempotencyKey: `smoke-doc-${Date.now()}`,
-      ops: [{ op: "set_attrs", node: { nodeId: target.nodeId }, attrs: target.type === "heading" ? { level: 2 } : { textAlign: "center" } }],
+      ops: [
+        {
+          op: "set_attrs",
+          node: { nodeId: target.nodeId },
+          attrs: target.type === "heading" ? { level: 2 } : { textAlign: "center" },
+        },
+      ],
     };
     const written = await api.docApply(input);
     if (written.replayed !== false || typeof written.documentDigest !== "string")
@@ -95,7 +103,10 @@ if (write) {
     if (document === "") throw new Error("ARTIFLOW_DOCUMENT is required with ARTIFLOW_SMOKE_WRITE=1");
     const outline = await api.docRead({ artifactId: document, mode: "outline" });
     const blocks = Array.isArray(outline.blocks) ? outline.blocks : [];
-    const first = blocks.find((block) => typeof block?.nodeId === "string" && typeof block?.textPreview === "string" && block.textPreview.length > 0);
+    const first = blocks.find(
+      (block) =>
+        typeof block?.nodeId === "string" && typeof block?.textPreview === "string" && block.textPreview.length > 0,
+    );
     if (!first) throw new Error("the document has no block with text to quote");
     return {
       artifactId: document,

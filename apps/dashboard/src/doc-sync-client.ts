@@ -226,8 +226,7 @@ export class DocSyncClient {
       typeof current === "object" && current !== null
         ? (current as Record<string, unknown>)
         : ({} as Record<string, unknown>);
-    const doc =
-      typeof base.doc === "object" && base.doc !== null ? { ...(base.doc as Record<string, unknown>) } : {};
+    const doc = typeof base.doc === "object" && base.doc !== null ? { ...(base.doc as Record<string, unknown>) } : {};
     if (presence === null || presence.cursor === undefined || presence.cursor === null) delete doc.cursor;
     else doc.cursor = presence.cursor;
     if (presence === null || presence.selection === undefined || presence.selection === null) delete doc.selection;

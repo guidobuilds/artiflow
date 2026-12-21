@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
-import {
-  applyDocDocumentBatch,
-  type DocAnchor,
-  type DocDocumentOperation,
-} from "@artiflow/domain/doc-operations";
+import { applyDocDocumentBatch, type DocAnchor, type DocDocumentOperation } from "@artiflow/domain/doc-operations";
 import {
   DOC_COMMENT_ANCHOR_KIND,
   docCommentReadAt,

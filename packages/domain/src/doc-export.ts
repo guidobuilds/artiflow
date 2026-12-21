@@ -721,5 +721,4 @@ export async function renderDocDocx(state: DocState, options: DocExportOptions =
   return new Uint8Array(await Packer.toBuffer(document));
 }
 
-export type DocRenderOptions = DocExportOptions &
-  Omit<DocReadingRenderOptions, "resolveLink" | "resolveInternalRef">;
+export type DocRenderOptions = DocExportOptions & Omit<DocReadingRenderOptions, "resolveLink" | "resolveInternalRef">;

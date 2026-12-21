@@ -93,7 +93,10 @@ export const artifacts = pgTable(
   (table) => [
     index("artifacts_ownerId_idx").on(table.ownerId),
     check("artifacts_observedSizeBytes_cap_check", atMost("observedSizeBytes", MAX_ARTIFACT_BYTES)),
-    check("artifacts_kind_check", sql`${sql.identifier("kind")} in (${sql.raw([...ARTIFACT_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`),
+    check(
+      "artifacts_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw([...ARTIFACT_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+    ),
     check("artifacts_publishedSeq_check", sql`${sql.identifier("publishedSeq")} >= 0`),
   ],
 );
@@ -781,7 +784,10 @@ export const documentReviewSuggestionRequests = pgTable(
       "documentReviewSuggestionRequests_suggestionIds_array_check",
       sql`jsonb_typeof(${sql.identifier("suggestionIds")}) = 'array'`,
     ),
-    check("documentReviewSuggestionRequests_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentReviewSuggestionRequests_authorKind_check",
+      sql`${sql.identifier("authorKind")} in ('person', 'agent')`,
+    ),
     check(
       "documentReviewSuggestionRequests_surface_check",
       sql`${sql.identifier("surface")} in (${sql.raw(DOC_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))})`,

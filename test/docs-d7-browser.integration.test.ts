@@ -208,10 +208,10 @@ const seedArtifact = async (
   const artifactId = randomUUID();
   const revisionId = randomUUID();
   const bytes = JSON.stringify(input.state);
-  await pool.query(
-    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'Historia D7', 'doc')`,
-    [artifactId, input.ownerId],
-  );
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'Historia D7', 'doc')`, [
+    artifactId,
+    input.ownerId,
+  ]);
   await pool.query(
     `insert into "artifactRevisions" ("id", "artifactId", "tabId", "revision", "formatVersion", "seqFrom", "seqTo", "sizeBytes", "sha256", "storageKey")
      values ($1, $2, 'main', 1, 2, 0, 0, $3, $4, $5)`,

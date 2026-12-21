@@ -2,11 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type { DocSyncAck } from "@artiflow/contracts/document-sync";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
-import {
-  planDocRestore,
-  type DocRestorePlanResult,
-  type DocRestoreSelection,
-} from "@artiflow/domain/doc-history";
+import { planDocRestore, type DocRestorePlanResult, type DocRestoreSelection } from "@artiflow/domain/doc-history";
 import { readRevisionBytes } from "@artiflow/domain/doc-readers";
 import type { DocConversionLoss } from "@artiflow/domain/doc-markdown";
 import { docOperationBases } from "@artiflow/domain/doc-sync";
@@ -84,10 +80,7 @@ const actorFor = (surface: DocHistorySurface, caller: DocToolCaller, context: st
   return deriveApiDocActor({ userId: caller.userId, scopes: caller.scopes, sessionId, incarnation });
 };
 
-const identityRefusal = (
-  failure: Extract<DocIdentityResult, { ok: false }>,
-  artifactId: string,
-): DocRefusalBody => ({
+const identityRefusal = (failure: Extract<DocIdentityResult, { ok: false }>, artifactId: string): DocRefusalBody => ({
   error: failure.kind,
   message: failure.reason,
   artifactId,
@@ -194,7 +187,6 @@ const resolveStoredVersion = async (input: {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
 
 const resolveRevisionVersion = async (input: {
   store: DocPersistenceStore;

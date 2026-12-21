@@ -1241,8 +1241,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
       return {
         operationId: "relinkComment",
         summary: "Relink a comment anchor",
-        description:
-          "Moves a root doc comment anchor to a new target on the current draft, clearing its orphan state.",
+        description: "Moves a root doc comment anchor to a new target on the current draft, clearing its orphan state.",
         tags: ["Comments"],
         body: {
           schema: "RelinkCommentRequest",

@@ -36,11 +36,7 @@ import {
 } from "./doc-provenance.ts";
 
 import { DOCUMENT_AUTHOR_KINDS, DOCUMENT_SURFACES, DOCUMENT_VERSION_NAME_MAX_CHARS } from "./constants.ts";
-import type {
-  DocSuggestionRowLike,
-  DocSuggestionStatus,
-  DocSuggestionVerdict,
-} from "@artiflow/domain/doc-suggestions";
+import type { DocSuggestionRowLike, DocSuggestionStatus, DocSuggestionVerdict } from "@artiflow/domain/doc-suggestions";
 
 export type DocumentAuthorKind = (typeof DOCUMENT_AUTHOR_KINDS)[number];
 export type DocSurface = (typeof DOCUMENT_SURFACES)[number];
@@ -127,14 +123,7 @@ export type DocPersistValue = DocBatchSummary & {
 
 export type DocPersistFailure = {
   ok: false;
-  kind:
-    | "validation"
-    | "not_found"
-    | "forbidden"
-    | "wrong_kind"
-    | "concurrent_edit"
-    | "operation_rejected"
-    | "error";
+  kind: "validation" | "not_found" | "forbidden" | "wrong_kind" | "concurrent_edit" | "operation_rejected" | "error";
   reason: string;
   opIndex?: number;
   tabId?: string;
@@ -379,9 +368,7 @@ export type DocPersistenceStore = {
   }): Promise<DocSuggestionRecord[]>;
   createDocSuggestion?(input: DocSuggestionCreateStoreInput): Promise<DocSuggestionCreateStoreOutcome>;
   readDocSuggestionDecision?(requestKey: string): Promise<DocSuggestionDecisionRecord | null>;
-  commitDocSuggestionDecision?(
-    input: DocSuggestionDecisionStoreInput,
-  ): Promise<DocSuggestionDecisionStoreOutcome>;
+  commitDocSuggestionDecision?(input: DocSuggestionDecisionStoreInput): Promise<DocSuggestionDecisionStoreOutcome>;
   readDocAccess(input: { artifactId: string; authorId: string }): Promise<DocAccess | null>;
   readDocRequest(requestKey: string): Promise<DocRequestRecord | null>;
   readDocDrafts(input: { artifactId: string }): Promise<{ tabIds: string[]; drafts: DocStoredDraft[] }>;
@@ -1044,9 +1031,7 @@ export type DocAuthorizedRequestInput = {
 export type DocAuthorizedRequestResult =
   { ok: true; value: { record: DocRequestRecord; replayed: true } } | DocPersistFailure;
 
-export async function readDocRequestAuthorized(
-  input: DocAuthorizedRequestInput,
-): Promise<DocAuthorizedRequestResult> {
+export async function readDocRequestAuthorized(input: DocAuthorizedRequestInput): Promise<DocAuthorizedRequestResult> {
   if (!isRecord(input)) return fail("validation", "invalid_arguments");
   const requestKey = validateRequestKey(input.requestKey);
   if (typeof requestKey !== "string") return requestKey;
@@ -1082,8 +1067,7 @@ export type DocProtectionInput = {
 };
 
 export type DocProtectionResult =
-  | { ok: true; value: { artifactId: string; tabId: string; seq: number; protectedNodes: string[] } }
-  | DocPersistFailure;
+  { ok: true; value: { artifactId: string; tabId: string; seq: number; protectedNodes: string[] } } | DocPersistFailure;
 
 export async function updateDocProtectedNodes(input: DocProtectionInput): Promise<DocProtectionResult> {
   if (!isRecord(input)) return fail("validation", "invalid_arguments");

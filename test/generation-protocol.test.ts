@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { applyOperations, openDraft } from "../apps/api/src/domain/documents/service.ts";
@@ -85,12 +84,6 @@ const artifactRevisionState = (world: World, artifactId: string) => {
     revisionCount: world.documents.revisions.filter((row) => row.artifactId === artifactId).length,
   };
 };
-
-
-
-
-
-
 
 const htmlFrameOf = (id: string, x = 0, y = 0, w = 100, h = 80, page = "page-1") => ({
   id,
@@ -389,9 +382,6 @@ test("v1 scope rules cover the new generation and document apply routes", () => 
   assert.equal(requiredScope("PUT", `/api/artifacts/${artifactId}/document/apply`), null);
 });
 
-
-
-
 test("concurrent canvas deliveries on distinct reservations keep both frames in shareable", async () => {
   const world = createWorld();
   const snapshot = await startSession(world, {
@@ -470,12 +460,6 @@ test("concurrent canvas deliveries on distinct reservations keep both frames in 
   assert.deepEqual(draftScene.frames.map((frame) => frame.id).sort(), [a.id, b.id].sort());
   assert.deepEqual(artifactRevisionState(world, snapshot.artifactId), revisionBefore);
 });
-
-
-
-
-
-
 
 test("canvas append reservation is deliverable even though the shareable has no frame yet", async () => {
   const world = createWorld();

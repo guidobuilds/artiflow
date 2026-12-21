@@ -466,10 +466,7 @@ export type DocSuggestionGroup = {
 
 const primaryMemberOf = (suggestion: DocSuggestionGroupInput): string | null => suggestion.members[0] ?? null;
 
-export const docSuggestionGroupKeyOf = (
-  suggestion: DocSuggestionGroupInput,
-  groupBy: DocSuggestionGroupBy,
-): string => {
+export const docSuggestionGroupKeyOf = (suggestion: DocSuggestionGroupInput, groupBy: DocSuggestionGroupBy): string => {
   if (groupBy === "block") return `block:${primaryMemberOf(suggestion) ?? "document"}`;
   if (groupBy === "section") return `section:${suggestion.sectionNodeId ?? "document"}`;
   if (groupBy === "category") return `category:${suggestion.category}`;

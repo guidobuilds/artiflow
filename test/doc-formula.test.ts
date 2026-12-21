@@ -114,11 +114,7 @@ test("formats canonical formulas that reparse to the same AST", () => {
 });
 
 test("collects unique column references in deterministic order", () => {
-  assert.deepEqual(docFormulaReferences(parsed("SUM([total]) + [price] * [total] - [qty]")), [
-    "total",
-    "price",
-    "qty",
-  ]);
+  assert.deepEqual(docFormulaReferences(parsed("SUM([total]) + [price] * [total] - [qty]")), ["total", "price", "qty"]);
   assert.deepEqual(docFormulaReferences(parsed("42")), []);
   assert.deepEqual(docFormulaReferences(parsed("ROUND(ABS([x]), 2)")), ["x"]);
 });

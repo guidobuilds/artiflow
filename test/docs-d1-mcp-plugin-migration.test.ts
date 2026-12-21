@@ -9,12 +9,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
 
-import {
-  validateDocState,
-  type DocHeadingNode,
-  type DocParagraphNode,
-  type DocState,
-} from "@artiflow/domain/doc";
+import { validateDocState, type DocHeadingNode, type DocParagraphNode, type DocState } from "@artiflow/domain/doc";
 import { buildAnchorMap, type DocAnchor } from "@artiflow/domain/doc-operations";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 
@@ -459,9 +454,12 @@ test(
             const headers = (userId: string, scopes: string[]) => ({
               "x-artiflow-principal": JSON.stringify({ userId, scopes }),
             });
-            const readResponse = await routeWithWrite.request(`/api/artifacts/${artifactId}/document/read?mode=outline`, {
-              headers: headers(ownerId, ["artifacts:read"]),
-            });
+            const readResponse = await routeWithWrite.request(
+              `/api/artifacts/${artifactId}/document/read?mode=outline`,
+              {
+                headers: headers(ownerId, ["artifacts:read"]),
+              },
+            );
             assert.equal(readResponse.status, 200);
             const readBody = (await readResponse.json()) as Record<string, unknown>;
             assert.equal(readBody.blockCount, 6);

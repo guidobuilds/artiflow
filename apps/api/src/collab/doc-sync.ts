@@ -367,10 +367,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
     return { ok: true, request };
   };
 
-  const validateActorAgainstTransport = (
-    request: DocSyncRequest,
-    transport: DocSyncTransport,
-  ): DocSyncAck | null => {
+  const validateActorAgainstTransport = (request: DocSyncRequest, transport: DocSyncTransport): DocSyncAck | null => {
     if (request.actor.authorId !== transport.userId) {
       return rejectedAck(request, "forbidden", "actor_channel_mismatch");
     }

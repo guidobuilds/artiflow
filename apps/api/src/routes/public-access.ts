@@ -491,10 +491,7 @@ const topLevelNodeIdOf = (node: unknown): string | null => {
   return node.attrs.nodeId;
 };
 
-const projectPublicGenerationDoc = (
-  draft: DocState,
-  context: PublicGenerationProjectionContext,
-): DocState | null => {
+const projectPublicGenerationDoc = (draft: DocState, context: PublicGenerationProjectionContext): DocState | null => {
   const shareable = context.shareable;
   if (!isRecord(shareable) || shareable.formatVersion !== 2 || !isRecord(shareable.doc)) return null;
   const manifest = validateDocState({ formatVersion: 2, kind: "doc", doc: shareable.doc });

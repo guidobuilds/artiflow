@@ -561,8 +561,7 @@ export const authorizeDocOperations = (input: DocOperationsAuthorizationInput): 
   return { ok: true };
 };
 
-export const docStateContainsNode = (state: DocState, nodeId: string): boolean =>
-  findNodeById(state, nodeId) !== null;
+export const docStateContainsNode = (state: DocState, nodeId: string): boolean => findNodeById(state, nodeId) !== null;
 
 export const docProtectedNodesOfTab = (state: DocState, protectedNodes: readonly string[]): string[] => {
   const present = new Set<string>();

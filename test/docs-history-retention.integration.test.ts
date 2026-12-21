@@ -92,13 +92,7 @@ const insertTab = async (pool: Pool, artifactId: string, tabId: string, position
   ]);
 };
 
-const insertDraft = async (
-  pool: Pool,
-  artifactId: string,
-  tabId: string,
-  state: DocState,
-  seq = 0,
-): Promise<void> => {
+const insertDraft = async (pool: Pool, artifactId: string, tabId: string, state: DocState, seq = 0): Promise<void> => {
   await pool.query(
     `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state", "anchors", "anchorMap", "protectedNodes")
      values ($1, $2, $3, 2, $4::jsonb, '[]'::jsonb, $5::jsonb, '[]'::jsonb)`,

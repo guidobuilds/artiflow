@@ -374,8 +374,7 @@ export type DocCopyBetweenTabsOperation = {
   readonly idMap: Readonly<Record<string, string>>;
 };
 
-export type DocDocumentOperation =
-  DocTabBatchOperation | DocMoveBetweenTabsOperation | DocCopyBetweenTabsOperation;
+export type DocDocumentOperation = DocTabBatchOperation | DocMoveBetweenTabsOperation | DocCopyBetweenTabsOperation;
 
 export type DocDocumentBatchInput = {
   artifactId: string;

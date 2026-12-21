@@ -105,10 +105,8 @@ export const getDocument = (id: string, tabId?: string) =>
     return parseDocument(body);
   });
 export const getDocumentAtRevision = (id: string, revisionId: string) =>
-  manageRequest<Document>(
-    `${path(id)}/document?revision=${encodeURIComponent(revisionId)}`,
-    "GET",
-    (body) => (record(body) ? parseDocument(body) : null),
+  manageRequest<Document>(`${path(id)}/document?revision=${encodeURIComponent(revisionId)}`, "GET", (body) =>
+    record(body) ? parseDocument(body) : null,
   );
 export const getArtifactDetail = (id: string) =>
   manageRequest<DetailWire>(path(id), "GET", (body) => {

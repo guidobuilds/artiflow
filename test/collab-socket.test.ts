@@ -100,7 +100,11 @@ const fakeRoom = () => {
     clients: new Set(),
     authorId: "",
     closing: false,
-    docState: { authority: null, state: { state: { kind: "doc" }, seq: 0, digest: "d" }, processing: Promise.resolve() },
+    docState: {
+      authority: null,
+      state: { state: { kind: "doc" }, seq: 0, digest: "d" },
+      processing: Promise.resolve(),
+    },
   } as unknown as Room;
   awareness.on("update", (changed: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
     const clientIds = [...changed.added, ...changed.updated, ...changed.removed];

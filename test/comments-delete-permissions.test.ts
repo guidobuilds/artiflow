@@ -394,6 +394,9 @@ test("an unsupported legacy artifact refuses every comment operation with a type
   const resolved = await call(app, "POST", threadPath("resolve"), asPrincipal());
   assert.equal(resolved.status, 409);
   assert.deepEqual(await resolved.json(), { error: "wrong_kind" });
-  assert.deepEqual(world.comments.map((row) => row.body), ["a thread"]);
+  assert.deepEqual(
+    world.comments.map((row) => row.body),
+    ["a thread"],
+  );
   assert.equal(world.comments[0]?.resolvedAt, null);
 });

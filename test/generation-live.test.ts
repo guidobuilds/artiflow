@@ -57,7 +57,6 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
   ...overrides,
 });
 
-
 test("parseGenerationLiveSnapshot validates doc and canvas snapshots and rejects private or malformed shapes", () => {
   const valid = parseGenerationLiveSnapshot(markdownSnapshot());
   assert.equal(valid.ok, true);
@@ -312,7 +311,11 @@ test("generation live refuses malformed shareables and obsolete-kind sessions wi
     shareableSeq: 1,
     shareable: {
       formatVersion,
-      doc: { type: "doc", attrs: { schemaVersion: 1 }, content: [{ type: "paragraph", attrs: { nodeId: "bad" }, content: [] }] },
+      doc: {
+        type: "doc",
+        attrs: { schemaVersion: 1 },
+        content: [{ type: "paragraph", attrs: { nodeId: "bad" }, content: [] }],
+      },
     } as never,
     lastActivityAt: NOW,
     createdAt: NOW,

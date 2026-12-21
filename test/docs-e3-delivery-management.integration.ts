@@ -322,10 +322,7 @@ test(
     );
     assert.equal(unknownTab.status, 400);
 
-    const nuevoState = stateOf([
-      heading(node(300), 1, "Nuevo"),
-      paragraph(node(301), [textNode("NUEVO-TAB-SECRET")]),
-    ]);
+    const nuevoState = stateOf([heading(node(300), 1, "Nuevo"), paragraph(node(301), [textNode("NUEVO-TAB-SECRET")])]);
     const savedNew = await insertV2Revision({
       artifactId,
       tabId: "nuevo",
@@ -499,10 +496,7 @@ test(
     assert.equal(livePreviewLink.text.includes("Renamed delivery"), true);
 
     const newRevisionBytes = canonicalDocBytes(
-      stateOf([
-        heading(node(900), 1, "Main delivery"),
-        paragraph(node(901), [textNode("UPDATED-MAIN-VERSION")]),
-      ]),
+      stateOf([heading(node(900), 1, "Main delivery"), paragraph(node(901), [textNode("UPDATED-MAIN-VERSION")])]),
     );
     const newDigest = sha(newRevisionBytes);
     const newRevisionId = randomUUID();

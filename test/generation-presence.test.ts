@@ -539,10 +539,7 @@ test("an announcement-only snapshot carries no progressive phase, no cursor targ
     shareable: null,
     announcement: announcementOf(),
   } satisfies GenerationLiveSnapshot;
-  assert.equal(
-    editAnnouncementOf(only, { kind: "doc", nowMs: Date.parse(ANNOUNCED_AT) })?.announcementId,
-    "ann_1",
-  );
+  assert.equal(editAnnouncementOf(only, { kind: "doc", nowMs: Date.parse(ANNOUNCED_AT) })?.announcementId, "ann_1");
   assert.equal(agentTargetOf(only), null);
   assert.deepEqual(generationPhaseOf(only), { kind: "none" });
   assert.equal(shareableOwnsReader(only, []), false);

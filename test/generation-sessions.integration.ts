@@ -318,7 +318,6 @@ const rowsOf = async <T extends Record<string, unknown>>(query: string, values: 
   return result.rows;
 };
 
-
 const runUpdate = (
   target: { sessionId: string } | { artifactId: string; tabId?: string },
   mutation: UpdateGenerationInput["mutation"],
@@ -428,7 +427,6 @@ test("concurrent creation with the same key persists a single artifact and sessi
   assert.equal(keys[0]?.artifactId, winner.value.artifactId);
 });
 
-
 test(
   "canvas sessions persist a valid scene, placement plan and keep the shareable sequence stable",
   { timeout: 120_000 },
@@ -494,7 +492,6 @@ test(
     assert.deepEqual(await revisionState(snapshot.artifactId), revisionBefore);
   },
 );
-
 
 test(
   "concurrent session updates serialize in postgres without losing changes or regressing sequences",

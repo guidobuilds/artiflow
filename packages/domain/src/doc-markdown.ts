@@ -90,7 +90,14 @@ export type MarkdownToDocValue = {
 const failure = (
   reason: DocConversionErrorReason,
   pointer: string,
-  extra: { code?: "doc_invalid" | "unsupported_document_version"; tabId?: string; nodeId?: string; line?: number; detail?: Record<string, unknown>; validation?: DocValidationError } = {},
+  extra: {
+    code?: "doc_invalid" | "unsupported_document_version";
+    tabId?: string;
+    nodeId?: string;
+    line?: number;
+    detail?: Record<string, unknown>;
+    validation?: DocValidationError;
+  } = {},
 ): DocConversionFailure => ({
   ok: false,
   error: {
@@ -1510,10 +1517,7 @@ const serializeBlockList = (blocks: readonly DocBlockNode[], losses: DocConversi
     .filter((block) => block.length > 0)
     .join("\n\n");
 
-export function projectMarkdown(
-  state: DocState,
-  options: { limits?: Partial<DocLimits> } = {},
-): DocMarkdownProjection {
+export function projectMarkdown(state: DocState, options: { limits?: Partial<DocLimits> } = {}): DocMarkdownProjection {
   const validation = validateDocState(state, options.limits === undefined ? {} : { limits: options.limits });
   if (!validation.ok) {
     throw new Error(`invalid doc state: ${validation.error.reason} at ${validation.error.pointer}`);

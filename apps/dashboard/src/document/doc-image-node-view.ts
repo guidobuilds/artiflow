@@ -1,12 +1,7 @@
 import type { NodeViewRenderer, NodeViewRendererProps } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
-import {
-  clampImageWidth,
-  DOC_IMAGE_MAX_WIDTH,
-  DOC_IMAGE_MIN_WIDTH,
-  safeImageLink,
-} from "./doc-image-actions.ts";
+import { clampImageWidth, DOC_IMAGE_MAX_WIDTH, DOC_IMAGE_MIN_WIDTH, safeImageLink } from "./doc-image-actions.ts";
 
 export type DocImageNodeOptions = {
   imageSrc?: (sha256: string) => string;

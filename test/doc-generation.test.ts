@@ -1410,7 +1410,6 @@ test("v2 append recovers after a crash between the placeholder commit and the se
   assert.equal((JSON.stringify(world.draftOf(snapshot.artifactId)).match(/B/g)?.length ?? 0) >= 1, true);
 });
 
-
 test("starting without kind defaults to a structured Doc and omitting outline keeps the title", async () => {
   const world = createDocWorld();
   const started = await startGeneration(world.ports as never, {

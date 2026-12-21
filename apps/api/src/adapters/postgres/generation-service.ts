@@ -1,12 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
-import {
-  DOC_FORMAT_VERSION,
-  canonicalDocBytes,
-  validateDocState,
-  type DocState,
-} from "@artiflow/domain/doc";
+import { DOC_FORMAT_VERSION, canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { buildAnchorMap } from "@artiflow/domain/doc-operations";
 
 import { writeArtifact } from "../../domain/commit-flow.ts";

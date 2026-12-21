@@ -1,9 +1,6 @@
 import { Hono, type Context } from "hono";
 
-import {
-  generationStartInputSchema,
-  generationUpdateInputSchema,
-} from "@artiflow/mcp-server/generation-tools";
+import { generationStartInputSchema, generationUpdateInputSchema } from "@artiflow/mcp-server/generation-tools";
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
@@ -95,7 +92,6 @@ const generationFailureResponse = (
   return c.json(body, STATUS_BY_ERROR[failure.kind] ?? 500);
 };
 
-
 const generationUnavailable = (c: Context, artifactId?: string): Response =>
   c.json(
     {
@@ -107,12 +103,7 @@ const generationUnavailable = (c: Context, artifactId?: string): Response =>
   );
 
 export function createGenerationV1App({ database, store, publicOrigin, docGeneration }: Options): Hono {
-  const backend = createMcpBackend(
-    database,
-    store,
-    undefined,
-    docGeneration === undefined ? {} : { docGeneration },
-  );
+  const backend = createMcpBackend(database, store, undefined, docGeneration === undefined ? {} : { docGeneration });
   const generationStore = drizzleGenerationStore(database);
   const viewerUrl =
     publicOrigin === undefined

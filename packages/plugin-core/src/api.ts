@@ -184,8 +184,7 @@ const messages: Record<string, string> = {
   version_mismatch: "this tool expects another document format version",
   unsupported_document_version: "the stored document declares an unknown format version",
   doc_invalid: "the Docs tree failed validation",
-  doc_write_transport_required:
-    "Docs writes need an authorized transport and are not enabled on this instance yet",
+  doc_write_transport_required: "Docs writes need an authorized transport and are not enabled on this instance yet",
 };
 
 const object = (value: unknown): Record<string, unknown> =>

@@ -216,9 +216,7 @@ test("create requests require an anchor and the revision on roots and refuse anc
   assert.deepEqual(createIssues({ anchor: element, body: "b", expectedRevisionId: revisionId }), []);
   assert.deepEqual(createIssues({ body: "b", expectedRevisionId: revisionId }), ["root_requires_anchor"]);
   assert.deepEqual(createIssues({ anchor: element, body: "b" }), ["expected_revision_required"]);
-  assert.deepEqual(createIssues({ anchor: docText, body: "b", parentId: "p" }), [
-    "reply_has_no_anchor",
-  ]);
+  assert.deepEqual(createIssues({ anchor: docText, body: "b", parentId: "p" }), ["reply_has_no_anchor"]);
   assert.deepEqual(createIssues({ body: "b", parentId: "p" }), [], "a reply names no revision and still validates");
   assert.deepEqual(
     createIssues({ body: "b", parentId: "p", expectedRevisionId: revisionId }),

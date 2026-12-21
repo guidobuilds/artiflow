@@ -1,10 +1,4 @@
-import type {
-  DocColumn,
-  DocTableCellNode,
-  DocTableHeaderNode,
-  DocTableNode,
-  DocTableRowNode,
-} from "./doc.ts";
+import type { DocColumn, DocTableCellNode, DocTableHeaderNode, DocTableNode, DocTableRowNode } from "./doc.ts";
 
 export type DocTableGridCell = {
   readonly cell: DocTableCellNode | DocTableHeaderNode;

@@ -29,7 +29,7 @@ import, the limits that apply, and worked exchange examples.
 
    | Menu item                 | What you get                                                                                              |
    | ------------------------- | --------------------------------------------------------------------------------------------------------- |
-   | **Markdown**              | `.md`: the legacy draft source, or the Docs projection of the structured tree with its reported losses |
+   | **Markdown**              | `.md`: the legacy draft source, or the Docs projection of the structured tree with its reported losses    |
    | **Word document (.docx)** | `.docx`: an editable Word document with headings, lists, native tables, hyperlinks and internal bookmarks |
    | **HTML document (.html)** | `.html`: one self-contained document that opens offline with styles embedded                              |
    | **Plain text (.txt)**     | `.txt`: readable text with tables and link addresses                                                      |

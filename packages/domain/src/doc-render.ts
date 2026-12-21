@@ -172,8 +172,7 @@ export type DocReadingBuildOptions = {
   allowedTabIds?: readonly string[];
 };
 
-export type DocReadingBuildResult =
-  { ok: true; value: DocReadingDocument } | { ok: false; error: DocValidationError };
+export type DocReadingBuildResult = { ok: true; value: DocReadingDocument } | { ok: false; error: DocValidationError };
 
 export type DocReadingLinkDecision = { kind: "link"; href?: string } | { kind: "plain" };
 
@@ -182,10 +181,7 @@ export type DocReadingImageDecision = { kind: "authorized"; src: string } | { ki
 export type DocReadingRefDecision =
   { kind: "link"; href?: string } | { kind: "missing" } | { kind: "out-of-scope" } | { kind: "plain" };
 
-export type DocReadingSpecializedBlock = Extract<
-  DocReadingBlock,
-  { kind: "mermaidBlock" | "mathBlock" | "codeBlock" }
->;
+export type DocReadingSpecializedBlock = Extract<DocReadingBlock, { kind: "mermaidBlock" | "mathBlock" | "codeBlock" }>;
 export type DocReadingMathInline = Extract<DocReadingInline, { kind: "mathInline" }>;
 
 export type DocReadingRenderMode = "screen" | "print";
@@ -614,10 +610,7 @@ const buildDocument = (state: DocState, options: DocReadingBuildOptions): DocRea
   };
 };
 
-export function buildDocReadingModel(
-  input: unknown,
-  options: DocReadingBuildOptions = {},
-): DocReadingBuildResult {
+export function buildDocReadingModel(input: unknown, options: DocReadingBuildOptions = {}): DocReadingBuildResult {
   const validated = validateDocState(input, {
     ...(options.limits === undefined ? {} : { limits: options.limits }),
     ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
@@ -953,10 +946,7 @@ export function renderDocReading(input: unknown, options: DocReadingRenderInput 
   return { ok: true, value: { html: renderDocReadingHtml(model.value, options), model: model.value } };
 }
 
-export function renderDocHtmlDocument(
-  input: unknown,
-  options: DocHtmlDocumentOptions = {},
-): DocHtmlDocumentResult {
+export function renderDocHtmlDocument(input: unknown, options: DocHtmlDocumentOptions = {}): DocHtmlDocumentResult {
   const rendered = renderDocReading(input, options);
   if (!rendered.ok) return rendered;
   const title =

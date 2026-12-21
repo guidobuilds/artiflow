@@ -124,7 +124,10 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     artifactId: string,
     tabId?: string,
   ): Promise<{ version: 2 } | { refusal: VersionRefusal } | null> => {
-    const draft = await documents.readDraft(artifactId, tabId === undefined || tabId === MAIN_TAB_ID ? MAIN_TAB_ID : tabId);
+    const draft = await documents.readDraft(
+      artifactId,
+      tabId === undefined || tabId === MAIN_TAB_ID ? MAIN_TAB_ID : tabId,
+    );
     if (draft === null) return null;
     if (draft.formatVersion !== 2)
       return {
@@ -670,7 +673,11 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         const anchorIsDoc = anchor?.kind === "doc";
         const revisionBefore = anchor === null || anchorIsDoc ? null : ((await currentRevision(db, doc.id)) ?? null);
         let loadedScene: Scene | SceneV2 | null = null;
-        if (anchor !== null && !anchorIsDoc && (isSceneAnchor(anchor) || isArtboardAnchor(anchor) || isInteriorAnchor(anchor))) {
+        if (
+          anchor !== null &&
+          !anchorIsDoc &&
+          (isSceneAnchor(anchor) || isArtboardAnchor(anchor) || isInteriorAnchor(anchor))
+        ) {
           loadedScene = await currentScene(doc.id);
         }
         const expectedSeqRaw = body.expectedSeq;

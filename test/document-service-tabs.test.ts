@@ -167,7 +167,10 @@ const world = (kind = "doc", initial: DocState = stateOf(["Main body"])) => {
 
 test("tab CRUD keeps the main tab fixed, orders positions and rejects duplicate ids", async () => {
   const w = world();
-  assert.equal((await createTab({ store: w.store, artifactId: w.artifactId, tabId: MAIN_TAB_ID, name: "Other" })).ok, false);
+  assert.equal(
+    (await createTab({ store: w.store, artifactId: w.artifactId, tabId: MAIN_TAB_ID, name: "Other" })).ok,
+    false,
+  );
   const created = await createTab({ store: w.store, artifactId: w.artifactId, tabId: "notes", name: "Notes" });
   assert.equal(created.ok, true, created.ok ? "" : created.reason);
   const duplicate = await createTab({ store: w.store, artifactId: w.artifactId, tabId: "notes", name: "Again" });
@@ -178,9 +181,21 @@ test("tab CRUD keeps the main tab fixed, orders positions and rejects duplicate 
   if (renamed.ok) assert.equal(renamed.value.name, "Renamed");
   const reordered = await reorderTabs({ store: w.store, artifactId: w.artifactId, tabIds: ["notes", MAIN_TAB_ID] });
   assert.equal(reordered.ok, true);
-  if (reordered.ok) assert.deepEqual(reordered.value.map((tab) => [tab.tabId, tab.position]), [["notes", 0], [MAIN_TAB_ID, 1]]);
+  if (reordered.ok)
+    assert.deepEqual(
+      reordered.value.map((tab) => [tab.tabId, tab.position]),
+      [
+        ["notes", 0],
+        [MAIN_TAB_ID, 1],
+      ],
+    );
 
-  const opened = await openDraft({ store: w.store, artifactStore: w.artifactStore, artifactId: w.artifactId, tabId: "notes" });
+  const opened = await openDraft({
+    store: w.store,
+    artifactStore: w.artifactStore,
+    artifactId: w.artifactId,
+    tabId: "notes",
+  });
   assert.equal(opened.ok, true);
   if (opened.ok) {
     assert.equal("doc" in opened.value, true);
@@ -227,7 +242,11 @@ test("duplicateTab clones structured content with fresh node ids and delete/reco
   if (deleted.ok) assert.deepEqual(deleted.value.droppedRevisions, ["artifacts/copy"]);
   const listed = await listDeletedTabs({ store: w.store, artifactId: w.artifactId });
   assert.equal(listed.ok, true);
-  if (listed.ok) assert.deepEqual(listed.value.map((entry) => entry.tabId), ["copy"]);
+  if (listed.ok)
+    assert.deepEqual(
+      listed.value.map((entry) => entry.tabId),
+      ["copy"],
+    );
   const recovered = await recoverTab({
     store: w.store,
     artifactId: w.artifactId,

@@ -482,11 +482,7 @@ const completeStoredDelivery = async (input: {
       },
     });
     if (outcome.outcome === "refused")
-      return failureFromGenerationFailure(
-        outcome.failure,
-        input.session,
-        usablePendingIds(input.session),
-      );
+      return failureFromGenerationFailure(outcome.failure, input.session, usablePendingIds(input.session));
     return successValueOf({
       ports: input.ports,
       kind: input.kind,

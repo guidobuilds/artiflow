@@ -50,13 +50,7 @@ export const isTabId = (value: unknown): value is string => typeof value === "st
 export type DocumentAuthorKind = (typeof DOCUMENT_AUTHOR_KINDS)[number];
 
 export type DocumentErrorKind =
-  | "validation"
-  | "not_found"
-  | "concurrent_edit"
-  | "operation_rejected"
-  | "nothing_to_publish"
-  | "storage"
-  | "error";
+  "validation" | "not_found" | "concurrent_edit" | "operation_rejected" | "nothing_to_publish" | "storage" | "error";
 
 export type DocumentFailure = {
   ok: false;
@@ -174,10 +168,7 @@ export type DocumentStore = {
     toSeq: number,
     tabId?: string,
   ): Promise<OperationRecord[]>;
-  commitOperation(input: {
-    operation: OperationRecord;
-    draft: DraftRecord | null;
-  }): Promise<{ committed: boolean }>;
+  commitOperation(input: { operation: OperationRecord; draft: DraftRecord | null }): Promise<{ committed: boolean }>;
   commitSnapshot(input: {
     revision: SnapshotRecord;
     expectedPublishedSeq: number;
@@ -883,7 +874,7 @@ async function materialise(input: {
   const draft = draftContentOf(stored);
   if (!draft.ok) return draft;
   return ok(openedOf(stored.artifactId, stored.seq, tab.publishedSeq, kind, draft.value));
-};
+}
 
 const contentOfOpened = (opened: OpenedDraft): DocumentDraftContent => {
   if ("doc" in opened) return opened.doc;
@@ -993,8 +984,7 @@ export async function applyOperations(input: ApplyOperationsInput): Promise<Docu
       actualFormatVersion: 2,
     });
   if (!rendersScene(draft.kind)) return fail("validation", "wrong_kind");
-  if (baseSeq !== draft.seq)
-    return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
+  if (baseSeq !== draft.seq) return fail("concurrent_edit", "base_sequence_is_stale", { currentSeq: draft.seq });
   const before = draft.scene;
   const sceneOperations = ops as SceneOperation[];
   const applied = applySceneOperations(before, sceneOperations, {

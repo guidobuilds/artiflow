@@ -224,8 +224,7 @@ export async function readGenerationLiveSnapshot(
     return generationFailure("not_found", "generation_not_found");
   }
   if (session.kind === "doc") {
-    if (!isShareableDoc(session.shareable))
-      return generationFailure("error", "generation_shareable_unavailable");
+    if (!isShareableDoc(session.shareable)) return generationFailure("error", "generation_shareable_unavailable");
     const view = session.shareable;
     const validated = validateDocState({ formatVersion: 2, kind: "doc", doc: view.doc });
     if (!validated.ok) return generationFailure("error", "generation_shareable_unavailable");

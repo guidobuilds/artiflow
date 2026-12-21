@@ -572,8 +572,7 @@ export async function startGeneration(
   };
   try {
     if (kind.value === "doc") {
-      if (ports.doc === undefined)
-        return release(generationFailure("unavailable", "doc_write_transport_required"));
+      if (ports.doc === undefined) return release(generationFailure("unavailable", "doc_write_transport_required"));
       const built = buildDocProgressiveState({ title: title.value, outline: outline.value.entries });
       if (!built.ok) return release(built);
       const createdDoc = await ports.doc.createArtifact({

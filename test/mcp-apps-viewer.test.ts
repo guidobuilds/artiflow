@@ -137,10 +137,7 @@ test("only the fifteen read tools declare readOnlyHint", async () => {
     others.includes("document_version_create"),
     "saving a named Docs version writes, so it is one of the twenty-seven",
   );
-  assert.ok(
-    others.includes("document_restore"),
-    "restoring a Docs version writes, so it is one of the twenty-seven",
-  );
+  assert.ok(others.includes("document_restore"), "restoring a Docs version writes, so it is one of the twenty-seven");
   assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-four");
   assert.ok(others.includes("artifact_generation_start"), "starting a session writes, so it is one of the twenty-four");
   assert.ok(

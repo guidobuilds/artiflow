@@ -8,12 +8,7 @@ import {
   docScopedState,
   type DocIndexEntry,
 } from "@artiflow/domain/doc-navigation";
-import {
-  renderDocDocx,
-  renderDocExportHtml,
-  renderDocMarkdown,
-  renderDocPlainText,
-} from "@artiflow/domain/doc-export";
+import { renderDocDocx, renderDocExportHtml, renderDocMarkdown, renderDocPlainText } from "@artiflow/domain/doc-export";
 import { renderDocReading, type DocReadingLinkDecision, type DocReadingRefDecision } from "@artiflow/domain/doc-render";
 import { docxXml } from "./helpers/docx-inspect.ts";
 
@@ -109,9 +104,8 @@ test("document-scope state scoping drops stored index rows and nodes outside the
   assert.ok(serialized.includes("Main heading"));
   assert.ok(serialized.includes("Notes ref"), "the authored label stays as plain text");
   assert.ok(serialized.includes("Reference unavailable"));
-  const indexBlock = scoped.doc.content.find(
-    (node) => node.type === "bulletList" && node.attrs.index !== undefined,
-  ) as { content?: { content?: { content?: { attrs?: { targetNodeId?: string } }[] }[] }[] } | undefined;
+  const indexBlock = scoped.doc.content.find((node) => node.type === "bulletList" && node.attrs.index !== undefined) as
+    { content?: { content?: { content?: { attrs?: { targetNodeId?: string } }[] }[] }[] } | undefined;
   const targets = JSON.stringify(indexBlock);
   assert.ok(targets.includes(mainHeading));
   assert.equal(targets.includes(notesHeading), false);

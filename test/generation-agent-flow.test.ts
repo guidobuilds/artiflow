@@ -610,4 +610,3 @@ test("MCP and the OpenCode plugin deliver four canvas reservations in one batch 
   );
   assert.equal(typeof fromMcp.applied.payload.url, "string", "MCP still answers the viewer link");
 });
-

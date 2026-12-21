@@ -395,13 +395,9 @@ const openEditor = async (input: {
 };
 
 const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
-    null,
-    {
-      timeout,
-    },
-  );
+  await page.waitForFunction(() => document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved", null, {
+    timeout,
+  });
 };
 
 const waitParagraphs = async (page: Page, expected: readonly string[], timeout = 15_000): Promise<void> => {
@@ -1814,11 +1810,7 @@ test(
             layout.scrollWidth <= viewport.width,
             `${viewport.name}: no horizontal page overflow (${layout.scrollWidth} <= ${viewport.width})`,
           );
-          assert.equal(
-            layout.overlapsText,
-            false,
-            `${viewport.name}: gutter buttons do not overlap block text`,
-          );
+          assert.equal(layout.overlapsText, false, `${viewport.name}: gutter buttons do not overlap block text`);
           if (layout.gutterPosition !== "fixed") {
             assert.ok(
               layout.gutterRight <= layout.firstLeft + 0.5,
@@ -2906,11 +2898,7 @@ test(
               initial!.right <= viewport.width + 0.5,
             `${viewport.name}: initial + is inside the viewport`,
           );
-          assert.equal(
-            initial!.overlapsText,
-            false,
-            `${viewport.name}: + and gutter do not overlap block text`,
-          );
+          assert.equal(initial!.overlapsText, false, `${viewport.name}: + and gutter do not overlap block text`);
           if (initial!.gutterPosition !== "fixed") {
             assert.ok(
               initial!.gutterRight <= initial!.blockLeft + 0.5,
@@ -2961,11 +2949,7 @@ test(
             secondActive!.width >= 24 && secondActive!.height >= 24,
             `${viewport.name}: + keeps its touch target`,
           );
-          assert.equal(
-            secondActive!.overlapsText,
-            false,
-            `${viewport.name}: + does not overlap the active block text`,
-          );
+          assert.equal(secondActive!.overlapsText, false, `${viewport.name}: + does not overlap the active block text`);
           if (secondActive!.gutterPosition !== "fixed") {
             assert.ok(
               secondActive!.gutterRight <= secondActive!.blockLeft + 0.5,
@@ -3186,11 +3170,9 @@ const readerTextIncludes = (page: Page, text: string, timeout = 15_000) =>
   );
 
 const waitReaderBlockGone = (page: Page, nodeId: string, timeout = 15_000) =>
-  page.waitForFunction(
-    (id) => document.querySelector(`.doc-editor-content [data-node-id="${id}"]`) === null,
-    nodeId,
-    { timeout },
-  );
+  page.waitForFunction((id) => document.querySelector(`.doc-editor-content [data-node-id="${id}"]`) === null, nodeId, {
+    timeout,
+  });
 
 test(
   "D2 authorized reader refreshes projected content without reload through human edits and MCP delivery, keeps scroll and selection, reconnects and stops on revocation",
@@ -4645,8 +4627,7 @@ test(
       assert.equal(closing.error, undefined, JSON.stringify(closing));
       await waitLiveGenerationStatus(apiUrl, ownerCookie, artifactId, "completed");
       await page.waitForFunction(
-        (id) =>
-          document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent === "Alcance final.",
+        (id) => document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent === "Alcance final.",
         alcance.id,
         { timeout: 20_000 },
       );
@@ -5385,8 +5366,7 @@ test(
         assert.equal(remoteDelivery.error, undefined, JSON.stringify(remoteDelivery));
         await page.waitForFunction(
           (id) =>
-            document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent ===
-            "Entrega remota MCP.",
+            document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent === "Entrega remota MCP.",
           cierre.id,
           { timeout: 20_000 },
         );
@@ -5658,8 +5638,7 @@ test(
         assert.equal(delivery.error, undefined, JSON.stringify(delivery));
         await page.waitForFunction(
           (id) =>
-            document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent ===
-            "Entrega agente MCP.",
+            document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent === "Entrega agente MCP.",
           resumen.id,
           { timeout: 20_000 },
         );
@@ -5687,8 +5666,7 @@ test(
         await waitDraftBlockText(database, artifactId, resumen.id, "Entrega agente MCP.");
         await secondPage.waitForFunction(
           (id) =>
-            document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent ===
-            "Entrega agente MCP.",
+            document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent === "Entrega agente MCP.",
           resumen.id,
           { timeout: 20_000 },
         );
@@ -5739,8 +5717,7 @@ test(
             ({ resumenId, alcanceId, cierreId }) =>
               document.querySelector(`.doc-editor-content [data-node-id="${resumenId}"]`)?.textContent ===
                 "Entrega agente MCP." &&
-              document.querySelector(`.doc-editor-content [data-node-id="${alcanceId}"]`)?.textContent ===
-                "Humano B" &&
+              document.querySelector(`.doc-editor-content [data-node-id="${alcanceId}"]`)?.textContent === "Humano B" &&
               document.querySelector(`.doc-editor-content [data-node-id="${cierreId}"]`)?.textContent === "Humano C",
             { resumenId: resumen.id, alcanceId: alcance.id, cierreId: cierre.id },
             { timeout: 20_000 },
@@ -6255,7 +6232,10 @@ test(
           { timeout: 5_000 },
         );
         assert.equal(
-          await page.locator(".doc-editor-content").innerText().then((text) => text.includes("material de la sección")),
+          await page
+            .locator(".doc-editor-content")
+            .innerText()
+            .then((text) => text.includes("material de la sección")),
           true,
           "Replace all runs behind the comments rail",
         );
@@ -6267,7 +6247,9 @@ test(
           () => {
             const active = document.querySelector(".doc-outline-entry.is-active")?.textContent ?? "";
             const scroller = document.querySelector(".doc-editor-scroller");
-            const headings = Array.from(document.querySelectorAll(".doc-editor-content h1,.doc-editor-content h2,.doc-editor-content h3"));
+            const headings = Array.from(
+              document.querySelectorAll(".doc-editor-content h1,.doc-editor-content h2,.doc-editor-content h3"),
+            );
             const target = headings.find((heading) => (heading.textContent ?? "").trim() === "Sección 4");
             if (scroller === null || target === undefined) return false;
             const offset = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
@@ -6282,10 +6264,7 @@ test(
             const active = document.querySelector(".doc-outline-entry.is-active")?.textContent ?? "";
             const scroller = document.querySelector(".doc-editor-scroller");
             if (scroller === null) return false;
-            return (
-              active.includes("Cierre") &&
-              scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 2
-            );
+            return active.includes("Cierre") && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 2;
           },
           null,
           { timeout: 5_000 },
@@ -6388,10 +6367,7 @@ test(
           null,
           { timeout: 6_000 },
         );
-        assert.ok(
-          (await page.locator(".doc-suggestion-mark").count()) > 0,
-          "typed suggestion renders its mark",
-        );
+        assert.ok((await page.locator(".doc-suggestion-mark").count()) > 0, "typed suggestion renders its mark");
         await page.locator(".doc-editor-content > p", { hasText: "Último párrafo visible." }).first().click();
         await page.keyboard.press("End");
         await page.keyboard.type(" RECHAZAR_UX");

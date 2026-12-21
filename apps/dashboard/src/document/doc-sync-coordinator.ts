@@ -459,9 +459,7 @@ export class DocSyncCoordinator {
 
   private applyRemote(remote: DocState, seq: number, emitEditor: boolean): boolean {
     if (docStatesSemanticallyEqual(remote, this.serverState) && seq === this.serverSeq) return false;
-    const matched = [...this.pendingMeta.values()].some((meta) =>
-      docStatesSemanticallyEqual(meta.targetState, remote),
-    );
+    const matched = [...this.pendingMeta.values()].some((meta) => docStatesSemanticallyEqual(meta.targetState, remote));
     if (matched) {
       this.baseState = remote;
       this.serverState = remote;

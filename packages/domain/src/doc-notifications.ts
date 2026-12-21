@@ -149,9 +149,7 @@ const validDraftOf = (draft: DocNotificationDraft): DocNotificationDraftValid | 
   };
 };
 
-export const dedupeDocNotificationDrafts = (
-  drafts: readonly DocNotificationDraft[],
-): DocNotificationDraftValid[] => {
+export const dedupeDocNotificationDrafts = (drafts: readonly DocNotificationDraft[]): DocNotificationDraftValid[] => {
   const seen = new Set<string>();
   const out: DocNotificationDraftValid[] = [];
   for (const draft of drafts) {
