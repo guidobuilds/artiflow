@@ -721,6 +721,21 @@ export function DocV2EditorPage({
   const [tablePanelOpen, setTablePanelOpen] = useState(false);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const focusVisibleToggle = (label: string): void => {
+    window.requestAnimationFrame(() => {
+      const buttons = Array.from(document.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`));
+      const visible = buttons.find((button) => button.getClientRects().length > 0) ?? buttons[0];
+      if (visible !== undefined) visible.focus();
+      else {
+        const currentEditor = editorRef.current;
+        if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+      }
+    });
+  };
+  const closeSidePanel = useCallback((): void => {
+    setPanelOpen(false);
+    focusVisibleToggle("Toggle side panel");
+  }, []);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
@@ -2489,6 +2504,51 @@ export function DocV2EditorPage({
     }
   }, [browserOnline, localPermissionLost, patchEditorToState, readerDocumentQuery.data, readerRefresh, setDocTitle]);
 
+  const historyWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (historyOpen) {
+      historyWasOpenRef.current = true;
+      return;
+    }
+    if (!historyWasOpenRef.current) return;
+    historyWasOpenRef.current = false;
+    focusVisibleToggle("History");
+  }, [historyOpen]);
+
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (slashStateRef.current !== null) return;
+      if (selectedBlocks.length > 0) return;
+      if (
+        imageDialog !== null ||
+        richDialog !== null ||
+        tableDialog !== null ||
+        tableMenu !== null ||
+        tablePanelOpen ||
+        linkOpen ||
+        handleMenuOpen
+      )
+        return;
+      event.preventDefault();
+      closeSidePanel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    panelOpen,
+    selectedBlocks.length,
+    imageDialog,
+    richDialog,
+    tableDialog,
+    tableMenu,
+    tablePanelOpen,
+    linkOpen,
+    handleMenuOpen,
+    closeSidePanel,
+  ]);
+
   const activeTools = useEditorState({
     editor,
     selector: ({ editor: current }) => {
@@ -3426,7 +3486,7 @@ export function DocV2EditorPage({
             onInsertReference={insertReference}
             onInsertIndex={insertIndex}
             onReplaceAll={replaceGlobally}
-            onClose={() => setPanelOpen(false)}
+            onClose={closeSidePanel}
             onSearchStateChange={setSearchState}
             searchFocusSignal={searchFocusSignal}
           />

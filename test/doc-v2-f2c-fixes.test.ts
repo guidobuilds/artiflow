@@ -191,3 +191,13 @@ test("search highlights matches, traverses them and opens with Cmd+F", () => {
   assert.match(page, /docv2-search-match\.is-active/);
   assert.match(css, /\.docv2-search-match\.is-active \{/);
 });
+
+test("Escape closes the side panel and history, returning focus to their toggles", () => {
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const history = read("../apps/dashboard/src/doc-v2/doc-v2-history-panel.tsx");
+  assert.match(history, /event\.key !== "Escape"[\s\S]*onClose\(\)/);
+  assert.match(history, /panelRef\.current\?\.focus\(\)/);
+  assert.match(page, /focusVisibleToggle\("Toggle side panel"\)/);
+  assert.match(page, /focusVisibleToggle\("History"\)/);
+  assert.match(page, /onClose=\{closeSidePanel\}/);
+});

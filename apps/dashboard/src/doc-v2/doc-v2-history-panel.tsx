@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { queryKeys } from "@/query/keys.ts";
@@ -109,6 +109,18 @@ export function DocV2HistoryPanel({
     void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2History(artifactId) });
   };
   const [restoreError, setRestoreError] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    panelRef.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const [restoreNotice, setRestoreNotice] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -203,6 +215,8 @@ export function DocV2HistoryPanel({
 
   return (
     <aside
+      ref={panelRef}
+      tabIndex={-1}
       aria-label="Version history"
       data-doc-v2-history=""
       className="fixed top-0 right-0 z-40 flex h-dvh w-[min(380px,100vw)] flex-col border-l border-line bg-bg shadow-lg"
