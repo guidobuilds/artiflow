@@ -12,6 +12,7 @@ import {
   createSessionAuthorizer,
 } from "./collab/socket.ts";
 import { createDatabase } from "./adapters/postgres/db/client.ts";
+import { assertMigrationsReady } from "./adapters/postgres/db/migrations.ts";
 import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
@@ -38,6 +39,15 @@ const store = backend.store;
 for (const warning of backend.warnings) console.warn(`[api] ${warning}`);
 
 await database.check();
+try {
+  await assertMigrationsReady(database.pool);
+} catch (error) {
+  const reason = error instanceof Error ? error.message : "unexpected migration check failure";
+  console.error(`[api] migration check failed: ${reason}`);
+  await database.close().catch(() => undefined);
+  backend.close();
+  process.exit(1);
+}
 try {
   await seedAccessMethods({ db: database.db, config });
 } catch (error) {

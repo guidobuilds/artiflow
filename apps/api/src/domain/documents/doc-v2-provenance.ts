@@ -310,3 +310,106 @@ export function docV2ProvenanceRootsOf(provenance: DocV2Provenance | undefined, 
   }
   return [nodeId];
 }
+
+export type DocV2ProvenanceIssueReason =
+  | "invalid_container"
+  | "invalid_segment"
+  | "invalid_root"
+  | "empty_owned_segment"
+  | "length_mismatch"
+  | "unknown_node";
+
+export type DocV2ProvenanceIssue = {
+  reason: DocV2ProvenanceIssueReason;
+  nodeId?: string;
+  detail?: Record<string, unknown>;
+};
+
+export type DocV2ProvenanceReview = {
+  needsReview: boolean;
+  publishable: boolean;
+  issues: DocV2ProvenanceIssue[];
+  sanitized: DocV2Provenance;
+  recalculated: DocV2Provenance;
+};
+
+export function reviewDocV2Provenance(input: {
+  state: DocV2State;
+  provenance: unknown;
+}): DocV2ProvenanceReview {
+  const issues: DocV2ProvenanceIssue[] = [];
+  const raw = input.provenance;
+  if (isRecord(raw) && Object.keys(raw).length === 0) {
+    return {
+      needsReview: false,
+      publishable: true,
+      issues,
+      sanitized: emptyDocV2Provenance(),
+      recalculated: emptyDocV2Provenance(),
+    };
+  }
+  if (!isRecord(raw) || raw.version !== 1 || !isRecord(raw.nodes)) {
+    issues.push({ reason: "invalid_container" });
+  } else {
+    for (const [nodeId, rawSegments] of Object.entries(raw.nodes)) {
+      if (!DOC_V2_NODE_ID_PATTERN.test(nodeId)) {
+        issues.push({ reason: "invalid_segment", nodeId, detail: { invalidNodeId: true } });
+        continue;
+      }
+      const node = findNode(input.state, nodeId);
+      if (node === null) issues.push({ reason: "unknown_node", nodeId });
+      if (!Array.isArray(rawSegments)) {
+        issues.push({ reason: "invalid_segment", nodeId, detail: { expected: "array" } });
+        continue;
+      }
+      let total = 0;
+      let segmentsValid = true;
+      for (const candidate of rawSegments) {
+        if (
+          !isRecord(candidate) ||
+          !Array.isArray(candidate.roots) ||
+          typeof candidate.length !== "number" ||
+          !Number.isSafeInteger(candidate.length) ||
+          candidate.length < 0
+        ) {
+          issues.push({ reason: "invalid_segment", nodeId });
+          segmentsValid = false;
+          continue;
+        }
+        const rawRoots = candidate.roots;
+        const roots = rawRoots.filter(isProvenanceRoot);
+        if (roots.length !== rawRoots.length) {
+          issues.push({ reason: "invalid_root", nodeId });
+          segmentsValid = false;
+        }
+        if (roots.length === 0) {
+          issues.push({ reason: "invalid_segment", nodeId, detail: { emptyRoots: true } });
+          segmentsValid = false;
+          continue;
+        }
+        if (candidate.length === 0 && roots.some((root) => root !== UNOWNED_ROOT)) {
+          issues.push({
+            reason: "empty_owned_segment",
+            nodeId,
+            detail: { roots },
+          });
+        }
+        total += candidate.length;
+      }
+      if (segmentsValid && node !== null) {
+        const length = unitLengthOf(node);
+        if (total !== length) {
+          issues.push({ reason: "length_mismatch", nodeId, detail: { expected: length, actual: total } });
+        }
+      }
+    }
+  }
+  const needsReview = issues.length > 0;
+  return {
+    needsReview,
+    publishable: !needsReview,
+    issues,
+    sanitized: normalizeDocV2Provenance(input.provenance),
+    recalculated: emptyDocV2Provenance(),
+  };
+}
