@@ -270,7 +270,7 @@ test(
              from "documentVersions" where "artifactId" = $1 order by "tabId"`,
             [artifactId],
           );
-          assert.equal(namedRows.rows.length, 2, "a named version captures every v2 tab");
+          assert.equal(namedRows.rows.length, 2, "a named version captures every Doc tab");
           assert.equal(
             namedRows.rows.every((row) => row.kind === "named" && row.action === "named"),
             true,

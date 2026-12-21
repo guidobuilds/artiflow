@@ -27,7 +27,7 @@ const databaseTest = (name: string, run: () => Promise<void>): void => {
 const DIGEST_A = "a".repeat(64);
 const DIGEST_B = "b".repeat(64);
 const MAIN = "main";
-const V2_DOC_STATE = {
+const DOC_STATE = {
   formatVersion: 2,
   kind: "doc",
   doc: {
@@ -217,9 +217,9 @@ after(async () => {
   assert.equal(dropped, true, `Owned test database retained for manual cleanup: ${databaseName}`);
 });
 
-databaseTest("a Doc artifact with its structured v2 draft keeps bytes CAS publication working", async () => {
+databaseTest("a Doc artifact with its structured draft keeps bytes CAS publication working", async () => {
   const created = expectValue(await create("doc"));
-  await seedDraft(created.artifactId, 2, V2_DOC_STATE, 1);
+  await seedDraft(created.artifactId, 2, DOC_STATE, 1);
   const draftBefore = await draftRow(created.artifactId);
   const committed = expectValue(await cas(created.artifactId, created.revisionId));
   assert.equal(committed.revisionNumber, 2);
@@ -298,7 +298,7 @@ databaseTest(
   "commit-flow refuses a bytes write on a Doc without moving the pointer or mutating the draft",
   async () => {
     const created = expectValue(await create("doc"));
-    await seedDraft(created.artifactId, 2, V2_DOC_STATE, 1);
+    await seedDraft(created.artifactId, 2, DOC_STATE, 1);
     const [artifactBefore, draftBefore, revisionsBefore] = [
       await artifactRow(created.artifactId),
       await draftRow(created.artifactId),

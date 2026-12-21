@@ -305,7 +305,7 @@ function createDocWorld() {
 const start = async (
   world: ReturnType<typeof createDocWorld>,
   outline: { label: string; type?: string; level?: number }[],
-  key = "start-v2",
+  key = "start-doc",
 ) => {
   const result = await startGeneration(world.ports as never, {
     ownerId: OWNER,
@@ -325,7 +325,7 @@ const ok = <T>(outcome: { ok: true; value: T } | { ok: false; refusal: unknown }
   return outcome.value;
 };
 
-test("v2 progressive start under the flag creates a real Doc with typed editable reservations and no pending in the shareable", async () => {
+test("progressive start creates a real Doc with typed editable reservations and no pending in the shareable", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [
     { label: "Resumen" },
@@ -367,7 +367,7 @@ test("v2 progressive start under the flag creates a real Doc with typed editable
   assert.equal(world.artifacts.get(snapshot.artifactId)?.revisionCount, 1, "no revision was published");
 });
 
-test("v2 grouped deliveries advance the tree once per batch, keep order and never publish", async () => {
+test("grouped deliveries advance the tree once per batch, keep order and never publish", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }]);
   const [a, b, c, d] = snapshot.reservations;
@@ -439,7 +439,7 @@ test("v2 grouped deliveries advance the tree once per batch, keep order and neve
   assert.equal(shareable.text.includes("[!pending]"), false);
 });
 
-test("v2 typed reservations refuse a mismatched root type without writing", async () => {
+test("typed reservations refuse a mismatched root type without writing", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "Sección", type: "heading", level: 2 }]);
   const section = snapshot.reservations[0];
@@ -469,7 +469,7 @@ test("v2 typed reservations refuse a mismatched root type without writing", asyn
   assert.equal(world.draftOf(snapshot.artifactId).doc.content[1]?.type, "heading");
 });
 
-test("v2 withdrawal removes only the untouched placeholder and a late delivery is refused", async () => {
+test("withdrawal removes only the untouched placeholder and a late delivery is refused", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }, { label: "B" }]);
   const [a, b] = snapshot.reservations;
@@ -499,7 +499,7 @@ test("v2 withdrawal removes only the untouched placeholder and a late delivery i
   assert.match(String(late.refusal.message), /reservation_withdrawn|reservation_unavailable|node_not_found/);
 });
 
-test("v2 human edits are preserved through reconciliation and late delivery conflicts", async () => {
+test("human edits are preserved through reconciliation and late delivery conflicts", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "Resumen" }, { label: "Riesgos" }]);
   const [summary, risks] = snapshot.reservations;
@@ -561,7 +561,7 @@ test("v2 human edits are preserved through reconciliation and late delivery conf
   assert.equal(shareable.text.includes("Riesgo entregado."), true);
 });
 
-test("v2 undo restored placeholder revives a withdrawn reservation and never revives a completed one", async () => {
+test("undo restored placeholder revives a withdrawn reservation and never revives a completed one", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "Resumen" }, { label: "Riesgos" }], "start-revive");
   const [summary, risks] = snapshot.reservations;
@@ -668,7 +668,7 @@ test("v2 undo restored placeholder revives a withdrawn reservation and never rev
   assert.equal(afterRewrite.value.progressSeq, completedRead.value.progressSeq);
 });
 
-test("v2 immediate delivery reconciles an undo-restored placeholder without a session read", async () => {
+test("immediate delivery reconciles an undo-restored placeholder without a session read", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "Resumen" }, { label: "Riesgos" }], "start-immediate");
   const [summary, risks] = snapshot.reservations;
@@ -773,7 +773,7 @@ test("v2 immediate delivery reconciles an undo-restored placeholder without a se
   assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("Otra entrega."), false);
 });
 
-test("v2 delivery reconciliation keeps explicit withdrawal, completed content and human edits protected", async () => {
+test("delivery reconciliation keeps explicit withdrawal, completed content and human edits protected", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }, { label: "B" }, { label: "C" }], "start-protected");
   const [a, b, c] = snapshot.reservations;
@@ -902,7 +902,7 @@ test("v2 delivery reconciliation keeps explicit withdrawal, completed content an
   assert.equal(completedRead.value.progressSeq, progressAfterA);
 });
 
-test("v2 delivery reconciliation retries a progress race, keeps authorization and replays without side effects", async () => {
+test("delivery reconciliation retries a progress race, keeps authorization and replays without side effects", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "Resumen" }], "start-race");
   const reservation = snapshot.reservations[0];
@@ -1023,7 +1023,7 @@ test("v2 delivery reconciliation retries a progress race, keeps authorization an
   assert.equal(world.draftSeq(snapshot.artifactId), raceBaseSeq + 1);
 });
 
-test("v2 delivery conflict refuses atomically and replay is idempotent with payload mismatch detection", async () => {
+test("delivery conflict refuses atomically and replay is idempotent with payload mismatch detection", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }]);
   const reservation = snapshot.reservations[0];
@@ -1088,7 +1088,7 @@ test("v2 delivery conflict refuses atomically and replay is idempotent with payl
   assert.equal(duplicate.refusal.message, "duplicate_reservation");
 });
 
-test("v2 delivery recovers after a crash between document commit and projection without duplicating content", async () => {
+test("delivery recovers after a crash between document commit and projection without duplicating content", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }, { label: "B" }]);
   const [a, b] = snapshot.reservations;
@@ -1129,7 +1129,7 @@ test("v2 delivery recovers after a crash between document commit and projection 
   assert.equal(session.value.reservations.find((entry) => entry.id === b.id)?.state, "pending");
 });
 
-test("v2 delivery recovers after a crash between content record and session projection", async () => {
+test("delivery recovers after a crash between content record and session projection", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }]);
   const reservation = snapshot.reservations[0];
@@ -1161,7 +1161,7 @@ test("v2 delivery recovers after a crash between content record and session proj
   assert.equal((JSON.stringify(world.draftOf(snapshot.artifactId)).match(/A recuperada\./g) ?? []).length, 1);
 });
 
-test("v2 close withdraws pending reservations and never leaks pending labels or private notes publicly", async () => {
+test("close withdraws pending reservations and never leaks pending labels or private notes publicly", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "SECRETO-PENDIENTE-UNO" }, { label: "SECRETO-PENDIENTE-DOS" }]);
   const [first, second] = snapshot.reservations;
@@ -1208,7 +1208,7 @@ test("v2 close withdraws pending reservations and never leaks pending labels or 
   assert.deepEqual(publicSnapshot.value.generation?.reservations, []);
 });
 
-test("v2 append grows typed reservations through the authorized transport and replays idempotently", async () => {
+test("append grows typed reservations through the authorized transport and replays idempotently", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }]);
   const appended1 = await updateGeneration(world.ports as never, {
@@ -1254,7 +1254,7 @@ test("v2 append grows typed reservations through the authorized transport and re
   assert.equal(delivered.seq, 2);
 });
 
-test("v2 delivery enforces B6 permissions and scopes without opening another write path", async () => {
+test("delivery enforces B6 permissions and scopes without opening another write path", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }]);
   const reservation = snapshot.reservations[0];
@@ -1297,7 +1297,7 @@ test("v2 delivery enforces B6 permissions and scopes without opening another wri
   assert.equal(world.draftSeq(snapshot.artifactId), 1);
 });
 
-test("v2 document_apply without generation block refuses while a session is active and works after close", async () => {
+test("document_apply without generation block refuses while a session is active and works after close", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }]);
   const reservation = snapshot.reservations[0];
@@ -1343,13 +1343,13 @@ test("v2 document_apply without generation block refuses while a session is acti
   assert.equal(JSON.stringify(world.draftOf(snapshot.artifactId)).includes("Editado después."), true);
 });
 
-test("v2 explicit complete withdraws pending placeholders, cleans the draft and replays idempotently", async () => {
+test("explicit complete withdraws pending placeholders, cleans the draft and replays idempotently", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "PENDIENTE-UNO" }, { label: "PENDIENTE-DOS" }]);
   const completed = await updateGeneration(world.ports as never, {
     ownerId: OWNER,
     target: { sessionId: snapshot.sessionId },
-    idempotencyKey: "complete-v2",
+    idempotencyKey: "complete-doc",
     callerScopes: writer.scopes,
     mutation: { kind: "complete" },
   });
@@ -1367,7 +1367,7 @@ test("v2 explicit complete withdraws pending placeholders, cleans the draft and 
   const replay = await updateGeneration(world.ports as never, {
     ownerId: OWNER,
     target: { sessionId: snapshot.sessionId },
-    idempotencyKey: "complete-v2",
+    idempotencyKey: "complete-doc",
     callerScopes: writer.scopes,
     mutation: { kind: "complete" },
   });
@@ -1381,7 +1381,7 @@ test("v2 explicit complete withdraws pending placeholders, cleans the draft and 
   assert.equal(JSON.stringify(live.value).includes("PENDIENTE"), false);
 });
 
-test("v2 append recovers after a crash between the placeholder commit and the session projection", async () => {
+test("append recovers after a crash between the placeholder commit and the session projection", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }]);
   world.generationStore.failMutateSession = new Error("crash after append placeholder commit");

@@ -308,7 +308,7 @@ const requestRows = async (database: Database, artifactId: string) =>
   ).rows;
 
 test(
-  "Yjs v2 room converges two clients and an MCP agent with individual authorship and no echo",
+  "Yjs Doc room converges two clients and an MCP agent with individual authorship and no echo",
   { skip: SKIP },
   async () => {
     await withDisposableDatabase("b5_converge", async ({ url }) => {
@@ -459,7 +459,7 @@ const digestOfClient = (client: DocSyncClient): string => {
 };
 
 test(
-  "concurrent v2 edits serialize without line merge, expose a recoverable conflict and recover offline work after leave",
+  "concurrent Doc edits serialize without line merge, expose a recoverable conflict and recover offline work after leave",
   { skip: SKIP },
   async () => {
     await withDisposableDatabase("b5_conflict", async ({ url }) => {
@@ -534,7 +534,7 @@ test(
         assert.equal(
           text.includes("Solo A") && text.includes("Solo B"),
           false,
-          "v2 never merges lines from two conflicting writers",
+          "Doc edits never merge lines from two conflicting writers",
         );
 
         await new Promise((resolve) => setTimeout(resolve, 80));
@@ -738,7 +738,7 @@ test(
   },
 );
 test(
-  "B6 scopes and block protections hold through the v2 room and sync authority with migration 0037",
+  "B6 scopes and block protections hold through the Doc room and sync authority with migration 0037",
   { skip: SKIP },
   async () => {
     await withDisposableDatabase("b5_permissions", async ({ url }) => {

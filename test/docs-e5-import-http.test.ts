@@ -25,16 +25,16 @@ const auth = (userId: string | null): ManualArtifactsOptions["auth"] =>
 const harness = (
   options: {
     userId?: string | null;
-    withV2?: boolean;
-    v2Result?: ManualArtifactsOptions["docWriter"] extends undefined
+    withDocWriter?: boolean;
+    docResult?: ManualArtifactsOptions["docWriter"] extends undefined
       ? never
       : Awaited<ReturnType<NonNullable<ManualArtifactsOptions["docWriter"]>>>;
   } = {},
 ) => {
-  const v1Calls: ManualArtifactWriteInput[] = [];
-  const v2Calls: { ownerId: string; title: string; state?: DocState }[] = [];
+  const legacyCalls: ManualArtifactWriteInput[] = [];
+  const docCalls: { ownerId: string; title: string; state?: DocState }[] = [];
   const writer = async (input: ManualArtifactWriteInput) => {
-    v1Calls.push(input);
+    legacyCalls.push(input);
     return { ok: true as const, artifactId: "artifact-v1", revisionId: "revision-v1" };
   };
   const app = new Hono();
@@ -44,15 +44,15 @@ const harness = (
       auth: auth(options.userId === undefined ? "owner-1" : options.userId),
       publicOrigin: ORIGIN,
       writer,
-      ...(options.withV2 !== false
+      ...(options.withDocWriter !== false
         ? {
             docWriter: async (input: { ownerId: string; title: string; state?: DocState }) => {
-              v2Calls.push(input);
+              docCalls.push(input);
               return (
-                options.v2Result ?? {
+                options.docResult ?? {
                   ok: true as const,
-                  artifactId: "artifact-v2",
-                  revisionId: "revision-v2",
+                  artifactId: "artifact-doc",
+                  revisionId: "revision-doc",
                   formatVersion: 2,
                 }
               );
@@ -76,7 +76,7 @@ const harness = (
     }
     return { status: response.status, body: parsed, text };
   };
-  return { request, v1Calls, v2Calls };
+  return { request, legacyCalls, docCalls };
 };
 
 test("import requires a session, same origin and JSON content", async () => {
@@ -93,11 +93,11 @@ test("import requires a session, same origin and JSON content", async () => {
       .status,
     415,
   );
-  assert.equal(foreign.v1Calls.length, 0);
+  assert.equal(foreign.legacyCalls.length, 0);
 });
 
 test("import writes a structured Doc with a title derived from the filename", async () => {
-  const { request, v2Calls, v1Calls } = harness();
+  const { request, docCalls, legacyCalls } = harness();
   const response = await request({
     filename: "Informe anual.md",
     text: "# Hola\n\nVer [docs](https://example.com).\n",
@@ -106,13 +106,13 @@ test("import writes a structured Doc with a title derived from the filename", as
   assert.equal((response.body as Record<string, unknown>).kind, "doc");
   assert.equal((response.body as Record<string, unknown>).title, "Informe anual");
   assert.equal((response.body as Record<string, unknown>).formatVersion, 2);
-  assert.equal(v1Calls.length, 0);
-  assert.equal(v2Calls.length, 1);
-  assert.ok(v2Calls[0]?.state !== undefined);
+  assert.equal(legacyCalls.length, 0);
+  assert.equal(docCalls.length, 1);
+  assert.ok(docCalls[0]?.state !== undefined);
 });
 
-test("v2 import hands a sanitized Doc state to the v2 writer for HTML and CSV", async () => {
-  const html = harness({ withV2: true });
+test("import hands a sanitized Doc state to the doc writer for HTML and CSV", async () => {
+  const html = harness({ withDocWriter: true });
   const htmlResponse = await html.request({
     filename: "pagina.html",
     text: '<h1>Hola 漢字</h1><script>alert(1)</script><p onclick="x">Texto <a href="javascript:alert(2)">malo</a></p><table><tr><th>A</th></tr><tr><td>1</td></tr></table>',
@@ -120,7 +120,7 @@ test("v2 import hands a sanitized Doc state to the v2 writer for HTML and CSV", 
   assert.equal(htmlResponse.status, 201);
   assert.equal((htmlResponse.body as Record<string, unknown>).formatVersion, 2);
   assert.equal((htmlResponse.body as Record<string, unknown>).format, "html");
-  const htmlState = html.v2Calls[0]?.state;
+  const htmlState = html.docCalls[0]?.state;
   assert.ok(htmlState);
   const htmlText = renderDocPlainText(htmlState);
   assert.ok(htmlText.includes("Hola 漢字"));
@@ -129,14 +129,14 @@ test("v2 import hands a sanitized Doc state to the v2 writer for HTML and CSV", 
   assert.equal(htmlText.includes("alert(1)"), false);
   assert.equal(htmlText.includes("javascript:"), false);
 
-  const csv = harness({ withV2: true });
+  const csv = harness({ withDocWriter: true });
   const csvResponse = await csv.request({
     filename: "datos.csv",
     title: "Datos importados",
     text: 'Nombre,Importe\n"Árbol, alto","1,50 €"\nHan|zo,漢字\n',
   });
   assert.equal(csvResponse.status, 201);
-  const csvState = csv.v2Calls[0]?.state;
+  const csvState = csv.docCalls[0]?.state;
   assert.ok(csvState);
   assert.equal(
     csvState.doc.content.some((node) => node.type === "table"),
@@ -149,7 +149,7 @@ test("v2 import hands a sanitized Doc state to the v2 writer for HTML and CSV", 
 });
 
 test("import refuses deferred DOCX/PDF, limits, malformed CSV and unsafe titles", async () => {
-  const { request, v1Calls, v2Calls } = harness();
+  const { request, legacyCalls, docCalls } = harness();
   for (const filename of ["contrato.docx", "contrato.pdf"]) {
     const deferred = await request({ filename, text: "contenido" });
     assert.equal(deferred.status, 400);
@@ -174,14 +174,14 @@ test("import refuses deferred DOCX/PDF, limits, malformed CSV and unsafe titles"
   const invalid = await request({ filename: "a.bin", text: "hola" });
   assert.equal(invalid.status, 400);
   assert.equal((invalid.body as Record<string, unknown>).error, "import_format_required");
-  assert.equal(v1Calls.length, 0);
-  assert.equal(v2Calls.length, 0);
+  assert.equal(legacyCalls.length, 0);
+  assert.equal(docCalls.length, 0);
 });
 
 test("import surfaces writer failures without presenting a created artifact", async () => {
   const { request } = harness({
-    withV2: true,
-    v2Result: { ok: false, kind: "too_large", reason: "payload_exceeds_artifact_cap" },
+    withDocWriter: true,
+    docResult: { ok: false, kind: "too_large", reason: "payload_exceeds_artifact_cap" },
   });
   const failed = await request({ filename: "a.txt", text: "hola" });
   assert.equal(failed.status, 413);

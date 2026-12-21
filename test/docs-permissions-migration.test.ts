@@ -275,7 +275,7 @@ test(
 );
 
 test(
-  "doc v2 permissions enforce roles, channel scopes, identity, block protections, revocation and provenance on a disposable postgres",
+  "Doc permissions enforce roles, channel scopes, identity, block protections, revocation and provenance on a disposable postgres",
   { skip: SKIP, timeout: 120_000 },
   async (t) => {
     await withDisposableDatabase("b6_permissions", async ({ url }) => {

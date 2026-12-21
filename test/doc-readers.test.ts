@@ -19,7 +19,7 @@ import { sha256Bytes, sha256HexOfBytes, sha256HexOfUtf8 } from "@artiflow/domain
 
 const HEADING_ID = "n_0123456789abcdef0123456789abcdef";
 const PARAGRAPH_ID = "n_fedcba9876543210fedcba9876543210";
-const V2_DOC = {
+const DOC_STATE = {
   formatVersion: 2,
   kind: "doc",
   doc: {
@@ -29,7 +29,7 @@ const V2_DOC = {
       {
         type: "heading",
         attrs: { level: 1, nodeId: HEADING_ID },
-        content: [{ type: "text", text: "Documento v2" }],
+        content: [{ type: "text", text: "Documento" }],
       },
       {
         type: "paragraph",
@@ -39,7 +39,7 @@ const V2_DOC = {
     ],
   },
 };
-const V2_BYTES = new TextEncoder().encode(JSON.stringify(V2_DOC));
+const DOC_BYTES = new TextEncoder().encode(JSON.stringify(DOC_STATE));
 const UTF8 = new TextEncoder();
 
 const domainSourceDir = new URL("../packages/domain/src/", import.meta.url);
@@ -64,11 +64,11 @@ const importGraphOf = (entry: string): Set<string> => {
   return visited;
 };
 
-test("sha256 helpers match node:crypto and keep the doc v2 digest unchanged", () => {
+test("sha256 helpers match node:crypto and keep the Doc digest unchanged", () => {
   const samples = [
     "",
     "abc",
-    "Documento v2\n\nCuerpo de la frontera.",
+    "Documento\n\nCuerpo de la frontera.",
     "Árbol 漢字 العربية हिन्दी 🎯",
     "\u0000\u0001\u00ff",
   ];
@@ -82,14 +82,14 @@ test("sha256 helpers match node:crypto and keep the doc v2 digest unchanged", ()
   const binary = new Uint8Array(1024);
   for (let index = 0; index < binary.length; index += 1) binary[index] = (index * 31 + 7) & 0xff;
   assert.equal(sha256HexOfBytes(binary), createHash("sha256").update(binary).digest("hex"));
-  const validated = validateDocState(V2_DOC);
+  const validated = validateDocState(DOC_STATE);
   assert.equal(validated.ok, true);
   if (!validated.ok) return;
   const canonical = canonicalDoc(validated.value);
   assert.equal(docDigest(validated.value), createHash("sha256").update(canonical, "utf8").digest("hex"));
 });
 
-test("the doc v2 browser path imports no node builtin", () => {
+test("the Doc browser path imports no node builtin", () => {
   assert.equal(importGraphOf("doc.ts").has("sha256.ts"), true, "doc reaches the shared sha256 helper");
   const sources = [...importGraphOf("doc.ts")];
   assert.equal(sources.includes("doc-readers.ts"), false, "the schema stays below the reader layer");
@@ -126,16 +126,16 @@ test("versioned document reads accept only the structured envelope without mutat
   const v1 = { formatVersion: 1, text: "# Hola\n\nCuerpo.\n" };
   assert.equal(readVersionedDocument(v1).ok, false);
 
-  const v2 = JSON.parse(JSON.stringify(V2_DOC)) as typeof V2_DOC;
-  const snapshot = JSON.stringify(v2);
-  const read = readVersionedDocument(v2);
+  const parsed = JSON.parse(JSON.stringify(DOC_STATE)) as typeof DOC_STATE;
+  const snapshot = JSON.stringify(parsed);
+  const read = readVersionedDocument(parsed);
   assert.equal(read.ok, true);
   if (!read.ok) return;
   assert.equal(read.value.formatVersion, 2);
   if (read.value.formatVersion !== 2) return;
   assert.equal(read.value.kind, "doc");
   assert.equal(read.value.doc.type, "doc");
-  assert.equal(JSON.stringify(v2), snapshot, "the reader never mutates its input");
+  assert.equal(JSON.stringify(parsed), snapshot, "the reader never mutates its input");
 
   const unknown = readVersionedDocument({ formatVersion: 3, text: "legacy" });
   assert.equal(unknown.ok, false);
@@ -145,7 +145,7 @@ test("versioned document reads accept only the structured envelope without mutat
   const mixedV1 = readVersionedDocument({ formatVersion: 1, text: "x", doc: {} });
   assert.equal(mixedV1.ok, false);
 
-  const mixedV2 = readVersionedDocument({ ...v2, text: "legacy" });
+  const mixedV2 = readVersionedDocument({ ...parsed, text: "legacy" });
   assert.equal(mixedV2.ok, false);
   if (mixedV2.ok) return;
   assert.equal(mixedV2.error.code, "document_invalid");
@@ -172,9 +172,9 @@ test("revision byte reads refuse legacy format 1 and parse format 2 envelopes", 
     assert.equal(unknown.error.formatVersion, 3);
   }
 
-  const v2 = readRevisionBytes(V2_BYTES, 2, { tabId: "main" });
-  assert.equal(v2.ok, true);
-  if (v2.ok && v2.value.formatVersion === 2) assert.equal(v2.value.doc.content?.length, 2);
+  const revision = readRevisionBytes(DOC_BYTES, 2, { tabId: "main" });
+  assert.equal(revision.ok, true);
+  if (revision.ok && revision.value.formatVersion === 2) assert.equal(revision.value.doc.content?.length, 2);
 
   const badJson = readRevisionBytes(UTF8.encode("{not json"), 2);
   assert.equal(badJson.ok, false);
@@ -185,30 +185,30 @@ test("revision byte reads refuse legacy format 1 and parse format 2 envelopes", 
   if (!wrongEnvelope.ok) assert.equal(wrongEnvelope.error.code, "document_invalid");
 });
 
-test("structured reads expose the v2 node index and plain text for drafts and revisions", () => {
-  const read = readDocStructured(V2_DOC, { tabId: "main" });
+test("structured reads expose the node index and plain text for drafts and revisions", () => {
+  const read = readDocStructured(DOC_STATE, { tabId: "main" });
   assert.equal(read.ok, true);
   if (!read.ok) return;
   const model = read.value;
   assert.equal(model.formatVersion, 2);
   assert.equal(model.schemaVersion, 1);
   assert.equal(model.kind, "doc");
-  assert.equal(model.root.plainText.includes("Documento v2"), true);
+  assert.equal(model.root.plainText.includes("Documento"), true);
   assert.equal(model.nodes.length, 2);
   assert.deepEqual(
     model.nodes.map((node) => [node.nodeId, node.type, node.pointer, node.plainText]),
     [
-      [HEADING_ID, "heading", "/doc/content/0", "Documento v2"],
+      [HEADING_ID, "heading", "/doc/content/0", "Documento"],
       [PARAGRAPH_ID, "paragraph", "/doc/content/1", "Cuerpo de la frontera."],
     ],
   );
   const paragraph = model.byNodeId.get(PARAGRAPH_ID);
   assert.equal(paragraph?.parentNodeId, null);
-  const validated = validateDocState(V2_DOC);
+  const validated = validateDocState(DOC_STATE);
   assert.equal(validated.ok, true);
   if (validated.ok) assert.deepEqual(buildStructuredDoc(validated.value), model);
 
-  const revision = readStructuredRevision(V2_BYTES, 2, { tabId: "main" });
+  const revision = readStructuredRevision(DOC_BYTES, 2, { tabId: "main" });
   assert.equal(revision.ok, true);
   if (revision.ok) assert.equal(revision.value.nodes[0]?.nodeId, HEADING_ID);
 
@@ -216,7 +216,7 @@ test("structured reads expose the v2 node index and plain text for drafts and re
   assert.equal(v1.ok, false);
   if (!v1.ok) assert.equal(v1.error.code, "unsupported_document_version");
 
-  const unknown = readStructuredRevision(V2_BYTES, 3);
+  const unknown = readStructuredRevision(DOC_BYTES, 3);
   assert.equal(unknown.ok, false);
   if (!unknown.ok)
     assert.deepEqual([unknown.error.code, unknown.error.formatVersion], ["unsupported_document_version", 3]);
@@ -228,12 +228,12 @@ test("operation log parsing refuses legacy v1 arrays and unknown grammars", () =
   assert.equal(v1.ok, false);
 
   const envelope = { opFormat: "doc", schemaVersion: 1, ops: [{ op: "insert_blocks", markdown: "y" }] };
-  const v2 = parseOperationLog(envelope, { tabId: "main" });
-  assert.equal(v2.ok, true);
-  if (v2.ok) {
-    assert.equal(v2.value.formatVersion, 2);
-    assert.equal(operationLogMatchesFormat(2, v2.value), true);
-    assert.equal(operationLogMatchesFormat(2, v2.value), true);
+  const log = parseOperationLog(envelope, { tabId: "main" });
+  assert.equal(log.ok, true);
+  if (log.ok) {
+    assert.equal(log.value.formatVersion, 2);
+    assert.equal(operationLogMatchesFormat(2, log.value), true);
+    assert.equal(operationLogMatchesFormat(2, log.value), true);
   }
 
   const unknownFormat = parseOperationLog({ ...envelope, opFormat: "doc-v9" });

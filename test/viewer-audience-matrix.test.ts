@@ -850,7 +850,7 @@ test("ownership is projected, not inferred from the reader", () => {
   assert.equal(/^export type RefreshPlan =/m.test(htmlSource), false, "html no longer declares it");
 });
 
-test("library pages render v2 through the shared reader and refuse unknown revisions typed", async () => {
+test("library pages render Docs through the shared reader and refuse unknown revisions typed", async () => {
   const doc = JSON.stringify({
     formatVersion: 2,
     kind: "doc",
@@ -861,7 +861,7 @@ test("library pages render v2 through the shared reader and refuse unknown revis
         {
           type: "paragraph",
           attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
-          content: [{ type: "text", text: "Contenido v2 <script>alert(1)</script>" }],
+          content: [{ type: "text", text: "Contenido <script>alert(1)</script>" }],
         },
         {
           type: "image",
@@ -901,14 +901,14 @@ test("library pages render v2 through the shared reader and refuse unknown revis
       headers: { authorization: "Bearer one", accept: "application/json" },
     });
   };
-  const v2 = await pageFor(2);
-  assert.equal(v2.status, 200);
-  const html = await v2.text();
+  const documentPage = await pageFor(2);
+  assert.equal(documentPage.status, 200);
+  const html = await documentPage.text();
   assert.match(html, /<main class="mdpage" id="document"><article class="doc" data-format-version="2"/);
-  assert.match(html, /Contenido v2 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /Contenido &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
-  assert.match(html, /@media print/, "the shared reading styles travel with the v2 viewer");
-  assert.equal(html.includes("<img"), false, "an unauthorised v2 image stays unmaterialised");
+  assert.match(html, /@media print/, "the shared reading styles travel with the Doc viewer");
+  assert.equal(html.includes("<img"), false, "an unauthorised Doc image stays unmaterialised");
   assert.match(html, /Imagen sin autorización/);
   const unknown = await pageFor(3);
   assert.equal(unknown.status, 409);

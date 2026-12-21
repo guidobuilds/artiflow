@@ -57,7 +57,7 @@ const diffAndApply = (previous: DocState, next: DocState): { operations: DocTabO
   return { operations: diff.operations, state: diff.state };
 };
 
-test("initial doc v2 state carries stable ids and round-trips through the editor json", () => {
+test("initial Doc state carries stable ids and round-trips through the editor json", () => {
   const state = createInitialDocState({ title: "Propuesta", mintNodeId: mintSequence(1) });
   assert.equal(validateDocState(state).ok, true);
   const editing = docStateToEditorJson(state);
@@ -68,7 +68,7 @@ test("initial doc v2 state carries stable ids and round-trips through the editor
   assert.equal(back.value.doc.content[0]?.attrs.nodeId, state.doc.content[0]?.attrs.nodeId);
 });
 
-test("editor conversion preserves every v2 node type, marks and metadata without markdown”, ", () => {
+test("editor conversion preserves every Doc node type, marks and metadata without markdown”, ", () => {
   const state = stateOfEditor({
     type: "doc",
     attrs: { schemaVersion: 1 },

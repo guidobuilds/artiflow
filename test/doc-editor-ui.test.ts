@@ -7,7 +7,7 @@ const PAGE = "../apps/dashboard/src/document/doc-editor-page.tsx";
 const UI = "../apps/dashboard/src/document/doc-editor-ui.tsx";
 const CSS = "../apps/dashboard/src/styles/globals.css";
 
-test("doc v2 header edits the artifact title, shares and focuses new documents", () => {
+test("Doc header edits the artifact title, shares and focuses new documents", () => {
   const ui = read(UI);
   const page = read(PAGE);
   assert.match(ui, /aria-label="Document title"/);

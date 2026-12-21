@@ -11,7 +11,7 @@ const docNode = {
     {
       type: "heading",
       attrs: { nodeId: "n_0123456789abcdef0123456789abcdef", level: 1 },
-      content: [{ type: "text", text: "Documento v2" }],
+      content: [{ type: "text", text: "Documento" }],
     },
   ],
 };
@@ -30,12 +30,12 @@ const withFetch = async <T>(response: { status: number; body: unknown }, run: ()
   }
 };
 
-test("getDocument accepts the v2 wire shape with doc tree and no text field and keeps node ids", async () => {
+test("getDocument accepts the Doc wire shape with doc tree and no text field and keeps node ids", async () => {
   const result = await withFetch(
     {
       status: 200,
       body: {
-        artifactId: "artifact-v2",
+        artifactId: "artifact-doc",
         title: "Propuesta",
         kind: "doc",
         revisionId: "revision-1",
@@ -48,7 +48,7 @@ test("getDocument accepts the v2 wire shape with doc tree and no text field and 
         protectedNodes: ["n_0123456789abcdef0123456789abcdef"],
       },
     },
-    () => getDocument("artifact-v2", "main"),
+    () => getDocument("artifact-doc", "main"),
   );
   assert.equal(result.ok, true);
   if (!result.ok) return;
@@ -71,12 +71,12 @@ test("getDocument surfaces typed incompatible version failures instead of degrad
   }
 });
 
-test("getDocument rejects an invalid v2 document instead of hiding errors behind a legacy text read", async () => {
+test("getDocument rejects an invalid Doc document instead of hiding errors behind a legacy text read", async () => {
   const result = await withFetch(
     {
       status: 200,
       body: {
-        artifactId: "artifact-v2",
+        artifactId: "artifact-doc",
         title: "Broken",
         kind: "doc",
         revisionId: null,
@@ -88,7 +88,7 @@ test("getDocument rejects an invalid v2 document instead of hiding errors behind
         doc: { type: "doc", attrs: { schemaVersion: 1 }, content: [{ type: "unknown" }] },
       },
     },
-    () => getDocument("artifact-v2", "main"),
+    () => getDocument("artifact-doc", "main"),
   );
   assert.equal(result.ok, false);
 });

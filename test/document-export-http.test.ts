@@ -42,7 +42,7 @@ const paragraph = (id: number, text: string): Record<string, unknown> => ({
   attrs: { nodeId: nodeId(id) },
   content: [{ type: "text", text }],
 });
-const V2_EXPORT_DOC = docOf([
+const EXPORT_DOC = docOf([
   {
     type: "heading",
     attrs: { nodeId: nodeId(1), level: 1 },
@@ -60,7 +60,7 @@ const NOTES_DOC = docOf([
 ]);
 const MARKDOWN = "# Release notes\n\nShip the export to the dashboard.\n";
 const NOTES_MARKDOWN = "## Notes\n\nSecond tab body.\n";
-const V2_DOCUMENTO = docOf([paragraph(90, "Documento v2")]);
+const SCOPED_DOCUMENT = docOf([paragraph(90, "Documento")]);
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
@@ -91,7 +91,7 @@ type World = {
 };
 
 function world(input: WorldInput = {}): World {
-  const main = pinned(input.mainBody ?? V2_EXPORT_DOC);
+  const main = pinned(input.mainBody ?? EXPORT_DOC);
   const notes = pinned(input.tabBody ?? NOTES_DOC);
   const { store, driver } = memoryStore();
   driver.seed(main.storageKey, main.bytes);
@@ -344,7 +344,7 @@ test("a structured revision renders every exchange format from the shared readin
     pdf: "application/pdf",
   };
   for (const format of ["markdown", "text", "html", "docx", "pdf"]) {
-    const scoped = world({ mainFormatVersion: 2, mainBody: V2_DOCUMENTO });
+    const scoped = world({ mainFormatVersion: 2, mainBody: SCOPED_DOCUMENT });
     const bytesBefore = Buffer.from(
       scoped.driver.objects.get(scoped.row.storageKey as string)?.bytes ?? new Uint8Array(),
     );
@@ -359,12 +359,12 @@ test("a structured revision renders every exchange format from the shared readin
       const html = printedHtml[0] ?? "";
       assert.match(html, /<article class="doc" data-format-version="2"/);
       assert.match(html, /<body class="doc-page">/);
-      assert.match(html, /Documento v2/);
+      assert.match(html, /Documento/);
     } else if (format === "docx") {
       assert.equal(bytes.subarray(0, 2).toString("latin1"), "PK");
     } else {
       const body = bytes.toString("utf8");
-      assert.match(body, /Documento v2/);
+      assert.match(body, /Documento/);
       if (format === "html") {
         assert.ok(body.startsWith("<!doctype html>"));
         assert.match(body, /<article class="doc" data-format-version="2"/);
@@ -377,18 +377,18 @@ test("a structured revision renders every exchange format from the shared readin
       bytesBefore,
     );
   }
-  const tabbed = world({ tabFormatVersion: 2, tabBody: V2_DOCUMENTO });
+  const tabbed = world({ tabFormatVersion: 2, tabBody: SCOPED_DOCUMENT });
   const tabResponse = await exportOf(tabbed, "?format=markdown&tabId=notes");
   assert.equal(tabResponse.status, 200);
-  assert.match(await tabResponse.text(), /Documento v2/);
+  assert.match(await tabResponse.text(), /Documento/);
   printedHtml.length = 0;
   const tabPdf = await exportOf(tabbed, "?format=pdf&tabId=notes");
   assert.equal(tabPdf.status, 200);
   const tabHtml = printedHtml[printedHtml.length - 1] ?? "";
-  assert.match(tabHtml, /Documento v2/);
+  assert.match(tabHtml, /Documento/);
   assert.equal(tabHtml.includes("Ship the export"), false, "a tab PDF never includes another tab");
   const langResponse = await exportOf(
-    world({ mainFormatVersion: 2, mainBody: V2_DOCUMENTO }),
+    world({ mainFormatVersion: 2, mainBody: SCOPED_DOCUMENT }),
     "?format=html&lang=es-ES",
   );
   assert.equal(langResponse.status, 200);
@@ -408,7 +408,7 @@ test("structured pdf export materializes only deliverable assets and leaves othe
         {
           type: "paragraph",
           attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
-          content: [{ type: "text", text: "Recurso v2" }],
+          content: [{ type: "text", text: "Recurso" }],
         },
         {
           type: "image",
@@ -502,11 +502,11 @@ test("structured html export escapes content and leaves unauthorized resources u
       ],
     },
   });
-  const scoped = world({ mainFormatVersion: 2, mainBody: hostile, title: "Notas <v2>" });
+  const scoped = world({ mainFormatVersion: 2, mainBody: hostile, title: "Notas <script>" });
   const response = await exportOf(scoped, "?format=html");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /<title>Notas &lt;v2&gt;<\/title>/);
+  assert.match(html, /<title>Notas &lt;script&gt;<\/title>/);
   assert.match(html, /Título &lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; 🎯/);
   assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
   assert.equal(html.includes("<img"), false, "an unapproved asset is never materialized by export");

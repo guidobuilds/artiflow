@@ -537,7 +537,7 @@ test("shared reading css is token based, screen and print ready, and P3 safe", (
     assert.equal(forbidden.test(DOC_READING_TOKENS), false, `tokens refuse ${String(forbidden)}`);
   }
   const document = renderDocHtmlDocument(DOC, {
-    title: 'Título <v2> & "comillas"',
+    title: 'Título <script> & "comillas"',
     lang: "bad lang",
     mode: "print",
     resolveImage: () => ({ kind: "authorized", src: FAST_PNG }),
@@ -547,7 +547,7 @@ test("shared reading css is token based, screen and print ready, and P3 safe", (
   const html = document.value.html;
   assert.ok(html.startsWith("<!doctype html>"));
   assert.ok(html.includes('<html lang="en">'));
-  assert.ok(html.includes("<title>Título &lt;v2&gt; &amp; &quot;comillas&quot;</title>"));
+  assert.ok(html.includes("<title>Título &lt;script&gt; &amp; &quot;comillas&quot;</title>"));
   assert.ok(html.includes('<body class="doc-page">'));
   assert.ok(html.includes(DOC_READING_TOKENS));
   assert.ok(html.includes(DOC_READING_CSS));
@@ -603,7 +603,7 @@ test(
   { skip: NO_BROWSER_REASON },
   async () => {
     const document = renderDocHtmlDocument(DOC, {
-      title: "DOM v2",
+      title: "DOM Doc",
       mode: "screen",
       resolveImage: () => ({ kind: "authorized", src: FAST_PNG }),
     });
@@ -719,7 +719,7 @@ test(
   { skip: PRINT_UNAVAILABLE, timeout: 45_000 },
   async () => {
     const document = renderDocHtmlDocument(DOC, {
-      title: "Print v2",
+      title: "Print Doc",
       mode: "print",
       resolveImage: () => ({ kind: "authorized", src: FAST_PNG }),
     });

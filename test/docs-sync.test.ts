@@ -164,7 +164,7 @@ const requestOf = (input: {
   operations: [...input.operations],
 });
 
-test("doc v2 sync authority commits once, replays the durable ack and refuses a changed payload", async () => {
+test("Doc sync authority commits once, replays the durable ack and refuses a changed payload", async () => {
   const fake = fakeStore([initialDraft()]);
   const authority = createDocSyncAuthority({ store: fake.store, now: () => new Date("2026-12-20T10:00:00.000Z") });
   const operations = [insertOperation(0, nodeIdOf(2), "Nuevo")];
@@ -200,7 +200,7 @@ test("doc v2 sync authority commits once, replays the durable ack and refuses a 
   assert.equal(fake.state.drafts.get("main")?.seq, 1);
 });
 
-test("doc v2 sync authority derives the actor from the channel and refuses spoofing or missing access", async () => {
+test("Doc sync authority derives the actor from the channel and refuses spoofing or missing access", async () => {
   const fake = fakeStore([initialDraft()], { "user-1": { exists: true, canWrite: false } });
   const authority = createDocSyncAuthority({ store: fake.store });
   const operations = [insertOperation(0, nodeIdOf(2), "Nuevo")];
@@ -232,7 +232,7 @@ test("doc v2 sync authority derives the actor from the channel and refuses spoof
   assert.equal(fake.state.drafts.get("main")?.seq, 0);
 });
 
-test("doc v2 sync authority validates bases against the operations without writing", async () => {
+test("Doc sync authority validates bases against the operations without writing", async () => {
   const fake = fakeStore([initialDraft()]);
   const authority = createDocSyncAuthority({ store: fake.store });
   const request = requestOf({ requestKey: "sync:bases", operations: [insertOperation(0, nodeIdOf(2), "Nuevo")] });
@@ -243,7 +243,7 @@ test("doc v2 sync authority validates bases against the operations without writi
   assert.equal(fake.state.commits.length, 0);
 });
 
-test("doc v2 sync authority recovers applied work across a replaced incarnation only with current authorization", async () => {
+test("Doc sync authority recovers applied work across a replaced incarnation only with current authorization", async () => {
   const fake = fakeStore([initialDraft()], { "user-1": { exists: true, canWrite: true } });
   const authority = createDocSyncAuthority({ store: fake.store });
   const operations = [insertOperation(0, nodeIdOf(2), "Nuevo")];
@@ -268,7 +268,7 @@ test("doc v2 sync authority recovers applied work across a replaced incarnation 
   assert.equal(fake.state.commits.length, 1);
 });
 
-test("doc v2 sync authority returns a recoverable conflict for an unapplied replaced incarnation and never rekeys itself", async () => {
+test("Doc sync authority returns a recoverable conflict for an unapplied replaced incarnation and never rekeys itself", async () => {
   const fake = fakeStore([initialDraft()]);
   const authority = createDocSyncAuthority({ store: fake.store });
   const operations = [insertOperation(0, nodeIdOf(2), "Offline")];
@@ -301,7 +301,7 @@ test("doc v2 sync authority returns a recoverable conflict for an unapplied repl
   if (sessionConflict.status === "conflict") assert.equal(sessionConflict.reason, "session_replaced");
 });
 
-test("doc v2 sync authority serializes concurrent batches and exposes concurrent_edit as recoverable conflict", async () => {
+test("Doc sync authority serializes concurrent batches and exposes concurrent_edit as recoverable conflict", async () => {
   const fake = fakeStore([initialDraft()]);
   const authority = createDocSyncAuthority({ store: fake.store });
   const first = requestOf({ requestKey: "sync:a", operations: [insertOperation(0, nodeIdOf(2), "A")] });
@@ -323,7 +323,7 @@ test("doc v2 sync authority serializes concurrent batches and exposes concurrent
   assert.equal(fake.state.drafts.get("main")?.seq, 1);
 });
 
-test("doc v2 sync authority keeps individual authorship for grouped batches and external MCP writes", async () => {
+test("Doc sync authority keeps individual authorship for grouped batches and external MCP writes", async () => {
   const fake = fakeStore([initialDraft()]);
   const authority = createDocSyncAuthority({ store: fake.store });
   const groupedOperations = [insertOperation(0, nodeIdOf(2), "Uno"), insertOperation(1, nodeIdOf(3), "Dos")];
@@ -364,7 +364,7 @@ test("doc v2 sync authority keeps individual authorship for grouped batches and 
   assert.equal(fake.state.commits[1]?.actor.authorId, "user-1");
 });
 
-test("doc v2 sync authority requires explicit transport scopes for token channels on fresh writes and replay", async () => {
+test("Doc sync authority requires explicit transport scopes for token channels on fresh writes and replay", async () => {
   const fake = fakeStore([initialDraft()]);
   const authority = createDocSyncAuthority({ store: fake.store });
   const operations = [insertOperation(0, nodeIdOf(2), "MCP")];
@@ -459,7 +459,7 @@ test("doc v2 sync authority requires explicit transport scopes for token channel
   assert.equal(fake.state.drafts.get("main")?.seq, 1);
 });
 
-test("doc v2 sync outbox parsing discards malformed payloads and keeps valid entries", () => {
+test("Doc sync outbox parsing discards malformed payloads and keeps valid entries", () => {
   assert.deepEqual(parseDocSyncOutbox({ nope: true }), []);
   assert.deepEqual(parseDocSyncOutbox("broken"), []);
   const operations = [insertOperation(0, nodeIdOf(2), "Outbox")];

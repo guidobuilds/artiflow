@@ -96,7 +96,7 @@ export type DocsScenarios = {
     expectedTextAt: Record<string, string>;
     restoreChecks: Array<{ revisionId: string; side: string; formatVersion: number; v1BytesUnchanged: boolean }>;
   };
-  v2DraftExport: {
+  docDraftExport: {
     tabId: string;
     formatVersion: number;
     schemaVersion: number;

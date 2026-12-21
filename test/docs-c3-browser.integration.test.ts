@@ -102,7 +102,7 @@ const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
   throw new Error(`timed out waiting for ${url}`);
 };
 
-const seedV2Artifact = async (
+const seedDocArtifact = async (
   pool: Pool,
   input: { ownerId: string; state: DocState; title: string },
 ): Promise<string> => {
@@ -488,7 +488,7 @@ const alignTo = async (page: Page, alignment: "left" | "center" | "right"): Prom
 };
 
 test(
-  "docs v2 images insert from file, clipboard, drop and authorized assets, resize, replace, align and export",
+  "Doc images insert from file, clipboard, drop and authorized assets, resize, replace, align and export",
   { skip: SKIP_BROWSER, timeout: 300_000 },
   async () => {
     const harness = await startHarness();
@@ -497,7 +497,7 @@ test(
       const { uiUrl, database } = harness;
       const owner = await seedTrustedAccount(database, { name: "C3 Owner" });
       const cookie = await signInTrustedAccount(harness.apiUrl, uiUrl, owner);
-      const artifactId = await seedV2Artifact(database.pool, {
+      const artifactId = await seedDocArtifact(database.pool, {
         ownerId: owner.userId,
         title: "Imágenes C3",
         state: fixtureState(),
@@ -748,7 +748,7 @@ test(
       }
 
       const missingSha = "f".repeat(64);
-      const missingArtifactId = await seedV2Artifact(database.pool, {
+      const missingArtifactId = await seedDocArtifact(database.pool, {
         ownerId: owner.userId,
         title: "Recurso inaccesible",
         state: okState({

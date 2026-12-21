@@ -29,7 +29,7 @@ const stateOf = (raw: unknown): DocState => {
   return checked.value;
 };
 
-const V2 = stateOf({
+const DOC_STATE = stateOf({
   formatVersion: 2,
   kind: "doc",
   doc: {
@@ -120,7 +120,7 @@ const fakePrinter: HtmlPdfPrinter = {
   close: async () => undefined,
 };
 
-const v2Client = async () => {
+const docClient = async () => {
   const backend = {
     caps: CAPS,
     docExportSource: async () => ({
@@ -132,7 +132,7 @@ const v2Client = async () => {
         seq: 2,
         text: "# Informe MCP",
         formatVersion: 2,
-        doc: V2,
+        doc: DOC_STATE,
       },
     }),
   } as unknown as McpBackend;
@@ -158,8 +158,8 @@ const callOk = async (client: Client, name: string, args: Record<string, unknown
 const bytesOf = (payload: Record<string, unknown>): Uint8Array =>
   new Uint8Array(Buffer.from(String(payload.bytesBase64), "base64"));
 
-test("document_export renders a v2 draft in every exchange format and omits pending reservations", async () => {
-  const client = await v2Client();
+test("document_export renders a Doc draft in every exchange format and omits pending reservations", async () => {
+  const client = await docClient();
   try {
     const artifactId = "3f6a1c62-6b7e-4a45-9f2b-2d3a1c0e5b71";
     const markdown = await callOk(client, "document_export", { artifactId, format: "markdown" });

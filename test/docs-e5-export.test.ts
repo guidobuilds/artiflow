@@ -13,7 +13,7 @@ import { docxXml } from "./helpers/docx-inspect.ts";
 
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
-const v2State = (): DocState => ({
+const docState = (): DocState => ({
   formatVersion: 2,
   kind: "doc",
   doc: {
@@ -23,7 +23,7 @@ const v2State = (): DocState => ({
       {
         type: "heading",
         attrs: { nodeId: nodeId(1), level: 1 },
-        content: [{ type: "text", text: "Informe v2 Árbol 漢字" }],
+        content: [{ type: "text", text: "Informe Árbol 漢字" }],
       },
       {
         type: "paragraph",
@@ -125,28 +125,28 @@ const v2State = (): DocState => ({
   },
 });
 
-test("v2 export strips pending blocks and renders Markdown, readable TXT, standalone HTML and native DOCX", async () => {
-  const state = v2State();
+test("Doc export strips pending blocks and renders Markdown, readable TXT, standalone HTML and native DOCX", async () => {
+  const state = docState();
   const markdown = renderDocMarkdown(state);
-  assert.ok(markdown.includes("Informe v2 Árbol 漢字"));
+  assert.ok(markdown.includes("Informe Árbol 漢字"));
   assert.ok(markdown.includes("[docs](https://example.com/docs?x=1)"));
   assert.equal(markdown.includes("Reserva privada"), false);
   assert.equal(markdown.includes("[!pending]"), false);
 
   const text = renderDocPlainText(state);
   for (const kept of [
-    "Informe v2 Árbol 漢字",
+    "Informe Árbol 漢字",
     "docs (https://example.com/docs?x=1)",
     "Columna A | Columna B",
     "Fila 1 Árbol | 1,50 € 🎯",
     "[Pie visible] (Pie de foto)",
   ])
-    assert.equal(text.includes(kept), true, `v2 TXT keeps ${JSON.stringify(kept)}`);
+    assert.equal(text.includes(kept), true, `Doc TXT keeps ${JSON.stringify(kept)}`);
   for (const dropped of ["Reserva privada", "[!pending]", "| --- |", "a".repeat(64)])
-    assert.equal(text.includes(dropped), false, `v2 TXT drops ${JSON.stringify(dropped)}`);
+    assert.equal(text.includes(dropped), false, `Doc TXT drops ${JSON.stringify(dropped)}`);
 
   const rendered = renderDocExportHtml(state, {
-    title: "Intercambio v2",
+    title: "Intercambio",
     lang: "es-ES",
     resolveImage: (image) =>
       image.sha256 === "a".repeat(64)
@@ -168,7 +168,7 @@ test("v2 export strips pending blocks and renders Markdown, readable TXT, standa
   const { documentXml, relationshipsXml } = docxXml(bytes);
   assert.ok(documentXml.includes("<w:tbl>"));
   assert.ok(documentXml.includes("<w:tblHeader/>"));
-  assert.ok(documentXml.includes("Informe v2 Árbol 漢字"));
+  assert.ok(documentXml.includes("Informe Árbol 漢字"));
   assert.ok(documentXml.includes("Fila 1 Árbol"));
   assert.ok(documentXml.includes("<w:hyperlink"));
   assert.ok(relationshipsXml.includes("https://example.com/docs?x=1"));
@@ -176,8 +176,8 @@ test("v2 export strips pending blocks and renders Markdown, readable TXT, standa
   assert.equal(documentXml.includes("Reserva privada"), false);
 });
 
-test("v2 export selection keeps only selected top-level blocks and refuses unknown nodes", () => {
-  const state = v2State();
+test("Doc export selection keeps only selected top-level blocks and refuses unknown nodes", () => {
+  const state = docState();
   const selected = selectDocState(state, [nodeId(1)]);
   assert.equal(selected.ok, true);
   if (!selected.ok) return;

@@ -99,7 +99,7 @@ const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
   throw new Error(`timed out waiting for ${url}`);
 };
 
-const seedV2Artifact = async (
+const seedDocArtifact = async (
   pool: Pool,
   input: { ownerId: string; state: DocState; title: string },
 ): Promise<string> => {
@@ -322,7 +322,7 @@ test(
       const owner = await seedTrustedAccount(harness.database, { name: "C6 Owner" });
       const mentioned = await seedTrustedAccount(harness.database, { name: "María" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, owner);
-      const artifactId = await seedV2Artifact(harness.database.pool, {
+      const artifactId = await seedDocArtifact(harness.database.pool, {
         ownerId: owner.userId,
         title: "C6 rich doc",
         state: seedDoc(),

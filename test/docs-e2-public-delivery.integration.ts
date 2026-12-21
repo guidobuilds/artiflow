@@ -123,20 +123,20 @@ const insertComment = async (artifactId: string, tabId: string | null, body: str
   });
 };
 
-type V2Block = Record<string, unknown>;
+type DocBlock = Record<string, unknown>;
 
-const paragraph = (id: string, content: unknown[]): V2Block => ({
+const paragraph = (id: string, content: unknown[]): DocBlock => ({
   type: "paragraph",
   attrs: { nodeId: id },
   content,
 });
 const textNode = (text: string): unknown => ({ type: "text", text });
-const heading = (id: string, level: number, text: string): V2Block => ({
+const heading = (id: string, level: number, text: string): DocBlock => ({
   type: "heading",
   attrs: { nodeId: id, level },
   content: [textNode(text)],
 });
-const image = (id: string, sha256: string, alt: string): V2Block => ({
+const image = (id: string, sha256: string, alt: string): DocBlock => ({
   type: "image",
   attrs: { nodeId: id, kind: "asset", sha256, alt, caption: null, width: null, alignment: "left" },
 });
@@ -144,7 +144,7 @@ const ref = (id: string, targetNodeId: string, label: string): unknown => ({
   type: "internalRef",
   attrs: { nodeId: id, targetNodeId, label },
 });
-const stateOf = (content: V2Block[]): DocState => {
+const stateOf = (content: DocBlock[]): DocState => {
   const validated = validateDocState({
     formatVersion: 2,
     kind: "doc",
@@ -155,7 +155,7 @@ const stateOf = (content: V2Block[]): DocState => {
   return validated.value;
 };
 
-const insertV2Revision = async (input: {
+const insertDocRevision = async (input: {
   artifactId: string;
   tabId: string;
   title: string;
@@ -195,7 +195,7 @@ const insertV2Revision = async (input: {
   return { revisionId, bytes, digest };
 };
 
-const seedV2Draft = async (artifactId: string, tabId: string, state: DocState): Promise<void> => {
+const seedDocDraft = async (artifactId: string, tabId: string, state: DocState): Promise<void> => {
   await database.pool.query(
     `insert into "documentDrafts" ("artifactId","tabId","seq","formatVersion","state","anchors","anchorMap","protectedNodes","updatedByUserId")
      values ($1,$2,0,2,$3::jsonb,'[]'::jsonb,'{}'::jsonb,'[]'::jsonb,$4)`,
@@ -331,26 +331,26 @@ test(
       paragraph(node(101), [textNode("Main public paragraph.")]),
       paragraph(node(102), [textNode("[!pending] SECRET-V1-NOTE")]),
     ]);
-    const seeded = await insertV2Revision({
+    const seeded = await insertDocRevision({
       artifactId,
       tabId: "main",
       title: "Tabs document",
       state: mainState,
       position: 0,
     });
-    await seedV2Draft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "main", mainState);
     const notasState = stateOf([
       heading(node(200), 1, "Notas"),
       paragraph(node(201), [textNode("Notas secret paragraph.")]),
     ]);
-    await insertV2Revision({
+    await insertDocRevision({
       artifactId,
       tabId: "notas",
       title: "Notas",
       state: notasState,
       position: 1,
     });
-    await seedV2Draft(artifactId, "notas", notasState);
+    await seedDocDraft(artifactId, "notas", notasState);
     await insertComment(artifactId, null, "MAIN-COMMENT");
     await insertComment(artifactId, "notas", "NOTAS-COMMENT");
 
@@ -466,7 +466,7 @@ test(
 );
 
 test(
-  "v2 references, images, pending reservations and generation stay inside the authorized tabs",
+  "Doc references, images, pending reservations and generation stay inside the authorized tabs",
   { skip: SKIP, timeout: 120_000 },
   async () => {
     const artifactId = randomUUID();
@@ -477,16 +477,16 @@ test(
     const imageNotasNode = node(5);
     const pendingNode = node(6);
     const mainState = stateOf([
-      heading(node(10), 1, "V2 Main"),
+      heading(node(10), 1, "Doc Main"),
       paragraph(mainNode, [textNode("Visible main content.")]),
       image(imageMainNode, "0".repeat(64), "Main image"),
       paragraph(refNode, [ref(node(11), notasNode, "Notas reference")]),
-      paragraph(pendingNode, [textNode("[!pending] SECRET-V2-PENDING")]),
+      paragraph(pendingNode, [textNode("[!pending] SECRET-PENDING")]),
     ]);
-    const revision = await insertV2Revision({
+    const revision = await insertDocRevision({
       artifactId,
       tabId: "main",
-      title: "V2 public",
+      title: "Doc public",
       state: mainState,
       position: 0,
     });
@@ -499,26 +499,26 @@ test(
     const shaNotas = await seedPng(artifactId, 2);
     assert.notEqual(shaMain, shaNotas, "the two image digests are distinguishable");
     const mainDraftState = stateOf([
-      heading(node(10), 1, "V2 Main"),
+      heading(node(10), 1, "Doc Main"),
       paragraph(mainNode, [textNode("Visible main content.")]),
       image(imageMainNode, shaMain, "Main image"),
       paragraph(refNode, [ref(node(11), notasNode, "Notas reference")]),
-      paragraph(pendingNode, [textNode("[!pending] SECRET-V2-PENDING")]),
+      paragraph(pendingNode, [textNode("[!pending] SECRET-PENDING")]),
     ]);
     const notasState = stateOf([
-      heading(node(20), 1, "V2 Notas"),
+      heading(node(20), 1, "Notas"),
       paragraph(notasNode, [textNode("SECRET-NOTAS-TARGET")]),
       image(imageNotasNode, shaNotas, "Notas image"),
     ]);
-    const notasRevision = await insertV2Revision({
+    const notasRevision = await insertDocRevision({
       artifactId,
       tabId: "notas",
-      title: "V2 Notas",
+      title: "Notas",
       state: notasState,
       position: 1,
     });
-    await seedV2Draft(artifactId, "main", mainDraftState);
-    await seedV2Draft(artifactId, "notas", notasState);
+    await seedDocDraft(artifactId, "main", mainDraftState);
+    await seedDocDraft(artifactId, "notas", notasState);
     await database.pool.query(
       `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","currentIntent","plan","progressSeq","shareableSeq","shareable")
        values ($1,$2,$3,'main','doc','active','working',$4::jsonb,$5::jsonb,1,1,$6::jsonb)`,
@@ -527,7 +527,7 @@ test(
         artifactId,
         owner.userId,
         JSON.stringify({ label: "NOTA-PRIVADA", reservationId: pendingNode }),
-        JSON.stringify([{ id: pendingNode, label: "SECRET-V2-PENDING", state: "pending" }]),
+        JSON.stringify([{ id: pendingNode, label: "SECRET-PENDING", state: "pending" }]),
         JSON.stringify({ formatVersion: 2, doc: mainDraftState.doc }),
       ],
     );
@@ -538,7 +538,7 @@ test(
     assert.equal(legacyPage.text.includes("Visible main content."), true);
     assert.equal(legacyPage.text.includes("SECRET-NOTAS-TARGET"), false, "references never leak an unauthorized tab");
     assert.equal(legacyPage.text.includes(`?tab=notas#${notasNode}`), false);
-    assert.equal(legacyPage.text.includes("SECRET-V2-PENDING"), false, "pending reservations stay private");
+    assert.equal(legacyPage.text.includes("SECRET-PENDING"), false, "pending reservations stay private");
     assert.equal(legacyPage.text.includes('data-image-state="authorized"'), true, "the authorized image renders");
     const legacyGh = legacyPage.text.includes(shaMain);
     assert.equal(legacyGh, true);
@@ -553,7 +553,7 @@ test(
     assert.equal(legacyExport.text.includes("Visible main content."), true);
     assert.equal(legacyExport.text.includes("SECRET-NOTAS-TARGET"), false);
     assert.equal(legacyExport.text.includes(`#${notasNode}`), false, "downloads do not reveal the hidden target");
-    assert.equal(legacyExport.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyExport.text.includes("SECRET-PENDING"), false);
     assert.equal(legacyExport.text.includes(mainDataUrl), true, "authorized image bytes are in the standalone HTML");
     assert.equal(legacyExport.text.includes(notasDataUrl), false, "unauthorized tab image bytes never enter HTML");
     assert.equal(legacyExport.text.includes(shaNotas), false, "no excluded tab digest appears in HTML export");
@@ -562,7 +562,7 @@ test(
       assert.equal(shared.status, 200, `${format}: ${shared.text.slice(0, 120)}`);
       assert.equal(shared.text.includes("Visible main content."), true, `${format} keeps the selected tab`);
       assert.equal(shared.text.includes("SECRET-NOTAS-TARGET"), false, `${format} hides unauthorized tabs`);
-      assert.equal(shared.text.includes("SECRET-V2-PENDING"), false, `${format} hides pending reservations`);
+      assert.equal(shared.text.includes("SECRET-PENDING"), false, `${format} hides pending reservations`);
       assert.equal(shared.text.includes(notasNode), false, `${format} hides unauthorized reference targets`);
     }
     const legacyDocxResponse = await fetch(`${baseUrl}/api/share/${legacy.token}/export?format=docx`, {
@@ -573,7 +573,7 @@ test(
     const legacyDocx = docxXml(new Uint8Array(await legacyDocxResponse.arrayBuffer()));
     assert.ok(legacyDocx.documentXml.includes("Visible main content."));
     assert.equal(legacyDocx.documentXml.includes("SECRET-NOTAS-TARGET"), false);
-    assert.equal(legacyDocx.documentXml.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyDocx.documentXml.includes("SECRET-PENDING"), false);
     assert.equal(legacyDocx.documentXml.includes(notasNode), false);
     assert.equal((await read(`/api/share/${legacy.token}/export?format=text&tab=notas`)).status, 404);
     assert.equal((await read(`/api/share/${legacy.token}/export?format=docx&tab=notas`)).status, 404);
@@ -585,7 +585,7 @@ test(
     const legacyPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
     assert.equal(legacyPdfHtml.includes("Visible main content."), true);
     assert.equal(legacyPdfHtml.includes("SECRET-NOTAS-TARGET"), false);
-    assert.equal(legacyPdfHtml.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyPdfHtml.includes("SECRET-PENDING"), false);
     assert.equal(legacyPdfHtml.includes(mainDataUrl), true, "authorized asset bytes are materialized for print");
     assert.equal(legacyPdfHtml.includes(notasDataUrl), false, "excluded tab asset bytes never enter the public PDF");
     const embeddedPngs = [...legacyPdfHtml.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].map((match) =>
@@ -608,7 +608,7 @@ test(
     const gen = await read(`/api/share/${legacy.token}/generation`);
     assert.equal(gen.status, 200, gen.text);
     assert.equal(gen.text.includes("NOTA-PRIVADA"), false);
-    assert.equal(gen.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(gen.text.includes("SECRET-PENDING"), false);
     assert.equal(gen.text.includes("SECRET-NOTAS-TARGET"), false);
     assert.deepEqual((gen.json?.generation as { reservations?: unknown[] })?.reservations, []);
     assert.equal((gen.json?.generation as { currentIntent?: unknown })?.currentIntent, null);
@@ -653,17 +653,17 @@ test(
 );
 
 test(
-  "a v2 revision without a draft reports the same projected digest to page and meta",
+  "a Doc revision without a draft reports the same projected digest to page and meta",
   { skip: SKIP, timeout: 120_000 },
   async () => {
     const artifactId = randomUUID();
     const pendingNode = node(31);
-    const revision = await insertV2Revision({
+    const revision = await insertDocRevision({
       artifactId,
       tabId: "main",
-      title: "V2 digest",
+      title: "Doc digest",
       state: stateOf([
-        paragraph(node(30), [textNode("V2 meta content.")]),
+        paragraph(node(30), [textNode("Doc meta content.")]),
         paragraph(pendingNode, [textNode("[!pending] SECRET-META-PENDING")]),
       ]),
       position: 0,
@@ -671,7 +671,7 @@ test(
     const link = await createLink(artifactId, { tabs: ["main"] });
     const page = await read(`/share/${link.token}`);
     assert.equal(page.status, 200);
-    assert.equal(page.text.includes("V2 meta content."), true);
+    assert.equal(page.text.includes("Doc meta content."), true);
     assert.equal(page.text.includes("SECRET-META-PENDING"), false);
     assert.equal(page.text.includes("?meta=1?"), false);
     const meta = await read(`/share/${link.token}?meta=1&tab=main`);
@@ -692,14 +692,14 @@ test(
     const documents = drizzleDocumentStore(database);
     const artifactId = randomUUID();
     const streamState = stateOf([heading(node(300), 1, "Stream"), paragraph(node(301), [textNode("Initial.")])]);
-    await insertV2Revision({
+    await insertDocRevision({
       artifactId,
       tabId: "main",
       title: "Stream document",
       state: streamState,
       position: 0,
     });
-    await seedV2Draft(artifactId, "main", streamState);
+    await seedDocDraft(artifactId, "main", streamState);
     const tab = await createTab({ store: documents, artifactId, tabId: "notas", name: "Notas" });
     assert.equal(tab.ok, true);
     const link = await createLink(artifactId, { tabs: ["main", "notas"] });
@@ -769,7 +769,7 @@ test(
     const authorizedImageNode = node(41);
     const excludedImageNode = node(42);
     const pendingNode = node(43);
-    await insertV2Revision({
+    await insertDocRevision({
       artifactId,
       tabId: "main",
       title: "MCP export images",
@@ -782,7 +782,7 @@ test(
     const excludedDataUrl = `data:image/png;base64,${Buffer.from(excludedPng).toString("base64")}`;
     const shaAuthorized = await seedPng(artifactId, 5);
     const otherArtifactId = randomUUID();
-    await insertV2Revision({
+    await insertDocRevision({
       artifactId: otherArtifactId,
       tabId: "main",
       title: "Other export images",
@@ -791,7 +791,7 @@ test(
     });
     const shaExcluded = await seedPng(otherArtifactId, 6);
     assert.notEqual(shaAuthorized, shaExcluded, "the two image fixtures are distinct");
-    await seedV2Draft(
+    await seedDocDraft(
       artifactId,
       "main",
       stateOf([
@@ -938,22 +938,22 @@ test(
       heading(notesHeading, 1, "SECRET-NOTAS-TITLE"),
       paragraph(notesTarget, [textNode("SECRET-NOTAS-BODY")]),
     ]);
-    const mainRevision = await insertV2Revision({
+    const mainRevision = await insertDocRevision({
       artifactId,
       tabId: "main",
       title: "TOC delivery",
       state: mainState,
       position: 0,
     });
-    const notesRevision = await insertV2Revision({
+    const notesRevision = await insertDocRevision({
       artifactId,
       tabId: "notas",
       title: "Notas TOC",
       state: notesState,
       position: 1,
     });
-    await seedV2Draft(artifactId, "main", mainState);
-    await seedV2Draft(artifactId, "notas", notesState);
+    await seedDocDraft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "notas", notesState);
     await database.pool.query(
       `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","currentIntent","plan","progressSeq","shareableSeq","shareable")
        values ($1,$2,$3,'main','doc','active','working',null,'[]'::jsonb,1,1,$4::jsonb)`,
@@ -1116,22 +1116,22 @@ test(
       heading(appendixDetail, 2, "Appendix detail"),
       paragraph(appendixBody, [textNode("Appendix only body.")]),
     ]);
-    await insertV2Revision({
+    await insertDocRevision({
       artifactId,
       tabId: "main",
       title: "Appendix TOC",
       state: mainState,
       position: 0,
     });
-    const appendixRevision = await insertV2Revision({
+    const appendixRevision = await insertDocRevision({
       artifactId,
       tabId: "appendix",
       title: "Appendix",
       state: appendixState,
       position: 1,
     });
-    await seedV2Draft(artifactId, "main", mainState);
-    await seedV2Draft(artifactId, "appendix", appendixState);
+    await seedDocDraft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "appendix", appendixState);
 
     const live = await createLink(artifactId, { tabs: ["appendix"], downloads: true });
     const page = await read(`/share/${live.token}`);

@@ -490,7 +490,7 @@ test(
 );
 
 test(
-  "doc v2 persistence stores batches atomically with durable replay, locks, permissions and readers on a disposable postgres",
+  "Doc persistence stores batches atomically with durable replay, locks, permissions and readers on a disposable postgres",
   { skip: SKIP, timeout: 120_000 },
   async (t) => {
     await withDisposableDatabase("b4_persistence", async ({ url }) => {

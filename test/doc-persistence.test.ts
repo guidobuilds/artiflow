@@ -142,7 +142,7 @@ const moveInput = (sourceBase: number, targetBase: number, nodeId: string) => ({
   ] as readonly DocDocumentOperation[],
 });
 
-test("doc v2 persistence moves both tabs, keeps provenance and replays durably", async () => {
+test("Doc persistence moves both tabs, keeps provenance and replays durably", async () => {
   const mainId = nodeIdOf(1);
   const movedId = nodeIdOf(2);
   const targetId = nodeIdOf(50);
@@ -208,7 +208,7 @@ test("doc v2 persistence moves both tabs, keeps provenance and replays durably",
   assert.equal(fake.state.drafts.get("main")?.seq, 8);
 });
 
-test("doc v2 persistence copies only into the destination and isolates versions", async () => {
+test("Doc persistence copies only into the destination and isolates versions", async () => {
   const sourceId = nodeIdOf(10);
   const copiedId = nodeIdOf(20);
   const targetId = nodeIdOf(30);
@@ -270,7 +270,7 @@ test("doc v2 persistence copies only into the destination and isolates versions"
   assert.equal(v1.state.commits.length, 0);
 });
 
-test("doc v2 persistence refuses client limits and types invalid server limits", async () => {
+test("Doc persistence refuses client limits and types invalid server limits", async () => {
   const nodeId = nodeIdOf(1);
   const state = okState(rawState([paragraph(nodeId, "Uno")]));
   const fake = fakeStore([draftOf("main", state, 1)]);
@@ -336,7 +336,7 @@ test("doc v2 persistence refuses client limits and types invalid server limits",
   }
 });
 
-test("the default doc v2 applier replays operations and keeps limits server-side", () => {
+test("the default Doc applier replays operations and keeps limits server-side", () => {
   const nodeId = nodeIdOf(1);
   const headingId = nodeIdOf(2);
   const state = okState(
@@ -362,7 +362,7 @@ test("the default doc v2 applier replays operations and keeps limits server-side
   assert.equal(withoutLimits.ok, true);
 });
 
-test("doc v2 persistence accepts multiple sequential tab batches with their own log rows", async () => {
+test("Doc persistence accepts multiple sequential tab batches with their own log rows", async () => {
   const firstId = nodeIdOf(70);
   const secondId = nodeIdOf(71);
   const insertedId = nodeIdOf(72);

@@ -425,7 +425,7 @@ test("an unknown, revoked, rotated or malformed link is not found with the publi
   }
 });
 
-const V2_SHARE_DOC = JSON.stringify({
+const SHARED_DOC = JSON.stringify({
   formatVersion: 2,
   kind: "doc",
   doc: {
@@ -435,23 +435,23 @@ const V2_SHARE_DOC = JSON.stringify({
       {
         type: "paragraph",
         attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
-        content: [{ type: "text", text: "Contenido v2 privado" }],
+        content: [{ type: "text", text: "Contenido privado" }],
       },
     ],
   },
 });
 
-test("a public link renders a v2 markdown revision with the shared reader", async () => {
+test("a public link renders a Doc revision with the shared reader", async () => {
   const world = worldOf({
     kind: "doc",
     link: "valid",
     formatVersion: 2,
-    text: V2_SHARE_DOC,
+    text: SHARED_DOC,
     showComments: true,
   });
   const page = await get(shareApp(world), `/share/${TOKEN}`);
   assert.equal(page.status, 200);
-  assert.equal(page.text.includes("Contenido v2 privado"), true, "the structured document renders publicly");
+  assert.equal(page.text.includes("Contenido privado"), true, "the structured document renders publicly");
   assert.ok(page.text.includes('class="doc"'), "through the shared doc reading renderer");
   const comments = await get(shareApp(world), `/share/${TOKEN}/comments`);
   assert.equal(comments.status, 200);
@@ -465,7 +465,7 @@ test("unknown versions refuse markdown public pages, comments and scene publicat
     kind: "doc",
     link: "valid",
     formatVersion: 3,
-    text: V2_SHARE_DOC,
+    text: SHARED_DOC,
     showComments: true,
   });
   const page = await get(shareApp(markdown), `/share/${TOKEN}`);
@@ -474,7 +474,7 @@ test("unknown versions refuse markdown public pages, comments and scene publicat
   const comments = await get(shareApp(markdown), `/share/${TOKEN}/comments`);
   assert.equal(comments.status, 409);
   assert.deepEqual(comments.json, { error: "unsupported_document_version", formatVersion: 3 });
-  assert.equal(page.text.includes("Contenido v2 privado"), false);
+  assert.equal(page.text.includes("Contenido privado"), false);
 
   const scene = worldOf({ link: "valid", formatVersion: 3 });
   const published = await get(shareApp(scene), `/api/share/${TOKEN}/published`);

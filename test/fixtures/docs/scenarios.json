@@ -234,7 +234,7 @@
       }
     ]
   },
-  "v2DraftExport": {
+  "docDraftExport": {
     "tabId": "main",
     "formatVersion": 2,
     "schemaVersion": 1,

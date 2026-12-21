@@ -66,21 +66,24 @@ test("Docs automatic history retention limit defaults to 100 and accepts only a 
   }
 });
 
-test("manual creation uses the v2 writer only for markdown when provided and keeps v1 otherwise", async () => {
-  const calls: { v1: ManualArtifactWriteInput[]; v2: { ownerId: string; title: string }[] } = { v1: [], v2: [] };
-  const v1Writer = async (input: ManualArtifactWriteInput): Promise<ManualArtifactWriteResult> => {
-    calls.v1.push(input);
-    return { ok: true, artifactId: "artifact-v1", revisionId: "revision-v1" };
+test("manual creation uses the doc writer for structured Docs when provided and keeps the legacy writer otherwise", async () => {
+  const calls: { legacy: ManualArtifactWriteInput[]; doc: { ownerId: string; title: string }[] } = {
+    legacy: [],
+    doc: [],
   };
-  const v2Writer = async (input: { ownerId: string; title: string }): Promise<ManualArtifactWriteResult> => {
-    calls.v2.push(input);
-    return { ok: true, artifactId: "artifact-v2", revisionId: "revision-v2", formatVersion: 2 };
+  const legacyWriter = async (input: ManualArtifactWriteInput): Promise<ManualArtifactWriteResult> => {
+    calls.legacy.push(input);
+    return { ok: true, artifactId: "artifact-legacy", revisionId: "revision-legacy" };
+  };
+  const docWriter = async (input: { ownerId: string; title: string }): Promise<ManualArtifactWriteResult> => {
+    calls.doc.push(input);
+    return { ok: true, artifactId: "artifact-doc", revisionId: "revision-doc", formatVersion: 2 };
   };
   const auth = {
     api: { getSession: async () => ({ user: { id: "user-one" }, session: { id: "session-one" } }) },
   } as unknown as Parameters<typeof createManualArtifactsApp>[0]["auth"];
   const app = new Hono();
-  app.route("/", createManualArtifactsApp({ auth, publicOrigin: ORIGIN, writer: v1Writer, docWriter: v2Writer }));
+  app.route("/", createManualArtifactsApp({ auth, publicOrigin: ORIGIN, writer: legacyWriter, docWriter }));
   const request = (kind: string) =>
     app.request("/api/artifacts/new", {
       method: "POST",
@@ -90,25 +93,25 @@ test("manual creation uses the v2 writer only for markdown when provided and kee
   const markdown = await request("doc");
   assert.equal(markdown.status, 201);
   assert.deepEqual(await markdown.json(), {
-    artifactId: "artifact-v2",
+    artifactId: "artifact-doc",
     kind: "doc",
     title: "Untitled document",
-    revisionId: "revision-v2",
+    revisionId: "revision-doc",
     formatVersion: 2,
   });
-  assert.equal(calls.v2.length, 1);
-  assert.equal(calls.v1.length, 0);
+  assert.equal(calls.doc.length, 1);
+  assert.equal(calls.legacy.length, 0);
   const canvas = await request("canvas");
   assert.equal(canvas.status, 201);
   const canvasBody = (await canvas.json()) as Record<string, unknown>;
-  assert.equal(canvasBody.artifactId, "artifact-v1");
+  assert.equal(canvasBody.artifactId, "artifact-legacy");
   assert.equal("formatVersion" in canvasBody, false);
-  assert.equal(calls.v1.length, 1);
-  assert.equal(calls.v1[0]?.kind, "canvas");
+  assert.equal(calls.legacy.length, 1);
+  assert.equal(calls.legacy[0]?.kind, "canvas");
 });
 
 test(
-  "v2 creation persists draft and initial snapshot atomically and HTTP reads and protects it",
+  "Doc creation persists draft and initial snapshot atomically and HTTP reads and protects it",
   { skip: SKIP, timeout: 60_000 },
   async () => {
     const rawUrl = new URL(DATABASE_URL);

@@ -53,7 +53,7 @@ const okState = (input: unknown): DocState => {
   return validated.value;
 };
 
-const v2Doc = (title: string, paragraph: string) =>
+const docState = (title: string, paragraph: string) =>
   okState({
     formatVersion: 2,
     kind: "doc",
@@ -104,7 +104,7 @@ const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
   throw new Error(`timed out waiting for ${url}`);
 };
 
-const seedV2Artifact = async (
+const seedDocArtifact = async (
   pool: Pool,
   input: { ownerId: string; state: DocState; title: string },
 ): Promise<string> => {
@@ -137,14 +137,14 @@ const seedV2Artifact = async (
   return artifactId;
 };
 
-const seedV2PublicArtifact = async (
+const seedPublicDocArtifact = async (
   pool: Pool,
   driver: MemoryDriver,
   input: { ownerId: string; state: DocState; title: string },
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  const storageKey = `artifacts/seed-${artifactId}-v2`;
+  const storageKey = `artifacts/seed-${artifactId}-doc`;
   const bytes = canonicalDocBytes(input.state);
   const digest = createHash("sha256").update(bytes).digest("hex");
   driver.seed(storageKey, bytes, "application/json");
@@ -402,7 +402,7 @@ test(
     try {
       const account = await seedTrustedAccount(harness.database, { name: "C2 Paste Owner" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
-      const artifactId = await seedV2Artifact(harness.database.pool, {
+      const artifactId = await seedDocArtifact(harness.database.pool, {
         ownerId: account.userId,
         title: "C2 Paste doc",
         state: okState({
@@ -553,7 +553,7 @@ test(
     try {
       const account = await seedTrustedAccount(harness.database, { name: "C2 Link Owner" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
-      const artifactId = await seedV2Artifact(harness.database.pool, {
+      const artifactId = await seedDocArtifact(harness.database.pool, {
         ownerId: account.userId,
         title: "C2 Link doc",
         state: okState({
@@ -704,12 +704,12 @@ test(
     const harness = await startHarness();
     const browser = await chromium.launch();
     try {
-      const account = await seedTrustedAccount(harness.database, { name: "C2 v2 Owner" });
+      const account = await seedTrustedAccount(harness.database, { name: "C2 Owner" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
-      const artifactId = await seedV2Artifact(harness.database.pool, {
+      const artifactId = await seedDocArtifact(harness.database.pool, {
         ownerId: account.userId,
-        title: "C2 v2 doc",
-        state: v2Doc("Final", "Pega aquí"),
+        title: "C2 doc",
+        state: docState("Final", "Pega aquí"),
       });
       const { context, page } = await openPage({
         browser,
@@ -856,7 +856,7 @@ test(
             ],
           },
         });
-        const publicArtifactId = await seedV2PublicArtifact(harness.database.pool, harness.driver, {
+        const publicArtifactId = await seedPublicDocArtifact(harness.database.pool, harness.driver, {
           ownerId: account.userId,
           title: "C2 public doc",
           state: publicState,

@@ -120,7 +120,7 @@ test("inserting on an empty paragraph replaces it, returns the new id and keeps 
   }
 });
 
-test("new editor blocks receive their v2 ids immediately without replacing the document", () => {
+test("new editor blocks receive their ids immediately without replacing the document", () => {
   const state = createInitialDocState({ title: "Nuevo", mintNodeId: () => id(1) });
   const Document = Node.create({ name: "doc", topNode: true, content: "block+" });
   const IdParagraph = Node.create({

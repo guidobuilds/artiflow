@@ -27,7 +27,7 @@ const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(byte
 
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
-const v2Document = (rowCount: number): string => {
+const docWithRows = (rowCount: number): string => {
   let next = 10;
   const mint = (): string => nodeId((next += 1));
   const cell = (tag: "tableHeader" | "tableCell", text: string) => ({
@@ -53,7 +53,7 @@ const v2Document = (rowCount: number): string => {
         {
           type: "heading",
           attrs: { nodeId: nodeId(1), level: 1 },
-          content: [{ type: "text", text: "Informe v2 sintético" }],
+          content: [{ type: "text", text: "Informe sintético" }],
         },
         {
           type: "paragraph",
@@ -84,7 +84,7 @@ const v2Document = (rowCount: number): string => {
   });
 };
 
-const v2MathDocument = (): string =>
+const mathDocument = (): string =>
   JSON.stringify({
     formatVersion: 2,
     kind: "doc",
@@ -236,7 +236,7 @@ test(
     const previous = process.env.ARTIFLOW_PRINT_SOCKET;
     process.env.ARTIFLOW_PRINT_SOCKET = service.socketPath;
     try {
-      const app = exportAppWith(v2Document(120), 2);
+      const app = exportAppWith(docWithRows(120), 2);
       const started = Date.now();
       const response = await app.request(`/api/artifacts/${DOCUMENT_ID}/export?format=pdf`, {
         headers: { origin: DASHBOARD_ORIGIN },
@@ -252,7 +252,7 @@ test(
       assert.ok(inspected.pageCount >= 2, `expected multiple pages, got ${inspected.pageCount}`);
       const allText = inspected.pages.join("\n");
       for (const expected of [
-        "Informe v2 sintético",
+        "Informe sintético",
         "Columna A",
         "Columna B",
         "Fila 1",
@@ -288,14 +288,14 @@ test(
 );
 
 test(
-  "the real export route prints a v2 document through the shared reading renderer with multipage table geometry and URI links",
+  "the real export route prints a Doc through the shared reading renderer with multipage table geometry and URI links",
   { skip: BROWSER_UNAVAILABLE, timeout: 180_000 },
   async (t) => {
     const service = await startPrintService();
     const previous = process.env.ARTIFLOW_PRINT_SOCKET;
     process.env.ARTIFLOW_PRINT_SOCKET = service.socketPath;
     try {
-      const app = exportAppWith(v2Document(60), 2);
+      const app = exportAppWith(docWithRows(60), 2);
       const started = Date.now();
       const response = await app.request(`/api/artifacts/${DOCUMENT_ID}/export?format=pdf`, {
         headers: { origin: DASHBOARD_ORIGIN },
@@ -309,27 +309,27 @@ test(
       const inspected = await inspectPdf(bytes);
       assert.ok(inspected.pageCount >= 2, `expected multiple pages, got ${inspected.pageCount}`);
       const allText = inspected.pages.join("\n");
-      for (const expected of ["Informe v2 sintético", "Columna A", "Fila 1", "Fila 60", "Árbol", "漢", "Ελληνικά"]) {
-        assert.ok(allText.includes(expected), `missing v2 PDF text: ${expected}`);
+      for (const expected of ["Informe sintético", "Columna A", "Fila 1", "Fila 60", "Árbol", "漢", "Ελληνικά"]) {
+        assert.ok(allText.includes(expected), `missing PDF text: ${expected}`);
       }
-      assert.match(allText, /[\u0600-\u06FF]/, "Arabic v2 text survives");
-      assert.match(allText, /[\u0900-\u097F]/, "Devanagari v2 text survives");
+      assert.match(allText, /[\u0600-\u06FF]/, "Arabic text survives");
+      assert.match(allText, /[\u0900-\u097F]/, "Devanagari text survives");
       assert.equal(allText.includes("| --- |"), false);
-      assert.doesNotMatch(allText, /Fila 1\s*\|/, "v2 table rows are not raw pipe text");
+      assert.doesNotMatch(allText, /Fila 1\s*\|/, "table rows are not raw pipe text");
       for (const page of inspected.pages.slice(0, -1)) {
-        assert.ok(page.includes("Columna A"), "the v2 table header repeats on each page");
+        assert.ok(page.includes("Columna A"), "the table header repeats on each page");
       }
       const borderRects = inspected.rects.filter((rect) => rect.width <= 2 || rect.height <= 2);
-      assert.ok(borderRects.length >= 40, `expected v2 table borders, got ${borderRects.length}`);
+      assert.ok(borderRects.length >= 40, `expected table borders, got ${borderRects.length}`);
       const external = inspected.annotations.find((entry) => entry.uri === "https://example.com/docs?x=1");
-      assert.ok(external !== undefined, "v2 external links become URI annotations");
+      assert.ok(external !== undefined, "external links become URI annotations");
       assert.equal(external.pageIndex, 0);
       assert.equal(
         inspected.annotations.some((entry) => (entry.uri ?? "").startsWith("javascript:")),
         false,
       );
       t.diagnostic(
-        `e4 v2 pdf export: ${elapsedMs} ms wall, ${bytes.length} bytes, ${inspected.pageCount} pages, ${inspected.annotations.length} annots, rss ${Math.round(process.memoryUsage().rss / 1024 / 1024)} MB`,
+        `e4 pdf export: ${elapsedMs} ms wall, ${bytes.length} bytes, ${inspected.pageCount} pages, ${inspected.annotations.length} annots, rss ${Math.round(process.memoryUsage().rss / 1024 / 1024)} MB`,
       );
     } finally {
       if (previous === undefined) delete process.env.ARTIFLOW_PRINT_SOCKET;
@@ -347,7 +347,7 @@ test(
     const previous = process.env.ARTIFLOW_PRINT_SOCKET;
     process.env.ARTIFLOW_PRINT_SOCKET = service.socketPath;
     try {
-      const app = exportAppWith(v2MathDocument(), 2);
+      const app = exportAppWith(mathDocument(), 2);
       const htmlResponse = await app.request(`/api/artifacts/${DOCUMENT_ID}/export?format=html`, {
         headers: { origin: DASHBOARD_ORIGIN },
       });
@@ -383,7 +383,7 @@ test("the export route reports an unavailable print service instead of falling b
   const previous = process.env.ARTIFLOW_PRINT_SOCKET;
   process.env.ARTIFLOW_PRINT_SOCKET = missing;
   try {
-    const app = exportAppWith(v2Document(5), 2);
+    const app = exportAppWith(docWithRows(5), 2);
     const response = await app.request(`/api/artifacts/${DOCUMENT_ID}/export?format=pdf`, {
       headers: { origin: DASHBOARD_ORIGIN },
     });

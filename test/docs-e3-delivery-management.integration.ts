@@ -134,7 +134,7 @@ const stateOf = (content: unknown[]): DocState => {
   return validated.value;
 };
 
-const insertV2Revision = async (input: {
+const insertDocRevision = async (input: {
   artifactId: string;
   tabId: string;
   title: string;
@@ -173,7 +173,7 @@ const insertV2Revision = async (input: {
   return { revisionId, bytes, digest };
 };
 
-const seedV2Draft = async (artifactId: string, tabId: string, state: DocState): Promise<void> => {
+const seedDocDraft = async (artifactId: string, tabId: string, state: DocState): Promise<void> => {
   await database.pool.query(
     `insert into "documentDrafts" ("artifactId","tabId","seq","formatVersion","state","anchors","anchorMap","protectedNodes","updatedByUserId")
      values ($1,$2,0,2,$3::jsonb,'[]'::jsonb,'{}'::jsonb,'[]'::jsonb,$4)`,
@@ -273,26 +273,26 @@ test(
       paragraph(node(101), [textNode("Main public paragraph.")]),
       paragraph(node(102), [textNode("[!pending] SECRET-MAIN-NOTE")]),
     ]);
-    const seeded = await insertV2Revision({
+    const seeded = await insertDocRevision({
       artifactId,
       tabId: "main",
       title: "Delivery document",
       state: mainState,
       position: 0,
     });
-    await seedV2Draft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "main", mainState);
     const notasState = stateOf([
       heading(node(200), 1, "Notas"),
       paragraph(node(201), [textNode("Notas secret paragraph.")]),
     ]);
-    const saved = await insertV2Revision({
+    const saved = await insertDocRevision({
       artifactId,
       tabId: "notas",
       title: "Notas",
       state: notasState,
       position: 1,
     });
-    await seedV2Draft(artifactId, "notas", notasState);
+    await seedDocDraft(artifactId, "notas", notasState);
     await insertComment(artifactId, null, "MAIN-COMMENT");
     await insertComment(artifactId, "notas", "NOTAS-COMMENT");
 
@@ -323,14 +323,14 @@ test(
     assert.equal(unknownTab.status, 400);
 
     const nuevoState = stateOf([heading(node(300), 1, "Nuevo"), paragraph(node(301), [textNode("NUEVO-TAB-SECRET")])]);
-    const savedNew = await insertV2Revision({
+    const savedNew = await insertDocRevision({
       artifactId,
       tabId: "nuevo",
       title: "Nuevo",
       state: nuevoState,
       position: 2,
     });
-    await seedV2Draft(artifactId, "nuevo", nuevoState);
+    await seedDocDraft(artifactId, "nuevo", nuevoState);
     assert.equal(typeof savedNew.revisionId, "string");
 
     const heavy = await createLink(artifactId, { tabs: ["main", "notas"] });
@@ -575,43 +575,43 @@ test(
 );
 
 test(
-  "v2 preview honors authorized tabs, private references and pending notes without exposing them",
+  "preview honors authorized tabs, private references and pending notes without exposing them",
   { skip: SKIP, timeout: 120_000 },
   async () => {
     const artifactId = randomUUID();
     const targetNode = node(2);
     const mainState = stateOf([
-      heading(node(1), 1, "V2 Delivery"),
+      heading(node(1), 1, "Doc Delivery"),
       paragraph(node(3), [internalRef(node(4), targetNode, "Secret target")]),
-      paragraph(node(5), [textNode("[!pending] SECRET-V2-PENDING")]),
+      paragraph(node(5), [textNode("[!pending] SECRET-PENDING")]),
     ]);
     const notasState = stateOf([
-      heading(node(6), 1, "Notas V2"),
+      heading(node(6), 1, "Notas"),
       paragraph(targetNode, [textNode("SECRET-NOTAS-TARGET")]),
     ]);
-    const mainRevision = await insertV2Revision({
+    const mainRevision = await insertDocRevision({
       artifactId,
       tabId: "main",
-      title: "V2 delivery",
+      title: "Doc delivery",
       state: mainState,
       position: 0,
     });
-    await insertV2Revision({
+    await insertDocRevision({
       artifactId,
       tabId: "notas",
-      title: "Notas V2",
+      title: "Notas",
       state: notasState,
       position: 1,
     });
-    await seedV2Draft(artifactId, "main", mainState);
-    await seedV2Draft(artifactId, "notas", notasState);
+    await seedDocDraft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "notas", notasState);
 
     const scoped = await createLink(artifactId, { tabs: ["main"] });
     const scopedPage = await read(`/share/${scoped.token}`);
     assert.equal(scopedPage.status, 200);
-    assert.equal(scopedPage.text.includes("V2 Delivery"), true);
+    assert.equal(scopedPage.text.includes("Doc Delivery"), true);
     assert.equal(scopedPage.text.includes("SECRET-NOTAS-TARGET"), false);
-    assert.equal(scopedPage.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(scopedPage.text.includes("SECRET-PENDING"), false);
     assert.equal(scopedPage.text.includes(targetNode), false, "out-of-scope reference target is hidden");
     assert.equal(scopedPage.text.includes('data-ref-state="out-of-scope"'), true);
 
@@ -621,9 +621,9 @@ test(
       owner.cookie,
     );
     assert.equal(scopedPreview.status, 200, scopedPreview.text.slice(0, 200));
-    assert.equal(scopedPreview.text.includes("V2 Delivery"), true);
+    assert.equal(scopedPreview.text.includes("Doc Delivery"), true);
     assert.equal(scopedPreview.text.includes("SECRET-NOTAS-TARGET"), false);
-    assert.equal(scopedPreview.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(scopedPreview.text.includes("SECRET-PENDING"), false);
     assert.equal(scopedPreview.text.includes(targetNode), false);
     assert.equal(scopedPreview.text.includes('data-ref-state="out-of-scope"'), true);
 
@@ -647,7 +647,7 @@ test(
     );
 
     const pinned = await createLink(artifactId, {
-      name: "V2 pinned",
+      name: "Doc pinned",
       tabs: ["main"],
       pinnedRevisionId: mainRevision.revisionId,
     });
@@ -658,7 +658,7 @@ test(
     );
     assert.equal(pinnedPreview.status, 200);
     assert.equal(pinnedPreview.text.includes("Pinned to version"), true);
-    assert.equal(pinnedPreview.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(pinnedPreview.text.includes("SECRET-PENDING"), false);
     assert.equal(pinnedPreview.text.includes("SECRET-NOTAS-TARGET"), false);
   },
 );
@@ -681,10 +681,10 @@ test(
       heading(node(4), 1, "Preview image notas"),
       imageNode(notasImageNode, shaNotas, "Notas image"),
     ]);
-    await insertV2Revision({ artifactId, tabId: "main", title: "Preview image", state: mainState, position: 0 });
-    await insertV2Revision({ artifactId, tabId: "notas", title: "Notas", state: notasState, position: 1 });
-    await seedV2Draft(artifactId, "main", mainState);
-    await seedV2Draft(artifactId, "notas", notasState);
+    await insertDocRevision({ artifactId, tabId: "main", title: "Preview image", state: mainState, position: 0 });
+    await insertDocRevision({ artifactId, tabId: "notas", title: "Notas", state: notasState, position: 1 });
+    await seedDocDraft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "notas", notasState);
     assert.equal(await seedPng(artifactId, 41), shaMain);
     assert.equal(await seedPng(artifactId, 42), shaNotas);
 
@@ -760,10 +760,10 @@ test(
       heading(node(3), 1, "Revocable preview notas"),
       imageNode(node(4), shaNotas, "Notas image"),
     ]);
-    await insertV2Revision({ artifactId, tabId: "main", title: "Revocable preview", state: mainState, position: 0 });
-    await insertV2Revision({ artifactId, tabId: "notas", title: "Notas", state: notasState, position: 1 });
-    await seedV2Draft(artifactId, "main", mainState);
-    await seedV2Draft(artifactId, "notas", notasState);
+    await insertDocRevision({ artifactId, tabId: "main", title: "Revocable preview", state: mainState, position: 0 });
+    await insertDocRevision({ artifactId, tabId: "notas", title: "Notas", state: notasState, position: 1 });
+    await seedDocDraft(artifactId, "main", mainState);
+    await seedDocDraft(artifactId, "notas", notasState);
     assert.equal(await seedPng(artifactId, 51), shaMain);
     assert.equal(await seedPng(artifactId, 52), shaNotas);
 
