@@ -7,6 +7,8 @@ import {
   artifactShares,
   artifactPublicLinks,
   artifactRevisions,
+  documentTabs,
+  generationSessions,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
@@ -39,19 +41,21 @@ import {
   normalizedLinkOf,
   publicRenderOptionsOf,
   readPublicLinkRow,
+  readPublicLinkRowById,
   resolvePublicLinkTab,
   revisionRowForTab,
   selectPublicTab,
   type NormalizedLink,
+  type PublicLinkRow,
   type PublicLinkState,
   type PublicTabResult,
 } from "./public-access.ts";
 import { accessPage, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
 import { commentThreads } from "../viewer/model.ts";
-import { pinnedLinkBanner } from "../viewer/revisions.ts";
+import { liveLinkBanner, pinnedLinkBanner } from "../viewer/revisions.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
-import { markdownView, renderShareMarkdown } from "../viewer/views/markdown.ts";
+import { markdownView, renderShareMarkdown, type DeliveryTab } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
@@ -143,6 +147,7 @@ async function listLinks(db: AppDb, artifactId: string) {
   return db
     .select({
       id: artifactPublicLinks.id,
+      name: artifactPublicLinks.name,
       createdAt: artifactPublicLinks.createdAt,
       revokedAt: artifactPublicLinks.revokedAt,
       showComments: artifactPublicLinks.showComments,
@@ -163,6 +168,7 @@ async function listLinks(db: AppDb, artifactId: string) {
 }
 
 type LinkWriteFields = {
+  name?: string | null;
   showComments?: boolean;
   pinnedRevisionId?: string | null;
   pinnedRevisions?: Record<string, string> | null;
@@ -170,6 +176,38 @@ type LinkWriteFields = {
   tabs?: string[] | null;
   downloads?: boolean;
   showGeneration?: boolean;
+};
+const LINK_NAME_MAX = 80;
+const normalizeLinkName = (value: unknown): string | null | undefined => {
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.length <= LINK_NAME_MAX ? trimmed : undefined;
+};
+const currentRevisionIdOfTab = async (
+  db: AppDb,
+  artifactId: string,
+  tabId: string,
+  mainRevisionId: string | null,
+): Promise<string | null> => {
+  if (tabId === MAIN_TAB_ID) {
+    if (mainRevisionId !== null && mainRevisionId.length > 0) return mainRevisionId;
+    const rows = await db
+      .select({ id: artifacts.currentRevisionId })
+      .from(artifacts)
+      .where(eq(artifacts.id, artifactId))
+      .limit(1);
+    const id = Array.isArray(rows) ? (rows[0] as { id?: string | null } | undefined)?.id : undefined;
+    return typeof id === "string" && id.length > 0 ? id : null;
+  }
+  const rows = await db
+    .select({ currentRevisionId: documentTabs.currentRevisionId })
+    .from(documentTabs)
+    .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
+    .limit(1);
+  const id = Array.isArray(rows) ? (rows[0] as { currentRevisionId?: string | null } | undefined)?.currentRevisionId : undefined;
+  return typeof id === "string" && id.length > 0 ? id : null;
 };
 
 async function insertLink(
@@ -186,6 +224,7 @@ async function insertLink(
         artifactId,
         tokenHash,
         rotatedFromId,
+        name: fields.name ?? null,
         showComments: fields.showComments ?? false,
         pinnedRevisionId: fields.pinnedRevisionId ?? null,
         tabs: fields.tabs ?? null,
@@ -196,6 +235,7 @@ async function insertLink(
       })
       .returning({
         id: artifactPublicLinks.id,
+        name: artifactPublicLinks.name,
         createdAt: artifactPublicLinks.createdAt,
         showComments: artifactPublicLinks.showComments,
         pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
@@ -212,6 +252,7 @@ async function linkState(db: AppDb | AppTx, linkId: string, artifactId: string) 
     await db
       .select({
         id: artifactPublicLinks.id,
+        name: artifactPublicLinks.name,
         revokedAt: artifactPublicLinks.revokedAt,
         showComments: artifactPublicLinks.showComments,
         pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
@@ -251,6 +292,7 @@ async function rotateLink(db: AppDb, linkId: string, artifactId: string) {
       if (current.revokedAt !== null) throw new RollbackLink("already_revoked");
       const { token, tokenHash } = generateLinkToken();
       const inserted = await insertLink(tx, artifactId, tokenHash, current.id, {
+        name: current.name,
         showComments: current.showComments,
         pinnedRevisionId: current.pinnedRevisionId,
         pinnedRevisions: current.pinnedRevisions as Record<string, string> | null,
@@ -264,6 +306,7 @@ async function rotateLink(db: AppDb, linkId: string, artifactId: string) {
         ok: true as const,
         id: inserted?.id,
         token,
+        name: inserted?.name ?? null,
         showComments: inserted?.showComments ?? false,
         pinnedRevisionId: inserted?.pinnedRevisionId ?? null,
         pinnedRevisions: inserted?.pinnedRevisions ?? null,
@@ -284,6 +327,7 @@ export type ShareViewerOptions = {
   store: ArtifactStore;
   maxArtifactBytes?: number;
   printClient?: HtmlPdfPrinter;
+  auth?: SharingAuth;
 };
 
 async function ownedArtifactOf(
@@ -437,12 +481,14 @@ export function createSharingApp(options: SharingOptions): Hono {
     const rows = await listLinks(db, c.req.param("id"));
     const links = rows.map((row) => ({
       id: row.id,
+      name: row.name ?? null,
       createdAt: row.createdAt.toISOString(),
       revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
       showComments: row.showComments,
       pinnedRevisionId: row.pinnedRevisionId ?? null,
       pinnedRevisionNumber: row.pinnedRevisionNumber ?? null,
       pinnedPublishedAt: row.pinnedPublishedAt === null ? null : row.pinnedPublishedAt.toISOString(),
+      pinnedTitle: row.pinnedTitle ?? null,
       tabs: Array.isArray(row.tabs) ? row.tabs : null,
       pinnedRevisions:
         row.pinnedRevisions !== null && typeof row.pinnedRevisions === "object" && !Array.isArray(row.pinnedRevisions)
@@ -468,6 +514,11 @@ export function createSharingApp(options: SharingOptions): Hono {
     if (body === null || typeof body !== "object" || Array.isArray(body))
       return c.json({ error: "invalid_request" }, 400);
     const updates: Record<string, unknown> = {};
+    if ("name" in body) {
+      const nextName = normalizeLinkName(body.name);
+      if (nextName === undefined) return c.json({ error: "invalid_name" }, 400);
+      updates.name = nextName;
+    }
     if ("showComments" in body) {
       if (typeof body.showComments !== "boolean") return c.json({ error: "invalid_show_comments" }, 400);
       updates.showComments = body.showComments;
@@ -502,6 +553,29 @@ export function createSharingApp(options: SharingOptions): Hono {
       if (previous === null && unique.some((tabId) => tabId !== MAIN_TAB_ID))
         return c.json({ error: "tabs_not_allowed" }, 403);
       updates.tabs = previous === null ? null : unique;
+    }
+    const repinToCurrent = body.repinToCurrent === true;
+    if (repinToCurrent && ("pinnedRevisions" in body || "pinnedRevisionId" in body))
+      return c.json({ error: "invalid_pinned_revisions" }, 400);
+    if (repinToCurrent) {
+      const allowed = Array.isArray(updates.tabs)
+        ? (updates.tabs as string[])
+        : Array.isArray(current.tabs)
+          ? (current.tabs as string[])
+          : [MAIN_TAB_ID];
+      const map: Record<string, string> = {};
+      let mainRevisionId: string | null = null;
+      for (const tabId of allowed) {
+        const currentId = await currentRevisionIdOfTab(db, artifactId, tabId, null);
+        if (currentId === null) return c.json({ error: "revision_not_found" }, 404);
+        const found = await revisionRowForTab(db, artifactId, tabId, currentId);
+        if (found === undefined) return c.json({ error: "revision_not_found" }, 404);
+        map[tabId] = currentId;
+        if (tabId === MAIN_TAB_ID) mainRevisionId = currentId;
+      }
+      updates.pinnedRevisions = map;
+      updates.pinnedRevisionId = mainRevisionId;
+      updates.pinnedTitle = artifact.title;
     }
     if ("pinnedRevisions" in body || "pinnedRevisionId" in body) {
       const rawMap = body.pinnedRevisions;
@@ -542,6 +616,31 @@ export function createSharingApp(options: SharingOptions): Hono {
         updates.pinnedTitle = artifact.title;
       }
     }
+    if (
+      "tabs" in body &&
+      Array.isArray(updates.tabs) &&
+      !("pinnedRevisions" in body || "pinnedRevisionId" in body || repinToCurrent)
+    ) {
+      const existingPinned =
+        current.pinnedRevisions !== null &&
+        typeof current.pinnedRevisions === "object" &&
+        !Array.isArray(current.pinnedRevisions)
+          ? (current.pinnedRevisions as Record<string, string>)
+          : null;
+      if (existingPinned !== null) {
+        const nextMap: Record<string, string> = { ...existingPinned };
+        for (const tabId of updates.tabs as string[]) {
+          if (nextMap[tabId] !== undefined) continue;
+          const currentId = await currentRevisionIdOfTab(db, artifactId, tabId, null);
+          if (currentId === null) return c.json({ error: "revision_not_found" }, 404);
+          const found = await revisionRowForTab(db, artifactId, tabId, currentId);
+          if (found === undefined) return c.json({ error: "revision_not_found" }, 404);
+          nextMap[tabId] = currentId;
+        }
+        updates.pinnedRevisions = nextMap;
+        if (updates.pinnedRevisionId === undefined) updates.pinnedRevisionId = nextMap.main ?? current.pinnedRevisionId ?? null;
+      }
+    }
     if (Object.keys(updates).length === 0) return c.json({ error: "invalid_request" }, 400);
     const updated = await db
       .update(artifactPublicLinks)
@@ -555,6 +654,7 @@ export function createSharingApp(options: SharingOptions): Hono {
       )
       .returning({
         id: artifactPublicLinks.id,
+        name: artifactPublicLinks.name,
         showComments: artifactPublicLinks.showComments,
         tabs: artifactPublicLinks.tabs,
         downloads: artifactPublicLinks.downloads,
@@ -570,6 +670,7 @@ export function createSharingApp(options: SharingOptions): Hono {
     return c.json(
       {
         id: row.id,
+        name: row.name ?? null,
         showComments: row.showComments,
         tabs: Array.isArray(row.tabs) ? row.tabs : null,
         downloads: row.downloads === true,
@@ -671,8 +772,15 @@ export function createSharingApp(options: SharingOptions): Hono {
       }
     }
     const explicitTabs = tabs ?? [MAIN_TAB_ID];
+    let linkName: string | null = null;
+    if ("name" in body) {
+      const parsedName = normalizeLinkName(body.name);
+      if (parsedName === undefined) return c.json({ error: "invalid_name" }, 400);
+      linkName = parsedName;
+    }
     const { token, tokenHash } = generateLinkToken();
     const created = await insertLink(db, artifactId, tokenHash, null, {
+      name: linkName,
       showComments: body.showComments === true,
       pinnedRevisionId,
       pinnedRevisions,
@@ -686,6 +794,7 @@ export function createSharingApp(options: SharingOptions): Hono {
         id: created?.id,
         url: shareUrl(token),
         token,
+        name: created?.name ?? null,
         showComments: created?.showComments ?? false,
         pinnedRevisionId,
         pinnedRevisionNumber,
@@ -718,6 +827,7 @@ export function createSharingApp(options: SharingOptions): Hono {
         id: rotated.id,
         url: shareUrl(rotated.token),
         token: rotated.token,
+        name: rotated.name,
         showComments: rotated.showComments,
         pinnedRevisionId: rotated.pinnedRevisionId,
         tabs: Array.isArray(rotated.tabs) ? (rotated.tabs as string[]) : null,
@@ -805,6 +915,35 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     return link.tabs !== null || tabId !== defaultTab || tabId !== MAIN_TAB_ID
       ? `tab=${encodeURIComponent(tabId)}`
       : "";
+  };
+
+  const deliveryTabsOf = async (
+    link: NormalizedLink,
+    baseHref: string,
+    currentTab: string,
+  ): Promise<DeliveryTab[]> => {
+    if (!rendersInlineMarkdown(link.kind)) return [];
+    let rows: { tabId: string; name: string }[] = [];
+    try {
+      rows = (await documents.readTabs?.(link.artifactId)) ?? [];
+    } catch {
+      rows = [];
+    }
+    const names = new Map(rows.map((row) => [row.tabId, row.name] as const));
+    if (names.size === 0) return [];
+    const separator = baseHref.includes("?") ? "&" : "?";
+    const tabs: DeliveryTab[] = [];
+    for (const tabId of link.allowedTabs) {
+      const name = names.get(tabId);
+      if (name === undefined) continue;
+      tabs.push({
+        tabId,
+        name,
+        href: `${baseHref}${separator}tab=${encodeURIComponent(tabId)}`,
+        current: tabId === currentTab,
+      });
+    }
+    return tabs;
   };
 
   const liveConfigOf = (link: NormalizedLink, token: string, tabId: string) => {
@@ -1022,10 +1161,12 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         200,
         { "cache-control": "no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex" },
       );
-    const banner =
-      link.pinned && result.createdAt !== null
-        ? pinnedLinkBanner({ number: result.revisionNumber, publishedAt: result.createdAt })
-        : undefined;
+    const banner = link.pinned
+      ? result.createdAt === null
+        ? undefined
+        : pinnedLinkBanner({ number: result.revisionNumber, publishedAt: result.createdAt })
+      : liveLinkBanner();
+    const navTabs = await deliveryTabsOf(link, `/share/${encodeURIComponent(token)}`, tabId);
     const artifact = {
       id: link.artifactId,
       ownerId: link.ownerId ?? "",
@@ -1067,7 +1208,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       }
       if (fragment === null || source === null) return missingRefusal();
       const model = await prepareViewer({ ...preparation, source });
-      const page = markdownView(model, fragment, liveConfigOf(link, token, tabId));
+      const page = markdownView(model, fragment, liveConfigOf(link, token, tabId), navTabs);
       return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
     }
     if (rendersScene(link.kind)) {
@@ -1142,6 +1283,236 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const model = await prepareViewer({ ...preparation, source: null });
     const page = htmlView(model, new TextDecoder().decode(result.bytes ?? new Uint8Array()));
     return c.html(page.html, 200, { ...page.headers, "x-robots-tag": "noindex" });
+  });
+
+  app.get("/api/artifacts/:id/delivery-preview", async (c) => {
+    const auth = options.auth;
+    if (auth === undefined) return c.json({ error: "not_found" }, 404, publicHeaders);
+    const ownerId = readPrincipal(c.req.raw.headers)?.userId ?? (await sessionUserId(auth, c.req.raw.headers));
+    if (!ownerId) return c.json({ error: "unauthorized" }, 401, publicHeaders);
+    const artifactId = c.req.param("id") ?? "";
+    if (!UUID_RE.test(artifactId)) return c.json({ error: "not_found" }, 404, publicHeaders);
+    const missing = () => c.html(NOT_FOUND_PAGE, 404, NOT_FOUND_HEADERS);
+    const url = new URL(c.req.url);
+    const baseParams = new URLSearchParams(url.search);
+    baseParams.delete("tab");
+    const baseHref = `${url.pathname}${baseParams.toString() === "" ? "" : `?${baseParams.toString()}`}`;
+    const linkId = c.req.query("linkId");
+    let link: NormalizedLink | null = null;
+    if (linkId !== undefined && linkId !== "") {
+      if (!UUID_RE.test(linkId)) return missing();
+      const row = await readPublicLinkRowById(db, linkId);
+      const resolved = row === undefined ? null : normalizedLinkOf(row);
+      if (resolved === null || resolved.artifactId !== artifactId || resolved.state !== "live") return missing();
+      link = resolved;
+    } else {
+      if (!(await ownedArtifactOf(db, artifactId, ownerId))) return missing();
+      const artifactRows = await db
+        .select({
+          id: artifacts.id,
+          ownerId: artifacts.ownerId,
+          title: artifacts.title,
+          kind: artifacts.kind,
+          currentRevisionId: artifacts.currentRevisionId,
+        })
+        .from(artifacts)
+        .where(eq(artifacts.id, artifactId))
+        .limit(1);
+      const artifact = Array.isArray(artifactRows) ? artifactRows[0] : undefined;
+      if (artifact === undefined) return missing();
+      let tabRows: { tabId: string; name: string; currentRevisionId: string | null }[] = [];
+      try {
+        tabRows = (await documents.readTabs?.(artifactId)) ?? [];
+      } catch {
+        tabRows = [];
+      }
+      const requested = [
+        ...new Set(
+          (c.req.query("tabs") ?? "")
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter((entry) => entry.length > 0),
+        ),
+      ];
+      let allowedTabs = requested.length === 0 ? [MAIN_TAB_ID] : requested;
+      if (rendersInlineMarkdown(artifact.kind)) {
+        const known = new Set(tabRows.map((tab) => tab.tabId));
+        if (allowedTabs.some((tabId) => tabId !== MAIN_TAB_ID && !known.has(tabId)))
+          return c.json({ error: "invalid_tabs" }, 400, publicHeaders);
+      } else {
+        if (allowedTabs.some((tabId) => tabId !== MAIN_TAB_ID))
+          return c.json({ error: "invalid_tabs" }, 400, publicHeaders);
+        allowedTabs = [MAIN_TAB_ID];
+      }
+      const modePinned = c.req.query("mode") === "pinned";
+      const showComments = c.req.query("showComments") === "1" && !rendersScene(artifact.kind);
+      const downloads = c.req.query("downloads") === "1";
+      const showGeneration = c.req.query("showGeneration") !== "0";
+      const mainRevision =
+        artifact.currentRevisionId === null
+          ? undefined
+          : await revisionRow(db, artifactId, artifact.currentRevisionId);
+      let pinnedRevisions: Record<string, string> | null = null;
+      let pinnedRevisionId: string | null = null;
+      let pinnedTitle: string | null = null;
+      if (modePinned) {
+        const wanted = c.req.query("revision")?.trim() || artifact.currentRevisionId;
+        if (wanted === null || wanted === undefined || wanted === "")
+          return c.json({ error: "revision_not_found" }, 404, publicHeaders);
+        const mainFound = await revisionRow(db, artifactId, wanted);
+        if (mainFound === undefined) return c.json({ error: "revision_not_found" }, 404, publicHeaders);
+        const map: Record<string, string> = { [MAIN_TAB_ID]: wanted };
+        for (const tabId of allowedTabs) {
+          if (tabId === MAIN_TAB_ID) continue;
+          const tab = tabRows.find((entry) => entry.tabId === tabId);
+          if (tab === undefined || tab.currentRevisionId === null)
+            return c.json({ error: "revision_not_found" }, 404, publicHeaders);
+          const found = await revisionRowForTab(db, artifactId, tabId, tab.currentRevisionId);
+          if (found === undefined) return c.json({ error: "revision_not_found" }, 404, publicHeaders);
+          map[tabId] = tab.currentRevisionId;
+        }
+        pinnedRevisions = map;
+        pinnedRevisionId = wanted;
+        pinnedTitle = artifact.title;
+      }
+      let draft: { state?: unknown; formatVersion?: number; seq?: number } | null = null;
+      try {
+        draft = (await documents.readDraft?.(artifactId, MAIN_TAB_ID)) ?? null;
+      } catch {
+        draft = null;
+      }
+      const generationRows = await db
+        .select({ kind: generationSessions.kind })
+        .from(generationSessions)
+        .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, MAIN_TAB_ID)))
+        .limit(1);
+      const generationKind = Array.isArray(generationRows)
+        ? ((generationRows[0] as { kind?: string | null } | undefined)?.kind ?? null)
+        : null;
+      const row: PublicLinkRow = {
+        artifactId,
+        linkId: null,
+        ownerId: artifact.ownerId,
+        title: artifact.title,
+        kind: artifact.kind,
+        showComments,
+        pinnedRevisionId,
+        pinnedRevisions,
+        pinnedTitle,
+        tabs: allowedTabs,
+        downloads,
+        showGeneration,
+        revokedAt: null,
+        renewed: false,
+        deletedAt: null,
+        ownerStatus: null,
+        storageKey: mainRevision?.storageKey ?? null,
+        sha256: mainRevision?.sha256 ?? null,
+        revisionNumber: mainRevision?.revisionNumber ?? null,
+        revisionId: mainRevision?.id ?? null,
+        sizeBytes: mainRevision?.sizeBytes ?? null,
+        formatVersion: mainRevision?.formatVersion ?? null,
+        revisionCreatedAt: mainRevision?.createdAt ?? null,
+        draftState: draft?.state ?? null,
+        draftFormatVersion: draft?.formatVersion ?? null,
+        draftSeq: draft?.seq ?? null,
+        generationKind,
+      };
+      link = normalizedLinkOf(row);
+      if (link.state !== "live") return missing();
+    }
+    const tabSelection = tabOfRequest(c, link);
+    if (!tabSelection.ok) return missing();
+    const tabId = tabSelection.tabId;
+    const result = await resolvePublicLinkTab(deps, link, tabId, { readBytes: true });
+    if (!result.ok) {
+      if (result.reason === "unsupported_document_version") return versionRefusal(c, result);
+      return missing();
+    }
+    const commentsShown = !link.pinned && link.showComments && !rendersScene(link.kind);
+    const banner = link.pinned
+      ? result.createdAt === null
+        ? undefined
+        : pinnedLinkBanner({ number: result.revisionNumber, publishedAt: result.createdAt })
+      : liveLinkBanner();
+    const artifact = {
+      id: link.artifactId,
+      ownerId: link.ownerId ?? "",
+      kind: link.kind,
+      title: link.title,
+      revisionId: null,
+      revisionNumber: result.revisionNumber,
+      sha256: result.sha256,
+    };
+    const request = { kind: "public", token: "preview", showComments: commentsShown ? link.showComments : false } as const;
+    const navTabs = await deliveryTabsOf(link, baseHref, tabId);
+    const preparation = {
+      db,
+      artifact,
+      request,
+      embed: false,
+      pinned: link.pinned,
+      commentsTabId: tabId,
+      noRefresh: true,
+      ...(banner === undefined ? {} : { banner }),
+    } as const;
+    if (rendersInlineMarkdown(link.kind)) {
+      let fragment: string | null = null;
+      let source: string | null = null;
+      if (result.formatVersion === 1) {
+        source = result.text ?? "";
+        fragment = renderShareMarkdown(source);
+      } else if (result.formatVersion === 2 && result.doc !== undefined) {
+        const renderOptions = await publicRenderOptionsOf(deps, link, "preview", tabId, result, {
+          baseHref,
+          assetHref: (sha256) => `/artifact/${link.artifactId}/asset/${sha256}`,
+        });
+        const rendered = renderDocV2Reading(result.doc, {
+          mode: "screen",
+          ...renderOptions,
+          ...docV2SpecializedRenderOptions(),
+        });
+        if (!rendered.ok) return missing();
+        source = projectMarkdown(result.doc).markdown;
+        fragment = rendered.value.html;
+      }
+      if (fragment === null || source === null) return missing();
+      const model = await prepareViewer({ ...preparation, source });
+      const page = markdownView(model, fragment, undefined, navTabs);
+      return c.html(page.html, 200, { ...page.headers, "cache-control": "no-store", "x-robots-tag": "noindex" });
+    }
+    if (rendersScene(link.kind)) {
+      const sceneValue = decodeSceneBytes(result.bytes ?? new Uint8Array());
+      if (sceneValue === null) return missing();
+      const origin = originOf(c.req.url);
+      const images =
+        origin === null
+          ? undefined
+          : {
+              origin,
+              artifactId: link.artifactId,
+              digests: await sceneAssetDigests(db, link.artifactId, sceneValue),
+            };
+      const model = await prepareViewer({ ...preparation, source: null });
+      const sceneLink = parseSceneLink(new URL(c.req.url).searchParams);
+      const gap = sceneLinkGap(sceneValue, sceneLink);
+      if (gap !== null) return c.html(missingTargetPage(gap, baseHref), 404, NOT_FOUND_HEADERS);
+      const plan = planSceneView(sceneValue, sceneLink);
+      const pageId = plan.kind === "canvas" ? plan.page : null;
+      const page = sceneView(model, {
+        scene: sceneValue as SceneV2,
+        frameId: plan.frameId ?? undefined,
+        view: renderViewOf(plan),
+        images,
+        threads: commentThreads(model.comments),
+        kind: link.kind,
+        pageId,
+      });
+      return c.html(page.html, 200, { ...page.headers, "cache-control": "no-store", "x-robots-tag": "noindex" });
+    }
+    const model = await prepareViewer({ ...preparation, source: null });
+    const page = htmlView(model, new TextDecoder().decode(result.bytes ?? new Uint8Array()));
+    return c.html(page.html, 200, { ...page.headers, "cache-control": "no-store", "x-robots-tag": "noindex" });
   });
   return app;
 }

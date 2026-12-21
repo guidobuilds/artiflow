@@ -2597,6 +2597,7 @@ export function DocV2EditorPage({
         onViewing={() => onReadingChange(true)}
         autoFocusTitle={autoFocusTitle}
         onNotice={setNotice}
+        currentTabId={tabId}
         onTitleEnter={focusEditorFromTitle}
         onTitleRenamed={(nextTitle) => {
           if (role !== "owner") return;

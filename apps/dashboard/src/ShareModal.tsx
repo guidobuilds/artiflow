@@ -1,24 +1,29 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_SHARE_ROLE, isShareRole, type ShareRole } from "@artiflow/contracts/shares";
-import { rendersScene } from "@artiflow/domain/kinds";
+import { rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
 
 import {
   createLink,
   createShare,
   listLinks,
   listShares,
+  patchLink,
   revokeLink,
   revokeShare,
   rotateLink,
   setLinkShowComments,
   shareEmailLooksValid,
   updateShareRole,
+  type CreateLinkInput,
+  type LinkPatch,
   type ManageResult,
   type PublicLinkRow,
   type ShareGrant,
 } from "./auth-client.ts";
 import { listRevisions } from "./revisions/revisions-api.ts";
+import { listTabs } from "./tabs-api.ts";
+import { tabFromSearch } from "./viewer-tabs.ts";
 import { ArtifactPopover, ArtifactWindowButton } from "./components/chrome/artifact-popover.tsx";
 import { Avatar, UserAvatar } from "./components/ui/avatar.tsx";
 import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
@@ -159,16 +164,19 @@ function InviteRow({
 export function ShareContent({
   artifactId,
   kind,
+  currentTabId,
   frame = "container",
   portalContainer,
 }: {
   artifactId: string;
   kind?: string;
+  currentTabId?: string;
   frame?: ShareFrame;
   portalContainer?: HTMLElement | null;
 }) {
   const sizes = frameSizes(frame);
   const commentsOffered = kind === undefined || !rendersScene(kind);
+  const tabsOffered = kind === undefined || rendersInlineMarkdown(kind);
   const toast = useToast();
   const client = useQueryClient();
   const owner = useSessionUser();
@@ -181,7 +189,22 @@ export function ShareContent({
     queryKey: queryKeys.artifact.revisions(artifactId),
     queryFn: () => listRevisions(artifactId),
   });
+  const tabsQuery = useQuery({
+    queryKey: ["artifact-tabs", artifactId],
+    queryFn: () => listTabs(artifactId),
+    enabled: tabsOffered,
+  });
   const revisions = revisionQuery.data?.ok === true ? revisionQuery.data.value : [];
+  const knownTabs =
+    tabsQuery.data?.ok === true ? tabsQuery.data.value.tabs : [{ tabId: "main", name: "Main", currentRevisionId: null }];
+  const knownTabIds = knownTabs.map((tab) => tab.tabId);
+  const tabNameOf = (tabId: string): string => {
+    const found = knownTabs.find((tab) => tab.tabId === tabId);
+    if (found !== undefined) return found.name.trim() === "" ? (tabId === "main" ? "Main" : tabId) : found.name;
+    return tabId === "main" ? "Main" : tabId;
+  };
+  const initialTabId =
+    currentTabId ?? (typeof window === "undefined" ? "main" : tabFromSearch(window.location.search));
   const shares = shareRows(shareQuery.data);
   const links = shareRows(linkQuery.data);
   const [email, setEmail] = useState("");
@@ -195,6 +218,17 @@ export function ShareContent({
   const [linkOptionsOpen, setLinkOptionsOpen] = useState(false);
   const [renewOpen, setRenewOpen] = useState(false);
   const [turnOffOpen, setTurnOffOpen] = useState(false);
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
+  const [newDeliveryOpen, setNewDeliveryOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newTabs, setNewTabs] = useState<string[] | null>(null);
+  const [newDownloads, setNewDownloads] = useState(false);
+  const [newComments, setNewComments] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editTabs, setEditTabs] = useState<string[]>([]);
+  const [widenConfirm, setWidenConfirm] = useState<{ patch: LinkPatch; added: string[] } | null>(null);
+  const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [focusAfter, setFocusAfter] = useState<string | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const copyLinkRef = useRef<HTMLButtonElement>(null);
@@ -205,9 +239,29 @@ export function ShareContent({
   const cancelRenewRef = useRef<HTMLButtonElement>(null);
   const roleSelects = useRef(new Map<string, HTMLButtonElement>());
 
+  const activeLinks: PublicLinkRow[] =
+    links.kind === "ready" ? links.rows.filter((link) => link.revokedLabel === null) : [];
   const activeLink: PublicLinkRow | undefined =
-    links.kind === "ready" ? links.rows.find((link) => link.revokedLabel === null) : undefined;
-  const publicOn = activeLink !== undefined;
+    activeLinks.find((link) => link.id === selectedLinkId) ?? activeLinks[0];
+  const publicOn = activeLinks.length > 0;
+  const allowedNewTabs = tabsOffered ? (newTabs ?? [initialTabId]) : ["main"];
+  const defaultNewTabs = (() => {
+    if (!tabsOffered) return ["main"];
+    const valid = allowedNewTabs.filter((tabId) => tabId === "main" || knownTabIds.includes(tabId));
+    return valid.length === 0 ? ["main"] : valid;
+  })();
+  const tabsOfLink = (link: PublicLinkRow): string[] | null =>
+    Array.isArray(link.tabs) ? link.tabs : null;
+  const deliveryLabel = (link: PublicLinkRow): string => {
+    if (typeof link.name === "string" && link.name.trim() !== "") return link.name.trim();
+    const linkTabs = tabsOfLink(link);
+    if (linkTabs === null) return "Main only (legacy)";
+    return linkTabs.map(tabNameOf).join(", ") || "Main";
+  };
+  const tabsSummary = (link: PublicLinkRow): string => {
+    const linkTabs = tabsOfLink(link);
+    return linkTabs === null ? "Main only" : linkTabs.map(tabNameOf).join(", ");
+  };
 
   const closeTurnOff = () => {
     setTurnOffOpen(false);
@@ -350,7 +404,14 @@ export function ShareContent({
     if (busy !== null) return;
     setBusy("link");
     setLinkError(null);
-    void createLink(artifactId, pin).then((result) => {
+    const input: CreateLinkInput = {
+      tabs: defaultNewTabs,
+      downloads: newDownloads,
+      showComments: newComments && commentsOffered,
+      name: newName.trim() === "" ? null : newName.trim(),
+      pinnedRevisionId: pin,
+    };
+    void createLink(artifactId, input).then((result) => {
       setBusy(null);
       if (!result.ok) {
         setLinkError(result.error);
@@ -358,6 +419,11 @@ export function ShareContent({
       }
       setKnownUrl(result.value.url);
       setUrlField(false);
+      setNewDeliveryOpen(false);
+      setNewName("");
+      setNewDownloads(false);
+      setNewComments(false);
+      setSelectedLinkId(result.value.linkId);
       void invalidateLinkList(client, artifactId);
       copyAddress(result.value.url);
       setFocusAfter("copy-link");
@@ -376,8 +442,11 @@ export function ShareContent({
       }
       setTurnOffOpen(false);
       setRenewOpen(false);
+      setEditOpen(false);
+      setPreviewSrc(null);
       setKnownUrl(null);
       setUrlField(false);
+      setSelectedLinkId(null);
       void invalidateLinkList(client, artifactId);
       toast.toast("Link turned off");
       setFocusAfter("create-link");
@@ -397,6 +466,7 @@ export function ShareContent({
       setRenewOpen(false);
       setKnownUrl(result.value.url);
       setUrlField(false);
+      setSelectedLinkId(result.value.linkId);
       void invalidateLinkList(client, artifactId);
       copyAddress(result.value.url);
       setFocusAfter("copy-link");
@@ -411,6 +481,120 @@ export function ShareContent({
       setBusy(null);
       if (!result.ok) setLinkError(result.error);
       else void invalidateLinkList(client, artifactId);
+    });
+  };
+
+  const patchSelected = (patch: LinkPatch, onDone?: () => void) => {
+    if (!activeLink || busy !== null) return;
+    setBusy("link");
+    setLinkError(null);
+    void patchLink(artifactId, activeLink.id, patch).then((result) => {
+      setBusy(null);
+      if (!result.ok) {
+        setLinkError(result.error);
+        return;
+      }
+      void invalidateLinkList(client, artifactId);
+      onDone?.();
+    });
+  };
+
+  const toggleDownloads = (downloads: boolean) => {
+    patchSelected({ downloads }, () => toast.toast(downloads ? "Downloads allowed" : "Downloads turned off"));
+  };
+
+  const openNewDelivery = () => {
+    setEditOpen(false);
+    setWidenConfirm(null);
+    setTurnOffOpen(false);
+    setPreviewSrc(null);
+    setLinkError(null);
+    setPin(null);
+    setNewTabs(null);
+    setNewDownloads(false);
+    setNewComments(false);
+    setNewDeliveryOpen(true);
+  };
+
+  const openEditDelivery = () => {
+    if (!activeLink) return;
+    setNewDeliveryOpen(false);
+    setTurnOffOpen(false);
+    setPreviewSrc(null);
+    setLinkError(null);
+    setWidenConfirm(null);
+    setEditName(activeLink.name ?? "");
+    const linkTabs = tabsOfLink(activeLink);
+    setEditTabs(linkTabs !== null ? [...linkTabs] : ["main"]);
+    setEditOpen(true);
+  };
+
+  const previewNewDelivery = () => {
+    const params = new URLSearchParams();
+    params.set("tabs", defaultNewTabs.join(","));
+    if (pin !== null) {
+      params.set("mode", "pinned");
+      if (pin !== "") params.set("revision", pin);
+    }
+    if (newDownloads) params.set("downloads", "1");
+    if (newComments && commentsOffered) params.set("showComments", "1");
+    setPreviewSrc(`/api/artifacts/${encodeURIComponent(artifactId)}/delivery-preview?${params.toString()}`);
+  };
+
+  const previewActiveDelivery = () => {
+    if (!activeLink) return;
+    setPreviewSrc(`/api/artifacts/${encodeURIComponent(artifactId)}/delivery-preview?linkId=${encodeURIComponent(activeLink.id)}`);
+  };
+
+  const selectedEditTabs = (() => {
+    if (!tabsOffered) return ["main"];
+    const valid = editTabs.filter((tabId) => tabId === "main" || knownTabIds.includes(tabId));
+    return valid.length === 0 ? ["main"] : valid;
+  })();
+
+  const saveEditDelivery = () => {
+    if (!activeLink || busy !== null) return;
+    const currentTabs = tabsOfLink(activeLink) ?? ["main"];
+    const nextTabs = selectedEditTabs;
+    const added = nextTabs.filter((tabId) => !currentTabs.includes(tabId));
+    const patch: LinkPatch = {
+      name: editName.trim() === "" ? null : editName.trim(),
+      tabs: nextTabs,
+    };
+    if (added.length > 0) {
+      setWidenConfirm({ patch, added });
+      return;
+    }
+    patchSelected(patch, () => {
+      setEditOpen(false);
+      toast.toast("Delivery updated");
+    });
+  };
+
+  const pinCurrentSelection = () => {
+    if (!activeLink || busy !== null) return;
+    const selectedTabs = tabsOfLink(activeLink) ?? ["main"];
+    const map: Record<string, string> = {};
+    for (const tabId of selectedTabs) {
+      if (tabId === "main") {
+        const latest = revisions[0]?.id ?? knownTabs.find((tab) => tab.tabId === "main")?.currentRevisionId ?? null;
+        if (latest === null) {
+          setLinkError("Publish a version before pinning this delivery.");
+          return;
+        }
+        map[tabId] = latest;
+      } else {
+        const tab = knownTabs.find((entry) => entry.tabId === tabId);
+        if (tab === undefined || tab.currentRevisionId === null) {
+          setLinkError(`Publish ${tabNameOf(tabId)} before pinning this delivery.`);
+          return;
+        }
+        map[tabId] = tab.currentRevisionId;
+      }
+    }
+    patchSelected({ pinnedRevisions: map }, () => {
+      setEditOpen(false);
+      toast.toast("Delivery pinned");
     });
   };
 
@@ -497,7 +681,11 @@ export function ShareContent({
       <div className={cn("flex h-8 items-center gap-2", sizes.h)}>
         <Icon name="globe" className="size-[18px]" />
         <span className="min-w-0 flex-1 truncate text-[14px] text-fg">
-          {publicOn ? "Anyone with the link can view" : "No public link"}
+          {publicOn
+            ? activeLinks.length > 1
+              ? `${activeLinks.length} public deliveries`
+              : "Anyone with the link can view"
+            : "No public link"}
         </span>
         {links.kind === "ready" && !publicOn ? (
           <ToolbarButton
@@ -508,7 +696,7 @@ export function ShareContent({
             className={cn("h-8 w-8", sizes.square)}
             tooltipAlign="end"
             disabledReason={busy === "link" ? "One moment" : undefined}
-            onClick={turnOn}
+            onClick={openNewDelivery}
           />
         ) : null}
         {publicOn ? (
@@ -543,6 +731,15 @@ export function ShareContent({
                 setFocusAfter("keep-it");
               }}
             />
+            <ToolbarButton
+              label="Create another delivery"
+              icon="plus"
+              size="sm"
+              className={cn("h-8 w-8", sizes.square)}
+              tooltipAlign="end"
+              disabledReason={busy === "link" ? "One moment" : undefined}
+              onClick={openNewDelivery}
+            />
           </>
         ) : null}
       </div>
@@ -572,6 +769,36 @@ export function ShareContent({
         </p>
       )}
 
+      {publicOn && !turnOffOpen && activeLinks.length > 1 ? (
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-1.5" role="group" aria-label="Public deliveries">
+          {activeLinks.map((link) => (
+            <button
+              key={link.id}
+              type="button"
+              aria-pressed={activeLink?.id === link.id}
+              className={cn(
+                "flex min-h-9 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[7px] border px-2.5 text-left text-[13px] transition-colors",
+                activeLink?.id === link.id
+                  ? "border-line-strong bg-surface-2 text-fg"
+                  : "border-line bg-transparent text-fg-muted hover:text-fg",
+              )}
+              onClick={() => {
+                setSelectedLinkId(link.id);
+                setEditOpen(false);
+                setWidenConfirm(null);
+                setPreviewSrc(null);
+                setTurnOffOpen(false);
+              }}
+            >
+              <span className="min-w-0 truncate">{deliveryLabel(link)}</span>
+              <span className="flex-none text-[12px] text-fg-muted">
+                {link.pinnedRevisionNumber === null ? "Live" : `Pinned v${link.pinnedRevisionNumber}`}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {turnOffOpen ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <p className="m-0 text-[13px] text-fg-muted">It stops working right away for everyone who has it.</p>
@@ -600,6 +827,51 @@ export function ShareContent({
               />
             </label>
           ) : null}
+          {publicOn && activeLink ? (
+            <label className={cn("flex h-9 cursor-pointer items-center gap-2 text-[14px] text-fg", sizes.h)}>
+              <span aria-hidden="true" className="w-[18px] flex-none" />
+              <span className="min-w-0 flex-1">Allow downloads</span>
+              <input
+                type="checkbox"
+                className="m-0 mr-[9px] size-[18px] flex-none cursor-pointer accent-[var(--fg)]"
+                checked={activeLink.downloads}
+                disabled={busy === "link"}
+                onChange={(event) => toggleDownloads(event.target.checked)}
+              />
+            </label>
+          ) : null}
+          {publicOn && activeLink ? (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+              <p className="m-0 text-[12.5px] text-fg-muted">
+                Tabs: {tabsSummary(activeLink)} ·{" "}
+                {activeLink.pinnedRevisionNumber === null
+                  ? "Live link"
+                  : `Pinned to version ${activeLink.pinnedRevisionNumber}`}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[13px] text-fg-muted underline underline-offset-[3px] transition-colors duration-120 hover:text-fg",
+                    sizes.h,
+                  )}
+                  onClick={openEditDelivery}
+                >
+                  Edit delivery
+                </button>
+                <button
+                  type="button"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[13px] text-fg-muted underline underline-offset-[3px] transition-colors duration-120 hover:text-fg",
+                    sizes.h,
+                  )}
+                  onClick={previewActiveDelivery}
+                >
+                  Preview as recipient
+                </button>
+              </div>
+            </div>
+          ) : null}
         </>
       ) : null}
 
@@ -617,6 +889,318 @@ export function ShareContent({
           </button>
         </div>
       )}
+
+      {newDeliveryOpen && !turnOffOpen ? (
+        <section
+          aria-label="New delivery"
+          className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-[8px] border border-line bg-surface-2 p-2.5"
+        >
+          <p className="m-0 text-[13px] text-fg-muted">
+            Choose the tabs and mode, then review the delivery before sharing.
+          </p>
+          <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-[12.5px] text-fg-muted">
+            Delivery name
+            <input
+              type="text"
+              aria-label="Delivery name"
+              placeholder="Optional name, e.g. Client proposal"
+              maxLength={80}
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              className={cn(
+                "w-full min-w-0 rounded-md border border-line-strong bg-bg px-2.5 text-[13px] text-fg outline-none",
+                sizes.h,
+              )}
+            />
+          </label>
+          {tabsOffered ? (
+            <fieldset className="m-0 grid grid-cols-[minmax(0,1fr)] gap-1 border-0 p-0">
+              <legend className="text-[12.5px] text-fg-muted">Tabs in this delivery</legend>
+              {knownTabs.map((tab) => {
+                const checked = defaultNewTabs.includes(tab.tabId);
+                const label = tab.name.trim() === "" ? (tab.tabId === "main" ? "Main" : tab.tabId) : tab.name;
+                return (
+                  <label key={tab.tabId} className="flex min-h-8 cursor-pointer items-center gap-2 text-[13px] text-fg">
+                    <input
+                      type="checkbox"
+                      className="m-0 size-4 shrink-0 accent-[var(--fg)]"
+                      checked={checked}
+                      onChange={(event) => {
+                        if (!event.target.checked && defaultNewTabs.length <= 1) return;
+                        setNewTabs(
+                          event.target.checked
+                            ? [...defaultNewTabs, tab.tabId]
+                            : defaultNewTabs.filter((entry) => entry !== tab.tabId),
+                        );
+                      }}
+                    />
+                    <span>{label}</span>
+                  </label>
+                );
+              })}
+              <p className="m-0 text-[12px] text-fg-muted">
+                New tabs are not added automatically. The current tab starts selected.
+              </p>
+            </fieldset>
+          ) : null}
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+            <span className="text-[12.5px] text-fg-muted">Link mode</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Link mode">
+              <button
+                type="button"
+                aria-pressed={pin === null}
+                className={cn(
+                  "min-h-8 cursor-pointer rounded-[7px] border px-2.5 text-[12.5px]",
+                  pin === null ? "border-line-strong bg-bg text-fg" : "border-line bg-transparent text-fg-muted",
+                )}
+                onClick={() => setPin(null)}
+              >
+                Live link
+              </button>
+              <button
+                type="button"
+                aria-pressed={pin !== null}
+                disabled={revisions.length === 0}
+                className={cn(
+                  "min-h-8 cursor-pointer rounded-[7px] border px-2.5 text-[12.5px] disabled:cursor-not-allowed disabled:opacity-50",
+                  pin !== null ? "border-line-strong bg-bg text-fg" : "border-line bg-transparent text-fg-muted",
+                )}
+                onClick={() => setPin(revisions[0]?.id ?? null)}
+              >
+                Pinned version
+              </button>
+            </div>
+            <p className="m-0 text-[12px] text-fg-muted">
+              {pin === null
+                ? "Live links show a notice and follow the latest saved content and title."
+                : "Pinned links keep their title, tabs and resources stable until you update them."}
+            </p>
+          </div>
+          {pin !== null ? (
+            <Select
+              label="Version the link stays on"
+              className={cn("w-full", sizes.h)}
+              value={pin}
+              options={revisions.map((revision) => ({
+                value: revision.id,
+                label: `Version ${revision.number} · ${dayOf(revision.createdAt)}`,
+              }))}
+              search={revisions.length > 8 ? "Search versions" : undefined}
+              portalContainer={portalContainer}
+              onChange={(next) => setPin(next)}
+            />
+          ) : null}
+          <label className="flex min-h-8 cursor-pointer items-center gap-2 text-[13px] text-fg">
+            <input
+              type="checkbox"
+              className="m-0 size-4 shrink-0 accent-[var(--fg)]"
+              checked={newDownloads}
+              onChange={(event) => setNewDownloads(event.target.checked)}
+            />
+            <span>Allow downloads</span>
+          </label>
+          {commentsOffered ? (
+            <label className="flex min-h-8 cursor-pointer items-center gap-2 text-[13px] text-fg">
+              <input
+                type="checkbox"
+                className="m-0 size-4 shrink-0 accent-[var(--fg)]"
+                checked={newComments}
+                onChange={(event) => setNewComments(event.target.checked)}
+              />
+              <span>Show comments to visitors</span>
+            </label>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <ArtifactWindowButton className={sizes.h} onClick={previewNewDelivery} disabled={busy === "link"}>
+              Preview as recipient
+            </ArtifactWindowButton>
+            <ArtifactWindowButton
+              primary
+              className={sizes.h}
+              onClick={turnOn}
+              disabled={busy === "link" || defaultNewTabs.length === 0 || (pin !== null && pin === "")}
+            >
+              Create link
+            </ArtifactWindowButton>
+            <ArtifactWindowButton
+              className={sizes.h}
+              onClick={() => {
+                setNewDeliveryOpen(false);
+                setNewTabs(null);
+                setPin(null);
+              }}
+              disabled={busy === "link"}
+            >
+              Cancel
+            </ArtifactWindowButton>
+          </div>
+        </section>
+      ) : null}
+
+      {editOpen && activeLink && !turnOffOpen ? (
+        <section
+          aria-label="Edit delivery"
+          className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2 rounded-[8px] border border-line bg-surface-2 p-2.5"
+        >
+          <label className="grid grid-cols-[minmax(0,1fr)] gap-1 text-[12.5px] text-fg-muted">
+            Delivery name
+            <input
+              type="text"
+              aria-label="Delivery name in edit"
+              placeholder="Optional name"
+              maxLength={80}
+              value={editName}
+              onChange={(event) => setEditName(event.target.value)}
+              className={cn(
+                "w-full min-w-0 rounded-md border border-line-strong bg-bg px-2.5 text-[13px] text-fg outline-none",
+                sizes.h,
+              )}
+            />
+          </label>
+          {tabsOffered ? (
+            <fieldset className="m-0 grid grid-cols-[minmax(0,1fr)] gap-1 border-0 p-0">
+              <legend className="text-[12.5px] text-fg-muted">Tabs in this delivery</legend>
+              {knownTabs.map((tab) => {
+                const label = tab.name.trim() === "" ? (tab.tabId === "main" ? "Main" : tab.tabId) : tab.name;
+                const legacyLock = tabsOfLink(activeLink) === null && tab.tabId !== "main";
+                const checked = selectedEditTabs.includes(tab.tabId);
+                return (
+                  <label
+                    key={tab.tabId}
+                    className={cn(
+                      "flex min-h-8 items-center gap-2 text-[13px]",
+                      legacyLock ? "cursor-not-allowed text-fg-disabled" : "cursor-pointer text-fg",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="m-0 size-4 shrink-0 accent-[var(--fg)]"
+                      checked={checked}
+                      disabled={legacyLock}
+                      onChange={(event) => {
+                        if (!event.target.checked && selectedEditTabs.length <= 1) return;
+                        setEditTabs(
+                          event.target.checked
+                            ? [...selectedEditTabs, tab.tabId]
+                            : selectedEditTabs.filter((entry) => entry !== tab.tabId),
+                        );
+                      }}
+                    />
+                    <span>{label}</span>
+                  </label>
+                );
+              })}
+              {tabsOfLink(activeLink) === null ? (
+                <p className="m-0 text-[12px] text-fg-muted">Legacy links stay on Main only.</p>
+              ) : null}
+            </fieldset>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {activeLink.pinnedRevisionNumber === null ? (
+              <ArtifactWindowButton className={sizes.h} onClick={pinCurrentSelection} disabled={busy === "link"}>
+                Use a pinned version
+              </ArtifactWindowButton>
+            ) : (
+              <>
+                <ArtifactWindowButton
+                  className={sizes.h}
+                  onClick={() =>
+                    patchSelected({ repinToCurrent: true }, () => {
+                      setEditOpen(false);
+                      toast.toast("Pinned version updated");
+                    })
+                  }
+                  disabled={busy === "link"}
+                >
+                  Update pinned version
+                </ArtifactWindowButton>
+                <ArtifactWindowButton
+                  className={sizes.h}
+                  onClick={() =>
+                    patchSelected({ pinnedRevisions: null }, () => {
+                      setEditOpen(false);
+                      toast.toast("Delivery now follows the latest content");
+                    })
+                  }
+                  disabled={busy === "link"}
+                >
+                  Follow latest content
+                </ArtifactWindowButton>
+              </>
+            )}
+          </div>
+          {widenConfirm === null ? (
+            <div className="flex flex-wrap gap-2">
+              <ArtifactWindowButton primary className={sizes.h} onClick={saveEditDelivery} disabled={busy === "link"}>
+                Save delivery
+              </ArtifactWindowButton>
+              <ArtifactWindowButton
+                className={sizes.h}
+                onClick={() => {
+                  setEditOpen(false);
+                  setWidenConfirm(null);
+                }}
+                disabled={busy === "link"}
+              >
+                Cancel
+              </ArtifactWindowButton>
+            </div>
+          ) : (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+              <p className="m-0 text-[13px] text-fg-muted">
+                Adding {widenConfirm.added.map(tabNameOf).join(", ")} grants access to those tabs on this link.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ArtifactWindowButton
+                  primary
+                  className={sizes.h}
+                  onClick={() => {
+                    const pending = widenConfirm;
+                    setWidenConfirm(null);
+                    patchSelected(pending.patch, () => {
+                      setEditOpen(false);
+                      toast.toast("Delivery updated");
+                    });
+                  }}
+                  disabled={busy === "link"}
+                >
+                  Add tabs and save
+                </ArtifactWindowButton>
+                <ArtifactWindowButton
+                  className={sizes.h}
+                  onClick={() => setWidenConfirm(null)}
+                  disabled={busy === "link"}
+                >
+                  Cancel
+                </ArtifactWindowButton>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {previewSrc !== null ? (
+        <section aria-label="Recipient preview" className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-1.5">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 text-[12.5px] text-fg-muted">
+              Recipient preview: this is what a visitor with this link can read.
+            </span>
+            <button
+              type="button"
+              className="flex-none cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-fg-muted underline underline-offset-[3px] hover:text-fg"
+              onClick={() => setPreviewSrc(null)}
+            >
+              Close preview
+            </button>
+          </div>
+          <iframe
+            title="Recipient preview"
+            src={previewSrc}
+            sandbox="allow-same-origin allow-scripts"
+            className="h-[420px] max-h-[60vh] w-full min-w-0 rounded-[8px] border border-line bg-bg"
+          />
+        </section>
+      ) : null}
 
       {linkOptionsOpen && !turnOffOpen ? (
         <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -713,6 +1297,7 @@ export function ShareWindow({
   onOpenChange,
   artifactId,
   kind,
+  currentTabId,
   portalContainer,
   returnFocus,
   shouldReturnFocus,
@@ -722,6 +1307,7 @@ export function ShareWindow({
   onOpenChange: (open: boolean) => void;
   artifactId: string;
   kind?: string;
+  currentTabId?: string;
   portalContainer?: HTMLElement | null;
   returnFocus?: React.RefObject<HTMLElement | null>;
   shouldReturnFocus?: () => boolean;
@@ -739,7 +1325,12 @@ export function ShareWindow({
       shouldReturnFocus={shouldReturnFocus}
       outsideIgnoreRef={outsideIgnoreRef}
     >
-      <ShareContent artifactId={artifactId} kind={kind} portalContainer={portalContainer} />
+      <ShareContent
+        artifactId={artifactId}
+        kind={kind}
+        currentTabId={currentTabId}
+        portalContainer={portalContainer}
+      />
     </ArtifactPopover>
   );
 }

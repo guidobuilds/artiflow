@@ -298,6 +298,7 @@ export const artifactPublicLinks = pgTable(
       .notNull()
       .references(() => artifacts.id, { onDelete: "cascade" }),
     tokenHash: text("tokenHash").notNull(),
+    name: text("name"),
     revokedAt: date("revokedAt"),
     rotatedFromId: uuid("rotatedFromId").references((): AnyPgColumn => artifactPublicLinks.id, {
       onDelete: "set null",

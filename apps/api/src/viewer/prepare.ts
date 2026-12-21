@@ -69,6 +69,7 @@ export type ViewerPreparation = {
   readonly banner?: ViewerBanner | undefined;
   readonly commentsTabId?: string | undefined;
   readonly refreshMetaUrl?: string | undefined;
+  readonly noRefresh?: boolean | undefined;
 };
 
 const DENIED: ViewerActions = { comment: false, resolve: false, deleteOwn: false, deleteAny: false };
@@ -241,7 +242,7 @@ const refreshOf = (input: ViewerPreparation, commentsShown: boolean): ViewerRefr
   const { artifact, request } = input;
   const revisionNumber = artifact.revisionNumber;
   const sha256 = artifact.sha256;
-  if (input.pinned === true) return { plan: { kind: "none" }, revisionNumber, sha256 };
+  if (input.pinned === true || input.noRefresh === true) return { plan: { kind: "none" }, revisionNumber, sha256 };
   return request.kind === "public"
     ? {
         plan: refreshPlan(input.refreshMetaUrl ?? `/share/${request.token}?meta=1`),

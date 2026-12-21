@@ -242,6 +242,7 @@ export function createApiApp({
       store,
       maxArtifactBytes: MAX_ARTIFACT_BYTES,
       printClient,
+      auth,
     }),
   );
   app.route(
