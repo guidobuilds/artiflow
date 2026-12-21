@@ -294,6 +294,7 @@ integration("every administration operation the specification names writes exact
         headers: { cookie: actor.cookie, origin: target().config.publicOrigin, "content-type": "application/json" },
         body: JSON.stringify({
           revision: null,
+          enabled: true,
           displayName: "Acme Workforce",
           issuer: SSO_ISSUER,
           clientId: SSO_CLIENT_ID,
@@ -396,6 +397,7 @@ integration("a social sign-in through the fallback writes one line per attempt a
         providers: {
           google: { enabled: false, clientId: "" },
           github: {
+            enabled: true,
             clientId: `github-client-${randomUUID()}`,
             clientSecret: `github-secret-${randomUUID()}`,
           },

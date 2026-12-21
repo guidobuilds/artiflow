@@ -267,6 +267,7 @@ integration(
     const body = JSON.parse(payload) as AccessView;
     assert.equal(body.revision, 1);
     assert.deepEqual(body.providers.github, {
+      enabled: true,
       clientId: GITHUB_CLIENT_ID,
       credentialConfigured: true,
     });
