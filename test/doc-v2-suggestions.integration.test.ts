@@ -56,7 +56,11 @@ const okState = (content: unknown[]): DocV2State => {
 };
 
 const fixtureState = (): DocV2State =>
-  okState([heading(ids.heading, "Presupuesto"), paragraph(ids.price, "El precio es $15.000 por mes."), paragraph(ids.note, "Nota de alcance.")]);
+  okState([
+    heading(ids.heading, "Presupuesto"),
+    paragraph(ids.price, "El precio es $15.000 por mes."),
+    paragraph(ids.note, "Nota de alcance."),
+  ]);
 
 const textOf = (state: DocV2State, target: string): string => {
   const visit = (node: unknown): string | null => {
@@ -119,13 +123,14 @@ const insertUser = async (pool: Pool, label: string): Promise<string> => {
 
 const seedArtifact = async (pool: Pool, ownerId: string): Promise<string> => {
   const artifactId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D5 Sugerencias', 'markdown')`, [
-    artifactId,
-    ownerId,
-  ]);
-  await pool.query(`insert into "documentTabs" ("artifactId", "tabId", "name", "position") values ($1, 'main', 'main', 0)`, [
-    artifactId,
-  ]);
+  await pool.query(
+    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'D5 Sugerencias', 'markdown')`,
+    [artifactId, ownerId],
+  );
+  await pool.query(
+    `insert into "documentTabs" ("artifactId", "tabId", "name", "position") values ($1, 'main', 'main', 0)`,
+    [artifactId],
+  );
   const anchors: DocV2Anchor[] = [];
   await pool.query(
     `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state", "anchors", "anchorMap", "protectedNodes")
@@ -166,10 +171,16 @@ const webActor = (userId: string): DocV2Actor => ({
   incarnation: "d5-web-incarnation",
 });
 
-const replaceText = (node: string, start: number, end: number, text: string): DocV2DocumentOperation => ({
+const replaceText = (
+  node: string,
+  start: number,
+  end: number,
+  text: string,
+  baseSeq: number,
+): Extract<DocV2DocumentOperation, { kind: "tab_batch" }> => ({
   kind: "tab_batch",
   tabId: "main",
-  baseSeq: 0,
+  baseSeq,
   operations: [
     {
       op: "replace_range",
@@ -328,7 +339,10 @@ test(
             groupBy: "section",
           });
           const sections = bySection.groups as { groupKey: string; count: number }[];
-          assert.equal(sections.some((group) => group.groupKey === `section:${ids.heading}` && group.count === 1), true);
+          assert.equal(
+            sections.some((group) => group.groupKey === `section:${ids.heading}` && group.count === 1),
+            true,
+          );
 
           const commenterAccept = await commenter.refused("document_v2_decide", {
             artifactId,
@@ -352,8 +366,14 @@ test(
           assert.equal(accepted.replayed, false);
           assert.equal(accepted.verdict, "accept");
           const decided = accepted.suggestions as { id: string; status: string; decidedAuthor: unknown }[];
-          assert.equal(decided.every((entry) => entry.status === "accepted"), true);
-          assert.equal(decided.some((entry) => entry.id === structureId), true);
+          assert.equal(
+            decided.every((entry) => entry.status === "accepted"),
+            true,
+          );
+          assert.equal(
+            decided.some((entry) => entry.id === structureId),
+            true,
+          );
           assert.deepEqual(decided.find((entry) => entry.id === textId)?.decidedAuthor, {
             authorId: editorId,
             authorKind: "agent",
@@ -389,7 +409,7 @@ test(
             artifactId,
             requestKey: editKey,
             actor: webActor(editorId),
-            operations: [{ ...replaceText(ids.price, 13, 20, "$17.500"), baseSeq: afterReplay.seq }],
+            operations: [replaceText(ids.price, 13, 20, "$17.500", afterReplay.seq)],
           });
           assert.equal(edited.ok, true, edited.ok ? "" : JSON.stringify(edited));
           const divergentDecision = await editor.refused("document_v2_decide", {
@@ -403,10 +423,7 @@ test(
           assert.equal(Array.isArray(divergentDecision.original), true);
           assert.equal(Array.isArray(divergentDecision.proposed), true);
           assert.equal(Array.isArray(divergentDecision.current), true);
-          assert.equal(
-            (divergentDecision.current as { text: string }[])[0]?.text,
-            "El precio es $17.500 por mes.",
-          );
+          assert.equal((divergentDecision.current as { text: string }[])[0]?.text, "El precio es $17.500 por mes.");
           const afterDivergent = await readDraft(database, artifactId);
           assert.equal(textOf(afterDivergent.state, ids.price), "El precio es $17.500 por mes.");
           assert.equal((await store.readDocV2Suggestion?.(divergingId))?.status, "open");
