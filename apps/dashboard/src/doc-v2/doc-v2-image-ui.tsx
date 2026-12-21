@@ -60,8 +60,13 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
   const dialogRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(busy);
   const cancelRef = useRef(onCancel);
+  const closingRef = useRef(false);
   busyRef.current = busy;
   cancelRef.current = onCancel;
+  const closeDialog = (): void => {
+    closingRef.current = true;
+    onCancel();
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -78,7 +83,10 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        if (!busyRef.current) cancelRef.current();
+        if (!busyRef.current) {
+          closingRef.current = true;
+          cancelRef.current();
+        }
         return;
       }
       if (event.key !== "Tab") return;
@@ -101,6 +109,7 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
       next.focus();
     };
     const onFocusIn = (event: FocusEvent): void => {
+      if (closingRef.current) return;
       if (event.target instanceof Node && !dialog.contains(event.target)) {
         (focusable()[0] ?? dialog).focus();
       }
@@ -328,7 +337,7 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
           </p>
         )}
         <div className="docv2-image-dialog-actions">
-          <button type="button" className="docv2-secondary-button" disabled={busy} onClick={onCancel}>
+          <button type="button" className="docv2-secondary-button" disabled={busy} onClick={closeDialog}>
             Cancel
           </button>
           <button

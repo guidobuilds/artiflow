@@ -15,11 +15,26 @@ export const sourceFocusElementOf = (editor: Editor, nodeId: string): DocV2Sourc
 export const focusSourceBlockById = (editor: Editor, nodeId: string): boolean => {
   const element = sourceFocusElementOf(editor, nodeId);
   if (element === null) return false;
-  if (typeof element.docV2FocusSource === "function") return element.docV2FocusSource();
-  const textarea = element.querySelector<HTMLTextAreaElement>(".docv2-source-input");
-  if (textarea === null) return false;
-  textarea.focus();
-  return true;
+  const focus = (): boolean => {
+    if (typeof element.docV2FocusSource === "function") return element.docV2FocusSource();
+    const textarea = element.querySelector<HTMLTextAreaElement>(".docv2-source-input");
+    if (textarea === null) return false;
+    textarea.focus();
+    return true;
+  };
+  const focused = focus();
+  window.requestAnimationFrame(() => {
+    if (element.isConnected) focus();
+  });
+  window.setTimeout(() => {
+    if (!element.isConnected) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLTextAreaElement && element.contains(active)) return;
+    if (active === null || active === document.body || active === editor.view.dom || editor.view.dom.contains(active)) {
+      focus();
+    }
+  }, 60);
+  return focused;
 };
 
 export const redirectSourceBlockKey = (editor: Editor, event: KeyboardEvent): boolean => {

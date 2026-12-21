@@ -379,6 +379,19 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
     mode = "source";
     syncMode();
     textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    window.requestAnimationFrame(() => {
+      if (!dom.isConnected || !editor.isEditable) return;
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && active !== textarea && active !== editor.view.dom) return;
+      textarea.focus();
+    });
+    window.requestAnimationFrame(() => {
+      if (!dom.isConnected || !editor.isEditable || mode !== "source") return;
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && active !== textarea && active !== editor.view.dom) return;
+      textarea.focus();
+    });
     if (initialKey !== undefined && initialKey !== "") {
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
@@ -398,6 +411,14 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
     if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
     event.preventDefault();
     openSource();
+  });
+  dom.addEventListener("click", (event) => {
+    if (!editor.isEditable) return;
+    if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
+    window.setTimeout(() => {
+      if (!dom.isConnected || !editor.isEditable || mode !== "source") return;
+      textarea.focus();
+    }, 0);
   });
 
   diagramButton.addEventListener("click", () => {
@@ -499,6 +520,7 @@ export const mathBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
     if (!editor.isEditable) return false;
     syncMode();
     textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
     if (initialKey !== undefined && initialKey !== "") {
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
@@ -518,6 +540,14 @@ export const mathBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
     if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
     event.preventDefault();
     openSource();
+  });
+  dom.addEventListener("click", (event) => {
+    if (!editor.isEditable) return;
+    if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
+    window.setTimeout(() => {
+      if (!dom.isConnected || !editor.isEditable) return;
+      textarea.focus();
+    }, 0);
   });
 
   textarea.addEventListener("input", () => {

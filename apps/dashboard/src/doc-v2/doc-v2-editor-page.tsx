@@ -1136,7 +1136,7 @@ export function DocV2EditorPage({
   useEffect(() => {
     if (editor === null) return;
     editor.setEditable(editorEditableNow);
-  }, [editor, readOnlyView]);
+  }, [editor, editorEditableNow]);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;
@@ -1147,7 +1147,7 @@ export function DocV2EditorPage({
     else dom.removeAttribute("aria-readonly");
     if (attributes["aria-multiline"] !== undefined) dom.setAttribute("aria-multiline", attributes["aria-multiline"]);
     else dom.removeAttribute("aria-multiline");
-  }, [editor, editorEditableNow]);
+  }, [editor, readOnlyView]);
 
   useEffect(() => {
     const currentEditor = editorRef.current;
