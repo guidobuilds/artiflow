@@ -154,7 +154,7 @@ test("suggestions polling stays off for readers and stops after a refusal or loc
   assert.match(SUGGESTIONS, /retry: false/);
   assert.match(
     SUGGESTIONS,
-    /refetchInterval: \(query\) =>\s*query\.state\.status === "error" \|\| !suggestionsAllowed \|\| locked \? false : 3000/,
+    /refetchInterval: \(query\) =>\s*\(?query\.state\.status === "error" \|\| !suggestionsAllowed \|\| locked \? false : 3000\)?/,
   );
   assert.match(SUGGESTIONS, /hideControl \|\| !suggestionsAllowed \? null :/);
   assert.match(SUGGESTIONS, /open && suggestionsAllowed \?/);
