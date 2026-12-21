@@ -1,16 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  COMMENT_ANCHOR_KINDS,
-  MAX_COMMENT_QUOTE,
-  commentAnchorSchema,
-  createCommentRequestSchema,
-} from "@artiflow/contracts/comments";
+import { COMMENT_ANCHOR_KINDS, commentAnchorSchema, createCommentRequestSchema } from "@artiflow/contracts/comments";
 import {
   ANCHOR_KINDS_BY_DOCUMENT,
   acceptsSceneAnchors,
-  anchorIsCurrent,
   anchorKindAllowed,
   anchorShapeIsValid,
   artboardAnchorIsOrphaned,

@@ -28,7 +28,7 @@ import { applyDocWithGeneration } from "../apps/api/src/domain/generation/doc-de
 import { subtreeDigestOf } from "../apps/api/src/domain/generation/doc.ts";
 import { generationFailure } from "../apps/api/src/domain/generation/model.ts";
 import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import { MemoryGenerationStore, NOW, OWNER, createWorld } from "./generation-fakes.ts";
+import { MemoryGenerationStore, NOW, OWNER } from "./generation-fakes.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 const writer = { userId: OWNER, scopes: ["artifacts:read", "artifacts:write"] };
 

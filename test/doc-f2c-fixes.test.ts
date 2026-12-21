@@ -1,8 +1,97 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement, type ComponentType, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createServer } from "vite";
+
+import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+
+const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
+const suggestionsServer = await createServer({
+  configFile,
+  appType: "custom",
+  server: { middlewareMode: true },
+  logLevel: "silent",
+});
+type Rendered = ComponentType<Record<string, unknown>>;
+let suggestionsModule: Record<string, unknown>;
+let tooltipModule: Record<string, unknown>;
+try {
+  suggestionsModule = await suggestionsServer.ssrLoadModule("/src/document/doc-suggestions.tsx");
+  tooltipModule = await suggestionsServer.ssrLoadModule("/src/components/ui/tooltip.tsx");
+} catch (error) {
+  await suggestionsServer.close();
+  throw error;
+}
+after(async () => {
+  await suggestionsServer.close();
+});
+const DocSuggestions = suggestionsModule.DocSuggestions as Rendered;
+const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
+
+const suggestionsQuery = (role: ArtifactAccess, locked: boolean) => {
+  const client = new QueryClient();
+  renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(DocSuggestions, {
+          artifactId: "artifact-1",
+          tabId: "main",
+          role,
+          locked,
+          currentUserId: "user-1",
+        }),
+      ),
+    ),
+  );
+  const queries = client.getQueryCache().getAll();
+  assert.equal(queries.length, 1, `${role}${locked ? " locked" : ""} registers the suggestions query once`);
+  const query = queries[0];
+  assert.ok(query, "the suggestions query is registered");
+  return query;
+};
+
+type SuggestionsObserverOptions = {
+  readonly enabled: unknown;
+  readonly refetchOnWindowFocus: unknown;
+  readonly refetchInterval: (query: ReturnType<typeof suggestionsQuery>) => number | false | undefined;
+};
+
+const isPollingInterval = (value: unknown): value is SuggestionsObserverOptions["refetchInterval"] =>
+  typeof value === "function";
+
+const observerOptionsOf = (query: ReturnType<typeof suggestionsQuery>): SuggestionsObserverOptions => {
+  const { options } = query;
+  assert.ok(
+    "enabled" in options && "refetchOnWindowFocus" in options && "refetchInterval" in options,
+    "the suggestions query keeps its observer options",
+  );
+  const interval = options.refetchInterval;
+  assert.ok(isPollingInterval(interval), "suggestions polling follows the query state");
+  return {
+    enabled: options.enabled,
+    refetchOnWindowFocus: options.refetchOnWindowFocus,
+    refetchInterval: interval,
+  };
+};
+
+const pollingIntervalWhen = (
+  query: ReturnType<typeof suggestionsQuery>,
+  status: "pending" | "error" | "success",
+): number | false | undefined => {
+  const { refetchInterval } = observerOptionsOf(query);
+  query.setState({ status });
+  return refetchInterval(query);
+};
 
 test("mermaid and math blocks open their source with the cursor on insert and hide the empty error", () => {
   const ui = read("../apps/dashboard/src/document/doc-specialized-ui.ts");
@@ -68,8 +157,27 @@ test("suggestions refresh live, mark blocks, hide Accept when diverged and close
   const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
   const marks = read("../apps/dashboard/src/document/doc-suggestion-marks.ts");
   const css = read("../apps/dashboard/src/styles/globals.css");
-  assert.match(panel, /refetchInterval: 3000/);
-  assert.match(panel, /refetchOnWindowFocus: true/);
+  for (const role of ["owner", "editor", "commenter"] as const) {
+    const query = suggestionsQuery(role, false);
+    const options = observerOptionsOf(query);
+    assert.equal(options.enabled, true, `${role} polls the suggestions list`);
+    assert.equal(options.refetchOnWindowFocus, true, `${role} refreshes suggestions when the window regains focus`);
+    assert.equal(pollingIntervalWhen(query, "pending"), 3000, `${role} polls every 3000ms while enabled`);
+    assert.equal(pollingIntervalWhen(query, "success"), 3000, `${role} keeps polling every 3000ms while healthy`);
+    assert.equal(pollingIntervalWhen(query, "error"), false, `${role} stops polling after an error`);
+  }
+  const reader = suggestionsQuery("reader", false);
+  const readerOptions = observerOptionsOf(reader);
+  assert.equal(readerOptions.enabled, false, "readers never query the suggestions list");
+  assert.equal(readerOptions.refetchOnWindowFocus, false, "readers do not refresh suggestions on focus");
+  assert.equal(pollingIntervalWhen(reader, "success"), false, "readers never poll the suggestions list");
+  assert.equal(pollingIntervalWhen(reader, "error"), false, "readers stay idle after an error");
+  const locked = suggestionsQuery("owner", true);
+  const lockedOptions = observerOptionsOf(locked);
+  assert.equal(lockedOptions.enabled, false, "a lock stops querying the suggestions list");
+  assert.equal(lockedOptions.refetchOnWindowFocus, false, "a lock stops focus refreshes");
+  assert.equal(pollingIntervalWhen(locked, "success"), false, "a lock stops polling even with permission");
+  assert.equal(pollingIntervalWhen(locked, "error"), false, "a lock keeps polling off after an error");
   assert.match(panel, /onEntriesChange\?\.\(suggestionsRef\.current\)/);
   assert.match(panel, /const acceptAvailable = canDecide && !entry\.diverged/);
   assert.match(panel, /Accept is unavailable while the text differs/);

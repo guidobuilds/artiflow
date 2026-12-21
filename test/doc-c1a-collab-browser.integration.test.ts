@@ -85,6 +85,7 @@ declare const window: {
   } | null;
   getComputedStyle: (element: BrowserElement) => {
     display: string;
+    position: string;
     visibility: string;
     opacity: string;
     pointerEvents: string;
@@ -95,6 +96,7 @@ declare const window: {
 };
 declare const navigator: { maxTouchPoints: number };
 declare const Event: new (type: string) => unknown;
+declare const Element: { new (): BrowserElement };
 declare const MutationObserver: new (callback: () => void) => {
   observe: (target: BrowserElement, options: Record<string, unknown>) => void;
 };

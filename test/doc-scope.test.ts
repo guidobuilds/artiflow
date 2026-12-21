@@ -14,8 +14,7 @@ import {
   renderDocMarkdown,
   renderDocPlainText,
 } from "@artiflow/domain/doc-export";
-import { renderDocReading } from "@artiflow/domain/doc-render";
-import type { DocReadingLinkDecision, DocReadingRefDecision } from "@artiflow/domain/doc-render";
+import { renderDocReading, type DocReadingLinkDecision, type DocReadingRefDecision } from "@artiflow/domain/doc-render";
 import { docxXml } from "./helpers/docx-inspect.ts";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
