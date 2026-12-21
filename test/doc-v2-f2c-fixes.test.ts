@@ -18,3 +18,13 @@ test("mermaid and math blocks open their source with the cursor on insert and hi
   assert.match(page, /focusSourceBlockById\(editor, nodeId\)/);
   assert.match(page, /callbacksRef\.current\.sourceKey = /);
 });
+
+test("image dialog moves focus inside, traps Tab and closes on Escape", () => {
+  const ui = read("../apps/dashboard/src/doc-v2/doc-v2-image-ui.tsx");
+  assert.match(ui, /dialogRef/);
+  assert.match(ui, /event\.key === "Escape"/);
+  assert.match(ui, /event\.key !== "Tab"/);
+  assert.match(ui, /document\.addEventListener\("keydown", onKeyDown, true\)/);
+  assert.match(ui, /document\.addEventListener\("focusin", onFocusIn\)/);
+  assert.match(ui, /tabIndex=\{-1\}/);
+});
