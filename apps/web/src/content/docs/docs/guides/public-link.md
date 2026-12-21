@@ -32,15 +32,17 @@ previews it as a recipient, and turns it off again.
 5. Choose **Live link** or **Pinned version**:
    - **Live link** follows the latest saved content and title and shows readers a live notice.
    - **Pinned version** keeps the captured title, selected tabs, resources and one version; choose the
-     version under **Version the link stays on**. Newer publications do not change it until you update
-     it on purpose with **Update pinned version**.
+     version under **Version the link stays on**. For a Doc with Docs v2 history, the list offers the
+     current saved content and every named version; pinning a named version saves that snapshot for
+     the delivery. Newer publications do not change it until you update it on purpose with **Update
+     pinned version**.
 6. Choose **Preview as recipient** to review the delivery through the public rendering path. The
    preview never creates a link and never shows pending private notes. **Allow downloads** is unchecked
    by default; enable it only when the recipient may download the same authorized projection.
 7. Choose **Create link**. The URL is copied to the clipboard and the toast reads **Link copied**.
-   While the window stays open, **Copy public link** copies it again. The server keeps only the hash of
-   the token, so a new window cannot copy an existing address again: choose **Renew link** to get a new
-   one.
+   **Copy public link** copies it again, including after closing and reopening the window in the same
+   browser tab. The server keeps only the hash of the token, so another browser or a new window cannot
+   recover an existing address: choose **Renew link** to get a new one.
 8. Send the URL. If the clipboard refuses, the address appears in a selectable field under the row.
 9. Optionally tick **Show comments to visitors** for a Page or a Doc. It is off by default. A Design or
    a Deck has no such option, and a pinned link never shows comments whatever the option says.
@@ -78,8 +80,9 @@ previews it as a recipient, and turns it off again.
   and human corrections to delivered text, with pending placeholders and their labels removed. A
   pinned link shows the pinned notice, its captured title, resources and version; it does not follow
   newer publications, drafts or renames, and never shows comments.
-- Downloads are off unless the owner enables **Allow downloads** for that delivery. When enabled,
-  downloads use the same authorized projection, tabs, pinned version and permissions as the page.
+- Downloads are off unless the owner enables **Allow downloads** for that delivery. When enabled, a
+  Doc shows **Download** with Markdown, HTML, plain text, Word and PDF formats; downloads use the same
+  authorized projection, tabs, pinned version and permissions as the page.
 - The shell follows the theme stored in the browser. A Design or a Deck stage cannot read that
   storage inside its sandbox, so it follows the system's light or dark preference instead.
 

@@ -169,6 +169,132 @@ export type DocV2NamedVersion = {
   tabs: { tabId: string; seq: number }[];
 };
 
+export type DocV2PublishedTab = {
+  tabId: string;
+  revisionId: string;
+  revisionNumber: number;
+  seqFrom: number;
+  seqTo: number;
+};
+
+export type DocV2PublishOutcome =
+  | {
+      ok: true;
+      artifactId: string;
+      tabId: string;
+      revisionId: string;
+      revisionNumber: number;
+      seqFrom: number;
+      seqTo: number;
+    }
+  | DocV2HistoryFailure;
+
+export type DocV2SnapshotOutcome =
+  | { ok: true; artifactId: string; tabs: DocV2PublishedTab[]; pinnedRevisions: Record<string, string> }
+  | DocV2HistoryFailure;
+
+const publishedTabOf = (raw: unknown): DocV2PublishedTab | null => {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.tabId !== "string" ||
+    typeof raw.revisionId !== "string" ||
+    typeof raw.revisionNumber !== "number" ||
+    typeof raw.seqFrom !== "number" ||
+    typeof raw.seqTo !== "number"
+  )
+    return null;
+  return {
+    tabId: raw.tabId,
+    revisionId: raw.revisionId,
+    revisionNumber: raw.revisionNumber,
+    seqFrom: raw.seqFrom,
+    seqTo: raw.seqTo,
+  };
+};
+
+export async function publishDocV2Tab(artifactId: string, tabId: string): Promise<DocV2PublishOutcome> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/doc-v2/publish`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "content-type": "application/json", accept: "application/json", origin: window.location.origin },
+      body: JSON.stringify({ tabId }),
+    });
+  } catch {
+    return { ok: false, status: 0, error: "network" };
+  }
+  if (!response.ok) return failureOf(response);
+  let payload: unknown = null;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    payload = null;
+  }
+  if (!isRecord(payload) || typeof payload.artifactId !== "string" || typeof payload.tabId !== "string")
+    return { ok: false, status: response.status, error: "unreadable_answer" };
+  if (
+    typeof payload.revisionId !== "string" ||
+    typeof payload.revisionNumber !== "number" ||
+    typeof payload.seqFrom !== "number" ||
+    typeof payload.seqTo !== "number"
+  )
+    return { ok: false, status: response.status, error: "unreadable_answer" };
+  return {
+    ok: true,
+    artifactId: payload.artifactId,
+    tabId: payload.tabId,
+    revisionId: payload.revisionId,
+    revisionNumber: payload.revisionNumber,
+    seqFrom: payload.seqFrom,
+    seqTo: payload.seqTo,
+  };
+}
+
+export async function snapshotDocV2PinnedVersion(
+  artifactId: string,
+  input: { tabs: readonly string[]; versionId?: string | null },
+): Promise<DocV2SnapshotOutcome> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/doc-v2/snapshots`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "content-type": "application/json", accept: "application/json", origin: window.location.origin },
+      body: JSON.stringify({
+        tabs: [...input.tabs],
+        ...(input.versionId === undefined || input.versionId === null ? {} : { versionId: input.versionId }),
+      }),
+    });
+  } catch {
+    return { ok: false, status: 0, error: "network" };
+  }
+  if (!response.ok) return failureOf(response);
+  let payload: unknown = null;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    payload = null;
+  }
+  if (!isRecord(payload) || typeof payload.artifactId !== "string" || !Array.isArray(payload.tabs))
+    return { ok: false, status: response.status, error: "unreadable_answer" };
+  const tabs = payload.tabs.map(publishedTabOf);
+  if (tabs.some((tab) => tab === null) || !isRecord(payload.pinnedRevisions))
+    return { ok: false, status: response.status, error: "unreadable_answer" };
+  const pinnedRevisions: Record<string, string> = {};
+  for (const [tabId, revisionId] of Object.entries(payload.pinnedRevisions)) {
+    if (typeof revisionId === "string") pinnedRevisions[tabId] = revisionId;
+  }
+  return {
+    ok: true,
+    artifactId: payload.artifactId,
+    tabs: tabs.filter((tab): tab is DocV2PublishedTab => tab !== null),
+    pinnedRevisions,
+  };
+}
+
 export type DocV2RestoreResult = {
   ok: true;
   artifactId: string;

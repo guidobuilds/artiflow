@@ -36,6 +36,11 @@ import {
   updateDocV2ProtectedNodes,
   type DocV2PersistenceStore,
 } from "../domain/documents/doc-v2-persistence.ts";
+import {
+  publishDocV2Drafts,
+  snapshotDocV2ForLink,
+  type DocV2PublishFailure,
+} from "../domain/documents/doc-v2-publish.ts";
 import { postgresDocV2Store } from "../adapters/postgres/doc-v2-store.ts";
 import { deriveApiDocV2Actor, deriveWebDocV2Actor } from "../identity/doc-v2-actor.ts";
 import {
@@ -720,6 +725,91 @@ export function createEditingApp(options: EditingOptions) {
       );
     }
     return c.json({ ok: true, ...updated.value });
+  });
+
+  const publishFailureStatus = (failure: DocV2PublishFailure): 400 | 404 | 409 | 500 => {
+    if (failure.kind === "not_found") return 404;
+    if (failure.kind === "nothing_to_publish" || failure.kind === "concurrent_edit") return 409;
+    if (failure.kind === "validation")
+      return failure.reason === "version_mismatch" || failure.reason === "draft_not_found" ? 409 : 400;
+    return 500;
+  };
+
+  const publishFailureBody = (failure: DocV2PublishFailure) => ({
+    error: failure.reason,
+    message: failure.reason,
+    ...(failure.tabId === undefined ? {} : { tabId: failure.tabId }),
+    ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/publish", async (c) => {
+    const rejected = guard(c);
+    if (rejected) return rejected;
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const wrongKind = requireMarkdown(c, gate.row);
+    if (wrongKind) return wrongKind;
+    const notEditor = requireEditor(c, gate.row);
+    if (notEditor) return notEditor;
+    const body = (await c.req.json().catch(() => null)) as { tabId?: unknown } | null;
+    const tabId = tabIdFromBody(body);
+    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const published = await publishDocV2Drafts({
+      database,
+      artifactStore: store,
+      artifactId: gate.row.id,
+      tabIds: [tabId],
+    });
+    if (!published.ok) return c.json(publishFailureBody(published), publishFailureStatus(published));
+    const tab = published.value.tabs[0];
+    if (tab === undefined) return c.json({ error: "nothing_to_publish" }, 409);
+    return c.json({
+      artifactId: gate.row.id,
+      tabId: tab.tabId,
+      revisionId: tab.revisionId,
+      revisionNumber: tab.revisionNumber,
+      seqFrom: tab.seqFrom,
+      seqTo: tab.seqTo,
+    });
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/snapshots", async (c) => {
+    const rejected = guard(c);
+    if (rejected) return rejected;
+    const gate = await docGate(c);
+    if (gate instanceof Response) return gate;
+    const wrongKind = requireMarkdown(c, gate.row);
+    if (wrongKind) return wrongKind;
+    const notEditor = requireEditor(c, gate.row);
+    if (notEditor) return notEditor;
+    const body = (await c.req.json().catch(() => null)) as { tabs?: unknown; versionId?: unknown } | null;
+    if (
+      body === null ||
+      !Array.isArray(body.tabs) ||
+      body.tabs.length === 0 ||
+      body.tabs.some((entry) => typeof entry !== "string")
+    )
+      return c.json({ error: "invalid_tabs" }, 400);
+    const versionId =
+      body.versionId === undefined || body.versionId === null
+        ? null
+        : typeof body.versionId === "string"
+          ? body.versionId
+          : undefined;
+    if (versionId === undefined) return c.json({ error: "invalid_version_id" }, 400);
+    const snapshotted = await snapshotDocV2ForLink({
+      database,
+      artifactStore: store,
+      artifactId: gate.row.id,
+      tabIds: body.tabs as string[],
+      versionId,
+    });
+    if (!snapshotted.ok) return c.json(publishFailureBody(snapshotted), publishFailureStatus(snapshotted));
+    return c.json({
+      artifactId: gate.row.id,
+      tabs: snapshotted.value.tabs,
+      pinnedRevisions: Object.fromEntries(snapshotted.value.tabs.map((tab) => [tab.tabId, tab.revisionId])),
+    });
   });
 
   app.put("/api/artifacts/:id/document", async (c) => {

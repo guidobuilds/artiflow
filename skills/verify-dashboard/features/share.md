@@ -17,10 +17,13 @@ scope, preview, downloads, rotation and revocation.
 - `share-delivery-preview` reviews a new or existing delivery as the recipient before or after sharing;
   the preview never creates a link.
 - `share-delivery-mode` creates a live link with a visible live notice or a pinned link with a stable
-  title, tabs, resources and version.
+  title, tabs, resources and version; a Docs v2 delivery lists the current version and named history
+  versions instead of only the creation revision.
 - `share-delivery-multiple` lists several active deliveries, switches between them and edits a
   delivery name or tabs; adding a tab to an existing delivery asks for confirmation first.
-- `share-delivery-downloads` keeps downloads off by default and lets the owner turn them on or off.
+- `share-delivery-downloads` keeps downloads off by default and lets the owner turn them on or off;
+  a recipient whose delivery allows downloads sees **Download** with Markdown, HTML, plain text, Word
+  and PDF formats.
 - `share-public-off` rotates or revokes a delivery; rotation invalidates the old address and revocation
   stops access immediately.
 - `share-boundary` is the ownership rule the UI reflects: agents publish and revise, people share,
@@ -106,8 +109,9 @@ Preconditions:
 
 ## Gotchas
 
-- The public link URL is shown only when it is created and is copied to the clipboard; after that the
-  dialog masks it. Capture the copied URL in the evidence file if the proof needs the URL.
+- The public link URL is shown only when it is created and is copied to the clipboard; the same
+  browser tab remembers the address across dialog reopenings, while another browser or window needs
+  **Renew link**. Capture the copied URL in the evidence file if the proof needs the URL.
 - Creating, rotating and turning off links are real mutations: revoke every delivery before finishing so
   the next run starts from `Create public link`, and restore any artifact title or document content you
   changed while testing live versus pinned deliveries.

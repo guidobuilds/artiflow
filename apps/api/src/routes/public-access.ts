@@ -112,8 +112,15 @@ export type PublicLinkRow = {
   draftSeq?: number | null;
 };
 
+export type PreviewDocV2Override = {
+  tabs: Record<string, DocV2State>;
+  label: string;
+  createdAt: Date | null;
+};
+
 export type NormalizedLink = {
   row: PublicLinkRow;
+  previewDocV2?: PreviewDocV2Override | null;
   artifactId: string;
   ownerId: string | null;
   title: string | null;
@@ -702,6 +709,32 @@ export async function resolvePublicTab(
   if (!tabAllowedByLink(link, tabId)) return { ok: false, reason: "not_found" };
   const kind = link.kind;
   const markdown = rendersInlineMarkdown(kind);
+  const previewState = link.pinned ? link.previewDocV2?.tabs[tabId] : undefined;
+  if (previewState !== undefined) {
+    const validated = validateDocV2State(previewState, { tabId });
+    if (!validated.ok) return { ok: false, reason: "not_found" };
+    const reservations = await readGenerationPlanForTab(deps.db, link.artifactId, tabId);
+    const projected = publicDocumentOf(validated.value, reservations);
+    if (projected === null || projected.formatVersion !== 2) return { ok: false, reason: "unavailable" };
+    const digest = publicContentDigestOf(projected);
+    return {
+      ok: true,
+      tabId,
+      kind,
+      pinned: true,
+      title: link.title,
+      revisionId: null,
+      revisionNumber: 0,
+      sha256: digest.sha256,
+      sizeBytes: digest.sizeBytes,
+      formatVersion: 2,
+      storageKey: null,
+      createdAt: link.previewDocV2?.createdAt ?? null,
+      fromDraft: false,
+      doc: projected,
+      document: projected,
+    };
+  }
   const pinnedId = link.pinnedRevisions?.[tabId];
   if (link.pinned && pinnedId === undefined) return { ok: false, reason: "not_found" };
 

@@ -38,7 +38,7 @@ import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
-import { saveDocV2Protection } from "./doc-v2-api.ts";
+import { publishDocV2Tab, saveDocV2Protection } from "./doc-v2-api.ts";
 import { DocV2HistoryPanel } from "./doc-v2-history-panel.tsx";
 import {
   DocV2LocalOutbox,
@@ -666,6 +666,7 @@ export function DocV2EditorPage({
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
   const [gutterTop, setGutterTop] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
+  const [publishing, setPublishing] = useState(false);
   const [panelOpen, setPanelOpen] = useState(() => !compact);
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
   const commentsRef = useRef<DocV2CommentsHandle | null>(null);
@@ -2524,6 +2525,42 @@ export function DocV2EditorPage({
     });
   };
 
+  const publishDocument = async (): Promise<void> => {
+    if (publishing || !canEdit || localPermissionLost) return;
+    setPublishing(true);
+    coordinatorRef.current?.flushNow(true);
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const snap = coordinatorRef.current?.snapshot();
+      if (snap === undefined || (!snap.localPending && !snap.queuedPending)) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+    const result = await publishDocV2Tab(artifactId, tabId);
+    setPublishing(false);
+    if (!result.ok) {
+      if (result.error === "no_pending_operations") {
+        setNotice("No unpublished changes to publish.");
+        return;
+      }
+      if (result.error === "concurrent_edit") {
+        setNotice("The document changed while publishing. Try again.");
+        return;
+      }
+      if (result.status === 403) {
+        setNotice("You do not have permission to publish.");
+        return;
+      }
+      setNotice(`Publish failed (${result.message ?? result.error}).`);
+      return;
+    }
+    setNotice(`Published version ${result.revisionNumber}.`);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2History(artifactId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.revisions(artifactId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.document(artifactId, tabId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
+  };
+
   const syncView = deriveDocV2SyncView({
     readOnly: readOnlySession,
     browserOnline,
@@ -2803,6 +2840,8 @@ export function DocV2EditorPage({
         }
         historyOpen={historyOpen}
         onToggleHistory={() => setHistoryOpen((open) => !open)}
+        onPublish={() => void publishDocument()}
+        publishing={publishing}
       />
       {canEdit && !embed && !localPermissionLost ? (
         <DocV2PresenceBar

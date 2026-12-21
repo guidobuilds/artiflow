@@ -89,6 +89,8 @@ export type DocV2HeaderProps = {
   currentTabId?: string;
   historyOpen?: boolean;
   onToggleHistory?: () => void;
+  onPublish?: () => void;
+  publishing?: boolean;
 };
 
 export function DocV2Header({
@@ -115,6 +117,8 @@ export function DocV2Header({
   currentTabId,
   historyOpen = false,
   onToggleHistory,
+  onPublish,
+  publishing = false,
 }: DocV2HeaderProps) {
   const queryClient = useQueryClient();
   const narrow = useNarrowViewport();
@@ -283,6 +287,15 @@ export function DocV2Header({
           <button type="button" className="docv2-secondary-button" onClick={onReconnect}>
             Reconnect
           </button>
+        ) : null}
+        {!embed && canEdit && onPublish !== undefined ? (
+          <ToolbarButton
+            label="Publish"
+            icon="cloud"
+            size="sm"
+            disabledReason={publishing ? "Publishing…" : localPermissionLost ? "Read-only access" : undefined}
+            onClick={onPublish}
+          />
         ) : null}
         {!narrow && !embed && onToggleHistory !== undefined ? (
           <ToolbarButton label="History" icon="history" size="sm" pressed={historyOpen} onClick={onToggleHistory} />
