@@ -45,13 +45,7 @@ export type ExportBlock =
   | { kind: "table"; rows: ExportRun[][][] }
   | { kind: "rule" };
 
-type ExportToken = {
-  type: string;
-  tag: string;
-  content: string;
-  children: ExportToken[] | null;
-  attrGet: (name: string) => string | null;
-};
+type ExportToken = Token;
 
 const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false });
 
@@ -115,9 +109,11 @@ const runsOf = (token: ExportToken): ExportRun[] => {
       return undefined;
     };
     switch (child.type) {
-      case "link_open":
-        links.push(child.attrGet("href"));
+      case "link_open": {
+        const href = child.attrGet("href");
+        links.push(typeof href === "string" ? href : null);
         break;
+      }
       case "link_close":
         links.pop();
         break;
@@ -173,8 +169,7 @@ const headingLevelOf = (tag: string): number => {
 };
 
 export function exportBlocks(markdownText: string): ExportBlock[] {
-  // SAFETY: markdown-it tokens are plain objects matching ExportToken at this boundary.
-  const tokens = markdown.parse(markdownText, {}) as unknown as ExportToken[];
+  const tokens = markdown.parse(markdownText, {});
   const blocks: ExportBlock[] = [];
   const lists: { ordered: boolean; counter: number }[] = [];
   let headingLevel: number | null = null;
@@ -199,7 +194,7 @@ export function exportBlocks(markdownText: string): ExportBlock[] {
         break;
       case "bullet_list_open":
       case "ordered_list_open": {
-        const start = Number.parseInt(token.attrGet("start") ?? "1", 10);
+        const start = Number.parseInt(String(token.attrGet("start") ?? "1"), 10);
         lists.push({ ordered: token.type === "ordered_list_open", counter: Number.isFinite(start) ? start - 1 : 0 });
         break;
       }

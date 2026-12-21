@@ -466,8 +466,6 @@ export function sanitizeImportedHtml(html: string): string {
         ensureBlock();
         out += `${fence}\n${preBuffer.replace(/\n$/, "")}\n${fence}\n\n`;
         preBuffer = "";
-      } else if (tag === "code" && !closing) {
-        // code inside pre is raw text
       }
       continue;
     }
