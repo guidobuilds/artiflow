@@ -3897,6 +3897,15 @@ mark.viewer-comment-mark-resolved {
   width: auto;
   max-width: 180px;
 }
+.docv2-comments-panel {
+  right: 12px;
+  max-width: 90vw;
+}
+.docv2-comments-panel.is-beside-side-panel {
+  right: calc(min(310px, 46vw) + 12px);
+  max-width: calc(100vw - min(310px, 46vw) - 36px);
+}
+
 @media (max-width: 640px) {
   .docv2-shell-header {
     gap: 6px;

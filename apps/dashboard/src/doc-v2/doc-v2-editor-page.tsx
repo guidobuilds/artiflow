@@ -2471,6 +2471,24 @@ export function DocV2EditorPage({
             setNotice("The document name changed. The heading is independent and keeps its own text.");
           }
         }}
+        commentsControl={
+          <DocV2Comments
+            artifactId={artifactId}
+            tabId={tabId}
+            revisionId={initialDocument.revisionId}
+            canCreate={
+              (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed
+            }
+            commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
+            editor={editor}
+            state={localState}
+            documentSeq={coordinatorSnapshot.serverSeq}
+            currentUserId={sessionUser?.id ?? null}
+            onNotice={setNotice}
+            layout="inline"
+            sidePanelOpen={panelOpen}
+          />
+        }
       />
       {canEdit && !embed && !localPermissionLost ? (
         <DocV2PresenceBar
@@ -2928,18 +2946,6 @@ export function DocV2EditorPage({
           }}
         />
       ) : null}
-      <DocV2Comments
-        artifactId={artifactId}
-        tabId={tabId}
-        revisionId={initialDocument.revisionId}
-        canCreate={(role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed}
-        commentLocked={localPermissionLost || embed || initialDocument.readOnly === true}
-        editor={editor}
-        state={localState}
-        documentSeq={coordinatorSnapshot.serverSeq}
-        currentUserId={sessionUser?.id ?? null}
-        onNotice={setNotice}
-      />
     </div>
   );
 

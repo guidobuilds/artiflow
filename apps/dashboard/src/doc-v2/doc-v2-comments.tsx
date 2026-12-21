@@ -47,6 +47,8 @@ export type DocV2CommentsProps = {
   documentSeq?: number;
   currentUserId: string | null;
   onNotice?: (message: string) => void;
+  layout?: "floating" | "inline";
+  sidePanelOpen?: boolean;
 };
 
 type Draft = {
@@ -71,9 +73,11 @@ export function DocV2Comments({
   documentSeq,
   currentUserId,
   onNotice,
+  layout = "floating",
+  sidePanelOpen = false,
 }: DocV2CommentsProps) {
   const storage = useMemo(() => browserCommentStorage(), []);
-  const [visible, setVisible] = useState<boolean>(() => readCommentsVisible(storage));
+  const [visible, setVisible] = useState<boolean>(() => readCommentsVisible(storage, false));
   const [showResolved, setShowResolved] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -331,7 +335,11 @@ export function DocV2Comments({
       <div
         role="group"
         aria-label="Comments"
-        className="fixed right-3 top-3 z-40 flex items-center gap-1 rounded-lg border border-line bg-bg/95 px-2 py-1 text-[12px] shadow"
+        className={
+          layout === "inline"
+            ? "flex items-center gap-1 text-[12px]"
+            : "fixed right-3 top-3 z-40 flex items-center gap-1 rounded-lg border border-line bg-bg/95 px-2 py-1 text-[12px] shadow"
+        }
       >
         <span className="font-medium">{openCount} open</span>
         <button type="button" className="rounded px-1.5 py-0.5 underline" onClick={toggleVisible}>
@@ -347,7 +355,7 @@ export function DocV2Comments({
         <aside
           aria-label="Comments panel"
           data-doc-v2-comments=""
-          className="fixed right-3 top-14 bottom-3 z-30 flex w-[320px] max-w-[90vw] flex-col gap-2 overflow-y-auto rounded-lg border border-line bg-bg p-2 text-fg shadow"
+          className={`docv2-comments-panel fixed top-14 bottom-3 z-30 flex w-[320px] flex-col gap-2 overflow-y-auto rounded-lg border border-line bg-bg p-2 text-fg shadow${sidePanelOpen ? " is-beside-side-panel" : ""}`}
         >
           <div className="flex items-center gap-2">
             <h2 className="m-0 text-[14px] font-semibold">Comments</h2>

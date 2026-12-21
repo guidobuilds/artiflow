@@ -4,6 +4,7 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -83,6 +84,7 @@ export type DocV2HeaderProps = {
   onNotice: (message: string) => void;
   onTitleRenamed?: (nextTitle: string) => void;
   onTitleEnter?: () => void;
+  commentsControl?: ReactNode;
 };
 
 export function DocV2Header({
@@ -104,6 +106,7 @@ export function DocV2Header({
   onNotice,
   onTitleRenamed,
   onTitleEnter,
+  commentsControl,
 }: DocV2HeaderProps) {
   const queryClient = useQueryClient();
   const narrow = useNarrowViewport();
@@ -315,6 +318,7 @@ export function DocV2Header({
             onClick={() => setShareOpen((open) => !open)}
           />
         ) : null}
+        {commentsControl ?? null}
         {narrow ? mobileModeMenu : desktopModeControl}
       </div>
       {!embed && canEdit ? (

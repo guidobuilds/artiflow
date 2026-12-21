@@ -319,6 +319,7 @@ test("the doc-v2 editor mounts the isolated comments module with the expected us
   assert.match(component, /Pick image region/);
   assert.match(component, /Custom emoji/);
   assert.match(component, /documentSeq/);
+  assert.match(component, /readCommentsVisible\(storage, false\)/);
   assert.match(component, /<DocV2ImageRegionPicker/);
   assert.match(picker, /aria-label="Pick image region"/);
   assert.match(picker, /data-docv2-region-box=""/);

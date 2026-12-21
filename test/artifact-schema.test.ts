@@ -1423,12 +1423,13 @@ test("the comments collaboration migration adds thread metadata and widens the d
   };
   const previous = JSON.parse(readFileSync(new URL("meta/0040_snapshot.json", drizzleDir), "utf8")) as { id: string };
   assert.equal(snapshot.prevId, previous.id, "the snapshot chains onto 0040");
-  assert.equal(Object.hasOwn(snapshot.tables, "public.documentTabTrash"), true, "the snapshot keeps the tab trash table");
   assert.equal(
-    Object.hasOwn(
-      (snapshot.tables["public.documentDrafts"]?.columns ?? {}) as Record<string, unknown>,
-      "provenance",
-    ),
+    Object.hasOwn(snapshot.tables, "public.documentTabTrash"),
+    true,
+    "the snapshot keeps the tab trash table",
+  );
+  assert.equal(
+    Object.hasOwn((snapshot.tables["public.documentDrafts"]?.columns ?? {}) as Record<string, unknown>, "provenance"),
     true,
     "the snapshot keeps the draft provenance column",
   );
