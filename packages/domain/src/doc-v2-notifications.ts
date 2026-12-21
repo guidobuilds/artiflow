@@ -64,7 +64,10 @@ export const validateDocV2NotificationInterventionKey = (value: unknown): string
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
   if (trimmed.length > DOC_V2_NOTIFICATION_INTERVENTION_KEY_MAX_CHARS) return null;
-  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  for (const character of trimmed) {
+    const codePoint = character.codePointAt(0)!;
+    if (codePoint < 0x20 || codePoint === 0x7f) return null;
+  }
   return trimmed;
 };
 

@@ -186,58 +186,58 @@ publishes the historical revision, so `published` stays `false` and `publishedSe
 
 ## The 50 tools
 
-| Tool                         | Scope             | What it does                                                             |
-| ---------------------------- | ----------------- | ------------------------------------------------------------------------ |
-| `artifact_start_upload`      | `artifacts:write` | Declare a staged upload of up to 16 MiB                                  |
-| `artifact_put_chunk`         | `artifacts:write` | Stage one base64 chunk of up to 1 MiB                                    |
-| `artifact_commit`            | `artifacts:write` | Verify the staged stream and commit it as an artifact                    |
-| `artifact_write`             | `artifacts:write` | Write a whole text artifact (≤ 1 MiB) in one call                        |
-| `artifact_get`               | `artifacts:read`  | Read one revision as base64                                              |
-| `artifact_resolve_link`      | `artifacts:read`  | Resume an artifact, artboard, page and pinned version from its link      |
-| `artifact_update_metadata`   | `artifacts:write` | Rename an artifact: title only, no new revision                          |
-| `artifact_get_markdown`      | `artifacts:read`  | Read a Markdown document as numbered lines                               |
-| `artifact_get_scene`         | `artifacts:read`  | Render a canvas or deck as one HTML document for a host viewer           |
-| `artifact_edit_lines`        | `artifacts:write` | Patch a Markdown document by line and commit a revision                  |
-| `artifact_list_comments`     | `artifacts:read`  | List Markdown comment threads with replies                               |
-| `artifact_add_comment`       | `artifacts:write` | Comment on a source selection                                            |
-| `artifact_reply_comment`     | `artifacts:write` | Reply to a root comment                                                  |
-| `artifact_resolve_comment`   | `artifacts:write` | Mark a thread resolved                                                   |
-| `artifact_unresolve_comment` | `artifacts:write` | Reopen a thread                                                          |
+| Tool                          | Scope             | What it does                                                             |
+| ----------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `artifact_start_upload`       | `artifacts:write` | Declare a staged upload of up to 16 MiB                                  |
+| `artifact_put_chunk`          | `artifacts:write` | Stage one base64 chunk of up to 1 MiB                                    |
+| `artifact_commit`             | `artifacts:write` | Verify the staged stream and commit it as an artifact                    |
+| `artifact_write`              | `artifacts:write` | Write a whole text artifact (≤ 1 MiB) in one call                        |
+| `artifact_get`                | `artifacts:read`  | Read one revision as base64                                              |
+| `artifact_resolve_link`       | `artifacts:read`  | Resume an artifact, artboard, page and pinned version from its link      |
+| `artifact_update_metadata`    | `artifacts:write` | Rename an artifact: title only, no new revision                          |
+| `artifact_get_markdown`       | `artifacts:read`  | Read a Markdown document as numbered lines                               |
+| `artifact_get_scene`          | `artifacts:read`  | Render a canvas or deck as one HTML document for a host viewer           |
+| `artifact_edit_lines`         | `artifacts:write` | Patch a Markdown document by line and commit a revision                  |
+| `artifact_list_comments`      | `artifacts:read`  | List Markdown comment threads with replies                               |
+| `artifact_add_comment`        | `artifacts:write` | Comment on a source selection                                            |
+| `artifact_reply_comment`      | `artifacts:write` | Reply to a root comment                                                  |
+| `artifact_resolve_comment`    | `artifacts:write` | Mark a thread resolved                                                   |
+| `artifact_unresolve_comment`  | `artifacts:write` | Reopen a thread                                                          |
 | `artifact_list_notifications` | `artifacts:read`  | List the caller's internal notifications grouped by intervention         |
-| `document_create`            | `artifacts:write` | Create a Markdown document and open its draft sequence (legacy, imports) |
-| `document_outline`           | `artifacts:read`  | Outline a document as one entry per block                                |
-| `document_read`              | `artifacts:read`  | Read blocks by id or a numbered line window                              |
-| `document_query`             | `artifacts:read`  | Find blocks by text, kind, or both                                       |
-| `document_diff`              | `artifacts:read`  | Compare two sequences of a document block by block                       |
-| `document_apply`             | `artifacts:write` | Apply an atomic batch of typed document operations                       |
-| `document_v2_read`           | `artifacts:read`  | Read a structured Docs v2 draft by tab, selector, range and page         |
-| `document_v2_apply`          | `artifacts:write` | Apply granular Docs v2 JSON and Markdown operations with guards          |
-| `document_v2_history`        | `artifacts:read`  | List Docs v2 versions, revisions and protection changes with filters     |
-| `document_v2_version_create` | `artifacts:write` | Save every format 2 tab as a named Docs v2 version                       |
-| `document_v2_restore`        | `artifacts:write` | Restore a Docs v2 version at document, tab, section, block or cell scope |
-| `document_v2_suggest`        | `artifacts:write` | Store a guarded Docs v2 suggestion without changing the draft            |
-| `document_v2_suggestions`    | `artifacts:read`  | List Docs v2 suggestions and grouped review views                        |
-| `document_v2_decide`         | `artifacts:write` | Accept, reject or withdraw a Docs v2 suggestion or group atomically      |
-| `document_suggest`           | `artifacts:write` | Store an edit proposal without touching the draft                        |
-| `document_suggestions`       | `artifacts:read`  | List the edit proposals stored against one document                      |
-| `document_decide`            | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |
-| `document_publish`           | `artifacts:write` | Freeze the draft as the published revision                               |
-| `document_export`            | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF                 |
-| `document_tabs`              | `artifacts:read`  | List the tabs of one document and the revision each one serves           |
-| `document_tab_create`        | `artifacts:write` | Open a new tab, with its own draft, on one document                      |
-| `document_tab_rename`        | `artifacts:write` | Rename one tab                                                           |
-| `document_tab_reorder`       | `artifacts:write` | Set the order of every tab of one document                               |
-| `document_tab_delete`        | `artifacts:write` | Delete one tab and the draft it holds                                    |
-| `scene_outline`              | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count   |
-| `scene_system`               | `artifacts:read`  | Read the design system: tokens, components and where each is used        |
-| `scene_read`                 | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted      |
-| `scene_apply`                | `artifacts:write` | Apply an atomic batch of scene operations                                |
-| `artifact_generation_start`  | `artifacts:write` | Start a progressive document or canvas generation session                |
-| `artifact_generation_get`    | `artifacts:read`  | Read a reconciled generation session snapshot                            |
-| `artifact_generation_update` | `artifacts:write` | Update activity, intent, plan or lifecycle of a generation session       |
-| `artifact_edit_announce`     | `artifacts:write` | Announce where the agent is about to write inside an existing artifact   |
-| `asset_upload`               | `artifacts:write` | Attach one raster image, stored once by its digest                       |
-| `howto`                      | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full       |
+| `document_create`             | `artifacts:write` | Create a Markdown document and open its draft sequence (legacy, imports) |
+| `document_outline`            | `artifacts:read`  | Outline a document as one entry per block                                |
+| `document_read`               | `artifacts:read`  | Read blocks by id or a numbered line window                              |
+| `document_query`              | `artifacts:read`  | Find blocks by text, kind, or both                                       |
+| `document_diff`               | `artifacts:read`  | Compare two sequences of a document block by block                       |
+| `document_apply`              | `artifacts:write` | Apply an atomic batch of typed document operations                       |
+| `document_v2_read`            | `artifacts:read`  | Read a structured Docs v2 draft by tab, selector, range and page         |
+| `document_v2_apply`           | `artifacts:write` | Apply granular Docs v2 JSON and Markdown operations with guards          |
+| `document_v2_history`         | `artifacts:read`  | List Docs v2 versions, revisions and protection changes with filters     |
+| `document_v2_version_create`  | `artifacts:write` | Save every format 2 tab as a named Docs v2 version                       |
+| `document_v2_restore`         | `artifacts:write` | Restore a Docs v2 version at document, tab, section, block or cell scope |
+| `document_v2_suggest`         | `artifacts:write` | Store a guarded Docs v2 suggestion without changing the draft            |
+| `document_v2_suggestions`     | `artifacts:read`  | List Docs v2 suggestions and grouped review views                        |
+| `document_v2_decide`          | `artifacts:write` | Accept, reject or withdraw a Docs v2 suggestion or group atomically      |
+| `document_suggest`            | `artifacts:write` | Store an edit proposal without touching the draft                        |
+| `document_suggestions`        | `artifacts:read`  | List the edit proposals stored against one document                      |
+| `document_decide`             | `artifacts:write` | Accept, reject or withdraw one stored edit proposal                      |
+| `document_publish`            | `artifacts:write` | Freeze the draft as the published revision                               |
+| `document_export`             | `artifacts:read`  | Render the document as markdown, text, HTML, Word or PDF                 |
+| `document_tabs`               | `artifacts:read`  | List the tabs of one document and the revision each one serves           |
+| `document_tab_create`         | `artifacts:write` | Open a new tab, with its own draft, on one document                      |
+| `document_tab_rename`         | `artifacts:write` | Rename one tab                                                           |
+| `document_tab_reorder`        | `artifacts:write` | Set the order of every tab of one document                               |
+| `document_tab_delete`         | `artifacts:write` | Delete one tab and the draft it holds                                    |
+| `scene_outline`               | `artifacts:read`  | Outline a canvas scene as one entry per frame and the loose-node count   |
+| `scene_system`                | `artifacts:read`  | Read the design system: tokens, components and where each is used        |
+| `scene_read`                  | `artifacts:read`  | Read one frame, or the loose canvas nodes when `frameId` is omitted      |
+| `scene_apply`                 | `artifacts:write` | Apply an atomic batch of scene operations                                |
+| `artifact_generation_start`   | `artifacts:write` | Start a progressive document or canvas generation session                |
+| `artifact_generation_get`     | `artifacts:read`  | Read a reconciled generation session snapshot                            |
+| `artifact_generation_update`  | `artifacts:write` | Update activity, intent, plan or lifecycle of a generation session       |
+| `artifact_edit_announce`      | `artifacts:write` | Announce where the agent is about to write inside an existing artifact   |
+| `asset_upload`                | `artifacts:write` | Attach one raster image, stored once by its digest                       |
+| `howto`                       | `artifacts:read`  | List the rule topics and the refusal guides, or answer one in full       |
 
 ## `howto`: the rules on demand
 
