@@ -236,7 +236,13 @@ export function DocV2PresenceBar({
               <span aria-hidden="true" className="docv2-presence-dot" style={{ backgroundColor: person.color }} />
               <span>
                 {person.name}
-                {person.self ? " (you)" : ""}
+                {person.self
+                  ? " (you)"
+                  : person.selection !== undefined && person.selection !== null
+                    ? " · selection"
+                    : person.cursor !== undefined && person.cursor !== null
+                      ? " · cursor"
+                      : ""}
               </span>
             </span>
           ))
@@ -248,12 +254,20 @@ export function DocV2PresenceBar({
         aria-label="Document saving"
         data-testid="docv2-presence-save"
         data-save={saveLabel}
+        hidden
+        aria-hidden="true"
       >
         <span className="docv2-presence-value" data-testid="docv2-presence-save-label">
           Save: {saveLabel}
         </span>
       </div>
-      <div className="docv2-presence-group" role="group" aria-label="MCP session" data-testid="docv2-presence-mcp">
+      <div
+        className="docv2-presence-group"
+        role="group"
+        aria-label="MCP session"
+        data-testid="docv2-presence-mcp"
+        hidden={mcp === null}
+      >
         <span className="docv2-presence-label">MCP session</span>
         <span
           role="status"

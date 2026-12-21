@@ -28,6 +28,11 @@ import {
   docV2ImageRegionAnchor,
 } from "./doc-v2-comment-anchors.ts";
 import { DocV2ImageRegionPicker } from "./doc-v2-image-region.tsx";
+import {
+  createDocV2CommentMarksPlugin,
+  DOC_V2_COMMENT_MARKS_KEY,
+  type DocV2CommentMarkThread,
+} from "./doc-v2-comment-marks.ts";
 
 const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀"];
 
@@ -104,6 +109,7 @@ export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>
   const [reactionDrafts, setReactionDrafts] = useState<Record<string, string>>({});
   const [regionPickerOpen, setRegionPickerOpen] = useState(false);
   const lastDocumentSeq = useRef<number | null>(null);
+  const toggleButtonRef = useRef<HTMLButtonElement>(null);
   const participantsQuery = useQuery({
     queryKey: ["artifact", artifactId, "comment-participants"],
     queryFn: () => listCommentParticipants(artifactId),
@@ -136,7 +142,52 @@ export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>
     () => list.comments.filter((thread) => showResolved || thread.resolvedAt === null),
     [list.comments, showResolved],
   );
+  const threadsRef = useRef<readonly DocV2CommentMarkThread[]>(threads);
+  threadsRef.current = threads;
   const openCount = list.comments.filter((thread) => thread.resolvedAt === null).length;
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(createDocV2CommentMarksPlugin(() => threadsRef.current, tabId));
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_COMMENT_MARKS_KEY);
+    };
+  }, [editor, tabId]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_COMMENT_MARKS_KEY, true));
+  }, [editor, threads]);
+
+  useEffect(() => {
+    if (draft === null || !visible) return;
+    const textarea = document.getElementById("docv2-comment-draft");
+    textarea?.focus();
+  }, [draft, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (regionPickerOpen) {
+        setRegionPickerOpen(false);
+        return;
+      }
+      if (draft !== null) {
+        setDraft(null);
+        return;
+      }
+      setVisible(false);
+      writeCommentsVisible(storage, false);
+      window.requestAnimationFrame(() => {
+        if (toggleButtonRef.current !== null) toggleButtonRef.current.focus();
+        else if (editor !== null && !editor.isDestroyed) editor.view.focus();
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, draft, regionPickerOpen, editor, storage]);
 
   const toggleVisible = () => {
     const next = !visible;
@@ -174,6 +225,8 @@ export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>
       notice("Place the cursor on text, a line, a table cell or an image to comment.");
       return;
     }
+    setVisible(true);
+    writeCommentsVisible(storage, true);
     setDraft(context);
     setDraftBody("");
     setDraftAssignee("");
@@ -366,14 +419,17 @@ export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>
           }
         >
           <span className="font-medium">{openCount} open</span>
-          <button type="button" className="rounded px-1.5 py-0.5 underline" onClick={toggleVisible}>
+          <button
+            ref={toggleButtonRef}
+            type="button"
+            className="rounded px-1.5 py-0.5 underline"
+            onClick={toggleVisible}
+          >
             {visible ? "Hide comments" : "Show comments"}
           </button>
-          {visible ? (
-            <button type="button" className="rounded px-1.5 py-0.5 underline" disabled={!canWrite} onClick={startDraft}>
-              New comment
-            </button>
-          ) : null}
+          <button type="button" className="rounded px-1.5 py-0.5 underline" disabled={!canWrite} onClick={startDraft}>
+            New comment
+          </button>
         </div>
       )}
       {visible ? (
@@ -533,7 +589,7 @@ export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>
                   {thread.anchor.kind === "doc-v2" ? docV2AnchorTargetLabel(thread.anchor) : thread.anchor.kind}
                   {thread.replies.length > 0 ? ` · ${thread.replies.length} replies` : ""}
                   {thread.resolvedAt !== null ? " · resolved" : ""}
-                  {thread.unread === true ? " · unread" : ""}
+                  {thread.unread === true && currentUserId !== thread.author.id ? " · unread" : ""}
                 </span>
               </button>
             ))}
@@ -565,7 +621,7 @@ export const DocV2Comments = forwardRef<DocV2CommentsHandle, DocV2CommentsProps>
                   {thread.assignee !== undefined && thread.assignee !== null ? (
                     <p className="mt-1 text-[11px] text-fg-muted">Assigned to {authorName(thread.assignee)}</p>
                   ) : null}
-                  {thread.unread === true && canWrite ? (
+                  {thread.unread === true && currentUserId !== thread.author.id && canWrite ? (
                     <button
                       type="button"
                       className="mt-1 text-[11px] underline"

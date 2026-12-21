@@ -187,6 +187,9 @@ export class DocV2SyncClient {
         color: presenceColor(this.user.id),
       },
     });
+    this.awareness.on("update", (_changes: unknown, origin: string) => {
+      if (origin === "local") this.sendAwareness();
+    });
     this.entries = parseStoredOutbox(this.storage.load());
     for (const entry of this.entries) {
       for (const tab of entry.request.bases) {
@@ -205,6 +208,31 @@ export class DocV2SyncClient {
         }
       }
     });
+  }
+
+  setLocalPresence(
+    presence: {
+      cursor?: { nodeId: string; offset: number } | null;
+      selection?: {
+        anchorNodeId: string;
+        anchorOffset: number;
+        headNodeId: string;
+        headOffset: number;
+      } | null;
+    } | null,
+  ): void {
+    const current = this.awareness.getLocalState();
+    const base =
+      typeof current === "object" && current !== null
+        ? (current as Record<string, unknown>)
+        : ({} as Record<string, unknown>);
+    const docV2 =
+      typeof base.docV2 === "object" && base.docV2 !== null ? { ...(base.docV2 as Record<string, unknown>) } : {};
+    if (presence === null || presence.cursor === undefined || presence.cursor === null) delete docV2.cursor;
+    else docV2.cursor = presence.cursor;
+    if (presence === null || presence.selection === undefined || presence.selection === null) delete docV2.selection;
+    else docV2.selection = presence.selection;
+    this.awareness.setLocalState({ ...base, docV2 });
   }
 
   private actor(): DocV2SyncActor {

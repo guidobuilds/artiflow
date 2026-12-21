@@ -40,6 +40,36 @@ const formulaWidget = (cell: DocV2TableDataCell): HTMLElement => {
   return span;
 };
 
+const totalsWidget = (data: {
+  columns: readonly { key: string; label: string }[];
+  totals: readonly {
+    columnKey: string;
+    display: string;
+    error: { reason: string; message: string } | null;
+  }[];
+}): HTMLElement => {
+  const container = document.createElement("div");
+  container.className = "docv2-table-totals";
+  container.setAttribute("contenteditable", "false");
+  container.setAttribute("role", "group");
+  container.setAttribute("aria-label", "Table totals");
+  container.setAttribute("data-table-totals", "true");
+  for (const total of data.totals) {
+    if (total.display === "" && total.error === null) continue;
+    const column = data.columns.find((entry) => entry.key === total.columnKey);
+    const entry = document.createElement("span");
+    entry.className = "docv2-table-total";
+    entry.setAttribute("data-total-column", total.columnKey);
+    if (total.error !== null) {
+      entry.setAttribute("data-aggregate-error", total.error.reason);
+      entry.setAttribute("title", total.error.message);
+    }
+    entry.textContent = `${column?.label || total.columnKey}: ${total.display || "—"}`;
+    container.append(entry);
+  }
+  return container;
+};
+
 const buildDecorations = (doc: ProseMirrorNode): DecorationSet => {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
@@ -97,6 +127,16 @@ const buildDecorations = (doc: ProseMirrorNode): DecorationSet => {
           }),
         );
       }
+    }
+    const totals = data.totals.filter((entry) => entry.aggregate !== "none");
+    if (totals.length > 0) {
+      const signature = totals.map((entry) => `${entry.columnKey}:${entry.display}`).join("|");
+      decorations.push(
+        Decoration.widget(pos + node.nodeSize, () => totalsWidget({ columns: data.columns, totals }), {
+          side: 1,
+          key: `docv2-table-totals-${String(node.attrs.nodeId ?? pos)}-${signature}`,
+        }),
+      );
     }
     return false;
   });

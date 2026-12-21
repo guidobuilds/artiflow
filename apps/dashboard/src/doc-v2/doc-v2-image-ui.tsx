@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
   DOC_V2_IMAGE_MAX_WIDTH,
@@ -57,6 +57,70 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
   const [link, setLink] = useState(initial?.link ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(busy);
+  const cancelRef = useRef(onCancel);
+  const closingRef = useRef(false);
+  busyRef.current = busy;
+  cancelRef.current = onCancel;
+  const closeDialog = (): void => {
+    closingRef.current = true;
+    onCancel();
+  };
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog === null) return;
+    const focusable = (): HTMLElement[] =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+    const first = focusable()[0] ?? dialog;
+    first.focus();
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!busyRef.current) {
+          closingRef.current = true;
+          cancelRef.current();
+        }
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const controls = focusable();
+      if (controls.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const index = controls.indexOf(document.activeElement as HTMLElement);
+      const next = event.shiftKey
+        ? index <= 0
+          ? controls[controls.length - 1]
+          : controls[index - 1]
+        : index === -1 || index >= controls.length - 1
+          ? controls[0]
+          : controls[index + 1];
+      if (next === undefined) return;
+      event.preventDefault();
+      next.focus();
+    };
+    const onFocusIn = (event: FocusEvent): void => {
+      if (closingRef.current) return;
+      if (event.target instanceof Node && !dialog.contains(event.target)) {
+        (focusable()[0] ?? dialog).focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
 
   const loadAssets = (): void => {
     if (assetsLoaded || assetsLoading) return;
@@ -136,9 +200,11 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
   return (
     <div className="docv2-image-dialog-backdrop">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         className="docv2-image-dialog"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -271,7 +337,7 @@ export function DocV2ImageDialog({ artifactId, mode, initial, onCancel, onInsert
           </p>
         )}
         <div className="docv2-image-dialog-actions">
-          <button type="button" className="docv2-secondary-button" disabled={busy} onClick={onCancel}>
+          <button type="button" className="docv2-secondary-button" disabled={busy} onClick={closeDialog}>
             Cancel
           </button>
           <button

@@ -3905,6 +3905,73 @@ mark.viewer-comment-mark-resolved {
   right: calc(min(310px, 46vw) + 12px);
   max-width: calc(100vw - min(310px, 46vw) - 36px);
 }
+.docv2-source-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.docv2-suggestion-mark {
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.docv2-suggestion-mark.is-diverged {
+  border-left-color: var(--danger, #c0392b);
+}
+.docv2-suggestion-text {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  text-decoration: underline dotted;
+}
+.docv2-suggestion-text.is-diverged {
+  background: color-mix(in srgb, var(--danger, #c0392b) 18%, transparent);
+}
+.docv2-comment-mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warning, #d9a441) 28%, transparent);
+  text-decoration: underline;
+  text-decoration-style: wavy;
+  text-underline-offset: 2px;
+}
+.docv2-comment-mark-block {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--warning, #d9a441) 80%, transparent);
+  background: color-mix(in srgb, var(--warning, #d9a441) 8%, transparent);
+}
+.docv2-table-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.docv2-table-total[data-aggregate-error] {
+  color: var(--danger-text, #c0392b);
+}
+.docv2-presence-group[hidden] {
+  display: none;
+}
+.docv2-search-match {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warning, #d9a441) 35%, transparent);
+}
+.docv2-search-match.is-active {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+}
+.docv2-remote-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+}
+.docv2-remote-selection {
+  border-radius: 2px;
+}
 
 @media (max-width: 900px) {
   .docv2-shell-header {

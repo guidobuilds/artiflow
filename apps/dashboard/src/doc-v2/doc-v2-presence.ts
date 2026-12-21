@@ -7,6 +7,15 @@ import {
 } from "../generation-presence.ts";
 import type { GenerationLiveSnapshot } from "../generation-live.ts";
 
+export type DocV2PersonCursor = { readonly nodeId: string; readonly offset: number };
+
+export type DocV2PersonSelection = {
+  readonly anchorNodeId: string;
+  readonly anchorOffset: number;
+  readonly headNodeId: string;
+  readonly headOffset: number;
+};
+
 export type DocV2PersonPresence = {
   connectionId: string;
   userId: string;
@@ -14,6 +23,29 @@ export type DocV2PersonPresence = {
   color: string;
   self: boolean;
   tabId: string;
+  cursor?: DocV2PersonCursor | null;
+  selection?: DocV2PersonSelection | null;
+};
+
+const parseCursor = (value: unknown): DocV2PersonCursor | null => {
+  if (!isRecord(value)) return null;
+  if (typeof value.nodeId !== "string" || value.nodeId === "") return null;
+  if (typeof value.offset !== "number" || !Number.isFinite(value.offset) || value.offset < 0) return null;
+  return { nodeId: value.nodeId, offset: Math.floor(value.offset) };
+};
+
+const parseSelection = (value: unknown): DocV2PersonSelection | null => {
+  if (!isRecord(value)) return null;
+  const fields = [value.anchorNodeId, value.headNodeId];
+  if (!fields.every((field) => typeof field === "string" && field !== "")) return null;
+  const offsets = [value.anchorOffset, value.headOffset];
+  if (!offsets.every((offset) => typeof offset === "number" && Number.isFinite(offset) && offset >= 0)) return null;
+  return {
+    anchorNodeId: value.anchorNodeId as string,
+    anchorOffset: Math.floor(value.anchorOffset as number),
+    headNodeId: value.headNodeId as string,
+    headOffset: Math.floor(value.headOffset as number),
+  };
 };
 
 export type DocV2McpSessionPresence = {
@@ -61,6 +93,8 @@ export function docV2PeoplePresenceOf(
     const color = meta !== null ? (nonEmptyString(meta.color) ?? presenceColor(userId)) : presenceColor(userId);
     const self =
       input.selfConnectionId !== undefined && input.selfConnectionId !== null && clientId === input.selfConnectionId;
+    const cursor = meta !== null ? parseCursor(meta.cursor) : null;
+    const selection = meta !== null ? parseSelection(meta.selection) : null;
     const entry: DocV2PersonPresence = {
       connectionId: String(clientId),
       userId,
@@ -68,6 +102,8 @@ export function docV2PeoplePresenceOf(
       color,
       self,
       tabId: input.tabId,
+      ...(cursor === null ? {} : { cursor }),
+      ...(selection === null ? {} : { selection }),
     };
     const existing = byUser.get(userId);
     if (existing === undefined) {

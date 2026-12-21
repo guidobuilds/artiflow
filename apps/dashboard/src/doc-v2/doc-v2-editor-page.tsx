@@ -39,6 +39,7 @@ import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { publishDocV2Tab, saveDocV2Protection } from "./doc-v2-api.ts";
+import { listCommentParticipants, type CommentAuthor } from "../comments-api.ts";
 import { DocV2HistoryPanel } from "./doc-v2-history-panel.tsx";
 import {
   DocV2LocalOutbox,
@@ -47,6 +48,7 @@ import {
   loadDocV2SyncIdentity,
 } from "./doc-v2-local-storage.ts";
 import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
+import { focusSourceBlockById, redirectSourceBlockKey } from "./doc-v2-source-focus.ts";
 import { docV2Clipboard } from "./doc-v2-clipboard.ts";
 import { docV2ImageInput } from "./doc-v2-image-input.ts";
 import { DocV2ImageDialog, DocV2ImagePanel } from "./doc-v2-image-ui.tsx";
@@ -61,7 +63,15 @@ import {
 } from "./doc-v2-image-actions.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
 import { DocV2Comments, type DocV2CommentsHandle } from "./doc-v2-comments.tsx";
-import { DocV2Suggestions, type DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
+import { DocV2Suggestions, createDocV2Suggestion, type DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
+import { suggestionKeyOf, suggestOperationsBetween } from "./doc-v2-suggest-edits.ts";
+import { DocV2SuggestionCoalescer, type DocV2SuggestionDraft } from "./doc-v2-suggest-coalescer.ts";
+import { docV2EscapeIntent } from "./doc-v2-escape.ts";
+import {
+  createDocV2SuggestionMarksPlugin,
+  DOC_V2_SUGGESTION_MARKS_KEY,
+  type DocV2SuggestionMarkEntry,
+} from "./doc-v2-suggestion-marks.ts";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,
@@ -96,6 +106,7 @@ import { DocV2RichInsertDialog, type RichInsertPayload } from "./doc-v2-rich.tsx
 import {
   DocV2Header,
   DocV2InsertTableDialog,
+  DocV2MentionMenu,
   DocV2SelectionBar,
   DocV2SlashMenu,
   DocV2TableMenu,
@@ -130,7 +141,13 @@ import { DocV2SyncCoordinator, type DocV2CoordinatorSnapshot } from "./doc-v2-sy
 import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
 import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
 import { useGenerationLive } from "../components/editor/agent-presence.tsx";
-import { docV2PresenceTargetId } from "./doc-v2-presence.ts";
+import { docV2PeoplePresenceOf, docV2PresenceTargetId } from "./doc-v2-presence.ts";
+import { createDocV2SearchMarksPlugin, DOC_V2_SEARCH_MARKS_KEY } from "./doc-v2-search-marks.ts";
+import {
+  createDocV2PresenceMarksPlugin,
+  DOC_V2_PRESENCE_MARKS_KEY,
+  localPresenceAtSelection,
+} from "./doc-v2-presence-marks.ts";
 import { DocV2PresenceBar, useDocV2PresenceFollow } from "./doc-v2-presence-ui.tsx";
 import {
   DOC_V2_RESERVATION_REFRESH_META,
@@ -159,6 +176,14 @@ const headingNodeIdOf = (state: DocV2State, nodeId: string | null): string | nul
 const protectionKey = new PluginKey("docV2Protection");
 
 type SlashState = { top: number; left: number; query: string; index: number };
+
+type MentionState = {
+  top: number;
+  left: number;
+  query: string;
+  index: number;
+  people: readonly CommentAuthor[];
+};
 
 type TableCellContext = { tableId: string; cellId: string };
 
@@ -432,6 +457,11 @@ const focusBlockById = (editor: Editor, nodeId: string): boolean => {
     });
   }
   if (targetPos !== null) editor.commands.setTextSelection(targetPos);
+  else if (
+    (node.type.name === "mermaidBlock" || node.type.name === "mathBlock") &&
+    focusSourceBlockById(editor, nodeId)
+  )
+    return true;
   else editor.commands.setNodeSelection(found.pos);
   editor.view.focus();
   return true;
@@ -619,6 +649,10 @@ export function DocV2EditorPage({
     canEditNow: () => boolean;
     openSlash: (position: { top: number; left: number }) => void;
     slashKey: (event: KeyboardEvent) => boolean;
+    suggestUndo: () => boolean;
+    openMention: (position: { top: number; left: number }) => void;
+    mentionKey: (event: KeyboardEvent) => boolean;
+    sourceKey: (event: KeyboardEvent) => boolean;
     tableKey: (event: KeyboardEvent) => boolean;
     tableClick: (event: MouseEvent) => void;
     tableContextMenu: (event: MouseEvent) => boolean;
@@ -638,6 +672,10 @@ export function DocV2EditorPage({
     canEditNow: () => false,
     openSlash: () => {},
     slashKey: () => false,
+    suggestUndo: () => false,
+    openMention: () => {},
+    mentionKey: () => false,
+    sourceKey: () => false,
     tableKey: () => false,
     tableClick: () => {},
     tableContextMenu: () => false,
@@ -672,10 +710,27 @@ export function DocV2EditorPage({
   const commentsRef = useRef<DocV2CommentsHandle | null>(null);
   const suggestionsRef = useRef<DocV2SuggestionsHandle | null>(null);
   const [commentsSummary, setCommentsSummary] = useState({ visible: false, openCount: 0, canWrite: false });
+  const [suggestionEntries, setSuggestionEntries] = useState<readonly DocV2SuggestionMarkEntry[]>([]);
+  const suggestionEntriesRef = useRef(suggestionEntries);
+  suggestionEntriesRef.current = suggestionEntries;
+  const [searchState, setSearchState] = useState({
+    query: "",
+    caseSensitive: false,
+    activeIndex: 0,
+  });
+  const searchStateRef = useRef(searchState);
+  searchStateRef.current = searchState;
+  const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const [slashState, setSlashStateState] = useState<SlashState | null>(null);
   const setSlashState = useCallback((next: SlashState | null): void => {
     slashStateRef.current = next;
     setSlashStateState(next);
+  }, []);
+  const mentionStateRef = useRef<MentionState | null>(null);
+  const [mentionState, setMentionStateState] = useState<MentionState | null>(null);
+  const setMentionState = useCallback((next: MentionState | null): void => {
+    mentionStateRef.current = next;
+    setMentionStateState(next);
   }, []);
   const [tableMenu, setTableMenu] = useState<TableMenuState | null>(null);
   const [tableDialog, setTableDialog] = useState<{ afterId: string | null } | null>(null);
@@ -690,6 +745,34 @@ export function DocV2EditorPage({
   const [tablePanelOpen, setTablePanelOpen] = useState(false);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const suggestionCoalescerRef = useRef<DocV2SuggestionCoalescer | null>(null);
+  const suggestBaseStateRef = useRef<DocV2State | null>(null);
+  const suggestDraftStatesRef = useRef<DocV2State[]>([]);
+  const suggestDraftKeyRef = useRef<string | null>(null);
+  const focusVisibleToggle = useCallback((label: string): void => {
+    window.requestAnimationFrame(() => {
+      const buttons = Array.from(document.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`));
+      const visible = buttons.find((button) => button.getClientRects().length > 0) ?? buttons[0];
+      if (visible !== undefined) visible.focus();
+      else {
+        const currentEditor = editorRef.current;
+        if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+      }
+    });
+  }, []);
+  const closeSidePanel = useCallback((): void => {
+    setPanelOpen(false);
+    focusVisibleToggle("Toggle side panel");
+  }, [focusVisibleToggle]);
+  const closeTablePanel = useCallback((): void => {
+    setTablePanelOpen(false);
+    focusVisibleToggle("Table data");
+  }, [focusVisibleToggle]);
+  const closeLinkEditor = useCallback((): void => {
+    setLinkOpen(false);
+    focusVisibleToggle("Link");
+  }, [focusVisibleToggle]);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
@@ -871,6 +954,16 @@ export function DocV2EditorPage({
           event: KeyboardEvent,
         ) => {
           if (callbacksRef.current.tableKey(event)) return true;
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey &&
+            event.key.toLowerCase() === "z" &&
+            callbacksRef.current.suggestUndo()
+          )
+            return true;
+          if (callbacksRef.current.sourceKey(event)) return true;
+          if (callbacksRef.current.mentionKey(event)) return true;
           if (callbacksRef.current.slashKey(event)) return true;
           if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const { $from, empty } = view.state.selection;
@@ -879,11 +972,30 @@ export function DocV2EditorPage({
             const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
             if (anchorElement?.closest(".docv2-code-block, [data-block-type]") !== null) return false;
             const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
-            if (textBefore.trim() !== "" || $from.parent.type.name === "codeBlock") return false;
+            if ($from.parent.type.name === "codeBlock") return false;
+            if (textBefore !== "" && !/\s$/.test(textBefore)) return false;
             if (!callbacksRef.current.canEditNow()) return false;
             event.preventDefault();
             const coords = view.coordsAtPos(view.state.selection.from);
             callbacksRef.current.openSlash({
+              top: coords.bottom + 6,
+              left: Math.min(coords.left, window.innerWidth - 250),
+            });
+            return true;
+          }
+          if (event.key === "@" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+            const { $from, empty } = view.state.selection;
+            if (!empty) return false;
+            const anchor = window.getSelection()?.anchorNode ?? null;
+            const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+            if (anchorElement?.closest(".docv2-code-block, [data-block-type]") !== null) return false;
+            const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
+            if ($from.parent.type.name === "codeBlock") return false;
+            if (textBefore !== "" && !/\s$/.test(textBefore)) return false;
+            if (!callbacksRef.current.canEditNow()) return false;
+            event.preventDefault();
+            const coords = view.coordsAtPos(view.state.selection.from);
+            callbacksRef.current.openMention({
               top: coords.bottom + 6,
               left: Math.min(coords.left, window.innerWidth - 250),
             });
@@ -905,6 +1017,73 @@ export function DocV2EditorPage({
   const editor = useEditor(editorOptions);
   editorRef.current = editor;
   editorFocusRef.current = editor === null ? null : editor.view.dom;
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(createDocV2SuggestionMarksPlugin(() => suggestionEntriesRef.current));
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_SUGGESTION_MARKS_KEY);
+    };
+  }, [editor]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_SUGGESTION_MARKS_KEY, true));
+  }, [editor, suggestionEntries]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(createDocV2SearchMarksPlugin(() => searchStateRef.current));
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_SEARCH_MARKS_KEY);
+    };
+  }, [editor]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_SEARCH_MARKS_KEY, true));
+  }, [editor, searchState]);
+
+  useEffect(() => {
+    if (searchState.query === "") return;
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return;
+    const frame = window.requestAnimationFrame(() => {
+      const active = currentEditor.view.dom.querySelector<HTMLElement>(".docv2-search-match.is-active");
+      active?.scrollIntoView({ block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [searchState]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setPanelOpen(true);
+        setSearchFocusSignal((count) => count + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(
+      createDocV2PresenceMarksPlugin(() => {
+        const client = clientRef.current;
+        if (client === null) return [];
+        return docV2PeoplePresenceOf(client.awareness.getStates(), {
+          artifactId,
+          tabId,
+          selfConnectionId: client.doc.clientID,
+        });
+      }),
+    );
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_PRESENCE_MARKS_KEY);
+    };
+  }, [editor, artifactId, tabId]);
   const presenceFollow = useDocV2PresenceFollow({
     targetId: activeReservationId,
     contentKey: liveSnapshot?.shareableSeq ?? 0,
@@ -916,11 +1095,19 @@ export function DocV2EditorPage({
 
   void syncTick;
   const coordinatorSnapshot = coordinatorRef.current?.snapshot() ?? defaultCoordinatorSnapshot(localState);
-  const editableNow = canEdit && !localPermissionLost && !reading && editor !== null && coordinatorRef.current !== null;
+  const canSuggest = (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed;
+  const editableNow =
+    canEdit && !localPermissionLost && !reading && !suggesting && editor !== null && coordinatorRef.current !== null;
+  const suggestEditableNow = suggesting && canSuggest && !localPermissionLost && !reading && editor !== null;
+  const editorEditableNow = editableNow || suggestEditableNow;
   const readOnlySession = !canEdit || localPermissionLost;
-  const readOnlyView = reading || readOnlySession;
+  const readOnlyView = reading || (readOnlySession && !suggesting);
 
   callbacksRef.current.canEditNow = () => editableNow;
+  callbacksRef.current.sourceKey = (event) => {
+    const current = editorRef.current;
+    return current !== null && !current.isDestroyed && redirectSourceBlockKey(current, event);
+  };
   selectedBlocksRef.current = selectedBlocks;
   editableNowRef.current = editableNow;
 
@@ -970,8 +1157,8 @@ export function DocV2EditorPage({
 
   useEffect(() => {
     if (editor === null) return;
-    editor.setEditable(editableNow);
-  }, [editor, editableNow]);
+    editor.setEditable(editorEditableNow);
+  }, [editor, editorEditableNow]);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;
@@ -1005,6 +1192,7 @@ export function DocV2EditorPage({
     if (!readOnlyView) return;
     setLinkOpen(false);
     setSlashState(null);
+    setMentionState(null);
     setTableMenu(null);
     setTableDialog(null);
     setImageDialog(null);
@@ -1323,14 +1511,74 @@ export function DocV2EditorPage({
     [syncActiveTable],
   );
 
+  const syncLocalPresence = useCallback((currentEditor: Editor): void => {
+    const client = clientRef.current;
+    if (client === null || currentEditor.isDestroyed) return;
+    client.setLocalPresence(localPresenceAtSelection(currentEditor));
+  }, []);
+
   callbacksRef.current.onSelection = (updated: Editor) => {
     selectionBeforeEditRef.current = captureSelection(updated);
     syncActiveBlockFromEditor(updated, { followHover: true });
+    syncLocalPresence(updated);
   };
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    syncLocalPresence(editor);
+  }, [editor, localState, syncLocalPresence]);
+
+  const getSuggestionCoalescer = useCallback((): DocV2SuggestionCoalescer => {
+    if (suggestionCoalescerRef.current === null) {
+      suggestionCoalescerRef.current = new DocV2SuggestionCoalescer({
+        delayMs: 650,
+        submit: (draft: DocV2SuggestionDraft) => {
+          const base = suggestBaseStateRef.current;
+          if (base !== null) {
+            suggestBaseStateRef.current = null;
+            suggestDraftStatesRef.current = [];
+            suggestDraftKeyRef.current = null;
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) {
+              patchEditorToState(base, { selectionBefore: captureSelection(currentEditor) });
+            }
+          }
+          setNotice("Sending suggestion…");
+          return createDocV2Suggestion(artifactId, { tabId, ops: draft.ops }).then((result) => {
+            if (!result.ok) {
+              suggestionCoalescerRef.current?.restore(draft, { schedule: false });
+              setNotice(result.message);
+              return;
+            }
+            setNotice("Suggestion sent for review.");
+            void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2Suggestions(artifactId) });
+          });
+        },
+      });
+    }
+    return suggestionCoalescerRef.current;
+  }, [artifactId, patchEditorToState, queryClient, tabId]);
+
+  useEffect(() => {
+    if (suggesting) return;
+    suggestionCoalescerRef.current?.flush();
+  }, [suggesting]);
+
+  useEffect(
+    () => () => {
+      const coalescer = suggestionCoalescerRef.current;
+      suggestionCoalescerRef.current = null;
+      if (coalescer !== null) {
+        coalescer.flush();
+        coalescer.dispose();
+      }
+    },
+    [artifactId, tabId],
+  );
 
   const handleEditorUpdate = useCallback(
     (updated: Editor): void => {
-      if (applyingEditorRef.current || !editableNow) return;
+      if (applyingEditorRef.current || !(editableNow || suggestEditableNow)) return;
       const coordinator = coordinatorRef.current;
       const previous = coordinator?.editorSnapshot() ?? localStateRef.current;
       const converted = editorJsonToDocV2State(updated.getJSON(), {
@@ -1340,6 +1588,43 @@ export function DocV2EditorPage({
       if (!converted.ok) {
         setNotice(`This edit cannot be represented in the structured document (${converted.error.reason}).`);
         patchEditorToState(previous);
+        return;
+      }
+      if (suggesting) {
+        const coalescer = getSuggestionCoalescer();
+        const pendingBefore = coalescer.pendingDraft;
+        const base = suggestBaseStateRef.current ?? previous;
+        if (suggestBaseStateRef.current === null) {
+          suggestBaseStateRef.current = base;
+          suggestDraftStatesRef.current = [base];
+          suggestDraftKeyRef.current = null;
+        }
+        const selectionAfterEdit = captureSelection(updated);
+        const ops = suggestOperationsBetween(base, converted.value);
+        const editKey =
+          suggestionKeyOf(ops) ?? selectionAfterEdit?.anchorNodeId ?? activeBlockIdRef.current ?? "document";
+        if (docV2StatesSemanticallyEqual(base, converted.value)) {
+          suggestBaseStateRef.current = null;
+          suggestDraftStatesRef.current = [];
+          suggestDraftKeyRef.current = null;
+          coalescer.push(editKey, []);
+          setNotice("");
+          return;
+        }
+        if (ops === null) {
+          setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
+          return;
+        }
+        if (suggestDraftKeyRef.current !== editKey) {
+          suggestDraftStatesRef.current = [base];
+          suggestDraftKeyRef.current = editKey;
+        }
+        if (pendingBefore !== null && pendingBefore.key !== editKey) {
+          suggestDraftStatesRef.current = [base];
+        }
+        suggestDraftStatesRef.current.push(converted.value);
+        coalescer.push(editKey, ops);
+        setNotice("Suggestion pending; it will be sent when you pause.");
         return;
       }
       const previousHeading = firstHeadingTitle(previous);
@@ -1437,7 +1722,20 @@ export function DocV2EditorPage({
       }
       syncActiveBlockFromEditor(updated, { followHover: true });
     },
-    [commitLocalState, editableNow, patchEditorToState, role, scheduleTitleRename, tabId, syncActiveBlockFromEditor],
+    [
+      artifactId,
+      commitLocalState,
+      editableNow,
+      patchEditorToState,
+      getSuggestionCoalescer,
+      queryClient,
+      role,
+      scheduleTitleRename,
+      suggestEditableNow,
+      suggesting,
+      tabId,
+      syncActiveBlockFromEditor,
+    ],
   );
 
   callbacksRef.current.onUpdate = handleEditorUpdate;
@@ -1468,6 +1766,19 @@ export function DocV2EditorPage({
     if (!editableNow) return;
     setSlashState({ ...position, query: "", index: 0 });
   };
+  callbacksRef.current.openMention = (position: { top: number; left: number }) => {
+    if (!editableNow || mentionStateRef.current !== null) return;
+    setMentionState({ ...position, query: "", index: 0, people: [] });
+    void listCommentParticipants(artifactId).then((result) => {
+      if (!result.ok) return;
+      setMentionStateState((current) => {
+        if (current === null) return null;
+        const next = { ...current, people: result.value };
+        mentionStateRef.current = next;
+        return next;
+      });
+    });
+  };
 
   useEffect(() => {
     if (slashState === null) return;
@@ -1487,6 +1798,25 @@ export function DocV2EditorPage({
       window.removeEventListener("pointerdown", close);
     };
   }, [slashState, setSlashState]);
+
+  useEffect(() => {
+    if (mentionState === null) return;
+    const close = (event: Event): void => {
+      if (event instanceof KeyboardEvent && event.key === "Escape") {
+        setMentionState(null);
+        return;
+      }
+      if (event instanceof PointerEvent && event.target instanceof Element) {
+        if (event.target.closest("[data-docv2-mention-menu]") === null) setMentionState(null);
+      }
+    };
+    window.addEventListener("keydown", close);
+    window.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("pointerdown", close);
+    };
+  }, [mentionState, setMentionState]);
 
   useEffect(() => {
     if (notice === "") return;
@@ -2143,7 +2473,104 @@ export function DocV2EditorPage({
     [insertSlashItem, setSlashState],
   );
 
+  const mentionPeople = mentionState === null ? [] : mentionState.people;
+  const filteredPeople = useMemo(() => {
+    if (mentionState === null) return [];
+    const needle = mentionState.query.trim().toLowerCase();
+    if (needle === "") return mentionPeople;
+    return mentionPeople.filter(
+      (person) => person.name.toLowerCase().includes(needle) || person.id.toLowerCase().includes(needle),
+    );
+  }, [mentionPeople, mentionState]);
+  const insertMentionPerson = useCallback(
+    (person: { id: string; name: string }): void => {
+      setMentionState(null);
+      const current = editorRef.current;
+      if (current === null || current.isDestroyed) return;
+      current
+        .chain()
+        .focus()
+        .insertContent({ type: "mention", attrs: { nodeId: null, label: person.name, userId: person.id } })
+        .run();
+    },
+    [setMentionState],
+  );
+  const mentionKey = useCallback(
+    (event: KeyboardEvent): boolean => {
+      const current = mentionStateRef.current;
+      if (current === null) return false;
+      const needle = current.query.trim().toLowerCase();
+      const items =
+        needle === ""
+          ? current.people
+          : current.people.filter(
+              (person) => person.name.toLowerCase().includes(needle) || person.id.toLowerCase().includes(needle),
+            );
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const index = items.length === 0 ? 0 : moveSlashIndex(current.index, delta, items.length);
+        setMentionState({ ...current, index });
+        return true;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const person = items[Math.min(current.index, Math.max(0, items.length - 1))];
+        if (person !== undefined) insertMentionPerson(person);
+        else setMentionState(null);
+        return true;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMentionState(null);
+        return true;
+      }
+      if (event.key === "Backspace") {
+        event.preventDefault();
+        if (current.query === "") setMentionState(null);
+        else setMentionState({ ...current, query: current.query.slice(0, -1), index: 0 });
+        return true;
+      }
+      if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing) {
+        event.preventDefault();
+        setMentionState({ ...current, query: current.query + event.key, index: 0 });
+        return true;
+      }
+      return false;
+    },
+    [insertMentionPerson, setMentionState],
+  );
+  callbacksRef.current.mentionKey = mentionKey;
   callbacksRef.current.slashKey = slashKey;
+  callbacksRef.current.suggestUndo = (): boolean => {
+    if (!suggesting) return false;
+    const states = suggestDraftStatesRef.current;
+    if (states.length <= 1) {
+      setNotice("Nothing to undo in Suggesting mode.");
+      return true;
+    }
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return true;
+    const selectionBefore = captureSelection(currentEditor);
+    states.pop();
+    const target = states[states.length - 1];
+    const base = states[0];
+    if (target === undefined || base === undefined) return true;
+    patchEditorToState(target, { selectionBefore });
+    const ops = suggestOperationsBetween(base, target);
+    const key = suggestionKeyOf(ops) ?? suggestDraftKeyRef.current ?? activeBlockIdRef.current ?? "document";
+    if (ops === null) {
+      suggestionCoalescerRef.current?.push(key, []);
+      suggestBaseStateRef.current = null;
+      suggestDraftStatesRef.current = [];
+      suggestDraftKeyRef.current = null;
+      setNotice("");
+      return true;
+    }
+    suggestionCoalescerRef.current?.push(key, ops);
+    setNotice("Suggestion pending; it will be sent when you pause.");
+    return true;
+  };
 
   const applyLink = (remove: boolean): void => {
     const currentEditor = editorRef.current;
@@ -2273,10 +2700,22 @@ export function DocV2EditorPage({
         coordinator.handleConflict(event.ack);
       }
     });
+    const refreshPresenceMarks = (): void => {
+      const currentEditor = editorRef.current;
+      if (currentEditor === null || currentEditor.isDestroyed) return;
+      currentEditor.view.dispatch(currentEditor.state.tr.setMeta(DOC_V2_PRESENCE_MARKS_KEY, true));
+    };
+    client.awareness.on("change", refreshPresenceMarks);
+    const currentEditor = editorRef.current;
+    if (currentEditor !== null && !currentEditor.isDestroyed) {
+      client.setLocalPresence(localPresenceAtSelection(currentEditor));
+    }
+    refreshPresenceMarks();
     client.connect();
     coordinator.handleConnection(client.connection());
     setSyncTick((tick) => tick + 1);
     return () => {
+      client.awareness.off("change", refreshPresenceMarks);
       coordinator.flushNow(true);
       unsubscribe();
       coordinator.dispose();
@@ -2362,6 +2801,61 @@ export function DocV2EditorPage({
     }
   }, [browserOnline, localPermissionLost, patchEditorToState, readerDocumentQuery.data, readerRefresh, setDocTitle]);
 
+  const historyWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (historyOpen) {
+      historyWasOpenRef.current = true;
+      return;
+    }
+    if (!historyWasOpenRef.current) return;
+    historyWasOpenRef.current = false;
+    focusVisibleToggle("History");
+  }, [historyOpen]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector("[data-doc-v2-suggestions], [data-doc-v2-comments], [data-doc-v2-history]") !== null)
+        return;
+      const intent = docV2EscapeIntent({
+        tablePanelOpen,
+        linkOpen,
+        dialogOpen: imageDialog !== null || richDialog !== null || tableDialog !== null,
+        tableMenuOpen: tableMenu !== null,
+        slashOpen: slashStateRef.current !== null,
+        selectionCount: selectedBlocks.length,
+        handleMenuOpen,
+        sidePanelOpen: panelOpen,
+      });
+      if (intent === null) return;
+      event.preventDefault();
+      if (intent === "tablePanel") {
+        closeTablePanel();
+        return;
+      }
+      if (intent === "link") {
+        closeLinkEditor();
+        return;
+      }
+      closeSidePanel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    panelOpen,
+    selectedBlocks.length,
+    imageDialog,
+    richDialog,
+    tableDialog,
+    tableMenu,
+    tablePanelOpen,
+    linkOpen,
+    handleMenuOpen,
+    closeSidePanel,
+    closeTablePanel,
+    closeLinkEditor,
+  ]);
+
   const activeTools = useEditorState({
     editor,
     selector: ({ editor: current }) => {
@@ -2406,9 +2900,11 @@ export function DocV2EditorPage({
       ? "Your edit permission changed"
       : reading
         ? "Switch to Editing to change the document"
-        : editor === null
-          ? "Loading editor"
-          : undefined;
+        : suggesting
+          ? "Suggesting mode: write in the document to propose a change"
+          : editor === null
+            ? "Loading editor"
+            : undefined;
   const canUndo = historyRef.current.canUndo && disabledReason === undefined;
   const canRedo = historyRef.current.canRedo && disabledReason === undefined;
   void historyTick;
@@ -2757,6 +3253,8 @@ export function DocV2EditorPage({
         role={role}
         canEdit={canEdit}
         reading={reading}
+        suggesting={suggesting}
+        canSuggest={canSuggest}
         localPermissionLost={localPermissionLost}
         connectionLabel={connectionLabel}
         saveLabel={saveLabel}
@@ -2764,9 +3262,19 @@ export function DocV2EditorPage({
         announcement={announcement}
         onReconnect={clientRef.current === null ? undefined : () => clientRef.current?.reconnect()}
         onEditing={() => {
-          if (canEdit && !localPermissionLost) onReadingChange(false);
+          if (canEdit && !localPermissionLost) {
+            setSuggesting(false);
+            onReadingChange(false);
+          }
         }}
-        onViewing={() => onReadingChange(true)}
+        onSuggesting={() => {
+          setSuggesting(true);
+          onReadingChange(false);
+        }}
+        onViewing={() => {
+          setSuggesting(false);
+          onReadingChange(true);
+        }}
         autoFocusTitle={autoFocusTitle}
         onNotice={setNotice}
         currentTabId={tabId}
@@ -2794,6 +3302,7 @@ export function DocV2EditorPage({
               documentSeq={coordinatorSnapshot.serverSeq}
               onNotice={setNotice}
               hideControl={compact}
+              onEntriesChange={setSuggestionEntries}
               ref={suggestionsRef}
             />
             <DocV2Comments
@@ -2950,7 +3459,14 @@ export function DocV2EditorPage({
             runAction((state) => deleteBlocks(state, [activeImageNode.attrs.nodeId]), { restoreFocus: false });
           }}
           onOpen={() => {
-            if (activeImageUrl !== "") window.open(activeImageUrl, "_blank", "noopener,noreferrer");
+            if (activeImageUrl === "") return;
+            const target = new URL(activeImageUrl, window.location.origin);
+            if (target.origin !== window.location.origin) return;
+            const anchor = document.createElement("a");
+            anchor.href = target.pathname + target.search;
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            anchor.click();
           }}
           onCopyLink={() => {
             if (activeImageUrl === "") return;
@@ -3299,6 +3815,12 @@ export function DocV2EditorPage({
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={openLinkInEditorState}
                     />
+                    <ToolbarButton
+                      label="Comment"
+                      icon="chat"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => commentsRef.current?.startDraft()}
+                    />
                   </Toolbar>
                 </BubbleMenu>
                 <EditorContent editor={editor} />
@@ -3316,6 +3838,19 @@ export function DocV2EditorPage({
                 }}
               />
             ) : null}
+            {mentionState !== null && !readOnlyView ? (
+              <DocV2MentionMenu
+                people={filteredPeople}
+                activeIndex={Math.min(mentionState.index, Math.max(0, filteredPeople.length - 1))}
+                top={mentionState.top}
+                left={mentionState.left}
+                query={mentionState.query}
+                onSelect={insertMentionPerson}
+                onHover={(index) => {
+                  if (mentionStateRef.current !== null) setMentionState({ ...mentionStateRef.current, index });
+                }}
+              />
+            ) : null}
           </div>
         </div>
         {panelOpen ? (
@@ -3330,7 +3865,9 @@ export function DocV2EditorPage({
             onInsertReference={insertReference}
             onInsertIndex={insertIndex}
             onReplaceAll={replaceGlobally}
-            onClose={() => setPanelOpen(false)}
+            onClose={closeSidePanel}
+            onSearchStateChange={setSearchState}
+            searchFocusSignal={searchFocusSignal}
           />
         ) : null}
       </div>
@@ -3353,11 +3890,7 @@ export function DocV2EditorPage({
           onUpdateColumn={panelUpdateColumn}
           onUpdateCell={panelUpdateCell}
           onPaste={panelPaste}
-          onClose={() => {
-            setTablePanelOpen(false);
-            const currentEditor = editorRef.current;
-            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
-          }}
+          onClose={closeTablePanel}
         />
       ) : null}
       {imageDialog !== null && !readOnlyView ? (

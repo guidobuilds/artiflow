@@ -10,6 +10,8 @@ import {
 } from "@artiflow/domain/doc-v2-code";
 import { renderDocV2SpecializedBlock, renderDocV2SpecializedInline } from "@artiflow/domain/doc-v2-specialized";
 
+import type { DocV2SourceFocusElement } from "./doc-v2-source-focus.ts";
+
 const highlightKey = new PluginKey("docV2SpecializedHighlights");
 
 const codeDecorations = (doc: ProseMirrorNode): DecorationSet => {
@@ -298,7 +300,7 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
   let currentNode = node;
   let mode: "diagram" | "source" = "diagram";
 
-  const dom = document.createElement("div");
+  const dom = document.createElement("div") as DocV2SourceFocusElement;
   dom.className = "docv2-source-block docv2-mermaid-block";
   dom.contentEditable = "false";
   dom.dataset.blockType = "mermaidBlock";
@@ -350,7 +352,15 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
 
   const renderPreview = (): void => {
     const nodeId = typeof currentNode.attrs.nodeId === "string" ? currentNode.attrs.nodeId : "";
-    renderBlockInto(preview, "mermaidBlock", nodeId, sourceOf(currentNode));
+    const source = sourceOf(currentNode);
+    if (editor.isEditable && source.trim() === "") {
+      const hint = document.createElement("p");
+      hint.className = "docv2-source-hint";
+      hint.textContent = "Write Mermaid source to see the diagram.";
+      preview.replaceChildren(hint);
+      return;
+    }
+    renderBlockInto(preview, "mermaidBlock", nodeId, source);
   };
 
   const applyNode = (next: ProseMirrorNode): void => {
@@ -363,6 +373,53 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
     renderPreview();
     syncMode();
   };
+
+  const openSource = (initialKey?: string): boolean => {
+    if (!editor.isEditable) return false;
+    mode = "source";
+    syncMode();
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    window.requestAnimationFrame(() => {
+      if (!dom.isConnected || !editor.isEditable) return;
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && active !== textarea && active !== editor.view.dom) return;
+      textarea.focus();
+    });
+    window.requestAnimationFrame(() => {
+      if (!dom.isConnected || !editor.isEditable || mode !== "source") return;
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && active !== textarea && active !== editor.view.dom) return;
+      textarea.focus();
+    });
+    if (initialKey !== undefined && initialKey !== "") {
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      if (initialKey === "Backspace") {
+        if (end > 0) textarea.setRangeText("", Math.max(0, end - 1), end, "end");
+      } else {
+        const text = initialKey === "Enter" ? "\n" : initialKey;
+        textarea.setRangeText(text, start, end, "end");
+      }
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return true;
+  };
+  dom.docV2FocusSource = openSource;
+  dom.addEventListener("mousedown", (event) => {
+    if (!editor.isEditable) return;
+    if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
+    event.preventDefault();
+    openSource();
+  });
+  dom.addEventListener("click", (event) => {
+    if (!editor.isEditable) return;
+    if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
+    window.setTimeout(() => {
+      if (!dom.isConnected || !editor.isEditable || mode !== "source") return;
+      textarea.focus();
+    }, 0);
+  });
 
   diagramButton.addEventListener("click", () => {
     mode = "diagram";
@@ -402,7 +459,7 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
 export const mathBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProps): NodeView => {
   let currentNode = node;
 
-  const dom = document.createElement("div");
+  const dom = document.createElement("div") as DocV2SourceFocusElement;
   dom.className = "docv2-source-block docv2-math-block";
   dom.contentEditable = "false";
   dom.dataset.blockType = "mathBlock";
@@ -437,7 +494,15 @@ export const mathBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
 
   const renderPreview = (): void => {
     const nodeId = typeof currentNode.attrs.nodeId === "string" ? currentNode.attrs.nodeId : "";
-    renderBlockInto(preview, "mathBlock", nodeId, sourceOf(currentNode));
+    const source = sourceOf(currentNode);
+    if (editor.isEditable && source.trim() === "") {
+      const hint = document.createElement("p");
+      hint.className = "docv2-source-hint";
+      hint.textContent = "Write a formula to see the preview.";
+      preview.replaceChildren(hint);
+      return;
+    }
+    renderBlockInto(preview, "mathBlock", nodeId, source);
   };
 
   const applyNode = (next: ProseMirrorNode): void => {
@@ -450,6 +515,40 @@ export const mathBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
     renderPreview();
     syncMode();
   };
+
+  const openSource = (initialKey?: string): boolean => {
+    if (!editor.isEditable) return false;
+    syncMode();
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    if (initialKey !== undefined && initialKey !== "") {
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      if (initialKey === "Backspace") {
+        if (end > 0) textarea.setRangeText("", Math.max(0, end - 1), end, "end");
+      } else {
+        const text = initialKey === "Enter" ? "\n" : initialKey;
+        textarea.setRangeText(text, start, end, "end");
+      }
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return true;
+  };
+  dom.docV2FocusSource = openSource;
+  dom.addEventListener("mousedown", (event) => {
+    if (!editor.isEditable) return;
+    if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
+    event.preventDefault();
+    openSource();
+  });
+  dom.addEventListener("click", (event) => {
+    if (!editor.isEditable) return;
+    if (event.target instanceof Element && event.target.closest("button, textarea") !== null) return;
+    window.setTimeout(() => {
+      if (!dom.isConnected || !editor.isEditable) return;
+      textarea.focus();
+    }, 0);
+  });
 
   textarea.addEventListener("input", () => {
     if (!editor.isEditable) return;
