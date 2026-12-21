@@ -417,16 +417,18 @@ export type DocV2SuggestionsProps = {
   documentSeq?: number;
   onNotice?: (message: string) => void;
   hideControl?: boolean;
+  onEntriesChange?: (entries: readonly DocV2SuggestionEntry[]) => void;
 };
 
 export type DocV2SuggestionsHandle = { open: () => void };
 
 export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2SuggestionsProps>(function DocV2Suggestions(
-  { artifactId, tabId, role, locked, currentUserId, documentSeq, onNotice, hideControl = false },
+  { artifactId, tabId, role, locked, currentUserId, documentSeq, onNotice, hideControl = false, onEntriesChange },
   ref,
 ) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [statusFilter, setStatusFilter] = useState<"open" | "all" | "accepted" | "rejected" | "withdrawn">("open");
   const [groupBy, setGroupBy] = useState<DocV2SuggestionGroupBy>("block");
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -439,6 +441,8 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
     queryKey: queryKeys.artifact.docV2Suggestions(artifactId, tabId, groupBy),
     queryFn: () => listDocV2Suggestions(artifactId, { tabId, groupBy }),
     staleTime: 0,
+    refetchInterval: 3000,
+    refetchOnWindowFocus: true,
   });
 
   const refresh = (): void => {
@@ -458,6 +462,33 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
 
   const answer = suggestionsQuery.data;
   const suggestions = answer?.ok === true ? answer.value.suggestions : [];
+  const suggestionsRef = useRef(suggestions);
+  suggestionsRef.current = suggestions;
+  const entriesSignature = suggestions
+    .map(
+      (entry) =>
+        `${entry.id}:${entry.status}:${entry.diverged}:${entry.proposed.map((preview) => preview.text ?? "").join("|")}`,
+    )
+    .join(";");
+  const closePanel = (): void => {
+    setOpen(false);
+    window.requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+
+  useEffect(() => {
+    onEntriesChange?.(suggestionsRef.current);
+  }, [entriesSignature, onEntriesChange]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      closePanel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   const allGroups = answer?.ok === true ? (answer.value.groups ?? []) : [];
   const openCount = suggestions.filter((entry) => entry.status === "open").length;
   const filtered = statusFilter === "all" ? suggestions : suggestions.filter((entry) => entry.status === statusFilter);
@@ -537,6 +568,7 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
       authorId: entry.author.authorId,
       currentUserId,
     });
+    const acceptAvailable = canDecide && !entry.diverged;
     return (
       <article
         key={entry.id}
@@ -571,6 +603,9 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
             <p role="alert" className="m-0 text-[11px] text-danger-text">
               Content changed since this suggestion was made.
             </p>
+            <p className="m-0 text-[11px] text-fg-muted">
+              Accept is unavailable while the text differs; reject or withdraw it instead.
+            </p>
             <p className="m-0">
               <span className="text-fg-muted">Current: </span>
               {previewText(entry.current)}
@@ -584,14 +619,16 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
           <div className="mt-1 flex flex-wrap gap-1">
             {canDecide ? (
               <>
-                <button
-                  type="button"
-                  className="rounded border border-line px-2 py-0.5 text-[11px] disabled:opacity-50"
-                  disabled={busyKey !== null}
-                  onClick={() => decideOne(entry, "accept")}
-                >
-                  Accept
-                </button>
+                {acceptAvailable ? (
+                  <button
+                    type="button"
+                    className="rounded border border-line px-2 py-0.5 text-[11px] disabled:opacity-50"
+                    disabled={busyKey !== null}
+                    onClick={() => decideOne(entry, "accept")}
+                  >
+                    Accept
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="rounded border border-line px-2 py-0.5 text-[11px] disabled:opacity-50"
@@ -624,10 +661,11 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
         <div role="group" aria-label="Suggestions" className="flex items-center gap-1 text-[12px]">
           <span className="font-medium">{openCount} open</span>
           <button
+            ref={triggerRef}
             type="button"
             className="rounded px-1.5 py-0.5 underline"
             aria-expanded={open}
-            onClick={() => setOpen((current) => !current)}
+            onClick={() => (open ? closePanel() : setOpen(true))}
           >
             {open ? "Hide suggestions" : "Show suggestions"}
           </button>
@@ -645,7 +683,7 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
               type="button"
               aria-label="Close suggestions"
               className="rounded border border-line px-2 py-1 text-[12px]"
-              onClick={() => setOpen(false)}
+              onClick={closePanel}
             >
               Close
             </button>
@@ -726,15 +764,17 @@ export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2Suggesti
                 </header>
                 {canDecide && group.openCount > 0 ? (
                   <div className="flex flex-wrap gap-1">
-                    <button
-                      type="button"
-                      aria-label={`Accept group ${group.label}`}
-                      className="rounded border border-line px-2 py-0.5 text-[11px] disabled:opacity-50"
-                      disabled={busyKey !== null}
-                      onClick={() => decideGroup(group, "accept")}
-                    >
-                      Accept group
-                    </button>
+                    {group.openSuggestionIds.some((id) => byId.get(id)?.diverged === true) ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Accept group ${group.label}`}
+                        className="rounded border border-line px-2 py-0.5 text-[11px] disabled:opacity-50"
+                        disabled={busyKey !== null}
+                        onClick={() => decideGroup(group, "accept")}
+                      >
+                        Accept group
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label={`Reject group ${group.label}`}

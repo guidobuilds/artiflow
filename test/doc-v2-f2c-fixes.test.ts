@@ -28,3 +28,57 @@ test("image dialog moves focus inside, traps Tab and closes on Escape", () => {
   assert.match(ui, /document\.addEventListener\("focusin", onFocusIn\)/);
   assert.match(ui, /tabIndex=\{-1\}/);
 });
+
+test("suggestion groups use readable text labels instead of internal node ids", async () => {
+  const { groupDocV2Suggestions } = await import("../packages/domain/src/doc-v2-suggestions.ts");
+  const groups = groupDocV2Suggestions(
+    [
+      {
+        id: "s1",
+        tabId: "main",
+        status: "open",
+        category: "text",
+        authorId: "u1",
+        authorKind: "person",
+        surface: "web",
+        authorName: "Ada",
+        intervention: null,
+        members: ["n_bb6f0000000000000000000000000000"],
+        sectionNodeId: "n_sec",
+        original: [
+          {
+            nodeId: "n_bb6f0000000000000000000000000000",
+            exists: true,
+            kind: "paragraph",
+            text: "Cantidad total del pedido",
+            guard: "g",
+          },
+        ],
+      },
+    ],
+    "block",
+  );
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0]?.label, "Block “Cantidad total del pedido”");
+  assert.equal(groups[0]?.label.includes("n_bb6f"), false);
+});
+
+test("suggestions refresh live, mark blocks, hide Accept when diverged and close with Escape returning focus", () => {
+  const panel = read("../apps/dashboard/src/doc-v2/doc-v2-suggestions.tsx");
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const marks = read("../apps/dashboard/src/doc-v2/doc-v2-suggestion-marks.ts");
+  const css = read("../apps/dashboard/src/styles/globals.css");
+  assert.match(panel, /refetchInterval: 3000/);
+  assert.match(panel, /refetchOnWindowFocus: true/);
+  assert.match(panel, /onEntriesChange\?\.\(suggestionsRef\.current\)/);
+  assert.match(panel, /const acceptAvailable = canDecide && !entry\.diverged/);
+  assert.match(panel, /Accept is unavailable while the text differs/);
+  assert.match(panel, /group\.openSuggestionIds\.some\(\(id\) => byId\.get\(id\)\?\.diverged === true\)/);
+  assert.match(panel, /event\.key !== "Escape"/);
+  assert.match(panel, /triggerRef\.current\?\.focus\(\)/);
+  assert.match(page, /createDocV2SuggestionMarksPlugin/);
+  assert.match(page, /onEntriesChange=\{setSuggestionEntries\}/);
+  assert.match(marks, /docv2-suggestion-mark/);
+  assert.match(marks, /docv2-suggestion-text/);
+  assert.match(css, /\.docv2-suggestion-text \{/);
+});

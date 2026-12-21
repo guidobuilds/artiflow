@@ -3905,6 +3905,26 @@ mark.viewer-comment-mark-resolved {
   right: calc(min(310px, 46vw) + 12px);
   max-width: calc(100vw - min(310px, 46vw) - 36px);
 }
+.docv2-source-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.docv2-suggestion-mark {
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.docv2-suggestion-mark.is-diverged {
+  border-left-color: var(--danger, #c0392b);
+}
+.docv2-suggestion-text {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  text-decoration: underline dotted;
+}
+.docv2-suggestion-text.is-diverged {
+  background: color-mix(in srgb, var(--danger, #c0392b) 18%, transparent);
+}
 
 @media (max-width: 900px) {
   .docv2-shell-header {

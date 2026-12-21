@@ -477,9 +477,25 @@ export const docV2SuggestionGroupKeyOf = (
   return `intervention:${suggestion.intervention ?? suggestion.id}`;
 };
 
+const GROUP_LABEL_SNIPPET_LIMIT = 36;
+
+const groupSnippetOf = (suggestion: DocV2SuggestionGroupInput): string => {
+  const text = suggestion.original
+    .map((preview) => (preview.exists ? (preview.text ?? "") : ""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text === "") return "";
+  const characters = Array.from(text);
+  return characters.length <= GROUP_LABEL_SNIPPET_LIMIT
+    ? text
+    : `${characters.slice(0, GROUP_LABEL_SNIPPET_LIMIT - 1).join("")}…`;
+};
+
 const groupLabelOf = (suggestion: DocV2SuggestionGroupInput, groupBy: DocV2SuggestionGroupBy): string => {
-  if (groupBy === "block") return `Block ${primaryMemberOf(suggestion) ?? "document"}`;
-  if (groupBy === "section") return `Section ${suggestion.sectionNodeId ?? "document"}`;
+  const snippet = groupSnippetOf(suggestion);
+  if (groupBy === "block") return snippet === "" ? "Empty block" : `Block “${snippet}”`;
+  if (groupBy === "section") return snippet === "" ? "Document section" : `Section “${snippet}”`;
   if (groupBy === "category") return `Category ${suggestion.category}`;
   if (groupBy === "author") {
     const name = suggestion.authorName ?? suggestion.authorId;

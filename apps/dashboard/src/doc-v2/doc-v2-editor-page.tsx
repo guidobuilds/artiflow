@@ -62,7 +62,13 @@ import {
 } from "./doc-v2-image-actions.ts";
 import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
 import { DocV2Comments, type DocV2CommentsHandle } from "./doc-v2-comments.tsx";
-import { DocV2Suggestions, type DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
+import { DocV2Suggestions } from "./doc-v2-suggestions.tsx";
+import type { DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
+import {
+  createDocV2SuggestionMarksPlugin,
+  DOC_V2_SUGGESTION_MARKS_KEY,
+  type DocV2SuggestionMarkEntry,
+} from "./doc-v2-suggestion-marks.ts";
 import { followDocumentLink } from "../components/editor/link-navigation.ts";
 import {
   blockPlainText,
@@ -679,6 +685,9 @@ export function DocV2EditorPage({
   const commentsRef = useRef<DocV2CommentsHandle | null>(null);
   const suggestionsRef = useRef<DocV2SuggestionsHandle | null>(null);
   const [commentsSummary, setCommentsSummary] = useState({ visible: false, openCount: 0, canWrite: false });
+  const [suggestionEntries, setSuggestionEntries] = useState<readonly DocV2SuggestionMarkEntry[]>([]);
+  const suggestionEntriesRef = useRef(suggestionEntries);
+  suggestionEntriesRef.current = suggestionEntries;
   const [slashState, setSlashStateState] = useState<SlashState | null>(null);
   const setSlashState = useCallback((next: SlashState | null): void => {
     slashStateRef.current = next;
@@ -913,6 +922,19 @@ export function DocV2EditorPage({
   const editor = useEditor(editorOptions);
   editorRef.current = editor;
   editorFocusRef.current = editor === null ? null : editor.view.dom;
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(createDocV2SuggestionMarksPlugin(() => suggestionEntriesRef.current));
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_SUGGESTION_MARKS_KEY);
+    };
+  }, [editor]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_SUGGESTION_MARKS_KEY, true));
+  }, [editor, suggestionEntries]);
   const presenceFollow = useDocV2PresenceFollow({
     targetId: activeReservationId,
     contentKey: liveSnapshot?.shareableSeq ?? 0,
@@ -2770,6 +2792,7 @@ export function DocV2EditorPage({
               documentSeq={coordinatorSnapshot.serverSeq}
               onNotice={setNotice}
               hideControl={compact}
+              onEntriesChange={setSuggestionEntries}
               ref={suggestionsRef}
             />
             <DocV2Comments
