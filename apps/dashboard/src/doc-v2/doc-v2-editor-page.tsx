@@ -101,6 +101,16 @@ import {
   tableCopyText,
   type TableActionId,
 } from "./doc-v2-table-actions.ts";
+import {
+  applyTableCellText,
+  applyTableColumnUpdate,
+  applyTablePaste,
+  findDocV2Table,
+  tableColumnIndexForCell,
+  tablePasteNotice,
+  type TableColumnPatch,
+} from "./doc-v2-table-data-actions.ts";
+import { DocV2TableDataPanel } from "./doc-v2-table-data-panel.tsx";
 import { changeBetween, DocV2LocalHistory, linkedHeadingTitle, type HistoryEntry } from "./doc-v2-history.ts";
 import { applyDocV2NodeIds } from "./doc-v2-editor-identities.ts";
 import { applyDocV2StatePatch } from "./doc-v2-editor-patch.ts";
@@ -599,6 +609,8 @@ export function DocV2EditorPage({
     tableKey: (event: KeyboardEvent) => boolean;
     tableClick: (event: MouseEvent) => void;
     tableContextMenu: (event: MouseEvent) => boolean;
+    tablePaste: (event: ClipboardEvent) => boolean;
+    tableTextInput: () => boolean;
   };
   const callbacksRef = useRef<EditorCallbacks>({
     onUpdate: () => {},
@@ -613,6 +625,8 @@ export function DocV2EditorPage({
     tableKey: () => false,
     tableClick: () => {},
     tableContextMenu: () => false,
+    tablePaste: () => false,
+    tableTextInput: () => false,
   });
 
   const [localState, setLocalState] = useState<DocV2State>(initialDocument.doc);
@@ -648,6 +662,7 @@ export function DocV2EditorPage({
     | null
   >(null);
   const [imageDialog, setImageDialog] = useState<{ afterId: string | null } | null>(null);
+  const [tablePanelOpen, setTablePanelOpen] = useState(false);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
@@ -798,6 +813,13 @@ export function DocV2EditorPage({
           if (targetNodeId !== "") callbacksRef.current.followRef(targetNodeId);
           return false;
         },
+        handlePaste: (_view: unknown, event: Event) => {
+          if (typeof ClipboardEvent !== "undefined" && event instanceof ClipboardEvent) {
+            return callbacksRef.current.tablePaste(event);
+          }
+          return false;
+        },
+        handleTextInput: () => callbacksRef.current.tableTextInput(),
         handleKeyDown: (
           view: {
             state: {
@@ -955,6 +977,7 @@ export function DocV2EditorPage({
     setTableMenu(null);
     setTableDialog(null);
     setImageDialog(null);
+    setTablePanelOpen(false);
     setSelectedBlocks([]);
     setSelectionAnchor(null);
   }, [readOnlyView, setSlashState]);
@@ -1628,9 +1651,30 @@ export function DocV2EditorPage({
     }
   };
 
+  const isFormulaCellContext = (context: TableCellContext): boolean => {
+    const table = findDocV2Table(localStateRef.current, context.tableId);
+    if (table === null) return false;
+    const columnIndex = tableColumnIndexForCell(localStateRef.current, context.cellId);
+    return columnIndex !== null && table.attrs.columns[columnIndex]?.type === "formula";
+  };
+
   callbacksRef.current.tableKey = (event: KeyboardEvent): boolean => {
     const currentEditor = editorRef.current;
     if (currentEditor === null || currentEditor.isDestroyed || !editableNowRef.current) return false;
+    const selectionContext = tableCellContextAtSelection(currentEditor);
+    if (
+      selectionContext !== null &&
+      isFormulaCellContext(selectionContext) &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      event.key !== "Tab" &&
+      event.key !== "Escape" &&
+      (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete" || event.key === "Enter")
+    ) {
+      event.preventDefault();
+      return true;
+    }
     const isMenuKey = (event.key === "F10" && event.shiftKey) || event.key === "ContextMenu";
     if (isMenuKey) {
       const context = tableCellContextAtSelection(currentEditor);
@@ -1657,6 +1701,39 @@ export function DocV2EditorPage({
       return moveTableSelection(currentEditor, event);
     }
     return false;
+  };
+
+  callbacksRef.current.tableTextInput = (): boolean => {
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed || !editableNowRef.current) return false;
+    const context = tableCellContextAtSelection(currentEditor);
+    return context !== null && isFormulaCellContext(context);
+  };
+
+  callbacksRef.current.tablePaste = (event: ClipboardEvent): boolean => {
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed || !editableNowRef.current) return false;
+    const context = tableCellContextAtSelection(currentEditor);
+    if (context === null) return false;
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+    if (text === "") return false;
+    const tabular = /\t|\r?\n/.test(text);
+    if (!tabular) {
+      if (isFormulaCellContext(context)) {
+        event.preventDefault();
+        return true;
+      }
+      return false;
+    }
+    event.preventDefault();
+    const preview = applyTablePaste(localStateRef.current, context.tableId, context.cellId, text);
+    if (!preview.ok) {
+      setNotice(`The table could not be pasted (${preview.reason}).`);
+      return true;
+    }
+    runAction((state) => applyTablePaste(state, context.tableId, context.cellId, text));
+    setNotice(tablePasteNotice(preview));
+    return true;
   };
 
   const selectBlock = (blockId: string, range: boolean, toggle: boolean): void => {
@@ -2452,6 +2529,53 @@ export function DocV2EditorPage({
     setHandleMenuOpen(true);
   };
 
+  const tableDataErrorText = (reason: string): string => {
+    const messages: Record<string, string> = {
+      invalid_formula: "The formula is not valid",
+      unknown_column: "The formula references an unknown column",
+      formula_cycle: "The formula cannot reference itself",
+      invalid_attribute: "The column settings are not valid",
+      selection_missing: "The table cell is no longer there",
+      merged_cells: "A table with merged cells cannot grow by pasting",
+      limit_exceeded: "The pasted block exceeds the table limits",
+      empty_clipboard: "The clipboard has no table data",
+    };
+    const message = messages[reason];
+    return message === undefined ? `The change could not be applied (${reason}).` : `${message} (${reason}).`;
+  };
+
+  const commitTableDataAction = (action: (state: DocV2State) => BlockActionResult): string | undefined => {
+    if (!editableNow) return disabledReason ?? "The table is not editable";
+    const preview = action(localStateRef.current);
+    if (!preview.ok) return tableDataErrorText(preview.reason);
+    runAction(action);
+    return undefined;
+  };
+
+  const panelTable = activeTableCell === null ? null : findDocV2Table(localState, activeTableCell.tableId);
+
+  const panelUpdateColumn = (columnIndex: number, patch: TableColumnPatch): string | undefined => {
+    if (activeTableCell === null) return undefined;
+    const tableId = activeTableCell.tableId;
+    return commitTableDataAction((state) => applyTableColumnUpdate(state, tableId, columnIndex, patch));
+  };
+
+  const panelUpdateCell = (cellId: string, text: string): string | undefined => {
+    if (activeTableCell === null) return undefined;
+    const tableId = activeTableCell.tableId;
+    return commitTableDataAction((state) => applyTableCellText(state, tableId, cellId, text));
+  };
+
+  const panelPaste = (cellId: string, text: string): string | undefined => {
+    if (activeTableCell === null || !editableNow) return "The table is not editable";
+    const tableId = activeTableCell.tableId;
+    const preview = applyTablePaste(localStateRef.current, tableId, cellId, text);
+    if (!preview.ok) return tableDataErrorText(preview.reason);
+    runAction((state) => applyTablePaste(state, tableId, cellId, text));
+    setNotice(tablePasteNotice(preview));
+    return undefined;
+  };
+
   return (
     <div className="docv2-editor-shell flex h-dvh w-full flex-col overflow-hidden bg-bg text-fg" data-doc-v2-editor="">
       <DocV2Header
@@ -2552,6 +2676,11 @@ export function DocV2EditorPage({
             tableCellActive={activeTableCell !== null}
             tableActionDisabled={tableActionDisabledFor}
             onTableAction={runToolbarTableAction}
+            tablePanelOpen={tablePanelOpen}
+            onToggleTableData={() => {
+              if (activeTableCell === null) return;
+              setTablePanelOpen((open) => !open);
+            }}
             returnFocus={editorFocusRef}
           />
           <button
@@ -2925,6 +3054,21 @@ export function DocV2EditorPage({
           onInsert={submitRichDialog}
           onCancel={() => {
             setRichDialog(null);
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+          }}
+        />
+      ) : null}
+      {tablePanelOpen && !readOnlyView && activeTableCell !== null && panelTable !== null ? (
+        <DocV2TableDataPanel
+          table={panelTable}
+          activeCellId={activeTableCell.cellId}
+          disabledReason={disabledReason}
+          onUpdateColumn={panelUpdateColumn}
+          onUpdateCell={panelUpdateCell}
+          onPaste={panelPaste}
+          onClose={() => {
+            setTablePanelOpen(false);
             const currentEditor = editorRef.current;
             if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
           }}

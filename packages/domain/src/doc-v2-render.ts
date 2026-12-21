@@ -4,6 +4,7 @@ import {
   validateDocV2State,
   type DocV2BlockNode,
   type DocV2Column,
+  type DocV2ColumnAggregate,
   type DocV2InlineNode,
   type DocV2Limits,
   type DocV2Mark,
@@ -13,6 +14,7 @@ import {
 import { docV2DateLabel } from "./doc-v2-rich.ts";
 import { buildDocV2TableGrid } from "./doc-v2-table-grid.ts";
 import { docV2IndexEntries, indexConfigOf } from "./doc-v2-navigation.ts";
+import { computeDocV2TableData } from "./doc-v2-table-data.ts";
 
 export const DOC_V2_READING_KIND = "doc-v2-reading";
 export const DOC_V2_READING_CLASS = "docv2";
@@ -51,6 +53,23 @@ export type DocV2ReadingColumn = {
   alignment: DocV2ReadingAlignment | null;
   formula: string | null;
   width: number | null;
+  aggregate?: DocV2ColumnAggregate | null;
+};
+
+export type DocV2ReadingTableCellData = {
+  columnKey: string;
+  computed: boolean;
+  display: string;
+  errorReason: string | null;
+  errorMessage: string | null;
+};
+
+export type DocV2ReadingTableAggregate = {
+  columnKey: string;
+  aggregate: DocV2ColumnAggregate;
+  display: string;
+  errorReason: string | null;
+  errorMessage: string | null;
 };
 
 export type DocV2ReadingTableCell = {
@@ -61,6 +80,7 @@ export type DocV2ReadingTableCell = {
   colSpan: number;
   alignment: DocV2ReadingAlignment | null;
   blocks: readonly DocV2ReadingBlock[];
+  data?: DocV2ReadingTableCellData;
 };
 
 export type DocV2ReadingTableRow = {
@@ -100,6 +120,7 @@ export type DocV2ReadingBlock =
       nodeId: string;
       columns: readonly DocV2ReadingColumn[];
       rows: readonly DocV2ReadingTableRow[];
+      totals?: readonly DocV2ReadingTableAggregate[];
     }
   | {
       kind: "image";
@@ -253,6 +274,9 @@ export const DOC_V2_READING_CSS = `.docv2 *{box-sizing:border-box}
 .docv2 .doc-specialized-source{margin:0}
 .docv2 hr{border:0;border-top:1px solid var(--line,GrayText);margin:2em 0}
 .docv2 .doc-table-wrap{overflow-x:auto}
+.docv2 .doc-table-cell-error{outline:1px solid var(--danger-text,DarkRed);outline-offset:-1px}
+.docv2 .doc-table-total{font-weight:600;background:var(--surface-2,transparent)}
+.docv2 .doc-table-total-label{margin-right:.35em}
 @media print{
 .docv2{width:auto;max-width:none;margin:0;color:black;background:white;font-size:11pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .docv2-page{padding:0;background:white;color:black}
@@ -473,25 +497,73 @@ const buildDocument = (state: DocV2State, options: DocV2ReadingBuildOptions): Do
         alignment: column.alignment ?? null,
         formula: column.formula,
         width: column.width ?? null,
+        aggregate: column.aggregate ?? null,
       }));
       const grid = buildDocV2TableGrid(node);
+      const tableData = computeDocV2TableData(node);
+      const dataCellOf = (rowIndex: number, columnIndex: number) => {
+        if (rowIndex < 1) return undefined;
+        const row = tableData.rows[rowIndex - 1];
+        return row?.cells.find((cell) => cell.columnIndex === columnIndex && cell.isOrigin);
+      };
       const rows: DocV2ReadingTableRow[] = node.content.map((row, rowIndex) => ({
         nodeId: register(row.attrs.nodeId),
         header: rowIndex === 0,
         cells: grid.cells
           .filter((entry) => entry.rowIndex === rowIndex)
           .sort((left, right) => left.columnIndex - right.columnIndex)
-          .map((entry) => ({
-            kind: entry.kind,
-            nodeId: register(entry.nodeId),
-            column: entry.columnIndex,
-            rowSpan: entry.rowSpan,
-            colSpan: entry.colSpan,
-            alignment: columns[entry.columnIndex]?.alignment ?? null,
-            blocks: entry.cell.content.map(blockOf),
-          })),
+          .map((entry) => {
+            const dataCell = dataCellOf(entry.rowIndex, entry.columnIndex);
+            const firstNodeId = entry.cell.content[0]?.attrs.nodeId;
+            const computedBlock: readonly DocV2ReadingBlock[] | null =
+              dataCell !== undefined && dataCell.computed
+                ? [
+                    {
+                      kind: "paragraph",
+                      nodeId: firstNodeId === undefined ? entry.nodeId : register(firstNodeId),
+                      inlines: dataCell.display === "" ? [] : [{ kind: "text", text: dataCell.display, marks: [] }],
+                    },
+                  ]
+                : null;
+            const blocks: readonly DocV2ReadingBlock[] = computedBlock ?? entry.cell.content.map(blockOf);
+            const cellData: DocV2ReadingTableCellData | undefined =
+              dataCell === undefined
+                ? undefined
+                : {
+                    columnKey: dataCell.columnKey,
+                    computed: dataCell.computed,
+                    display: dataCell.display,
+                    errorReason: dataCell.error?.reason ?? null,
+                    errorMessage: dataCell.error?.message ?? null,
+                  };
+            return {
+              kind: entry.kind,
+              nodeId: register(entry.nodeId),
+              column: entry.columnIndex,
+              rowSpan: entry.rowSpan,
+              colSpan: entry.colSpan,
+              alignment: columns[entry.columnIndex]?.alignment ?? null,
+              blocks,
+              ...(cellData === undefined ? {} : { data: cellData }),
+            };
+          }),
       }));
-      return { kind: "table", nodeId, columns, rows };
+      const totals: DocV2ReadingTableAggregate[] = tableData.totals
+        .filter((entry) => entry.aggregate !== "none")
+        .map((entry) => ({
+          columnKey: entry.columnKey,
+          aggregate: entry.aggregate,
+          display: entry.display,
+          errorReason: entry.error?.reason ?? null,
+          errorMessage: entry.error?.message ?? null,
+        }));
+      return {
+        kind: "table",
+        nodeId,
+        columns,
+        rows,
+        ...(totals.length === 0 ? {} : { totals }),
+      };
     }
     if (node.type === "image") {
       const attrs = node.attrs;
@@ -774,6 +846,14 @@ const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
       alignment === null ? "" : ` style="text-align:${alignment}"`;
     const headerRows = block.rows.filter((row) => row.header);
     const bodyRows = block.rows.filter((row) => !row.header);
+    const cellDataAttrs = (cell: DocV2ReadingTableCell): string => {
+      if (cell.data === undefined) return "";
+      if (cell.data.errorReason !== null) {
+        const kind = cell.data.computed ? "data-formula-error" : "data-cell-error";
+        return ` class="doc-table-cell-error" ${kind}="${escapeHtml(cell.data.errorReason)}" title="${escapeHtml(cell.data.errorMessage ?? "")}"`;
+      }
+      return cell.data.computed ? ' data-formula-cell="true"' : "";
+    };
     const renderRow = (row: DocV2ReadingTableRow, header: boolean): string => {
       const cells = row.cells
         .map((cell) => {
@@ -783,7 +863,8 @@ const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
             (cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : "") +
             (cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : "");
           const meta = tag === "th" ? columnMeta(cell.column) : alignAttr(cell.alignment);
-          return `<${tag}${nodeAttrs(cell.nodeId)}${spans}${scope}${meta}>${cell.blocks
+          const dataAttrs = header ? "" : cellDataAttrs(cell);
+          return `<${tag}${nodeAttrs(cell.nodeId)}${spans}${scope}${meta}${dataAttrs}>${cell.blocks
             .map((child) => renderBlock(child, ctx))
             .join("")}</${tag}>`;
         })
@@ -798,7 +879,29 @@ const renderBlock = (block: DocV2ReadingBlock, ctx: RenderContext): string => {
     const head =
       headerRows.length === 0 ? "" : `<thead>${headerRows.map((row) => renderRow(row, true)).join("")}</thead>`;
     const body = bodyRows.length === 0 ? "" : `<tbody>${bodyRows.map((row) => renderRow(row, false)).join("")}</tbody>`;
-    return `<div class="doc-table-wrap"><table${nodeAttrs(block.nodeId)} class="doc-table">${colgroup}${head}${body}</table></div>`;
+    const totals = block.totals ?? [];
+    const totalByColumn = new Map(totals.map((entry) => [entry.columnKey, entry]));
+    const totalCells = block.columns
+      .map((column, index) => {
+        const total = totalByColumn.get(column.key);
+        if (total === undefined) {
+          return index === 0
+            ? '<th scope="row" data-total-label="true"><span class="doc-table-total-label">Total</span></th>'
+            : "<td></td>";
+        }
+        const errorAttrs =
+          total.errorReason === null
+            ? ""
+            : ` class="doc-table-cell-error" data-aggregate-error="${escapeHtml(total.errorReason)}" title="${escapeHtml(total.errorMessage ?? "")}"`;
+        const meta = ` data-column-key="${escapeHtml(column.key)}" data-aggregate="${escapeHtml(total.aggregate)}"`;
+        if (index === 0) {
+          return `<th scope="row"${meta}${errorAttrs}><span class="doc-table-total-label">Total</span> <span data-aggregate-value="true">${escapeHtml(total.display)}</span></th>`;
+        }
+        return `<td${meta}${errorAttrs}><span data-aggregate-value="true">${escapeHtml(total.display)}</span></td>`;
+      })
+      .join("");
+    const foot = totals.length === 0 ? "" : `<tfoot><tr class="doc-table-total">${totalCells}</tr></tfoot>`;
+    return `<div class="doc-table-wrap"><table${nodeAttrs(block.nodeId)} class="doc-table">${colgroup}${head}${body}${foot}</table></div>`;
   }
   if (block.kind === "image") return renderImage(block, ctx);
   return `<hr${nodeAttrs(block.nodeId)}>`;

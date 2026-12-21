@@ -3971,3 +3971,178 @@ mark.viewer-comment-mark-resolved {
     transition: none;
   }
 }
+
+/* Doc v2 table data, calculations and paste */
+.docv2-cell-formula > *:not(.docv2-formula-value) {
+  display: none;
+}
+.docv2-formula-value {
+  display: inline-block;
+  min-width: 1ch;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.docv2-cell-error {
+  outline: 1px solid var(--danger-text);
+  outline-offset: -1px;
+}
+.docv2-table-panel {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 60;
+  display: flex;
+  width: min(560px, calc(100vw - 24px));
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  padding: 14px;
+  box-shadow: var(--shadow-pop);
+  color: var(--fg);
+}
+.docv2-table-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.docv2-table-panel-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.docv2-table-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.docv2-table-panel-section h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+.docv2-table-panel-columns {
+  display: grid;
+  gap: 8px;
+}
+.docv2-table-panel-column {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+}
+.docv2-table-panel-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.docv2-table-panel-field input,
+.docv2-table-panel-field select,
+.docv2-table-panel-field textarea {
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  padding: 5px 7px;
+  color: var(--fg);
+  font-size: 12px;
+}
+.docv2-table-panel-filters,
+.docv2-table-panel-sort {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.docv2-table-panel-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.docv2-table-panel-filter select,
+.docv2-table-panel-filter input {
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  padding: 5px 7px;
+  color: var(--fg);
+  font-size: 12px;
+}
+.docv2-table-panel-error,
+.docv2-table-panel-cell-error {
+  color: var(--danger-text);
+  font-size: 12px;
+}
+.docv2-table-panel-errors {
+  border: 1px solid var(--danger-text);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.docv2-table-panel-errors h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.docv2-table-panel-errors ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.docv2-table-panel-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.docv2-table-panel-grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.docv2-table-panel-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.docv2-table-panel-grid th,
+.docv2-table-panel-grid td {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+.docv2-table-panel-grid input[type="text"],
+.docv2-table-panel-grid input[type="date"] {
+  width: 100%;
+  min-width: 72px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 3px 5px;
+  color: var(--fg);
+  font-size: 12px;
+}
+.docv2-table-panel-grid tfoot th,
+.docv2-table-panel-grid tfoot td {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.docv2-table-total-label {
+  margin-right: 6px;
+}
+.docv2-table-panel-covered {
+  background: var(--surface-3);
+}

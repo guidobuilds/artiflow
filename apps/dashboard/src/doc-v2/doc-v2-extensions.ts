@@ -2,6 +2,7 @@ import { Extension, Mark, Node, mergeAttributes, type Editor } from "@tiptap/cor
 import { createParagraphNear, newlineInCode, splitBlock } from "@tiptap/pm/commands";
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
 import type { Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
+import { DocV2TableDataExtension } from "./doc-v2-table-decorations.ts";
 
 import {
   DOC_V2_CALLOUT_KINDS,
@@ -1254,5 +1255,6 @@ export const docV2EditorExtensions = (options: {
   DocV2Link,
   DocV2Formatting.configure({ link: options.link }),
   DocV2History.configure({ undo: options.undo, redo: options.redo }),
+  DocV2TableDataExtension,
   DocV2Keymap,
 ];
