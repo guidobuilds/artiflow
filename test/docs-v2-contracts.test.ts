@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { validateDocV2State } from "@artiflow/domain/doc-v2";
+import { DOC_V2_LIMITS, validateDocV2State } from "@artiflow/domain/doc-v2";
 import { renderDocV2PlainText } from "@artiflow/domain/doc-v2-export";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import {
@@ -212,7 +212,35 @@ test("the Docs v2 page and guides match the domain constants they describe", () 
   assert.ok(docsV2.includes(String(DOC_V2_MERMAID_MAX_DEPTH)));
   assert.ok(docsV2.includes(String(DOC_V2_MATH_MAX_BYTES).replace(/\B(?=(\d{3})+(?!\d))/g, ",")));
   assert.match(docsV2, /PNG, JPEG, WebP or GIF/);
-  assert.match(docsV2, /32 to 8,192 pixels/);
+  assert.match(docsV2, /1 to 8,192 pixels/);
+  assert.match(docsV2, /32 to 8,192/);
+  assert.ok(docsV2.includes(String(DOC_V2_LIMITS.maxImageWidth).replace(/\B(?=(\d{3})+(?!\d))/g, ",")));
+  const imageState = (width: number) => ({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "image",
+          attrs: {
+            nodeId: "n_00000000000000000000000000000001",
+            kind: "asset",
+            sha256: "a".repeat(64),
+            alt: "Alt",
+            caption: null,
+            width,
+            alignment: null,
+          },
+        },
+      ],
+    },
+  });
+  for (const width of [1, 32, DOC_V2_LIMITS.maxImageWidth])
+    assert.equal(validateDocV2State(imageState(width)).ok, true, `width ${width} is valid`);
+  for (const width of [0, DOC_V2_LIMITS.maxImageWidth + 1])
+    assert.equal(validateDocV2State(imageState(width)).ok, false, `width ${width} is refused`);
   for (const kind of ["flowchart", "sequenceDiagram"]) assert.ok(docsV2.includes(kind));
   for (const target of ["text", "line", "cell", "image", "block"])
     assert.ok(mcp.includes(`\`${target}\``), `MCP reference names doc-v2 target ${target}`);
@@ -240,6 +268,8 @@ test("the Docs v2 page and guides match the domain constants they describe", () 
   }
 
   assert.equal(mcp.includes("Input `{ artifactId, anchor, quotedText, body }`"), false);
+  assert.equal(/(?<!doc_v2_)quote_required/.test(mcp), false, "mcp-tools names only the real quote refusal");
+  assert.ok(mcp.includes("doc_v2_quote_required"));
   assert.equal(connectMcp.includes("It has **no** tool to list, search, share, publish or delete"), false);
   assert.ok(connectMcp.includes("`doc-v2`"));
   assert.ok(connectOpencode.includes("artiflow_document_v2_read"));
@@ -254,6 +284,13 @@ test("the Docs v2 page and guides match the domain constants they describe", () 
   const pluginReadme = read("../plugins/opencode/README.md");
   for (const tool of ["artiflow_document_v2_read", "artiflow_document_v2_apply"])
     assert.ok(pluginReadme.includes(tool), `plugin README names ${tool}`);
+  for (const skill of ["creating-artifacts", "using-artiflow"]) {
+    const pluginSkill = read(`../plugins/opencode/skills/${skill}/SKILL.md`);
+    assert.ok(pluginSkill.includes("artiflow_document_v2_read"));
+    assert.ok(pluginSkill.includes("artiflow_document_v2_apply"));
+    assert.equal(/history and suggestion tools/.test(pluginSkill), false, `${skill} does not promise history tools`);
+    assert.equal(/document_v2_history|document_v2_suggest/.test(pluginSkill), false);
+  }
 });
 
 test("the OpenAPI contract accepts the format 2 document wire shape and documents doc-v2 routes", () => {
