@@ -16,7 +16,8 @@ import type {
 } from "@artiflow/mcp-server/doc-v2-tools";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
-import { pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
+import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
+import { deliverableAsset } from "../routes/assets.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 
@@ -79,10 +80,26 @@ export function createArtifactTools(options: {
     ...(docV2Apply === undefined ? {} : { docV2Apply }),
     ...(docV2History === undefined ? {} : { docV2History }),
     ...(docV2Suggestions === undefined ? {} : { docV2Suggestions }),
-    documentPdf: async ({ text, title, docV2 }) => {
+    documentExportImages: async ({ userId, artifactId, digests }) => {
+      const images = new Map<string, string>();
+      if (database === undefined || store === undefined) return images;
+      for (const sha256 of digests) {
+        const asset = await deliverableAsset(database.db, { artifactId, sha256, userId });
+        if (asset === undefined) continue;
+        const read = await store.getAsset(asset.storageKey, sha256);
+        if (!read.ok) continue;
+        images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
+      }
+      return images;
+    },
+    documentPdf: async ({ text, title, docV2, resolveImage }) => {
       try {
         if (docV2 !== undefined) {
-          const { pdf } = await renderDocumentPdf(printer, { document: docV2, title });
+          const { pdf } = await renderDocumentPdf(printer, {
+            document: docV2,
+            title,
+            ...(resolveImage === undefined ? {} : { resolveImage }),
+          });
           return { ok: true as const, pdf };
         }
         const pdf = await renderDocumentExport({

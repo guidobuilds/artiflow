@@ -21,6 +21,7 @@ import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import { documentExportExtension, documentExportFormatSchema, documentExportMime } from "@artiflow/contracts/document";
 import {
+  docV2ImageDigests,
   renderDocV2Docx,
   renderDocV2ExportHtml,
   renderDocV2Markdown,
@@ -224,11 +225,27 @@ export type MarkdownDocumentInput = { text: string; revisionNumber: number; sha2
 
 export type MarkdownDocumentRender = (input: MarkdownDocumentInput) => string;
 
-export type DocumentPdfRenderInput = { text: string; title: string; docV2?: DocV2State };
+export type DocumentPdfImageResolver = (image: {
+  nodeId: string;
+  sha256: string;
+  alt: string;
+  caption: string | null;
+}) => { kind: "authorized"; src: string } | { kind: "unavailable" };
+export type DocumentPdfRenderInput = {
+  text: string;
+  title: string;
+  docV2?: DocV2State;
+  resolveImage?: DocumentPdfImageResolver;
+};
 export type DocumentPdfRenderOutcome =
   | { ok: true; pdf: Uint8Array }
   | { ok: false; error: "too_large" | "unavailable" | "validation"; reason: string; detail?: Record<string, unknown> };
 export type DocumentPdfRender = (input: DocumentPdfRenderInput) => Promise<DocumentPdfRenderOutcome>;
+export type DocumentExportImagesResolver = (input: {
+  userId: string;
+  artifactId: string;
+  digests: readonly string[];
+}) => Promise<ReadonlyMap<string, string>>;
 
 export type ArtifactToolOptions = {
   backend: McpBackend;
@@ -236,6 +253,7 @@ export type ArtifactToolOptions = {
   sceneDocument?: SceneDocumentRender;
   markdownDocument?: MarkdownDocumentRender;
   documentPdf?: DocumentPdfRender;
+  documentExportImages?: DocumentExportImagesResolver;
   viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
@@ -2043,9 +2061,30 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               : selectDocV2State(source.value.docV2, selection);
           if (!selected.ok) return refusal("validation", selected.reason, { artifactId });
           const doc = selected.value;
+          const images = new Map<string, string>();
+          if ((format === "pdf" || format === "html") && options.documentExportImages !== undefined) {
+            const digests = [...docV2ImageDigests(doc)];
+            if (digests.length > 0) {
+              const resolved = await options.documentExportImages({
+                userId: access.userId,
+                artifactId,
+                digests,
+              });
+              for (const [sha256, src] of resolved) images.set(sha256, src);
+            }
+          }
+          const resolveImage: DocumentPdfImageResolver = (image) => {
+            const src = images.get(image.sha256);
+            return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+          };
           if (format === "pdf") {
             if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
-            const rendered = await options.documentPdf({ text: source.value.text, title, docV2: doc });
+            const rendered = await options.documentPdf({
+              text: source.value.text,
+              title,
+              docV2: doc,
+              resolveImage,
+            });
             if (!rendered.ok)
               return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
             bytes = rendered.pdf;
@@ -2056,7 +2095,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           } else if (format === "docx") {
             bytes = await renderDocV2Docx(doc, { tabId: tabId ?? "main" });
           } else {
-            const rendered = renderDocV2ExportHtml(doc, { title, tabId: tabId ?? "main" });
+            const rendered = renderDocV2ExportHtml(doc, { title, tabId: tabId ?? "main", resolveImage });
             if (!rendered.ok) return refusal("validation", rendered.reason, { artifactId });
             bytes = new TextEncoder().encode(rendered.html);
           }

@@ -141,7 +141,7 @@ export function createManualArtifactsApp(options: ManualArtifactsOptions): Hono 
       ...(filename === undefined ? {} : { filename }),
     });
     if (!imported.ok) {
-      const status = imported.error.reason === "too_large" ? 413 : imported.error.reason === "doc_invalid" ? 500 : 400;
+      const status = imported.error.reason === "too_large" ? 413 : 400;
       return c.json({ error: imported.error.reason, ...imported.error }, status);
     }
     const stem =

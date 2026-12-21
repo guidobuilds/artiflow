@@ -172,6 +172,9 @@ test("import refuses deferred DOCX/PDF, limits, malformed CSV and unsafe titles"
   const longTitle = await request({ filename: "a.txt", text: "hola", title: "x".repeat(201) });
   assert.equal(longTitle.status, 400);
   assert.equal((longTitle.body as Record<string, unknown>).error, "title_too_long");
+  const invalidDoc = await request({ filename: "a.md", text: "# Title ![alt](https://example.com/a.png)" });
+  assert.equal(invalidDoc.status, 400, "an unrepresentable imported document is a client error");
+  assert.equal((invalidDoc.body as Record<string, unknown>).error, "doc_invalid");
   const invalid = await request({ filename: "a.bin", text: "hola" });
   assert.equal(invalid.status, 400);
   assert.equal((invalid.body as Record<string, unknown>).error, "import_format_required");

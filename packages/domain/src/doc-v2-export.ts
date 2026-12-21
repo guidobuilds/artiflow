@@ -68,6 +68,21 @@ const stripPendingNode = (node: PendingNode): PendingNode => {
   return copy;
 };
 
+export const docV2ImageDigests = (state: DocV2State): ReadonlySet<string> => {
+  const used = new Set<string>();
+  const walk = (node: unknown): void => {
+    if (typeof node !== "object" || node === null) return;
+    const record = node as { type?: unknown; attrs?: unknown; content?: unknown };
+    if (record.type === "image" && typeof record.attrs === "object" && record.attrs !== null) {
+      const sha256 = (record.attrs as { sha256?: unknown }).sha256;
+      if (typeof sha256 === "string") used.add(sha256);
+    }
+    if (Array.isArray(record.content)) for (const child of record.content) walk(child);
+  };
+  walk(state.doc);
+  return used;
+};
+
 export function exportableDocV2State(state: DocV2State, limits?: Partial<DocV2Limits>): DocV2State {
   const root = state.doc as PendingNode;
   const stripped = stripPendingNode({ ...root, type: "doc", attrs: { schemaVersion: 1 } });
