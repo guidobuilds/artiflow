@@ -39,7 +39,10 @@ export it by block, which is how existing documents, imports and legacy revision
 `creating-artifacts` and topic `progressive` say; other calls that return a link do not ask you to
 open it.
 Comments are read and written with the comment tools. Which tool takes what, and what it refuses, is in
-the `howto` topics.
+the `howto` topics. A Docs v2 format 2 draft is read and changed with `document_v2_read` and
+`document_v2_apply` after reading `howto` topic `structured-docs`; its history and suggestion tools
+serve the same tree, while a format 1 legacy Markdown draft keeps the document tools and Markdown
+remains the exchange projection.
 
 **Rename — never re-upload.** A title changes in one call without a new revision, so renaming never
 rewrites the bytes the person already saw.

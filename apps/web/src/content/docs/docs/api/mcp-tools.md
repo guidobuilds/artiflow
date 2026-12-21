@@ -507,22 +507,40 @@ Note the kind: a stale pointer on this tool is `concurrent_edit`, while a stale 
 
 ## Comments
 
-Comments attach to the **current revision of a Markdown document you own**. They never create a
-document revision, and the writing tools refuse with `wrong_kind` on HTML artifacts.
+Comments attach to an owned artifact without creating a revision, and the writing tools refuse with
+`wrong_kind` on an artifact whose kind does not accept comments. Reading needs `artifacts:read` and
+writing needs `artifacts:write`; the owner, an editor and a commenter can comment, reply and resolve,
+and a reader can read threads but never write. Mentions and assignments never grant access.
 
-For Markdown an anchor is `{ startLine, startCol, endLine, endCol }`: 1-indexed lines and UTF-16
-code-unit columns, end-exclusive. `quotedText` must equal that slice of the current source exactly,
-which is why a stale selection is refused rather than silently re-anchored. An HTML page accepts
-`element` and `page-point` anchors, a canvas accepts `board-point`, `artboard-point` and
-`interior-point`, and a deck accepts `slide-point` and `artboard-point` for an HTML slide; an
-`interior-point` names the frame, the element path, its tag, its content digest and a point inside the
-element box. The tag and digest are the identity: a unique digest elsewhere is
-a move, the same tag on the path with another digest marks the thread as changed, and a different tag
-on the path with no matching digest resolves the thread as disappeared.
+Anchors are discriminated by `kind`. For a legacy Markdown draft (format 1) an anchor is
+`text-range` or `block`; a Docs v2 draft (format 2) uses `doc-v2`; an HTML page accepts `element` and
+`page-point`; a canvas accepts `board-point`, `artboard-point` and `interior-point`; and a deck accepts
+`slide-point` and `artboard-point` for an HTML slide. A legacy `text-range` is
+`{ startLine, startCol, endLine, endCol, quotedText }`: 1-indexed lines and UTF-16 code-unit columns,
+end-exclusive, and `quotedText` must equal that slice of the current source exactly, which is why a
+stale selection is refused rather than silently re-anchored. An `interior-point` names the frame, the
+element path, its tag, its content digest and a point inside the element box. The tag and digest are
+the identity: a unique digest elsewhere is a move, the same tag on the path with another digest marks
+the thread as changed, and a different tag on the path with no matching digest resolves the thread as
+disappeared.
+
+The `doc-v2` anchor used by Docs v2 comments is
+`{ kind: "doc-v2", tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText }`, and the
+shared anchor schema accepts it on comment routes. `targetKind` is `text` (UTF-16 code-unit offsets
+`start` and `end` into a text block, with `quotedText` equal to that slice), `line` (a 1-indexed line
+of a `codeBlock`, `mermaidBlock` or `mathBlock` source with optional `start` and `end` inside the
+line), `cell` (a `tableCell` or `tableHeader`), `image` (an `image` node with an optional `region` of
+normalized `x`, `y`, `width` and `height` between 0 and 1) or `block` (any node; an empty quote is
+filled from the node when the anchor is resolved). A comment belongs to a tab; the dashboard and HTTP
+comment routes validate the anchor against the live tab, keep it attached through edits, and keep the
+quote and thread on a deleted target so it can be relinked. A reply carries no anchor and inherits its
+root's.
 
 ### `artifact_list_comments`
 
-Input `{ artifactId }`. Returns `{ comments: [...] }`, one object per root comment:
+Input `{ artifactId, tabId? }`. On a Markdown artifact, `tabId` narrows the roots to one tab and
+defaults to `main`; a non-Markdown artifact refuses a `tabId` with `unknown_tab` /
+`document_has_no_tabs`. Returns `{ comments: [...] }`, one object per root comment:
 
 ```json
 {
@@ -530,8 +548,16 @@ Input `{ artifactId }`. Returns `{ comments: [...] }`, one object per root comme
     {
       "id": "…",
       "parentId": null,
+      "tabId": "main",
       "authorId": "…",
-      "anchor": { "startLine": 3, "startCol": 1, "endLine": 3, "endCol": 18 },
+      "anchor": {
+        "kind": "text-range",
+        "startLine": 3,
+        "startCol": 1,
+        "endLine": 3,
+        "endCol": 18,
+        "quotedText": "## Release notes"
+      },
       "quotedText": "## Release notes",
       "body": "Add the version number here.",
       "resolvedAt": null,
@@ -542,23 +568,27 @@ Input `{ artifactId }`. Returns `{ comments: [...] }`, one object per root comme
 }
 ```
 
-Roots come first, each with its replies nested under `replies`. A reply uses exactly the same fields,
-sets `parentId` to its root's id, inherits the root's `anchor` and `quotedText`, and never nests
-further, so its own `replies` is always empty. `resolvedAt` is an ISO timestamp or `null`.
+Roots come first, each with its replies nested under `replies`. A reply uses the same fields, sets
+`parentId` to its root's id, inherits the root's `anchor` and `quotedText`, and never nests further,
+so its own `replies` is always empty. `resolvedAt` is an ISO timestamp or `null`. A Markdown root
+carries its `tabId`; a scene root also carries `orphaned` when its node left the scene.
 
 ### `artifact_add_comment`
 
-Input `{ artifactId, anchor, quotedText, body }`, returns `{ id }`.
+Input `{ artifactId, anchor, body, tabId? }`, returns `{ id }`. The quote lives inside the anchor as
+`quotedText`, never as a separate top-level field. `tabId` defaults to `main` on a Markdown artifact
+and is refused on other kinds.
 
-| Rule   | Value                                                                     |
-| ------ | ------------------------------------------------------------------------- |
-| `body` | non-blank, at most 4000 Unicode characters                                |
-| quote  | non-empty, at most 2000 Unicode characters, must match the current source |
-| anchor | safe integers ≥ 1 inside the document; on one line, a non-empty selection |
+| Rule   | Value                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------ |
+| `body` | non-blank, at most 4000 Unicode characters                                                 |
+| quote  | non-empty, at most 2000 Unicode characters, must match the current source                  |
+| anchor | legacy Markdown: safe integers ≥ 1 inside the document; on one line, a non-empty selection |
 
 Refusals: `validation` with `body_required`, `quote_required` or `invalid_anchor`; `too_large` with
 `comment_body_exceeds_cap` / `comment_quote_exceeds_cap` and `{ maxCharacters }`; `anchor_mismatch`
-when the quote no longer matches; `not_found`, `gone` and `wrong_kind` for the document itself.
+when the quote no longer matches; `unsupported_anchor_kind` when the artifact kind does not accept the
+anchor; `not_found`, `gone` and `wrong_kind` for the document itself.
 
 ### `artifact_reply_comment`
 
@@ -621,9 +651,11 @@ web session route, not this read-scoped tool.
 
 ## Document tools
 
-The sixteen document tools read and edit a **Markdown document** in place instead of resending it. They
-work on the document's draft, so an agent can change one paragraph of a long document for the cost of
-that paragraph.
+The sixteen **legacy document tools** read and edit a format 1 Markdown document in place instead of
+resending it. They work on the format 1 draft and block index (`b_` ids), so an agent can change one
+paragraph of a long document for the cost of that paragraph. The eight Docs v2 tools in the next
+section address a format 2 structured draft (`n_` ids); neither family converts a draft silently, and
+Markdown is the exchange projection both sides can produce.
 
 Four values tie the family together:
 
@@ -1285,11 +1317,29 @@ refuses with `wrong_kind`, and a foreign artifact with `not_found`.
 
 ## Docs v2 tools
 
-`document_v2_read` and `document_v2_apply` are the structured Docs v2 surface. They address a format 2
-document draft, while format 1 drafts and revisions keep the v1 document tools above. Passing a v1 draft
-answers `validation` / `version_mismatch` with `expectedFormatVersion: 2` and `actualFormatVersion: 1`,
-and an unknown format version answers `validation` / `unsupported_document_version` with its
-`formatVersion`; nothing degrades to Markdown.
+The eight Docs v2 tools address a format 2 structured draft, while format 1 drafts and revisions keep
+the v1 document tools above. Passing a v1 draft answers `validation` / `version_mismatch` with
+`expectedFormatVersion: 2` and `actualFormatVersion: 1`, and an unknown format version answers
+`validation` / `unsupported_document_version` with its `formatVersion`; nothing degrades to Markdown.
+The artifact kind stays `markdown`; format 2 stores `{ formatVersion: 2, kind: "doc", doc }`.
+
+### Docs v2 content model
+
+A Docs v2 draft is a tabbed tree of typed blocks with a stable `nodeId` on every node (`n_` plus 32
+hex digits): paragraphs, headings 1 to 6, blockquotes, callouts (`info`, `warning`, `error`, `success`,
+`note`, `custom`), toggles, bullet and ordered lists, task lists, code blocks, Mermaid diagram blocks,
+math blocks, tables with typed columns (`text`, `number`, `checkbox`, `date`, `select`, `formula` and
+formula aggregates `sum`, `count`, `avg`, `min`, `max`), image nodes that name an authorized asset by
+SHA-256, dividers and inserted indexes. Inline nodes are text with marks (`bold`, `italic`, `underline`,
+`strike`, `highlight`, `subscript`, `superscript`, `code`, `link`), `mathInline`, `internalRef`, `date`,
+`mention`, `localSelect` and `hardBreak`. Table formulas support `[key]` references, unary `+` and
+`-`, binary `+`, `-`, `*`, `/`, parentheses, and `SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `ROUND` and
+`ABS`; Mermaid supports flowchart and sequence diagrams; math accepts the bounded LaTeX subset the
+renderer supports. Limits live in `DOC_V2_LIMITS` and are listed under [Limits](#limits).
+[The Docs v2 page](/docs/artifacts/docs-v2/) describes the block model, formula grammar, diagram and
+math support, image rules and permissions for people; `packages/domain/src/doc-v2.ts` owns the schema.
+
+### `document_v2_read` and `document_v2_apply`
 
 `document_v2_read` is read-only and accepts `artifactId`, optional `tabId`, `mode` (`outline` by default,
 `nodes` or `markdown`), `section`, `nodeIds`, `range`, `offset`, `limit`, `includeGuards` (default `true`),
@@ -1305,7 +1355,17 @@ or a section or top-level block range; losses are never hidden. Unknown ids answ
 `node_not_found`; an unknown section answers `not_found` / `unknown_section` with the `headings` list.
 Every reply carries `formatVersion: 2`, `schemaVersion: 1`, `seq`, `digest` and `versionState`.
 
-```json
+```json title="document_v2_read"
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "tabId": "main",
+  "mode": "nodes",
+  "section": "Budget",
+  "includeGuards": true
+}
+```
+
+```json title="document_v2_apply"
 {
   "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
   "baseSeq": 7,
@@ -1339,7 +1399,11 @@ writes nothing; a stale `baseSeq` answers `concurrent_edit`
 with `currentSeq`. Repeating the same key with the same payload answers `replayed: true` without
 advancing sequences; a different payload answers `request_payload_mismatch`. The compact reply carries
 `tabs` with `tabId`, `seq` and `digest`, `affectedTabIds`, `appliedOps`, `documentDigest`, `replayed` and
-`losses`.
+`losses`. A caller that wants an example of replacing prose or table cells reads the current nodes
+first and addresses them by `nodeId`; `replace_markdown` accepts GFM and reports every construct it
+cannot represent in `losses`.
+
+### `document_v2_history`, `document_v2_version_create` and `document_v2_restore`
 
 `document_v2_history` lists automatic and named versions, published revisions and block protection
 changes with actor and channel. Filters narrow by `kind` (`named`, `automatic` or `protection`), `tabId`,
@@ -1363,6 +1427,79 @@ the shared room authority that serializes writers per artifact, persists once th
 persistence contract and broadcasts the new draft state to open authenticated web clients. The server
 wires that authorized room transport by default; when a deployment omits it, `document_v2_apply` and
 `document_v2_restore` refuse with `unavailable` / `doc_v2_write_transport_required` and write nothing.
+
+### `document_v2_suggest`, `document_v2_suggestions` and `document_v2_decide`
+
+A Docs v2 suggestion stores guarded granular operations beside the draft without changing the text
+or its sequence. The three tools share one model; the dashboard editor uses the same HTTP routes for
+Suggesting mode and grouped review.
+
+`document_v2_suggest` accepts `artifactId`, optional `tabId` (default `main`), optional `baseSeq`, `ops`
+(1 to 50 Doc v2 operations, each stored with subtree guards against the current draft; `restore_state`
+is refused with `suggestion_operation_not_allowed` and unknown operations with `unknown_operation`),
+and optional `intervention` (1 to 200 characters labeling one agent run). It returns the stored
+suggestion with `id`, `artifactId`, `tabId`, `status` (`open` when stored), `category` (`text`,
+`attributes`, `structure`, `table` or `mixed`), `intervention`, `author` (`authorId`, `authorKind`,
+`surface`, `authorName`), `createdAt`, `baseSeq`, `baseDigest`, `asOf`, `members`, `sectionNodeId`,
+`operations`, `original`, `proposed`, `current` and `diverged`. Previews are
+`{ nodeId, exists, kind, text }` for the nodes the proposal touches. The actor comes from the
+authenticated credential: the owner, an editor and a commenter can create suggestions, and a reader
+refuses with `artifact_forbidden`.
+
+```json title="document_v2_suggest"
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "tabId": "main",
+  "baseSeq": 7,
+  "intervention": "budget-review-1",
+  "ops": [
+    {
+      "op": "replace_range",
+      "target": { "nodeId": "n_00000000000000000000000000000002" },
+      "start": 0,
+      "end": 8,
+      "content": [{ "type": "text", "text": "Revised " }]
+    }
+  ]
+}
+```
+
+`document_v2_suggestions` accepts `artifactId`, optional `tabId` (default `main`), optional `status`
+(`open`, `accepted`, `rejected` or `withdrawn`) and optional `groupBy` (`block`, `section`, `category`,
+`author` or `intervention`). It returns `{ artifactId, tabId, suggestions }`, plus `groups` when
+`groupBy` is set. Each group carries `groupBy`, `groupKey`, `label`, `suggestionIds`,
+`openSuggestionIds`, `count` and `openCount`. A suggestion entry includes the previews, the current
+text when it exists, the `diverged` flag, the author and the decision fields when decided.
+
+`document_v2_decide` decides one suggestion with `suggestionId`, or one whole group with both
+`groupBy` and `groupKey` (never both forms at once), with `verdict` `accept`, `reject` or `withdraw`.
+Optional `tabId` defaults to the suggestion's tab, `idempotencyKey` (1 to 160 characters) makes a
+decision replayable, `expectedSeq` guards an accept against a newer draft, and `asOf` refuses a stale
+proposal with `concurrent_edit` / `stale_suggestion` and `currentAsOf`. The owner and an editor can
+accept or reject; a commenter can withdraw only a suggestion they authored, and another author
+refuses with `artifact_forbidden` / `suggestion_author_required`. Accepting applies the stored
+guarded operations atomically as the actor and through the authorized room transport, returns
+`applied` (`requestKey`, `seq`, `tabs`, `affectedTabIds`, `documentDigest`, `appliedOps`) and the
+decided `suggestions` entries; `reject` and `withdraw` change only the decision state and return
+`applied: null`. `replayed: true` marks a repeated key with the same payload, a different payload
+answers `invalid_operation` / `request_payload_mismatch`, a closed suggestion answers `validation` / `suggestion_is_not_open`, an unknown id answers `not_found` / `suggestion_not_found` or `group_not_found`,
+and a proposal whose target changed answers `invalid_operation` / `suggestion_diverged` with the
+original, proposed and current previews. When a block is protected, an accept from a channel that
+cannot edit it refuses with `invalid_operation` / `block_protected`. Without an authorized write
+transport an accept refuses with `unavailable` / `doc_v2_write_transport_required`.
+
+```json title="document_v2_decide"
+{
+  "artifactId": "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11",
+  "tabId": "main",
+  "groupBy": "intervention",
+  "groupKey": "intervention:budget-review-1",
+  "verdict": "accept",
+  "idempotencyKey": "budget-review-accept-1",
+  "expectedSeq": 7,
+  "asOf": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+}
+```
 
 With `ARTIFLOW_DOC_V2_NEW_DOCS=1`, a new Doc created through `artifact_generation_start` (or
 `POST /api/artifacts/generation`) is a format 2 tree with an early canonical link, its title heading and
@@ -1780,7 +1917,7 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | `concurrent_commit`        | the compare-and-set pointer moved (`artifact_write`, `artifact_commit`)                               |
 | `concurrent_edit`          | the revision pointer or draft sequence moved (`artifact_edit_lines`, `document_apply`, `scene_apply`) |
 | `expectation_mismatch`     | an `expect` guard did not match the live lines                                                        |
-| `invalid_operation`        | a document or scene operation was refused; `opIndex` names it                                         |
+| `invalid_operation`        | a document, Docs v2 or scene operation was refused; `opIndex` or the reason names it                  |
 | `invalid_scene`            | the stored canvas bytes are not a valid scene; `path` names the failure                               |
 | `unknown_block`            | a `blockId` the document does not hold, with `deleted` and `nearest`                                  |
 | `unknown_frame`            | a frame id the scene does not hold                                                                    |
@@ -1814,6 +1951,13 @@ not a canonical UUID is `invalid_artifact_id`, and a missing, foreign or deleted
 | Changes per `document_diff` reply         | 200                                                                          |
 | Operations per `document_apply` call      | 50                                                                           |
 | One `document_v2_read` window             | 50 entries or blocks, and 65,536 bytes (262,144 bytes of projected Markdown) |
+| Docs v2 document                          | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes                |
+| One Docs v2 table                         | 500 rows, 32 columns, 64 tables per document                                 |
+| One Docs v2 formula                       | 512 characters, 128 tokens, 32 nested levels                                 |
+| One Docs v2 code or Mermaid source        | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8         |
+| One Docs v2 math source                   | 8,192 bytes, 32 nested levels, 512 nodes                                     |
+| Docs v2 images                            | 256 per document, each asset 2,097,152 bytes, width 32 to 8,192 pixels       |
+| Operations per Docs v2 apply or suggest   | 50                                                                           |
 | Operations per `document_suggest` call    | 50                                                                           |
 | Document snapshot                         | every 100 pending operations or ten minutes; `document_publish` forces one   |
 | Scene revision                            | one per `scene_apply` batch, published when the batch applies                |

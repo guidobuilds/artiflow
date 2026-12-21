@@ -375,30 +375,45 @@ consequences worth planning around:
 
 ## What the agent can do
 
-The MCP server exposes artifact creation and reading, Markdown line editing, and comments with
-generic anchors. It has **no** tool to list, search, share, publish or delete artifacts: those are
-dashboard actions, so an agent cannot widen access on its own.
+The MCP server exposes artifact creation and reading, legacy Markdown line and block editing, the
+structured Docs v2 read and edit tools (`document_v2_read`, `document_v2_apply`), Docs v2 history,
+versions, restore and suggestions, and comments with generic anchors. It has **no** tool to list,
+search, share or delete artifacts: those are dashboard actions, so an agent cannot widen access on its
+own. `document_publish` and Docs v2 `Publish` freeze a revision of the draft but never share it or
+change access; sharing stays in the dashboard. The [MCP tool reference](/docs/api/mcp-tools/) lists
+every tool, its scope and its payload.
 
 ## Comments
 
-`artifact_list_comments` returns the roots of a document with their ordered replies. Each comment
-reports its author as `{ id, name, image }` and never an email address.
+`artifact_list_comments` accepts `{ artifactId, tabId? }` and returns the roots of a document with
+their ordered replies; a Markdown root carries its `tabId` and a scene root an `orphaned` flag when
+its node left the scene. Each comment reports its author as `{ id, name, image }` and never an email
+address. `artifact_add_comment` accepts `{ artifactId, anchor, body, tabId? }`: the quote is the
+anchor's `quotedText`, not a separate top-level field. Comments never create a document revision;
+the owner, editors and commenters can write comments and a reader cannot.
 
 `artifact_add_comment` adds a root at a discriminated anchor:
 
-| Kind             | Anchor                                                                                         | Document |
-| ---------------- | ---------------------------------------------------------------------------------------------- | -------- |
-| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive           | Markdown |
-| `block`          | `{kind, blockId, offset, quotedText}`, where `offset` is 0-indexed inside that block's content | Markdown |
-| `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                   | HTML     |
-| `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                                 | HTML     |
-| `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard  | Canvas   |
+| Kind             | Anchor                                                                                         | Document        |
+| ---------------- | ---------------------------------------------------------------------------------------------- | --------------- |
+| `text-range`     | `{kind, startLine, startCol, endLine, endCol, quotedText}`, 1-indexed, end-exclusive           | Legacy Markdown |
+| `block`          | `{kind, blockId, offset, quotedText}`, where `offset` is 0-indexed inside that block's content | Legacy Markdown |
+| `doc-v2`         | `{kind, tabId, nodeId, targetKind, start?, end?, line?, region?, quotedText}`                  | Docs v2         |
+| `element`        | `{kind, selector, point:{x,y} in 0–1, textHint (≤120 chars), viewportWidth}`                   | HTML            |
+| `page-point`     | `{kind, x in 0–1, y in pixels, viewportWidth}`                                                 | HTML            |
+| `interior-point` | `{kind, frameId, nodeId, tag, digest, point:{x,y} in 0–1}`, an element inside a live artboard  | Canvas          |
+
+The `doc-v2` `targetKind` is `text` (UTF-16 offsets `start` and `end` into a text block), `line` (a
+1-indexed line of a code, Mermaid or math source with optional offsets), `cell` (a table cell),
+`image` (an image node with an optional normalized `region`) or `block` (any node). The dashboard and
+HTTP comment routes validate that anchor against the live tab, keep it attached through edits and
+relink it when the target disappears.
 
 A `text-range` quote must match the current source exactly, or the call refuses with
 `anchor_mismatch`; a `block` anchor is refused with `unknown_block` when the current draft does not
 hold that block or its quote is not at `offset`; `element` and `page-point` anchors are validated for shape only and positioned by
-the client. An anchor the document kind does not accept refuses with `validation`
-(`unsupported_anchor_kind`). A root without an anchor is refused, and replies carry no anchor at all.
+the client. An anchor the document kind does not accept refuses with `unsupported_anchor_kind`. A
+root without an anchor is refused, and replies carry no anchor at all.
 
 An interior-point thread follows its element inside a live artboard through its tag and content
 digest: a unique digest elsewhere is a move, the same tag on the path with another digest is a content
@@ -412,8 +427,9 @@ only and record who resolved the thread. Comments never create document revision
 ## Sign-in and tokens
 
 - The first call that needs access opens your instance's consent page in a browser.
-- Approving it grants the client the scopes it asked for: `artifacts:write` to publish,
-  `artifacts:read` to read artifacts and Markdown source back.
+- Approving it grants the client the scopes it asked for: `artifacts:write` to publish and edit,
+  `artifacts:read` to read artifacts and source back, and `comments:write` when the client asks to
+  write comments.
 - The token lives in the client's credential store; it is not your browser session and not a secret you
   paste into a configuration file. A missing, expired or refused token answers `401` with a
   `WWW-Authenticate` challenge, and the client repeats discovery and sign-in.

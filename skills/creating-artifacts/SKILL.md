@@ -33,7 +33,7 @@ so the person can ask for it instead, and say which one you opened.
 | Page            | `artifacts`                                                                                                       |
 | Design (canvas) | `progressive` and `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components |
 | Deck            | `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components                   |
-| Document        | `progressive` and `documents`; add `comments` before touching a thread                                            |
+| Document        | `progressive` and `documents`; add `structured-docs` for a Docs v2 draft and `comments` before touching a thread  |
 
 ## Opening the new progressive link
 
@@ -77,7 +77,10 @@ creating or changing a Design or a deck, and it carries the steps from the first
    content and the person's edits alone, and omit withdrawn reservations without recreating them.
 4. Existing documents, imports and legacy revisions are edited outside the flow: outline the
    document, guard block edits with the hash or revision you read, publish what changed, and read the
-   outline when you need to find a block again.
+   outline when you need to find a block again. A Docs v2 format 2 draft is read and changed with
+   `document_v2_read` and `document_v2_apply` after reading `howto` topic `structured-docs`; its
+   history and suggestion tools address the same tree, and Markdown is the exchange projection. A
+   format 1 legacy draft keeps the tools above; neither format converts silently.
 5. Change existing text by block or by line, never by re-uploading the whole document: guarded block
    operations for structure and content, or `artifact_get_markdown` and `artifact_edit_lines` for a
    line patch.<!-- harness:mcp-only --> Before changing an existing document, call `artifact_edit_announce` with the target you are about to touch: `insert-block` (with `afterBlockId` when known) or `replace-block` (with `blockId`). The person then sees the Agent cursor and the blinking spot inside the document before the batch lands; the announcement expires after thirty seconds and clears when the batch applies. The one-line chat message accompanies that visual announcement and never replaces it.<!-- /harness -->
@@ -128,8 +131,8 @@ Creating a new Doc or Design already shows the person the Agent cursor and a sub
 ## Where the rest lives
 
 - The contract — payload shapes, fields, caps, refusals, what every reply carries and the viewer's
-  sandbox — is in the `howto` topics `artifacts`, `documents`, `scenes`, `progressive`,
-  `artboard-editing`, `design-system`, `comments` and `replies`. A refusal names its own guide: read `howto` topic
+  sandbox — is in the `howto` topics `artifacts`, `documents`, `structured-docs`, `scenes`,
+  `progressive`, `artboard-editing`, `design-system`, `comments` and `replies`. A refusal names its own guide: read `howto` topic
   `refusal.<code>` for that code before you send the call again. A host with no skill installed reads
   topic `workflow` first and gets this flow.
 - What the platform itself can and cannot do (sharing, links, dashboard, auth) is in
