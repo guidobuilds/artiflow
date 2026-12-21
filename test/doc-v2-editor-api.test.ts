@@ -56,6 +56,26 @@ test("Doc v2 new-document activation is off by default and accepts only 0 or 1",
   );
 });
 
+test("Docs v2 automatic history retention limit defaults to 100 and accepts only a bounded positive integer", () => {
+  assert.equal(loadConfig(validConfigEnv()).docV2HistoryAutomaticLimit, 100);
+  assert.equal(
+    loadConfig({ ...validConfigEnv(), ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT: "7" }).docV2HistoryAutomaticLimit,
+    7,
+  );
+  assert.equal(
+    loadConfig({ ...validConfigEnv(), ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT: "5000" }).docV2HistoryAutomaticLimit,
+    5000,
+  );
+  for (const invalid of ["0", "-1", "abc", "5001", "1.5"]) {
+    assert.throws(
+      () => loadConfig({ ...validConfigEnv(), ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT: invalid }),
+      (error: unknown) =>
+        error instanceof ConfigError && error.message.includes("ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT"),
+      invalid,
+    );
+  }
+});
+
 test("manual creation uses the v2 writer only for markdown when provided and keeps v1 otherwise", async () => {
   const calls: { v1: ManualArtifactWriteInput[]; v2: { ownerId: string; title: string }[] } = { v1: [], v2: [] };
   const v1Writer = async (input: ManualArtifactWriteInput): Promise<ManualArtifactWriteResult> => {

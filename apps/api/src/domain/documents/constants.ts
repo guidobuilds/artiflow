@@ -8,3 +8,6 @@ export const DOCUMENT_V2_VERSION_NAME_MAX_CHARS = 120;
 export const DOCUMENT_V2_VERSION_KINDS = ["automatic", "named"] as const;
 export const DOCUMENT_V2_VERSION_ACTIONS = ["edit", "restore", "named"] as const;
 export const DOCUMENT_V2_PROTECTION_ACTIONS = ["protect", "unprotect"] as const;
+export const DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT = 100;
+export const DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN = 1;
+export const DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX = 5000;

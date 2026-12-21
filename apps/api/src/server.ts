@@ -62,7 +62,11 @@ const access = await holder.snapshot();
 const rooms = createRooms({
   store: drizzleDocumentStore(database),
   artifactStore: store,
-  docV2Persistence: wrapDocV2PersistenceMetadata(postgresDocV2Store(database)),
+  docV2Persistence: wrapDocV2PersistenceMetadata(
+    postgresDocV2Store(database, {
+      automaticVersionLimit: config.docV2HistoryAutomaticLimit,
+    }),
+  ),
 });
 const app = createApiApp({ config, database, store, auth: holder, docV2Rooms: rooms });
 

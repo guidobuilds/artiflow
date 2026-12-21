@@ -1,26 +1,45 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_DRIZZLE = fileURLToPath(new URL("../../drizzle", import.meta.url));
 const HISTORY_SQL = readFileSync(new URL("../fixtures/docs-v2/history-migration.sql", import.meta.url), "utf8");
-export const HISTORY_MIGRATION_TAG = "0042_docs_v2_history";
+const HISTORY_TAG_BASE = "docs_v2_history_fixture";
 
-export function stageHistoryMigrations(): string {
+type JournalEntry = { idx: number; version: string; when: number; tag: string; breakpoints: boolean };
+
+const hasHistoryTablesMigration = (folder: string, entries: readonly JournalEntry[]): boolean =>
+  entries.some((entry) => {
+    const sqlPath = join(folder, `${entry.tag}.sql`);
+    if (!existsSync(sqlPath)) return false;
+    const sql = readFileSync(sqlPath, "utf8");
+    return (
+      sql.includes('CREATE TABLE "documentV2Versions"') && sql.includes('CREATE TABLE "documentV2ProtectionEvents"')
+    );
+  });
+
+const freeFixtureTag = (entries: readonly JournalEntry[]): string => {
+  const tags = new Set(entries.map((entry) => entry.tag));
+  if (!tags.has(HISTORY_TAG_BASE)) return HISTORY_TAG_BASE;
+  let suffix = 2;
+  while (tags.has(`${HISTORY_TAG_BASE}_${suffix}`)) suffix += 1;
+  return `${HISTORY_TAG_BASE}_${suffix}`;
+};
+
+export function stageHistoryMigrations(sourceDrizzle: string = REPO_DRIZZLE): string {
   const folder = mkdtempSync(join(tmpdir(), "artiflow-d7-migrations-"));
-  cpSync(REPO_DRIZZLE, folder, { recursive: true });
+  cpSync(sourceDrizzle, folder, { recursive: true });
   const journalPath = join(folder, "meta", "_journal.json");
-  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
-    entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[];
-  };
-  if (!journal.entries.some((entry) => entry.tag === HISTORY_MIGRATION_TAG)) {
-    writeFileSync(join(folder, `${HISTORY_MIGRATION_TAG}.sql`), HISTORY_SQL);
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: JournalEntry[] };
+  if (!hasHistoryTablesMigration(folder, journal.entries)) {
+    const tag = freeFixtureTag(journal.entries);
+    writeFileSync(join(folder, `${tag}.sql`), HISTORY_SQL);
     journal.entries.push({
       idx: journal.entries.length,
       version: "7",
       when: 1797810000000,
-      tag: HISTORY_MIGRATION_TAG,
+      tag,
       breakpoints: true,
     });
     writeFileSync(journalPath, JSON.stringify(journal));

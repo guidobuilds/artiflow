@@ -166,7 +166,9 @@ export function createApiApp({
     isAccountActive: (userId: string) => accountIsActive(databaseView.db, userId),
   };
 
-  const docV2PersistenceStore = postgresDocV2Store(databaseView);
+  const docV2PersistenceStore = postgresDocV2Store(databaseView, {
+    automaticVersionLimit: config.docV2HistoryAutomaticLimit,
+  });
   const docV2PersistenceDocuments = drizzleDocumentStore(databaseView);
   const applyExternalDocV2 =
     docV2Rooms === undefined
@@ -211,6 +213,7 @@ export function createApiApp({
       store,
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      docV2Store: docV2PersistenceStore,
       docV2History: webDocV2History,
     }),
   );
@@ -401,6 +404,7 @@ export function createApiApp({
       store,
       publicOrigin: config.publicOrigin,
       principal: true,
+      docV2Store: docV2PersistenceStore,
       docV2History: apiDocV2History,
     }),
   );

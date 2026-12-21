@@ -51,6 +51,15 @@ The Docs v2 history has no visual comparison. Agents use `document_v2_history`,
 `document_v2_version_create` and `document_v2_restore` for the same versions, filters, granular
 restores and idempotent replays.
 
+Automatic Docs v2 versions are retained per document: the newest 100 automatic versions are kept by
+default (`ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT`, `1` to `5000`), ordered newest first by creation
+time with the version id as a deterministic tie-breaker. Named versions always stay, and an automatic
+version referenced by `restoredFromVersionId` of a kept version also stays so restore provenance is not
+broken. Retention runs atomically with each edit and named version save; the oldest unreferenced
+automatic versions are removed, so they can no longer be restored and answer `version_not_found`.
+Pruning never changes draft content, permissions, block protections, protection history or published
+revisions.
+
 ### Restore a Page
 
 1. Open the Page in the viewer and choose the version button in the top bar to show **Version

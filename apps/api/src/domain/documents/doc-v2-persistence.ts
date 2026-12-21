@@ -208,6 +208,17 @@ export type DocV2PublishedRevisionDetail = DocV2PublishedRevisionRow & {
   blockIndex?: unknown;
 };
 
+export type DocV2HistoryPruneInput = {
+  artifactId: string;
+  limit?: number;
+};
+
+export type DocV2HistoryPruneResult = {
+  deletedVersionIds: string[];
+  deletedRows: number;
+  keptAutomaticVersionIds: string[];
+};
+
 export type DocV2NamedVersionCommitOutcome =
   | { status: "created"; rows: DocV2VersionRow[] }
   | { status: "not_found"; reason?: string }
@@ -288,6 +299,7 @@ export type DocV2PersistenceStore = {
     actor: DocV2Actor;
     now: Date;
   }): Promise<DocV2NamedVersionCommitOutcome>;
+  pruneDocV2History?(input: DocV2HistoryPruneInput): Promise<DocV2HistoryPruneResult>;
   listDocV2ProtectionEvents?(input: { artifactId: string; limit?: number }): Promise<DocV2ProtectionEventRow[]>;
   listDocV2PublishedRevisions?(input: { artifactId: string }): Promise<DocV2PublishedRevisionRow[]>;
   getDocV2PublishedRevision?(input: {

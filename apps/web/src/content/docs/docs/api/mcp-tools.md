@@ -1292,7 +1292,12 @@ changing content or sequence. `document_v2_restore` restores a named, automatic 
 `block` or `cell` scope as a new automatic version, keeps anchors on surviving content, never restores
 old permissions or expired block protections, preserves compatible later edits outside the scope and
 replays the same `idempotencyKey` without writing again. A protected agent edit refuses with
-`invalid_operation` / `block_protected`; there is no visual comparison.
+`invalid_operation` / `block_protected`; there is no visual comparison. Automatic Docs v2 versions are
+retained per document up to `ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT` (default `100`), newest first by
+creation time with version id tie-breaking; named versions and automatic versions referenced by a kept
+version's `restoredFromVersionId` are preserved, and pruned automatic versions answer
+`not_found` / `version_not_found` without touching content, permissions, protections or published
+revisions.
 
 Writes use the scopes of the authenticated credential (`artifacts:write` for writes and replays,
 `artifacts:read` for reads and the write-side draft read), never client authorship, and run only through
