@@ -103,7 +103,9 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   );
   const ui = read(UI);
   assert.match(ui, /showLabel/);
-  assert.match(ui, /label="Document menu"/);
+  assert.match(ui, /label={`Menu: \$\{title\}`}/);
+  assert.match(ui, /narrow && compactMenu !== undefined/);
+  assert.match(ui, /doc-title-menu/);
   assert.match(ui, /compactMenu/);
   assert.match(ui, /useTouchInput/);
   const page = read(PAGE);

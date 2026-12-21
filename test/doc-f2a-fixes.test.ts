@@ -98,6 +98,7 @@ test("editor locks index blocks, keeps the mobile panel closed and warns when le
   assert.match(page, /event\.preventDefault\(\)/);
   assert.match(page, /useState\(\(\) => !compact\)/);
   assert.match(ui, /max-width: 900px/);
-  assert.match(ui, /label="Document menu"/);
+  assert.match(ui, /label={`Menu: \$\{title\}`}/);
+  assert.match(ui, /narrow && compactMenu !== undefined/);
   assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.doc-editor-content table \{[\s\S]*overflow-x: auto;/);
 });

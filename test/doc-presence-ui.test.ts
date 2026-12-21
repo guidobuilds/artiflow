@@ -17,6 +17,9 @@ test("Docs presence UI is isolated, names people, saving and the MCP session sep
   assert.match(ui, /Save: \{saveLabel\}/);
   assert.match(ui, /No MCP session/);
   assert.match(ui, /"Stop following" : "Follow"/);
+  assert.match(ui, /className="doc-presence-layer"/);
+  assert.match(ui, /doc-presence-group doc-agent-pill/);
+  assert.match(ui, /sr-only/);
   assert.equal(ui.includes(".focus("), false);
   assert.match(ui, /followManual\(followState\.current\)\.state/);
   assert.match(ui, /MANUAL_KEYS_IGNORED/);
@@ -26,6 +29,8 @@ test("Docs presence UI is isolated, names people, saving and the MCP session sep
 test("Docs page mounts the presence bar minimally, guards permissions and keeps mapped selection on remote edits", () => {
   const page = read(PAGE);
   assert.match(page, /<DocPresenceBar/);
+  assert.match(page, /useDocPeoplePresence\(/);
+  assert.match(page, /people=\{canEdit && !embed && !localPermissionLost \? headerPeople : undefined\}/);
   assert.match(page, /\{canEdit && !embed && !localPermissionLost \? \(/);
   assert.match(page, /const activeReservationId = docPresenceTargetId\(liveSnapshot\);/);
   assert.match(page, /patchEditorToState\(next, \{ preserveMappedSelection: true \}\);/);
