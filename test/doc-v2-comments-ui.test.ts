@@ -301,6 +301,8 @@ test("the doc-v2 editor mounts the isolated comments module with the expected us
   const ui = read("../apps/dashboard/src/doc-v2/doc-v2-editor-ui.tsx");
   assert.match(page, /import \{ DocV2Comments \} from "\.\/doc-v2-comments\.tsx"/);
   assert.match(page, /<DocV2Comments/);
+  assert.match(page, /commentLocked=\{localPermissionLost \|\| embed\}/);
+  assert.equal(page.includes("initialDocument.readOnly === true"), false);
   assert.match(page, /state=\{localState\}/);
   assert.match(component, /aria-label="Comments panel"/);
   assert.match(component, /aria-label="New comment"/);

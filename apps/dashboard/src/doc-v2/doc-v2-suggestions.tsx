@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
@@ -416,17 +416,15 @@ export type DocV2SuggestionsProps = {
   currentUserId: string | null;
   documentSeq?: number;
   onNotice?: (message: string) => void;
+  hideControl?: boolean;
 };
 
-export function DocV2Suggestions({
-  artifactId,
-  tabId,
-  role,
-  locked,
-  currentUserId,
-  documentSeq,
-  onNotice,
-}: DocV2SuggestionsProps) {
+export type DocV2SuggestionsHandle = { open: () => void };
+
+export const DocV2Suggestions = forwardRef<DocV2SuggestionsHandle, DocV2SuggestionsProps>(function DocV2Suggestions(
+  { artifactId, tabId, role, locked, currentUserId, documentSeq, onNotice, hideControl = false },
+  ref,
+) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<"open" | "all" | "accepted" | "rejected" | "withdrawn">("open");
@@ -434,6 +432,8 @@ export function DocV2Suggestions({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [decisionError, setDecisionError] = useState("");
   const lastDocumentSeq = useRef<number | null>(null);
+
+  useImperativeHandle(ref, () => ({ open: () => setOpen(true) }));
 
   const suggestionsQuery = useQuery({
     queryKey: queryKeys.artifact.docV2Suggestions(artifactId, tabId, groupBy),
@@ -620,17 +620,19 @@ export function DocV2Suggestions({
 
   return (
     <>
-      <div role="group" aria-label="Suggestions" className="flex items-center gap-1 text-[12px]">
-        <span className="font-medium">{openCount} open</span>
-        <button
-          type="button"
-          className="rounded px-1.5 py-0.5 underline"
-          aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
-        >
-          {open ? "Hide suggestions" : "Show suggestions"}
-        </button>
-      </div>
+      {hideControl ? null : (
+        <div role="group" aria-label="Suggestions" className="flex items-center gap-1 text-[12px]">
+          <span className="font-medium">{openCount} open</span>
+          <button
+            type="button"
+            className="rounded px-1.5 py-0.5 underline"
+            aria-expanded={open}
+            onClick={() => setOpen((current) => !current)}
+          >
+            {open ? "Hide suggestions" : "Show suggestions"}
+          </button>
+        </div>
+      )}
       {open ? (
         <aside
           aria-label="Suggestions panel"
@@ -757,4 +759,4 @@ export function DocV2Suggestions({
       ) : null}
     </>
   );
-}
+});

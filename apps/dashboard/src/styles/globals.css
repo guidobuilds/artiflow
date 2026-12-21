@@ -3906,12 +3906,35 @@ mark.viewer-comment-mark-resolved {
   max-width: calc(100vw - min(310px, 46vw) - 36px);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .docv2-shell-header {
     gap: 6px;
     padding-left: 8px;
     padding-right: 8px;
   }
+  .docv2-header-actions {
+    gap: 4px;
+  }
+  .docv2-role-badge {
+    display: none;
+  }
+  .docv2-status-group {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .docv2-editor-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .docv2-editor-content th,
+  .docv2-editor-content td {
+    min-width: 110px;
+  }
+}
+
+@media (max-width: 640px) {
   .docv2-stage {
     padding-left: 68px;
     padding-right: 12px;
@@ -3919,15 +3942,8 @@ mark.viewer-comment-mark-resolved {
   .docv2-gutter {
     left: 4px;
   }
-  .docv2-role-badge {
-    display: none;
-  }
   .docv2-status-group {
-    gap: 4px;
-    padding: 5px 6px;
-  }
-  .docv2-status-label {
-    display: none;
+    padding: 4px 5px;
   }
   .docv2-mode-desktop {
     display: none;
