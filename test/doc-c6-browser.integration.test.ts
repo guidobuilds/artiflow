@@ -42,7 +42,9 @@ declare const document: {
     textContent: string | null;
     getAttribute(name: string): string | null;
   }>;
+  activeElement: { getAttribute(name: string): string | null } | null;
 };
+declare const window: { getSelection: () => { toString: () => string } | null };
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -346,7 +348,13 @@ test(
         await formattingMenuItem(page, "Highlight");
         await formattingMenuItem(page, "Subscript");
         await formattingMenuItem(page, "Superscript");
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Document content",
+          null,
+          { timeout: 5000 },
+        );
         await page.keyboard.press("ArrowRight");
+        await page.waitForFunction(() => (window.getSelection()?.toString() ?? "") === "", null, { timeout: 5000 });
         await page.waitForFunction(
           () =>
             document.querySelectorAll(".doc-editor-content u").length >= 1 &&
@@ -375,6 +383,7 @@ test(
         await mentionDialog.getByRole("button", { name: "Insert mention" }).click();
         await page.waitForSelector('.doc-mention input[aria-label="Mention name"]', { timeout: 5000 });
         assert.equal(await page.locator(".doc-mention").getAttribute("data-mention-user-id"), mentioned.userId);
+        await waitSaved(page);
         await page.locator('.doc-mention input[aria-label="Mention name"]').fill("María López");
 
         await insertMenuItem(page, "Local select");
@@ -415,6 +424,7 @@ test(
         await calloutDialog.getByRole("button", { name: "Insert callout" }).click();
         const callout = page.locator(".doc-callout").first();
         await callout.waitFor({ state: "visible", timeout: 5000 });
+        await waitSaved(page);
         await callout.locator('input[aria-label="Callout title"]').fill("Aviso editado");
         await callout.locator('select[aria-label="Callout type"]').selectOption("error");
         await callout.locator(".doc-callout-body p").click();
@@ -428,6 +438,7 @@ test(
         await toggleDialog.getByRole("button", { name: "Insert toggle" }).click();
         const toggle = page.locator(".doc-toggle").first();
         await toggle.waitFor({ state: "visible", timeout: 5000 });
+        await waitSaved(page);
         await toggle.locator('input[aria-label="Toggle title"]').fill("Detalles editados");
         await toggle.locator(".doc-toggle-content p").click();
         await page.keyboard.type("Contenido desplegable");
