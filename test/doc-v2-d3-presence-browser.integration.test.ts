@@ -329,9 +329,11 @@ const readSelection = (page: Page) =>
     };
   });
 
+const END_OF_LINE_KEY = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
+
 const selectLastWord = async (page: Page, nodeId: string, word: string): Promise<void> => {
   await page.locator(`.docv2-editor-content [data-node-id="${nodeId}"]`).first().click();
-  await page.keyboard.press("End");
+  await page.keyboard.press(END_OF_LINE_KEY);
   await page.keyboard.down("Shift");
   for (let index = 0; index < word.length; index += 1) await page.keyboard.press("ArrowLeft");
   await page.keyboard.up("Shift");
