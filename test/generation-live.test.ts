@@ -13,7 +13,7 @@ import {
   type GenerationLiveSnapshot,
 } from "../apps/dashboard/src/generation-live.ts";
 import { buildGenerationLiveSnapshot, readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import { type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
+import { readGeneration, updateGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
 import { NOW, OWNER, createWorld } from "./generation-fakes.ts";
 
@@ -353,5 +353,20 @@ test("generation live refuses malformed shareables and obsolete-kind sessions wi
     tabId: "main",
   });
   assert.equal(obsolete.ok, false);
-  if (!obsolete.ok) assert.deepEqual([obsolete.kind, obsolete.reason], ["error", "generation_shareable_unavailable"]);
+  if (!obsolete.ok) assert.deepEqual([obsolete.kind, obsolete.reason], ["not_found", "generation_not_found"]);
+
+  const read = await readGeneration(world.ports as GenerationPorts, {
+    ownerId: OWNER,
+    target: { artifactId: "artifact-obsolete", tabId: "main" },
+  });
+  assert.equal(read.ok, false);
+  if (!read.ok) assert.deepEqual([read.kind, read.reason], ["not_found", "generation_not_found"]);
+  const cancelled = await updateGeneration(world.ports as GenerationPorts, {
+    ownerId: OWNER,
+    target: { artifactId: "artifact-obsolete", tabId: "main" },
+    mutation: { kind: "cancel" },
+  });
+  assert.equal(cancelled.ok, false);
+  if (!cancelled.ok) assert.deepEqual([cancelled.kind, cancelled.reason], ["not_found", "generation_not_found"]);
+  assert.equal(world.store.sessions.get("obsolete")?.status, "active", "the legacy row is never mutated");
 });

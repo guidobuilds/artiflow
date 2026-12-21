@@ -56,10 +56,12 @@ test("the migration keeps old rows inert and enforces the cut only on new writes
   assert.equal(/UPDATE "artifactEditAnnouncements" SET "kind"/.test(sql), false, "old announcements stay inert");
   assert.ok(
     sql.includes(
-      'ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in (\'html\', \'doc\', \'canvas\', \'deck\')) NOT VALID;',
+      'ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in (\'html\', \'doc\', \'canvas\', \'deck\', \'markdown\')) NOT VALID;',
     ),
-    "new artifact writes admit only the registry kinds while old rows stay valid",
+    "the check keeps historical markdown rows valid while the write guard closes new ones",
   );
+  assert.ok(sql.includes('CREATE TRIGGER "artifacts_kind_write_guard"'));
+  assert.ok(sql.includes('CREATE TRIGGER "artifactComments_anchor_kind_write_guard"'));
   assert.ok(
     sql.includes(
       'ADD CONSTRAINT "generationSessions_kind_check" CHECK ("kind" in (\'doc\', \'canvas\')) NOT VALID;',

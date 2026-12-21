@@ -9,6 +9,7 @@ import {
   editAnnouncementTargetIsBlock,
   generationFailure,
   generationOk,
+  isGenerationKind,
   normalizeGenerationTabId,
   parseEditAnnouncementTarget,
   type EditAnnouncementRecord,
@@ -130,6 +131,7 @@ export async function readActiveEditAnnouncement(
     tabId: input.tabId,
   });
   if (record === null) return null;
+  if (!isGenerationKind(record.kind)) return null;
   if (record.expiresAt.getTime() <= input.now.getTime()) {
     await store.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId: input.tabId });
     return null;

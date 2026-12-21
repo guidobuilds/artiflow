@@ -12,6 +12,7 @@ import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
 import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
+import { createDocIndexBlock } from "@artiflow/domain/doc-navigation";
 import { createDisposableBucket, disposeBucket, newDisposableBucketName } from "./helpers/disposable-bucket.ts";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
@@ -117,7 +118,7 @@ const insertComment = async (artifactId: string, tabId: string | null, body: str
     authorId: owner.userId,
     parentId: null,
     tabId,
-    anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 1, quotedText: "x" },
+    anchor: { kind: "doc", tabId: tabId ?? "main", nodeId: node(999), targetKind: "block", quotedText: "x" },
     body,
   });
 };
@@ -905,5 +906,280 @@ test(
     const livePage = await read(`/share/${live.token}`);
     assert.equal(livePage.status, 200);
     assert.equal(livePage.text.includes("Design renamed"), true, "the live Design follows the rename");
+  },
+);
+
+test(
+  "a multi-tab TOC and cross-tab references stay inside authorized tabs across view, snapshot, pinned and export",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const mainHeading = node(310);
+    const mainRefSame = node(311);
+    const mainRefCross = node(312);
+    const mainRefEmpty = node(313);
+    const mainRefSameParagraph = node(316);
+    const mainRefCrossParagraph = node(317);
+    const mainRefEmptyParagraph = node(318);
+    const notesHeading = node(320);
+    const notesTarget = node(321);
+    const liveHeading = node(330);
+    const liveTarget = node(331);
+    const indexBlock = createDocIndexBlock({
+      nodeId: node(314),
+      config: { levels: [1, 2], scope: "document" },
+      entries: [
+        { nodeId: mainHeading, level: 1, title: "Main section", tabId: "main" },
+        { nodeId: notesHeading, level: 1, title: "SECRET-NOTAS-TITLE", tabId: "notas" },
+      ],
+      mintNodeId: (() => {
+        let next = 400;
+        return () => node(next++);
+      })(),
+    });
+    const mainState = stateOf([
+      heading(mainHeading, 1, "Main section"),
+      indexBlock,
+      paragraph(node(315), [textNode("Main body paragraph.")]),
+      paragraph(mainRefSameParagraph, [ref(mainRefSame, mainHeading, "Jump main")]),
+      paragraph(mainRefCrossParagraph, [ref(mainRefCross, notesTarget, "Notas cross ref")]),
+      paragraph(mainRefEmptyParagraph, [ref(mainRefEmpty, notesTarget, "")]),
+    ]);
+    const notesState = stateOf([
+      heading(notesHeading, 1, "SECRET-NOTAS-TITLE"),
+      paragraph(notesTarget, [textNode("SECRET-NOTAS-BODY")]),
+    ]);
+    const mainRevision = await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "TOC delivery",
+      state: mainState,
+      position: 0,
+    });
+    const notesRevision = await insertV2Revision({
+      artifactId,
+      tabId: "notas",
+      title: "Notas TOC",
+      state: notesState,
+      position: 1,
+    });
+    await seedV2Draft(artifactId, "main", mainState);
+    await seedV2Draft(artifactId, "notas", notesState);
+    await database.pool.query(
+      `insert into "generationSessions" ("id","artifactId","ownerId","tabId","kind","status","activity","currentIntent","plan","progressSeq","shareableSeq","shareable")
+       values ($1,$2,$3,'main','doc','active','working',null,'[]'::jsonb,1,1,$4::jsonb)`,
+      [randomUUID(), artifactId, owner.userId, JSON.stringify({ formatVersion: 2, doc: mainState.doc })],
+    );
+
+    const restricted = await createLink(artifactId, { tabs: ["main"], downloads: true });
+    const restrictedPage = await read(`/share/${restricted.token}`);
+    assert.equal(restrictedPage.status, 200);
+    assert.equal(restrictedPage.text.includes("Main section"), true);
+    assert.equal(restrictedPage.text.includes("SECRET-NOTAS-TITLE"), false, "restricted TOC hides the other tab title");
+    assert.equal(restrictedPage.text.includes("SECRET-NOTAS-BODY"), false);
+    assert.equal(restrictedPage.text.includes(notesHeading), false, "restricted TOC hides the other tab node");
+    assert.equal(restrictedPage.text.includes(notesTarget), false, "restricted references hide the other tab target");
+    assert.equal(restrictedPage.text.includes('data-ref-state="out-of-scope"'), true);
+    assert.equal(restrictedPage.text.includes("Jump main"), true);
+
+    const restrictedSnapshot = await read(`/api/share/${restricted.token}/generation`);
+    assert.equal(restrictedSnapshot.status, 200, restrictedSnapshot.text);
+    const restrictedSnapshotText = JSON.stringify(restrictedSnapshot.json);
+    assert.equal(restrictedSnapshotText.includes("SECRET-NOTAS-TITLE"), false);
+    assert.equal(restrictedSnapshotText.includes("SECRET-NOTAS-BODY"), false);
+    assert.equal(restrictedSnapshotText.includes(notesHeading), false);
+    assert.equal(restrictedSnapshotText.includes(notesTarget), false);
+    const restrictedFragment = await read(`/api/share/${restricted.token}/generation/fragment`);
+    assert.equal(restrictedFragment.status, 200);
+    assert.equal(String(restrictedFragment.json?.html).includes("SECRET-NOTAS-TITLE"), false);
+    assert.equal(String(restrictedFragment.json?.html).includes(notesTarget), false);
+
+    const excluded = ["SECRET-NOTAS-TITLE", "SECRET-NOTAS-BODY", notesHeading, notesTarget];
+    for (const format of ["html", "markdown", "text"]) {
+      const exported = await read(`/api/share/${restricted.token}/export?format=${format}`);
+      assert.equal(exported.status, 200, `${format}: ${exported.text.slice(0, 120)}`);
+      for (const term of excluded)
+        assert.equal(exported.text.includes(term), false, `${format} restricted export hides ${term}`);
+      assert.equal(exported.text.includes("Main section"), true);
+      assert.equal(exported.text.includes("Notas cross ref"), true);
+    }
+    const restrictedDocx = docxXml(
+      new Uint8Array(
+        await (
+          await fetch(`${baseUrl}/api/share/${restricted.token}/export?format=docx`, { signal: AbortSignal.timeout(15_000) })
+        ).arrayBuffer(),
+      ),
+    ).documentXml;
+    for (const term of excluded) assert.equal(restrictedDocx.includes(term), false, `docx hides ${term}`);
+    assert.equal(restrictedDocx.includes("Notas cross ref"), true);
+    printedHtml.length = 0;
+    const restrictedPdf = await read(`/api/share/${restricted.token}/export?format=pdf`);
+    assert.equal(restrictedPdf.status, 200);
+    const restrictedPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    for (const term of excluded) assert.equal(restrictedPdfHtml.includes(term), false, `pdf hides ${term}`);
+
+    const explicit = await createLink(artifactId, { tabs: ["main", "notas"], downloads: true });
+    const explicitPage = await read(`/share/${explicit.token}`);
+    assert.equal(explicitPage.status, 200);
+    assert.equal(explicitPage.text.includes("SECRET-NOTAS-TITLE"), true, "an authorized tab contributes to the TOC");
+    assert.equal(explicitPage.text.includes(`?tab=notas#${notesHeading}`), true, "the TOC links across authorized tabs");
+    assert.equal(explicitPage.text.includes(`?tab=notas#${notesTarget}`), true, "a reference links across authorized tabs");
+    assert.equal(explicitPage.text.includes("SECRET-NOTAS-BODY"), false, "the selected tab keeps its own body");
+    const explicitNotas = await read(`/share/${explicit.token}?tab=notas`);
+    assert.equal(explicitNotas.status, 200);
+    assert.equal(explicitNotas.text.includes("SECRET-NOTAS-BODY"), true);
+    assert.equal(explicitNotas.text.includes("Main body paragraph."), false);
+
+    for (const format of ["html", "markdown", "text"]) {
+      const exported = await read(`/api/share/${explicit.token}/export?format=${format}`);
+      assert.equal(exported.status, 200, `${format}: ${exported.text.slice(0, 120)}`);
+      assert.equal(exported.text.includes("SECRET-NOTAS-TITLE"), true, `${format} export keeps authorized TOC`);
+      assert.equal(exported.text.includes("Notas cross ref"), true, `${format} export keeps cross-tab label`);
+      assert.equal(exported.text.includes("SECRET-NOTAS-BODY"), false, `${format} export keeps one tab of body`);
+      assert.equal(exported.text.includes("out-of-scope"), false, `${format} export resolves authorized tabs`);
+      assert.equal(exported.text.includes(notesHeading), false, `${format} export does not print a cross-tab TOC id`);
+      assert.equal(exported.text.includes(notesTarget), false, `${format} export does not print a cross-tab ref id`);
+    }
+    printedHtml.length = 0;
+    const explicitPdf = await read(`/api/share/${explicit.token}/export?format=pdf`);
+    assert.equal(explicitPdf.status, 200);
+    const explicitPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    assert.equal(explicitPdfHtml.includes("SECRET-NOTAS-TITLE"), true);
+    assert.equal(explicitPdfHtml.includes("SECRET-NOTAS-BODY"), false);
+    assert.equal(explicitPdfHtml.includes("out-of-scope"), false);
+    assert.equal(explicitPdfHtml.includes(notesHeading), false);
+    assert.equal(explicitPdfHtml.includes(notesTarget), false);
+
+    const pinned = await createLink(artifactId, {
+      tabs: ["main", "notas"],
+      downloads: true,
+      pinnedRevisions: { main: mainRevision.revisionId, notas: notesRevision.revisionId },
+    });
+    const liveState = stateOf([
+      heading(liveHeading, 1, "SECRET-LIVE-NOTAS-TITLE"),
+      paragraph(liveTarget, [textNode("SECRET-LIVE-NOTAS-BODY")]),
+    ]);
+    await database.pool.query(
+      `update "documentDrafts" set state = $3::jsonb where "artifactId" = $1 and "tabId" = $2`,
+      [artifactId, "notas", JSON.stringify(liveState)],
+    );
+    const pinnedPage = await read(`/share/${pinned.token}`);
+    assert.equal(pinnedPage.status, 200);
+    assert.equal(pinnedPage.text.includes("SECRET-NOTAS-TITLE"), true, "a pinned TOC uses the pinned tab cut");
+    assert.equal(pinnedPage.text.includes("SECRET-LIVE-NOTAS-TITLE"), false, "a pinned TOC never uses a live draft");
+    assert.equal(pinnedPage.text.includes(`?tab=notas#${notesHeading}`), true);
+    const pinnedNotas = await read(`/share/${pinned.token}?tab=notas`);
+    assert.equal(pinnedNotas.status, 200);
+    assert.equal(pinnedNotas.text.includes("SECRET-NOTAS-BODY"), true);
+    assert.equal(pinnedNotas.text.includes("SECRET-LIVE-NOTAS-BODY"), false);
+    const pinnedExport = await read(`/api/share/${pinned.token}/export?format=markdown`);
+    assert.equal(pinnedExport.status, 200);
+    assert.equal(pinnedExport.text.includes("SECRET-NOTAS-TITLE"), true);
+    assert.equal(pinnedExport.text.includes("SECRET-LIVE-NOTAS-TITLE"), false);
+    assert.equal(pinnedExport.text.includes(notesHeading), false);
+    const livePageAfter = await read(`/share/${explicit.token}`);
+    assert.equal(livePageAfter.status, 200);
+    assert.equal(livePageAfter.text.includes("SECRET-LIVE-NOTAS-TITLE"), true, "a live TOC follows the live draft");
+    assert.equal(livePageAfter.text.includes("SECRET-NOTAS-TITLE"), false);
+  },
+);
+
+test(
+  "a public link limited to one non-main tab renders its own TOC on the page, exports and PDF",
+  { skip: SKIP, timeout: 120_000 },
+  async () => {
+    const artifactId = randomUUID();
+    const mainHeading = node(500);
+    const mainBody = node(501);
+    const appendixHeading = node(510);
+    const appendixDetail = node(512);
+    const appendixBody = node(513);
+    const indexNode = node(514);
+    const mainState = stateOf([
+      heading(mainHeading, 1, "Main cover"),
+      paragraph(mainBody, [textNode("Main only body.")]),
+    ]);
+    const appendixIndex = createDocIndexBlock({
+      nodeId: indexNode,
+      config: { levels: [1, 2], scope: "tab" },
+      entries: [
+        { nodeId: appendixHeading, level: 1, title: "Appendix one", tabId: "appendix" },
+        { nodeId: appendixDetail, level: 2, title: "Appendix detail", tabId: "appendix" },
+      ],
+      mintNodeId: (() => {
+        let next = 520;
+        return () => node(next++);
+      })(),
+    });
+    const appendixState = stateOf([
+      heading(appendixHeading, 1, "Appendix one"),
+      appendixIndex,
+      heading(appendixDetail, 2, "Appendix detail"),
+      paragraph(appendixBody, [textNode("Appendix only body.")]),
+    ]);
+    await insertV2Revision({
+      artifactId,
+      tabId: "main",
+      title: "Appendix TOC",
+      state: mainState,
+      position: 0,
+    });
+    const appendixRevision = await insertV2Revision({
+      artifactId,
+      tabId: "appendix",
+      title: "Appendix",
+      state: appendixState,
+      position: 1,
+    });
+    await seedV2Draft(artifactId, "main", mainState);
+    await seedV2Draft(artifactId, "appendix", appendixState);
+
+    const live = await createLink(artifactId, { tabs: ["appendix"], downloads: true });
+    const page = await read(`/share/${live.token}`);
+    assert.equal(page.status, 200);
+    assert.equal(page.text.includes("Appendix one"), true);
+    assert.equal(page.text.includes("Appendix detail"), true);
+    assert.equal(page.text.includes("Main only body."), false);
+    assert.equal(page.text.includes("doc-index-empty"), false, "the non-main TOC is not rendered empty");
+    assert.equal(page.text.includes(`href="#${appendixHeading}"`), true);
+    assert.equal(page.text.includes(`href="#${appendixDetail}"`), true);
+
+    const markdown = await read(`/api/share/${live.token}/export?format=markdown`);
+    assert.equal(markdown.status, 200);
+    assert.ok(markdown.text.includes("- Appendix one"));
+    assert.ok(markdown.text.includes("Appendix detail"));
+    assert.equal(markdown.text.includes("Main only body."), false);
+
+    const html = await read(`/api/share/${live.token}/export?format=html`);
+    assert.equal(html.status, 200);
+    assert.equal(html.text.includes("doc-index-empty"), false);
+    assert.equal(html.text.includes("Appendix one"), true);
+    assert.equal(html.text.includes("Main only body."), false);
+
+    printedHtml.length = 0;
+    const pdf = await read(`/api/share/${live.token}/export?format=pdf`);
+    assert.equal(pdf.status, 200);
+    const pdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    assert.equal(pdfHtml.includes("doc-index-empty"), false, "the non-main PDF TOC is not empty");
+    assert.equal(pdfHtml.includes("Appendix one"), true);
+    assert.equal(pdfHtml.includes("Appendix detail"), true);
+    assert.ok(pdfHtml.includes(`href="#${appendixHeading}"`));
+    assert.equal(pdfHtml.includes("Main only body."), false);
+
+    const pinned = await createLink(artifactId, {
+      tabs: ["appendix"],
+      downloads: true,
+      pinnedRevisions: { appendix: appendixRevision.revisionId },
+    });
+    const pinnedPage = await read(`/share/${pinned.token}`);
+    assert.equal(pinnedPage.status, 200);
+    assert.equal(pinnedPage.text.includes("doc-index-empty"), false);
+    assert.equal(pinnedPage.text.includes("Appendix one"), true);
+    printedHtml.length = 0;
+    const pinnedPdf = await read(`/api/share/${pinned.token}/export?format=pdf`);
+    assert.equal(pinnedPdf.status, 200);
+    const pinnedPdfHtml = printedHtml[printedHtml.length - 1] ?? "";
+    assert.equal(pinnedPdfHtml.includes("doc-index-empty"), false);
+    assert.equal(pinnedPdfHtml.includes("Appendix one"), true);
   },
 );

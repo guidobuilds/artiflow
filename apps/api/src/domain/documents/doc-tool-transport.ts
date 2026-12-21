@@ -221,6 +221,11 @@ const readDraftNow = async (input: {
   });
 };
 
+const unsupportedKindOf = (access: DocAccess | null): McpResult<never> | null =>
+  access !== null && access.kind !== undefined && access.kind !== "doc"
+    ? { ok: false, kind: "wrong_kind", reason: "artifact_kind_not_supported" }
+    : null;
+
 const draftForWriteNow = async (input: {
   store: DocPersistenceStore;
   documents: TabVersionSource | undefined;
@@ -233,6 +238,8 @@ const draftForWriteNow = async (input: {
     authorId: input.actor.authorId,
   });
   if (access === null || !access.exists) return { ok: false, kind: "not_found", reason: "artifact_not_found" };
+  const unsupported = unsupportedKindOf(access);
+  if (unsupported !== null) return unsupported;
   if (access.active === false || !access.canWrite)
     return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
   const role = access.role ?? (access.canWrite ? "owner" : "none");
@@ -282,6 +289,8 @@ const authorizeWriteActor = async (input: {
     authorId: input.actor.authorId,
   });
   if (access === null || !access.exists) return { ok: false, kind: "not_found", reason: "artifact_not_found" };
+  const unsupported = unsupportedKindOf(access);
+  if (unsupported !== null) return unsupported;
   if (access.active === false || !access.canWrite)
     return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
   const role = access.role ?? (access.canWrite ? "owner" : "none");

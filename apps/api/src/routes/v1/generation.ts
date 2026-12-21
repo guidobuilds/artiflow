@@ -7,6 +7,7 @@ import {
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
+import { isGenerationKind } from "../../domain/generation/model.ts";
 import type { GenerationDocSupport } from "../../domain/generation/service.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
@@ -178,7 +179,8 @@ export function createGenerationV1App({ database, store, publicOrigin, docGenera
       lookup: { artifactId, tabId: parsed.data.tabId ?? "main" },
       ownerId: principal.userId,
     });
-    if (session === null) return c.json({ error: "not_found", message: "generation_not_found" }, 404);
+    if (session === null || !isGenerationKind(session.kind))
+      return c.json({ error: "not_found", message: "generation_not_found" }, 404);
     if (parsed.data.sessionId !== undefined && parsed.data.sessionId !== session.id)
       return c.json({ error: "validation", message: "generation_session_id_mismatch" }, 400);
     const updated = await backend.generationUpdate({

@@ -355,6 +355,8 @@ export type McpDocExportSource = {
   text: string;
   formatVersion: 2;
   doc: DocState;
+  tabs?: readonly { tabId: string; state: DocState }[];
+  allowedTabIds?: readonly string[];
 };
 export type McpDocumentTab = {
   tabId: string;

@@ -127,10 +127,18 @@ const readAccessOf = async (
   executor: Queryable,
   artifactId: string,
   authorId: string,
-): Promise<{ exists: boolean; canWrite: boolean; canRead: boolean; role: string; active: boolean }> => {
+): Promise<{
+  exists: boolean;
+  canWrite: boolean;
+  canRead: boolean;
+  role: string;
+  active: boolean;
+  kind?: string;
+}> => {
   const rows = await executor
     .select({
       ownerId: artifacts.ownerId,
+      kind: artifacts.kind,
       role: artifactShares.role,
       status: user.status,
       banned: user.banned,
@@ -149,6 +157,7 @@ const readAccessOf = async (
   const role = row.ownerId === authorId ? "owner" : row.role !== null && row.role !== undefined ? row.role : "none";
   return {
     exists: true,
+    kind: row.kind,
     role,
     active,
     canRead: active && role !== "none",

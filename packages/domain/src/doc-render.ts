@@ -419,28 +419,22 @@ const buildDocument = (state: DocState, options: DocReadingBuildOptions): DocRea
     const nodeId = register(node.attrs.nodeId);
     const indexConfig = indexConfigOf(node);
     if (indexConfig !== null) {
-      const allowed = options.allowedTabIds === undefined ? null : new Set(options.allowedTabIds);
-      const tabs =
-        options.tabs === undefined
-          ? [{ tabId: options.tabId ?? "main", state }]
-          : options.tabs.filter((tab) => allowed === null || allowed.has(tab.tabId));
       const entries = docIndexEntries(state, indexConfig, {
         ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
-        ...(options.tabs === undefined ? {} : { tabs }),
+        ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
+        ...(options.allowedTabIds === undefined ? {} : { allowedTabIds: options.allowedTabIds }),
       });
       return {
         kind: "index",
         nodeId,
         levels: indexConfig.levels,
         scope: indexConfig.scope,
-        entries: entries
-          .filter((entry) => entry.tabId === undefined || allowed === null || allowed.has(entry.tabId))
-          .map((entry) => ({
-            nodeId: entry.nodeId,
-            level: entry.level,
-            label: entry.title,
-            ...(entry.tabId === undefined ? {} : { tabId: entry.tabId }),
-          })),
+        entries: entries.map((entry) => ({
+          nodeId: entry.nodeId,
+          level: entry.level,
+          label: entry.title,
+          ...(entry.tabId === undefined ? {} : { tabId: entry.tabId }),
+        })),
       };
     }
     if (node.type === "paragraph")

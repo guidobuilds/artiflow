@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
+import { createDocIndexBlock } from "@artiflow/domain/doc-navigation";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
@@ -204,6 +205,106 @@ test("document_export renders a v2 draft in every exchange format and omits pend
       arguments: { artifactId, format: "markdown", selection: [nodeId(999)] },
     });
     assert.equal(refused.isError, true);
+  } finally {
+    await client.close();
+  }
+});
+
+test("document_export scopes a document index and cross-tab references to the returned tabs", async () => {
+  const mainHeading = nodeId(70);
+  const notesHeading = nodeId(71);
+  const notesTarget = nodeId(72);
+  const index = createDocIndexBlock({
+    nodeId: nodeId(73),
+    config: { levels: [1, 2], scope: "document" },
+    entries: [
+      { nodeId: mainHeading, level: 1, title: "Main heading", tabId: "main" },
+      { nodeId: notesHeading, level: 1, title: "Notes heading", tabId: "notes" },
+    ],
+    mintNodeId: (() => {
+      let next = 80;
+      return () => nodeId(next++);
+    })(),
+  });
+  const main = stateOf({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        { type: "heading", attrs: { nodeId: mainHeading, level: 1 }, content: [{ type: "text", text: "Main heading" }] },
+        index,
+        {
+          type: "paragraph",
+          attrs: { nodeId: nodeId(74) },
+          content: [
+            { type: "text", text: "See " },
+            { type: "internalRef", attrs: { nodeId: nodeId(75), targetNodeId: notesTarget, label: "See notes" } },
+          ],
+        },
+      ],
+    },
+  });
+  const notes = stateOf({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        { type: "heading", attrs: { nodeId: notesHeading, level: 1 }, content: [{ type: "text", text: "Notes heading" }] },
+        { type: "paragraph", attrs: { nodeId: notesTarget }, content: [{ type: "text", text: "Notes body only." }] },
+      ],
+    },
+  });
+  const tabs = [
+    { tabId: "main", state: main },
+    { tabId: "notes", state: notes },
+  ];
+  const backend = {
+    caps: CAPS,
+    docExportSource: async () => ({
+      ok: true,
+      value: {
+        artifactId: "3f6a1c62-6b7e-4a45-9f2b-2d3a1c0e5b71",
+        title: "Scoped export",
+        kind: "doc",
+        seq: 2,
+        text: "",
+        formatVersion: 2,
+        doc: main,
+        tabs,
+        allowedTabIds: ["main", "notes"],
+      },
+    }),
+  } as unknown as McpBackend;
+  const server = createArtifactTools({ backend, printClient: fakePrinter })({
+    userId: "user-1",
+    scopes: ["artifacts:read", "artifacts:write"],
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "e5-scope", version: "0.1.0" });
+  await client.connect(clientTransport);
+  try {
+    for (const format of ["markdown", "text", "html", "docx"]) {
+      const payload = await callOk(client, "document_export", {
+        artifactId: "3f6a1c62-6b7e-4a45-9f2b-2d3a1c0e5b71",
+        tabId: "main",
+        format,
+      });
+      const body =
+        format === "docx"
+          ? docxXml(bytesOf(payload)).documentXml
+          : new TextDecoder().decode(bytesOf(payload));
+      assert.ok(body.includes("Notes heading"), `${format} TOC keeps an authorized tab`);
+      assert.ok(body.includes("See notes"), `${format} keeps the cross-tab reference label`);
+      assert.equal(body.includes("Notes body only."), false, `${format} keeps one tab of body`);
+      assert.equal(body.includes(notesHeading), false, `${format} hides the cross-tab TOC target id`);
+      assert.equal(body.includes(notesTarget), false, `${format} hides the cross-tab reference target id`);
+      assert.equal(body.includes("out-of-scope"), false, `${format} resolves an authorized tab`);
+    }
   } finally {
     await client.close();
   }

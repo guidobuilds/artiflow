@@ -246,7 +246,7 @@ export async function readGenerationLiveSnapshot(
     };
     return generationOk({ ...snapshot, shareable: liveShareable });
   }
-  if (session.kind !== "canvas") return generationFailure("error", "generation_shareable_unavailable");
+  if (session.kind !== "canvas") return generationFailure("not_found", "generation_not_found");
   if (!("scene" in session.shareable) || !Array.isArray(session.shareable.frames))
     return generationFailure("error", "generation_shareable_unavailable");
   const view = session.shareable;

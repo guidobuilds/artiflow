@@ -25,7 +25,6 @@ import { originOf } from "../viewer/artifact.ts";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { renderDocReading, type DocReadingRenderOptions } from "@artiflow/domain/doc-render";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
-import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import {
   documentExportFormatSchema,
   documentExportMime,
@@ -41,7 +40,7 @@ import {
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
 import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
-import { editsDocumentInApp, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
+import { editsDocumentInApp, isArtifactKind, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
 import {
   LINK_TOKEN_RE,
   assetIdsInPublicText,
@@ -58,6 +57,7 @@ import {
   selectPublicTab,
   type NormalizedLink,
   type PreviewDocOverride,
+  type PublicDocRenderOptions,
   type PublicLinkRow,
   type PublicLinkState,
   type PublicTabResult,
@@ -732,6 +732,7 @@ export function createSharingApp(options: SharingOptions): Hono {
     const artifactId = c.req.param("id");
     const artifact = await ownedArtifactOf(db, artifactId, ownerId);
     if (!artifact) return c.json({ error: "not_found" }, 404);
+    if (!isArtifactKind(artifact.kind)) return c.json({ error: "wrong_kind" }, 409);
     const rawBody = await c.req.json().catch(() => null);
     const body = (rawBody === null ? {} : rawBody) as Record<string, unknown>;
     if (typeof body !== "object" || Array.isArray(body)) return c.json({ error: "invalid_request" }, 400);
@@ -1023,6 +1024,22 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     };
   };
 
+  const exportRefOptionsOf = (options: PublicDocRenderOptions) => ({
+    ...options,
+    resolveInternalRef: (ref: { nodeId: string; targetNodeId: string; label: string }) => {
+      const decision = options.resolveInternalRef(ref);
+      if (decision.kind === "link" && (decision.href ?? "").startsWith("#")) return decision;
+      return { kind: "plain" as const };
+    },
+    resolveLink: (linkRef: { href: string; title: string | null; text: string }) => {
+      const decision = options.resolveLink(linkRef);
+      if (decision.kind !== "link") return decision;
+      const target = decision.href ?? linkRef.href;
+      if (target.startsWith("#") || /^(?:https?:\/\/|mailto:|tel:)/i.test(target)) return decision;
+      return { kind: "plain" as const };
+    },
+  });
+
   const publicDownload = async (c: Context, token: string): Promise<Response> => {
     const link = await linkOfToken(token);
     if (link === null || link.state !== "live") return c.json({ error: "not_found" }, 404, publicHeaders);
@@ -1038,6 +1055,8 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     const publicPdf = async (): Promise<Uint8Array> => {
       if (result.doc === undefined) throw new Error("public document missing");
       const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
+      const exportOptions = exportRefOptionsOf(options);
+      const sanitized = redactDocExternalRefs(result.doc);
       const allowedAssets = await collectPublicAssetDigests({
         db,
         store,
@@ -1055,14 +1074,15 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
       }
       const { pdf } = await renderDocumentPdf(printer, {
-        document: result.document ?? result.doc,
+        document: sanitized,
         title,
+        tabId: options.tabId,
         resolveImage: (image) => {
           const src = images.get(image.sha256);
           return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
         },
-        resolveInternalRef: options.resolveInternalRef,
-        resolveLink: options.resolveLink,
+        resolveInternalRef: exportOptions.resolveInternalRef,
+        resolveLink: exportOptions.resolveLink,
         tabs: options.tabs,
         allowedTabIds: options.allowedTabIds,
       });
@@ -1100,21 +1120,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         const src = images.get(image.sha256);
         return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
       };
-      const exportOptions = {
-        ...options,
-        resolveInternalRef: (ref: { nodeId: string; targetNodeId: string; label: string }) => {
-          const decision = options.resolveInternalRef(ref);
-          if (decision.kind === "link" && (decision.href ?? "").startsWith("#")) return decision;
-          return { kind: "plain" as const };
-        },
-        resolveLink: (linkRef: { href: string; title: string | null; text: string }) => {
-          const decision = options.resolveLink(linkRef);
-          if (decision.kind !== "link") return decision;
-          const target = decision.href ?? linkRef.href;
-          if (target.startsWith("#") || /^(?:https?:\/\/|mailto:|tel:)/i.test(target)) return decision;
-          return { kind: "plain" as const };
-        },
-      };
+      const exportOptions = exportRefOptionsOf(options);
       if (format.data === "html") {
         const rendered = renderDocExportHtml(sanitized, {
           title,
@@ -1129,7 +1135,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       } else if (format.data === "text") {
         bytes = new TextEncoder().encode(renderDocPlainText(sanitized, exportOptions));
       } else if (format.data === "markdown") {
-        bytes = new TextEncoder().encode(renderDocMarkdown(sanitized));
+        bytes = new TextEncoder().encode(renderDocMarkdown(sanitized, exportOptions));
       }
     }
     if (bytes === null) {
@@ -1302,7 +1308,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           ...docSpecializedRenderOptions(),
         });
         if (!rendered.ok) return missingRefusal();
-        source = projectMarkdown(result.doc).markdown;
+        source = renderDocMarkdown(result.doc, renderOptions);
         fragment = rendered.value.html;
       }
       if (fragment === null || source === null) return missingRefusal();
@@ -1646,7 +1652,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
           ...docSpecializedRenderOptions(),
         });
         if (!rendered.ok) return missing();
-        source = projectMarkdown(result.doc).markdown;
+        source = renderDocMarkdown(result.doc, renderOptions);
         fragment = rendered.value.html;
       }
       if (fragment === null || source === null) return missing();

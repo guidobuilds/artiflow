@@ -2266,7 +2266,7 @@
         },
         "artifactComments_anchor_kind_check": {
           "name": "artifactComments_anchor_kind_check",
-          "value": "\"anchor\" is null or \"anchor\" ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')"
+          "value": "\"anchor\" is null or \"anchor\" ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point', 'text-range', 'block')"
         },
         "artifactComments_body_cap_check": {
           "name": "artifactComments_body_cap_check",
@@ -3188,7 +3188,7 @@
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",
-          "value": "\"kind\" in ('html', 'doc', 'canvas', 'deck')"
+          "value": "\"kind\" in ('html', 'doc', 'canvas', 'deck', 'markdown')"
         },
         "artifacts_publishedSeq_check": {
           "name": "artifacts_publishedSeq_check",

@@ -86,7 +86,22 @@ ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_incarnation
 ALTER TABLE "documentVersions" RENAME CONSTRAINT "documentV2Versions_restoredFrom_check" TO "documentVersions_restoredFrom_check";--> statement-breakpoint
 DROP TABLE "documentConversionMaps";--> statement-breakpoint
 ALTER TABLE "artifacts" DROP CONSTRAINT "artifacts_kind_check";--> statement-breakpoint
-ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in ('html', 'doc', 'canvas', 'deck')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "artifacts" ADD CONSTRAINT "artifacts_kind_check" CHECK ("kind" in ('html', 'doc', 'canvas', 'deck', 'markdown')) NOT VALID;--> statement-breakpoint
+CREATE FUNCTION "artifacts_kind_write_guard"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."kind" NOT IN ('html', 'doc', 'canvas', 'deck') THEN
+    IF TG_OP = 'UPDATE' AND OLD."kind" NOT IN ('html', 'doc', 'canvas', 'deck') AND NEW."kind" IS NOT DISTINCT FROM OLD."kind" THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'artifacts_kind_check' USING ERRCODE = '23514', CONSTRAINT = 'artifacts_kind_check', TABLE = 'artifacts';
+  END IF;
+  IF TG_OP = 'UPDATE' AND OLD."kind" NOT IN ('html', 'doc', 'canvas', 'deck') AND NEW."kind" <> OLD."kind" THEN
+    RAISE EXCEPTION 'artifacts_kind_check' USING ERRCODE = '23514', CONSTRAINT = 'artifacts_kind_check', TABLE = 'artifacts';
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER "artifacts_kind_write_guard" BEFORE INSERT OR UPDATE ON "artifacts" FOR EACH ROW EXECUTE FUNCTION "artifacts_kind_write_guard"();--> statement-breakpoint
 ALTER TABLE "artifactRevisions" ALTER COLUMN "formatVersion" SET DEFAULT 2;--> statement-breakpoint
 ALTER TABLE "documentDrafts" ALTER COLUMN "formatVersion" SET DEFAULT 2;--> statement-breakpoint
 ALTER TABLE "generationSessions" DROP CONSTRAINT "generationSessions_kind_check";--> statement-breakpoint
@@ -97,7 +112,28 @@ ALTER TABLE "generationBatches" ADD CONSTRAINT "generationBatches_kind_check" CH
 ALTER TABLE "artifactEditAnnouncements" ADD CONSTRAINT "artifactEditAnnouncements_kind_check" CHECK ("kind" in ('doc', 'canvas')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "artifactComments" DROP CONSTRAINT "artifactComments_anchor_kind_check";--> statement-breakpoint
 UPDATE "artifactComments" SET "anchor" = jsonb_set("anchor", '{kind}', '"doc"') WHERE "anchor" ->> 'kind' = 'doc-v2';--> statement-breakpoint
-ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "artifactComments" ADD CONSTRAINT "artifactComments_anchor_kind_check" CHECK ("anchor" is null or "anchor" ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point', 'text-range', 'block')) NOT VALID;--> statement-breakpoint
+CREATE FUNCTION "artifactComments_anchor_kind_write_guard"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  new_kind text := NEW."anchor" ->> 'kind';
+  old_kind text := CASE WHEN TG_OP = 'UPDATE' THEN OLD."anchor" ->> 'kind' ELSE NULL END;
+BEGIN
+  IF NEW."anchor" IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF new_kind IN ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point') THEN
+    IF TG_OP = 'UPDATE' AND old_kind IS NOT NULL AND old_kind NOT IN ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point') AND new_kind <> old_kind THEN
+      RAISE EXCEPTION 'artifactComments_anchor_kind_check' USING ERRCODE = '23514', CONSTRAINT = 'artifactComments_anchor_kind_check', TABLE = 'artifactComments';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' AND old_kind IS NOT NULL AND new_kind IS NOT DISTINCT FROM old_kind THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'artifactComments_anchor_kind_check' USING ERRCODE = '23514', CONSTRAINT = 'artifactComments_anchor_kind_check', TABLE = 'artifactComments';
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER "artifactComments_anchor_kind_write_guard" BEFORE INSERT OR UPDATE ON "artifactComments" FOR EACH ROW EXECUTE FUNCTION "artifactComments_anchor_kind_write_guard"();--> statement-breakpoint
 ALTER TABLE "documentOperations" DROP CONSTRAINT "documentOperations_ops_log_check";--> statement-breakpoint
 ALTER TABLE "documentOperations" DROP CONSTRAINT "documentOperations_doc_v2_provenance_check";--> statement-breakpoint
 UPDATE "documentOperations" SET "ops" = jsonb_set("ops", '{opFormat}', '"doc"') WHERE jsonb_typeof("ops") = 'object' AND "ops" ->> 'opFormat' = 'doc-v2';--> statement-breakpoint

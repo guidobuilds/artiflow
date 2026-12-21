@@ -30,7 +30,6 @@ const SKIP = READY ? false : "DATABASE_URL or ARTIFLOW_AUTH_SECRET missing";
 const DB_PREFIX = "artiflow_e3_delivery_test_";
 const PREVIEW_SECRET = "artiflow-e3-preview-secret-for-tests";
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 type Account = { cookie: string; userId: string; email: string };
 type Reply = { status: number; text: string; json: Record<string, unknown> | null; headers: Headers };
@@ -86,7 +85,7 @@ const insertComment = async (artifactId: string, tabId: string | null, body: str
     authorId: owner.userId,
     parentId: null,
     tabId,
-    anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 1, quotedText: "x" },
+    anchor: { kind: "doc", tabId: tabId ?? "main", nodeId: node(999), targetKind: "block", quotedText: "x" },
     body,
   });
 };
@@ -169,7 +168,7 @@ const insertV2Revision = async (input: {
   await database.pool.query(
     `insert into "documentTabs" ("artifactId","tabId","name","position","publishedSeq","currentRevisionId")
      values ($1,$2,$3,$4,1,$5)`,
-    [input.artifactId, input.tabId, input.title, input.position, revisionId],
+    [input.artifactId, input.tabId, input.tabId === "main" ? "Main" : input.title, input.position, revisionId],
   );
   return { revisionId, bytes, digest };
 };
@@ -499,7 +498,12 @@ test(
     );
     assert.equal(livePreviewLink.text.includes("Renamed delivery"), true);
 
-    const newRevisionBytes = bytesOf("# Main delivery\n\nUPDATED-MAIN-VERSION\n");
+    const newRevisionBytes = canonicalDocBytes(
+      stateOf([
+        heading(node(900), 1, "Main delivery"),
+        paragraph(node(901), [textNode("UPDATED-MAIN-VERSION")]),
+      ]),
+    );
     const newDigest = sha(newRevisionBytes);
     const newRevisionId = randomUUID();
     const storageKey = `artifacts/${randomUUID()}`;
@@ -507,7 +511,7 @@ test(
     assert.equal(stored.ok, true);
     await database.pool.query(
       `insert into "artifactRevisions" ("id","artifactId","tabId","revision","formatVersion","seqFrom","seqTo","sizeBytes","sha256","storageKey")
-       values ($1,$2,'main',2,1,0,0,$3,$4,$5)`,
+       values ($1,$2,'main',2,2,0,0,$3,$4,$5)`,
       [newRevisionId, artifactId, newRevisionBytes.length, newDigest, storageKey],
     );
     await database.pool.query(`update "artifacts" set "currentRevisionId" = $1 where "id" = $2`, [

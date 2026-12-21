@@ -117,7 +117,7 @@ const seedDatabase = async (pool: Pool, users: { owner: string; editor: string }
       `${label}-${id}@example.test`,
     ]);
   }
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     users.owner,
     "B5 sync",

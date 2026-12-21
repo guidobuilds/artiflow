@@ -94,13 +94,27 @@ export function createArtifactTools(options: {
       }
       return images;
     },
-    documentPdf: async ({ title, doc, resolveImage }) => {
+    documentPdf: async ({
+      title,
+      tabId,
+      doc,
+      resolveImage,
+      tabs,
+      allowedTabIds,
+      resolveInternalRef,
+      resolveLink,
+    }) => {
       try {
         if (doc === undefined) return { ok: false as const, error: "validation" as const, reason: "pdf_document_invalid" };
         const { pdf } = await renderDocumentPdf(printer, {
           document: doc,
           title,
+          ...(tabId === undefined ? {} : { tabId }),
           ...(resolveImage === undefined ? {} : { resolveImage }),
+          ...(tabs === undefined ? {} : { tabs }),
+          ...(allowedTabIds === undefined ? {} : { allowedTabIds }),
+          ...(resolveInternalRef === undefined ? {} : { resolveInternalRef }),
+          ...(resolveLink === undefined ? {} : { resolveLink }),
         });
         return { ok: true as const, pdf };
       } catch (error) {

@@ -93,7 +93,7 @@ export const artifacts = pgTable(
   (table) => [
     index("artifacts_ownerId_idx").on(table.ownerId),
     check("artifacts_observedSizeBytes_cap_check", atMost("observedSizeBytes", MAX_ARTIFACT_BYTES)),
-    check("artifacts_kind_check", sql`${sql.identifier("kind")} in (${sql.raw(ARTIFACT_KINDS.map((kind) => `'${kind}'`).join(", "))})`),
+    check("artifacts_kind_check", sql`${sql.identifier("kind")} in (${sql.raw([...ARTIFACT_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`),
     check("artifacts_publishedSeq_check", sql`${sql.identifier("publishedSeq")} >= 0`),
   ],
 );
@@ -283,7 +283,7 @@ export const artifactComments = pgTable(
     ),
     check(
       "artifactComments_anchor_kind_check",
-      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')`,
+      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point', 'text-range', 'block')`,
     ),
     check(
       "artifactComments_body_cap_check",

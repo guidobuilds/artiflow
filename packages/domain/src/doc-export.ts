@@ -26,6 +26,7 @@ import {
   type DocReadingRenderOptions,
   type DocReadingTableRow,
 } from "./doc-render.ts";
+import { docScopedState } from "./doc-navigation.ts";
 import { docSpecializedRenderOptions } from "./doc-specialized.ts";
 import { docDateLabel } from "./doc-rich.ts";
 
@@ -130,17 +131,23 @@ export function selectDocState(
 
 const NODE_REF_HREF = /^#(n_[0-9a-f]{32})(?:$|[?#])/;
 
-export function redactDocExternalRefs(state: DocState, limits?: Partial<DocLimits>): DocState {
+export function redactDocExternalRefs(
+  state: DocState,
+  limits?: Partial<DocLimits>,
+  options: { allowedNodeIds?: ReadonlySet<string> } = {},
+): DocState {
   const base = exportableDocState(state, limits);
   const known = new Set<string>();
   nodeIdsIn(base.doc as PendingNode, known);
+  for (const nodeId of options.allowedNodeIds ?? []) known.add(nodeId);
   const walk = (node: PendingNode): PendingNode => {
     const copy: PendingNode = { ...node };
     if (copy.type === "internalRef") {
       const attrs = copy.attrs;
       const target = typeof attrs?.targetNodeId === "string" ? attrs.targetNodeId : "";
       if (!known.has(target)) {
-        const label = typeof attrs?.label === "string" && attrs.label.length > 0 ? attrs.label : "";
+        const label =
+          typeof attrs?.label === "string" && attrs.label.length > 0 ? attrs.label : "Reference unavailable";
         return { type: "text", text: label };
       }
     }
@@ -165,8 +172,24 @@ export function redactDocExternalRefs(state: DocState, limits?: Partial<DocLimit
   return validated.value;
 }
 
-export function renderDocMarkdown(state: DocState, limits?: Partial<DocLimits>): string {
-  return projectMarkdown(exportableDocState(state, limits)).markdown;
+const isExportOptions = (value: unknown): value is DocExportOptions => {
+  if (typeof value !== "object" || value === null) return false;
+  return ["tabId", "tabs", "allowedTabIds", "limits", "resolveLink", "resolveInternalRef"].some((key) => key in value);
+};
+
+export function renderDocMarkdown(state: DocState, input: DocExportOptions | Partial<DocLimits> = {}): string {
+  const options: DocExportOptions = isExportOptions(input) ? input : { limits: input };
+  const base = exportableDocState(state, options.limits);
+  const tabs = options.tabs?.map((tab) => ({
+    tabId: tab.tabId,
+    state: exportableDocState(tab.state, options.limits),
+  }));
+  const scoped = docScopedState(base, {
+    ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
+    ...(tabs === undefined ? {} : { tabs }),
+    ...(options.allowedTabIds === undefined ? {} : { allowedTabIds: options.allowedTabIds }),
+  });
+  return projectMarkdown(scoped, options.limits === undefined ? {} : { limits: options.limits }).markdown;
 }
 
 const EXTERNAL_HREF = /^(?:https?:\/\/|mailto:|tel:)/i;
@@ -362,13 +385,18 @@ const plainBlocks = (blocks: readonly DocReadingBlock[], options: DocExportOptio
   return lines;
 };
 
-const buildModel = (state: DocState, options: DocExportOptions) =>
-  buildDocReadingModel(exportableDocState(state, options.limits), {
+const buildModel = (state: DocState, options: DocExportOptions) => {
+  const tabs = options.tabs?.map((tab) => ({
+    tabId: tab.tabId,
+    state: exportableDocState(tab.state, options.limits),
+  }));
+  return buildDocReadingModel(exportableDocState(state, options.limits), {
     ...(options.limits === undefined ? {} : { limits: options.limits }),
     ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
-    ...(options.tabs === undefined ? {} : { tabs: options.tabs }),
+    ...(tabs === undefined ? {} : { tabs }),
     ...(options.allowedTabIds === undefined ? {} : { allowedTabIds: options.allowedTabIds }),
   });
+};
 
 export function renderDocPlainText(state: DocState, options: DocExportOptions = {}): string {
   const model = buildModel(state, options);

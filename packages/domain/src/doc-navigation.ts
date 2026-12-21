@@ -281,6 +281,32 @@ export type DocIndexEntry = DocHeadingTarget;
 export type DocIndexScopeOptions = {
   tabId?: string;
   tabs?: readonly { tabId: string; state: DocState }[];
+  allowedTabIds?: readonly string[];
+};
+
+const docScopeTabs = (
+  state: DocState,
+  options: DocIndexScopeOptions,
+  behave: { includeSelectedWhenMissing: boolean },
+): { tabId: string; state: DocState }[] => {
+  const tabId = options.tabId ?? "main";
+  const allowed = options.allowedTabIds === undefined ? null : new Set(options.allowedTabIds);
+  const permitted = (id: string): boolean => allowed === null || allowed.has(id);
+  const tabs: { tabId: string; state: DocState }[] = [];
+  const supplied = options.tabs ?? [];
+  if (supplied.length > 0) {
+    const seen = new Set<string>();
+    for (const tab of supplied) {
+      if (!permitted(tab.tabId) || seen.has(tab.tabId)) continue;
+      seen.add(tab.tabId);
+      tabs.push({ tabId: tab.tabId, state: tab.tabId === tabId ? state : tab.state });
+    }
+    if (behave.includeSelectedWhenMissing && !seen.has(tabId) && permitted(tabId))
+      tabs.push({ tabId, state });
+    return tabs;
+  }
+  if (permitted(tabId)) tabs.push({ tabId, state });
+  return tabs;
 };
 
 export function docIndexEntries(
@@ -289,10 +315,10 @@ export function docIndexEntries(
   options: DocIndexScopeOptions = {},
 ): DocIndexEntry[] {
   const levels = new Set(config.levels);
+  const tabId = options.tabId ?? "main";
+  const tabs = docScopeTabs(state, options, { includeSelectedWhenMissing: true });
   const sources =
-    config.scope === "document" && options.tabs !== undefined && options.tabs.length > 0
-      ? options.tabs
-      : [{ tabId: options.tabId ?? "main", state }];
+    config.scope === "document" ? tabs : tabs.some((tab) => tab.tabId === tabId) ? [{ tabId, state }] : [];
   const entries: DocIndexEntry[] = [];
   for (const source of sources) {
     for (const entry of docOutline(source.state)) {
@@ -306,6 +332,102 @@ export function docIndexEntries(
     }
   }
   return entries;
+}
+
+export function docNodeOwnerMap(
+  tabs: readonly { tabId: string; state: DocState }[],
+  options: { allowedTabIds?: readonly string[] } = {},
+): Map<string, string> {
+  const allowed = options.allowedTabIds === undefined ? null : new Set(options.allowedTabIds);
+  const owners = new Map<string, string>();
+  const visit = (tabId: string, node: unknown): void => {
+    if (!isLooseNode(node)) return;
+    const id = nodeIdOf(node);
+    if (id !== null) owners.set(id, tabId);
+    if (Array.isArray(node.content)) for (const child of node.content) visit(tabId, child);
+  };
+  for (const tab of tabs) {
+    if (allowed !== null && !allowed.has(tab.tabId)) continue;
+    visit(tab.tabId, tab.state.doc);
+  }
+  return owners;
+}
+
+const NODE_LINK_HREF = /^#(n_[0-9a-f]{32})(?:$|[?#])/;
+
+export function docScopedState(state: DocState, options: DocIndexScopeOptions = {}): DocState {
+  const tabId = options.tabId ?? "main";
+  const tabs = docScopeTabs(state, options, { includeSelectedWhenMissing: true });
+  const allowedNodeIds = new Set<string>();
+  const taken = new Set<string>();
+  for (const tab of tabs) {
+    for (const [nodeId] of docNodeOwnerMap([tab])) {
+      allowedNodeIds.add(nodeId);
+      taken.add(nodeId);
+    }
+  }
+  for (const nodeId of docNodeOwnerMap([{ tabId, state }]).keys()) taken.add(nodeId);
+  let mintCounter = 0;
+  const mint = (): string => {
+    for (;;) {
+      const candidate = `n_${(mintCounter += 1).toString(16).padStart(32, "0")}`;
+      if (!taken.has(candidate)) {
+        taken.add(candidate);
+        return candidate;
+      }
+    }
+  };
+  const entriesFor = (config: DocIndexConfig): DocIndexEntry[] =>
+    docIndexEntries(state, config, {
+      tabId,
+      ...(tabs.length > 0 ? { tabs } : {}),
+      ...(options.allowedTabIds === undefined ? {} : { allowedTabIds: options.allowedTabIds }),
+    });
+  const walk = (node: LooseNode): LooseNode => {
+    if (node.type === "bulletList") {
+      const config = indexConfigOf(node);
+      if (config !== null) {
+        return createDocIndexBlock({
+          nodeId: nodeIdOf(node) ?? mint(),
+          config,
+          entries: entriesFor(config),
+          mintNodeId: mint,
+        });
+      }
+    }
+    if (node.type === "internalRef") {
+      const target = typeof node.attrs?.targetNodeId === "string" ? node.attrs.targetNodeId : "";
+      if (!allowedNodeIds.has(target)) {
+        const label = typeof node.attrs?.label === "string" && node.attrs.label.length > 0 ? node.attrs.label : "Reference unavailable";
+        return { type: "text", text: label };
+      }
+      return { ...node, attrs: { ...node.attrs } };
+    }
+    if (node.type === "text" && Array.isArray(node.marks)) {
+      const marks = (node.marks as unknown[]).filter((mark) => {
+        if (!isLooseNode(mark) || mark.type !== "link") return true;
+        const href = typeof mark.attrs?.href === "string" ? mark.attrs.href : "";
+        const match = NODE_LINK_HREF.exec(href);
+        return match === null || match[1] === undefined || allowedNodeIds.has(match[1]);
+      });
+      if (marks.length === 0) {
+        const copy = { ...node };
+        delete copy.marks;
+        return copy;
+      }
+      return { ...node, marks };
+    }
+    if (!Array.isArray(node.content)) return node;
+    return { ...node, content: node.content.map((child) => (isLooseNode(child) ? walk(child) : child)) };
+  };
+  const content = (state.doc.content as unknown[]).map((node) => (isLooseNode(node) ? walk(node) : node));
+  const validated = validateDocState({
+    formatVersion: DOC_FORMAT_VERSION,
+    kind: DOC_KIND,
+    doc: { ...state.doc, content },
+  });
+  if (!validated.ok) throw new Error(`invalid scoped doc state: ${validated.error.reason}`);
+  return validated.value;
 }
 
 export type DocIndexBlockInput = {

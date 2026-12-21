@@ -11,6 +11,7 @@ import { HTML_PDF_LIMITS, HtmlPdfError, type HtmlPdfPrinter } from "./client.ts"
 export type DocumentPdfHtmlInput = {
   readonly document: VersionedDocumentContent;
   readonly title: string;
+  readonly tabId?: string;
   readonly resolveImage?: DocReadingRenderOptions["resolveImage"];
   readonly resolveInternalRef?: DocReadingRenderOptions["resolveInternalRef"];
   readonly resolveLink?: DocReadingRenderOptions["resolveLink"];
@@ -45,6 +46,7 @@ export function renderDocumentHtmlForPrint(input: DocumentPdfHtmlInput): Documen
     ...(input.resolveInternalRef === undefined ? {} : { resolveInternalRef: input.resolveInternalRef }),
     ...(input.resolveLink === undefined ? {} : { resolveLink: input.resolveLink }),
     ...docSpecializedRenderOptions(),
+    ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
     ...(input.tabs === undefined ? {} : { tabs: input.tabs }),
     ...(input.allowedTabIds === undefined ? {} : { allowedTabIds: input.allowedTabIds }),
   });

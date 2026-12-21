@@ -614,7 +614,9 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       const artifactId = c.req.param("id");
       if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
       const deleted = await deleteArtifact({ database, artifactStore: store, deleteRevision }, artifactId, ownerId);
-      return deleted.ok ? c.json({ ok: true }, 200) : c.json({ error: "not_found" }, 404);
+      if (deleted.ok) return c.json({ ok: true }, 200);
+      if (deleted.reason === "not_found") return c.json({ error: "not_found" }, 404);
+      return c.json({ error: deleted.reason }, deleted.reason === "not_deletable" ? 409 : 500);
     });
   }
 

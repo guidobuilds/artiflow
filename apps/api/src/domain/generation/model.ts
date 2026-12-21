@@ -208,10 +208,12 @@ export function normalizeGenerationTabId(value: unknown): GenerationResult<strin
   return generationOk(value);
 }
 
+export const isGenerationKind = (value: unknown): value is GenerationKind =>
+  typeof value === "string" && (GENERATION_KINDS as readonly string[]).includes(value);
+
 export function parseGenerationKind(value: unknown): GenerationResult<GenerationKind> {
-  if (typeof value !== "string" || !(GENERATION_KINDS as readonly string[]).includes(value))
-    return generationFailure("validation", "generation_kind_unsupported");
-  return generationOk(value as GenerationKind);
+  if (!isGenerationKind(value)) return generationFailure("validation", "generation_kind_unsupported");
+  return generationOk(value);
 }
 
 export function parseGenerationTitle(value: unknown): GenerationResult<string> {

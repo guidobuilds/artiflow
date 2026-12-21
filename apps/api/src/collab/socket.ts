@@ -237,7 +237,7 @@ async function serveSocket(input: {
   let terminateTimer: ReturnType<typeof setTimeout> | null = null;
   let dispatch: (bytes: Uint8Array) => void = (): void => undefined;
   let transportIdentity: { sessionId: string; incarnation: string } | null = null;
-  let v2Tail: Promise<void> = Promise.resolve();
+  let docTail: Promise<void> = Promise.resolve();
 
   ws.on("message", (data: RawData, isBinary: boolean) => {
     if (closed) return;
@@ -421,7 +421,7 @@ async function serveSocket(input: {
           });
           if (ack !== null && !closed) sendDocAck(ws, ack);
         };
-        v2Tail = v2Tail.then(run, run).catch(() => undefined);
+        docTail = docTail.then(run, run).catch(() => undefined);
         return;
       }
     } catch {

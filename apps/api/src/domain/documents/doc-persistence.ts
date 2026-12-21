@@ -70,6 +70,7 @@ export type DocStoredDraft = {
 
 export type DocAccess = {
   exists: boolean;
+  kind?: string;
   canWrite: boolean;
   canRead?: boolean;
   role?: string;
@@ -126,7 +127,14 @@ export type DocPersistValue = DocBatchSummary & {
 
 export type DocPersistFailure = {
   ok: false;
-  kind: "validation" | "not_found" | "forbidden" | "concurrent_edit" | "operation_rejected" | "error";
+  kind:
+    | "validation"
+    | "not_found"
+    | "forbidden"
+    | "wrong_kind"
+    | "concurrent_edit"
+    | "operation_rejected"
+    | "error";
   reason: string;
   opIndex?: number;
   tabId?: string;
@@ -663,6 +671,8 @@ const roleOfAccess = (access: DocAccess): string =>
   access.role !== undefined ? access.role : access.canWrite ? "owner" : "none";
 
 const mapPermissionFailure = (failure: DocPermissionFailure): DocPersistFailure => {
+  if (failure.kind === "wrong_kind")
+    return fail("wrong_kind", failure.reason, failure.detail === undefined ? {} : { detail: failure.detail });
   if (failure.reason === "block_protected")
     return fail("operation_rejected", "block_protected", {
       ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
@@ -692,6 +702,8 @@ const authorizePersistenceAccess = (
   const role = roleOfAccess(access);
   const normalized = normalizeDocRole(role);
   if (!access.exists) return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
+  if (access.kind !== undefined && access.kind !== "doc")
+    return { ok: false, kind: "wrong_kind", reason: "artifact_kind_not_supported" };
   if (access.active === false) return { ok: false, kind: "forbidden", reason: "artifact_forbidden" };
   if (normalized === null) return { ok: false, kind: "validation", reason: "unknown_role" };
   if (mode === "read") {

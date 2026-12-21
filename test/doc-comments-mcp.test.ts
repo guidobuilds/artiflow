@@ -146,7 +146,7 @@ const seedWorld = async (): Promise<Seeded> => {
   const outsiderId = await insertUser(pool, "D4 Outsider");
   const artifactId = randomUUID();
   await pool.query(
-    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'Comments MCP', 'markdown')`,
+    `insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, 'Comments MCP', 'doc')`,
     [artifactId, ownerId],
   );
   await pool.query(

@@ -13,6 +13,7 @@ import {
   generationOk,
   generationStartPayloadDigest,
   generationUpdatePayloadDigest,
+  isGenerationKind,
   newCanvasReservationId,
   normalizeGenerationTabId,
   parseGenerationActivity,
@@ -554,6 +555,7 @@ export async function startGeneration(
         ownerId,
       });
       if (existing === null) return generationFailure("error", "creation_session_missing");
+      if (!isGenerationKind(existing.kind)) return generationFailure("not_found", "generation_not_found");
       return generationOk(snapshotOf(existing));
     } catch {
       return generationFailure("error", "generation_store_unavailable");
@@ -689,6 +691,7 @@ export async function readGeneration(
   try {
     let session = await ports.store.readSession({ lookup: target.value.lookup, ownerId });
     if (session === null) return generationFailure("not_found", "generation_not_found");
+    if (!isGenerationKind(session.kind)) return generationFailure("not_found", "generation_not_found");
     for (let attempt = 0; attempt < 3; attempt += 1) {
       if (isDocGenerationSession(session)) {
         const hasOpenReservations = session.reservations.some(
@@ -818,6 +821,7 @@ export async function updateGeneration(
             ownerId,
           });
           if (replayed === null) return generationFailure("error", "generation_replay_session_missing");
+          if (!isGenerationKind(replayed.kind)) return generationFailure("not_found", "generation_not_found");
           return generationOk({
             snapshot: snapshotOf(replayed),
             replayed: true,
@@ -854,6 +858,7 @@ export async function updateGeneration(
   try {
     const session = await ports.store.readSession({ lookup: target.value.lookup, ownerId });
     if (session === null) return release(generationFailure("not_found", "generation_not_found"));
+    if (!isGenerationKind(session.kind)) return release(generationFailure("not_found", "generation_not_found"));
     if (recoverIncomplete && !isDocGenerationSession(session))
       return release(generationFailure("conflict", "update_in_progress", { retryable: true }));
     const mutationValue = mutation.value;

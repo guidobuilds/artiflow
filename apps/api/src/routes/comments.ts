@@ -81,7 +81,7 @@ import { isTabId, MAIN_TAB_ID, openDraft, type DocumentStore, type TabRecord } f
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
 import { commentTabOf, storedCommentTab } from "@artiflow/domain/comment-tabs";
-import { rendersDoc } from "@artiflow/domain/kinds";
+import { acceptsComments, rendersDoc } from "@artiflow/domain/kinds";
 
 type Options = {
   database: Database;
@@ -210,6 +210,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     if (access instanceof Response) return access;
     const doc = await commentDocument(query, access.userId, access.id, "shared");
     if (!doc) return c.json({ error: "not_found" }, 404);
+    if (!acceptsComments(doc.kind)) return c.json({ error: "wrong_kind" }, 409);
     return { doc, userId: access.userId };
   };
   app.get("/api/artifacts/:id/comments", async (c) => {
@@ -409,6 +410,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     if (prepare !== undefined) {
       const doc = await commentDocument(db, access.userId, access.id, "shared");
       if (!doc) return c.json({ error: "not_found" }, 404);
+      if (!acceptsComments(doc.kind)) return c.json({ error: "wrong_kind" }, 409);
       const loaded = await prepare({ doc, userId: access.userId });
       if (loaded instanceof Response) return loaded;
       prepared = loaded;
@@ -416,7 +418,11 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
     try {
       return await db.transaction(async (tx) => {
         const doc = await commentDocument(tx, access.userId, access.id, "shared", true);
-        const result = doc ? { doc, userId: access.userId } : c.json({ error: "not_found" }, 404);
+        const result = doc
+          ? acceptsComments(doc.kind)
+            ? { doc, userId: access.userId }
+            : c.json({ error: "wrong_kind" }, 409)
+          : c.json({ error: "not_found" }, 404);
         const response = result instanceof Response ? result : await action(tx, result, prepared);
         if (response.status >= 400) throw new Rollback(response);
         return response;

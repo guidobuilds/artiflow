@@ -985,6 +985,7 @@ const collectDocNodeIds = (doc: unknown, into: Set<string>): void => {
 };
 
 export type PublicDocRenderOptions = {
+  tabId: string;
   resolveImage: (image: { sha256: string }) => { kind: "authorized"; src: string } | { kind: "unavailable" };
   resolveInternalRef: (ref: { targetNodeId: string }) => { kind: "link"; href: string } | { kind: "out-of-scope" };
   resolveLink: (linkRef: { href: string }) => { kind: "link"; href?: string } | { kind: "plain" };
@@ -997,14 +998,18 @@ export type PublicRenderHrefOptions = {
   assetHref?: (sha256: string) => string;
 };
 
-export async function publicRenderOptionsOf(
+export type PublicResolvedTabs = {
+  readonly tabs: { tabId: string; state: DocState }[];
+  readonly nodeOwner: Map<string, string>;
+  readonly assets: Set<string>;
+};
+
+export async function publicResolvedTabsOf(
   deps: ResolveTabDeps,
   link: NormalizedLink,
-  token: string,
   selectedTab: string,
   selectedResult: Extract<PublicTabResult, { ok: true }>,
-  hrefs: PublicRenderHrefOptions = {},
-): Promise<PublicDocRenderOptions> {
+): Promise<PublicResolvedTabs> {
   const nodeOwner = new Map<string, string>();
   const assets = new Set<string>();
   const tabs: { tabId: string; state: DocState }[] = [];
@@ -1018,9 +1023,22 @@ export async function publicRenderOptionsOf(
     for (const nodeId of nodeIds) nodeOwner.set(nodeId, tabId);
     for (const digest of docAssetDigests(result.doc)) assets.add(digest);
   }
+  return { tabs, nodeOwner, assets };
+}
+
+export async function publicRenderOptionsOf(
+  deps: ResolveTabDeps,
+  link: NormalizedLink,
+  token: string,
+  selectedTab: string,
+  selectedResult: Extract<PublicTabResult, { ok: true }>,
+  hrefs: PublicRenderHrefOptions = {},
+): Promise<PublicDocRenderOptions> {
+  const { tabs, nodeOwner, assets } = await publicResolvedTabsOf(deps, link, selectedTab, selectedResult);
   const base = hrefs.baseHref ?? `/share/${encodeURIComponent(token)}`;
   const tabHref = (owner: string): string => `${base}${base.includes("?") ? "&" : "?"}tab=${encodeURIComponent(owner)}`;
   return {
+    tabId: selectedTab,
     resolveImage: (image) => {
       if (!assets.has(image.sha256)) return { kind: "unavailable" };
       const src =

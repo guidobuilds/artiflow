@@ -168,9 +168,9 @@ test(
     const save = async (baseSeq: number, state: DocState) => {
       const nextSeq = baseSeq + 1;
       await database.pool.query(
-        `update "documentDrafts" set seq = $3, state = $4::jsonb, "updatedByUserId" = $5, "updatedAt" = now()
+        `update "documentDrafts" set seq = $2, state = $3::jsonb, "updatedByUserId" = $4, "updatedAt" = now()
          where "artifactId" = $1 and "tabId" = 'main'`,
-        [artifactId, "main", nextSeq, JSON.stringify(state), owner.userId],
+        [artifactId, nextSeq, JSON.stringify(state), owner.userId],
       );
       return nextSeq;
     };

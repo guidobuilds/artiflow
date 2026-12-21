@@ -327,11 +327,17 @@ export async function markArtifactDeleted(
   ownerId: string,
 ): Promise<CommitResult<{ deletedAt: Date }>> {
   if (!isId(artifactId) || !isId(ownerId)) return fail("validation", "artifact_and_owner_id_required");
-  const rows = await db
-    .update(artifacts)
-    .set({ deletedAt: sql`coalesce(${artifacts.deletedAt}, now())`, updatedAt: sql`now()` })
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
-    .returning({ deletedAt: artifacts.deletedAt });
-  const row = rows[0];
-  return row?.deletedAt ? ok({ deletedAt: row.deletedAt }) : fail("not_found", "artifact_not_visible_to_owner");
+  try {
+    const rows = await db
+      .update(artifacts)
+      .set({ deletedAt: sql`coalesce(${artifacts.deletedAt}, now())`, updatedAt: sql`now()` })
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
+      .returning({ deletedAt: artifacts.deletedAt });
+    const row = rows[0];
+    return row?.deletedAt ? ok({ deletedAt: row.deletedAt }) : fail("not_found", "artifact_not_visible_to_owner");
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "23514") return fail("validation", "artifact_not_deletable");
+    return fail("error", "artifact_delete_failed");
+  }
 }

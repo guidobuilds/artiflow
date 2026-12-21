@@ -44,11 +44,12 @@ export type DocPermissionFailureReason =
   | "insufficient_scope"
   | "block_protected"
   | "agent_cannot_manage_protection"
-  | "operation_rejected";
+  | "operation_rejected"
+  | "artifact_kind_not_supported";
 
 export type DocPermissionFailure = {
   ok: false;
-  kind: "validation" | "forbidden" | "operation_rejected";
+  kind: "validation" | "forbidden" | "operation_rejected" | "wrong_kind";
   reason: DocPermissionFailureReason;
   opIndex?: number;
   tabId?: string;

@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { rendersDoc, rendersScene } from "@artiflow/domain/kinds";
+import { acceptsComments, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
+import { docNodeOwnerMap } from "@artiflow/domain/doc-navigation";
+import type { DocReadingLinkDecision, DocReadingRefDecision } from "@artiflow/domain/doc-render";
 import type { DocState } from "@artiflow/domain/doc";
 import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { type Scene, type SceneV2 } from "@artiflow/domain/scene";
@@ -45,6 +47,7 @@ import {
   acceptsSceneAnchors,
   anchorKindsForDocument,
   anchorKindAllowed,
+  anchorShapeIsValid,
   artboardAnchorNeedsRedactionOf,
   artboardAnchorRefusalOf,
   artboardAnchorSourceIdOf,
@@ -191,8 +194,13 @@ export type DocumentPdfImageResolver = (image: {
 export type DocumentPdfRenderInput = {
   text: string;
   title: string;
+  tabId?: string;
   doc?: DocState;
   resolveImage?: DocumentPdfImageResolver;
+  tabs?: readonly { tabId: string; state: DocState }[];
+  allowedTabIds?: readonly string[];
+  resolveInternalRef?: (ref: { nodeId: string; targetNodeId: string; label: string }) => DocReadingRefDecision;
+  resolveLink?: (linkRef: { href: string; title: string | null; text: string }) => DocReadingLinkDecision;
 };
 export type DocumentPdfRenderOutcome =
   | { ok: true; pdf: Uint8Array }
@@ -1206,26 +1214,65 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
           const src = images.get(image.sha256);
           return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
         };
+        const selectedTab = tabId ?? "main";
+        const sourceTabs = source.value.tabs;
+        const allowedTabIds = source.value.allowedTabIds ?? sourceTabs?.map((entry) => entry.tabId);
+        const owners =
+          sourceTabs === undefined || allowedTabIds === undefined
+            ? null
+            : docNodeOwnerMap(sourceTabs, { allowedTabIds });
+        const resolveInternalRef =
+          owners === null
+            ? undefined
+            : (ref: { nodeId: string; targetNodeId: string; label: string }): DocReadingRefDecision => {
+                const owner = owners.get(ref.targetNodeId);
+                if (owner === undefined) return { kind: "out-of-scope" };
+                if (owner === selectedTab) return { kind: "link", href: `#${ref.targetNodeId}` };
+                return { kind: "plain" };
+              };
+        const resolveLink =
+          owners === null
+            ? undefined
+            : (linkRef: { href: string; title: string | null; text: string }): DocReadingLinkDecision => {
+                if (!linkRef.href.startsWith("#n_")) return { kind: "link" };
+                const target = linkRef.href.slice(1);
+                const owner = owners.get(target);
+                if (owner === undefined) return { kind: "plain" };
+                if (owner === selectedTab) return { kind: "link", href: `#${target}` };
+                return { kind: "plain" };
+              };
+        const renderOptions = {
+          tabId: selectedTab,
+          ...(sourceTabs === undefined ? {} : { tabs: sourceTabs }),
+          ...(allowedTabIds === undefined ? {} : { allowedTabIds }),
+          ...(resolveInternalRef === undefined ? {} : { resolveInternalRef }),
+          ...(resolveLink === undefined ? {} : { resolveLink }),
+        };
         let bytes: Uint8Array;
         if (format === "pdf") {
           if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
           const rendered = await options.documentPdf({
             text: source.value.text,
             title,
+            tabId: selectedTab,
             doc,
             resolveImage,
+            ...(sourceTabs === undefined ? {} : { tabs: sourceTabs }),
+            ...(allowedTabIds === undefined ? {} : { allowedTabIds }),
+            ...(resolveInternalRef === undefined ? {} : { resolveInternalRef }),
+            ...(resolveLink === undefined ? {} : { resolveLink }),
           });
           if (!rendered.ok)
             return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
           bytes = rendered.pdf;
         } else if (format === "markdown") {
-          bytes = new TextEncoder().encode(renderDocMarkdown(doc));
+          bytes = new TextEncoder().encode(renderDocMarkdown(doc, renderOptions));
         } else if (format === "text") {
-          bytes = new TextEncoder().encode(renderDocPlainText(doc, { tabId: tabId ?? "main" }));
+          bytes = new TextEncoder().encode(renderDocPlainText(doc, renderOptions));
         } else if (format === "docx") {
-          bytes = await renderDocDocx(doc, { tabId: tabId ?? "main" });
+          bytes = await renderDocDocx(doc, renderOptions);
         } else {
-          const rendered = renderDocExportHtml(doc, { title, tabId: tabId ?? "main", resolveImage });
+          const rendered = renderDocExportHtml(doc, { title, ...renderOptions, resolveImage });
           if (!rendered.ok) return refusal("validation", rendered.reason, { artifactId });
           bytes = new TextEncoder().encode(rendered.html);
         }
@@ -1601,6 +1648,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       const row = await commentDocument(query, userId, artifactId, "owner", lock);
       if (!row) return refusal("not_found", "artifact_not_visible_to_owner");
       if (row.deletedAt) return refusal("gone", "artifact_deleted");
+      if (!acceptsComments(row.kind))
+        return refusal("wrong_kind", "artifact_kind_not_supported", { artifactId, kind: row.kind });
       return row;
     };
     const mutateComment = async (
@@ -1691,7 +1740,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         const readableSource = (sourceId: string): boolean => readable.get(sourceId) === true;
         const redact = (anchor: unknown): AnyCommentAnchor | null => {
           if (!isArtboardAnchor(anchor))
-            return typeof anchor === "object" && anchor !== null ? (anchor as AnyCommentAnchor) : null;
+            return anchorShapeIsValid(anchor) ? (anchor as AnyCommentAnchor) : null;
           return artboardAnchorNeedsRedactionOf(identities[anchor.boardId], anchor, readableSource)
             ? redactArtboardAnchor(anchor)
             : anchor;

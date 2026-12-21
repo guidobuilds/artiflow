@@ -195,7 +195,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
       try {
         listener(event);
       } catch (caught) {
-        log(`[collab-v2] applied listener failed: ${reasonText(caught)}`);
+        log(`[collab-doc] applied listener failed: ${reasonText(caught)}`);
       }
     }
   };
@@ -223,7 +223,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
   ): Promise<void> => {
     if (listeners.size === 0) return;
     const tabs = await snapshotsOf(request.artifactId).catch((caught) => {
-      log(`[collab-v2] state reload failed for ${request.artifactId}: ${reasonText(caught)}`);
+      log(`[collab-doc] state reload failed for ${request.artifactId}: ${reasonText(caught)}`);
       return [] as DocSyncAppliedSnapshot[];
     });
     emit({
@@ -247,7 +247,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
     if (!access.canWrite) return rejectedAck(request, "forbidden", "artifact_forbidden");
 
     const existing = await store.readDocRequest(request.requestKey).catch((caught) => {
-      log(`[collab-v2] request lookup failed: ${reasonText(caught)}`);
+      log(`[collab-doc] request lookup failed: ${reasonText(caught)}`);
       return null;
     });
     if (existing !== null) {
@@ -405,7 +405,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
     const request = validated.request;
     return serialize(request.artifactId, () =>
       applyAuthorized(request, apply.transport).catch((caught) => {
-        log(`[collab-v2] request failed: ${reasonText(caught)}`);
+        log(`[collab-doc] request failed: ${reasonText(caught)}`);
         return rejectedAck(request, "error", "doc_sync_failed");
       }),
     );
@@ -448,7 +448,7 @@ export function createDocSyncAuthority(input: DocSyncAuthorityInput): DocSyncAut
       if (scopeFailure !== null) return Promise.resolve(scopeFailure);
       return serialize(validated.request.artifactId, () =>
         applyAuthorized(validated.request, transport, suggestionDecision).catch((caught) => {
-          log(`[collab-v2] request failed: ${reasonText(caught)}`);
+          log(`[collab-doc] request failed: ${reasonText(caught)}`);
           return rejectedAck(validated.request, "error", "doc_sync_failed");
         }),
       );

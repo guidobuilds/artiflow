@@ -38,7 +38,13 @@ test("artifact kind is a defaulted, database-checked enum", () => {
   const stored = [...(/CHECK \("kind" in \(([^)]*)\)\)/.exec(latestCheck.sql)?.[1] ?? "").matchAll(/'([^']+)'/g)].map(
     (match) => match[1],
   );
-  assert.deepEqual(stored, [...ARTIFACT_KINDS], "the database check enforces exactly the registry kinds");
+  assert.deepEqual(
+    stored,
+    [...ARTIFACT_KINDS, "markdown"],
+    "the check keeps historical markdown rows valid while the write guard closes new legacy writes",
+  );
+  assert.ok(latestCheck.sql.includes('CREATE TRIGGER "artifacts_kind_write_guard"'));
+  assert.equal(stored.includes("legacy-markdown"), false);
   assert.equal(DEFAULT_ARTIFACT_KIND, "html");
   const kind = columnsOf("artifacts").get("kind");
   assert.ok(kind, "artifacts.kind exists");

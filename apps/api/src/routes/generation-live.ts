@@ -43,6 +43,7 @@ import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
+import { docScopedState } from "@artiflow/domain/doc-navigation";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -466,20 +467,30 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
 
   const publicShareableFromResult = (
     result: Extract<PublicTabResult, { ok: true }>,
+    options: Awaited<ReturnType<typeof publicRenderOptionsOf>>,
   ): GenerationLiveSnapshot["shareable"] => {
     if (result.formatVersion === 2 && result.doc !== undefined) {
+      const scoped = docScopedState(result.doc, {
+        tabId: result.tabId,
+        tabs: options.tabs,
+        allowedTabIds: options.allowedTabIds,
+      });
       return {
         kind: "doc",
         formatVersion: 2,
-        doc: result.doc.doc,
-        text: projectMarkdown(result.doc).markdown,
+        doc: scoped.doc,
+        text: projectMarkdown(scoped).markdown,
         blocks: [],
       };
     }
     return null;
   };
 
-  const readPublicSnapshot = async (access: PublicGenerationAccess, tabId: string): Promise<GenerationLiveResult> => {
+  const readPublicSnapshot = async (
+    access: PublicGenerationAccess,
+    token: string,
+    tabId: string,
+  ): Promise<GenerationLiveResult> => {
     const read = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
       artifactId: access.artifactId,
@@ -493,7 +504,8 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     if (kind === "doc") {
       const resolved = await resolvePublicLinkTab({ db, store, documents }, access.link, tabId, { readBytes: true });
       if (!resolved.ok) return generationFailure("error", "public_projection_unavailable");
-      const shareable = publicShareableFromResult(resolved);
+      const options = await publicRenderOptionsOf({ db, store, documents }, access.link, token, tabId, resolved);
+      const shareable = publicShareableFromResult(resolved, options);
       if (shareable === null) return generationFailure("error", "public_projection_unavailable");
       return generationOk({ ...snapshot, shareable });
     }
@@ -630,7 +642,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     const tabId = publicTabOf(c, access.link);
     if (tabId instanceof Response) return tabId;
-    const snapshot = await readPublicSnapshot(access, tabId);
+    const snapshot = await readPublicSnapshot(access, token, tabId);
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
@@ -642,7 +654,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     const tabId = publicTabOf(c, access.link);
     if (tabId instanceof Response) return tabId;
-    const snapshot = await readPublicSnapshot(access, tabId);
+    const snapshot = await readPublicSnapshot(access, token, tabId);
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     const shareable = snapshot.value.shareable;
     if (shareable === null) return c.json({ error: "generation_not_found" }, 404, liveJsonHeaders);
@@ -733,7 +745,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
       read: async () => {
         const current = await publicOwner(token);
         if (current === null) return generationFailure("not_found", "generation_not_found");
-        return readPublicSnapshot(current, tabId);
+        return readPublicSnapshot(current, token, tabId);
       },
       authorize: async () => publicStillAllowed(token, tabId),
     });

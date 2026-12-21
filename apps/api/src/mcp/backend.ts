@@ -18,7 +18,7 @@ import {
   McpRollback,
 } from "@artiflow/mcp-server/ports";
 import { eq } from "drizzle-orm";
-import { acceptsTextOperations } from "@artiflow/domain/kinds";
+import { acceptsComments, acceptsTextOperations } from "@artiflow/domain/kinds";
 import { anchorKindAllowed } from "@artiflow/domain/comment-anchors";
 import { storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { artifactPermissions } from "@artiflow/domain/comment-permissions";
@@ -36,6 +36,7 @@ import {
 } from "../adapters/postgres/comments-repo.ts";
 import { artifacts } from "../adapters/postgres/db/artifact-schema.ts";
 import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
+import { revisionRow } from "../domain/revisions.ts";
 import { createDocArtifact, initialDocStateForTitle } from "../domain/documents/doc-create.ts";
 import { importDocument } from "@artiflow/domain/document-import";
 import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
@@ -52,7 +53,9 @@ import {
 } from "../domain/documents/service.ts";
 import { addDocCommentAnchor, docDraftStateOf } from "../domain/comments/doc-comment-support.ts";
 import { publishDocDrafts } from "../domain/documents/doc-publish.ts";
-import { projectMarkdown } from "@artiflow/domain/doc-markdown";
+import { renderDocMarkdown } from "@artiflow/domain/doc-export";
+import { validateDocState, type DocState } from "@artiflow/domain/doc";
+import { readRevisionBytes as decodeDocRevisionBytes } from "@artiflow/domain/doc-readers";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
 import { createDocReadPort } from "../domain/documents/doc-tool-transport.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
@@ -120,6 +123,32 @@ export function createMcpBackend(
     const tab = tabs.find((candidate) => candidate.tabId === (tabId ?? MAIN_TAB_ID));
     return { publishedSeq, revisionId: tab?.currentRevisionId ?? null };
   };
+  const readTabDocState = async (
+    artifactId: string,
+    tabId: string,
+    tab: TabRecord | null,
+  ): Promise<DocState | null> => {
+    const draft = await documents.readDraft(artifactId, tabId).catch(() => null);
+    if (draft !== null) {
+      if (draft.formatVersion !== 2) return null;
+      const validated = validateDocState(draft.state, { tabId });
+      return validated.ok ? validated.value : null;
+    }
+    let revisionId = tab?.currentRevisionId ?? null;
+    if (revisionId === null && tabId === MAIN_TAB_ID) {
+      const artifact = await documents.readArtifact(artifactId);
+      revisionId = artifact?.currentRevisionId ?? null;
+    }
+    if (revisionId === null) return null;
+    const revision = await revisionRow(db, artifactId, revisionId);
+    if (revision === undefined || revision.formatVersion !== 2) return null;
+    const read = await artifactStore.getRevision(revision.storageKey, revision.sha256);
+    if (!read.ok) return null;
+    const decoded = decodeDocRevisionBytes(read.value.bytes, 2, { tabId });
+    if (!decoded.ok) return null;
+    const validated = validateDocState(decoded.value, { tabId });
+    return validated.ok ? validated.value : null;
+  };
   const ownedState = async (ownerId: string, artifactId: string) => {
     const state = await getCurrentState(db, artifactId, ownerId);
     if (!state.ok) return { ok: false as const, kind: state.kind, reason: state.reason };
@@ -133,7 +162,7 @@ export function createMcpBackend(
       return {
         ok: false,
         kind: "wrong_kind",
-        reason: "artifact_is_not_a_markdown_document",
+        reason: "artifact_is_not_a_document",
         artifactKind: state.value.kind,
       };
     return { ok: true, value: { kind: state.value.kind } };
@@ -280,6 +309,7 @@ export function createMcpBackend(
         const doc = await commentDocument(tx, input.userId, input.artifactId, "shared", true);
         if (!doc) return { ok: false, kind: "not_found", reason: "artifact_not_visible_to_caller" };
         if (doc.deletedAt) return { ok: false, kind: "gone", reason: "artifact_deleted" };
+        if (!acceptsComments(doc.kind)) return { ok: false, kind: "wrong_kind", reason: "artifact_kind_not_supported" };
         if (!anchorKindAllowed(doc.kind, "doc"))
           return { ok: false, kind: "unsupported_anchor_kind", reason: "unsupported_anchor_kind" };
         if (!artifactPermissions(doc.access).comment)
@@ -462,6 +492,23 @@ export function createMcpBackend(
           expectedFormatVersion: 2,
           actualFormatVersion: opened.value.formatVersion,
         };
+      const selectedTabId = tabId ?? MAIN_TAB_ID;
+      const listedTabs = (await documents.readTabs?.(artifactId)) ?? [];
+      const tabIds: string[] = [];
+      for (const entry of listedTabs) if (!tabIds.includes(entry.tabId)) tabIds.push(entry.tabId);
+      if (!tabIds.includes(MAIN_TAB_ID)) tabIds.unshift(MAIN_TAB_ID);
+      if (!tabIds.includes(selectedTabId)) tabIds.push(selectedTabId);
+      const states = new Map<string, DocState>([[selectedTabId, opened.value.doc]]);
+      for (const id of tabIds) {
+        if (id === selectedTabId) continue;
+        const row = listedTabs.find((entry) => entry.tabId === id) ?? null;
+        const state = await readTabDocState(artifactId, id, row);
+        if (state !== null) states.set(id, state);
+      }
+      const tabs = tabIds
+        .filter((id) => states.has(id))
+        .map((id) => ({ tabId: id, state: states.get(id) as DocState }));
+      const allowedTabIds = tabs.map((entry) => entry.tabId);
       return {
         ok: true,
         value: {
@@ -469,9 +516,11 @@ export function createMcpBackend(
           title: titled.title ?? null,
           kind: described.value.kind,
           seq: opened.value.seq,
-          text: projectMarkdown(opened.value.doc).markdown,
+          text: renderDocMarkdown(opened.value.doc, { tabId: selectedTabId, tabs, allowedTabIds }),
           formatVersion: 2,
           doc: opened.value.doc,
+          tabs,
+          allowedTabIds,
         },
       };
     },

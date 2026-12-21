@@ -9,12 +9,14 @@ import {
 import {
   docImageDigests,
   exportableDocState,
+  redactDocExternalRefs,
   renderDocDocx,
   renderDocExportHtml,
   renderDocMarkdown,
   renderDocPlainText,
   selectDocState,
 } from "@artiflow/domain/doc-export";
+import { docNodeOwnerMap } from "@artiflow/domain/doc-navigation";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
@@ -119,36 +121,6 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
     return images;
   };
 
-  const pdfResponse = async (
-    c: Context,
-    document: DocState,
-    title: string,
-    userId: string,
-    artifactId: string,
-    format: DocumentExportFormat,
-  ): Promise<Response> => {
-    try {
-      const visible = exportableDocState(document);
-      const images = await pdfImageDataUrls(artifactId, userId, visible);
-      const { pdf } = await renderDocumentPdf(printer, {
-        document: visible,
-        title,
-        resolveImage: (image) => {
-          const src = images.get(image.sha256);
-          return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
-        },
-      });
-      return c.body(new Uint8Array(pdf), 200, {
-        "content-type": documentExportMime[format],
-        "content-disposition": contentDispositionOf(title, format),
-        "cache-control": "no-store",
-      });
-    } catch (error) {
-      const failure = pdfFailureOf(error);
-      return c.json(failure.body, failure.status);
-    }
-  };
-
   const publishedSource = async (row: DocRow, tabId: string, tab: TabRecord | null): Promise<ExportSource> => {
     const pinned =
       tabId === MAIN_TAB_ID || tab === null
@@ -210,6 +182,7 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
     if (!parsed.success) return c.json({ error: "unknown_format" }, 400);
     const tabId = tabIdOfQuery(c.req.query("tabId"));
     if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400);
+    const listedTabs = (await documents.readTabs?.(row.id)) ?? [];
     const tab = tabId === MAIN_TAB_ID ? null : await tabRowOf(row.id, tabId);
     if (tabId !== MAIN_TAB_ID && tab === null) return c.json({ error: "unknown_tab" }, 404);
     const selection = selectionOfQuery(c.req.query("selection"));
@@ -226,13 +199,64 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
         },
         source.status,
       );
+    const tabIds: string[] = [];
+    for (const entry of listedTabs) if (!tabIds.includes(entry.tabId)) tabIds.push(entry.tabId);
+    if (!tabIds.includes(MAIN_TAB_ID)) tabIds.unshift(MAIN_TAB_ID);
+    if (!tabIds.includes(tabId)) tabIds.push(tabId);
+    const tabDocuments: { tabId: string; state: DocState }[] = [];
     let document = source.document;
-    if (row.access === "reader") {
-      const reservations = await readGenerationPlanForTab(db, row.id, tabId);
-      const projected = publicDocumentOf(document, reservations);
-      if (projected === null) return c.json({ error: "artifact_unavailable" }, 500);
-      document = projected;
+    for (const id of tabIds) {
+      const stateSource =
+        id === tabId
+          ? source
+          : await sourceOf(
+              row,
+              id,
+              id === MAIN_TAB_ID ? null : (listedTabs.find((entry) => entry.tabId === id) ?? null),
+            );
+      if (!stateSource.ok) {
+        if (id === tabId) return c.json({ error: stateSource.error }, stateSource.status);
+        continue;
+      }
+      let tabDocument = stateSource.document;
+      if (row.access === "reader") {
+        const reservations = await readGenerationPlanForTab(db, row.id, id);
+        const projected = publicDocumentOf(tabDocument, reservations);
+        if (projected === null) {
+          if (id === tabId) return c.json({ error: "artifact_unavailable" }, 500);
+          continue;
+        }
+        tabDocument = projected;
+      }
+      const exportable = exportableDocState(tabDocument);
+      tabDocuments.push({ tabId: id, state: exportable });
+      if (id === tabId) document = exportable;
     }
+    if (!tabDocuments.some((entry) => entry.tabId === tabId))
+      tabDocuments.push({ tabId, state: exportableDocState(document) });
+    const allowedTabIds = tabDocuments.map((entry) => entry.tabId);
+    const nodeOwner = docNodeOwnerMap(tabDocuments, { allowedTabIds });
+    const resolveInternalRef = (ref: { nodeId: string; targetNodeId: string; label: string }) => {
+      const owner = nodeOwner.get(ref.targetNodeId);
+      if (owner === undefined) return { kind: "out-of-scope" as const };
+      if (owner === tabId) return { kind: "link" as const, href: `#${ref.targetNodeId}` };
+      return { kind: "plain" as const };
+    };
+    const resolveLink = (linkRef: { href: string; title: string | null; text: string }) => {
+      if (!linkRef.href.startsWith("#n_")) return { kind: "link" as const };
+      const target = linkRef.href.slice(1);
+      const owner = nodeOwner.get(target);
+      if (owner === undefined) return { kind: "plain" as const };
+      if (owner === tabId) return { kind: "link" as const, href: `#${target}` };
+      return { kind: "plain" as const };
+    };
+    const renderOptions = {
+      tabId,
+      tabs: tabDocuments,
+      allowedTabIds,
+      resolveInternalRef,
+      resolveLink,
+    };
     if (selection.present) {
       const selected = selectDocState(document, selection.ids);
       if (!selected.ok) return c.json({ error: selected.reason }, 400);
@@ -241,21 +265,47 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
     const format = parsed.data;
     const title = row.title === null || row.title.trim().length === 0 ? "document" : row.title;
     const lang = langOfRequest(c);
-    if (format === "pdf") return pdfResponse(c, document, title, gate.userId, row.id, format);
-    const doc = exportableDocState(document);
+    const doc = redactDocExternalRefs(exportableDocState(document));
+    if (format === "pdf") {
+      try {
+        const visible = doc;
+        const images = await pdfImageDataUrls(row.id, gate.userId, visible);
+        const { pdf } = await renderDocumentPdf(printer, {
+          document: visible,
+          title,
+          tabId: renderOptions.tabId,
+          resolveImage: (image) => {
+            const src = images.get(image.sha256);
+            return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+          },
+          resolveInternalRef: renderOptions.resolveInternalRef,
+          resolveLink: renderOptions.resolveLink,
+          tabs: renderOptions.tabs,
+          allowedTabIds: renderOptions.allowedTabIds,
+        });
+        return c.body(new Uint8Array(pdf), 200, {
+          "content-type": documentExportMime[format],
+          "content-disposition": contentDispositionOf(title, format),
+          "cache-control": "no-store",
+        });
+      } catch (error) {
+        const failure = pdfFailureOf(error);
+        return c.json(failure.body, failure.status);
+      }
+    }
     let bytes: Uint8Array;
     if (format === "markdown") {
-      bytes = new TextEncoder().encode(renderDocMarkdown(doc));
+      bytes = new TextEncoder().encode(renderDocMarkdown(doc, renderOptions));
     } else if (format === "text") {
-      bytes = new TextEncoder().encode(renderDocPlainText(doc, { tabId }));
+      bytes = new TextEncoder().encode(renderDocPlainText(doc, renderOptions));
     } else if (format === "docx") {
-      bytes = await renderDocDocx(doc, { tabId });
+      bytes = await renderDocDocx(doc, renderOptions);
     } else {
       const imageDataUrls = await pdfImageDataUrls(row.id, gate.userId, doc);
       const rendered = renderDocExportHtml(doc, {
         title,
         ...(lang === undefined ? {} : { lang }),
-        tabId,
+        ...renderOptions,
         resolveImage: (image) => {
           const src = imageDataUrls.get(image.sha256);
           return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
@@ -270,6 +320,5 @@ export function createDocumentExportApp(options: DocumentExportOptions) {
       "cache-control": "no-store",
     });
   });
-
   return app;
 }

@@ -7,12 +7,14 @@ import { HtmlPdfError, type HtmlPdfErrorCode, type HtmlPdfPrinter } from "../app
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
 import type { DocumentStore, TabRecord } from "../apps/api/src/domain/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
+import { createDocIndexBlock } from "@artiflow/domain/doc-navigation";
 import {
   assetStorageKey,
   newRevisionStorageKey,
   type ArtifactStore,
 } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
+import { docxXml } from "./helpers/docx-inspect.ts";
 
 const OWNER_ID = randomUUID();
 const DOCUMENT_ID = randomUUID();
@@ -509,6 +511,77 @@ test("structured html export escapes content and leaves unauthorized resources u
   assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
   assert.equal(html.includes("<img"), false, "an unapproved asset is never materialized by export");
   assert.match(html, /Portada &lt;sintética&gt;/);
+});
+
+test("a document-scope index and cross-tab references use authorized tabs without merging their bodies", async () => {
+  const mainHeading = nodeId(30);
+  const notesHeading = nodeId(31);
+  const notesTarget = nodeId(32);
+  const index = createDocIndexBlock({
+    nodeId: nodeId(33),
+    config: { levels: [1, 2], scope: "document" },
+    entries: [
+      { nodeId: mainHeading, level: 1, title: "Main heading", tabId: "main" },
+      { nodeId: notesHeading, level: 1, title: "Notes heading", tabId: "notes" },
+    ],
+    mintNodeId: (() => {
+      let next = 40;
+      return () => nodeId(next++);
+    })(),
+  });
+  const mainDoc = docOf([
+    { type: "heading", attrs: { nodeId: mainHeading, level: 1 }, content: [{ type: "text", text: "Main heading" }] },
+    index,
+    {
+      type: "paragraph",
+      attrs: { nodeId: nodeId(34) },
+      content: [
+        { type: "text", text: "See " },
+        { type: "internalRef", attrs: { nodeId: nodeId(35), targetNodeId: notesTarget, label: "See notes" } },
+      ],
+    },
+  ]);
+  const notesDoc = docOf([
+    { type: "heading", attrs: { nodeId: notesHeading, level: 1 }, content: [{ type: "text", text: "Notes heading" }] },
+    {
+      type: "paragraph",
+      attrs: { nodeId: notesTarget },
+      content: [{ type: "text", text: "Notes body only." }],
+    },
+  ]);
+  const scoped = world({ mainFormatVersion: 2, mainBody: mainDoc, tabFormatVersion: 2, tabBody: notesDoc });
+
+  for (const format of ["markdown", "text", "html", "docx"]) {
+    const response = await exportOf(scoped, `?format=${format}&tabId=main`);
+    assert.equal(response.status, 200, `${format}: ${await response.clone().text()}`);
+    const body =
+      format === "docx"
+        ? docxXml(new Uint8Array(await response.arrayBuffer())).documentXml
+        : await response.text();
+    assert.ok(body.includes("Notes heading"), `${format} lists the authorized tab in the TOC`);
+    assert.ok(body.includes("See notes"), `${format} keeps the cross-tab reference label`);
+    assert.equal(body.includes("Notes body only."), false, `${format} never merges another tab's body`);
+    assert.equal(body.includes(notesHeading), false, `${format} never prints a cross-tab TOC target id`);
+    assert.equal(body.includes(notesTarget), false, `${format} never prints a cross-tab reference target id`);
+    assert.equal(body.includes("out-of-scope"), false, `${format} does not treat an authorized tab as out of scope`);
+  }
+
+  printedHtml.length = 0;
+  const pdf = await exportOf(scoped, "?format=pdf&tabId=main");
+  assert.equal(pdf.status, 200);
+  const pdfHtml = printedHtml[0] ?? "";
+  assert.ok(pdfHtml.includes("Notes heading"));
+  assert.ok(pdfHtml.includes("See notes"));
+  assert.equal(pdfHtml.includes("Notes body only."), false);
+  assert.equal(pdfHtml.includes(notesHeading), false);
+  assert.equal(pdfHtml.includes(notesTarget), false);
+  assert.equal(pdfHtml.includes("out-of-scope"), false);
+
+  const notesExport = await exportOf(scoped, "?format=text&tabId=notes");
+  assert.equal(notesExport.status, 200);
+  const notesText = await notesExport.text();
+  assert.ok(notesText.includes("Notes body only."));
+  assert.equal(notesText.includes("Main heading"), false, "a tab without an index stays scoped to its own body");
 });
 
 test("an unknown revision version refuses export typed on main and tab", async () => {
