@@ -20,7 +20,8 @@ the comment rail.
 - `editor-doc-presence` shows the people in the current tab as header avatars and the MCP generation session as a floating bottom pill with Follow, without a presence row pushing the document.
 - `editor-doc-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
 - `editor-doc-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
-- `editor-doc-outline` lists every heading (H1–H6) with the active section in a floating, collapsible outline grouped by tab, without shifting the page.
+- `editor-doc-outline` lists every heading (H1–H6) with the active section in a floating, collapsible outline grouped by tab, without shifting the page; below 1280 px it starts folded so it never needs the left margin, and `Show outline` opens it as an overlay.
+- `editor-doc-mobile` gives the text a 20 px touch margin, keeps the tabs dock, contextual block actions and outline toggle in a reserved 60 px bottom strip that never covers text, and keeps the last paragraph reachable above it.
 - `editor-doc-outline-index` moves complete sections from a heading block menu, jumps to headings, inserts a table of contents with levels and scope, adjusts it in contextual settings, and inserts a stable internal reference to any tab from Insert or slash.
 - `editor-doc-chrome` docks tabs at the bottom left and zoom at the bottom right, keeps the document menu beside the auto-sized title on desktop and mobile, renders comments and suggestions as icon buttons with counters, keeps Share and Publish only for owner and editor, and offers one mode selector with descriptions and a check mark (compact on mobile, beside the toolbar).
 - `editor-doc-find` opens a floating find and replace box with ⌘F or Ctrl+F, traverses matches, toggles case sensitivity, replaces the current match or all matches and skips protected blocks.
@@ -106,7 +107,8 @@ Preconditions:
   headings as `button "Go to section: <title>"` with `aria-current="location"` on the active one; click
   `button "Collapse outline"` and the outline disappears while the stage keeps its position
   (`eval --expr "document.querySelector('.doc-stage').getBoundingClientRect().left"` stays the same).
-  Use `button "Show outline"` to reopen it. Choose `button "Insert"` and click `Table of contents`: a
+  Use `button "Show outline"` to reopen it. At a 1024 px viewport the outline starts folded and opening it
+  keeps the stage left edge unchanged. Choose `button "Insert"` and click `Table of contents`: a
   nested list of references appears in `.doc-editor-shell` with every level and the whole document,
   survives a reload, and selecting it opens `region "Table of contents settings"` with
   `checkbox "Include level <n>"` and `combobox "Index scope"` that rebuild it. Place the caret in a
@@ -158,7 +160,14 @@ section"`: the block gains an inline reference with `data-ref-target` pointing a
 - **Docs export formats.** Open a Docs document, click `button "Menu: <title>"` next to the title, choose `Export` and
   confirm the submenu lists `Markdown`, `Word document (.docx)`, `HTML document (.html)`,
   `Plain text (.txt)` and `PDF`; fetch `/api/artifacts/<id>/export?format=html&tabId=main` and confirm
-  the standalone HTML opens offline with embedded styles and no external asset reference.
+  the standalone HTML opens offline with embedded styles and no external asset reference. Abort
+  `/export?format=pdf` and choose `PDF`: the notice reads `The PDF could not be created. Retry`.
+- **Mobile layout and dock clearance.** Set the viewport to 390 px: the first paragraph starts at a
+  20 px left margin, the toolbar and compact mode selector share the row below the header, the title
+  menu sits beside the truncated title, and tapping a block shows `Insert block below` and
+  `Block actions: <label>` in the bottom strip. Scroll to the end: the last block ends above the
+  scroller bottom (60 px above the viewport bottom) and the `Tabs` dock sits inside that strip.
+  Opening the title menu does not repeat `Show suggestions`, `Show comments` or `New comment`.
 - **Library import.** In the library choose `New` and confirm `Import document` is offered. Dispatch a
   `.md` or `.csv` file through the hidden `Import document file` input with `eval`, and confirm the
   browser opens `/edit/<new id>` with the imported text or table and the library lists the new Doc.

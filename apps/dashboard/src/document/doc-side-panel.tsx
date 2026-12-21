@@ -28,6 +28,8 @@ export type DocReplaceOutcome = { replacements: number; skippedLocked: number } 
 
 const LABEL_OF = (tab: DocumentTab): string => tabLabel(tab);
 
+export const outlineOpenByDefault = (viewportWidth: number): boolean => viewportWidth >= 1280;
+
 export type DocOutlineTab = {
   tabId: string;
   label: string;

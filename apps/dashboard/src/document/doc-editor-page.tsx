@@ -153,6 +153,7 @@ import {
   DocOutlinePanel,
   DocReferencePicker,
   DocTabsDock,
+  outlineOpenByDefault,
   type DocOutlineTab,
   type DocReferenceEntry,
   type DocReplaceOutcome,
@@ -788,7 +789,9 @@ export function DocEditorPage({
   const [gutterTop, setGutterTop] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [publishing, setPublishing] = useState(false);
-  const [outlineOpen, setOutlineOpen] = useState(() => !compact);
+  const [outlineOpen, setOutlineOpen] = useState(() =>
+    outlineOpenByDefault(typeof window === "undefined" ? 1440 : window.innerWidth),
+  );
   const [findOpen, setFindOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [referenceDialog, setReferenceDialog] = useState<
@@ -801,7 +804,6 @@ export function DocEditorPage({
   const [localPermissionLost, setLocalPermissionLost] = useState(false);
   const commentsRef = useRef<DocCommentsHandle | null>(null);
   const suggestionsRef = useRef<DocSuggestionsHandle | null>(null);
-  const [commentsSummary, setCommentsSummary] = useState({ visible: false, openCount: 0, canWrite: false });
   const [suggestionEntries, setSuggestionEntries] = useState<readonly DocSuggestionMarkEntry[]>([]);
   const suggestionEntriesRef = useRef(suggestionEntries);
   suggestionEntriesRef.current = suggestionEntries;
@@ -2208,8 +2210,7 @@ export function DocEditorPage({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const firstBlockId = localState.doc.content[0]?.attrs.nodeId ?? null;
-  const gutterBlockId = hoverBlockId ?? activeBlockId ?? (touchInput ? firstBlockId : null);
+  const gutterBlockId = hoverBlockId ?? activeBlockId;
 
   const updateGutterPosition = useCallback(() => {
     const currentEditor = editorRef.current;
@@ -3836,7 +3837,6 @@ export function DocEditorPage({
               currentUserId={sessionUser?.id ?? null}
               onNotice={setNotice}
               layout="inline"
-              onStateChange={setCommentsSummary}
             />
             <DocSuggestions
               artifactId={artifactId}
@@ -3849,27 +3849,6 @@ export function DocEditorPage({
               onEntriesChange={setSuggestionEntries}
               ref={suggestionsRef}
             />
-          </>
-        }
-        compactMenu={
-          <>
-            <DropdownMenuItem icon="list" onSelect={() => suggestionsRef.current?.open()}>
-              Show suggestions
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              icon="chat"
-              shortcut={`${commentsSummary.openCount} open`}
-              onSelect={() => commentsRef.current?.toggleVisible()}
-            >
-              {commentsSummary.visible ? "Hide comments" : "Show comments"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              icon="plus"
-              disabledReason={commentsSummary.canWrite ? undefined : "Read-only comments"}
-              onSelect={() => commentsRef.current?.startDraft()}
-            >
-              New comment
-            </DropdownMenuItem>
           </>
         }
         historyOpen={historyOpen}

@@ -736,7 +736,7 @@ export function ShareContent({
       {shares.kind === "error" ? (
         <div className="mt-[14px] grid grid-cols-[minmax(0,1fr)] gap-2">
           <p role="alert" className="m-0 text-[13px] text-danger-text">
-            {shares.detail}
+            Sharing could not be loaded. {shares.detail}
           </p>
           <ArtifactWindowButton className={cn("w-fit", sizes.h)} onClick={() => void shareQuery.refetch()}>
             Retry
@@ -902,7 +902,9 @@ export function ShareContent({
 
       {turnOffOpen ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-          <p className="m-0 text-[13px] text-fg-muted">It stops working right away for everyone who has it.</p>
+          <p className="m-0 text-[13px] text-fg-muted">
+            Turn off this link? It stops working right away for everyone who has it.
+          </p>
           <div className="flex flex-wrap gap-2">
             <ArtifactWindowButton primary className={sizes.h} onClick={turnOff} disabled={busy === "link"}>
               Turn off
@@ -1305,7 +1307,8 @@ export function ShareContent({
           ) : (
             <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
               <p className="m-0 text-[13px] text-fg-muted">
-                Adding {widenConfirm.added.map(tabNameOf).join(", ")} grants access to those tabs on this link.
+                Add tabs to this link? Adding {widenConfirm.added.map(tabNameOf).join(", ")} grants access to everyone
+                who already has the link.
               </p>
               <div className="flex flex-wrap gap-2">
                 <ArtifactWindowButton
@@ -1374,7 +1377,7 @@ export function ShareContent({
               {renewOpen ? (
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
                   <p className="m-0 text-[13px] text-fg-muted">
-                    The current address stops working for everyone who has it.
+                    Renew this link? The current address stops working for everyone who has it.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <ArtifactWindowButton primary className={sizes.h} onClick={renew} disabled={busy === "rotate"}>

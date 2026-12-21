@@ -37,8 +37,12 @@ states, collaboration and conflict rules below apply to all of them.
    diagram, Math block, Table, Table of contents, Reference to section, Image and Divider. Select text
    to format it, add links or comment on it.
 4. The floating **Outline** at the left lists every heading (H1–H6) with the active section marked;
-   choose a heading to jump to it, and collapse the outline without moving the page. When the Doc has
-   more than one tab the outline groups headings by tab. Choose the **Tabs** button at the bottom left
+   choose a heading to jump to it, and collapse the outline without moving the page. When there are
+   fewer than 200 px free on the left (for example on a tablet) the outline starts folded and
+   **Show outline** opens it over the page without moving the text. When the Doc has more than one
+   tab the outline groups headings by tab. On a phone the text keeps a 20 px margin and the **Tabs**
+   button, the outline toggle and the block actions sit in a bottom strip that never covers the
+   page. Choose the **Tabs** button at the bottom left
    to switch tabs; each row's menu renames, duplicates, moves or deletes it, and **Deleted tabs**
    offers **Recover**. Choose the zoom control at the bottom right (or ⌘−, ⌘+, ⌘0) to change the page
    size between 80 % and 160 %. Press ⌘F or Ctrl+F for the floating find and replace box: type
@@ -99,6 +103,8 @@ states, collaboration and conflict rules below apply to all of them.
 
 - **The artifact type.** The editor has no type switch; the type is fixed at creation. Any other
   artifact kind opened in the editor shows that the document type is not supported.
+- **Sharing and publishing without permission.** Those controls are left out for commenters and
+  readers, so only the owner and editors see **Publish** and **Share**.
 - **A Page's HTML.** Pages have no browser editor; the agent publishes a new revision.
 - **The revision history.** You can restore a version, not delete one.
 - **Protection from an agent channel.** Only a signed-in owner or editor changes block protection from

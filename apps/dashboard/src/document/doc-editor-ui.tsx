@@ -394,6 +394,29 @@ export function DocHeader({
       <span className="min-w-0 truncate">{title}</span>
     );
 
+  const exportDoc = async (format: ExportFormat): Promise<void> => {
+    const url = exportUrl(artifactId, format, currentTabId ?? undefined);
+    if (format !== "pdf") {
+      window.location.assign(url);
+      return;
+    }
+    try {
+      const response = await fetch(url, { credentials: "include" });
+      if (!response.ok) throw new Error("pdf_export_failed");
+      const blob = await response.blob();
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = `${title.trim() === "" ? "document" : title.trim()}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(href);
+    } catch {
+      onNotice("The PDF could not be created. Retry");
+    }
+  };
+
   const exportSubmenu = (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger icon="down">Export</DropdownMenuSubTrigger>
@@ -402,7 +425,7 @@ export function DocHeader({
           <DropdownMenuItem
             key={offering.format}
             icon={DOC_EXPORT_ICONS[offering.format]}
-            onSelect={() => window.location.assign(exportUrl(artifactId, offering.format, currentTabId ?? undefined))}
+            onSelect={() => void exportDoc(offering.format)}
           >
             {offering.label}
           </DropdownMenuItem>

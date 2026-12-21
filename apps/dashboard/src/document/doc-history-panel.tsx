@@ -260,6 +260,7 @@ export function DocHistoryPanel({
                 Save version
               </button>
             </div>
+            <p className="m-0 text-[11px] text-fg-subtle">Use at most 120 characters.</p>
           </form>
         ) : (
           <p className="m-0 text-[12px] text-fg-muted">
