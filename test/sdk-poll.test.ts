@@ -98,7 +98,8 @@ function fakeVisibility(initiallyHidden: boolean) {
     port,
     set(next: boolean) {
       hidden = next;
-      for (const listener of [...listeners]) listener();
+      const snapshot = Array.from(listeners);
+      for (const listener of snapshot) listener();
     },
     listenerCount: () => listeners.size,
   };
