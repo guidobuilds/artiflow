@@ -175,7 +175,7 @@ const seedArtifact = async (
 ): Promise<string> => {
   const artifactId = randomUUID();
   const revisionId = randomUUID();
-  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
+  await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
     artifactId,
     input.ownerId,
     input.title,
@@ -1779,22 +1779,50 @@ test(
           const layout = await page.evaluate(() => {
             const first = document.querySelector(".doc-editor-content [data-node-id]");
             const buttons = Array.from(document.querySelectorAll(".doc-gutter-button"));
+            const gutter = document.querySelector(".doc-gutter");
+            const scrollerRect = document.querySelector(".doc-editor-scroller")?.getBoundingClientRect();
+            const blockRects = Array.from(document.querySelectorAll(".doc-editor-content > *"))
+              .map((node) => {
+                const b = node.getBoundingClientRect();
+                if (scrollerRect === undefined) return b;
+                const top = Math.max(b.top, scrollerRect.top);
+                const bottom = Math.min(b.bottom, scrollerRect.bottom);
+                const left = Math.max(b.left, scrollerRect.left);
+                const right = Math.min(b.right, scrollerRect.right);
+                return bottom <= top || right <= left ? null : { top, bottom, left, right };
+              })
+              .filter((rect) => rect !== null);
+            const overlapsText = buttons.some((button) => {
+              const r = button.getBoundingClientRect();
+              return blockRects.some(
+                (b) => !(r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom),
+              );
+            });
             return {
               scrollWidth: document.documentElement.scrollWidth,
               clientWidth: document.documentElement.clientWidth,
               innerWidth: window.innerWidth,
               firstLeft: first?.getBoundingClientRect().left ?? 0,
               gutterRight: Math.max(...buttons.map((button) => button.getBoundingClientRect().right)),
+              gutterPosition: gutter === null ? null : window.getComputedStyle(gutter).position,
+              overlapsText,
             };
           });
           assert.ok(
             layout.scrollWidth <= viewport.width,
             `${viewport.name}: no horizontal page overflow (${layout.scrollWidth} <= ${viewport.width})`,
           );
-          assert.ok(
-            layout.gutterRight <= layout.firstLeft + 0.5,
-            `${viewport.name}: gutter buttons (right ${layout.gutterRight}) do not overlap block text (left ${layout.firstLeft})`,
+          assert.equal(
+            layout.overlapsText,
+            false,
+            `${viewport.name}: gutter buttons do not overlap block text`,
           );
+          if (layout.gutterPosition !== "fixed") {
+            assert.ok(
+              layout.gutterRight <= layout.firstLeft + 0.5,
+              `${viewport.name}: side gutter buttons (right ${layout.gutterRight}) stay left of block text (left ${layout.firstLeft})`,
+            );
+          }
 
           await tapBlockEnd(page.locator(`.doc-editor-content [data-node-id="${ids[1]}"]`));
           await page.getByRole("button", { name: "Insert block below" }).tap();
@@ -2633,7 +2661,10 @@ test(
       await oa.page.getByLabel("Document title").fill("Nombre caido");
       await oa.page.keyboard.press("Enter");
       await oa.page.waitForFunction(
-        () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("did not confirm"),
+        () =>
+          (document.querySelector(".doc-notice")?.textContent ?? "").includes(
+            "The name could not be saved. Press Enter to try again.",
+          ),
         null,
         { timeout: 4_000 },
       );
@@ -2750,11 +2781,18 @@ test(
             await page.waitForFunction(
               (id) => {
                 const target = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`);
+                const gutter = document.querySelector(".doc-gutter");
                 const plus = document.querySelector(".doc-gutter-insert button");
-                if (target === null || plus === null) return false;
-                const blockRect = target.getBoundingClientRect();
+                if (target === null || gutter === null || plus === null) return false;
                 const plusRect = plus.getBoundingClientRect();
-                return plusRect.width > 0 && Math.abs(plusRect.top - blockRect.top) < 24;
+                const anchor = window.getSelection()?.anchorNode ?? null;
+                const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+                const selectedId = anchorElement?.closest("[data-node-id]")?.getAttribute("data-node-id") ?? null;
+                if (window.getComputedStyle(gutter).position === "fixed") {
+                  return plusRect.width > 0 && selectedId === id;
+                }
+                const blockRect = target.getBoundingClientRect();
+                return plusRect.width > 0 && selectedId === id && Math.abs(plusRect.top - blockRect.top) < 24;
               },
               nodeId,
               { timeout: 5_000 },
@@ -2770,8 +2808,29 @@ test(
               const blockRect = block.getBoundingClientRect();
               const style = window.getComputedStyle(plus);
               const buttons = Array.from(document.querySelectorAll(".doc-gutter-button"));
+              const gutter = document.querySelector(".doc-gutter");
               const gutterRight = Math.max(...buttons.map((button) => button.getBoundingClientRect().right));
+              const scrollerRect = document.querySelector(".doc-editor-scroller")?.getBoundingClientRect();
+              const blockRects = Array.from(document.querySelectorAll(".doc-editor-content > *"))
+                .map((node) => {
+                  const b = node.getBoundingClientRect();
+                  if (scrollerRect === undefined) return b;
+                  const top = Math.max(b.top, scrollerRect.top);
+                  const bottom = Math.min(b.bottom, scrollerRect.bottom);
+                  const left = Math.max(b.left, scrollerRect.left);
+                  const right = Math.min(b.right, scrollerRect.right);
+                  return bottom <= top || right <= left ? null : { top, bottom, left, right };
+                })
+                .filter((rect) => rect !== null);
+              const overlapsText = buttons.some((button) => {
+                const r = button.getBoundingClientRect();
+                return blockRects.some(
+                  (b) => !(r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom),
+                );
+              });
               return {
+                gutterPosition: gutter === null ? null : window.getComputedStyle(gutter).position,
+                overlapsText,
                 display: style.display,
                 visibility: style.visibility,
                 opacity: Number(style.opacity),
@@ -2845,10 +2904,17 @@ test(
               initial!.right <= viewport.width + 0.5,
             `${viewport.name}: initial + is inside the viewport`,
           );
-          assert.ok(
-            initial!.gutterRight <= initial!.blockLeft + 0.5,
-            `${viewport.name}: + and gutter do not overlap block text (${initial!.gutterRight} <= ${initial!.blockLeft})`,
+          assert.equal(
+            initial!.overlapsText,
+            false,
+            `${viewport.name}: + and gutter do not overlap block text`,
           );
+          if (initial!.gutterPosition !== "fixed") {
+            assert.ok(
+              initial!.gutterRight <= initial!.blockLeft + 0.5,
+              `${viewport.name}: side gutter stays left of the text (${initial!.gutterRight} <= ${initial!.blockLeft})`,
+            );
+          }
 
           await tapBlock(ids[0]!);
           const firstActive = await plusMetrics();
@@ -2859,7 +2925,9 @@ test(
           await tapBox(firstPlusBox!);
           const plusMenu = page.getByRole("menu", { name: "Insert block below" });
           await plusMenu.waitFor({ state: "visible", timeout: 5_000 });
-          const headingItemBox = await plusMenu.getByRole("menuitem", { name: "Heading 2" }).boundingBox();
+          const headingItem = plusMenu.getByRole("menuitem", { name: "Heading 2" });
+          await headingItem.scrollIntoViewIfNeeded();
+          const headingItemBox = await headingItem.boundingBox();
           assert.ok(headingItemBox, `${viewport.name}: + menu item has a touch box`);
           await tapBox(headingItemBox!);
           await page.waitForFunction(() => document.querySelector(".doc-editor-content h2") !== null, null, {
@@ -2891,15 +2959,24 @@ test(
             secondActive!.width >= 24 && secondActive!.height >= 24,
             `${viewport.name}: + keeps its touch target`,
           );
-          assert.ok(
-            secondActive!.gutterRight <= secondActive!.blockLeft + 0.5,
+          assert.equal(
+            secondActive!.overlapsText,
+            false,
             `${viewport.name}: + does not overlap the active block text`,
           );
+          if (secondActive!.gutterPosition !== "fixed") {
+            assert.ok(
+              secondActive!.gutterRight <= secondActive!.blockLeft + 0.5,
+              `${viewport.name}: side gutter stays left of the active block text`,
+            );
+          }
           const secondPlusBox = await page.getByRole("button", { name: "Insert block below" }).boundingBox();
           assert.ok(secondPlusBox, `${viewport.name}: second + has a touch box`);
           await tapBox(secondPlusBox!);
           await plusMenu.waitFor({ state: "visible", timeout: 5_000 });
-          const quoteItemBox = await plusMenu.getByRole("menuitem", { name: "Quote" }).boundingBox();
+          const quoteItem = plusMenu.getByRole("menuitem", { name: "Quote" });
+          await quoteItem.scrollIntoViewIfNeeded();
+          const quoteItemBox = await quoteItem.boundingBox();
           assert.ok(quoteItemBox, `${viewport.name}: second + menu item has a touch box`);
           await tapBox(quoteItemBox!);
           await page.waitForFunction(() => document.querySelector(".doc-editor-content blockquote") !== null, null, {
@@ -4756,6 +4833,11 @@ test(
         assert.match(await shareDialog.innerText(), /Share/);
         await page.keyboard.press("Escape");
         await shareDialog.waitFor({ state: "hidden", timeout: 5_000 });
+        await page.waitForFunction(
+          (title) => document.activeElement?.getAttribute("aria-label") === `More actions for ${title}`,
+          targetTitle,
+          { timeout: 5_000 },
+        );
 
         await trigger.focus();
         await page.keyboard.press("Enter");
@@ -6078,6 +6160,276 @@ test(
         } finally {
           await editor.context.close();
         }
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "editor UX keeps find above panels, outline aligned and last-active, heading references separate and keyboard reachable, Insert table/TOC and Suggesting proposals persisted",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "UX Owner" });
+      const editorAccount = await seedTrustedAccount(database, { name: "UX Editor" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, ownerAccount);
+      const editorCookie = await signInTrustedAccount(apiUrl, uiUrl, editorAccount);
+      const content: unknown[] = [
+        heading(nodeIdOf(1), "Informe trimestral", 1, { titleLink: true }),
+        paragraph(nodeIdOf(2), "Párrafo inicial con contenido de búsqueda."),
+      ];
+      for (let index = 0; index < 8; index += 1) {
+        content.push(heading(nodeIdOf(20 + index * 2), `Sección ${index + 1}`, index % 2 === 0 ? 2 : 3));
+        content.push(
+          paragraph(
+            nodeIdOf(21 + index * 2),
+            `Contenido de la sección ${index + 1}. ${"Texto extenso para desplazar la lectura. ".repeat(18)}`,
+          ),
+        );
+      }
+      content.push(heading(nodeIdOf(100), "Cierre", 2));
+      content.push(paragraph(nodeIdOf(101), "Último párrafo visible."));
+      const state = okState(rawState(content));
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: editorAccount.userId,
+        state,
+        title: "Informe trimestral",
+      });
+
+      const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      const page = owner.page;
+      try {
+        assert.ok(await page.locator('nav[aria-label="Outline"]').isVisible(), "outline is open at desktop width");
+        await page.setViewportSize({ width: 1024, height: 900 });
+        await page.getByRole("button", { name: "Show outline" }).waitFor({ state: "visible", timeout: 5_000 });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.locator('nav[aria-label="Outline"]').waitFor({ state: "visible", timeout: 5_000 });
+
+        await page.getByRole("button", { name: "Show comments" }).click();
+        await page.waitForSelector("[data-doc-comments]");
+        await page.locator(".doc-editor-content > p").first().click();
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+f" : "Control+f");
+        await page.waitForSelector(".doc-find");
+        await page.locator('input[aria-label="Search text"]').fill("contenido");
+        await page.waitForFunction(
+          () => (document.querySelector('[data-testid="doc-search-position"]')?.textContent ?? "").includes(" of "),
+          null,
+          { timeout: 5_000 },
+        );
+        const hitReport = await page.evaluate(() => {
+          const buttons = Array.from(document.querySelectorAll(".doc-find button"));
+          return {
+            buttons: buttons.map((button) => {
+              const rect = button.getBoundingClientRect();
+              const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return {
+                label: button.getAttribute("aria-label") || (button.textContent ?? "").trim(),
+                hit: top === button || button.contains(top),
+              };
+            }),
+          };
+        });
+        for (const label of ["Next match", "Replace all", "Close find"]) {
+          const hit = hitReport.buttons.find((entry) => entry.label === label);
+          assert.ok(hit, `find offers ${label}`);
+          assert.equal(hit.hit, true, `find ${label} is above the comments panel`);
+        }
+        const beforeNext = await page.getByTestId("doc-search-position").innerText();
+        await page.getByRole("button", { name: "Next match" }).click({ timeout: 3_000 });
+        const afterNext = await page.getByTestId("doc-search-position").innerText();
+        assert.notEqual(afterNext, beforeNext, "Next match advances while comments are open");
+        await page.locator('input[aria-label="Replace with"]').fill("material");
+        await page.getByRole("button", { name: "Replace all" }).click({ timeout: 3_000 });
+        await page.waitForFunction(
+          () => (document.querySelector(".doc-find-status")?.textContent ?? "").includes("replacements made"),
+          null,
+          { timeout: 5_000 },
+        );
+        assert.equal(
+          await page.locator(".doc-editor-content").innerText().then((text) => text.includes("material de la sección")),
+          true,
+          "Replace all runs behind the comments rail",
+        );
+        await page.getByRole("button", { name: "Close find" }).click();
+        await page.getByRole("button", { name: "Hide comments" }).click();
+
+        await page.getByRole("button", { name: "Go to section: Sección 4" }).click();
+        await page.waitForFunction(
+          () => {
+            const active = document.querySelector(".doc-outline-entry.is-active")?.textContent ?? "";
+            const scroller = document.querySelector(".doc-editor-scroller");
+            const headings = Array.from(document.querySelectorAll(".doc-editor-content h1,.doc-editor-content h2,.doc-editor-content h3"));
+            const target = headings.find((heading) => (heading.textContent ?? "").trim() === "Sección 4");
+            if (scroller === null || target === undefined) return false;
+            const offset = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+            return active.includes("Sección 4") && Math.abs(offset - 24) <= 4;
+          },
+          null,
+          { timeout: 5_000 },
+        );
+        await page.getByRole("button", { name: "Go to section: Cierre" }).click();
+        await page.waitForFunction(
+          () => {
+            const active = document.querySelector(".doc-outline-entry.is-active")?.textContent ?? "";
+            const scroller = document.querySelector(".doc-editor-scroller");
+            if (scroller === null) return false;
+            return (
+              active.includes("Cierre") &&
+              scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 2
+            );
+          },
+          null,
+          { timeout: 5_000 },
+        );
+
+        await page.locator(".doc-editor-content h1").first().click();
+        await page.getByRole("button", { name: "Insert", exact: true }).click();
+        await page.waitForSelector(".doc-insert-menu");
+        await page.getByRole("menuitem", { name: "Reference to section", exact: true }).click();
+        await page.waitForSelector(".doc-reference-dialog");
+        await page.locator(".doc-reference-entry").filter({ hasText: "Sección 4" }).first().click();
+        await page.waitForSelector(".doc-editor-content .doc-internal-ref");
+        const reference = await page.evaluate(() => {
+          const refs = Array.from(document.querySelectorAll(".doc-editor-content .doc-internal-ref"));
+          const ref = refs[refs.length - 1];
+          const h1 = document.querySelector(".doc-editor-content h1");
+          return {
+            role: ref?.getAttribute("role") ?? null,
+            tabindex: ref?.getAttribute("tabindex") ?? null,
+            ariaLabel: ref?.getAttribute("aria-label") ?? null,
+            parentTag: ref?.parentElement?.tagName ?? null,
+            inHeading: ref?.closest("h1,h2,h3,h4,h5,h6") !== null,
+            target: ref?.getAttribute("data-ref-target") ?? null,
+            h1Text: (h1?.textContent ?? "").trim(),
+          };
+        });
+        assert.equal(reference.role, "link");
+        assert.equal(reference.tabindex, "0");
+        assert.equal(reference.ariaLabel, "Reference to Sección 4");
+        assert.equal(reference.parentTag, "P");
+        assert.equal(reference.inHeading, false);
+        assert.equal(reference.target, nodeIdOf(26));
+        assert.equal(reference.h1Text, "Informe trimestral");
+        const lastRef = page.locator(".doc-editor-content .doc-internal-ref").last();
+        await lastRef.focus();
+        assert.equal(
+          await page.evaluate(() => String(document.activeElement?.className ?? "").includes("doc-internal-ref")),
+          true,
+          "reference receives keyboard focus",
+        );
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(
+          (targetId) => {
+            const anchor = window.getSelection()?.anchorNode ?? null;
+            const element = anchor === null ? null : anchor.nodeType === 3 ? anchor.parentElement : anchor;
+            return element?.closest("[data-node-id]")?.getAttribute("data-node-id") === targetId;
+          },
+          nodeIdOf(26),
+          { timeout: 5_000 },
+        );
+
+        await page.locator(".doc-editor-content > p", { hasText: "Párrafo inicial" }).first().click();
+        await page.getByRole("button", { name: "Insert", exact: true }).click();
+        await page.waitForSelector(".doc-insert-menu");
+        await page.getByRole("menuitem", { name: "Table", exact: true }).click();
+        await page.waitForSelector('[role="dialog"][aria-label="Insert table"]');
+        await page.getByRole("button", { name: "2 rows, 2 columns" }).click();
+        await page.getByRole("button", { name: "Insert table", exact: true }).click();
+        await page.waitForFunction(() => document.querySelector(".doc-editor-content table") !== null, null, {
+          timeout: 5_000,
+        });
+        const refsBeforeIndex = await page.evaluate(
+          () => document.querySelectorAll(".doc-editor-content [data-ref-target]").length,
+        );
+        await page.locator(".doc-editor-content > p", { hasText: "Párrafo inicial" }).first().click();
+        await page.getByRole("button", { name: "Insert", exact: true }).click();
+        await page.waitForSelector(".doc-insert-menu");
+        await page.getByRole("menuitem", { name: "Table of contents", exact: true }).click();
+        await page.waitForFunction(
+          (before) => document.querySelectorAll(".doc-editor-content [data-ref-target]").length > before,
+          refsBeforeIndex,
+          { timeout: 5_000 },
+        );
+        const refsAfterIndex = await page.evaluate(
+          () => document.querySelectorAll(".doc-editor-content [data-ref-target]").length,
+        );
+        await waitSaved(page, 20_000);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page, 20_000);
+        assert.equal(
+          await page.evaluate(
+            (count) =>
+              document.querySelector(".doc-editor-content table") !== null &&
+              document.querySelectorAll(".doc-editor-content [data-ref-target]").length >= count,
+            refsAfterIndex,
+          ),
+          true,
+          "table and table of contents persist after reload",
+        );
+
+        await page.locator(".doc-mode-selector").click();
+        await page.getByRole("menuitemradio", { name: /Suggesting/ }).click();
+        await page.waitForTimeout(350);
+        await page.locator(".doc-editor-content > p", { hasText: "Párrafo inicial" }).first().click();
+        await page.keyboard.press("End");
+        await page.keyboard.type(" ACEPTAR_UX");
+        await page.waitForFunction(
+          () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("Suggestion sent for review."),
+          null,
+          { timeout: 6_000 },
+        );
+        assert.ok(
+          (await page.locator(".doc-suggestion-mark").count()) > 0,
+          "typed suggestion renders its mark",
+        );
+        await page.locator(".doc-editor-content > p", { hasText: "Último párrafo visible." }).first().click();
+        await page.keyboard.press("End");
+        await page.keyboard.type(" RECHAZAR_UX");
+        await page.waitForTimeout(2500);
+        const draftBeforeDecision = JSON.stringify((await draftState(database, artifactId)).state);
+        assert.equal(draftBeforeDecision.includes("ACEPTAR_UX"), false, "suggestion does not mutate the draft");
+        assert.equal(draftBeforeDecision.includes("RECHAZAR_UX"), false, "second suggestion does not mutate the draft");
+
+        const editorSession = await openEditor({ browser, origin: uiUrl, artifactId, cookie: editorCookie });
+        try {
+          const epage = editorSession.page;
+          await epage.getByRole("button", { name: "Show suggestions" }).click();
+          await epage.waitForSelector("[data-doc-suggestions]");
+          await epage.waitForTimeout(700);
+          const acceptCard = epage.locator("[data-doc-suggestions] article", { hasText: "ACEPTAR_UX" }).first();
+          await acceptCard.getByRole("button", { name: "Accept", exact: true }).click();
+          await epage.waitForTimeout(1400);
+          const rejectCard = epage.locator("[data-doc-suggestions] article", { hasText: "RECHAZAR_UX" }).first();
+          await rejectCard.getByRole("button", { name: "Reject", exact: true }).click();
+          await epage.waitForTimeout(1400);
+        } finally {
+          await editorSession.context.close();
+        }
+        const deadline = Date.now() + 10_000;
+        let decided = "";
+        while (Date.now() < deadline) {
+          decided = JSON.stringify((await draftState(database, artifactId)).state);
+          if (decided.includes("ACEPTAR_UX") && !decided.includes("RECHAZAR_UX")) break;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        assert.equal(decided.includes("ACEPTAR_UX"), true, "accepted suggestion updates the draft");
+        assert.equal(decided.includes("RECHAZAR_UX"), false, "rejected suggestion never reaches the draft");
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page, 20_000);
+        const reloadedText = await page.locator(".doc-editor-content").innerText();
+        assert.equal(reloadedText.includes("ACEPTAR_UX"), true, "reload shows the accepted text");
+        assert.equal(reloadedText.includes("RECHAZAR_UX"), false, "reload excludes the rejected text");
+      } finally {
+        await owner.context.close();
       }
     } finally {
       await browser.close();
