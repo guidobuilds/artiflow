@@ -55,13 +55,7 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "DELETE", path: "/api/artifacts/:id/links/:cid", scope: "shares:manage" },
 ];
 
-const exact = (pattern: string): RegExp =>
-  new RegExp(
-    `^${pattern
-      .replace(/\/:rid/g, "/[^/]+")
-      .replace(/\/:cid/g, "/[^/]+")
-      .replace(/\/:id/g, "/[^/]+")}$`,
-  );
+const exact = (pattern: string): RegExp => new RegExp(`^${pattern.replace(/\/:[A-Za-z0-9_]+/g, "/[^/]+")}$`);
 
 const RULES = API_V1_RULES.map((rule) => ({ ...rule, pattern: exact(rule.path) }));
 
