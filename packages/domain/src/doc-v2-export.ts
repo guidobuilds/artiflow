@@ -113,6 +113,43 @@ export function selectDocV2State(
   return validated.ok ? { ok: true, value: validated.value } : { ok: false, reason: "validation" };
 }
 
+const NODE_REF_HREF = /^#(n_[0-9a-f]{32})(?:$|[?#])/;
+
+export function redactDocV2ExternalRefs(state: DocV2State, limits?: Partial<DocV2Limits>): DocV2State {
+  const base = exportableDocV2State(state, limits);
+  const known = new Set<string>();
+  nodeIdsIn(base.doc as PendingNode, known);
+  const walk = (node: PendingNode): PendingNode => {
+    const copy: PendingNode = { ...node };
+    if (copy.type === "internalRef") {
+      const attrs = copy.attrs;
+      const target = typeof attrs?.targetNodeId === "string" ? attrs.targetNodeId : "";
+      if (!known.has(target)) {
+        const label = typeof attrs?.label === "string" && attrs.label.length > 0 ? attrs.label : "";
+        return { type: "text", text: label };
+      }
+    }
+    if (copy.type === "text" && Array.isArray(copy.marks)) {
+      const marks = (copy.marks as { type?: string; attrs?: { href?: string } }[]).filter((mark) => {
+        if (mark.type !== "link") return true;
+        const href = typeof mark.attrs?.href === "string" ? mark.attrs.href : "";
+        const match = NODE_REF_HREF.exec(href);
+        return match === null || match[1] === undefined || known.has(match[1]);
+      });
+      copy.marks = marks;
+    }
+    if (Array.isArray(copy.content)) copy.content = copy.content.map(walk);
+    return copy;
+  };
+  const redacted = walk({ ...(base.doc as PendingNode), type: "doc", attrs: { schemaVersion: 1 } });
+  const validated = validateDocV2State(
+    { formatVersion: 2, kind: "doc", doc: redacted },
+    limits === undefined ? {} : { limits },
+  );
+  if (!validated.ok) throw new Error(`invalid doc-v2 state after redacting external refs: ${validated.error.reason}`);
+  return validated.value;
+}
+
 export function renderDocV2Markdown(state: DocV2State, limits?: Partial<DocV2Limits>): string {
   return projectMarkdown(exportableDocV2State(state, limits)).markdown;
 }

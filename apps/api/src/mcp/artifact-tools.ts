@@ -16,7 +16,7 @@ import type {
 } from "@artiflow/mcp-server/doc-v2-tools";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
-import { pdfFailureOf } from "../adapters/print/document-pdf.ts";
+import { pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 
@@ -79,8 +79,12 @@ export function createArtifactTools(options: {
     ...(docV2Apply === undefined ? {} : { docV2Apply }),
     ...(docV2History === undefined ? {} : { docV2History }),
     ...(docV2Suggestions === undefined ? {} : { docV2Suggestions }),
-    documentPdf: async ({ text, title }) => {
+    documentPdf: async ({ text, title, docV2 }) => {
       try {
+        if (docV2 !== undefined) {
+          const { pdf } = await renderDocumentPdf(printer, { document: docV2, title });
+          return { ok: true as const, pdf };
+        }
         const pdf = await renderDocumentExport({
           text,
           format: "pdf",

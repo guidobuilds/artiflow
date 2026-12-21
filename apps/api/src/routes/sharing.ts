@@ -20,7 +20,7 @@ import { revisionRow } from "../domain/revisions.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
 import { originOf } from "../viewer/artifact.ts";
-import { renderDocV2HtmlDocument, renderDocV2Reading } from "@artiflow/domain/doc-v2-render";
+import { renderDocV2Reading, type DocV2ReadingRenderOptions } from "@artiflow/domain/doc-v2-render";
 import { docV2SpecializedRenderOptions } from "@artiflow/domain/doc-v2-specialized";
 import { projectMarkdown } from "@artiflow/domain/doc-v2-markdown";
 import {
@@ -28,6 +28,13 @@ import {
   documentExportMime,
   type DocumentExportFormat,
 } from "@artiflow/contracts/document";
+import {
+  redactDocV2ExternalRefs,
+  renderDocV2Docx,
+  renderDocV2ExportHtml,
+  renderDocV2Markdown,
+  renderDocV2PlainText,
+} from "@artiflow/domain/doc-v2-export";
 import { renderDocumentExport } from "@artiflow/domain/document-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
@@ -1040,36 +1047,43 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         const failure = pdfFailureOf(error);
         return c.json(failure.body, failure.status, publicHeaders);
       }
-    } else if (result.formatVersion === 2) {
-      if (format.data === "html" && result.doc !== undefined) {
-        const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
-        const allowedAssets = await collectPublicAssetDigests({
-          db,
-          store,
-          documents,
-          link,
-          artifactId: link.artifactId,
-        });
-        const images = new Map<string, string>();
-        for (const sha256 of docV2AssetDigests(result.doc)) {
-          if (!allowedAssets.has(sha256)) continue;
-          const asset = await artifactAsset(db, link.artifactId, sha256);
-          if (asset === undefined) continue;
-          const read = await store.getAsset(asset.storageKey, sha256);
-          if (!read.ok) continue;
-          images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
-        }
-        const rendered = renderDocV2HtmlDocument(result.doc, {
+    } else if (result.formatVersion === 2 && result.doc !== undefined) {
+      const options = await publicRenderOptionsOf(deps, link, token, tabSelection.tabId, result);
+      const allowedAssets = await collectPublicAssetDigests({
+        db,
+        store,
+        documents,
+        link,
+        artifactId: link.artifactId,
+      });
+      const images = new Map<string, string>();
+      for (const sha256 of docV2AssetDigests(result.doc)) {
+        if (!allowedAssets.has(sha256)) continue;
+        const asset = await artifactAsset(db, link.artifactId, sha256);
+        if (asset === undefined) continue;
+        const read = await store.getAsset(asset.storageKey, sha256);
+        if (!read.ok) continue;
+        images.set(sha256, dataUrlOf(asset.contentType, read.value.bytes));
+      }
+      const sanitized = redactDocV2ExternalRefs(result.doc);
+      const resolveImage: DocV2ReadingRenderOptions["resolveImage"] = (image) => {
+        const src = images.get(image.sha256);
+        return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
+      };
+      if (format.data === "html") {
+        const rendered = renderDocV2ExportHtml(sanitized, {
           title,
           mode: "screen",
           ...options,
-          ...docV2SpecializedRenderOptions(),
-          resolveImage: (image) => {
-            const src = images.get(image.sha256);
-            return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
-          },
+          resolveImage,
         });
-        bytes = rendered.ok ? new TextEncoder().encode(rendered.value.html) : null;
+        bytes = rendered.ok ? new TextEncoder().encode(rendered.html) : null;
+      } else if (format.data === "docx") {
+        bytes = await renderDocV2Docx(sanitized, options);
+      } else if (format.data === "text") {
+        bytes = new TextEncoder().encode(renderDocV2PlainText(sanitized, options));
+      } else if (format.data === "markdown") {
+        bytes = new TextEncoder().encode(renderDocV2Markdown(sanitized));
       }
     } else {
       bytes = await renderDocumentExport({ text: result.text ?? "", format: format.data, title });

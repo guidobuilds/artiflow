@@ -76,6 +76,18 @@ export function withoutPendingBlocks(text: string): string {
   return lines.filter((_, index) => !dropped.has(index)).join("\n");
 }
 
+export function selectMarkdownText(text: string, ids: readonly string[]): string | null {
+  if (ids.length === 0) return null;
+  const visible = withoutPendingBlocks(text);
+  const blocks = documentBlocks(visible);
+  const wanted = new Set(ids);
+  const found = new Set(blocks.map((block) => block.id));
+  if (ids.some((id) => !found.has(id))) return null;
+  const chosen = blocks.filter((block) => wanted.has(block.id));
+  if (chosen.length === 0) return null;
+  return `${chosen.map((block) => block.content).join("\n\n")}\n`;
+}
+
 const sameFlags = (left: ExportRun, right: ExportRun): boolean =>
   (left.bold ?? false) === (right.bold ?? false) &&
   (left.italic ?? false) === (right.italic ?? false) &&
@@ -161,6 +173,7 @@ const headingLevelOf = (tag: string): number => {
 };
 
 export function exportBlocks(markdownText: string): ExportBlock[] {
+  // SAFETY: markdown-it tokens are plain objects matching ExportToken at this boundary.
   const tokens = markdown.parse(markdownText, {}) as unknown as ExportToken[];
   const blocks: ExportBlock[] = [];
   const lists: { ordered: boolean; counter: number }[] = [];

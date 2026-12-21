@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { ARTIFACT_KINDS, acceptsTextOperations, rendersInlineMarkdown, rendersScene } from "@artiflow/domain/kinds";
+import type { DocV2State } from "@artiflow/domain/doc-v2";
 import { commentTabOf, commentsOnTab, storedCommentTab } from "@artiflow/domain/comment-tabs";
 import { applyLineOps, decodeMarkdownText, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
 import {
@@ -19,7 +20,14 @@ import { ARTIFACT_LINK_MAX_LENGTH } from "@artiflow/domain/artifact-link";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contracts/artifacts";
 import { documentExportExtension, documentExportFormatSchema, documentExportMime } from "@artiflow/contracts/document";
-import { exportFileStem, renderDocumentExport } from "@artiflow/domain/document-export";
+import {
+  renderDocV2Docx,
+  renderDocV2ExportHtml,
+  renderDocV2Markdown,
+  renderDocV2PlainText,
+  selectDocV2State,
+} from "@artiflow/domain/doc-v2-export";
+import { exportFileStem, renderDocumentExport, selectMarkdownText } from "@artiflow/domain/document-export";
 import {
   McpRollback,
   type McpBackend,
@@ -216,7 +224,7 @@ export type MarkdownDocumentInput = { text: string; revisionNumber: number; sha2
 
 export type MarkdownDocumentRender = (input: MarkdownDocumentInput) => string;
 
-export type DocumentPdfRenderInput = { text: string; title: string };
+export type DocumentPdfRenderInput = { text: string; title: string; docV2?: DocV2State };
 export type DocumentPdfRenderOutcome =
   | { ok: true; pdf: Uint8Array }
   | { ok: false; error: "too_large" | "unavailable" | "validation"; reason: string; detail?: Record<string, unknown> };
@@ -2014,23 +2022,60 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         title: "Export a markdown document as a file",
         annotations: { readOnlyHint: true },
         description: `Hand back one markdown document's current draft as a file in the format you name: markdown, text, html, docx or pdf. Returns the file name, mime type, byte count, sha256 and the bytes base64 encoded. Requires ${readScope}. Rules: howto topic "documents".`,
-        inputSchema: { artifactId: documentIdSchema, tabId: tabIdSchema, format: documentExportFormatSchema },
+        inputSchema: {
+          artifactId: documentIdSchema,
+          tabId: tabIdSchema,
+          format: documentExportFormatSchema,
+          selection: z.array(z.string().min(1).max(128)).min(1).max(1_000).optional(),
+        },
       },
-      async ({ artifactId, tabId, format }) => {
+      async ({ artifactId, tabId, format, selection }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
         const source = await backend.documentSource(access.userId, artifactId, tabId);
         if (!source.ok) return documentFailure(source, artifactId);
         const title = source.value.title ?? "document";
         let bytes: Uint8Array;
-        if (format === "pdf") {
-          if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
-          const rendered = await options.documentPdf({ text: source.value.text, title });
-          if (!rendered.ok)
-            return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
-          bytes = rendered.pdf;
+        if (source.value.formatVersion === 2 && source.value.docV2 !== undefined) {
+          const selected =
+            selection === undefined
+              ? { ok: true as const, value: source.value.docV2 }
+              : selectDocV2State(source.value.docV2, selection);
+          if (!selected.ok) return refusal("validation", selected.reason, { artifactId });
+          const doc = selected.value;
+          if (format === "pdf") {
+            if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
+            const rendered = await options.documentPdf({ text: source.value.text, title, docV2: doc });
+            if (!rendered.ok)
+              return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
+            bytes = rendered.pdf;
+          } else if (format === "markdown") {
+            bytes = new TextEncoder().encode(renderDocV2Markdown(doc));
+          } else if (format === "text") {
+            bytes = new TextEncoder().encode(renderDocV2PlainText(doc, { tabId: tabId ?? "main" }));
+          } else if (format === "docx") {
+            bytes = await renderDocV2Docx(doc, { tabId: tabId ?? "main" });
+          } else {
+            const rendered = renderDocV2ExportHtml(doc, { title, tabId: tabId ?? "main" });
+            if (!rendered.ok) return refusal("validation", rendered.reason, { artifactId });
+            bytes = new TextEncoder().encode(rendered.html);
+          }
         } else {
-          bytes = await renderDocumentExport({ text: source.value.text, format, title });
+          let text = source.value.text;
+          if (selection !== undefined) {
+            const selected = selectMarkdownText(text, selection);
+            if (selected === null) return refusal("validation", "selection_invalid", { artifactId });
+            text = selected;
+          }
+          if (format === "pdf") {
+            if (options.documentPdf === undefined) return refusal("unavailable", "pdf_print_service_unavailable");
+            const rendered = await options.documentPdf({ text, title });
+            if (!rendered.ok)
+              return refusal(rendered.error, rendered.reason, rendered.detail === undefined ? {} : rendered.detail);
+            bytes = rendered.pdf;
+          } else {
+            bytes = await renderDocumentExport({ text, format, title });
+          }
         }
         if (bytes.length > MAX_ARTIFACT_BYTES)
           return refusal("too_large", "exported_document_exceeds_the_artifact_cap", {
