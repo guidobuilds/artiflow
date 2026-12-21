@@ -1332,6 +1332,8 @@ export const docV2EditorExtensions = (options: {
   DocV2Formatting.configure({ link: options.link }),
   DocV2History.configure({ undo: options.undo, redo: options.redo }),
   DocV2TableDataExtension,
-  DocV2IndexLock.configure({ ...(options.onIndexEditBlocked === undefined ? {} : { onEditBlocked: options.onIndexEditBlocked }) }),
+  DocV2IndexLock.configure(
+    options.onIndexEditBlocked === undefined ? {} : { onEditBlocked: options.onIndexEditBlocked },
+  ),
   DocV2Keymap,
 ];

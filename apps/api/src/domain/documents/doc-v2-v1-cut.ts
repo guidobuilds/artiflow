@@ -8,16 +8,8 @@ import {
   type DocV2ConversionMap,
   type DocV2ConversionTabRecord,
 } from "@artiflow/domain/doc-v2-markdown";
-import {
-  canonicalDocV2Bytes,
-  validateDocV2State,
-  type DocV2State,
-} from "@artiflow/domain/doc-v2";
-import {
-  buildAnchorMap,
-  validateAnchors,
-  type DocV2Anchor,
-} from "@artiflow/domain/doc-v2-operations";
+import { canonicalDocV2Bytes, validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
+import { buildAnchorMap, validateAnchors, type DocV2Anchor } from "@artiflow/domain/doc-v2-operations";
 import {
   docV2AnchorTargetOf,
   validateDocV2CommentAnchor,
@@ -121,14 +113,17 @@ type MapExpectation = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const pointerOf = (base: string, part: string): string =>
-  `${base}/${part.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+const pointerOf = (base: string, part: string): string => `${base}/${part.replaceAll("~", "~0").replaceAll("/", "~1")}`;
 
 const sha256Hex = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 const utf8 = new TextEncoder();
 
-const failure = (kind: FailureKind, reason: string, extra: Omit<Partial<DocV2CutFailure>, "ok" | "kind" | "reason"> = {}): DocV2CutFailure => ({
+const failure = (
+  kind: FailureKind,
+  reason: string,
+  extra: Omit<Partial<DocV2CutFailure>, "ok" | "kind" | "reason"> = {},
+): DocV2CutFailure => ({
   ok: false,
   kind,
   reason,
@@ -508,12 +503,12 @@ const reverseCommentAnchor = (
       pointer: `/comments/${row.id}`,
       detail: "block_anchor_restore_failed",
     });
-  const offset = Number.isSafeInteger(anchor.start) && typeof anchor.start === "number" ? anchor.start : blockContent.indexOf(quotedText);
+  const offset =
+    Number.isSafeInteger(anchor.start) && typeof anchor.start === "number"
+      ? anchor.start
+      : blockContent.indexOf(quotedText);
   let resolvedOffset = offset;
-  if (
-    resolvedOffset < 0 ||
-    blockContent.slice(resolvedOffset, resolvedOffset + quotedText.length) !== quotedText
-  ) {
+  if (resolvedOffset < 0 || blockContent.slice(resolvedOffset, resolvedOffset + quotedText.length) !== quotedText) {
     resolvedOffset = blockContent.indexOf(quotedText);
   }
   if (resolvedOffset < 0 || blockContent.slice(resolvedOffset, resolvedOffset + quotedText.length) !== quotedText)
@@ -558,8 +553,7 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
     return failure("validation", "artifact_id_required");
   if (!isRecord(input.actor) || typeof input.actor.authorId !== "string" || input.actor.authorId.length === 0)
     return failure("validation", "actor_required");
-  if (typeof input.database?.pool?.connect !== "function")
-    return failure("validation", "database_required");
+  if (typeof input.database?.pool?.connect !== "function") return failure("validation", "database_required");
   if (typeof input.artifactStore?.putRevisionAtKey !== "function")
     return failure("validation", "artifact_store_required");
   const now = input.now ?? new Date();
@@ -626,7 +620,11 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
       for (const tab of tabRows) {
         const expected = input.expected[tab.tabId];
         const draft = draftByTab.get(tab.tabId);
-        if (expected !== undefined && draft !== undefined && (draft.seq !== expected.seq || draft.formatVersion !== expected.formatVersion)) {
+        if (
+          expected !== undefined &&
+          draft !== undefined &&
+          (draft.seq !== expected.seq || draft.formatVersion !== expected.formatVersion)
+        ) {
           await client.query("rollback");
           return failure("concurrent_edit", "draft_changed_before_cut", {
             tabId: tab.tabId,
@@ -653,7 +651,10 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
         const tabMap = existing.tabs[tab.tabId];
         if (draft === undefined || tabMap === undefined || draft.formatVersion !== 2) {
           await client.query("rollback");
-          return failure("conflict", "map_conflict", { detail: "conversion_map_exists_without_v2_cut", tabId: tab.tabId });
+          return failure("conflict", "map_conflict", {
+            detail: "conversion_map_exists_without_v2_cut",
+            tabId: tab.tabId,
+          });
         }
         const sourceSeq = tabMap.boundary.sourceSeq;
         const boundarySeq = tabMap.boundary.boundarySeq;
@@ -694,7 +695,15 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
           await client.query("rollback");
           return failure("conflict", "map_conflict", { detail: validatedState.error.reason, tabId: tab.tabId });
         }
-        const revRows = await client.query<{ id: string; revision: number; storageKey: string; sizeBytes: number; sha256: string; formatVersion: number; seqTo: number }>(
+        const revRows = await client.query<{
+          id: string;
+          revision: number;
+          storageKey: string;
+          sizeBytes: number;
+          sha256: string;
+          formatVersion: number;
+          seqTo: number;
+        }>(
           `select "id", "revision", "storageKey", "sizeBytes", "sha256", "formatVersion", "seqTo"
            from "artifactRevisions"
            where "artifactId" = $1 and "tabId" = $2 and "formatVersion" = 2 and "seqTo" = $3
@@ -727,7 +736,10 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
     for (const draft of draftRows) {
       if (draft.formatVersion !== 1) {
         await client.query("rollback");
-        return failure("validation", "unsupported_draft_format", { tabId: draft.tabId, detail: String(draft.formatVersion) });
+        return failure("validation", "unsupported_draft_format", {
+          tabId: draft.tabId,
+          detail: String(draft.formatVersion),
+        });
       }
     }
     const blockRowsRaw = (
@@ -747,7 +759,14 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
     }
     const convertedByTab = new Map<
       string,
-      { sourceSeq: number; boundarySeq: number; sourceText: string; blocks: BlockRow[]; state: DocV2State; tabMap: DocV2ConversionTabRecord }
+      {
+        sourceSeq: number;
+        boundarySeq: number;
+        sourceText: string;
+        blocks: BlockRow[];
+        state: DocV2State;
+        tabMap: DocV2ConversionTabRecord;
+      }
     >();
     const textByTab = new Map<string, string>();
     for (const tab of tabRows) {
@@ -798,7 +817,10 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
       const validatedState = validateDocV2State(converted.value.state, { tabId: tab.tabId });
       if (!validatedState.ok) {
         await client.query("rollback");
-        return failure("validation", "conversion_state_invalid", { tabId: tab.tabId, detail: validatedState.error.reason });
+        return failure("validation", "conversion_state_invalid", {
+          tabId: tab.tabId,
+          detail: validatedState.error.reason,
+        });
       }
       const tabMap = converted.value.map.tabs[tab.tabId];
       if (tabMap === undefined) {
@@ -816,7 +838,8 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
       textByTab.set(tab.tabId, text);
     }
     const tabsMap: Record<string, DocV2ConversionTabRecord> = {};
-    for (const tabId of [...convertedByTab.keys()].sort()) tabsMap[tabId] = (convertedByTab.get(tabId) as { tabMap: DocV2ConversionTabRecord }).tabMap;
+    for (const tabId of [...convertedByTab.keys()].sort())
+      tabsMap[tabId] = (convertedByTab.get(tabId) as { tabMap: DocV2ConversionTabRecord }).tabMap;
     const combinedMap: DocV2ConversionMap = {
       formatVersion: 1,
       kind: "doc-v2-conversion-map",
@@ -825,7 +848,13 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
       tabs: tabsMap,
     };
     const expected: MapExpectation[] = tabRows.map((tab) => {
-      const converted = convertedByTab.get(tab.tabId) as { sourceSeq: number; boundarySeq: number; sourceText: string; blocks: BlockRow[]; state: DocV2State };
+      const converted = convertedByTab.get(tab.tabId) as {
+        sourceSeq: number;
+        boundarySeq: number;
+        sourceText: string;
+        blocks: BlockRow[];
+        state: DocV2State;
+      };
       return {
         tabId: tab.tabId,
         sourceSeq: converted.sourceSeq,
@@ -877,7 +906,12 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
         await client.query("rollback");
         return convertedAnchor;
       }
-      commentUpdates.push({ id: row.id, anchor: convertedAnchor.commentAnchor, docAnchor: convertedAnchor.docAnchor, tabId });
+      commentUpdates.push({
+        id: row.id,
+        anchor: convertedAnchor.commentAnchor,
+        docAnchor: convertedAnchor.docAnchor,
+        tabId,
+      });
     }
     const anchorsByTab = new Map<string, DocV2Anchor[]>();
     for (const update of commentUpdates) {
@@ -885,7 +919,10 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
       list.push(update.docAnchor);
       anchorsByTab.set(update.tabId, list);
     }
-    const anchorStateByTab = new Map<string, { anchors: DocV2Anchor[]; anchorMap: Record<string, string[]>; protectedNodes: string[] }>();
+    const anchorStateByTab = new Map<
+      string,
+      { anchors: DocV2Anchor[]; anchorMap: Record<string, string[]>; protectedNodes: string[] }
+    >();
     for (const tab of tabRows) {
       const converted = convertedByTab.get(tab.tabId) as { state: DocV2State; tabMap: DocV2ConversionTabRecord };
       const anchors = anchorsByTab.get(tab.tabId) ?? [];
@@ -894,7 +931,10 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
         validatedAnchors = validateAnchors(anchors, converted.state, { tabId: tab.tabId });
       } catch (error) {
         await client.query("rollback");
-        return failure("validation", "anchor_unmappable", { tabId: tab.tabId, detail: error instanceof Error ? error.message : "invalid_anchor" });
+        return failure("validation", "anchor_unmappable", {
+          tabId: tab.tabId,
+          detail: error instanceof Error ? error.message : "invalid_anchor",
+        });
       }
       const protectedNodes: string[] = [];
       const draft = draftByTab.get(tab.tabId) as DraftRow;
@@ -947,7 +987,11 @@ export async function cutDocV2V1Conversion(input: DocV2CutInput): Promise<DocV2C
         [input.artifactId, tab.tabId],
       );
       const revisionNumber = Number(maxRevRows.rows[0]?.max ?? 0) + 1;
-      const anchorState = anchorStateByTab.get(tab.tabId) as { anchors: DocV2Anchor[]; anchorMap: Record<string, string[]>; protectedNodes: string[] };
+      const anchorState = anchorStateByTab.get(tab.tabId) as {
+        anchors: DocV2Anchor[];
+        anchorMap: Record<string, string[]>;
+        protectedNodes: string[];
+      };
       preparedTabs.push({
         tab,
         sourceSeq: converted.sourceSeq,
@@ -1075,8 +1119,7 @@ export async function rollbackDocV2V1Conversion(input: DocV2RollbackInput): Prom
     return failure("validation", "artifact_id_required");
   if (!isRecord(input.actor) || typeof input.actor.authorId !== "string" || input.actor.authorId.length === 0)
     return failure("validation", "actor_required");
-  if (typeof input.database?.pool?.connect !== "function")
-    return failure("validation", "database_required");
+  if (typeof input.database?.pool?.connect !== "function") return failure("validation", "database_required");
   if (typeof input.artifactStore?.putRevisionAtKey !== "function")
     return failure("validation", "artifact_store_required");
   const now = input.now ?? new Date();
@@ -1149,11 +1192,18 @@ export async function rollbackDocV2V1Conversion(input: DocV2RollbackInput): Prom
       const tabMap = map.tabs[tab.tabId];
       if (tabMap === undefined) {
         await client.query("rollback");
-        return failure("validation", "invalid_map", { pointer: `/tabs/${tab.tabId}`, detail: "missing_converted_tab", tabId: tab.tabId });
+        return failure("validation", "invalid_map", {
+          pointer: `/tabs/${tab.tabId}`,
+          detail: "missing_converted_tab",
+          tabId: tab.tabId,
+        });
       }
       if (tabMap.boundary.sourceSeq === null || tabMap.boundary.boundarySeq === null) {
         await client.query("rollback");
-        return failure("validation", "premature_conversion_map", { tabId: tab.tabId, pointer: `/tabs/${tab.tabId}/boundary` });
+        return failure("validation", "premature_conversion_map", {
+          tabId: tab.tabId,
+          pointer: `/tabs/${tab.tabId}/boundary`,
+        });
       }
       expectations.push({
         tabId: tab.tabId,
@@ -1167,13 +1217,20 @@ export async function rollbackDocV2V1Conversion(input: DocV2RollbackInput): Prom
     for (const tabId of Object.keys(map.tabs)) {
       if (!tabIds.includes(tabId)) {
         await client.query("rollback");
-        return failure("validation", "invalid_map", { pointer: `/tabs/${tabId}`, detail: "unknown_document_tab", tabId });
+        return failure("validation", "invalid_map", {
+          pointer: `/tabs/${tabId}`,
+          detail: "unknown_document_tab",
+          tabId,
+        });
       }
     }
     const mapCheck = validateDocV2ConversionCutMap(map, input.artifactId, expectations);
     if (!mapCheck.ok) {
       await client.query("rollback");
-      return failure("validation", mapCheck.reason, { pointer: mapCheck.pointer, ...(mapCheck.tabId === undefined ? {} : { tabId: mapCheck.tabId }) });
+      return failure("validation", mapCheck.reason, {
+        pointer: mapCheck.pointer,
+        ...(mapCheck.tabId === undefined ? {} : { tabId: mapCheck.tabId }),
+      });
     }
     const blockRowsRaw = (
       await client.query<BlockRow>(
@@ -1205,7 +1262,15 @@ export async function rollbackDocV2V1Conversion(input: DocV2RollbackInput): Prom
       for (const tab of tabRows) {
         const tabMap = map.tabs[tab.tabId] as DocV2ConversionTabRecord;
         const boundary = tabMap.boundary.boundarySeq as number;
-        const revRows = await client.query<{ id: string; revision: number; storageKey: string; sizeBytes: number; sha256: string; seqTo: number; seqFrom: number }>(
+        const revRows = await client.query<{
+          id: string;
+          revision: number;
+          storageKey: string;
+          sizeBytes: number;
+          sha256: string;
+          seqTo: number;
+          seqFrom: number;
+        }>(
           `select "id", "revision", "storageKey", "sizeBytes", "sha256", "seqTo", "seqFrom"
            from "artifactRevisions"
            where "artifactId" = $1 and "tabId" = $2 and "formatVersion" = 1 and "seqTo" > $3

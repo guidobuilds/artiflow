@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { groupSuggestedOperations, suggestOperationsBetween } from "../apps/dashboard/src/doc-v2/doc-v2-suggest-edits.ts";
+import {
+  groupSuggestedOperations,
+  suggestOperationsBetween,
+} from "../apps/dashboard/src/doc-v2/doc-v2-suggest-edits.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -40,7 +43,10 @@ test("suggesting keeps the proposal visible across pauses and groups the full te
   assert.ok(first !== null && second !== null);
   const firstGroups = groupSuggestedOperations(first);
   const secondGroups = groupSuggestedOperations(second);
-  assert.deepEqual(firstGroups.map((group) => group.key), ["block:n1"]);
+  assert.deepEqual(
+    firstGroups.map((group) => group.key),
+    ["block:n1"],
+  );
   assert.deepEqual(secondGroups.map((group) => group.key).sort(), ["block:n1", "block:n2"]);
   const full = secondGroups.find((group) => group.key === "block:n1");
   assert.deepEqual(full?.ops, [

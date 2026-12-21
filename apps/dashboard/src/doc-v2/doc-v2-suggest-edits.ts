@@ -66,9 +66,7 @@ export type DocV2SuggestedOperationsGroup = {
   readonly ops: readonly DocV2SuggestedOperation[];
 };
 
-export const groupSuggestedOperations = (
-  ops: readonly DocV2SuggestedOperation[],
-): DocV2SuggestedOperationsGroup[] => {
+export const groupSuggestedOperations = (ops: readonly DocV2SuggestedOperation[]): DocV2SuggestedOperationsGroup[] => {
   const groups = new Map<string, DocV2SuggestedOperation[]>();
   const order: string[] = [];
   for (const op of ops) {

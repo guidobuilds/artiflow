@@ -312,12 +312,7 @@ export function docV2ProvenanceRootsOf(provenance: DocV2Provenance | undefined, 
 }
 
 export type DocV2ProvenanceIssueReason =
-  | "invalid_container"
-  | "invalid_segment"
-  | "invalid_root"
-  | "empty_owned_segment"
-  | "length_mismatch"
-  | "unknown_node";
+  "invalid_container" | "invalid_segment" | "invalid_root" | "empty_owned_segment" | "length_mismatch" | "unknown_node";
 
 export type DocV2ProvenanceIssue = {
   reason: DocV2ProvenanceIssueReason;
@@ -333,10 +328,7 @@ export type DocV2ProvenanceReview = {
   recalculated: DocV2Provenance;
 };
 
-export function reviewDocV2Provenance(input: {
-  state: DocV2State;
-  provenance: unknown;
-}): DocV2ProvenanceReview {
+export function reviewDocV2Provenance(input: { state: DocV2State; provenance: unknown }): DocV2ProvenanceReview {
   const issues: DocV2ProvenanceIssue[] = [];
   const raw = input.provenance;
   if (isRecord(raw) && Object.keys(raw).length === 0) {
