@@ -128,12 +128,20 @@ test("an edit announcement leaves content, history, selection, focus and scroll 
     await expect(editor).toContainText("!");
     await expect(page.locator('[data-testid="doc-save"]')).toHaveText("Saved", { timeout: 15_000 });
     const scroller = page.locator(".doc-editor-scroller");
-    const firstParagraphBox = await page.locator(`[data-node-id="${firstParagraphId}"]`).boundingBox();
-    if (firstParagraphBox === null) throw new Error("the first paragraph has no box");
-    await page.mouse.move(firstParagraphBox.x + 4, firstParagraphBox.y + firstParagraphBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(firstParagraphBox.x + 150, firstParagraphBox.y + firstParagraphBox.height / 2, { steps: 10 });
-    await page.mouse.up();
+    await page.locator(`[data-node-id="${firstParagraphId}"]`).click();
+    for (let press = 0; press < 12; press += 1) await page.keyboard.press("Shift+ArrowLeft");
+    const selectionLengthInFirstParagraph = () =>
+      page.evaluate((nodeId) => {
+        const paragraph = document.querySelector(`[data-node-id="${nodeId}"]`);
+        const selection = window.getSelection();
+        if (paragraph === null || selection === null || selection.rangeCount === 0) return 0;
+        const anchor = selection.anchorNode;
+        const focus = selection.focusNode;
+        if (anchor === null || focus === null) return 0;
+        if (!paragraph.contains(anchor) || !paragraph.contains(focus)) return 0;
+        return selection.toString().trim().length;
+      }, firstParagraphId);
+    await expect.poll(selectionLengthInFirstParagraph).toBeGreaterThan(5);
     await scroller.evaluate((node) => {
       node.scrollTop = 0;
     });
