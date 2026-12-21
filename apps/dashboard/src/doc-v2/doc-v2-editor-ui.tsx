@@ -72,6 +72,8 @@ export type DocV2HeaderProps = {
   role: ArtifactAccess;
   canEdit: boolean;
   reading: boolean;
+  suggesting: boolean;
+  canSuggest: boolean;
   localPermissionLost: boolean;
   connectionLabel: string;
   saveLabel: string;
@@ -79,6 +81,7 @@ export type DocV2HeaderProps = {
   announcement?: string;
   onReconnect?: () => void;
   onEditing: () => void;
+  onSuggesting: () => void;
   onViewing: () => void;
   autoFocusTitle: boolean;
   onNotice: (message: string) => void;
@@ -98,6 +101,8 @@ export function DocV2Header({
   role,
   canEdit,
   reading,
+  suggesting,
+  canSuggest,
   localPermissionLost,
   connectionLabel,
   saveLabel,
@@ -105,6 +110,7 @@ export function DocV2Header({
   announcement,
   onReconnect,
   onEditing,
+  onSuggesting,
   onViewing,
   autoFocusTitle,
   onNotice,
@@ -216,20 +222,31 @@ export function DocV2Header({
       <button
         type="button"
         aria-label="Editing"
-        aria-pressed={!reading && canEdit && !localPermissionLost}
+        aria-pressed={!reading && !suggesting && canEdit && !localPermissionLost}
         aria-disabled={!canEdit || localPermissionLost ? true : undefined}
-        className={`docv2-mode-button ${!reading && canEdit && !localPermissionLost ? "is-active" : ""}`}
+        className={`docv2-mode-button ${!reading && !suggesting && canEdit && !localPermissionLost ? "is-active" : ""}`}
         onClick={() => {
           if (canEdit && !localPermissionLost) onEditing();
         }}
       >
         Editing
       </button>
+      {canSuggest ? (
+        <button
+          type="button"
+          aria-label="Suggesting"
+          aria-pressed={!reading && suggesting}
+          className={`docv2-mode-button ${!reading && suggesting ? "is-active" : ""}`}
+          onClick={onSuggesting}
+        >
+          Suggesting
+        </button>
+      ) : null}
       <button
         type="button"
         aria-label="Viewing"
-        aria-pressed={reading || !canEdit || localPermissionLost}
-        className={`docv2-mode-button ${reading || !canEdit || localPermissionLost ? "is-active" : ""}`}
+        aria-pressed={reading || (!canEdit && !suggesting) || localPermissionLost}
+        className={`docv2-mode-button ${reading || (!canEdit && !suggesting) || localPermissionLost ? "is-active" : ""}`}
         onClick={onViewing}
       >
         Viewing
@@ -331,6 +348,11 @@ export function DocV2Header({
             >
               Editing
             </DropdownMenuItem>
+            {canSuggest ? (
+              <DropdownMenuItem icon="chat" onSelect={onSuggesting}>
+                Suggesting
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem icon="eye" onSelect={onViewing}>
               Viewing
             </DropdownMenuItem>

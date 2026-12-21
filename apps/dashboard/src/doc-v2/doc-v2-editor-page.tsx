@@ -65,6 +65,8 @@ import { docV2LinkNavigation } from "./doc-v2-link-navigation.ts";
 import { DocV2Comments } from "./doc-v2-comments.tsx";
 import type { DocV2CommentsHandle } from "./doc-v2-comments.tsx";
 import { DocV2Suggestions } from "./doc-v2-suggestions.tsx";
+import { createDocV2Suggestion } from "./doc-v2-suggestions.tsx";
+import { suggestOperationsBetween } from "./doc-v2-suggest-edits.ts";
 import type { DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
 import {
   createDocV2SuggestionMarksPlugin,
@@ -741,6 +743,7 @@ export function DocV2EditorPage({
   const [tablePanelOpen, setTablePanelOpen] = useState(false);
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const focusVisibleToggle = (label: string): void => {
     window.requestAnimationFrame(() => {
       const buttons = Array.from(document.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`));
@@ -1070,9 +1073,13 @@ export function DocV2EditorPage({
 
   void syncTick;
   const coordinatorSnapshot = coordinatorRef.current?.snapshot() ?? defaultCoordinatorSnapshot(localState);
-  const editableNow = canEdit && !localPermissionLost && !reading && editor !== null && coordinatorRef.current !== null;
+  const canSuggest = (role === "owner" || role === "editor" || role === "commenter") && !localPermissionLost && !embed;
+  const editableNow =
+    canEdit && !localPermissionLost && !reading && !suggesting && editor !== null && coordinatorRef.current !== null;
+  const suggestEditableNow = suggesting && canSuggest && !localPermissionLost && !reading && editor !== null;
+  const editorEditableNow = editableNow || suggestEditableNow;
   const readOnlySession = !canEdit || localPermissionLost;
-  const readOnlyView = reading || readOnlySession;
+  const readOnlyView = reading || (readOnlySession && !suggesting);
 
   callbacksRef.current.canEditNow = () => editableNow;
   callbacksRef.current.sourceKey = (event) => {
@@ -1128,8 +1135,8 @@ export function DocV2EditorPage({
 
   useEffect(() => {
     if (editor === null) return;
-    editor.setEditable(editableNow);
-  }, [editor, editableNow]);
+    editor.setEditable(editorEditableNow);
+  }, [editor, readOnlyView]);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;
@@ -1140,7 +1147,7 @@ export function DocV2EditorPage({
     else dom.removeAttribute("aria-readonly");
     if (attributes["aria-multiline"] !== undefined) dom.setAttribute("aria-multiline", attributes["aria-multiline"]);
     else dom.removeAttribute("aria-multiline");
-  }, [editor, readOnlyView]);
+  }, [editor, editorEditableNow]);
 
   useEffect(() => {
     const currentEditor = editorRef.current;
@@ -1501,7 +1508,7 @@ export function DocV2EditorPage({
 
   const handleEditorUpdate = useCallback(
     (updated: Editor): void => {
-      if (applyingEditorRef.current || !editableNow) return;
+      if (applyingEditorRef.current || !(editableNow || suggestEditableNow)) return;
       const coordinator = coordinatorRef.current;
       const previous = coordinator?.editorSnapshot() ?? localStateRef.current;
       const converted = editorJsonToDocV2State(updated.getJSON(), {
@@ -1511,6 +1518,25 @@ export function DocV2EditorPage({
       if (!converted.ok) {
         setNotice(`This edit cannot be represented in the structured document (${converted.error.reason}).`);
         patchEditorToState(previous);
+        return;
+      }
+      if (suggesting) {
+        const ops = suggestOperationsBetween(previous, converted.value);
+        const selectionAfterEdit = captureSelection(updated);
+        patchEditorToState(previous, { selectionBefore: selectionAfterEdit });
+        if (ops === null) {
+          setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
+          return;
+        }
+        setNotice("Sending suggestion…");
+        void createDocV2Suggestion(artifactId, { tabId, ops }).then((result) => {
+          if (!result.ok) {
+            setNotice(result.message);
+            return;
+          }
+          setNotice("Suggestion sent for review.");
+          void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2Suggestions(artifactId) });
+        });
         return;
       }
       const previousHeading = firstHeadingTitle(previous);
@@ -1608,7 +1634,19 @@ export function DocV2EditorPage({
       }
       syncActiveBlockFromEditor(updated, { followHover: true });
     },
-    [commitLocalState, editableNow, patchEditorToState, role, scheduleTitleRename, tabId, syncActiveBlockFromEditor],
+    [
+      artifactId,
+      commitLocalState,
+      editableNow,
+      patchEditorToState,
+      queryClient,
+      role,
+      scheduleTitleRename,
+      suggestEditableNow,
+      suggesting,
+      tabId,
+      syncActiveBlockFromEditor,
+    ],
   );
 
   callbacksRef.current.onUpdate = handleEditorUpdate;
@@ -2734,9 +2772,11 @@ export function DocV2EditorPage({
       ? "Your edit permission changed"
       : reading
         ? "Switch to Editing to change the document"
-        : editor === null
-          ? "Loading editor"
-          : undefined;
+        : suggesting
+          ? "Suggesting mode: write in the document to propose a change"
+          : editor === null
+            ? "Loading editor"
+            : undefined;
   const canUndo = historyRef.current.canUndo && disabledReason === undefined;
   const canRedo = historyRef.current.canRedo && disabledReason === undefined;
   void historyTick;
@@ -3049,6 +3089,8 @@ export function DocV2EditorPage({
         role={role}
         canEdit={canEdit}
         reading={reading}
+        suggesting={suggesting}
+        canSuggest={canSuggest}
         localPermissionLost={localPermissionLost}
         connectionLabel={connectionLabel}
         saveLabel={saveLabel}
@@ -3056,9 +3098,19 @@ export function DocV2EditorPage({
         announcement={announcement}
         onReconnect={clientRef.current === null ? undefined : () => clientRef.current?.reconnect()}
         onEditing={() => {
-          if (canEdit && !localPermissionLost) onReadingChange(false);
+          if (canEdit && !localPermissionLost) {
+            setSuggesting(false);
+            onReadingChange(false);
+          }
         }}
-        onViewing={() => onReadingChange(true)}
+        onSuggesting={() => {
+          setSuggesting(true);
+          onReadingChange(false);
+        }}
+        onViewing={() => {
+          setSuggesting(false);
+          onReadingChange(true);
+        }}
         autoFocusTitle={autoFocusTitle}
         onNotice={setNotice}
         currentTabId={tabId}
@@ -3244,7 +3296,11 @@ export function DocV2EditorPage({
             if (activeImageUrl === "") return;
             const target = new URL(activeImageUrl, window.location.origin);
             if (target.origin !== window.location.origin) return;
-            window.open(target.toString(), "_blank", "noopener,noreferrer");
+            const anchor = document.createElement("a");
+            anchor.href = target.pathname + target.search;
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            anchor.click();
           }}
           onCopyLink={() => {
             if (activeImageUrl === "") return;

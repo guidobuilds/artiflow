@@ -304,6 +304,44 @@ export async function listDocV2Suggestions(
   };
 }
 
+export async function createDocV2Suggestion(
+  artifactId: string,
+  input: { tabId: string; ops: readonly Record<string, unknown>[]; baseSeq?: number },
+): Promise<{ ok: true; id: string } | { ok: false; error: string; message: string }> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/doc-v2/suggestions`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        origin: window.location.origin,
+      },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    return { ok: false, error: "network", message: "Could not send the suggestion." };
+  }
+  let payload: unknown = null;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    payload = null;
+  }
+  const body = isRecord(payload) ? payload : {};
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: typeof body.error === "string" ? body.error : "suggestion_failed",
+      message:
+        typeof body.message === "string" ? suggestionDecisionErrorText(body.message) : "Could not send the suggestion.",
+    };
+  }
+  return { ok: true, id: typeof body.id === "string" ? body.id : "" };
+}
+
 export async function decideDocV2Suggestion(
   artifactId: string,
   input: DocV2SuggestionDecisionInput,

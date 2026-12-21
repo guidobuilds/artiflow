@@ -219,3 +219,59 @@ test("mentions open a people search and slash works mid-sentence", () => {
   assert.match(ui, /No people match/);
   assert.match(page, /insertMentionPerson/);
 });
+
+test("suggesting mode proposes text and paragraph edits instead of changing the document", async () => {
+  const { suggestOperationsBetween } = await import("../apps/dashboard/src/doc-v2/doc-v2-suggest-edits.ts");
+  const previous = {
+    doc: {
+      content: [
+        { type: "paragraph", attrs: { nodeId: "n1" }, content: [{ type: "text", text: "Old text" }] },
+        { type: "paragraph", attrs: { nodeId: "n2" }, content: [{ type: "text", text: "Keep" }] },
+      ],
+    },
+  };
+  const next = {
+    doc: {
+      content: [
+        { type: "paragraph", attrs: { nodeId: "n1" }, content: [{ type: "text", text: "New text" }] },
+        { type: "paragraph", attrs: { nodeId: "n2" }, content: [{ type: "text", text: "Keep" }] },
+        { type: "paragraph", attrs: { nodeId: "n3" }, content: [{ type: "text", text: "Added" }] },
+      ],
+    },
+  };
+  const ops = suggestOperationsBetween(previous, next);
+  assert.deepEqual(ops, [
+    {
+      op: "replace_range",
+      target: { nodeId: "n1" },
+      start: 0,
+      end: 8,
+      content: [{ type: "text", text: "New text" }],
+    },
+    {
+      op: "insert_nodes",
+      parent: "doc",
+      index: 2,
+      nodes: [{ type: "paragraph", attrs: { nodeId: "n3" }, content: [{ type: "text", text: "Added" }] }],
+    },
+  ]);
+  assert.equal(
+    suggestOperationsBetween(previous, {
+      doc: { content: [{ type: "paragraph", attrs: { nodeId: "n1" }, content: [{ type: "text", text: "Old text" }] }] },
+    })?.[0]?.op,
+    "delete_node",
+  );
+
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const ui = read("../apps/dashboard/src/doc-v2/doc-v2-editor-ui.tsx");
+  const panel = read("../apps/dashboard/src/doc-v2/doc-v2-suggestions.tsx");
+  assert.match(ui, /aria-label="Suggesting"/);
+  assert.match(ui, /Suggesting\n\s*<\/button>/);
+  assert.match(page, /const canSuggest =/);
+  assert.match(page, /const suggestEditableNow =/);
+  assert.match(page, /editor\.setEditable\(editorEditableNow\)/);
+  assert.match(page, /suggestOperationsBetween\(previous, converted\.value\)/);
+  assert.match(page, /createDocV2Suggestion\(artifactId, \{ tabId, ops \}\)/);
+  assert.match(panel, /export async function createDocV2Suggestion/);
+  assert.match(panel, /\/doc-v2\/suggestions`/);
+});
