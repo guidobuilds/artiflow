@@ -102,7 +102,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the nineteen read tools declare readOnlyHint", async () => {
+test("only the twenty read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -124,18 +124,21 @@ test("only the nineteen read tools declare readOnlyHint", async () => {
     "document_tabs",
     "document_v2_history",
     "document_v2_read",
+    "document_v2_suggestions",
     "howto",
     "scene_outline",
     "scene_read",
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 27, "the registry holds forty-six tools: nineteen reads and twenty-seven writers");
+  assert.equal(others.length, 29, "the registry holds forty-nine tools: twenty reads and twenty-nine writers");
   assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-seven");
   assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-seven");
   assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-seven");
   assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-seven");
-  assert.ok(others.includes("document_v2_apply"), "the Docs v2 apply writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_v2_apply"), "the Docs v2 apply writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_v2_suggest"), "a Docs v2 suggestion writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_v2_decide"), "a Docs v2 decision writes, so it is one of the twenty-nine");
   assert.ok(
     others.includes("document_v2_version_create"),
     "saving a named Docs v2 version writes, so it is one of the twenty-seven",

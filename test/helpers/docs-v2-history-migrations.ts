@@ -35,10 +35,12 @@ export function stageHistoryMigrations(sourceDrizzle: string = REPO_DRIZZLE): st
   if (!hasHistoryTablesMigration(folder, journal.entries)) {
     const tag = freeFixtureTag(journal.entries);
     writeFileSync(join(folder, `${tag}.sql`), HISTORY_SQL);
+    journal.entries = journal.entries.map((entry, index) => ({ ...entry, idx: index }));
+    const maxWhen = journal.entries.reduce((max, entry) => Math.max(max, entry.when), 0);
     journal.entries.push({
       idx: journal.entries.length,
       version: "7",
-      when: 1797810000000,
+      when: Math.max(1797810000000, maxWhen + 1),
       tag,
       breakpoints: true,
     });

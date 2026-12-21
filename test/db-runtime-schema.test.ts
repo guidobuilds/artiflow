@@ -37,6 +37,8 @@ const PRODUCT_TABLES = [
   "documentV2Requests",
   "documentV2Versions",
   "documentV2ProtectionEvents",
+  "documentV2Suggestions",
+  "documentV2SuggestionRequests",
   "documentConversionMaps",
   "documentTabs",
   "documentTabTrash",
