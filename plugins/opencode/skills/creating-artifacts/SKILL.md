@@ -78,9 +78,9 @@ creating or changing a Design or a deck, and it carries the steps from the first
 4. Existing documents, imports and legacy revisions are edited outside the flow: outline the
    document, guard block edits with the hash or revision you read, publish what changed, and read the
    outline when you need to find a block again. A Docs v2 format 2 draft is read and changed with
-   `artiflow_document_v2_read` and `artiflow_document_v2_apply` after reading `howto` topic `structured-docs`; its
-   history and suggestion tools address the same tree, and Markdown is the exchange projection. A
-   format 1 legacy draft keeps the tools above; neither format converts silently.
+   `artiflow_document_v2_read` and `artiflow_document_v2_apply` after reading `howto` topic `structured-docs`.
+   Markdown is the exchange projection. A format 1 legacy draft keeps the tools above; neither
+   format converts silently.
 5. Change existing text by block or by line, never by re-uploading the whole document: guarded block
    operations for structure and content, or `artiflow_get_markdown` and `artiflow_edit_lines` for a
    line patch.
