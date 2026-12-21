@@ -96,21 +96,175 @@ const detectedFromJson = (source: string): DocCodeLanguage | null => {
   }
 };
 
+type DocCodeForwardSearch = { char: string; from: number; at: number };
+
+const isDocCodeLineTerminator = (char: string | undefined): boolean =>
+  char === "\n" || char === "\r" || char === "\u2028" || char === "\u2029";
+
+const isDocCodeWhitespace = (char: string | undefined): boolean =>
+  char !== undefined &&
+  (char === " " ||
+    char === "\t" ||
+    char === "\n" ||
+    char === "\r" ||
+    char === "\f" ||
+    char === "\v" ||
+    /\s/.test(char));
+
+const isDocCodeLetter = (char: string | undefined): boolean =>
+  char !== undefined && ((char >= "a" && char <= "z") || (char >= "A" && char <= "Z"));
+
+const isDocCodeIdentifierStart = (char: string | undefined): boolean =>
+  char !== undefined && (isDocCodeLetter(char) || char === "_");
+
+const isDocCodeWord = (char: string | undefined): boolean =>
+  char !== undefined && (isDocCodeLetter(char) || (char >= "0" && char <= "9") || char === "_");
+
+const someDocCodeLineStart = (text: string, visit: (position: number) => boolean): boolean => {
+  if (visit(0)) return true;
+  for (let index = 0; index < text.length; index += 1) {
+    if (isDocCodeLineTerminator(text[index]) && visit(index + 1)) return true;
+  }
+  return false;
+};
+
+const someDocCodeLineContent = (text: string, visit: (position: number) => boolean): boolean => {
+  const length = text.length;
+  let index = 0;
+  let lineStart = true;
+  while (index < length) {
+    if (lineStart) {
+      let position = index;
+      while (position < length && !isDocCodeLineTerminator(text[position]) && isDocCodeWhitespace(text[position])) {
+        position += 1;
+      }
+      if (position < length && !isDocCodeLineTerminator(text[position]) && visit(position)) return true;
+      lineStart = false;
+    }
+    if (isDocCodeLineTerminator(text[index])) lineStart = true;
+    index += 1;
+  }
+  return false;
+};
+
+const hasDocCodePythonHeader = (trimmed: string): boolean => {
+  const lastColon = trimmed.lastIndexOf(":");
+  if (lastColon < 0) return false;
+  const length = trimmed.length;
+  return someDocCodeLineStart(trimmed, (lineStart) => {
+    let position = lineStart;
+    if (trimmed.startsWith("def", position)) position += 3;
+    else if (trimmed.startsWith("class", position)) position += 5;
+    else return false;
+    if (!isDocCodeWhitespace(trimmed[position])) return false;
+    while (position < length && isDocCodeWhitespace(trimmed[position])) position += 1;
+    if (!isDocCodeIdentifierStart(trimmed[position])) return false;
+    position += 1;
+    while (position < length && isDocCodeWord(trimmed[position])) position += 1;
+    return position <= lastColon;
+  });
+};
+
+const hasDocCodeKeywordLine = (trimmed: string): boolean => {
+  const keywords = ["import", "from", "def", "class"] as const;
+  return someDocCodeLineContent(trimmed, (position) => {
+    for (const keyword of keywords) {
+      if (trimmed.startsWith(keyword, position)) {
+        const next = trimmed[position + keyword.length];
+        if (next !== undefined && isDocCodeWhitespace(next)) return true;
+      }
+    }
+    return false;
+  });
+};
+
+const hasDocCodeHtmlTag = (trimmed: string): boolean => {
+  const lastClose = trimmed.lastIndexOf(">");
+  if (lastClose < 0) return false;
+  let offset = trimmed.indexOf("<");
+  while (offset >= 0) {
+    let letter = offset + 1;
+    if (trimmed[letter] === "/") letter += 1;
+    if (isDocCodeLetter(trimmed[letter]) && letter < lastClose) return true;
+    offset = trimmed.indexOf("<", offset + 1);
+  }
+  return false;
+};
+
+const hasDocCodeHtmlClosingOrSelfClosingTag = (trimmed: string): boolean => {
+  const length = trimmed.length;
+  const nextClose = new Int32Array(length + 2).fill(-1);
+  for (let index = length - 1; index >= 0; index -= 1) {
+    nextClose[index] = trimmed[index] === ">" ? index : (nextClose[index + 1] ?? -1);
+  }
+  let offset = trimmed.indexOf("<");
+  while (offset >= 0) {
+    if (trimmed[offset + 1] === "/") {
+      const letter = offset + 2;
+      if (isDocCodeLetter(trimmed[letter]) && (nextClose[letter + 1] ?? -1) >= 0) return true;
+    } else if (isDocCodeLetter(trimmed[offset + 1])) {
+      const close = nextClose[offset + 2] ?? -1;
+      if (close > 0 && trimmed[close - 1] === "/") return true;
+    }
+    offset = trimmed.indexOf("<", offset + 1);
+  }
+  return false;
+};
+
+const advanceDocCodeSearch = (text: string, search: DocCodeForwardSearch, from: number): number => {
+  if (from > search.from) {
+    search.from = from;
+    if (search.at === -2 || (search.at >= 0 && search.at < from)) search.at = text.indexOf(search.char, from);
+  }
+  return search.at === -2 ? -1 : search.at;
+};
+
+const hasDocCodeCssRule = (trimmed: string): boolean => {
+  const length = trimmed.length;
+  const colonSearch: DocCodeForwardSearch = { char: ":", from: -1, at: -2 };
+  const semicolonSearch: DocCodeForwardSearch = { char: ";", from: -1, at: -2 };
+  const closeSearch: DocCodeForwardSearch = { char: "}", from: -1, at: -2 };
+  return someDocCodeLineContent(trimmed, (position) => {
+    if (trimmed.startsWith("@media", position)) {
+      const next = trimmed[position + 6];
+      return next === undefined || !isDocCodeWord(next);
+    }
+    let index = position;
+    const first = trimmed[index];
+    if (first === "." || first === "#") index += 1;
+    if (!isDocCodeLetter(trimmed[index])) return false;
+    index += 1;
+    while (index < length) {
+      const char = trimmed[index];
+      if (char === "-" || isDocCodeWord(char)) index += 1;
+      else break;
+    }
+    while (index < length && isDocCodeWhitespace(trimmed[index])) index += 1;
+    if (trimmed[index] !== "{") return false;
+    const bodyStart = index + 1;
+    const colon = advanceDocCodeSearch(trimmed, colonSearch, bodyStart);
+    if (colon < 0) return false;
+    const close = advanceDocCodeSearch(trimmed, closeSearch, bodyStart);
+    if (close >= 0 && colon >= close) return false;
+    const semicolon = advanceDocCodeSearch(trimmed, semicolonSearch, colon + 1);
+    return semicolon >= 0 && (close < 0 || semicolon < close);
+  });
+};
+
 export const detectDocCodeLanguage = (source: string): DocCodeLanguage | null => {
   const trimmed = source.trim();
   if (trimmed === "") return null;
   const json = detectedFromJson(trimmed);
   if (json !== null) return json;
   if (/^#!.*\b(?:ba|z)?sh\b/.test(trimmed) || /^(?:echo|sudo|cd|export)\s/.test(trimmed)) return "bash";
-  if (/^(?:def|class)\s+[A-Za-z_]\w*[\s\S]*?:/m.test(trimmed) && /^\s*(?:import|from|def|class)\s/m.test(trimmed))
-    return "python";
-  if (/<\/?[A-Za-z][^>]*>/.test(trimmed) && /<\/[A-Za-z][^>]*>|<[A-Za-z][^>]*\/>/.test(trimmed)) return "html";
+  if (hasDocCodePythonHeader(trimmed) && hasDocCodeKeywordLine(trimmed)) return "python";
+  if (hasDocCodeHtmlTag(trimmed) && hasDocCodeHtmlClosingOrSelfClosingTag(trimmed)) return "html";
   if (/^(?:select|insert\s+into|update|delete\s+from|create\s+table)\b/i.test(trimmed)) return "sql";
   if (/^(?:graph|flowchart)\s+(?:TD|TB|LR|RL|BT)\b|^sequenceDiagram\b/.test(trimmed)) return "mermaid";
   if (/^(?:\\documentclass|\\begin\{|\\frac\{|\\sum)/.test(trimmed)) return "latex";
   if (/\b(?:interface|type)\s+[A-Za-z_]\w*\s*=|\b(?:const|let|function)\s+[A-Za-z_$][\w$]*/.test(trimmed))
     return "typescript";
-  if (/^\s*(?:[.#]?[A-Za-z][\w-]*\s*\{[^}]*:[^}]*;|@media\b)/m.test(trimmed)) return "css";
+  if (hasDocCodeCssRule(trimmed)) return "css";
   if (/^---\s*$/m.test(trimmed) && /^[A-Za-z0-9_-]+:\s/m.test(trimmed)) return "yaml";
   return null;
 };

@@ -37,9 +37,6 @@ export type DocRichMarker =
   | { kind: "callout"; calloutKind: DocCalloutKind; title: string | null }
   | { kind: "toggle"; open: boolean; title: string };
 
-const CALLOUT_MARKER = /^\[!(INFO|WARNING|ERROR|SUCCESS|NOTE|CUSTOM)\](?:[ \t]+(.*))?$/;
-const TOGGLE_MARKER = /^\[!TOGGLE([+-])\](?:[ \t]+(.*))?$/;
-
 const markerCalloutKind: Readonly<Record<string, DocCalloutKind>> = {
   INFO: "info",
   WARNING: "warning",
@@ -49,21 +46,39 @@ const markerCalloutKind: Readonly<Record<string, DocCalloutKind>> = {
   CUSTOM: "custom",
 };
 
+const hasLineTerminator = (text: string): boolean => {
+  for (const char of text) {
+    if (char === "\n" || char === "\r" || char === "\u2028" || char === "\u2029") return true;
+  }
+  return false;
+};
+
+const markerTitle = (remainder: string): string | null => {
+  if (remainder.length === 0) return "";
+  const first = remainder[0];
+  if (first !== " " && first !== "\t") return null;
+  if (hasLineTerminator(remainder)) return null;
+  return remainder.trim();
+};
+
 export function parseDocRichMarker(line: string): DocRichMarker | null {
-  const toggle = TOGGLE_MARKER.exec(line);
-  if (toggle !== null) {
-    const title = (toggle[2] ?? "").trim();
-    return { kind: "toggle", open: toggle[1] === "+", title: title === "" ? "Toggle" : title };
+  if (line.startsWith("[!TOGGLE")) {
+    const sign = line[8];
+    if ((sign === "+" || sign === "-") && line[9] === "]") {
+      const title = markerTitle(line.slice(10));
+      if (title !== null) return { kind: "toggle", open: sign === "+", title: title === "" ? "Toggle" : title };
+    }
   }
-  const callout = CALLOUT_MARKER.exec(line);
-  if (callout !== null) {
-    const key = (callout[1] ?? "").toUpperCase();
-    const kind = markerCalloutKind[key];
-    if (kind === undefined) return null;
-    const title = (callout[2] ?? "").trim();
-    return { kind: "callout", calloutKind: kind, title: title === "" ? null : title };
-  }
-  return null;
+  if (!line.startsWith("[!")) return null;
+  const close = line.indexOf("]", 2);
+  if (close <= 2) return null;
+  const key = line.slice(2, close);
+  if (!Object.hasOwn(markerCalloutKind, key)) return null;
+  const kind = markerCalloutKind[key];
+  if (kind === undefined) return null;
+  const title = markerTitle(line.slice(close + 1));
+  if (title === null) return null;
+  return { kind: "callout", calloutKind: kind, title: title === "" ? null : title };
 }
 
 export function docRichMarkerLine(marker: DocRichMarker): string {

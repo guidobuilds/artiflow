@@ -113,7 +113,8 @@ export function markdownFromText(text: string): string {
   return paragraphs.join("\n\n");
 }
 
-const csvEscapeCell = (value: string): string => value.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+const csvEscapeCell = (value: string): string =>
+  value.replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim();
 
 export type CsvMarkdownResult =
   | { readonly ok: true; readonly value: { readonly markdown: string } }
@@ -307,7 +308,8 @@ const parseAttributes = (raw: string): Map<string, string> => {
   return attributes;
 };
 
-const markdownFromTableCell = (text: string): string => text.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+const markdownFromTableCell = (text: string): string =>
+  text.replace(/\s+/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").trim();
 
 export function sanitizeImportedHtml(html: string): string {
   const source = normalizeInput(html);

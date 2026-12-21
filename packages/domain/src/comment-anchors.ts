@@ -363,6 +363,23 @@ export function sourceBlockSpan(source: string, startBlock: number, endBlock: nu
   return { start, end };
 }
 
+const stripHtmlTags = (html: string): string => {
+  let out = "";
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open < 0) {
+      out += html.slice(index);
+      break;
+    }
+    out += html.slice(index, open);
+    const close = html.indexOf(">", open + 1);
+    if (close < 0) break;
+    index = close + 1;
+  }
+  return out;
+};
+
 export function renderedQuote(source: string): string {
   const literals: string[] = [];
   const prepared = source.replace(/\\([*_~`])/g, (_match, literal: string) => {
@@ -388,7 +405,7 @@ export function renderedQuote(source: string): string {
             })
             .join(""),
         ];
-      if (token.type === "html_block") return [renderedQuote(restore(token.content).replace(/<[^>]*>/g, ""))];
+      if (token.type === "html_block") return [renderedQuote(stripHtmlTags(restore(token.content)))];
       return token.type === "fence" || token.type === "code_block" ? [restore(token.content.trimEnd(), true)] : [];
     })
     .join("\n");
@@ -518,15 +535,92 @@ export function commentThreadAtPosition(
 }
 
 export type CommentRange = { id: string; from: number; to: number; stale: boolean; className: string };
+
+type CommentTextRange = { start: number; end: number };
+
+const isMarkdownLineTerminator = (char: string | undefined): boolean =>
+  char === "\n" || char === "\r" || char === "\u2028" || char === "\u2029";
+
+const linkBodyCloseIndexes = (text: string): Int32Array => {
+  const length = text.length;
+  const closeAt = new Int32Array(length + 2).fill(-1);
+  for (let index = length - 1; index >= 0; index -= 1) {
+    const char = text[index];
+    if (char === ")") closeAt[index] = index;
+    else if (char === "\\") {
+      const next = text[index + 1];
+      closeAt[index] = next !== undefined && !isMarkdownLineTerminator(next) ? (closeAt[index + 2] ?? -1) : -1;
+    } else closeAt[index] = closeAt[index + 1] ?? -1;
+  }
+  return closeAt;
+};
+
+const bracketStopIndexes = (text: string): Int32Array => {
+  const length = text.length;
+  const stopAt = new Int32Array(length + 2).fill(length);
+  for (let index = length - 1; index >= 0; index -= 1) {
+    const char = text[index];
+    stopAt[index] = char === "]" || char === "\n" ? index : (stopAt[index + 1] ?? length);
+  }
+  return stopAt;
+};
+
+const maskTextRanges = (text: string, ranges: readonly CommentTextRange[]): string => {
+  if (ranges.length === 0) return text;
+  let out = "";
+  let cursor = 0;
+  for (const range of ranges) {
+    out += text.slice(cursor, range.start);
+    for (let index = range.start; index < range.end; index += 1) out += text[index] === "\n" ? "\n" : "\0";
+    cursor = range.end;
+  }
+  return out + text.slice(cursor);
+};
+
+const imageMaskRanges = (text: string): CommentTextRange[] => {
+  const length = text.length;
+  const stopAt = bracketStopIndexes(text);
+  const closeAt = linkBodyCloseIndexes(text);
+  const ranges: CommentTextRange[] = [];
+  let cursor = 0;
+  while (cursor + 1 < length) {
+    const open = text.indexOf("![", cursor);
+    if (open < 0) break;
+    const stop = stopAt[open + 2] ?? length;
+    const close = text[stop] === "]" && text[stop + 1] === "(" ? (closeAt[stop + 2] ?? -1) : -1;
+    if (close >= 0) {
+      ranges.push({ start: open, end: close + 1 });
+      cursor = close + 1;
+    } else cursor = open + 1;
+  }
+  return ranges;
+};
+
+const linkMaskRanges = (text: string): CommentTextRange[] => {
+  const length = text.length;
+  const closeAt = linkBodyCloseIndexes(text);
+  const ranges: CommentTextRange[] = [];
+  let cursor = 0;
+  while (cursor + 1 < length) {
+    const open = text.indexOf("](", cursor);
+    if (open < 0) break;
+    const close = closeAt[open + 2] ?? -1;
+    if (close >= 0) {
+      ranges.push({ start: open, end: close + 1 });
+      cursor = close + 1;
+    } else cursor = open + 1;
+  }
+  return ranges;
+};
+
 export function commentDecorations(
   source: string,
   threads: { id: string; anchor: CommentAnchor; quotedText: string }[],
   runs: { text: string; from: number }[],
 ): CommentRange[] {
   const mask = (text: string) => text.replace(/[^\n]/g, "\0");
-  const visible = source
-    .replace(/!\[[^\]\n]*\]\((?:\\.|[^)\\])*\)/g, mask)
-    .replace(/\]\((?:\\.|[^)\\])*\)/g, mask)
+  const withoutImages = maskTextRanges(source, imageMaskRanges(source));
+  const visible = maskTextRanges(withoutImages, linkMaskRanges(withoutImages))
     .replace(/^ {0,3}(?:`{3,}|~{3,})[^\n]*/gm, mask)
     .replace(/^(\s*[-+*] )\[[ xX]\]/gm, (text, prefix: string) => prefix + mask(text.slice(prefix.length)));
   let cursor = 0;

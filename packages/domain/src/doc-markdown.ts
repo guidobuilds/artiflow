@@ -1138,8 +1138,15 @@ const escapeCodeSpanText = (text: string): { text: string; hadNewline: boolean }
   return { text: text.replace(/\n/g, " "), hadNewline };
 };
 
+const protectTablePipes = (text: string): string => {
+  if (!text.includes("|")) return text;
+  let out = "";
+  for (const char of text) out += char === "|" ? "\\|" : char;
+  return out;
+};
+
 const formatCodeSpan = (text: string, table: boolean): string => {
-  const content = table ? text.replace(/\|/g, "\\|") : text;
+  const content = table ? protectTablePipes(text) : text;
   let longest = 0;
   for (const match of content.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
   const fence = "`".repeat(Math.max(1, longest + 1));
@@ -1148,9 +1155,15 @@ const formatCodeSpan = (text: string, table: boolean): string => {
   return needsPadding ? `${fence} ${content} ${fence}` : `${fence}${content}${fence}`;
 };
 
-const formatLinkDestination = (href: string): string => (/[()<>]/.test(href) ? `<${href.replace(/>/g, "%3E")}>` : href);
+const formatLinkDestination = (href: string, table: boolean): string => {
+  const destination = /[()<>]/.test(href) ? `<${href.replace(/>/g, "%3E")}>` : href;
+  return table ? protectTablePipes(destination) : destination;
+};
 
-const escapeTitle = (title: string): string => title.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+const escapeTitle = (title: string, table: boolean): string => {
+  const escaped = title.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return table ? protectTablePipes(escaped) : escaped;
+};
 
 const serializeInline = (
   content: readonly DocInlineNode[],
@@ -1197,8 +1210,8 @@ const serializeInline = (
       }
       const link = marks.find((mark) => mark.type === "link");
       if (link !== undefined && link.type === "link") {
-        const destination = formatLinkDestination(link.attrs.href);
-        const title = link.attrs.title === null ? "" : ` "${escapeTitle(link.attrs.title)}"`;
+        const destination = formatLinkDestination(link.attrs.href, table);
+        const title = link.attrs.title === null ? "" : ` "${escapeTitle(link.attrs.title, table)}"`;
         segment = `[${segment}](${destination}${title})`;
       }
       if (segment.length > 0 && !segment.endsWith("\n")) lineStart = false;
@@ -1263,7 +1276,7 @@ const serializeFencedBlock = (info: string, content: string): string => {
   return `${fence}${info}\n${content}${content.endsWith("\n") ? "" : "\n"}${fence}`;
 };
 
-const serializeImage = (node: DocImageNode, losses: DocConversionLoss[]): string => {
+const serializeImage = (node: DocImageNode, losses: DocConversionLoss[], table: boolean): string => {
   const attrs = node.attrs;
   losses.push({ nodeId: attrs.nodeId, kind: "image_asset", reason: "asset_sha256_locator_not_source_url" });
   if (attrs.alignment !== null) {
@@ -1290,10 +1303,13 @@ const serializeImage = (node: DocImageNode, losses: DocConversionLoss[]): string
       detail: { link: attrs.link },
     });
   }
-  const alt = escapeInlineTextState(attrs.alt, false, false).text;
-  const title = attrs.caption === null ? "" : ` "${escapeTitle(attrs.caption)}"`;
+  const alt = escapeInlineTextState(attrs.alt, table, false).text;
+  const title = attrs.caption === null ? "" : ` "${escapeTitle(attrs.caption, table)}"`;
   return `![${alt}](${DOC_IMAGE_LOCATOR_PREFIX}${attrs.sha256}${title})`;
 };
+
+const escapeTableCellText = (text: string): string =>
+  text.replace(/\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 
 const flattenCellContent = (cell: DocTableCellNode | DocTableHeaderNode, losses: DocConversionLoss[]): string => {
   if (cell.content.length === 1 && cell.content[0]?.type === "paragraph") {
@@ -1311,17 +1327,11 @@ const flattenCellContent = (cell: DocTableCellNode | DocTableHeaderNode, losses:
     } else if (block.type === "heading") {
       parts.push(serializeInline(block.content, block.attrs.nodeId, losses, true));
     } else if (block.type === "codeBlock") {
-      parts.push(
-        block.content
-          .map((child) => child.text)
-          .join("")
-          .replace(/\n/g, " ")
-          .replace(/\|/g, "\\|"),
-      );
+      parts.push(escapeTableCellText(block.content.map((child) => child.text).join("")));
     } else if (block.type === "image") {
-      parts.push(serializeImage(block, losses).replace(/\n/g, " ").replace(/\|/g, "\\|"));
+      parts.push(serializeImage(block, losses, true).replace(/\n/g, " "));
     } else {
-      parts.push(plainTextOfDocNode(block).replace(/\n/g, " ").replace(/\|/g, "\\|"));
+      parts.push(escapeTableCellText(plainTextOfDocNode(block)));
     }
   }
   return parts.filter((part) => part.length > 0).join(" ");
@@ -1506,7 +1516,7 @@ const serializeBlock = (node: DocBlockNode, losses: DocConversionLoss[]): string
     return serializeFencedBlock("math", node.attrs.source);
   }
   if (node.type === "table") return serializeTable(node, losses);
-  if (node.type === "image") return serializeImage(node, losses);
+  if (node.type === "image") return serializeImage(node, losses, false);
   if (node.type === "horizontalRule") return "---";
   return "";
 };
