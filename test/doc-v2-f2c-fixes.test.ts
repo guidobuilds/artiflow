@@ -82,3 +82,27 @@ test("suggestions refresh live, mark blocks, hide Accept when diverged and close
   assert.match(marks, /docv2-suggestion-text/);
   assert.match(css, /\.docv2-suggestion-text \{/);
 });
+
+test("formulas accept column names and bracketed labels, explain references and show totals in the table", async () => {
+  const { normalizeDocV2FormulaInput, docV2FormulaReferenceLines } =
+    await import("../apps/dashboard/src/doc-v2/doc-v2-formula-ui.ts");
+  const columns = [
+    { key: "col_2", label: "Cantidad", headerText: "Cantidad" },
+    { key: "col_3", label: "Precio", headerText: "Precio unitario" },
+  ];
+  assert.equal(normalizeDocV2FormulaInput("Cantidad * Precio", columns), "[col_2] * [col_3]");
+  assert.equal(normalizeDocV2FormulaInput("[Cantidad] * 2", columns), "[col_2] * 2");
+  assert.equal(normalizeDocV2FormulaInput("ROUND([Precio unitario] / 2, 2)", columns), "ROUND([col_3] / 2, 2)");
+  assert.equal(normalizeDocV2FormulaInput("SUM([col_2])", columns), "SUM([col_2])");
+  const lines = docV2FormulaReferenceLines(columns);
+  assert.deepEqual(lines, ["[col_2] = Cantidad", "[col_3] = Precio (header “Precio unitario”)"]);
+
+  const panel = read("../apps/dashboard/src/doc-v2/doc-v2-table-data-panel.tsx");
+  const decorations = read("../apps/dashboard/src/doc-v2/doc-v2-table-decorations.ts");
+  assert.match(panel, /normalizeDocV2FormulaInput\(formulaDraft, formulaColumns\)/);
+  assert.match(panel, /aria-label="Formula references"/);
+  assert.match(panel, /Available functions: SUM, COUNT, AVG, MIN, MAX, ROUND, ABS\./);
+  assert.doesNotMatch(panel, /setFormulaDraft\(column\.formula \?\? ""\);\n    \}/);
+  assert.match(decorations, /data-table-totals/);
+  assert.match(decorations, /data-total-column/);
+});

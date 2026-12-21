@@ -16,6 +16,7 @@ import {
   type DocV2TableSort,
 } from "@artiflow/domain/doc-v2-table-data";
 import type { TableColumnPatch } from "./doc-v2-table-data-actions.ts";
+import { docV2FormulaReferenceLines, normalizeDocV2FormulaInput, tableHeaderTexts } from "./doc-v2-formula-ui.ts";
 
 export type DocV2TableDataPanelProps = {
   table: DocV2TableNode;
@@ -86,6 +87,13 @@ function ColumnSettings({ table, index, disabled, onError, onUpdateColumn }: Col
     setFormulaDraft(column?.formula ?? "");
   }, [column?.formula]);
   if (column === undefined) return null;
+  const headerTexts = tableHeaderTexts(table);
+  const formulaColumns = table.attrs.columns.map((entry, columnIndex) => ({
+    key: entry.key,
+    label: entry.label,
+    headerText: headerTexts[columnIndex] ?? null,
+  }));
+  const referenceLines = docV2FormulaReferenceLines(formulaColumns);
   const apply = (patch: TableColumnPatch): void => {
     const failure = onUpdateColumn(index, patch);
     if (failure !== undefined) onError(failure);
@@ -99,12 +107,11 @@ function ColumnSettings({ table, index, disabled, onError, onUpdateColumn }: Col
     }
   };
   const commitFormula = (): void => {
-    if (formulaDraft === (column.formula ?? "")) return;
-    const failure = onUpdateColumn(index, { formula: formulaDraft });
-    if (failure !== undefined) {
-      onError(failure);
-      setFormulaDraft(column.formula ?? "");
-    }
+    const normalized = normalizeDocV2FormulaInput(formulaDraft, formulaColumns);
+    if (normalized !== formulaDraft) setFormulaDraft(normalized);
+    if (normalized === (column.formula ?? "")) return;
+    const failure = onUpdateColumn(index, { formula: normalized });
+    if (failure !== undefined) onError(failure);
   };
   return (
     <div className="docv2-table-panel-column" data-column-key={column.key}>
@@ -150,23 +157,36 @@ function ColumnSettings({ table, index, disabled, onError, onUpdateColumn }: Col
         </select>
       </label>
       {column.type === "formula" ? (
-        <label className="docv2-table-panel-field docv2-table-panel-formula-field">
-          <span>Formula</span>
-          <input
-            type="text"
-            aria-label={`Column ${index + 1} formula`}
-            value={formulaDraft}
-            disabled={disabled}
-            onChange={(event) => setFormulaDraft(event.target.value)}
-            onBlur={commitFormula}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                commitFormula();
-              }
-            }}
-          />
-        </label>
+        <div className="docv2-table-panel-field docv2-table-panel-formula-field">
+          <label className="flex flex-col gap-1">
+            <span>Formula</span>
+            <input
+              type="text"
+              aria-label={`Column ${index + 1} formula`}
+              value={formulaDraft}
+              disabled={disabled}
+              onChange={(event) => setFormulaDraft(event.target.value)}
+              onBlur={commitFormula}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitFormula();
+                }
+              }}
+            />
+          </label>
+          <p className="m-0 text-[11px] text-fg-muted">
+            Use column names or [key] references, for example Cantidad * Precio, [col_2] * [col_3] or SUM([col_2]).
+            Available functions: SUM, COUNT, AVG, MIN, MAX, ROUND, ABS.
+          </p>
+          <ul aria-label="Formula references" className="m-0 list-none p-0 text-[11px] text-fg-muted">
+            {referenceLines.map((line) => (
+              <li key={line}>
+                <code>{line.split(" = ")[0]}</code> = {line.slice(line.indexOf(" = ") + 3)}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <label className="docv2-table-panel-field">
         <span>Aggregation</span>
