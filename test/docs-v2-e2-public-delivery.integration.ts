@@ -29,6 +29,7 @@ import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.
 import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
 import { HtmlPdfError, type HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
+import { docxXml } from "./helpers/docx-inspect.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -556,6 +557,29 @@ test(
     assert.equal(legacyExport.text.includes("SECRET-NOTAS-TARGET"), false);
     assert.equal(legacyExport.text.includes(`#${notasNode}`), false, "downloads do not reveal the hidden target");
     assert.equal(legacyExport.text.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyExport.text.includes(mainDataUrl), true, "authorized image bytes are in the standalone HTML");
+    assert.equal(legacyExport.text.includes(notasDataUrl), false, "unauthorized tab image bytes never enter HTML");
+    assert.equal(legacyExport.text.includes(shaNotas), false, "no excluded tab digest appears in HTML export");
+    for (const format of ["markdown", "text"]) {
+      const shared = await read(`/api/share/${legacy.token}/export?format=${format}`);
+      assert.equal(shared.status, 200, `${format}: ${shared.text.slice(0, 120)}`);
+      assert.equal(shared.text.includes("Visible main content."), true, `${format} keeps the selected tab`);
+      assert.equal(shared.text.includes("SECRET-NOTAS-TARGET"), false, `${format} hides unauthorized tabs`);
+      assert.equal(shared.text.includes("SECRET-V2-PENDING"), false, `${format} hides pending reservations`);
+      assert.equal(shared.text.includes(notasNode), false, `${format} hides unauthorized reference targets`);
+    }
+    const legacyDocxResponse = await fetch(`${baseUrl}/api/share/${legacy.token}/export?format=docx`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    assert.equal(legacyDocxResponse.status, 200);
+    assert.equal(legacyDocxResponse.headers.get("cache-control"), "no-store");
+    const legacyDocx = docxXml(new Uint8Array(await legacyDocxResponse.arrayBuffer()));
+    assert.ok(legacyDocx.documentXml.includes("Visible main content."));
+    assert.equal(legacyDocx.documentXml.includes("SECRET-NOTAS-TARGET"), false);
+    assert.equal(legacyDocx.documentXml.includes("SECRET-V2-PENDING"), false);
+    assert.equal(legacyDocx.documentXml.includes(notasNode), false);
+    assert.equal((await read(`/api/share/${legacy.token}/export?format=text&tab=notas`)).status, 404);
+    assert.equal((await read(`/api/share/${legacy.token}/export?format=docx&tab=notas`)).status, 404);
     printedHtml.length = 0;
     const legacyPdf = await read(`/api/share/${legacy.token}/export?format=pdf`);
     assert.equal(legacyPdf.status, 200);
@@ -592,13 +616,22 @@ test(
     assert.deepEqual((gen.json?.generation as { reservations?: unknown[] })?.reservations, []);
     assert.equal((gen.json?.generation as { currentIntent?: unknown })?.currentIntent, null);
 
-    const explicit = await createLink(artifactId, { tabs: ["main", "notas"] });
+    const explicit = await createLink(artifactId, { tabs: ["main", "notas"], downloads: true });
     const mainPage = await read(`/share/${explicit.token}`);
     assert.equal(mainPage.status, 200);
     assert.equal(mainPage.text.includes(`?tab=notas#${notasNode}`), true, "an authorized reference links across tabs");
     const notasPage = await read(`/share/${explicit.token}?tab=notas`);
     assert.equal(notasPage.status, 200);
     assert.equal(notasPage.text.includes("SECRET-NOTAS-TARGET"), true);
+    const explicitMainText = await read(`/api/share/${explicit.token}/export?format=text`);
+    assert.equal(explicitMainText.status, 200);
+    assert.equal(explicitMainText.text.includes("Visible main content."), true);
+    assert.equal(explicitMainText.text.includes("SECRET-NOTAS-TARGET"), false, "a tab export carries its own tab only");
+    const explicitNotasText = await read(`/api/share/${explicit.token}/export?format=text&tab=notas`);
+    assert.equal(explicitNotasText.status, 200);
+    assert.equal(explicitNotasText.text.includes("SECRET-NOTAS-TARGET"), true);
+    assert.equal(explicitNotasText.text.includes("Visible main content."), false);
+    assert.equal((await read(`/api/share/${explicit.token}/export?format=docx&tab=other`)).status, 404);
     const notasAsset = await read(`/artifact/${artifactId}/asset/${shaNotas}?token=${explicit.token}`);
     assert.equal(notasAsset.status, 200);
     const reduced = await patchLink(artifactId, explicit.id, { tabs: ["main"] });

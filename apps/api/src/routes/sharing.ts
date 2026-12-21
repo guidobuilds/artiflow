@@ -871,6 +871,17 @@ export function createSharingApp(options: SharingOptions): Hono {
   return app;
 }
 
+const EXPORT_LANG_RE = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
+
+const exportLangOf = (c: Context): string | undefined => {
+  const query = c.req.query("lang");
+  if (query !== undefined) return EXPORT_LANG_RE.test(query) ? query : undefined;
+  const header = c.req.header("accept-language");
+  if (header === undefined) return undefined;
+  const first = header.split(",")[0]?.split(";")[0]?.trim() ?? "";
+  return EXPORT_LANG_RE.test(first) ? first : undefined;
+};
+
 const contentDispositionOf = (title: string, format: DocumentExportFormat): string => {
   const extension = documentExportMime[format].includes("markdown") ? "md" : format === "text" ? "txt" : format;
   const stem =
@@ -1039,6 +1050,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       });
       return pdf;
     };
+    const lang = exportLangOf(c);
     let bytes: Uint8Array | null = null;
     if (format.data === "pdf") {
       try {
@@ -1070,23 +1082,44 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
         const src = images.get(image.sha256);
         return src === undefined ? { kind: "unavailable" } : { kind: "authorized", src };
       };
+      const exportOptions = {
+        ...options,
+        resolveInternalRef: (ref: { nodeId: string; targetNodeId: string; label: string }) => {
+          const decision = options.resolveInternalRef(ref);
+          if (decision.kind === "link" && (decision.href ?? "").startsWith("#")) return decision;
+          return { kind: "plain" as const };
+        },
+        resolveLink: (linkRef: { href: string; title: string | null; text: string }) => {
+          const decision = options.resolveLink(linkRef);
+          if (decision.kind !== "link") return decision;
+          const target = decision.href ?? linkRef.href;
+          if (target.startsWith("#") || /^(?:https?:\/\/|mailto:|tel:)/i.test(target)) return decision;
+          return { kind: "plain" as const };
+        },
+      };
       if (format.data === "html") {
         const rendered = renderDocV2ExportHtml(sanitized, {
           title,
+          ...(lang === undefined ? {} : { lang }),
           mode: "screen",
-          ...options,
+          ...exportOptions,
           resolveImage,
         });
         bytes = rendered.ok ? new TextEncoder().encode(rendered.html) : null;
       } else if (format.data === "docx") {
-        bytes = await renderDocV2Docx(sanitized, options);
+        bytes = await renderDocV2Docx(sanitized, exportOptions);
       } else if (format.data === "text") {
-        bytes = new TextEncoder().encode(renderDocV2PlainText(sanitized, options));
+        bytes = new TextEncoder().encode(renderDocV2PlainText(sanitized, exportOptions));
       } else if (format.data === "markdown") {
         bytes = new TextEncoder().encode(renderDocV2Markdown(sanitized));
       }
     } else {
-      bytes = await renderDocumentExport({ text: result.text ?? "", format: format.data, title });
+      bytes = await renderDocumentExport({
+        text: result.text ?? "",
+        format: format.data,
+        title,
+        ...(lang === undefined ? {} : { lang }),
+      });
     }
     if (bytes === null) {
       if (result.formatVersion === 2 && format.data !== "html")
