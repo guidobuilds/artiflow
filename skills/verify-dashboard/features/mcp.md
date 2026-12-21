@@ -25,6 +25,15 @@ directly instead of through Playwright.
   `unavailable/doc_v2_write_transport_required` when no authorized room transport is configured and
   leaves the draft unchanged; the unit and disposable Postgres suites cover the fail-closed
   deployment without a transport.
+- `mcp-doc-v2-history` lists Docs v2 automatic and named versions, published revisions and block
+  protection changes with actor and channel, applies the kind, tab, surface, author, date and search
+  filters, and returns one version's tabs and states when given `versionId`.
+- `mcp-doc-v2-version` saves a named Docs v2 version of every format 2 tab without changing content or
+  sequence.
+- `mcp-doc-v2-restore` restores a named, automatic or published Docs v2 version at document, tab,
+  section, block or cell scope as a new automatic version, preserves anchors, permissions and current
+  protections (never restoring expired ones), keeps compatible later edits, replays the same
+  idempotency key without writing twice and refuses protected agent edits with `block_protected`.
 
 ## How to get to it (user POV)
 
@@ -88,6 +97,20 @@ Preconditions:
   node ids or sequences duplicated. The write runs only through the shared room authority, which
   broadcasts the new state to open authenticated web clients; the MCP and plugin suites and the
   disposable Postgres room test cover authorization, revocation, conflicts and disconnect/replay.
+- **Docs v2 versions and history.** With the synthetic fixture seeded, run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_version_create --args '{"artifactId":"<Synthetic Docs v2 id>","name":"Verify D7"}'`.
+  The reply carries `versionId`, `name` and the tabs. Run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_history --args '{"artifactId":"<Synthetic Docs v2 id>","kind":"named","search":"Verify D7"}'`;
+  the list carries one `Named version` entry. Then run
+  `node scripts/verify-dashboard.mjs mcp call document_v2_history --args '{"artifactId":"<Synthetic Docs v2 id>","versionId":"<versionId>"}'`
+  to read that version's tabs and states, and
+  `node scripts/verify-dashboard.mjs mcp call document_v2_restore --args '{"artifactId":"<Synthetic Docs v2 id>","versionId":"<versionId>","scope":"block","tabId":"main","nodeId":"n_00000000000000000000000000000002","idempotencyKey":"verify-d7-restore-1"}'`.
+  The first restore answers `replayed: false` and a new automatic `Restored version` entry appears in
+  `document_v2_history`; repeating the identical call answers `replayed: true` with the same sequence.
+  A restore with an unknown version answers `not_found` / `version_not_found`, and a protected block
+  edited by an agent answers `invalid_operation` / `block_protected`. Protection changes made through
+  `POST /api/artifacts/<id>/doc-v2/protection` appear in `document_v2_history` with `kind: "protection"`
+  and the actor and channel that made them. The history has no visual comparison.
 - **Restore the Docs v2 fixture.** Re-run `node --env-file=.env.local scripts/seed-doc-v2-fixture.mjs`
   after write checks so `Synthetic Docs v2` returns to `seq: 0` and the stored baseline digest. This
   recipe never creates a format 2 document; activation of new Docs remains controlled and off by
@@ -106,5 +129,8 @@ Preconditions:
   substitution rather than retyping a UUID.
 - A refusal is an assertion, not an error: the reply names the refusal code and its guide, and the
   driver exits `1` so a scripted run can tell it from success.
-- The Docs v2 write mutates the synthetic fixture: re-run the fixture seed afterwards, and do not point
-  this recipe at real documents or set activation flags in production.
+- The Docs v2 write, named version, restore and protection recipes mutate the synthetic fixture:
+  re-run the fixture seed afterwards (the seed recreates the artifact and clears its history rows), and
+  do not point these recipes at real documents or set activation flags in production.
+- Protection changes require a web session rather than an MCP token; verify the event appears in
+  `document_v2_history` filtered by `kind: "protection"` and `surface: "web"`.

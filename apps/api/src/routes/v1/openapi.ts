@@ -38,7 +38,12 @@ import {
   updateShareRoleResponseSchema,
 } from "@artiflow/contracts/shares";
 import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
-import { docV2ApplyInput } from "@artiflow/mcp-server/doc-v2-tools";
+import {
+  docV2ApplyInput,
+  docV2HistoryInput,
+  docV2RestoreInput,
+  docV2VersionCreateInput,
+} from "@artiflow/mcp-server/doc-v2-tools";
 import {
   documentApplyRequestSchema,
   generationStartInputSchema,
@@ -230,6 +235,34 @@ const docV2ApplySchema = z.looseObject({
   losses: z.array(z.record(z.string(), z.unknown())),
 });
 const docV2ApplyRequestSchema = docV2ApplyInput.omit({ artifactId: true });
+const docV2HistorySchema = z.looseObject({
+  artifactId: z.string(),
+  entries: z.array(z.record(z.string(), z.unknown())).optional(),
+  total: z.number().int().optional(),
+  version: z.record(z.string(), z.unknown()).optional(),
+});
+const docV2HistoryRequestSchema = docV2HistoryInput.omit({ artifactId: true });
+const docV2VersionCreateRequestSchema = docV2VersionCreateInput.omit({ artifactId: true });
+const docV2VersionCreateSchema = z.looseObject({
+  artifactId: z.string(),
+  versionId: z.string(),
+  name: z.string(),
+  createdAt: z.string(),
+  tabs: z.array(z.record(z.string(), z.unknown())),
+});
+const docV2RestoreRequestSchema = docV2RestoreInput.omit({ artifactId: true });
+const docV2RestoreSchema = z.looseObject({
+  artifactId: z.string(),
+  versionId: z.string(),
+  restoredFromVersionId: z.string(),
+  scope: z.string(),
+  tabId: z.string(),
+  requestKey: z.string(),
+  replayed: z.boolean(),
+  tabs: z.array(z.record(z.string(), z.unknown())),
+  affectedTabIds: z.array(z.string()),
+  documentDigest: z.string(),
+});
 const documentApplyResponseSchema = z.looseObject({
   artifactId: z.string(),
   tabId: z.string(),
@@ -299,6 +332,12 @@ const schemas: Record<string, JsonObject> = {
   DocV2Read: jsonSchema(docV2ReadSchema),
   DocV2ApplyRequest: jsonSchema(docV2ApplyRequestSchema),
   DocV2Apply: jsonSchema(docV2ApplySchema),
+  DocV2History: jsonSchema(docV2HistorySchema),
+  DocV2HistoryRequest: jsonSchema(docV2HistoryRequestSchema),
+  DocV2VersionCreateRequest: jsonSchema(docV2VersionCreateRequestSchema),
+  DocV2VersionCreate: jsonSchema(docV2VersionCreateSchema),
+  DocV2RestoreRequest: jsonSchema(docV2RestoreRequestSchema),
+  DocV2Restore: jsonSchema(docV2RestoreSchema),
   Ok: jsonSchema(okResponseSchema),
 };
 
@@ -741,6 +780,87 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "409": conflict("The draft is not format 2 or its stored tree is invalid."),
           "413": tooLarge(),
           "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/doc-v2/history":
+      return {
+        operationId: "listDocV2History",
+        summary: "Read Docs v2 version and protection history",
+        description:
+          "Lists automatic and named versions, published revisions and block protection changes with actor and channel. Filters narrow by kind, tab, surface, author, date range and search; versionId returns one version's tabs and states. No visual comparison is provided.",
+        tags: ["Revisions and bytes"],
+        parameters: [
+          queryParameter("kind", "Version kind or protection filter.", {
+            type: "string",
+            enum: ["named", "automatic", "protection"],
+          }),
+          queryParameter("tabId", "Tab id filter."),
+          queryParameter("surface", "Channel filter.", { type: "string", enum: ["web", "mcp", "plugin", "api"] }),
+          queryParameter("authorKind", "Actor kind filter.", { type: "string", enum: ["person", "agent"] }),
+          queryParameter("authorId", "Actor id filter."),
+          queryParameter("from", "Inclusive lower bound of the entry timestamp."),
+          queryParameter("to", "Inclusive upper bound of the entry timestamp."),
+          queryParameter("search", "Text filter over names, actions and actors."),
+          queryParameter("limit", "Result limit, 1 to 200."),
+          queryParameter("versionId", "Version or revision:<id> to read in detail."),
+        ],
+        responses: {
+          "200": jsonResponse("The history entries or one version detail.", "DocV2History"),
+          "400": invalidRequest("A history filter is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or version is unknown."),
+          "409": conflict("The draft is not a readable Docs v2 draft."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/doc-v2/versions":
+      return {
+        operationId: "createDocV2NamedVersion",
+        summary: "Save a named Docs v2 version",
+        description:
+          "Captures every format 2 tab of a Docs v2 draft as one named version without changing content, sequence or permissions.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocV2VersionCreateRequest",
+          required: true,
+          description: "The version name.",
+        },
+        responses: {
+          "200": jsonResponse("The created named version.", "DocV2VersionCreate"),
+          "400": invalidRequest("The version name is missing or invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or a format 2 draft is unknown."),
+          "409": conflict("The draft is not a Docs v2 draft."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/doc-v2/restore":
+      return {
+        operationId: "restoreDocV2Version",
+        summary: "Restore a Docs v2 version scope",
+        description:
+          "Restores a named, automatic or published version at document, tab, section, block or cell scope as a new automatic version. Preserves anchors on surviving content, current permissions and current block protections (never restoring expired ones), keeps compatible later edits outside the scope and replays the same idempotencyKey. Refuses protected agent edits and writes only through the authorized room transport.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocV2RestoreRequest",
+          required: true,
+          description: "The version, scope, optional tab/node selector and idempotency key.",
+        },
+        responses: {
+          "200": jsonResponse("The restore summary with replay flag.", "DocV2Restore"),
+          "400": invalidRequest("The restore selection or key is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot edit the artifact.", "Error"),
+          "404": notFound("The artifact, version, tab or node is unknown."),
+          "409": conflict("The draft changed concurrently, the key conflicts or the document version differs."),
+          "413": tooLarge(),
+          "500": internalError(),
+          "503": serviceUnavailable(
+            "Docs v2 writes need an authorized transport that is not configured on this instance.",
+          ),
         },
       };
     case "POST /api/artifacts/:id/doc-v2/apply":

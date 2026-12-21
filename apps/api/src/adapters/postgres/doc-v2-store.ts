@@ -1,13 +1,16 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import {
   artifacts,
+  artifactRevisions,
   artifactShares,
   documentConversionMaps,
   documentDrafts,
   documentOperations,
   documentTabs,
+  documentV2ProtectionEvents,
   documentV2Requests,
+  documentV2Versions,
 } from "./db/artifact-schema.ts";
 import type { AppDb, AppTx, Database } from "./db/client.ts";
 import { canonicalJsonValue, type DocV2State } from "@artiflow/domain/doc-v2";
@@ -22,15 +25,28 @@ import type {
   DocV2CommitOutcome,
   DocV2ConversionMap,
   DocV2ConversionMapStore,
+  DocV2HistoryPruneInput,
+  DocV2HistoryPruneResult,
+  DocV2NamedVersionCommitOutcome,
   DocV2PersistenceStore,
   DocV2ProvenanceLogEntry,
+  DocV2ProtectionEventRow,
+  DocV2PublishedRevisionDetail,
+  DocV2PublishedRevisionRow,
   DocV2RequestRecord,
   DocV2StoredDraft,
+  DocV2VersionRow,
+  DocV2VersionSummaryRow,
 } from "../../domain/documents/doc-v2-persistence.ts";
 import { normalizeDocV2Provenance } from "../../domain/documents/doc-v2-provenance.ts";
 import { anchoredComments, setCommentAnchor } from "./comments-repo.ts";
 import { retargetDocV2CommentAnchor } from "../../domain/comments/doc-v2-comment-support.ts";
 import { user } from "./db/schema.ts";
+import {
+  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT,
+  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX,
+  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN,
+} from "../../domain/documents/constants.ts";
 import type {
   DocV2Anchor as DocV2AnchorType,
   DocV2AnchorMap as DocV2AnchorMapType,
@@ -396,8 +412,167 @@ const updateDraftRows = async (tx: Pick<AppDb, "update">, input: DocV2CommitInpu
   }
 };
 
-export function postgresDocV2Store(database: Database): DocV2PersistenceStore & DocV2ConversionMapStore {
+const versionRowOf = (row: {
+  versionId: string;
+  artifactId: string;
+  kind: string;
+  action: string;
+  name: string | null;
+  tabId: string;
+  seq: number;
+  state: unknown;
+  anchors: unknown;
+  anchorMap: unknown;
+  authorId: string;
+  authorKind: string;
+  surface: string;
+  sessionId: string;
+  incarnation: string;
+  restoredFromVersionId: string | null;
+  createdAt: Date;
+  authorName?: string | null;
+}): DocV2VersionRow => ({
+  versionId: row.versionId,
+  artifactId: row.artifactId,
+  kind: row.kind as DocV2VersionRow["kind"],
+  action: row.action as DocV2VersionRow["action"],
+  name: row.name,
+  tabId: row.tabId,
+  seq: row.seq,
+  state: row.state as DocV2State,
+  anchors: Array.isArray(row.anchors) ? (row.anchors as DocV2AnchorType[]) : [],
+  anchorMap:
+    row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
+      ? (row.anchorMap as DocV2AnchorMapType)
+      : {},
+  authorId: row.authorId,
+  authorKind: row.authorKind as DocV2VersionRow["authorKind"],
+  surface: row.surface as DocV2VersionRow["surface"],
+  sessionId: row.sessionId,
+  incarnation: row.incarnation,
+  restoredFromVersionId: row.restoredFromVersionId,
+  createdAt: row.createdAt,
+  authorName: row.authorName ?? null,
+});
+
+const automaticLimitOf = (value: number | undefined): number => {
+  const resolved = value ?? DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT;
+  if (
+    !Number.isSafeInteger(resolved) ||
+    resolved < DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN ||
+    resolved > DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX
+  )
+    throw new RangeError("automatic_version_limit_invalid");
+  return resolved;
+};
+
+const compareVersionIdsDesc = (left: string, right: string): number => (left === right ? 0 : left < right ? 1 : -1);
+
+const pruneAutomaticVersions = async (
+  tx: Pick<AppTx, "select" | "delete">,
+  artifactId: string,
+  limit: number,
+): Promise<DocV2HistoryPruneResult> => {
+  const rows = await tx
+    .select({
+      versionId: documentV2Versions.versionId,
+      kind: documentV2Versions.kind,
+      createdAt: documentV2Versions.createdAt,
+      restoredFromVersionId: documentV2Versions.restoredFromVersionId,
+    })
+    .from(documentV2Versions)
+    .where(eq(documentV2Versions.artifactId, artifactId));
+  const groups = new Map<string, { kind: "automatic" | "named"; createdAt: Date; references: Set<string> }>();
+  for (const row of rows) {
+    const existing = groups.get(row.versionId);
+    if (existing === undefined) {
+      groups.set(row.versionId, {
+        kind: row.kind === "named" ? "named" : "automatic",
+        createdAt: row.createdAt,
+        references: new Set(row.restoredFromVersionId === null ? [] : [row.restoredFromVersionId]),
+      });
+      continue;
+    }
+    if (row.kind === "named") existing.kind = "named";
+    if (row.createdAt.getTime() > existing.createdAt.getTime()) existing.createdAt = row.createdAt;
+    if (row.restoredFromVersionId !== null) existing.references.add(row.restoredFromVersionId);
+  }
+  const automatic = [...groups.entries()]
+    .filter(([, group]) => group.kind === "automatic")
+    .map(([versionId, group]) => ({ versionId, createdAt: group.createdAt }))
+    .sort(
+      (left, right) =>
+        right.createdAt.getTime() - left.createdAt.getTime() || compareVersionIdsDesc(left.versionId, right.versionId),
+    );
+  const automaticIds = new Set(automatic.map((entry) => entry.versionId));
+  const keep = new Set<string>();
+  for (const [versionId, group] of groups) {
+    if (group.kind === "named") keep.add(versionId);
+  }
+  for (const entry of automatic.slice(0, limit)) keep.add(entry.versionId);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const versionId of Array.from(keep)) {
+      for (const reference of groups.get(versionId)?.references ?? []) {
+        if (!automaticIds.has(reference) || keep.has(reference)) continue;
+        keep.add(reference);
+        changed = true;
+      }
+    }
+  }
+  const pruneIds = automatic.filter((entry) => !keep.has(entry.versionId)).map((entry) => entry.versionId);
+  let deletedRows = 0;
+  if (pruneIds.length > 0) {
+    const deleted = await tx
+      .delete(documentV2Versions)
+      .where(and(eq(documentV2Versions.artifactId, artifactId), inArray(documentV2Versions.versionId, pruneIds)))
+      .returning({ versionId: documentV2Versions.versionId, tabId: documentV2Versions.tabId });
+    deletedRows = deleted.length;
+  }
+  return {
+    deletedVersionIds: [...pruneIds].sort(),
+    deletedRows,
+    keptAutomaticVersionIds: automatic.filter((entry) => keep.has(entry.versionId)).map((entry) => entry.versionId),
+  };
+};
+
+const insertVersionRows = async (tx: Pick<AppDb, "insert">, input: DocV2CommitInput): Promise<void> => {
+  const entries = new Map(input.version.entries.map((entry) => [entry.tabId, entry] as const));
+  for (const tab of [...input.affectedTabs].sort((left, right) => LOCKABLE_ORDER(left.tabId, right.tabId))) {
+    const entry = entries.get(tab.tabId);
+    await tx.insert(documentV2Versions).values({
+      versionId: input.version.versionId,
+      artifactId: input.artifactId,
+      kind: "automatic",
+      action: entry?.action ?? "edit",
+      name: null,
+      tabId: tab.tabId,
+      seq: tab.seq,
+      state: tab.state as DocV2State,
+      anchors: tab.anchors as DocV2AnchorType[],
+      anchorMap: tab.anchorMap,
+      authorId: input.actor.authorId,
+      authorKind: input.actor.authorKind,
+      surface: input.actor.surface,
+      sessionId: input.actor.sessionId,
+      incarnation: input.actor.incarnation,
+      restoredFromVersionId: entry?.restoredFromVersionId ?? null,
+      createdAt: input.now,
+    });
+  }
+};
+
+export type PostgresDocV2StoreOptions = {
+  automaticVersionLimit?: number;
+};
+
+export function postgresDocV2Store(
+  database: Database,
+  options: PostgresDocV2StoreOptions = {},
+): DocV2PersistenceStore & DocV2ConversionMapStore {
   const db: AppDb = database.db;
+  const automaticVersionLimit = automaticLimitOf(options.automaticVersionLimit);
 
   return {
     async readDocV2Access({ artifactId, authorId }) {
@@ -515,6 +690,8 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
           await insertLogRows(tx, input);
           await updateDraftRows(tx, input);
           await syncCommentAnchorsForTabs(tx, input.artifactId, input.affectedTabs);
+          await insertVersionRows(tx, input);
+          await pruneAutomaticVersions(tx, input.artifactId, automaticVersionLimit);
 
           await tx.insert(documentV2Requests).values({
             requestKey: input.requestKey,
@@ -630,18 +807,276 @@ export function postgresDocV2Store(database: Database): DocV2PersistenceStore & 
               ? row.protectedNodes.filter((value): value is string => typeof value === "string")
               : [],
           );
-          for (const nodeId of input.add) protectedSet.add(nodeId);
-          for (const nodeId of input.remove) protectedSet.delete(nodeId);
+          const added = [...new Set(input.add)].filter((nodeId) => !protectedSet.has(nodeId));
+          const removed = [...new Set(input.remove)].filter((nodeId) => protectedSet.has(nodeId));
+          for (const nodeId of added) protectedSet.add(nodeId);
+          for (const nodeId of removed) protectedSet.delete(nodeId);
           const protectedNodes = [...protectedSet].sort();
           await tx
             .update(documentDrafts)
             .set({ protectedNodes })
             .where(and(eq(documentDrafts.artifactId, input.artifactId), eq(documentDrafts.tabId, input.tabId)));
+          for (const [action, nodeIds] of [
+            ["protect", added],
+            ["unprotect", removed],
+          ] as const) {
+            for (const nodeId of nodeIds) {
+              await tx.insert(documentV2ProtectionEvents).values({
+                artifactId: input.artifactId,
+                tabId: input.tabId,
+                nodeId,
+                action,
+                authorId: input.actor.authorId,
+                authorKind: input.actor.authorKind,
+                surface: input.actor.surface,
+                sessionId: input.actor.sessionId,
+                incarnation: input.actor.incarnation,
+                createdAt: input.now,
+              });
+            }
+          }
           return { status: "updated" as const, seq: row.seq, protectedNodes };
         });
       } catch {
         return { status: "failed" as const };
       }
+    },
+    async pruneDocV2History({ artifactId, limit }: DocV2HistoryPruneInput): Promise<DocV2HistoryPruneResult> {
+      const effectiveLimit = automaticLimitOf(limit ?? automaticVersionLimit);
+      return db.transaction(async (tx) => {
+        const artifactRows = await tx
+          .select({ id: artifacts.id })
+          .from(artifacts)
+          .where(and(eq(artifacts.id, artifactId), isNull(artifacts.deletedAt)))
+          .for("update");
+        if (artifactRows.length === 0) return { deletedVersionIds: [], deletedRows: 0, keptAutomaticVersionIds: [] };
+        return pruneAutomaticVersions(tx, artifactId, effectiveLimit);
+      });
+    },
+    async listDocV2Versions({ artifactId, limit = 200 }): Promise<DocV2VersionSummaryRow[]> {
+      const rows = await db
+        .select({
+          versionId: documentV2Versions.versionId,
+          artifactId: documentV2Versions.artifactId,
+          kind: documentV2Versions.kind,
+          action: documentV2Versions.action,
+          name: documentV2Versions.name,
+          tabId: documentV2Versions.tabId,
+          seq: documentV2Versions.seq,
+          authorId: documentV2Versions.authorId,
+          authorKind: documentV2Versions.authorKind,
+          surface: documentV2Versions.surface,
+          sessionId: documentV2Versions.sessionId,
+          incarnation: documentV2Versions.incarnation,
+          restoredFromVersionId: documentV2Versions.restoredFromVersionId,
+          createdAt: documentV2Versions.createdAt,
+          authorName: user.name,
+        })
+        .from(documentV2Versions)
+        .leftJoin(user, eq(user.id, documentV2Versions.authorId))
+        .where(eq(documentV2Versions.artifactId, artifactId))
+        .orderBy(desc(documentV2Versions.createdAt))
+        .limit(limit);
+      return rows.map((row): DocV2VersionSummaryRow => ({
+        ...row,
+        kind: row.kind as DocV2VersionSummaryRow["kind"],
+        action: row.action as DocV2VersionSummaryRow["action"],
+        authorKind: row.authorKind as DocV2VersionSummaryRow["authorKind"],
+        surface: row.surface as DocV2VersionSummaryRow["surface"],
+        authorName: row.authorName ?? null,
+      }));
+    },
+    async getDocV2Version({ artifactId, versionId }): Promise<DocV2VersionRow[]> {
+      const rows = await db
+        .select({
+          versionId: documentV2Versions.versionId,
+          artifactId: documentV2Versions.artifactId,
+          kind: documentV2Versions.kind,
+          action: documentV2Versions.action,
+          name: documentV2Versions.name,
+          tabId: documentV2Versions.tabId,
+          seq: documentV2Versions.seq,
+          state: documentV2Versions.state,
+          anchors: documentV2Versions.anchors,
+          anchorMap: documentV2Versions.anchorMap,
+          authorId: documentV2Versions.authorId,
+          authorKind: documentV2Versions.authorKind,
+          surface: documentV2Versions.surface,
+          sessionId: documentV2Versions.sessionId,
+          incarnation: documentV2Versions.incarnation,
+          restoredFromVersionId: documentV2Versions.restoredFromVersionId,
+          createdAt: documentV2Versions.createdAt,
+          authorName: user.name,
+        })
+        .from(documentV2Versions)
+        .leftJoin(user, eq(user.id, documentV2Versions.authorId))
+        .where(and(eq(documentV2Versions.artifactId, artifactId), eq(documentV2Versions.versionId, versionId)))
+        .orderBy(asc(documentV2Versions.tabId));
+      return rows.map(versionRowOf);
+    },
+    async createDocV2NamedVersion(input): Promise<DocV2NamedVersionCommitOutcome> {
+      try {
+        return await db.transaction(async (tx) => {
+          const artifactRows = await tx
+            .select({ id: artifacts.id })
+            .from(artifacts)
+            .where(and(eq(artifacts.id, input.artifactId), isNull(artifacts.deletedAt)))
+            .for("update");
+          if (artifactRows.length === 0) return { status: "not_found" as const, reason: "artifact_not_found" };
+          const access = await readAccessOf(tx, input.artifactId, input.actor.authorId);
+          if (!access.exists) return { status: "not_found" as const, reason: "artifact_not_found" };
+          const role = normalizeDocV2Role(access.role);
+          if (!access.canWrite || !access.active || role === null)
+            return { status: "forbidden" as const, reason: "artifact_forbidden" };
+          const permission = authorizeDocV2Access({
+            actor: input.actor,
+            role,
+            mode: "write",
+            ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
+          });
+          if (!permission.ok)
+            return {
+              status: "forbidden" as const,
+              reason:
+                permission.reason === "insufficient_scope"
+                  ? "insufficient_scope"
+                  : permission.reason === "scopes_invalid"
+                    ? "scopes_invalid"
+                    : "artifact_forbidden",
+            };
+          const rows = await tx
+            .select({
+              tabId: documentDrafts.tabId,
+              seq: documentDrafts.seq,
+              formatVersion: documentDrafts.formatVersion,
+              state: documentDrafts.state,
+              anchors: documentDrafts.anchors,
+              anchorMap: documentDrafts.anchorMap,
+            })
+            .from(documentDrafts)
+            .where(eq(documentDrafts.artifactId, input.artifactId))
+            .orderBy(asc(documentDrafts.tabId))
+            .for("update");
+          const v2 = rows.filter((row) => row.formatVersion === 2);
+          if (v2.length === 0) return { status: "not_found" as const, reason: "draft_not_found" };
+          const created: DocV2VersionRow[] = [];
+          for (const row of v2) {
+            const entry: DocV2VersionRow = {
+              versionId: input.versionId,
+              artifactId: input.artifactId,
+              kind: "named",
+              action: "named",
+              name: input.name,
+              tabId: row.tabId,
+              seq: row.seq,
+              state: row.state as DocV2State,
+              anchors: Array.isArray(row.anchors) ? (row.anchors as DocV2AnchorType[]) : [],
+              anchorMap:
+                row.anchorMap !== null && typeof row.anchorMap === "object" && !Array.isArray(row.anchorMap)
+                  ? (row.anchorMap as DocV2AnchorMapType)
+                  : {},
+              authorId: input.actor.authorId,
+              authorKind: input.actor.authorKind,
+              surface: input.actor.surface,
+              sessionId: input.actor.sessionId,
+              incarnation: input.actor.incarnation,
+              restoredFromVersionId: null,
+              createdAt: input.now,
+              authorName: null,
+            };
+            await tx.insert(documentV2Versions).values({
+              versionId: entry.versionId,
+              artifactId: entry.artifactId,
+              kind: entry.kind,
+              action: entry.action,
+              name: entry.name,
+              tabId: entry.tabId,
+              seq: entry.seq,
+              state: entry.state as DocV2State,
+              anchors: entry.anchors,
+              anchorMap: entry.anchorMap,
+              authorId: entry.authorId,
+              authorKind: entry.authorKind,
+              surface: entry.surface,
+              sessionId: entry.sessionId,
+              incarnation: entry.incarnation,
+              restoredFromVersionId: null,
+              createdAt: entry.createdAt,
+            });
+            created.push(entry);
+          }
+          await pruneAutomaticVersions(tx, input.artifactId, automaticVersionLimit);
+          return { status: "created" as const, rows: created };
+        });
+      } catch {
+        return { status: "failed" as const };
+      }
+    },
+    async listDocV2ProtectionEvents({ artifactId, limit = 200 }): Promise<DocV2ProtectionEventRow[]> {
+      const rows = await db
+        .select({
+          id: documentV2ProtectionEvents.id,
+          artifactId: documentV2ProtectionEvents.artifactId,
+          tabId: documentV2ProtectionEvents.tabId,
+          nodeId: documentV2ProtectionEvents.nodeId,
+          action: documentV2ProtectionEvents.action,
+          authorId: documentV2ProtectionEvents.authorId,
+          authorKind: documentV2ProtectionEvents.authorKind,
+          surface: documentV2ProtectionEvents.surface,
+          sessionId: documentV2ProtectionEvents.sessionId,
+          incarnation: documentV2ProtectionEvents.incarnation,
+          createdAt: documentV2ProtectionEvents.createdAt,
+          authorName: user.name,
+        })
+        .from(documentV2ProtectionEvents)
+        .leftJoin(user, eq(user.id, documentV2ProtectionEvents.authorId))
+        .where(eq(documentV2ProtectionEvents.artifactId, artifactId))
+        .orderBy(desc(documentV2ProtectionEvents.createdAt))
+        .limit(limit);
+      return rows.map((row) => ({
+        ...row,
+        action: row.action as DocV2ProtectionEventRow["action"],
+        authorKind: row.authorKind as DocV2ProtectionEventRow["authorKind"],
+        surface: row.surface as DocV2ProtectionEventRow["surface"],
+        authorName: row.authorName ?? null,
+      }));
+    },
+    async listDocV2PublishedRevisions({ artifactId }): Promise<DocV2PublishedRevisionRow[]> {
+      return db
+        .select({
+          id: artifactRevisions.id,
+          artifactId: artifactRevisions.artifactId,
+          tabId: artifactRevisions.tabId,
+          revision: artifactRevisions.revision,
+          formatVersion: artifactRevisions.formatVersion,
+          seqFrom: artifactRevisions.seqFrom,
+          seqTo: artifactRevisions.seqTo,
+          createdAt: artifactRevisions.createdAt,
+        })
+        .from(artifactRevisions)
+        .where(eq(artifactRevisions.artifactId, artifactId))
+        .orderBy(desc(artifactRevisions.createdAt), desc(artifactRevisions.revision))
+        .limit(200);
+    },
+    async getDocV2PublishedRevision({ artifactId, revisionId }): Promise<DocV2PublishedRevisionDetail | null> {
+      const rows = await db
+        .select({
+          id: artifactRevisions.id,
+          artifactId: artifactRevisions.artifactId,
+          tabId: artifactRevisions.tabId,
+          revision: artifactRevisions.revision,
+          formatVersion: artifactRevisions.formatVersion,
+          seqFrom: artifactRevisions.seqFrom,
+          seqTo: artifactRevisions.seqTo,
+          createdAt: artifactRevisions.createdAt,
+          storageKey: artifactRevisions.storageKey,
+          sha256: artifactRevisions.sha256,
+          blockIndex: artifactRevisions.blockIndex,
+        })
+        .from(artifactRevisions)
+        .where(and(eq(artifactRevisions.artifactId, artifactId), eq(artifactRevisions.id, revisionId)))
+        .limit(1);
+      return rows[0] ?? null;
     },
     async writeConversionMap({ artifactId, map }) {
       const validation = validateConversionMap(map, artifactId);

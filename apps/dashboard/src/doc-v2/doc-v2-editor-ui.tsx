@@ -85,6 +85,8 @@ export type DocV2HeaderProps = {
   onTitleRenamed?: (nextTitle: string) => void;
   onTitleEnter?: () => void;
   commentsControl?: ReactNode;
+  historyOpen?: boolean;
+  onToggleHistory?: () => void;
 };
 
 export function DocV2Header({
@@ -107,6 +109,8 @@ export function DocV2Header({
   onTitleRenamed,
   onTitleEnter,
   commentsControl,
+  historyOpen = false,
+  onToggleHistory,
 }: DocV2HeaderProps) {
   const queryClient = useQueryClient();
   const narrow = useNarrowViewport();
@@ -305,6 +309,9 @@ export function DocV2Header({
           <button type="button" className="docv2-secondary-button" onClick={onReconnect}>
             Reconnect
           </button>
+        ) : null}
+        {!embed && onToggleHistory !== undefined ? (
+          <ToolbarButton label="History" icon="history" size="sm" pressed={historyOpen} onClick={onToggleHistory} />
         ) : null}
         {!embed && canEdit ? (
           <ToolbarButton

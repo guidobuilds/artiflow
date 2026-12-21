@@ -1,10 +1,12 @@
-import type { DocV2State } from "./doc-v2.ts";
+import { canonicalJsonValue, type DocV2State } from "./doc-v2.ts";
 import { applyDocV2DocumentBatch, applyDocV2Operations } from "./doc-v2-operations.ts";
 import {
   collectSubtreeNodeIds,
   contentOf,
   findNodeByPath,
   findNodeById,
+  indexStateNodes,
+  isPlainObject,
   locateNode,
   nodeIdOf,
   type LocatedNode,
@@ -259,6 +261,21 @@ const parentIdOfNode = (node: unknown): string | undefined => {
 
 const tabOperationTouchedIds = (state: DocV2State, op: DocV2TabOperation): string[] => {
   switch (op.op) {
+    case "restore_state": {
+      if (!isPlainObject(op.state) || !isPlainObject((op.state as { doc?: unknown }).doc))
+        return indexStateNodes(state).map((entry) => entry.nodeId);
+      const target = op.state;
+      const oldIds = new Set(indexStateNodes(state).map((entry) => entry.nodeId));
+      const newIds = new Set(indexStateNodes(target).map((entry) => entry.nodeId));
+      const touched: string[] = [];
+      for (const nodeId of new Set([...oldIds, ...newIds])) {
+        const before = findNodeById(state, nodeId)?.node;
+        const after = findNodeById(target, nodeId)?.node;
+        if (before === undefined || after === undefined || canonicalJsonValue(before) !== canonicalJsonValue(after))
+          touched.push(nodeId);
+      }
+      return touched;
+    }
     case "insert_nodes": {
       const ids = parentIdsOfRef(state, op.parent);
       ids.push(...op.nodes.flatMap((node) => collectSubtreeNodeIds(node)));

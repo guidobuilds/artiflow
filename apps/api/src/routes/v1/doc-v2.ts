@@ -3,9 +3,13 @@ import { Hono, type Context } from "hono";
 import {
   docV2ApplyInput,
   docV2ApplyOf,
+  docV2HistoryInput,
   docV2ReadInput,
   docV2ReadOf,
+  docV2RestoreInput,
+  docV2VersionCreateInput,
   type DocV2ApplyHandler,
+  type DocV2HistoryHandlers,
   type DocV2ReadPorts,
   type DocV2RefusalBody,
   type DocV2WriteTransport,
@@ -25,6 +29,7 @@ type Options = {
   store: ArtifactStore;
   docV2WriteTransport?: DocV2WriteTransport;
   docV2Apply?: DocV2ApplyHandler;
+  docV2History?: DocV2HistoryHandlers;
 };
 
 const STATUS_BY_ERROR: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503> = {
@@ -90,7 +95,7 @@ const boolOf = (value: string | undefined): boolean | undefined | "invalid" => {
   return "invalid";
 };
 
-export function createDocV2V1App({ database, docV2WriteTransport, docV2Apply }: Options): Hono {
+export function createDocV2V1App({ database, docV2WriteTransport, docV2Apply, docV2History }: Options): Hono {
   const readPort = createDocV2ReadPort({
     store: postgresDocV2Store(database),
     documents: drizzleDocumentStore(database),
@@ -141,6 +146,101 @@ export function createDocV2V1App({ database, docV2WriteTransport, docV2Apply }: 
     });
     if (!parsed.success) return c.json({ error: "invalid_request", message: "invalid_query", artifactId }, 400);
     const outcome = await docV2ReadOf(ports, {
+      ...parsed.data,
+      artifactId,
+      caller: { userId: principal.userId, scopes: principal.scopes },
+    });
+    if (!outcome.ok) return refused(c, outcome.refusal, artifactId);
+    return c.json(outcome.value, 200);
+  });
+
+  app.get("/api/artifacts/:id/doc-v2/history", async (c: Context) => {
+    const principal = readPrincipal(c.req.raw.headers);
+    if (principal === null || !principal.scopes.includes("artifacts:read")) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
+    if (docV2History === undefined)
+      return c.json(
+        {
+          error: "unavailable",
+          message: "doc_v2_history_unavailable",
+          artifactId,
+        },
+        503,
+      );
+    const limit = intOf(c.req.query("limit"));
+    if (limit === "invalid")
+      return c.json({ error: "validation", message: "invalid_history_filter", artifactId, pointer: "/limit" }, 400);
+    const parsed = docV2HistoryInput.omit({ artifactId: true }).safeParse({
+      ...(emptyToUndefined(c.req.query("kind")) === undefined ? {} : { kind: emptyToUndefined(c.req.query("kind")) }),
+      ...(emptyToUndefined(c.req.query("tabId")) === undefined
+        ? {}
+        : { tabId: emptyToUndefined(c.req.query("tabId")) }),
+      ...(emptyToUndefined(c.req.query("surface")) === undefined
+        ? {}
+        : { surface: emptyToUndefined(c.req.query("surface")) }),
+      ...(emptyToUndefined(c.req.query("authorKind")) === undefined
+        ? {}
+        : { authorKind: emptyToUndefined(c.req.query("authorKind")) }),
+      ...(emptyToUndefined(c.req.query("authorId")) === undefined
+        ? {}
+        : { authorId: emptyToUndefined(c.req.query("authorId")) }),
+      ...(emptyToUndefined(c.req.query("from")) === undefined ? {} : { from: emptyToUndefined(c.req.query("from")) }),
+      ...(emptyToUndefined(c.req.query("to")) === undefined ? {} : { to: emptyToUndefined(c.req.query("to")) }),
+      ...(emptyToUndefined(c.req.query("search")) === undefined
+        ? {}
+        : { search: emptyToUndefined(c.req.query("search")) }),
+      ...(emptyToUndefined(c.req.query("versionId")) === undefined
+        ? {}
+        : { versionId: emptyToUndefined(c.req.query("versionId")) }),
+      ...(limit === undefined ? {} : { limit }),
+    });
+    if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);
+    const outcome = await docV2History.list({
+      ...parsed.data,
+      artifactId,
+      caller: { userId: principal.userId, scopes: principal.scopes },
+    });
+    if (!outcome.ok) return refused(c, outcome.refusal, artifactId);
+    return c.json(outcome.value, 200);
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/versions", async (c: Context) => {
+    const principal = readPrincipal(c.req.raw.headers);
+    if (principal === null || !principal.scopes.includes("artifacts:write")) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
+    if (docV2History === undefined)
+      return c.json({ error: "unavailable", message: "doc_v2_history_unavailable", artifactId }, 503);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = docV2VersionCreateInput.omit({ artifactId: true }).safeParse(body);
+    if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);
+    const outcome = await docV2History.createVersion({
+      ...parsed.data,
+      artifactId,
+      caller: { userId: principal.userId, scopes: principal.scopes },
+    });
+    if (!outcome.ok) return refused(c, outcome.refusal, artifactId);
+    return c.json(outcome.value, 200);
+  });
+
+  app.post("/api/artifacts/:id/doc-v2/restore", async (c: Context) => {
+    const principal = readPrincipal(c.req.raw.headers);
+    if (principal === null || !principal.scopes.includes("artifacts:write")) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const artifactId = c.req.param("id") ?? "";
+    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
+    if (docV2History === undefined)
+      return c.json({ error: "unavailable", message: "doc_v2_history_unavailable", artifactId }, 503);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = docV2RestoreInput.omit({ artifactId: true }).safeParse(body);
+    if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);
+    const outcome = await docV2History.restore({
       ...parsed.data,
       artifactId,
       caller: { userId: principal.userId, scopes: principal.scopes },

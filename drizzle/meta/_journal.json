@@ -295,6 +295,13 @@
       "when": 1797803229940,
       "tag": "0041_docs_v2_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797810000000,
+      "tag": "0042_docs_v2_history",
+      "breakpoints": true
     }
   ]
 }

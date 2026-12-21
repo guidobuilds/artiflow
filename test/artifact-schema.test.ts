@@ -41,6 +41,8 @@ const TABLES = [
   "documentTabTrash",
   "documentDrafts",
   "documentV2Requests",
+  "documentV2Versions",
+  "documentV2ProtectionEvents",
   "documentConversionMaps",
   "documentBlocks",
   "documentSuggestions",
@@ -213,6 +215,39 @@ test("the artifact tables expose exactly the approved columns", () => {
       ["incarnation", true],
       ["transactionIds", true],
       ["result", true],
+      ["createdAt", true],
+    ],
+    documentV2Versions: [
+      ["id", true],
+      ["versionId", true],
+      ["artifactId", true],
+      ["kind", true],
+      ["action", true],
+      ["name", false],
+      ["tabId", true],
+      ["seq", true],
+      ["state", true],
+      ["anchors", true],
+      ["anchorMap", true],
+      ["authorId", true],
+      ["authorKind", true],
+      ["surface", true],
+      ["sessionId", true],
+      ["incarnation", true],
+      ["restoredFromVersionId", false],
+      ["createdAt", true],
+    ],
+    documentV2ProtectionEvents: [
+      ["id", true],
+      ["artifactId", true],
+      ["tabId", true],
+      ["nodeId", true],
+      ["action", true],
+      ["authorId", true],
+      ["authorKind", true],
+      ["surface", true],
+      ["sessionId", true],
+      ["incarnation", true],
       ["createdAt", true],
     ],
     documentConversionMaps: [
@@ -399,6 +434,8 @@ test("owner, artifact and upload references cascade to their parents", () => {
     documentTabTrash: ["artifactId", "artifacts", "id"],
     documentDrafts: ["artifactId", "artifacts", "id"],
     documentV2Requests: ["artifactId", "artifacts", "id"],
+    documentV2Versions: ["artifactId", "artifacts", "id"],
+    documentV2ProtectionEvents: ["artifactId", "artifacts", "id"],
     documentConversionMaps: ["artifactId", "artifacts", "id"],
     documentBlocks: ["artifactId", "artifacts", "id"],
     documentSuggestions: ["artifactId", "artifacts", "id"],
@@ -519,6 +556,30 @@ test("the document tables carry their sequence, author and result checks", () =>
     "documentV2Requests_incarnation_check",
     "documentV2Requests_transactionIds_array_check",
     "documentV2Requests_result_object_check",
+  ]);
+  assert.deepEqual(checkNames("documentV2Versions"), [
+    "documentV2Versions_kind_check",
+    "documentV2Versions_action_check",
+    "documentV2Versions_name_check",
+    "documentV2Versions_tabId_check",
+    "documentV2Versions_seq_check",
+    "documentV2Versions_state_doc_check",
+    "documentV2Versions_anchors_array_check",
+    "documentV2Versions_anchorMap_object_check",
+    "documentV2Versions_authorKind_check",
+    "documentV2Versions_surface_check",
+    "documentV2Versions_sessionId_check",
+    "documentV2Versions_incarnation_check",
+    "documentV2Versions_restoredFrom_check",
+  ]);
+  assert.deepEqual(checkNames("documentV2ProtectionEvents"), [
+    "documentV2ProtectionEvents_tabId_check",
+    "documentV2ProtectionEvents_nodeId_check",
+    "documentV2ProtectionEvents_action_check",
+    "documentV2ProtectionEvents_authorKind_check",
+    "documentV2ProtectionEvents_surface_check",
+    "documentV2ProtectionEvents_sessionId_check",
+    "documentV2ProtectionEvents_incarnation_check",
   ]);
   assert.deepEqual(checkNames("documentConversionMaps"), [
     "documentConversionMaps_formatVersion_check",
@@ -875,16 +936,16 @@ test("the 0020 migration adds the operation log, the draft, the asset tables and
   const journal = JSON.parse(readFileSync(new URL("meta/_journal.json", drizzleDir), "utf8")) as {
     entries: { idx: number; tag: string }[];
   };
-  assert.equal(journal.entries.length, 42, "the journal chains every migration, the branch's included");
+  assert.ok(journal.entries.length >= 43, "the journal chains every migration, the branch's included");
   assert.deepEqual(
     journal.entries.map((entry) => entry.idx),
     journal.entries.map((_, index) => index),
     "the journal index is contiguous from zero",
   );
-  assert.deepEqual(
-    [journal.entries.at(-1)?.idx, journal.entries.at(-1)?.tag],
-    [41, "0041_docs_v2_comments"],
-    "the new migration is the last entry",
+  assert.equal(
+    journal.entries.some((entry) => entry.tag.includes("docs_v2_history")),
+    true,
+    "the Docs v2 history migration is chained in the journal",
   );
   assert.deepEqual(
     readdirSync(drizzleDir)

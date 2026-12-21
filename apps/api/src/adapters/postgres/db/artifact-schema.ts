@@ -22,8 +22,12 @@ import {
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_SUGGESTION_STATUSES,
   DOCUMENT_V2_CONTEXT_MAX_CHARS,
+  DOCUMENT_V2_PROTECTION_ACTIONS,
   DOCUMENT_V2_REQUEST_KEY_MAX_CHARS,
   DOCUMENT_V2_SURFACES,
+  DOCUMENT_V2_VERSION_ACTIONS,
+  DOCUMENT_V2_VERSION_KINDS,
+  DOCUMENT_V2_VERSION_NAME_MAX_CHARS,
 } from "../../../domain/documents/constants.ts";
 import { user } from "./schema.ts";
 
@@ -40,8 +44,12 @@ export {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_SUGGESTION_STATUSES,
   DOCUMENT_V2_CONTEXT_MAX_CHARS,
+  DOCUMENT_V2_PROTECTION_ACTIONS,
   DOCUMENT_V2_REQUEST_KEY_MAX_CHARS,
   DOCUMENT_V2_SURFACES,
+  DOCUMENT_V2_VERSION_ACTIONS,
+  DOCUMENT_V2_VERSION_KINDS,
+  DOCUMENT_V2_VERSION_NAME_MAX_CHARS,
 };
 export { SHARE_ROLES, DEFAULT_SHARE_ROLE };
 
@@ -527,6 +535,118 @@ export const documentV2Requests = pgTable(
   ],
 );
 
+export const documentV2Versions = pgTable(
+  "documentV2Versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    versionId: uuid("versionId").notNull(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    action: text("action").notNull(),
+    name: text("name"),
+    tabId: text("tabId").notNull(),
+    seq: integer("seq").notNull(),
+    state: jsonb("state").notNull(),
+    anchors: jsonb("anchors")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    anchorMap: jsonb("anchorMap")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    restoredFromVersionId: text("restoredFromVersionId"),
+    createdAt: date("createdAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("documentV2Versions_versionId_tabId_unique").on(table.versionId, table.tabId),
+    index("documentV2Versions_artifactId_createdAt_idx").on(table.artifactId, table.createdAt),
+    check(
+      "documentV2Versions_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(DOCUMENT_V2_VERSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Versions_action_check",
+      sql`${sql.identifier("action")} in (${sql.raw(DOCUMENT_V2_VERSION_ACTIONS.map((action) => `'${action}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Versions_name_check",
+      sql`(${sql.identifier("kind")} = 'named' and ${sql.identifier("action")} = 'named' and ${sql.identifier("name")} is not null and char_length(${sql.identifier("name")}) >= 1 and char_length(${sql.identifier("name")}) <= ${sql.raw(String(DOCUMENT_V2_VERSION_NAME_MAX_CHARS))}) or (${sql.identifier("kind")} = 'automatic' and ${sql.identifier("action")} in ('edit', 'restore') and ${sql.identifier("name")} is null)`,
+    ),
+    check("documentV2Versions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check("documentV2Versions_seq_check", sql`${sql.identifier("seq")} >= 0`),
+    check(
+      "documentV2Versions_state_doc_check",
+      sql`jsonb_typeof(${sql.identifier("state")}) = 'object' and coalesce(${sql.identifier("state")} ->> 'kind', '') = 'doc' and coalesce(${sql.identifier("state")} ->> 'formatVersion', '') = '2'`,
+    ),
+    check("documentV2Versions_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
+    check("documentV2Versions_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
+    check("documentV2Versions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentV2Versions_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOCUMENT_V2_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Versions_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentV2Versions_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentV2Versions_restoredFrom_check",
+      sql`${sql.identifier("restoredFromVersionId")} is null or char_length(${sql.identifier("restoredFromVersionId")}) <= 128`,
+    ),
+  ],
+);
+
+export const documentV2ProtectionEvents = pgTable(
+  "documentV2ProtectionEvents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull(),
+    nodeId: text("nodeId").notNull(),
+    action: text("action").notNull(),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("documentV2ProtectionEvents_artifactId_createdAt_idx").on(table.artifactId, table.createdAt),
+    check("documentV2ProtectionEvents_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check("documentV2ProtectionEvents_nodeId_check", sql`${sql.identifier("nodeId")} ~ '^n_[0-9a-f]{32}$'`),
+    check(
+      "documentV2ProtectionEvents_action_check",
+      sql`${sql.identifier("action")} in (${sql.raw(DOCUMENT_V2_PROTECTION_ACTIONS.map((action) => `'${action}'`).join(", "))})`,
+    ),
+    check("documentV2ProtectionEvents_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentV2ProtectionEvents_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOCUMENT_V2_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2ProtectionEvents_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentV2ProtectionEvents_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_V2_CONTEXT_MAX_CHARS))}`,
+    ),
+  ],
+);
+
 export const documentConversionMaps = pgTable(
   "documentConversionMaps",
   {
@@ -833,6 +953,8 @@ export const artifactSchema = {
   documentTabTrash,
   documentDrafts,
   documentV2Requests,
+  documentV2Versions,
+  documentV2ProtectionEvents,
   documentConversionMaps,
   documentBlocks,
   documentSuggestions,

@@ -11,6 +11,7 @@ import {
   buildAnchorMap,
   diffAnchors,
   migrateAnchorsForMove,
+  preserveAnchorsForRestore,
   removeAnchorsForNodes,
   remapAnchorsForMerge,
   remapAnchorsForRange,
@@ -85,6 +86,7 @@ import type {
   DocV2OperationErrorReason,
   DocV2ReplaceNodeOperation,
   DocV2ReplaceRangeOperation,
+  DocV2RestoreStateOperation,
   DocV2SetAttrsOperation,
   DocV2SplitNodeOperation,
   DocV2SplitTableCellOperation,
@@ -135,6 +137,7 @@ export type {
   DocV2ParentRef,
   DocV2ReplaceNodeOperation,
   DocV2ReplaceRangeOperation,
+  DocV2RestoreStateOperation,
   DocV2SetAttrsOperation,
   DocV2SplitNodeOperation,
   DocV2SplitTableCellOperation,
@@ -269,6 +272,7 @@ type OperationOutcome = {
   affectedNodeIds: string[];
   movedNodeIds: string[];
   dropRemovedAnchors: boolean;
+  state?: DocV2State;
 };
 
 const uniqueIds = (ids: readonly string[]): string[] => [...new Set(ids)];
@@ -492,6 +496,22 @@ const executeTabOperation = (state: DocV2State, anchors: DocV2Anchor[], op: DocV
       return {
         anchors,
         affectedNodeIds: uniqueIds([...oldIds, ...newIds]),
+        movedNodeIds: [],
+        dropRemovedAnchors: false,
+      };
+    }
+    case "restore_state": {
+      const restore = op as DocV2RestoreStateOperation;
+      if (!isPlainObject(restore.state)) {
+        return fail({ reason: "invalid_arguments", pointer: "/state", expected: "doc-v2 state object" });
+      }
+      const nextState = cloneJson(restore.state);
+      const beforeIds = indexStateNodes(state).map((entry) => entry.nodeId);
+      const afterIds = indexStateNodes(nextState).map((entry) => entry.nodeId);
+      return {
+        state: nextState,
+        anchors: preserveAnchorsForRestore(anchors, nextState),
+        affectedNodeIds: uniqueIds([...beforeIds, ...afterIds]),
         movedNodeIds: [],
         dropRemovedAnchors: false,
       };
@@ -796,7 +816,7 @@ const runTabOperations = (
       const beforeIds = new Set(beforeLocations.map((entry) => entry.nodeId));
       const beforeAnchors = anchors;
       const outcome = executeTabOperation(state, anchors, op);
-      state = validateWorkingState(state, context.tabId, context.limits);
+      state = validateWorkingState(outcome.state ?? state, context.tabId, context.limits);
       anchors = outcome.anchors;
       const afterLocations = indexStateNodes(state);
       const afterIds = new Set(afterLocations.map((entry) => entry.nodeId));

@@ -107,9 +107,13 @@ import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 import {
   docV2ApplyInput,
   docV2ApplyOf,
+  docV2HistoryInput,
   docV2ReadInput,
   docV2ReadOf,
+  docV2RestoreInput,
+  docV2VersionCreateInput,
   type DocV2ApplyHandler,
+  type DocV2HistoryHandlers,
   type DocV2RefusalBody,
   type DocV2WriteTransport,
 } from "./doc-v2-tools.ts";
@@ -225,6 +229,7 @@ export type ArtifactToolOptions = {
   readScope?: string;
   docV2Write?: DocV2WriteTransport;
   docV2Apply?: DocV2ApplyHandler;
+  docV2History?: DocV2HistoryHandlers;
 };
 
 export function createArtifactTools(options: ArtifactToolOptions): (claims: McpClaims) => McpServer {
@@ -1633,7 +1638,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       {
         title: "Read structured Docs v2 content",
         annotations: { readOnlyHint: true },
-        description: `Selective Docs v2 read by tab: outline, nodes or explicit markdown projection with losses; section, nodeIds, range, pagination and guards; version refusals. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        description: `Read Docs v2: outline, nodes or markdown. Requires ${readScope}. Rules: howto topic "structured-docs".`,
         inputSchema: docV2ReadInput.shape,
       },
       async (input) => {
@@ -1655,7 +1660,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       "document_v2_apply",
       {
         title: "Edit a Docs v2 draft granularly",
-        description: `Atomic Docs v2 edit: JSON B2 and markdown ops via B7; set_attrs keeps omitted attrs and nodeId under guard; typed conflicts, replay, losses; active sessions use generation { sessionId, nextIntent?, close? } on replace_markdown/replace_node. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        description: `Atomic Docs v2 edit: B2/markdown ops, guards, replay. Requires ${scope}. Rules: howto topic "structured-docs".`,
         inputSchema: docV2ApplyInput.shape,
       },
       async (input) => {
@@ -1677,6 +1682,76 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
               ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
             },
           });
+        return reply(outcome.value);
+      },
+    );
+    server.registerTool(
+      "document_v2_history",
+      {
+        title: "Read Docs v2 version and protection history",
+        annotations: { readOnlyHint: true },
+        description: `Docs v2 version history. Requires ${readScope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2HistoryInput.shape,
+      },
+      async (input) => {
+        const access = allow(readScope);
+        if (!access.ok) return access.reply;
+        if (options.docV2History === undefined)
+          return refusal("unavailable", "doc_v2_history_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2History.list({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        const payload: Record<string, unknown> = { ...outcome.value };
+        return replyWith(payload, {
+          external: [
+            "entries[].name",
+            "entries[].actor.authorName",
+            "version.name",
+            "version.actor.authorName",
+            "version.tabs[].state.doc",
+          ],
+        });
+      },
+    );
+    server.registerTool(
+      "document_v2_version_create",
+      {
+        title: "Save a named Docs v2 version",
+        description: `Save a named Docs v2 version. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2VersionCreateInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (options.docV2History === undefined)
+          return refusal("unavailable", "doc_v2_history_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2History.createVersion({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
+        return reply(outcome.value);
+      },
+    );
+    server.registerTool(
+      "document_v2_restore",
+      {
+        title: "Restore or copy a Docs v2 version scope",
+        description: `Restore a Docs v2 version scope. Requires ${scope}. Rules: howto topic "structured-docs".`,
+        inputSchema: docV2RestoreInput.shape,
+      },
+      async (input) => {
+        const access = allow(scope);
+        if (!access.ok) return access.reply;
+        if (options.docV2History === undefined)
+          return refusal("unavailable", "doc_v2_history_unavailable", { artifactId: input.artifactId });
+        const outcome = await options.docV2History.restore({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
+        if (!outcome.ok) return docV2RefusalReply(outcome.refusal);
         return reply(outcome.value);
       },
     );

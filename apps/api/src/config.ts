@@ -1,6 +1,11 @@
 import { isAbsolute } from "node:path";
 
 import { SecretError, decodeSecretKey, type SecretKey } from "./settings/secrets.ts";
+import {
+  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT,
+  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX,
+  DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN,
+} from "./domain/documents/constants.ts";
 
 export type NodeEnv = "development" | "production" | "test";
 
@@ -37,6 +42,7 @@ export type AppConfig = {
   authProviders: SocialProviders;
   secretEncryptionKey?: SecretKey | null;
   docV2NewDocs?: boolean;
+  docV2HistoryAutomaticLimit?: number;
   databaseUrl: string;
   storage: StorageConfig;
 };
@@ -370,6 +376,24 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     fail("ARTIFLOW_DOC_V2_NEW_DOCS must be 1 or 0 (or unset for the default off).");
   }
   const docV2NewDocs = docV2NewDocsValue === "1";
+  const automaticLimitRaw = (env.ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT ?? "").trim();
+  let docV2HistoryAutomaticLimit = DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_DEFAULT;
+  if (automaticLimitRaw !== "") {
+    if (!/^\d+$/.test(automaticLimitRaw)) {
+      fail("ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT must be a positive integer.");
+    }
+    const parsed = Number(automaticLimitRaw);
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed < DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN ||
+      parsed > DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX
+    ) {
+      fail(
+        `ARTIFLOW_DOC_V2_HISTORY_AUTOMATIC_LIMIT must be between ${DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MIN} and ${DOCUMENT_V2_AUTOMATIC_VERSION_LIMIT_MAX}.`,
+      );
+    }
+    docV2HistoryAutomaticLimit = parsed;
+  }
 
   const databaseUrl = read(env, "DATABASE_URL") ?? "";
   if (!databaseUrl.startsWith("postgres://") && !databaseUrl.startsWith("postgresql://")) {
@@ -391,6 +415,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     authProviders,
     secretEncryptionKey,
     docV2NewDocs,
+    docV2HistoryAutomaticLimit,
     databaseUrl,
     storage: driver === "s3" ? s3StorageOf(env, nodeEnv) : localStorageOf(env),
   };
