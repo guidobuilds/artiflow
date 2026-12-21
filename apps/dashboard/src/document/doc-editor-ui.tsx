@@ -15,6 +15,7 @@ import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact, renameNotice, renameState } from "../artifact-api.ts";
 import { ShareWindow } from "../ShareModal.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
+import { ArtifactPeople } from "@/components/chrome/artifact-people.tsx";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -111,6 +112,7 @@ const MODE_DESCRIPTION: Record<DocModeValue, string> = {
 
 export type DocModeSelectorProps = {
   mode: DocModeValue;
+  compact?: boolean;
   canEdit: boolean;
   canSuggest: boolean;
   localPermissionLost: boolean;
@@ -122,6 +124,7 @@ export type DocModeSelectorProps = {
 
 export function DocModeSelector({
   mode,
+  compact = false,
   canEdit,
   canSuggest,
   localPermissionLost,
@@ -143,28 +146,31 @@ export function DocModeSelector({
       trigger={
         <button
           type="button"
-          className="doc-mode-selector"
+          className={compact ? "doc-mode-selector is-compact" : "doc-mode-selector"}
           aria-label={`Mode: ${MODE_LABEL[mode]}`}
           aria-haspopup="menu"
+          title={`Mode: ${MODE_LABEL[mode]}`}
         >
           <Icon name={MODE_ICON[mode]} className="size-[15px]" />
-          <span>{MODE_LABEL[mode]}</span>
+          {compact ? null : <span>{MODE_LABEL[mode]}</span>}
           <Icon name="chev" className="size-3.5 text-fg-subtle" />
         </button>
       }
     >
       <DropdownMenuRadioGroup value={mode}>
-        <DropdownMenuRadioItem
-          value="editing"
-          icon="pencil"
-          description={MODE_DESCRIPTION.editing}
-          disabledReason={editingBlocked}
-          onSelect={() => {
-            if (canEdit && !localPermissionLost) onEditing();
-          }}
-        >
-          Editing
-        </DropdownMenuRadioItem>
+        {canEdit || localPermissionLost ? (
+          <DropdownMenuRadioItem
+            value="editing"
+            icon="pencil"
+            description={MODE_DESCRIPTION.editing}
+            disabledReason={editingBlocked}
+            onSelect={() => {
+              if (canEdit && !localPermissionLost) onEditing();
+            }}
+          >
+            Editing
+          </DropdownMenuRadioItem>
+        ) : null}
         {canSuggest ? (
           <DropdownMenuRadioItem
             value="suggesting"
@@ -196,6 +202,8 @@ const copyPageLink = async (onNotice: (message: string) => void): Promise<void> 
   }
 };
 
+export type DocHeaderPerson = { id: string; name: string };
+
 export type DocHeaderProps = {
   artifactId: string;
   title: string;
@@ -203,18 +211,12 @@ export type DocHeaderProps = {
   embed: boolean;
   role: ArtifactAccess;
   canEdit: boolean;
-  reading: boolean;
-  suggesting: boolean;
-  canSuggest: boolean;
   localPermissionLost: boolean;
   connectionLabel: string;
   saveLabel: string;
   statusTone: "ok" | "bad" | "warn";
   announcement?: string;
   onReconnect?: () => void;
-  onEditing: () => void;
-  onSuggesting: () => void;
-  onViewing: () => void;
   autoFocusTitle: boolean;
   onNotice: (message: string) => void;
   onTitleRenamed?: (nextTitle: string) => void;
@@ -231,6 +233,7 @@ export type DocHeaderProps = {
   onReload?: () => void;
   onToggleFullScreen?: () => void;
   canDelete?: boolean;
+  people?: readonly DocHeaderPerson[];
 };
 
 export function DocHeader({
@@ -240,18 +243,12 @@ export function DocHeader({
   embed,
   role,
   canEdit,
-  reading,
-  suggesting,
-  canSuggest,
   localPermissionLost,
   connectionLabel,
   saveLabel,
   statusTone,
   announcement,
   onReconnect,
-  onEditing,
-  onSuggesting,
-  onViewing,
   autoFocusTitle,
   onNotice,
   onTitleRenamed,
@@ -268,6 +265,7 @@ export function DocHeader({
   onReload,
   onToggleFullScreen,
   canDelete = false,
+  people,
 }: DocHeaderProps) {
   const queryClient = useQueryClient();
   const narrow = useNarrowViewport();
@@ -283,6 +281,8 @@ export function DocHeader({
   const didAutoFocus = useRef(false);
   const cancelRename = useRef(false);
   const canRename = role === "owner" && canEdit && !embed && !localPermissionLost;
+  const canPublish = canEdit && !embed && onPublish !== undefined && (role === "owner" || role === "editor");
+  const canShare = canEdit && !embed && (role === "owner" || role === "editor");
 
   useEffect(() => {
     setDraftTitle(title);
@@ -436,6 +436,7 @@ export function DocHeader({
   }
 
   const visibleConnection = connectionLabel !== "Connected";
+  const shareBlocked = localPermissionLost ? "Read-only access" : undefined;
   return (
     <header className="doc-shell-header relative z-20 flex h-[52px] shrink-0 items-center gap-1 border-b border-line bg-bg px-3">
       <Tooltip disableHoverableContent>
@@ -452,70 +453,93 @@ export function DocHeader({
         <h1 id="doc-title" className="m-0 flex min-w-0 items-center text-[15px] font-semibold text-fg">
           {titleControl}
         </h1>
-        {!narrow ? (
-          <DropdownMenu
-            label={`Menu: ${title}`}
-            trigger={
-              <button ref={menuRef} type="button" aria-label={`Menu: ${title}`} className="doc-title-menu">
-                <Icon name="more" className="size-[18px]" />
-              </button>
-            }
-            align="start"
-            className="w-[244px]"
+        <DropdownMenu
+          label={`Menu: ${title}`}
+          trigger={
+            <button ref={menuRef} type="button" aria-label={`Menu: ${title}`} className="doc-title-menu">
+              <Icon name="more" className="size-[18px]" />
+            </button>
+          }
+          align="start"
+          className="w-[244px]"
+        >
+          {narrow && compactMenu !== undefined ? (
+            <>
+              {compactMenu}
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          <DropdownMenuItem
+            icon="pencil"
+            disabledReason={canRename ? undefined : "Only the owner can rename"}
+            onSelect={focusTitle}
           >
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem icon="link" onSelect={() => void copyPageLink(onNotice)}>
+            Copy link
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon="search"
+            shortcut="⌘F"
+            disabledReason={onOpenFind === undefined ? "Unavailable" : undefined}
+            onSelect={() => onOpenFind?.()}
+          >
+            Find and replace
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon="keyboard"
+            shortcut="?"
+            disabledReason={onOpenShortcuts === undefined ? "Unavailable" : undefined}
+            onSelect={() => onOpenShortcuts?.()}
+          >
+            Keyboard shortcuts
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {exportSubmenu}
+          <DropdownMenuItem
+            icon="max"
+            shortcut="F"
+            disabledReason={onToggleFullScreen === undefined ? "Unavailable" : undefined}
+            onSelect={() => onToggleFullScreen?.()}
+          >
+            Read full screen
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon="refresh"
+            disabledReason={onReload === undefined ? "Unavailable" : undefined}
+            onSelect={() => onReload?.()}
+          >
+            Reload
+          </DropdownMenuItem>
+          {narrow && !embed && onToggleHistory !== undefined ? (
+            <DropdownMenuItem icon="history" onSelect={onToggleHistory}>
+              History
+            </DropdownMenuItem>
+          ) : null}
+          {narrow && canPublish ? (
             <DropdownMenuItem
-              icon="pencil"
-              disabledReason={canRename ? undefined : "Only the owner can rename"}
-              onSelect={focusTitle}
+              icon="cloud"
+              disabledReason={publishing ? "Publishing…" : shareBlocked}
+              onSelect={() => onPublish?.()}
             >
-              Rename
+              Publish
             </DropdownMenuItem>
-            <DropdownMenuItem icon="link" onSelect={() => void copyPageLink(onNotice)}>
-              Copy link
+          ) : null}
+          {narrow && canShare ? (
+            <DropdownMenuItem icon="users" onSelect={() => setShareOpen(true)}>
+              Share
             </DropdownMenuItem>
-            <DropdownMenuItem
-              icon="search"
-              shortcut="⌘F"
-              disabledReason={onOpenFind === undefined ? "Unavailable" : undefined}
-              onSelect={() => onOpenFind?.()}
-            >
-              Find and replace
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              icon="keyboard"
-              shortcut="?"
-              disabledReason={onOpenShortcuts === undefined ? "Unavailable" : undefined}
-              onSelect={() => onOpenShortcuts?.()}
-            >
-              Keyboard shortcuts
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {exportSubmenu}
-            <DropdownMenuItem
-              icon="max"
-              shortcut="F"
-              disabledReason={onToggleFullScreen === undefined ? "Unavailable" : undefined}
-              onSelect={() => onToggleFullScreen?.()}
-            >
-              Read full screen
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              icon="refresh"
-              disabledReason={onReload === undefined ? "Unavailable" : undefined}
-              onSelect={() => onReload?.()}
-            >
-              Reload
-            </DropdownMenuItem>
-            {canDelete ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem icon="trash" danger onSelect={() => setDeleteOpen(true)}>
-                  Delete
-                </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenu>
-        ) : null}
+          ) : null}
+          {canDelete ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem icon="trash" danger onSelect={() => setDeleteOpen(true)}>
+                Delete
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenu>
       </div>
       <div className="doc-status-group ml-1" aria-label="Sync status">
         <span
@@ -551,104 +575,45 @@ export function DocHeader({
           Reconnect
         </button>
       ) : null}
-      <div className="doc-header-actions ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
-        {!embed && canEdit && onPublish !== undefined ? (
+      <div className="doc-header-actions ml-auto flex min-w-0 shrink-0 items-center gap-1">
+        {people === undefined || people.length === 0 ? null : (
+          <span className="doc-header-people" data-testid="doc-header-people">
+            <ArtifactPeople people={people} />
+          </span>
+        )}
+        {commentsControl ?? null}
+        {!narrow && !embed && onToggleHistory !== undefined ? (
+          <ToolbarButton label="History" icon="history" size="sm" pressed={historyOpen} onClick={onToggleHistory} />
+        ) : null}
+        {!narrow && canPublish ? (
           <ToolbarButton
             label="Publish"
             icon="cloud"
             size="sm"
-            showLabel={!narrow}
-            disabledReason={publishing ? "Publishing…" : localPermissionLost ? "Read-only access" : undefined}
-            onClick={onPublish}
+            showLabel
+            className="doc-header-pill"
+            disabledReason={publishing ? "Publishing…" : shareBlocked}
+            onClick={() => onPublish?.()}
           />
         ) : null}
-        {!narrow && !embed && onToggleHistory !== undefined ? (
-          <ToolbarButton label="History" icon="history" size="sm" pressed={historyOpen} onClick={onToggleHistory} />
-        ) : null}
-        {!narrow && !embed && canEdit ? (
+        {!narrow && canShare ? (
           <ToolbarButton
             ref={shareRef}
             label="Share"
             icon="users"
             size="sm"
             tone="exit"
-            showLabel={!narrow}
+            showLabel
+            className="doc-header-pill"
             pressed={shareOpen}
+            disabledReason={shareBlocked}
             aria-haspopup="dialog"
             aria-expanded={shareOpen}
             onClick={() => setShareOpen((open) => !open)}
           />
         ) : null}
-        {commentsControl ?? null}
-        {narrow ? (
-          <DropdownMenu
-            label="Document menu"
-            align="end"
-            trigger={<ToolbarButton label="Document menu" icon="more" size="sm" />}
-          >
-            {compactMenu}
-            {compactMenu === undefined ? null : <DropdownMenuSeparator />}
-            <DropdownMenuItem
-              icon="pencil"
-              disabledReason={canRename ? undefined : "Only the owner can rename"}
-              onSelect={focusTitle}
-            >
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem icon={reading ? "check" : "eye"} onSelect={onViewing}>
-              Viewing
-            </DropdownMenuItem>
-            {canEdit ? (
-              <DropdownMenuItem
-                icon={!reading && !suggesting ? "check" : "pencil"}
-                disabledReason={localPermissionLost ? "Read-only access" : undefined}
-                onSelect={onEditing}
-              >
-                Editing
-              </DropdownMenuItem>
-            ) : null}
-            {canSuggest && canEdit ? (
-              <DropdownMenuItem icon={!reading && suggesting ? "check" : "suggest"} onSelect={onSuggesting}>
-                Suggesting
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem icon="search" onSelect={() => onOpenFind?.()}>
-              Find and replace
-            </DropdownMenuItem>
-            <DropdownMenuItem icon="keyboard" onSelect={() => onOpenShortcuts?.()}>
-              Keyboard shortcuts
-            </DropdownMenuItem>
-            {exportSubmenu}
-            <DropdownMenuItem icon="max" onSelect={() => onToggleFullScreen?.()}>
-              Read full screen
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              icon="refresh"
-              disabledReason={onReload === undefined ? "Unavailable" : undefined}
-              onSelect={() => onReload?.()}
-            >
-              Reload
-            </DropdownMenuItem>
-            {!embed && onToggleHistory !== undefined ? (
-              <DropdownMenuItem icon="history" onSelect={onToggleHistory}>
-                History
-              </DropdownMenuItem>
-            ) : null}
-            {!embed && canEdit ? (
-              <DropdownMenuItem icon="users" onSelect={() => setShareOpen(true)}>
-                Share
-              </DropdownMenuItem>
-            ) : null}
-            {canDelete ? (
-              <DropdownMenuItem icon="trash" danger onSelect={() => setDeleteOpen(true)}>
-                Delete
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenu>
-        ) : null}
       </div>
-      {!embed && canEdit ? (
+      {!embed && canShare ? (
         <ShareWindow
           open={shareOpen}
           onOpenChange={setShareOpen}
@@ -1308,11 +1273,21 @@ export type DocInsertTableDialogProps = {
 export function DocInsertTableDialog({ onInsert, onCancel }: DocInsertTableDialogProps) {
   const [rows, setRowsValue] = useState("2");
   const [columns, setColumnsValue] = useState("2");
+  const [hovered, setHovered] = useState<{ rows: number; columns: number } | null>(null);
+  const parsedRows = Number.parseInt(rows, 10);
+  const parsedColumns = Number.parseInt(columns, 10);
+  const previewRows = hovered?.rows ?? (Number.isFinite(parsedRows) && parsedRows > 0 ? parsedRows : 0);
+  const previewColumns = hovered?.columns ?? (Number.isFinite(parsedColumns) && parsedColumns > 0 ? parsedColumns : 0);
   const submit = (): void => {
     const nextRows = Number.parseInt(rows, 10);
     const nextColumns = Number.parseInt(columns, 10);
     if (!Number.isFinite(nextRows) || !Number.isFinite(nextColumns) || nextRows < 1 || nextColumns < 1) return;
     onInsert(nextRows, nextColumns);
+  };
+  const pick = (nextRows: number, nextColumns: number): void => {
+    setRowsValue(String(nextRows));
+    setColumnsValue(String(nextColumns));
+    setHovered(null);
   };
   return (
     <div className="doc-table-dialog-backdrop">
@@ -1330,6 +1305,32 @@ export function DocInsertTableDialog({ onInsert, onCancel }: DocInsertTableDialo
         }}
       >
         <p className="doc-table-dialog-title">Insert table</p>
+        <div role="group" aria-label="Table size grid" className="doc-table-grid" onMouseLeave={() => setHovered(null)}>
+          {Array.from({ length: 6 }, (_, rowIndex) => rowIndex + 1).map((rowNumber) => (
+            <div key={rowNumber} className="doc-table-grid-row" role="presentation">
+              {Array.from({ length: 8 }, (_, columnIndex) => columnIndex + 1).map((columnNumber) => {
+                const active =
+                  previewRows >= rowNumber && previewColumns >= columnNumber && previewRows > 0 && previewColumns > 0;
+                return (
+                  <button
+                    key={columnNumber}
+                    type="button"
+                    className={`doc-table-grid-cell${active ? " is-active" : ""}`}
+                    aria-label={`${rowNumber} rows, ${columnNumber} columns`}
+                    onMouseEnter={() => setHovered({ rows: rowNumber, columns: columnNumber })}
+                    onFocus={() => setHovered({ rows: rowNumber, columns: columnNumber })}
+                    onClick={() => pick(rowNumber, columnNumber)}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <p className="doc-table-grid-status" role="status">
+          {previewRows > 0 && previewColumns > 0
+            ? `${previewRows} row${previewRows === 1 ? "" : "s"}, ${previewColumns} column${previewColumns === 1 ? "" : "s"}`
+            : "Pick rows and columns"}
+        </p>
         <label className="doc-table-dialog-field" htmlFor="doc-table-rows">
           <span>Rows</span>
           <input

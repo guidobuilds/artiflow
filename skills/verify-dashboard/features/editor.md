@@ -17,12 +17,12 @@ the comment rail.
 - `editor-markdown-handoff` sends a Markdown artifact opened in the viewer to the editor.
 - `editor-share` reaches the share dialog from the title menu.
 - `editor-agent-announcement` shows the blinking Agent cursor on the block an agent announced it is about to write.
-- `editor-doc-presence` lists the people in the current tab and the MCP generation session separately from the document save status.
+- `editor-doc-presence` shows the people in the current tab as header avatars and the MCP generation session as a floating bottom pill with Follow, without a presence row pushing the document.
 - `editor-doc-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
 - `editor-doc-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
 - `editor-doc-outline` lists every heading (H1–H6) with the active section in a floating, collapsible outline grouped by tab, without shifting the page.
 - `editor-doc-outline-index` moves complete sections from a heading block menu, jumps to headings, inserts a table of contents with levels and scope, adjusts it in contextual settings, and inserts a stable internal reference to any tab from Insert or slash.
-- `editor-doc-chrome` docks tabs at the bottom left and zoom at the bottom right, puts the document menu beside the auto-sized title, and offers one mode selector with descriptions and a check mark.
+- `editor-doc-chrome` docks tabs at the bottom left and zoom at the bottom right, keeps the document menu beside the auto-sized title on desktop and mobile, renders comments and suggestions as icon buttons with counters, keeps Share and Publish only for owner and editor, and offers one mode selector with descriptions and a check mark (compact on mobile, beside the toolbar).
 - `editor-doc-find` opens a floating find and replace box with ⌘F or Ctrl+F, traverses matches, toggles case sensitivity, replaces the current match or all matches and skips protected blocks.
 - `editor-doc-tabs` creates, renames, reorders, duplicates, deletes and recovers tabs; a deleted tab returns from the Deleted tabs list.
 - `editor-doc-replace` searches and replaces every unlocked block in the tab, skips protected blocks and reverts the whole replacement with one undo.
@@ -91,9 +91,11 @@ Preconditions:
   resolve `<Presence doc id>`, and set an intent with `node scripts/verify-dashboard.mjs mcp call artifact_generation_update --args '{"artifactId":"<Presence doc id>","idempotencyKey":"<unique key>","mutation":{"kind":"intent","intent":{"label":"<label>","reservationId":"<reservation id>"}}}'`.
   Run `node scripts/verify-dashboard.mjs goto /edit/<Presence doc id>`, then
   `node scripts/verify-dashboard.mjs wait --selector '[data-testid="doc-presence"]'` and
-  `node scripts/verify-dashboard.mjs wait --selector '[data-agent-target="true"]'`. The `Document activity`
-  region shows the signed-in person, `Save: Saved`, the MCP session status as `Agent is writing <label>`
-  and the `Follow` button, and the target block carries `data-agent-target="true"` without taking focus.
+  `node scripts/verify-dashboard.mjs wait --selector '[data-agent-target="true"]'`. The signed-in person
+  appears as an avatar in the header (`button "Comments"` and friends sit beside it), the floating bottom
+  pill (`[data-testid="doc-presence-mcp"]`) shows `Agent is writing <label>` with the `Follow` button,
+  the accessible `People in this tab` list keeps each person and their selection state, and the target
+  block carries `data-agent-target="true"` without taking focus.
   Run `node scripts/verify-dashboard.mjs click --role button --name "Follow"`: the button becomes
   `Stop following`; click `.doc-editor-shell` and the button returns to `Follow`. Reload with
   `node scripts/verify-dashboard.mjs goto /edit/<Presence doc id>` and the same presence, save and target

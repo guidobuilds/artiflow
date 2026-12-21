@@ -27,7 +27,10 @@ states, collaboration and conflict rules below apply to all of them.
    **Editing**, **Suggesting** and **Viewing** with what each one does.
 2. Stay in **Editing** to change the draft. The save indicator next to the title reads `Saving…` and
    returns to `Saved` when the draft and the published revision agree. If the connection drops it
-   reads `Offline`, the save state reads `Unsaved changes`, and **Reconnect** appears.
+   reads `Offline`, the save state reads `Unsaved changes`, and **Reconnect** appears. People in the
+   tab appear as avatars in the header; when an agent writes, a floating pill at the bottom names the
+   section and offers **Follow**. Comments and suggestions are icon buttons with their open counts
+   next to the avatars, and **Publish** and **Share** appear for the owner and editors only.
 3. Write in the page. Paragraphs are created as you type; **Insert** in the tools bar, `/` at the
    start of a line or a block selection opens the block menu: Text, headings, Quote, Bullet list,
    Numbered list, Task list, Callout, Toggle, Date, Mention, Local select, Code block, Mermaid
@@ -50,8 +53,10 @@ states, collaboration and conflict rules below apply to all of them.
    a column's label, type, formula and aggregation, add filters or sorting, paste TSV and edit values;
    calculation errors appear in the panel.
 6. For an image, choose **Insert image** and pick **Image file**, **Image URL** or **Authorized
-   asset**, then set its alt text, caption, link, width and alignment in the image settings panel.
-   Use the image handle to resize it, **Copy image link**, **Download image** or **Replace image**.
+   asset**, then set its alt text, caption, link, width and alignment in the floating image bar:
+   **Details** holds alt text, caption, link and width, and the bar aligns, opens, copies the link,
+   downloads, replaces or removes the image. Use the image handle to resize it. For a table, choose
+   **Table** in **Insert** and pick rows and columns from the grid or type the exact size.
 7. Switch to **Suggesting** to propose edits without changing the draft. Typing in Suggesting mode
    creates a proposal that is sent when you pause; review proposals in **Show suggestions** and see
    [Review a suggested edit](/docs/guides/suggestions/).
@@ -92,7 +97,8 @@ states, collaboration and conflict rules below apply to all of them.
 
 ## What you cannot change here
 
-- **The artifact type.** The editor has no type switch; the type is fixed at creation.
+- **The artifact type.** The editor has no type switch; the type is fixed at creation. Any other
+  artifact kind opened in the editor shows that the document type is not supported.
 - **A Page's HTML.** Pages have no browser editor; the agent publishes a new revision.
 - **The revision history.** You can restore a version, not delete one.
 - **Protection from an agent channel.** Only a signed-in owner or editor changes block protection from

@@ -20,6 +20,7 @@ import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
 
 import { validateDocState, type DocIndexConfig, type DocMark, type DocState } from "@artiflow/domain/doc";
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
+import { renderDocPlainText } from "@artiflow/domain/doc-export";
 import {
   docOutline,
   docSectionOrderAfterMove,
@@ -189,7 +190,7 @@ import {
   DOC_PRESENCE_MARKS_KEY,
   localPresenceAtSelection,
 } from "./doc-presence-marks.ts";
-import { DocPresenceBar, useDocPresenceFollow } from "./doc-presence-ui.tsx";
+import { DocPresenceBar, useDocPeoplePresence, useDocPresenceFollow } from "./doc-presence-ui.tsx";
 import {
   DOC_RESERVATION_REFRESH_META,
   docReservationExtension,
@@ -1317,6 +1318,15 @@ export function DocEditorPage({
     editor,
     scrollerRef,
   });
+  const presencePeople = useDocPeoplePresence(
+    canEdit && !embed && !localPermissionLost ? clientRef.current : null,
+    artifactId,
+    tabId,
+  );
+  const headerPeople = presencePeople.map((person) => ({
+    id: person.userId === "" ? person.connectionId : person.userId,
+    name: person.name,
+  }));
 
   void syncTick;
   const coordinatorSnapshot = coordinatorRef.current?.snapshot() ?? defaultCoordinatorSnapshot(localState);
@@ -3062,7 +3072,7 @@ export function DocEditorPage({
     }
     const href = normalizeLinkHref(linkValue);
     if (href === null) {
-      setLinkError("Use a relative URL or http, https, or mailto without spaces.");
+      setLinkError("Enter a full URL, such as https://example.com.");
       return;
     }
     currentEditor.chain().focus().setTextSelection(range).setMark("link", { href, title: null }).run();
@@ -3079,7 +3089,7 @@ export function DocEditorPage({
     if (currentEditor === null || currentEditor.isDestroyed) return;
     const href = normalizeLinkHref(linkValue);
     if (href === null) {
-      setLinkError("Use a relative URL or http, https, or mailto without spaces.");
+      setLinkError("Enter a full URL, such as https://example.com.");
       return;
     }
     followDocumentLink(currentEditor.view, href);
@@ -3722,6 +3732,24 @@ export function DocEditorPage({
     return undefined;
   };
 
+  const copyLocalChanges = (): void => {
+    let text = "";
+    try {
+      text = renderDocPlainText(localStateRef.current, { tabId });
+    } catch {
+      setNotice("The changes could not be copied.");
+      return;
+    }
+    if (navigator.clipboard?.writeText === undefined) {
+      setNotice("The changes could not be copied.");
+      return;
+    }
+    void navigator.clipboard.writeText(text).then(
+      () => setNotice("Changes copied."),
+      () => setNotice("The changes could not be copied."),
+    );
+  };
+
   const selectedIndex = (() => {
     if (activeBlockId === null) return null;
     for (const block of localState.doc.content as unknown[]) {
@@ -3769,29 +3797,12 @@ export function DocEditorPage({
         embed={embed}
         role={role}
         canEdit={canEdit}
-        reading={reading}
-        suggesting={suggesting}
-        canSuggest={canSuggest}
         localPermissionLost={localPermissionLost}
         connectionLabel={connectionLabel}
         saveLabel={saveLabel}
         statusTone={statusTone}
         announcement={announcement}
         onReconnect={clientRef.current === null ? undefined : () => clientRef.current?.reconnect()}
-        onEditing={() => {
-          if (canEdit && !localPermissionLost) {
-            setSuggesting(false);
-            onReadingChange(false);
-          }
-        }}
-        onSuggesting={() => {
-          setSuggesting(true);
-          onReadingChange(false);
-        }}
-        onViewing={() => {
-          setSuggesting(false);
-          onReadingChange(true);
-        }}
         autoFocusTitle={autoFocusTitle}
         onNotice={setNotice}
         currentTabId={tabId}
@@ -3810,18 +3821,6 @@ export function DocEditorPage({
         }}
         commentsControl={
           <>
-            <DocSuggestions
-              artifactId={artifactId}
-              tabId={tabId}
-              role={role}
-              locked={localPermissionLost || embed}
-              currentUserId={sessionUser?.id ?? null}
-              documentSeq={coordinatorSnapshot.serverSeq}
-              onNotice={setNotice}
-              hideControl={compact}
-              onEntriesChange={setSuggestionEntries}
-              ref={suggestionsRef}
-            />
             <DocComments
               ref={commentsRef}
               artifactId={artifactId}
@@ -3837,8 +3836,18 @@ export function DocEditorPage({
               currentUserId={sessionUser?.id ?? null}
               onNotice={setNotice}
               layout="inline"
-              hideControl={compact}
               onStateChange={setCommentsSummary}
+            />
+            <DocSuggestions
+              artifactId={artifactId}
+              tabId={tabId}
+              role={role}
+              locked={localPermissionLost || embed}
+              currentUserId={sessionUser?.id ?? null}
+              documentSeq={coordinatorSnapshot.serverSeq}
+              onNotice={setNotice}
+              onEntriesChange={setSuggestionEntries}
+              ref={suggestionsRef}
             />
           </>
         }
@@ -3872,6 +3881,7 @@ export function DocEditorPage({
         onReload={() => window.location.reload()}
         onToggleFullScreen={() => onReadingChange(!reading)}
         canDelete={role === "owner" && !embed && !localPermissionLost}
+        people={canEdit && !embed && !localPermissionLost ? headerPeople : undefined}
       />
       {canEdit && !embed && !localPermissionLost ? (
         <DocPresenceBar
@@ -3885,8 +3895,18 @@ export function DocEditorPage({
           onStopFollowing={presenceFollow.stopFollowing}
         />
       ) : null}
+      {localPermissionLost ? (
+        <div role="status" className="doc-permission-bar">
+          <p className="m-0 min-w-0 flex-1 text-[12.5px] text-fg">
+            Your edit permission changed. What you had not saved is kept on this device.
+          </p>
+          <button type="button" className="doc-secondary-button" onClick={copyLocalChanges}>
+            Copy my changes
+          </button>
+        </div>
+      ) : null}
       {readOnlyView ? null : (
-        <div className="doc-toolbar-row relative z-20 flex shrink-0 items-start justify-center px-3 pt-1.5">
+        <div className="doc-toolbar-row relative z-20 flex shrink-0 items-start justify-center gap-2 px-3 pt-1.5">
           <DocToolbar
             activeTools={activeTools ?? null}
             activeBlockLabel={activeBlockLabel}
@@ -3919,7 +3939,30 @@ export function DocEditorPage({
             returnFocus={editorFocusRef}
             keepFocusOnPointerOpen={touchInput}
           />
-          {compact ? null : (
+          {compact ? (
+            <DocModeSelector
+              compact
+              mode={modeValue}
+              canEdit={canEdit}
+              canSuggest={canSuggest}
+              localPermissionLost={localPermissionLost}
+              onEditing={() => {
+                if (canEdit && !localPermissionLost) {
+                  setSuggesting(false);
+                  onReadingChange(false);
+                }
+              }}
+              onSuggesting={() => {
+                setSuggesting(true);
+                onReadingChange(false);
+              }}
+              onViewing={() => {
+                setSuggesting(false);
+                onReadingChange(true);
+              }}
+              returnFocus={editorFocusRef}
+            />
+          ) : (
             <div className="doc-mode-dock absolute top-1.5 right-4">
               <DocModeSelector
                 mode={modeValue}
@@ -3946,9 +3989,16 @@ export function DocEditorPage({
           )}
         </div>
       )}
-      {readOnlyView && !compact ? (
-        <div className="doc-mode-row relative z-20 flex h-[46px] shrink-0 items-start justify-end px-4">
+      {readOnlyView ? (
+        <div
+          className={
+            compact
+              ? "doc-toolbar-row relative z-20 flex shrink-0 items-start justify-end px-3 pt-1.5"
+              : "doc-mode-row relative z-20 flex h-[46px] shrink-0 items-start justify-end px-4"
+          }
+        >
           <DocModeSelector
+            compact={compact}
             mode={modeValue}
             canEdit={canEdit}
             canSuggest={canSuggest}
@@ -4001,6 +4051,7 @@ export function DocEditorPage({
               restoreFocus: false,
             });
           }}
+          onAlign={(alignment) => applyAlignment(alignment)}
           onReplace={() => setImageDialog({ mode: "replace", nodeId: activeImageNode.attrs.nodeId })}
           onRemove={() => {
             runAction((state) => deleteBlocks(state, [activeImageNode.attrs.nodeId]), { restoreFocus: false });
@@ -4041,7 +4092,7 @@ export function DocEditorPage({
             autoFocus
             className="doc-link-input"
             value={linkValue}
-            placeholder="https://example.com or /docs/page"
+            placeholder="Paste or type a URL"
             onChange={(event) => {
               setLinkValue(event.target.value);
               setLinkError("");

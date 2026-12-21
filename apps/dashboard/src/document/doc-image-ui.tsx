@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { Icon } from "@/components/ui/icon.tsx";
+
 import {
   DOC_IMAGE_MAX_WIDTH,
   DOC_IMAGE_MIN_WIDTH,
@@ -8,13 +10,7 @@ import {
   safeImageLink,
   safeImageSourceUrl,
 } from "./doc-image-actions.ts";
-import {
-  docAssetUrl,
-  importDocImageUrl,
-  listDocAssets,
-  uploadDocImage,
-  type DocAssetInfo,
-} from "./doc-image-api.ts";
+import { docAssetUrl, importDocImageUrl, listDocAssets, uploadDocImage, type DocAssetInfo } from "./doc-image-api.ts";
 
 export type DocImageDetails = {
   alt: string;
@@ -371,6 +367,7 @@ export type DocImagePanelProps = {
   disabledReason?: string;
   onApply: (details: { alt: string; caption: string | null; link: string | null }) => string | null;
   onWidth: (width: number | null) => void;
+  onAlign?: (alignment: "left" | "center" | "right") => void;
   onReplace: () => void;
   onRemove: () => void;
   onOpen: () => void;
@@ -384,6 +381,7 @@ export function DocImagePanel({
   disabledReason,
   onApply,
   onWidth,
+  onAlign,
   onReplace,
   onRemove,
   onOpen,
@@ -395,6 +393,7 @@ export function DocImagePanel({
   const [caption, setCaption] = useState(image.caption ?? "");
   const [link, setLink] = useState(image.link ?? "");
   const [width, setWidth] = useState(image.width === null ? "" : String(image.width));
+  const [detailsOpen, setDetailsOpen] = useState(true);
   const [error, setError] = useState("");
   const locked = disabledReason !== undefined;
 
@@ -434,109 +433,173 @@ export function DocImagePanel({
     setError("");
   };
 
+  const aligned = (alignment: "left" | "center" | "right"): boolean =>
+    alignment === "left" ? image.alignment === null || image.alignment === "left" : image.alignment === alignment;
+
   return (
-    <section role="region" aria-label="Image settings" className="doc-image-panel">
-      <div className="doc-image-panel-head">
+    <section role="region" aria-label="Image settings" className="doc-image-bar">
+      <div className="doc-image-bar-row">
         <img
           src={docAssetUrl(artifactId, image.sha256)}
           alt={image.alt}
-          className="doc-image-panel-thumb"
-          width={48}
-          height={48}
+          className="doc-image-bar-thumb"
+          width={34}
+          height={34}
         />
-        <div className="min-w-0 flex-1">
-          <p className="m-0 text-[12.5px] font-medium text-fg">Image</p>
-          <p className="m-0 truncate font-mono text-[11px] text-fg-subtle">{image.sha256.slice(0, 16)}</p>
+        <div role="group" aria-label="Image alignment" className="doc-image-bar-group">
+          {(["left", "center", "right"] as const).map((alignment) => (
+            <button
+              key={alignment}
+              type="button"
+              className={`doc-image-bar-button${aligned(alignment) ? " is-active" : ""}`}
+              aria-label={`Align image ${alignment}`}
+              aria-pressed={aligned(alignment)}
+              disabled={locked || onAlign === undefined}
+              onClick={() => onAlign?.(alignment)}
+            >
+              <Icon
+                name={alignment === "left" ? "align-left" : alignment === "center" ? "align-center" : "align-right"}
+                className="size-4"
+              />
+            </button>
+          ))}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" className="doc-secondary-button" onClick={onOpen}>
-            Open full size
-          </button>
-          <button type="button" className="doc-secondary-button" onClick={onCopyLink}>
-            Copy image link
-          </button>
-          <button type="button" className="doc-secondary-button" onClick={onDownload}>
-            Download image
-          </button>
-        </div>
+        <span aria-hidden="true" className="doc-image-bar-sep" />
+        <button
+          type="button"
+          className="doc-image-bar-button"
+          aria-label="Open full size"
+          title="Open full size"
+          onClick={onOpen}
+        >
+          <Icon name="ext" className="size-4" />
+        </button>
+        <button
+          type="button"
+          className="doc-image-bar-button"
+          aria-label="Copy image link"
+          title="Copy image link"
+          onClick={onCopyLink}
+        >
+          <Icon name="link" className="size-4" />
+        </button>
+        <button
+          type="button"
+          className="doc-image-bar-button"
+          aria-label="Download image"
+          title="Download image"
+          onClick={onDownload}
+        >
+          <Icon name="down" className="size-4" />
+        </button>
+        <button
+          type="button"
+          className="doc-image-bar-button"
+          aria-label="Replace image"
+          title="Replace image"
+          disabled={locked}
+          onClick={onReplace}
+        >
+          <Icon name="refresh" className="size-4" />
+        </button>
+        <button
+          type="button"
+          className="doc-image-bar-button is-danger"
+          aria-label="Remove image"
+          title="Remove image"
+          disabled={locked}
+          onClick={onRemove}
+        >
+          <Icon name="trash" className="size-4" />
+        </button>
+        <span aria-hidden="true" className="doc-image-bar-sep" />
+        <button
+          type="button"
+          className="doc-image-bar-details"
+          aria-expanded={detailsOpen}
+          aria-label="Image details"
+          onClick={() => setDetailsOpen((open) => !open)}
+        >
+          <Icon name="sliders" className="size-4" />
+          <span>Details</span>
+        </button>
       </div>
-      <div className="doc-image-panel-fields">
-        <label className="doc-image-panel-field" htmlFor={`${idPrefix}-alt`}>
-          <span>Alt text</span>
-          <input
-            id={`${idPrefix}-alt`}
-            aria-label="Image alt text"
-            type="text"
-            value={alt}
-            disabled={locked}
-            onChange={(event) => setAlt(event.target.value)}
-          />
-        </label>
-        <label className="doc-image-panel-field" htmlFor={`${idPrefix}-caption`}>
-          <span>Caption</span>
-          <input
-            id={`${idPrefix}-caption`}
-            aria-label="Image caption"
-            type="text"
-            value={caption}
-            disabled={locked}
-            onChange={(event) => setCaption(event.target.value)}
-          />
-        </label>
-        <label className="doc-image-panel-field" htmlFor={`${idPrefix}-link`}>
-          <span>Image link</span>
-          <input
-            id={`${idPrefix}-link`}
-            aria-label="Image link"
-            type="text"
-            value={link}
-            placeholder="https://example.com"
-            disabled={locked}
-            onChange={(event) => setLink(event.target.value)}
-          />
-        </label>
-        <label className="doc-image-panel-field doc-image-panel-width" htmlFor={`${idPrefix}-width`}>
-          <span>Width (px)</span>
-          <div className="flex items-center gap-1.5">
-            <input
-              id={`${idPrefix}-width`}
-              aria-label="Image width"
-              type="number"
-              min={DOC_IMAGE_MIN_WIDTH}
-              max={DOC_IMAGE_MAX_WIDTH}
-              placeholder="Auto"
-              value={width}
-              disabled={locked}
-              onChange={(event) => setWidth(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  applyWidth();
-                }
-              }}
-            />
-            <button type="button" className="doc-secondary-button" disabled={locked} onClick={applyWidth}>
-              Apply width
+      {detailsOpen ? (
+        <div className="doc-image-bar-details-row">
+          <div className="doc-image-panel-fields">
+            <label className="doc-image-panel-field" htmlFor={`${idPrefix}-alt`}>
+              <span>Alt text</span>
+              <input
+                id={`${idPrefix}-alt`}
+                aria-label="Image alt text"
+                type="text"
+                placeholder="Describe the image"
+                value={alt}
+                disabled={locked}
+                onChange={(event) => setAlt(event.target.value)}
+              />
+            </label>
+            <label className="doc-image-panel-field" htmlFor={`${idPrefix}-caption`}>
+              <span>Caption</span>
+              <input
+                id={`${idPrefix}-caption`}
+                aria-label="Image caption"
+                type="text"
+                value={caption}
+                disabled={locked}
+                onChange={(event) => setCaption(event.target.value)}
+              />
+            </label>
+            <label className="doc-image-panel-field" htmlFor={`${idPrefix}-link`}>
+              <span>Image link</span>
+              <input
+                id={`${idPrefix}-link`}
+                aria-label="Image link"
+                type="text"
+                value={link}
+                placeholder="https://example.com"
+                disabled={locked}
+                onChange={(event) => setLink(event.target.value)}
+              />
+            </label>
+            <label className="doc-image-panel-field doc-image-panel-width" htmlFor={`${idPrefix}-width`}>
+              <span>Width (px)</span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id={`${idPrefix}-width`}
+                  aria-label="Image width"
+                  type="number"
+                  min={DOC_IMAGE_MIN_WIDTH}
+                  max={DOC_IMAGE_MAX_WIDTH}
+                  placeholder="Auto"
+                  value={width}
+                  disabled={locked}
+                  onChange={(event) => setWidth(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      applyWidth();
+                    }
+                  }}
+                />
+                <button type="button" className="doc-secondary-button" disabled={locked} onClick={applyWidth}>
+                  Apply width
+                </button>
+              </div>
+            </label>
+          </div>
+          <div className="doc-image-panel-actions">
+            <button type="button" className="doc-primary-button" disabled={locked} onClick={applyDetails}>
+              Apply image details
             </button>
           </div>
-        </label>
-      </div>
+        </div>
+      ) : null}
       {error === "" ? null : (
         <p role="alert" className="doc-image-panel-error">
           {error}
         </p>
       )}
-      <div className="doc-image-panel-actions">
-        <button type="button" className="doc-primary-button" disabled={locked} onClick={applyDetails}>
-          Apply image details
-        </button>
-        <button type="button" className="doc-secondary-button" disabled={locked} onClick={onReplace}>
-          Replace image
-        </button>
-        <button type="button" className="doc-secondary-button" disabled={locked} onClick={onRemove}>
-          Remove image
-        </button>
-      </div>
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
 import { queryKeys } from "@/query/keys.ts";
+import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 
 const CHANNEL_LABEL: Record<DocSuggestionSurface, string> = {
   web: "Web",
@@ -265,11 +266,14 @@ export async function listDocSuggestions(
   const query = new URLSearchParams({ tabId: input.tabId, groupBy: input.groupBy });
   let response: Response;
   try {
-    response = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/document/suggestions?${query.toString()}`, {
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { accept: "application/json" },
-    });
+    response = await fetch(
+      `/api/artifacts/${encodeURIComponent(artifactId)}/document/suggestions?${query.toString()}`,
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { accept: "application/json" },
+      },
+    );
   } catch {
     return { ok: false, status: 0, error: "network", message: "Could not load suggestions." };
   }
@@ -548,11 +552,7 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
   const loadError =
     answer !== undefined && !answer.ok ? answer.message : suggestionsQuery.isError ? "Could not load suggestions." : "";
 
-  const runDecision = async (
-    input: DocSuggestionDecisionInput,
-    key: string,
-    successMessage: string,
-  ): Promise<void> => {
+  const runDecision = async (input: DocSuggestionDecisionInput, key: string, successMessage: string): Promise<void> => {
     if (busyKey !== null) return;
     setBusyKey(key);
     setDecisionError("");
@@ -696,17 +696,17 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
   return (
     <>
       {hideControl ? null : (
-        <div role="group" aria-label="Suggestions" className="flex items-center gap-1 text-[12px]">
-          <span className="font-medium">{openCount} open</span>
-          <button
+        <div role="group" aria-label="Suggestions" className="doc-header-controls flex items-center gap-0.5">
+          <ToolbarButton
             ref={triggerRef}
-            type="button"
-            className="rounded px-1.5 py-0.5 underline"
+            label={open ? "Hide suggestions" : "Show suggestions"}
+            icon="suggest"
+            size="sm"
+            text={openCount > 0 ? String(openCount) : undefined}
+            pressed={open}
             aria-expanded={open}
             onClick={() => (open ? closePanel() : setOpen(true))}
-          >
-            {open ? "Hide suggestions" : "Show suggestions"}
-          </button>
+          />
         </div>
       )}
       {open ? (

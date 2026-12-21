@@ -210,14 +210,14 @@ export function DocPresenceBar({
   const generationText = mcp === null ? "No MCP session" : mcp.label;
   return (
     <section
-      className="doc-presence-bar"
+      className="doc-presence-layer"
       aria-label="Document activity"
       data-doc-presence=""
       data-tab-id={tabId}
       data-testid="doc-presence"
     >
       <div
-        className="doc-presence-group"
+        className="doc-presence-group sr-only"
         role="group"
         aria-label="People in this tab"
         data-testid="doc-presence-people"
@@ -262,17 +262,20 @@ export function DocPresenceBar({
         </span>
       </div>
       <div
-        className="doc-presence-group"
+        className="doc-presence-group doc-agent-pill"
         role="group"
         aria-label="MCP session"
         data-testid="doc-presence-mcp"
         hidden={mcp === null}
       >
-        <span className="doc-presence-label">MCP session</span>
+        <span className="doc-agent-mark" aria-hidden="true">
+          A
+        </span>
+        <span className="sr-only">MCP session</span>
         <span
           role="status"
           aria-live="polite"
-          className="doc-presence-value"
+          className="doc-presence-value doc-agent-pill-text"
           data-testid="doc-generation-status"
           data-state={mcp === null ? "none" : mcp.status}
         >
@@ -281,7 +284,7 @@ export function DocPresenceBar({
         {canFollow ? (
           <button
             type="button"
-            className="doc-secondary-button doc-presence-follow"
+            className="doc-agent-pill-follow"
             data-testid="doc-presence-follow"
             aria-pressed={following}
             onClick={following ? onStopFollowing : onFollow}

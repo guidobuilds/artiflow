@@ -2,6 +2,8 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 
+import { ToolbarButton } from "@/components/ui/toolbar.tsx";
+
 import type { DocState } from "@artiflow/domain/doc";
 import { formatMentionToken, type DocCommentAnchor } from "@artiflow/domain/doc-comments";
 import {
@@ -28,11 +30,7 @@ import {
   docImageRegionAnchor,
 } from "./doc-comment-anchors.ts";
 import { DocImageRegionPicker } from "./doc-image-region.tsx";
-import {
-  createDocCommentMarksPlugin,
-  DOC_COMMENT_MARKS_KEY,
-  type DocCommentMarkThread,
-} from "./doc-comment-marks.ts";
+import { createDocCommentMarksPlugin, DOC_COMMENT_MARKS_KEY, type DocCommentMarkThread } from "./doc-comment-marks.ts";
 
 const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀"];
 
@@ -222,7 +220,7 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
   const startDraft = () => {
     const context = docAnchorAtSelection({ editor, state, tabId });
     if (context === null) {
-      notice("Place the cursor on text, a line, a table cell or an image to comment.");
+      notice("Select something to comment on.");
       return;
     }
     setVisible(true);
@@ -408,15 +406,26 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
 
   return (
     <>
-      {hideControl ? null : (
+      {hideControl ? null : layout === "inline" ? (
+        <div role="group" aria-label="Comments" className="doc-header-controls flex items-center gap-0.5">
+          <ToolbarButton
+            ref={toggleButtonRef}
+            label={visible ? "Hide comments" : "Show comments"}
+            icon="chat"
+            size="sm"
+            text={openCount > 0 ? String(openCount) : undefined}
+            pressed={visible}
+            aria-controls="doc-comments-panel"
+            aria-expanded={visible}
+            onClick={toggleVisible}
+          />
+          {canWrite ? <ToolbarButton label="New comment" icon="plus" size="sm" onClick={startDraft} /> : null}
+        </div>
+      ) : (
         <div
           role="group"
           aria-label="Comments"
-          className={
-            layout === "inline"
-              ? "flex items-center gap-1 text-[12px]"
-              : "fixed right-3 top-3 z-40 flex items-center gap-1 rounded-lg border border-line bg-bg/95 px-2 py-1 text-[12px] shadow"
-          }
+          className="fixed right-3 top-3 z-40 flex items-center gap-1 rounded-lg border border-line bg-bg/95 px-2 py-1 text-[12px] shadow"
         >
           <span className="font-medium">{openCount} open</span>
           <button
@@ -434,6 +443,7 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
       )}
       {visible ? (
         <aside
+          id="doc-comments-panel"
           aria-label="Comments panel"
           data-doc-comments=""
           className={`doc-comments-panel fixed top-14 bottom-3 z-30 flex w-[320px] flex-col gap-2 overflow-y-auto rounded-lg border border-line bg-bg p-2 text-fg shadow${sidePanelOpen ? " is-beside-side-panel" : ""}`}
@@ -567,7 +577,12 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
               Could not load comments.
             </p>
           ) : null}
-          {status === "empty" && draft === null ? <p className="text-[12px] text-fg-muted">No open comments</p> : null}
+          {status === "empty" && draft === null ? (
+            <>
+              <p className="text-[12px] text-fg-muted">No open comments</p>
+              <p className="text-[12px] text-fg-muted">Select text and choose Comment to start a thread.</p>
+            </>
+          ) : null}
           <div className="flex flex-col gap-1">
             {threads.map((thread) => (
               <button
@@ -759,7 +774,7 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
                     >
                       <textarea
                         aria-label={`Reply to ${authorName(thread.author)}`}
-                        placeholder="Reply…"
+                        placeholder="Reply or @mention"
                         className="w-full rounded border border-line bg-bg p-1 text-[13px]"
                         rows={2}
                         value={replyDrafts[thread.id] ?? ""}

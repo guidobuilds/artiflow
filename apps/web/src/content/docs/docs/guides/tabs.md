@@ -68,7 +68,8 @@ delete action is disabled, with that reason, when either rule applies.
 
 ## Related
 
-- [Docs](/docs/artifacts/markdown/) lists the tabs, outline, table of contents and search.
+- [Docs](/docs/artifacts/markdown/) lists the tabs, outline, table of contents and search, and the
+  header avatars that show who is in the tab.
 - [Fill a pending section](/docs/guides/pending-sections/) covers the placeholder blocks inside a tab.
 - [Review a suggested edit](/docs/guides/suggestions/) decides a proposal for the current tab.
 - [Edit a document in the browser](/docs/guides/edit-document/) covers autosave and conflicts.
