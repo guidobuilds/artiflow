@@ -202,9 +202,12 @@ test("duplicateTab clones structured content with fresh node ids and delete/reco
   const copy = w.drafts.get("copy")?.state as DocState;
   assert.equal(copy.formatVersion, 2);
   assert.equal(copy.doc.content.length, source.doc.content.length);
+  const copyNode = copy.doc.content[0];
+  const sourceNode = source.doc.content[0];
+  assert.ok(copyNode && sourceNode);
   assert.notEqual(
-    (copy.doc.content[0]?.attrs as { nodeId?: string }).nodeId,
-    (source.doc.content[0]?.attrs as { nodeId?: string }).nodeId,
+    (copyNode.attrs as { nodeId?: string }).nodeId,
+    (sourceNode.attrs as { nodeId?: string }).nodeId,
     "the duplicated tree mints fresh node ids",
   );
   const refusedMain = await deleteTab({

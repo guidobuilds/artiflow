@@ -58,7 +58,7 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
 });
 
 
-test("parseGenerationLiveSnapshot validates markdown and canvas snapshots and rejects private or malformed shapes", () => {
+test("parseGenerationLiveSnapshot validates doc and canvas snapshots and rejects private or malformed shapes", () => {
   const valid = parseGenerationLiveSnapshot(markdownSnapshot());
   assert.equal(valid.ok, true);
   const canvas = markdownSnapshot({
@@ -295,7 +295,7 @@ test("GenerationLiveTracker accepts an announcement appearing and clearing at th
   assert.deepEqual([cleared.accepted, cleared.duplicate], [true, false]);
 });
 
-test("generation live refuses malformed shareables and legacy-markdown sessions typed without throwing", async () => {
+test("generation live refuses malformed shareables and obsolete-kind sessions without throwing", async () => {
   const world = createWorld();
   const sessionOf = (id: string, formatVersion: number) => ({
     id,
@@ -311,10 +311,8 @@ test("generation live refuses malformed shareables and legacy-markdown sessions 
     progressSeq: 1,
     shareableSeq: 1,
     shareable: {
-      kind: "doc" as const,
       formatVersion,
-      text: "# Documento v2",
-      blocks: [],
+      doc: { type: "doc", attrs: { schemaVersion: 1 }, content: [{ type: "paragraph", attrs: { nodeId: "bad" }, content: [] }] },
     } as never,
     lastActivityAt: NOW,
     createdAt: NOW,
@@ -323,9 +321,10 @@ test("generation live refuses malformed shareables and legacy-markdown sessions 
   });
   world.store.sessions.set("v2", sessionOf("v2", 2));
   world.store.sessions.set("v3", sessionOf("v3", 3));
-  world.store.sessions.set("legacy", {
-    ...sessionOf("legacy", 1),
-    kind: "legacy-markdown" as never,
+  world.store.sessions.set("obsolete", {
+    ...sessionOf("obsolete", 2),
+    kind: "markdown" as never,
+    shareable: { formatVersion: 2, text: "# Documento v2", blocks: [] } as never,
   });
 
   const v2 = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
@@ -344,15 +343,15 @@ test("generation live refuses malformed shareables and legacy-markdown sessions 
   if (!unknown.ok) assert.deepEqual([unknown.kind, unknown.reason], ["error", "generation_shareable_unavailable"]);
   assert.equal(JSON.stringify(v2).includes("# Documento v2"), false);
   assert.equal(JSON.stringify(unknown).includes("# Documento v2"), false);
-  const legacySession = world.store.sessions.get("legacy");
-  assert.ok(legacySession);
-  const legacySnapshot = buildGenerationLiveSnapshot(legacySession);
-  assert.equal(legacySnapshot.shareable, null, "a legacy-markdown session never crashes the shareable builder");
-  const legacy = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+  const obsoleteSession = world.store.sessions.get("obsolete");
+  assert.ok(obsoleteSession);
+  const obsoleteSnapshot = buildGenerationLiveSnapshot(obsoleteSession);
+  assert.equal(obsoleteSnapshot.shareable, null, "an obsolete-kind session never crashes the shareable builder");
+  const obsolete = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
     artifactOwnerId: OWNER,
-    artifactId: "artifact-legacy",
+    artifactId: "artifact-obsolete",
     tabId: "main",
   });
-  assert.equal(legacy.ok, false);
-  if (!legacy.ok) assert.deepEqual([legacy.kind, legacy.reason], ["error", "generation_shareable_unavailable"]);
+  assert.equal(obsolete.ok, false);
+  if (!obsolete.ok) assert.deepEqual([obsolete.kind, obsolete.reason], ["error", "generation_shareable_unavailable"]);
 });

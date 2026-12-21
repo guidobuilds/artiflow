@@ -104,7 +104,6 @@ import {
   type DocWriteTransport,
 } from "./doc-tools.ts";
 import {
-  documentOpSchema,
   editAnnounceInputSchema,
   editAnnounceOutputSchema,
   generationBatchOutputSchema,
@@ -242,12 +241,9 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     commitUpload,
     writeArtifact,
     getRevisionBytes,
-    putRevisionBytes,
     getStagingChunk,
     putStagingChunk,
-    getCurrentState,
     selectReadRevision,
-    setRevisionCas,
     documentVersion,
     commentDocument,
     findComment: backendFindComment,
@@ -268,17 +264,6 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     const url = options.viewerUrl?.(artifactId);
     return url === undefined ? {} : { url };
   };
-  const draftStateOf = (opened: {
-    seq: number;
-    publishedSeq?: number;
-    revisionId?: string | null;
-  }): DraftVersionState =>
-    pkgVersionStateOf({
-      content: "draft",
-      draftSeq: opened.seq,
-      publishedSeq: opened.publishedSeq ?? opened.seq,
-      revisionId: opened.revisionId ?? null,
-    });
   const versionStateFor = async (
     userId: string,
     artifactId: string,

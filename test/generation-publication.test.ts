@@ -6,7 +6,6 @@ import {
   AGENT_ID,
   HUMAN_ID,
   NOW,
-  SEED_TEXT,
   createGenerationWorld,
   decodeUtf8,
   scenePortsOf,
@@ -15,27 +14,10 @@ import {
 } from "./generation-harness.ts";
 import { createSceneUseCase } from "../apps/api/src/domain/scene/use-case.ts";
 import {
-  FREEZE_INTERVAL_MS,
-  FREEZE_OPERATION_THRESHOLD,
   applyOperationsAndFreeze,
-  freezeIfDue,
   openDraft,
 } from "../apps/api/src/domain/documents/service.ts";
 import { applySceneOperations, diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene-operations";
-
-const freezeOf = async (world: ReturnType<typeof createGenerationWorld>, now?: Date) =>
-  freezeIfDue({
-    store: world.documents,
-    artifactStore: world.store,
-    artifactId: world.artifactId,
-    ...(now === undefined ? {} : { now }),
-  });
-
-
-
-
-
-
 
 test("a canvas generation publishes the combined scene: the human's pending drag and the agent's node", async () => {
   const world = createGenerationWorld({ kind: "canvas" });

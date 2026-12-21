@@ -8,8 +8,6 @@ import { SCENE_FORMAT_VERSION, canonicalScene, readScene } from "@artiflow/domai
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
   MAIN_TAB_ID,
-  applyOperations,
-  onOperationsApplied,
   type ArtifactDocumentState,
   type DocumentStore,
   type DraftRecord,
@@ -25,8 +23,6 @@ import {
   type GenerationSnapshot,
 } from "../apps/api/src/domain/generation/model.ts";
 import {
-  getGeneration,
-  readGeneration,
   startGeneration,
   updateGeneration,
   type GenerationArtifactCreateResult,
@@ -52,7 +48,6 @@ import type {
 import { memoryDriver, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER = "owner-a";
-const OTHER = "owner-b";
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 
 type FakeArtifact = {
@@ -590,19 +585,6 @@ const reservationOf = (snapshot: GenerationSnapshot, index: number): GenerationR
   const reservation = snapshot.reservations[index];
   assert.ok(reservation, `reservation ${index} exists`);
   return reservation;
-};
-
-const setReservationState = (world: World, sessionId: string, reservationId: string, state: "completed") => {
-  const session = world.store.sessions.get(sessionId);
-  assert.ok(session, "session exists");
-  world.store.sessions.set(sessionId, {
-    ...session,
-    reservations: session.reservations.map((reservation) =>
-      reservation.id === reservationId ? { ...reservation, state } : reservation,
-    ),
-    progressSeq: session.progressSeq + 1,
-    updatedAt: world.ports.now?.() ?? NOW,
-  });
 };
 
 const storedSession = (world: World, sessionId: string): GenerationSessionRecord => {

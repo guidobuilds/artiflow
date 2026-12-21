@@ -2,23 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
-import { ARTIFACT_TOOL_NAMES, DOCUMENT_TOOL_NAMES, SCENE_TOOL_NAMES } from "@artiflow/contracts/artifacts";
-import {
-  type McpBackend,
-  type McpGenerationBatch,
-  type McpGenerationSnapshot,
-  type McpGenerationUpdateResult,
-  type McpSceneApplied,
-} from "@artiflow/mcp-server/ports";
-
-import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
-import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
-import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { applyOperations, openDraft } from "../apps/api/src/domain/documents/service.ts";
 import {
   deliverGenerationScene,
@@ -27,25 +13,13 @@ import {
   type GenerationDeliveryValue,
 } from "../apps/api/src/domain/generation/delivery.ts";
 import {
-  readGeneration,
   startGeneration,
   updateGeneration,
-  type GenerationPorts,
   type GenerationUpdateValue,
 } from "../apps/api/src/domain/generation/service.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
 import type { GenerationResult, GenerationSnapshot } from "../apps/api/src/domain/generation/model.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
-import { NOW, OWNER, OTHER, createWorld, type World } from "./generation-fakes.ts";
-import { jsonPayloadOf } from "./mcp-reply.ts";
-
-const CAPS = {
-  maxArtifactBytes: 16_777_216,
-  maxChunkBytes: 1_048_576,
-  maxCommentBody: 2000,
-  maxCommentQuote: 500,
-};
-const noopDatabase = {} as unknown as Database;
+import { NOW, OWNER, createWorld, type World } from "./generation-fakes.ts";
 
 const valueOf = <T>(result: GenerationResult<T>, label: string): T => {
   assert.equal(result.ok, true, `${label}: ${result.ok ? "" : `${result.kind}/${result.reason}`}`);
@@ -404,65 +378,6 @@ test("canvas delivery rejects prior withdrawal atomically, replays idempotently 
   const canonical = canonicalScene(await draftSceneOf(world, snapshot.artifactId));
   assert.equal(canonical.includes(a.id), true);
 });
-
-const connectTools = async (
-  backend: McpBackend,
-  scopes: string[] = ["artifacts:write", "artifacts:read"],
-  publicOrigin?: string,
-) => {
-  const server = createArtifactTools({
-    backend,
-    requireScope: "artifacts:write",
-    readScope: "artifacts:read",
-    ...(publicOrigin === undefined ? {} : { publicOrigin }),
-  })({ userId: OWNER, scopes });
-  const client = new Client({ name: "generation-protocol-test", version: "0.0.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(clientTransport), client.connect(serverTransport)]);
-  const tools = (await client.listTools()).tools as unknown as {
-    name: string;
-    description?: string;
-    annotations?: { readOnlyHint?: boolean };
-    _meta?: Record<string, unknown>;
-  }[];
-  return {
-    call: async (name: string, args: Record<string, unknown>) => {
-      const result = (await client.callTool({ name, arguments: args })) as {
-        isError?: boolean;
-        content?: unknown;
-        structuredContent?: unknown;
-        _meta?: Record<string, unknown>;
-      };
-      return result;
-    },
-    names: tools.map((tool) => tool.name),
-    tools,
-  };
-};
-
-const generationSnapshotFixture = (overrides: Partial<McpGenerationSnapshot> = {}): McpGenerationSnapshot => ({
-  sessionId: "session-1",
-  artifactId: "artifact-1",
-  tabId: "main",
-  kind: "doc",
-  title: "Informe",
-  status: "active",
-  activity: "working",
-  currentIntent: null,
-  progressSeq: 0,
-  shareableSeq: 0,
-  reservations: [{ id: "b_12345678", label: "Intro", state: "pending" }],
-  createdAt: NOW.toISOString(),
-  updatedAt: NOW.toISOString(),
-  lastActivityAt: NOW.toISOString(),
-  closedAt: null,
-  draftSeq: 0,
-  publishedSeq: 0,
-  ...overrides,
-});
-
-
-
 
 test("v1 scope rules cover the new generation and document apply routes", () => {
   const artifactId = "22222222-2222-4222-8222-222222222222";

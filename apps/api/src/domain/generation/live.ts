@@ -2,7 +2,6 @@ import type { ShareableFrame, ShareableScene } from "@artiflow/domain/generation
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import type { SceneAnyDocument } from "@artiflow/domain/scene";
 import { validateDocState, type DocDocument } from "@artiflow/domain/doc";
-import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
 import { pruneShareableDocState } from "./doc.ts";
 
 import { readActiveEditAnnouncement } from "./announcement.ts";
