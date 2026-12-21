@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Pool } from "pg";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -79,6 +80,38 @@ try {
   const revisionId = randomUUID();
   const bytes = Buffer.from(JSON.stringify(state), "utf8");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const storageKey = `artifacts/seed-${artifactId}`;
+  const storageEnv = [
+    "ARTIFLOW_S3_ENDPOINT",
+    "ARTIFLOW_S3_BUCKET",
+    "ARTIFLOW_S3_ACCESS_KEY_ID",
+    "ARTIFLOW_S3_SECRET_ACCESS_KEY",
+  ];
+  if (storageEnv.every((name) => (process.env[name] ?? "").trim() !== "")) {
+    const s3 = new S3Client({
+      endpoint: process.env.ARTIFLOW_S3_ENDPOINT,
+      region: (process.env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
+      forcePathStyle: process.env.ARTIFLOW_S3_FORCE_PATH_STYLE === "1",
+      credentials: {
+        accessKeyId: process.env.ARTIFLOW_S3_ACCESS_KEY_ID,
+        secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY,
+      },
+    });
+    try {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: process.env.ARTIFLOW_S3_BUCKET,
+          Key: storageKey,
+          Body: bytes,
+          ContentType: "application/json",
+        }),
+      );
+    } finally {
+      s3.destroy();
+    }
+  } else {
+    console.error("seed-doc-v2-fixture: S3 is not configured; pinned public links cannot read the revision bytes");
+  }
   await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'markdown')`, [
     artifactId,
     ownerId,
@@ -87,7 +120,7 @@ try {
   await pool.query(
     `insert into "artifactRevisions" ("id", "artifactId", "tabId", "revision", "formatVersion", "seqFrom", "seqTo", "sizeBytes", "sha256", "storageKey")
      values ($1, $2, 'main', 1, 2, 0, 0, $3, $4, $5)`,
-    [revisionId, artifactId, bytes.length, sha256, `artifacts/seed-${artifactId}`],
+    [revisionId, artifactId, bytes.length, sha256, storageKey],
   );
   await pool.query(`update artifacts set "currentRevisionId" = $1, "observedSizeBytes" = $2 where id = $3`, [
     revisionId,
