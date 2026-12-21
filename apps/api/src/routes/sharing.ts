@@ -16,6 +16,7 @@ import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
+import { recordDocV2Notifications, shareNotificationDrafts } from "../domain/notifications/notifications.ts";
 import { revisionRow } from "../domain/revisions.ts";
 import { MAIN_TAB_ID } from "../domain/documents/service.ts";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
@@ -437,6 +438,15 @@ export function createSharingApp(options: SharingOptions): Hono {
     if (recipient.id === ownerId) return c.json({ error: "invalid_recipient" }, 400);
     const row = await grantShare(db, c.req.param("id"), recipient.id, ownerId, role);
     if (!row) return c.json({ error: "already_shared" }, 409);
+    await recordDocV2Notifications(
+      db,
+      shareNotificationDrafts({
+        artifactId: c.req.param("id"),
+        shareId: row.id,
+        actorId: ownerId,
+        recipientId: recipient.id,
+      }),
+    );
     return c.json(
       {
         id: row.id,

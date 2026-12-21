@@ -79,6 +79,7 @@ import {
 import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
 import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
+import { createDocV2GenerationNotifier } from "../domain/notifications/notifications.ts";
 import {
   announceArtifactEdit,
   announcementViewOf,
@@ -116,6 +117,7 @@ export function createMcpBackend(
     artifactStore,
     artifacts: drizzleGenerationArtifacts(database, artifactStore),
     announcements: announcementStore,
+    notifyInterruption: createDocV2GenerationNotifier(db),
     ...(options.docV2Generation === undefined ? {} : { docV2: options.docV2Generation }),
   };
   const scene = sceneUseCaseOf(database, artifactStore);
@@ -822,6 +824,7 @@ export function createMcpBackend(
         idempotencyKey: input.idempotencyKey,
         ...(input.scopes === undefined ? {} : { callerScopes: input.scopes }),
         ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
+        ...(input.channel === undefined ? {} : { surface: input.channel }),
         mutation: input.mutation,
       });
       if (!updated.ok) return generationFailureResult(updated);
@@ -851,6 +854,10 @@ export function createMcpBackend(
       );
       if (!announced.ok) return generationFailureResult(announced);
       return { ok: true, value: announcementViewOf(announced.value) };
+    },
+    listNotifications: async (input) => {
+      const { listDocV2Notifications } = await import("../domain/notifications/notifications.ts");
+      return listDocV2Notifications(db, input.userId, input.limit === undefined ? {} : { limit: input.limit });
     },
     sceneApply: (input) => scene.sceneApply(input),
     artboardStates: (requesterId, refs) => scene.artboardStates(requesterId, refs),

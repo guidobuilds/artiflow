@@ -50,19 +50,22 @@ test("notification groups collapse the events of one intervention", () => {
     }),
   ]);
   assert.equal(groups.length, 2);
-  assert.equal(groups[0].groupKey, `artifact-1\u0000${commentKey}`);
-  assert.equal(groups[0].count, 2);
-  assert.equal(groups[0].unreadCount, 1);
-  assert.equal(groups[0].readAt, null);
-  assert.deepEqual(groups[0].kinds, ["mention", "assignment"]);
-  assert.equal(groups[0].latestAt, "2026-12-21T05:02:00.000Z");
+  const first = groups[0];
+  const second = groups[1];
+  if (first === undefined || second === undefined) throw new Error("missing notification groups");
+  assert.equal(first.groupKey, `artifact-1\u0000${commentKey}`);
+  assert.equal(first.count, 2);
+  assert.equal(first.unreadCount, 1);
+  assert.equal(first.readAt, null);
+  assert.deepEqual(first.kinds, ["mention", "assignment"]);
+  assert.equal(first.latestAt, "2026-12-21T05:02:00.000Z");
   assert.deepEqual(
-    groups[0].events.map((event) => event.id),
+    first.events.map((event) => event.id),
     ["n2", "n1"],
   );
-  assert.equal(groups[1].groupKey, `artifact-2\u0000${otherKey}`);
-  assert.equal(groups[1].readAt, "2026-12-21T04:05:00.000Z");
-  assert.equal(groups[1].unreadCount, 0);
+  assert.equal(second.groupKey, `artifact-2\u0000${otherKey}`);
+  assert.equal(second.readAt, "2026-12-21T04:05:00.000Z");
+  assert.equal(second.unreadCount, 0);
 });
 
 test("a fully read intervention reports the latest read receipt", () => {
@@ -70,9 +73,11 @@ test("a fully read intervention reports the latest read receipt", () => {
     row({ id: "n1", readAt: "2026-12-21T05:03:00.000Z" }),
     row({ id: "n2", kind: "reply", readAt: "2026-12-21T05:04:00.000Z", createdAt: "2026-12-21T05:01:00.000Z" }),
   ]);
-  assert.equal(groups[0].readAt, "2026-12-21T05:04:00.000Z");
-  assert.equal(groups[0].count, 2);
-  assert.equal(groups[0].unreadCount, 0);
+  const first = groups[0];
+  if (first === undefined) throw new Error("missing notification group");
+  assert.equal(first.readAt, "2026-12-21T05:04:00.000Z");
+  assert.equal(first.count, 2);
+  assert.equal(first.unreadCount, 0);
 });
 
 test("dedupe drops repeated events and web self mentions while keeping agent interventions", () => {
@@ -189,7 +194,10 @@ test("targets keep only id fields so no document content can be stored", () => {
   assert.equal(sanitizeDocV2NotificationTarget(null), null);
   assert.equal(sanitizeDocV2NotificationTarget("table cells"), null);
   assert.deepEqual(
-    sanitizeDocV2NotificationTarget({ suggestionId: "sgv_0123456789ab", sectionNodeId: "n_0000000000000000000000000000000a" }),
+    sanitizeDocV2NotificationTarget({
+      suggestionId: "sgv_0123456789ab",
+      sectionNodeId: "n_0000000000000000000000000000000a",
+    }),
     { suggestionId: "sgv_0123456789ab", sectionNodeId: "n_0000000000000000000000000000000a" },
   );
 });
@@ -220,7 +228,10 @@ test("intervention keys group by thread, MCP intervention, generation and share"
     "intervention:sgv_0123456789ab",
   );
   assert.equal(generationNotificationInterventionKey("gen-1"), "generation:gen-1");
-  assert.equal(shareNotificationInterventionKey({ artifactId: "artifact-1", shareId: "share-1" }), "share:artifact-1:share-1");
+  assert.equal(
+    shareNotificationInterventionKey({ artifactId: "artifact-1", shareId: "share-1" }),
+    "share:artifact-1:share-1",
+  );
 });
 
 test("dedupe keys are deterministic, hex, and vary by recipient and event", () => {

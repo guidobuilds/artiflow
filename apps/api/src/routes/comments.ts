@@ -79,6 +79,7 @@ import {
 } from "../domain/comments/doc-v2-comment-support.ts";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
+import { commentNotificationDrafts, recordDocV2Notifications } from "../domain/notifications/notifications.ts";
 import {
   ensureBlocks,
   isTabId,
@@ -568,6 +569,25 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
             reactions: [],
             readBy: [],
           });
+          const replyRecipients = [
+            ...new Set(
+              [parent.authorId, parent.assigneeId].filter(
+                (entry): entry is string => typeof entry === "string" && entry.length > 0,
+              ),
+            ),
+          ];
+          await recordDocV2Notifications(
+            client,
+            commentNotificationDrafts({
+              artifactId: doc.id,
+              actorId: userId,
+              surface: "web",
+              rootCommentId: parent.id,
+              commentId: inserted.id,
+              mentionIds: prepared.mentionIds,
+              replyRecipientIds: replyRecipients,
+            }),
+          );
           return c.json({ id: inserted.id } satisfies CommentMutationResponse, 201);
         }
         if (anchor?.kind === "doc-v2") {
@@ -602,6 +622,18 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
           });
           const added = await addDocV2CommentAnchor(client, doc.id, tabId, inserted.id, validation.value);
           if (!added) return c.json({ error: "invalid_anchor" }, 400);
+          await recordDocV2Notifications(
+            client,
+            commentNotificationDrafts({
+              artifactId: doc.id,
+              actorId: userId,
+              surface: "web",
+              rootCommentId: inserted.id,
+              commentId: inserted.id,
+              mentionIds: prepared.mentionIds,
+              assigneeId: prepared.assigneeId,
+            }),
+          );
           return c.json({ id: inserted.id } satisfies CommentMutationResponse, 201);
         }
         const revision = await currentRevision(client, doc.id);
@@ -680,6 +712,18 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
           reactions: [],
           readBy: [],
         });
+        await recordDocV2Notifications(
+          client,
+          commentNotificationDrafts({
+            artifactId: doc.id,
+            actorId: userId,
+            surface: "web",
+            rootCommentId: inserted.id,
+            commentId: inserted.id,
+            mentionIds: prepared.mentionIds,
+            assigneeId: parentId === null ? prepared.assigneeId : null,
+          }),
+        );
         return c.json({ id: inserted.id } satisfies CommentMutationResponse, 201);
       },
       async ({ doc }) => {
@@ -815,6 +859,17 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
         if (!row) return c.json({ error: "comment_not_found" }, 404);
         if (row.authorId !== userId) return c.json({ error: "forbidden" }, 403);
         await updateCommentBody(client, id, prepared.body, prepared.mentionIds);
+        await recordDocV2Notifications(
+          client,
+          commentNotificationDrafts({
+            artifactId: doc.id,
+            actorId: userId,
+            surface: "web",
+            rootCommentId: row.parentId ?? row.id,
+            commentId: row.id,
+            mentionIds: prepared.mentionIds,
+          }),
+        );
         return c.json({ id } satisfies CommentMutationResponse);
       },
       async ({ doc }) => {
@@ -832,7 +887,7 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
   app.post("/api/artifacts/:id/comments/:commentId/assign", (c) =>
     mutate<{ assigneeId: string | null }>(
       c,
-      async (client, { doc }, prepared) => {
+      async (client, { doc, userId }, prepared) => {
         if (!canComment(doc)) return c.json({ error: "forbidden" }, 403);
         const id = c.req.param("commentId");
         const row = await findComment(client, doc.id, id);
@@ -843,6 +898,17 @@ export function createCommentsApp({ database, auth, store, publicOrigin, princip
           if (resolved === null) return c.json({ error: "unknown_assignee" }, 400);
         }
         await setCommentAssignee(client, id, prepared.assigneeId);
+        await recordDocV2Notifications(
+          client,
+          commentNotificationDrafts({
+            artifactId: doc.id,
+            actorId: userId,
+            surface: "web",
+            rootCommentId: id,
+            commentId: id,
+            assigneeId: prepared.assigneeId,
+          }),
+        );
         return c.json({ id } satisfies CommentMutationResponse);
       },
       async ({ doc }) => {

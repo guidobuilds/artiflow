@@ -41,6 +41,8 @@ import { createDocV2WriteTransport } from "./domain/documents/doc-v2-tool-transp
 import { createDocV2HistoryHandlers } from "./domain/documents/doc-v2-history.ts";
 import { createDocV2SuggestionHandlers } from "./domain/documents/doc-v2-suggestions.ts";
 import { createDocV2SuggestionsApp } from "./routes/doc-v2-suggestions.ts";
+import { createNotificationsApp } from "./routes/notifications.ts";
+import { createDocV2SuggestionNotifier } from "./domain/notifications/notifications.ts";
 import { drizzleDocV2GenerationCreate } from "./adapters/postgres/generation-service.ts";
 import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
 import { applyDocV2WithGeneration } from "./domain/generation/doc-v2-delivery.ts";
@@ -208,6 +210,7 @@ export function createApiApp({
       store: docV2PersistenceStore,
       surface,
       ...(applyExternalDocV2 === undefined ? {} : { applyExternal: applyExternalDocV2 }),
+      notifications: createDocV2SuggestionNotifier(databaseView.db),
     });
   const webDocV2Suggestions = suggestionHandlers("web");
   const apiDocV2Suggestions = suggestionHandlers("api");
@@ -239,6 +242,7 @@ export function createApiApp({
     }),
   );
   app.route("/", createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createNotificationsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route(
     "/",
     createDocV2SuggestionsApp({

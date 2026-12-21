@@ -26,6 +26,13 @@ import {
 } from "@artiflow/domain/doc-v2-suggestions";
 import { DEFAULT_SHARE_ROLE, SHARE_ROLES } from "@artiflow/contracts/shares";
 import {
+  DOC_V2_NOTIFICATION_ACTOR_KINDS,
+  DOC_V2_NOTIFICATION_INTERVENTION_KEY_MAX_CHARS,
+  DOC_V2_NOTIFICATION_KINDS,
+  DOC_V2_NOTIFICATION_SURFACES,
+  DOC_V2_NOTIFICATION_TARGET_KEYS,
+} from "@artiflow/domain/doc-v2-notifications";
+import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
   DOCUMENT_SUGGESTION_STATUSES,
@@ -1087,6 +1094,55 @@ export const artifactEditAnnouncements = pgTable(
   ],
 );
 
+export const documentV2Notifications = pgTable(
+  "documentV2Notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recipientId: ownerRef("recipientId"),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    surface: text("surface").notNull(),
+    actorId: text("actorId").references(() => user.id, { onDelete: "set null" }),
+    actorKind: text("actorKind").notNull(),
+    interventionKey: text("interventionKey").notNull(),
+    dedupeKey: text("dedupeKey").notNull(),
+    target: jsonb("target")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    readAt: date("readAt"),
+  },
+  (table) => [
+    uniqueIndex("documentV2Notifications_recipientId_dedupeKey_unique").on(table.recipientId, table.dedupeKey),
+    index("documentV2Notifications_recipientId_createdAt_idx").on(table.recipientId, table.createdAt),
+    index("documentV2Notifications_artifactId_idx").on(table.artifactId),
+    check(
+      "documentV2Notifications_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(DOC_V2_NOTIFICATION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Notifications_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOC_V2_NOTIFICATION_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Notifications_actorKind_check",
+      sql`${sql.identifier("actorKind")} in (${sql.raw(DOC_V2_NOTIFICATION_ACTOR_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "documentV2Notifications_interventionKey_check",
+      sql`char_length(${sql.identifier("interventionKey")}) >= 1 and char_length(${sql.identifier("interventionKey")}) <= ${sql.raw(String(DOC_V2_NOTIFICATION_INTERVENTION_KEY_MAX_CHARS))}`,
+    ),
+    check("documentV2Notifications_dedupeKey_hex_check", hexSha256("dedupeKey")),
+    check("documentV2Notifications_target_object_check", sql`jsonb_typeof(${sql.identifier("target")}) = 'object'`),
+    check(
+      "documentV2Notifications_target_ids_check",
+      sql`${sql.identifier("target")} ${sql.raw(DOC_V2_NOTIFICATION_TARGET_KEYS.map((key) => `- '${key}'`).join(" "))} = '{}'::jsonb`,
+    ),
+  ],
+);
+
 export const artifactSchema = {
   artifacts,
   artifactRevisions,
@@ -1106,6 +1162,7 @@ export const artifactSchema = {
   documentV2ProtectionEvents,
   documentV2Suggestions,
   documentV2SuggestionRequests,
+  documentV2Notifications,
   documentConversionMaps,
   documentBlocks,
   documentSuggestions,

@@ -209,9 +209,7 @@ const compareNotificationsDesc = (
   return left.id < right.id ? 1 : -1;
 };
 
-export const groupDocV2Notifications = (
-  rows: readonly DocV2NotificationRowInput[],
-): DocV2NotificationGroup[] => {
+export const groupDocV2Notifications = (rows: readonly DocV2NotificationRowInput[]): DocV2NotificationGroup[] => {
   const buckets = new Map<
     string,
     { artifactId: string; interventionKey: string; events: DocV2NotificationEvent[]; kinds: Set<DocV2NotificationKind> }
@@ -268,3 +266,33 @@ export const visibleDocV2Notifications = <T extends { readonly artifactId: strin
   rows: readonly T[],
   readable: (artifactId: string) => boolean,
 ): T[] => rows.filter((row) => readable(row.artifactId));
+
+export type DocV2NotificationWireEvent = {
+  readonly id: string;
+  readonly kind: DocV2NotificationKind;
+  readonly actorId: string | null;
+  readonly actorKind: DocV2NotificationActorKind;
+  readonly actorName: string | null;
+  readonly surface: DocV2NotificationSurface;
+  readonly target: DocV2NotificationTarget;
+  readonly createdAt: string;
+  readonly readAt: string | null;
+};
+
+export type DocV2NotificationWireGroup = {
+  readonly groupKey: string;
+  readonly artifactId: string;
+  readonly artifactTitle: string;
+  readonly interventionKey: string;
+  readonly kinds: readonly DocV2NotificationKind[];
+  readonly count: number;
+  readonly unreadCount: number;
+  readonly latestAt: string;
+  readonly readAt: string | null;
+  readonly events: readonly DocV2NotificationWireEvent[];
+};
+
+export type DocV2NotificationListWire = {
+  readonly unreadCount: number;
+  readonly groups: readonly DocV2NotificationWireGroup[];
+};
