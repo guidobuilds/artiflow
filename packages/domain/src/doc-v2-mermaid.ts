@@ -259,7 +259,12 @@ const parseNodeExpression = (
   if (!/[A-Za-z0-9_]/.test(text[index] ?? "")) {
     fail(source, "syntax_error", "Expected a diagram node.", statement.offset + index);
   }
-  while (index < text.length && /[A-Za-z0-9_.:-]/.test(text[index] as string)) index += 1;
+  while (index < text.length) {
+    const idChar = text[index] as string;
+    if (!/[A-Za-z0-9_.:-]/.test(idChar)) break;
+    if (idChar === "-" && /[-.>]/.test(text[index + 1] ?? "")) break;
+    index += 1;
+  }
   const id = text.slice(idStart, index);
   index = skip(index);
   let shape = "rect";
@@ -332,19 +337,23 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
   let thick = false;
   let directed = true;
   let label: string | null = null;
+  const dottedArrow = /^-\.+->/.exec(text.slice(index));
+  const dashArrow = /^-{2,}>/.exec(text.slice(index));
+  const dashPlain = /^-{3,}/.exec(text.slice(index));
+  const thickArrow = /^={2,}>/.exec(text.slice(index));
   if (text.startsWith("<-->", index)) {
     index += 4;
-  } else if (text.startsWith("-.->", index)) {
+  } else if (dottedArrow !== null) {
     dashed = true;
-    index += 4;
-  } else if (text.startsWith("==>", index)) {
+    index += dottedArrow[0].length;
+  } else if (thickArrow !== null) {
     thick = true;
-    index += 3;
-  } else if (text.startsWith("-->", index)) {
-    index += 3;
-  } else if (text.startsWith("---", index)) {
+    index += thickArrow[0].length;
+  } else if (dashArrow !== null) {
+    index += dashArrow[0].length;
+  } else if (dashPlain !== null) {
     directed = false;
-    index += 3;
+    index += dashPlain[0].length;
   } else if (text.startsWith("--", index)) {
     const closeAngle = text.indexOf("-->", index + 2);
     const closeLine = text.indexOf("---", index + 2);
