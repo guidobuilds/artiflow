@@ -367,22 +367,6 @@ test("v2 progressive start under the flag creates a real Doc with typed editable
   assert.equal(world.artifacts.get(snapshot.artifactId)?.revisionCount, 1, "no revision was published");
 });
 
-test("v2 progressive start keeps the v1 path when the flag is disabled", async () => {
-  const world = createWorld();
-  const result = await startGeneration(world.ports, {
-    ownerId: OWNER,
-    idempotencyKey: "v1-start",
-    kind: "doc",
-    title: "V1 intacto",
-    outline: [{ label: "Intro" }],
-  });
-  assert.equal(result.ok, true, JSON.stringify(result));
-  if (!result.ok) return;
-  assert.equal(result.value.formatVersion, undefined);
-  assert.equal(result.value.reservations[0]?.id.startsWith("b_"), true);
-  assert.equal("type" in (result.value.reservations[0] ?? {}), false);
-});
-
 test("v2 grouped deliveries advance the tree once per batch, keep order and never publish", async () => {
   const world = createDocWorld();
   const snapshot = await start(world, [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }]);

@@ -586,7 +586,7 @@ and is refused on other kinds.
 | anchor | legacy Markdown: safe integers ≥ 1 inside the document; on one line, a non-empty selection |
 
 Refusals: `validation` with `body_required` or `invalid_anchor`; a missing or malformed anchor,
-including an empty legacy quote or a malformed `doc` quote (`doc_quote_required`), is refused
+including an empty legacy quote or a malformed `doc` quote (`doc__quote_required`), is refused
 by the declared anchor schema before the handler runs; `too_large` with `comment_body_exceeds_cap`
 / `comment_quote_exceeds_cap` and `{ maxCharacters }`; `anchor_mismatch` when the quote no longer
 matches; `unsupported_anchor_kind` when the artifact kind does not accept the anchor; `not_found`,

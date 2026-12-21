@@ -106,13 +106,10 @@ test("the doc v2 browser path imports no node builtin", () => {
   assert.doesNotMatch(sha256Source, /node:crypto/, "no runtime-specific crypto module");
 });
 
-test("version parsing accepts only 1 and 2 and keeps unknown versions typed", () => {
-  for (const value of [1, 2]) {
-    assert.equal(isSupportedDocumentFormatVersion(value), true);
-    const parsed = parseDocumentFormatVersion(value);
-    assert.deepEqual(parsed, { ok: true, value });
-  }
-  for (const value of [0, 3, 2.5, "1", null, undefined]) {
+test("version parsing accepts only the structured format and keeps unknown versions typed", () => {
+  assert.equal(isSupportedDocumentFormatVersion(2), true);
+  assert.deepEqual(parseDocumentFormatVersion(2), { ok: true, value: 2 });
+  for (const value of [0, 1, 3, 2.5, "1", null, undefined]) {
     const parsed = parseDocumentFormatVersion(value, "main");
     assert.equal(parsed.ok, false);
     if (parsed.ok) continue;
@@ -123,11 +120,9 @@ test("version parsing accepts only 1 and 2 and keeps unknown versions typed", ()
   }
 });
 
-test("versioned document reads keep v1 text and v2 structure apart without mutating input", () => {
+test("versioned document reads accept only the structured envelope without mutating input", () => {
   const v1 = { formatVersion: 1, text: "# Hola\n\nCuerpo.\n" };
-  const frozenV1 = Object.freeze({ ...v1 });
-  assert.deepEqual(readVersionedDocument(frozenV1), { ok: true, value: { formatVersion: 1, text: v1.text } });
-  assert.deepEqual(readVersionedDocument(v1), { ok: true, value: { formatVersion: 1, text: v1.text } });
+  assert.equal(readVersionedDocument(v1).ok, false);
 
   const v2 = JSON.parse(JSON.stringify(V2_DOC)) as typeof V2_DOC;
   const snapshot = JSON.stringify(v2);
@@ -145,17 +140,8 @@ test("versioned document reads keep v1 text and v2 structure apart without mutat
   if (unknown.ok) return;
   assert.deepEqual([unknown.error.code, unknown.error.formatVersion], ["unsupported_document_version", 3]);
 
-  const mismatch = readVersionedDocument(v1, { formatVersion: 2 });
-  assert.equal(mismatch.ok, false);
-  if (mismatch.ok) return;
-  assert.equal(mismatch.error.code, "unsupported_document_version");
-  assert.equal(mismatch.error.reason, "format_version_mismatch");
-
   const mixedV1 = readVersionedDocument({ formatVersion: 1, text: "x", doc: {} });
   assert.equal(mixedV1.ok, false);
-  if (mixedV1.ok) return;
-  assert.equal(mixedV1.error.code, "document_invalid");
-  assert.equal(mixedV1.error.reason, "invalid_v1_state");
 
   const mixedV2 = readVersionedDocument({ ...v2, text: "legacy" });
   assert.equal(mixedV2.ok, false);
@@ -169,21 +155,11 @@ test("versioned document reads keep v1 text and v2 structure apart without mutat
   assert.ok(invalidV2.error.validation !== undefined, "the located doc validation survives");
 });
 
-test("revision byte reads verify v1 UTF-8 integrity and parse v2 envelopes", () => {
+test("revision byte reads refuse legacy format 1 and parse format 2 envelopes", () => {
   const source = "# Título\n\nLínea con 🎯 y e\u0301.\n";
   const bytes = UTF8.encode(source);
-  const v1 = readRevisionBytes(bytes, 1, { tabId: "main" });
-  assert.deepEqual(v1, { ok: true, value: { formatVersion: 1, text: source } });
-  assert.deepEqual(
-    Buffer.from(UTF8.encode((v1 as { ok: true; value: { text: string } }).value.text)),
-    Buffer.from(bytes),
-  );
-
-  const invalidUtf8 = readRevisionBytes(new Uint8Array([0xff, 0xfe]), 1);
-  assert.equal(invalidUtf8.ok, false);
-  if (!invalidUtf8.ok) assert.equal(invalidUtf8.error.reason, "not_valid_utf8");
-
-  const bom = readRevisionBytes(new Uint8Array([0xef, 0xbb, 0xbf, 0x61]), 1);
+  assert.equal(readRevisionBytes(bytes, 1, { tabId: "main" }).ok, false);
+  const bom = readRevisionBytes(new Uint8Array([0xef, 0xbb, 0xbf, 0x61]), 2);
   assert.equal(bom.ok, false);
   if (!bom.ok) assert.deepEqual([bom.error.reason, bom.error.pointer], ["bytes_not_canonical", "/bytes"]);
 

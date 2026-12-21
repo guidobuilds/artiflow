@@ -320,7 +320,7 @@ export function parseOperationLog(
   options: { tabId?: string } = {},
 ): DocumentVersionResult<ParsedOperationLog> {
   const withTab = options.tabId === undefined ? {} : { tabId: options.tabId };
-  if (Array.isArray(input)) return unsupported(1, "unsupported_operation_log", { pointer: "", ...withTab });
+  if (Array.isArray(input)) return invalidDocument("invalid_operation_log", { pointer: "", ...withTab });
   if (!isPlainObject(input)) return invalidDocument("invalid_operation_log", { pointer: "", ...withTab });
   if (input.opFormat !== DOC_OPERATION_FORMAT) {
     if (typeof input.opFormat === "string")

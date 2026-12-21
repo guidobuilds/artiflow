@@ -46,13 +46,6 @@ function validConfigEnv(): Record<string, string> {
   };
 }
 
-test("Doc new-document activation is off by default and accepts only 0 or 1", () => {
-  assert.throws(
-    () => loadConfig({ ...validConfigEnv(), ARTIFLOW_DOC_NEW_DOCS: "yes" }),
-    (error: unknown) => error instanceof ConfigError && error.message.includes("ARTIFLOW_DOC_NEW_DOCS"),
-  );
-});
-
 test("Docs automatic history retention limit defaults to 100 and accepts only a bounded positive integer", () => {
   assert.equal(loadConfig(validConfigEnv()).docHistoryAutomaticLimit, 100);
   assert.equal(
@@ -94,7 +87,7 @@ test("manual creation uses the v2 writer only for markdown when provided and kee
       headers: { "content-type": "application/json", origin: ORIGIN },
       body: JSON.stringify({ kind }),
     });
-  const markdown = await request("markdown");
+  const markdown = await request("doc");
   assert.equal(markdown.status, 201);
   assert.deepEqual(await markdown.json(), {
     artifactId: "artifact-v2",
@@ -113,16 +106,6 @@ test("manual creation uses the v2 writer only for markdown when provided and kee
   assert.equal(calls.v1.length, 1);
   assert.equal(calls.v1[0]?.kind, "canvas");
 
-  const legacyApp = new Hono();
-  legacyApp.route("/", createManualArtifactsApp({ auth, publicOrigin: ORIGIN, writer: v1Writer }));
-  const legacy = await legacyApp.request("/api/artifacts/new", {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: ORIGIN },
-    body: JSON.stringify({ kind: "doc" }),
-  });
-  assert.equal(legacy.status, 201);
-  assert.equal(calls.v1.length, 2);
-  assert.deepEqual(calls.v1[1]?.bytes, new TextEncoder().encode("# Untitled document\n"));
 });
 
 test(
