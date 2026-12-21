@@ -12,7 +12,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact, renameNotice, renameState } from "../artifact-api.ts";
 import { ShareWindow } from "../ShareModal.tsx";
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -20,6 +27,15 @@ import { queryKeys } from "@/query/keys.ts";
 import { INSERT_ITEMS, STYLE_ITEMS, type InsertItem, type InsertItemId } from "./doc-v2-controls.ts";
 import type { BlockActionKind } from "./doc-v2-actions.ts";
 import { TABLE_ACTION_ITEMS, type TableActionId } from "./doc-v2-table-actions.ts";
+import { EXPORT_OFFERINGS, exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
+
+const DOC_V2_EXPORT_ICONS: Record<ExportFormat, "markdown" | "doc" | "html" | "text" | "ext"> = {
+  markdown: "markdown",
+  docx: "doc",
+  html: "html",
+  text: "text",
+  pdf: "ext",
+};
 
 const TOUCH_INPUT_QUERY = "(hover: none), (pointer: coarse)";
 
@@ -258,6 +274,23 @@ export function DocV2Header({
     </div>
   );
 
+  const exportSubmenu = (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger icon="down">Export</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent label="Export">
+        {EXPORT_OFFERINGS.map((offering) => (
+          <DropdownMenuItem
+            key={offering.format}
+            icon={DOC_V2_EXPORT_ICONS[offering.format]}
+            onSelect={() => window.location.assign(exportUrl(artifactId, offering.format, currentTabId ?? undefined))}
+          >
+            {offering.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+
   return (
     <header className="docv2-shell-header flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-bg px-3">
       {embed ? null : (
@@ -275,6 +308,16 @@ export function DocV2Header({
       <h1 id="docv2-title" className="m-0 flex min-w-0 flex-1 items-center text-[14px] font-medium text-fg">
         {titleControl}
       </h1>
+      {!embed && !narrow ? (
+        <DropdownMenu
+          label={`Menu: ${title}`}
+          trigger={<ToolbarButton label={`Menu: ${title}`} icon="more" size="sm" />}
+          align="start"
+          className="w-[244px]"
+        >
+          {exportSubmenu}
+        </DropdownMenu>
+      ) : null}
       {narrow ? null : <span className="docv2-role-badge">{role}</span>}
       <div className="docv2-header-actions ml-auto flex min-w-0 shrink-0 items-center gap-2">
         <div className="docv2-status-group" aria-label="Sync status">
@@ -338,6 +381,7 @@ export function DocV2Header({
           >
             {compactMenu}
             {compactMenu === undefined ? null : <DropdownMenuSeparator />}
+            {!embed ? exportSubmenu : null}
             {connectionLabel === "Offline" && onReconnect !== undefined ? (
               <DropdownMenuItem icon="refresh" onSelect={onReconnect}>
                 Reconnect

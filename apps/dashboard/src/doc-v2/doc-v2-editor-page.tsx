@@ -814,6 +814,9 @@ export function DocV2EditorPage({
     setPanelOpen(false);
     focusVisibleToggle("Toggle side panel");
   }, [focusVisibleToggle]);
+  const closeHistory = useCallback((): void => {
+    setHistoryOpen(false);
+  }, []);
   const closeTablePanel = useCallback((): void => {
     setTablePanelOpen(false);
     focusVisibleToggle("Table data");
@@ -1667,7 +1670,7 @@ export function DocV2EditorPage({
     const byId = new Map(suggestionEntries.map((entry) => [entry.id, entry] as const));
     let reverted = false;
     let baselineAdvanced = false;
-    for (const [key, info] of [...active]) {
+    for (const [key, info] of active) {
       const entry = byId.get(info.id);
       if (entry === undefined || entry.status === "open") continue;
       active.delete(key);
@@ -1722,7 +1725,10 @@ export function DocV2EditorPage({
       if (suggesting) {
         const coalescer = getSuggestionCoalescer();
         let base = suggestBaseStateRef.current ?? previous;
-        if (suggestBaseStateRef.current !== null && !docV2StatesSemanticallyEqual(suggestBaseStateRef.current, previous)) {
+        if (
+          suggestBaseStateRef.current !== null &&
+          !docV2StatesSemanticallyEqual(suggestBaseStateRef.current, previous)
+        ) {
           base = previous;
         }
         if (suggestBaseStateRef.current === null || suggestBaseStateRef.current !== base) {
@@ -2706,7 +2712,7 @@ export function DocV2EditorPage({
     patchEditorToState(target, { selectionBefore });
     const ops = suggestOperationsBetween(base, target);
     if (ops === null) {
-      for (const key of [...suggestInterventionKeysRef.current]) void withdrawActiveSuggestion(key);
+      for (const key of suggestInterventionKeysRef.current) void withdrawActiveSuggestion(key);
       suggestionCoalescerRef.current?.cancel();
       suggestBaseStateRef.current = null;
       suggestDraftStatesRef.current = [];
@@ -2717,7 +2723,7 @@ export function DocV2EditorPage({
     }
     const groups = groupSuggestedOperations(ops);
     const nextKeys = new Set(groups.map((group) => group.key));
-    for (const key of [...suggestInterventionKeysRef.current]) {
+    for (const key of suggestInterventionKeysRef.current) {
       if (!nextKeys.has(key)) void withdrawActiveSuggestion(key);
     }
     for (const group of groups) suggestionCoalescerRef.current?.push(group.key, group.ops);
@@ -4125,7 +4131,7 @@ export function DocV2EditorPage({
           selectedHeadingId={headingNodeIdOf(localState, selectedBlocks[0] ?? activeBlockId)}
           selectedCellId={activeTableCell?.cellId ?? null}
           onNotice={setNotice}
-          onClose={() => setHistoryOpen(false)}
+          onClose={closeHistory}
         />
       ) : null}
     </div>

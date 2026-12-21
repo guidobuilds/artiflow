@@ -598,7 +598,12 @@ test(
         assert.equal(
           await ownerDivergentGroup.getByRole("button", { name: "Accept", exact: true }).count(),
           0,
-          "a diverged suggestion cannot be accepted",
+          "a diverged suggestion hides its individual Accept action",
+        );
+        assert.equal(
+          await ownerDivergentGroup.getByRole("button", { name: /^Accept group/ }).count(),
+          0,
+          "a group with a diverged suggestion hides Accept group",
         );
         await ownerDivergentGroup
           .getByText("Accept is unavailable while the text differs; reject or withdraw it instead.")

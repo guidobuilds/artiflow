@@ -299,7 +299,7 @@ test("the doc-v2 editor mounts the isolated comments module with the expected us
   const anchors = read("../apps/dashboard/src/doc-v2/doc-v2-comment-anchors.ts");
   const picker = read("../apps/dashboard/src/doc-v2/doc-v2-image-region.tsx");
   const ui = read("../apps/dashboard/src/doc-v2/doc-v2-editor-ui.tsx");
-  assert.match(page, /import \{ DocV2Comments \} from "\.\/doc-v2-comments\.tsx"/);
+  assert.match(page, /import \{[^}]*\bDocV2Comments\b[^}]*\} from "\.\/doc-v2-comments\.tsx"/);
   assert.match(page, /<DocV2Comments/);
   assert.match(page, /commentLocked=\{localPermissionLost \|\| embed\}/);
   assert.equal(page.includes("initialDocument.readOnly === true"), false);

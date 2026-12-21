@@ -27,12 +27,20 @@ import {
   rollbackDocV2V1Conversion,
   validateDocV2ConversionCutMap,
 } from "../../apps/api/src/domain/documents/doc-v2-v1-cut.ts";
+import { createDocV2OperationApplier } from "../../apps/api/src/domain/documents/doc-v2-persistence.ts";
 import {
-  createDocV2OperationApplier,
-} from "../../apps/api/src/domain/documents/doc-v2-persistence.ts";
-import { applyOperations, ensureBlocks, openDraft, publish, textAt } from "../../apps/api/src/domain/documents/service.ts";
+  applyOperations,
+  ensureBlocks,
+  openDraft,
+  publish,
+  textAt,
+} from "../../apps/api/src/domain/documents/service.ts";
 import { ArtifactStore, newRevisionStorageKey } from "../../apps/api/src/domain/storage/artifact-store.ts";
-import { convertGfmMarkdownToDocV2, projectMarkdown, validateDocV2ConversionMap } from "@artiflow/domain/doc-v2-markdown";
+import {
+  convertGfmMarkdownToDocV2,
+  projectMarkdown,
+  validateDocV2ConversionMap,
+} from "@artiflow/domain/doc-v2-markdown";
 import { readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { validateDocV2State, type DocV2State } from "@artiflow/domain/doc-v2";
 
@@ -231,7 +239,12 @@ const permissionMatrixOf = async (
     const decisions: Record<string, unknown> = {};
     for (const surface of ["web", "api", "mcp", "plugin"] as const) {
       for (const mode of ["read", "write"] as const) {
-        const scopes = surface === "web" ? undefined : surface === "api" ? ["artifacts:read", "artifacts:write"] : ["artifacts:read"];
+        const scopes =
+          surface === "web"
+            ? undefined
+            : surface === "api"
+              ? ["artifacts:read", "artifacts:write"]
+              : ["artifacts:read"];
         decisions[`${surface}:${mode}`] = authorizeDocV2Access({
           actor: {
             authorId: user.id,
@@ -291,11 +304,7 @@ const seedFixture = async (pool: Pool, artifactStore: ArtifactStore): Promise<Se
   ]);
   const initialBytes = utf8.encode(initialText);
   const initialKey = newRevisionStorageKey();
-  const initialStored = await artifactStore.putRevisionAtKey(
-    initialKey,
-    initialBytes,
-    sha256Hex(initialBytes),
-  );
+  const initialStored = await artifactStore.putRevisionAtKey(initialKey, initialBytes, sha256Hex(initialBytes));
   assert.equal(initialStored.ok, true);
   const mainRevision1Id = randomUUID();
   await pool.query(
@@ -387,10 +396,11 @@ const seedNotesTab = async (
      values ($1,$2,'notas',1,1,1,2,$3,$4,$5,$6::jsonb,now())`,
     [revId, seeded.artifactId, bytes.length, sha256Hex(bytes), key, JSON.stringify(blockIndex)],
   );
-  await pool.query(
-    `update "documentTabs" set "currentRevisionId"=$3 where "artifactId"=$1 and "tabId"=$2`,
-    [seeded.artifactId, "notas", revId],
-  );
+  await pool.query(`update "documentTabs" set "currentRevisionId"=$3 where "artifactId"=$1 and "tabId"=$2`, [
+    seeded.artifactId,
+    "notas",
+    revId,
+  ]);
 };
 
 const blockRowOf = async (
@@ -398,7 +408,15 @@ const blockRowOf = async (
   artifactId: string,
   tabId: string,
   needle: string,
-): Promise<{ tabId: string; blockId: string; kind: string; ordinal: number; line: number; endLine: number; hash: string }> => {
+): Promise<{
+  tabId: string;
+  blockId: string;
+  kind: string;
+  ordinal: number;
+  line: number;
+  endLine: number;
+  hash: string;
+}> => {
   const rows = await pool.query<{
     tabId: string;
     blockId: string;
@@ -567,6 +585,7 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
       "0042_docs_v2_history",
       "0043_docs_v2_suggestions",
       "0044_docs_v2_delivery_names",
+      "0045_docs_v2_notifications",
     ]);
     assert.match(readyBefore.message, /before serving traffic/);
     assert.match(readyBefore.message, /apply them in order/);
@@ -881,7 +900,15 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
     assert.equal(cut.value.map.tabs.main?.boundary.boundarySeq, 3);
     assert.equal(cut.value.map.tabs.notas?.boundary.sourceSeq, 2);
     assert.equal(cut.value.map.tabs.notas?.boundary.boundarySeq, 3);
-    const rowsAfterCut = await pool.query<{ tabId: string; seq: number; formatVersion: number; state: unknown; anchors: unknown; anchorMap: unknown; provenance: unknown }>(
+    const rowsAfterCut = await pool.query<{
+      tabId: string;
+      seq: number;
+      formatVersion: number;
+      state: unknown;
+      anchors: unknown;
+      anchorMap: unknown;
+      provenance: unknown;
+    }>(
       `select "tabId","seq","formatVersion","state","anchors","anchorMap","provenance" from "documentDrafts" where "artifactId"=$1 order by "tabId"`,
       [seeded.artifactId],
     );
@@ -951,7 +978,11 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
     });
     assert.equal(replayCut.ok, true, JSON.stringify(replayCut));
     if (replayCut.ok) assert.equal(replayCut.value.status, "replayed");
-    assert.deepEqual(await dbState(pool, seeded.artifactId), afterCutDb, "retry after commit adds no duplicate revision or draft");
+    assert.deepEqual(
+      await dbState(pool, seeded.artifactId),
+      afterCutDb,
+      "retry after commit adds no duplicate revision or draft",
+    );
     const pinnedRevision = await pool.query<{ storageKey: string; sha256: string; formatVersion: number }>(
       `select "storageKey","sha256","formatVersion" from "artifactRevisions" where "id"=$1`,
       [seeded.mainRevision1Id],
@@ -1000,7 +1031,13 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
     assert.equal(rollback.ok, true, JSON.stringify(rollback));
     if (!rollback.ok) throw new Error("rollback failed");
     assert.equal(rollback.value.status, "rolled_back");
-    const rowsAfterRollback = await pool.query<{ tabId: string; seq: number; formatVersion: number; state: unknown; anchors: unknown }>(
+    const rowsAfterRollback = await pool.query<{
+      tabId: string;
+      seq: number;
+      formatVersion: number;
+      state: unknown;
+      anchors: unknown;
+    }>(
       `select "tabId","seq","formatVersion","state","anchors" from "documentDrafts" where "artifactId"=$1 order by "tabId"`,
       [seeded.artifactId],
     );
@@ -1016,9 +1053,13 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
       `select "id","anchor" from "artifactComments" where "artifactId"=$1 and "parentId" is null order by "id"`,
       [seeded.artifactId],
     );
-    for (const row of commentsAfterRollback.rows) assert.equal(row.anchor.kind, "block", `comment ${row.id} restored to block anchor`);
+    for (const row of commentsAfterRollback.rows)
+      assert.equal(row.anchor.kind, "block", `comment ${row.id} restored to block anchor`);
     const afterRollbackDb = await dbState(pool, seeded.artifactId);
-    const afterRollbackState = JSON.parse(JSON.stringify(afterRollbackDb)) as Record<string, Array<Record<string, unknown>>>;
+    const afterRollbackState = JSON.parse(JSON.stringify(afterRollbackDb)) as Record<
+      string,
+      Array<Record<string, unknown>>
+    >;
     assert.deepEqual(afterRollbackState.suggestions, beforeState.suggestions, "suggestions survive rollback");
     assert.deepEqual(afterRollbackState.suggestionOps, beforeState.suggestionOps, "suggestion ops survive rollback");
     assert.deepEqual(afterRollbackState.links, beforeState.links, "links survive rollback");
@@ -1166,7 +1207,8 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
     };
     report.network = {
       portsBound: ownsGarage === null ? 0 : 1,
-      garage: ownsGarage === null ? null : { port: ownsGarage.port, portFreeBeforeStart: ownsGarage.portFreeBeforeStart },
+      garage:
+        ownsGarage === null ? null : { port: ownsGarage.port, portFreeBeforeStart: ownsGarage.portFreeBeforeStart },
       cdpUsed: false,
       reason: "domain rehearsal against disposable Postgres and S3 only",
     };
@@ -1188,12 +1230,10 @@ export async function runDocsV2F1Rehearsal(options: RehearsalOptions): Promise<R
     };
   } finally {
     if (database !== null) await database.close().catch(() => undefined);
-    const dropped = await admin
-      .query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName))
-      .then(
-        () => true,
-        () => false,
-      );
+    const dropped = await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName)).then(
+      () => true,
+      () => false,
+    );
     const check = await admin
       .query("select 1 from pg_database where datname=$1", [databaseName])
       .then((response) => response.rowCount === 0)
@@ -1225,4 +1265,3 @@ const compactDigest = (map: unknown): string => {
   if (!validated.ok) return sha256Hex(utf8.encode("invalid-map"));
   return canonicalConversionMapDigest(validated.value);
 };
-
