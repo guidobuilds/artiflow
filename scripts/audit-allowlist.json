@@ -1,8 +1,8 @@
 [
   {
-    "package": "picomatch",
-    "advisory": "GHSA-fc5q-39xc-vjpf",
-    "reason": "No patched release exists: 4.0.7 is the newest published version. Build and documentation chain only (Astro, Starlight, @astrojs/check, dashboard Vite and @opencode/plugin); it is not on the API runtime path.",
-    "reviewBy": "2026-12-17"
+    "package": "parse5",
+    "advisory": "GHSA-wp8c-jm64-5g84",
+    "reason": "No patched release in the plugin's range: babel-plugin-jsx-dom-expressions (latest 0.40.14 still pins parse5 ^7.1.2) pulls it through babel-preset-solid and vite-plugin-solid for the OpenCode plugin GUI build only, not on any API or runtime path. parse5 8.1.1 is ESM-only with no CommonJS export and would require a forced major override outside the declared range; the plugin only parses static JSX-authored templates at build time, never untrusted runtime input.",
+    "reviewBy": "2027-02-19"
   }
 ]

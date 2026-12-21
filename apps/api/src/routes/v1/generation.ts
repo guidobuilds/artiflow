@@ -1,23 +1,26 @@
 import { Hono, type Context } from "hono";
 
-import {
-  documentApplyRequestSchema,
-  generationStartInputSchema,
-  generationUpdateInputSchema,
-} from "@artiflow/mcp-server/generation-tools";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
+import { generationStartInputSchema, generationUpdateInputSchema } from "@artiflow/mcp-server/generation-tools";
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
+import { isGenerationKind } from "../../domain/generation/model.ts";
+import type { GenerationDocSupport } from "../../domain/generation/service.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
 
-type Options = { database: Database; store: ArtifactStore; publicOrigin?: string };
+type Options = {
+  database: Database;
+  store: ArtifactStore;
+  publicOrigin?: string;
+  docGeneration?: GenerationDocSupport;
+};
 
-const STATUS_BY_ERROR: Record<string, 400 | 401 | 404 | 409 | 413 | 500> = {
+const STATUS_BY_ERROR: Record<string, 400 | 401 | 403 | 404 | 409 | 413 | 500> = {
   validation: 400,
+  forbidden: 403,
   invalid_request: 400,
   invalid_operation: 400,
   invalid_scene: 400,
@@ -89,16 +92,6 @@ const generationFailureResponse = (
   return c.json(body, STATUS_BY_ERROR[failure.kind] ?? 500);
 };
 
-const documentFailureResponse = (
-  c: Context,
-  failure: Parameters<typeof failureDetails>[0] & { kind: string },
-  artifactId: string,
-): Response => {
-  const error = failure.kind === "operation_rejected" ? "invalid_operation" : failure.kind;
-  const body = { error, message: failure.reason, artifactId, ...failureDetails(failure) };
-  return c.json(body, STATUS_BY_ERROR[error] ?? 500);
-};
-
 const generationUnavailable = (c: Context, artifactId?: string): Response =>
   c.json(
     {
@@ -109,8 +102,8 @@ const generationUnavailable = (c: Context, artifactId?: string): Response =>
     500,
   );
 
-export function createGenerationV1App({ database, store, publicOrigin }: Options): Hono {
-  const backend = createMcpBackend(database, store);
+export function createGenerationV1App({ database, store, publicOrigin, docGeneration }: Options): Hono {
+  const backend = createMcpBackend(database, store, undefined, docGeneration === undefined ? {} : { docGeneration });
   const generationStore = drizzleGenerationStore(database);
   const viewerUrl =
     publicOrigin === undefined
@@ -177,13 +170,15 @@ export function createGenerationV1App({ database, store, publicOrigin }: Options
       lookup: { artifactId, tabId: parsed.data.tabId ?? "main" },
       ownerId: principal.userId,
     });
-    if (session === null) return c.json({ error: "not_found", message: "generation_not_found" }, 404);
+    if (session === null || !isGenerationKind(session.kind))
+      return c.json({ error: "not_found", message: "generation_not_found" }, 404);
     if (parsed.data.sessionId !== undefined && parsed.data.sessionId !== session.id)
       return c.json({ error: "validation", message: "generation_session_id_mismatch" }, 400);
     const updated = await backend.generationUpdate({
       ownerId: principal.userId,
       sessionId: session.id,
       idempotencyKey: parsed.data.idempotencyKey,
+      scopes: principal.scopes,
       ...(parsed.data.expectedProgressSeq === undefined
         ? {}
         : { expectedProgressSeq: parsed.data.expectedProgressSeq }),
@@ -191,52 +186,6 @@ export function createGenerationV1App({ database, store, publicOrigin }: Options
     });
     if (!updated.ok) return generationFailureResponse(c, updated);
     return c.json({ ...updated.value, ...withUrl(updated.value.artifactId) }, 200);
-  });
-
-  app.post("/api/artifacts/:id/document/apply", async (c: Context) => {
-    const principal = readPrincipal(c.req.raw.headers);
-    if (principal === null || !principal.scopes.includes("artifacts:write")) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
-    const artifactId = c.req.param("id") ?? "";
-    if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
-    const parsed = documentApplyRequestSchema.safeParse(body);
-    if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-    const applied = await backend.documentApply({
-      artifactId,
-      ownerId: principal.userId,
-      authorKind: "agent",
-      authorId: principal.userId,
-      baseSeq: parsed.data.baseSeq,
-      idempotencyKey: parsed.data.idempotencyKey,
-      ops: parsed.data.ops as DocumentOperation[],
-      ...(parsed.data.tabId === undefined ? {} : { tabId: parsed.data.tabId }),
-      ...(parsed.data.generation === undefined ? {} : { generation: parsed.data.generation }),
-    });
-    if (!applied.ok) return documentFailureResponse(c, applied, artifactId);
-    const value = applied.value;
-    return c.json(
-      {
-        artifactId,
-        tabId: parsed.data.tabId ?? "main",
-        baseSeq: parsed.data.baseSeq,
-        seq: value.seq,
-        applied: value.applied,
-        replayed: value.replayed,
-        published: value.published,
-        revisionId: value.revisionId,
-        publishedSeq: value.publishedSeq,
-        publish: value.publish,
-        publishFailure: value.publishFailure,
-        blocks: value.blocks,
-        deletedBlocks: value.deletedBlocks,
-        notices: value.notices,
-        ...(value.stored === undefined ? {} : { stored: value.stored }),
-        ...(value.generation === undefined ? {} : { generation: value.generation }),
-      },
-      200,
-    );
   });
 
   return app;

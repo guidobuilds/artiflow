@@ -287,7 +287,7 @@ test("one bar serves both pages, and the chrome alone decides whether it is draw
   assert.equal(framed.embed.includes('class="vbar"'), false, "and never the anonymous bar");
   const embeddedDocument = markdownViewerPage("<p>x</p>", "embed", REFRESH, undefined, undefined, {
     artifactId: "a1",
-    kind: "markdown",
+    kind: "doc",
     title: "Notes",
     revisionNumber: 2,
   }).html;

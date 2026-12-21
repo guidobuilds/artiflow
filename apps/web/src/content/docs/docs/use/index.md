@@ -28,6 +28,7 @@ who can read it, and what changes when you share it. The rest of the section is 
 | Pick the right type of artifact              | [Choose an artifact type](/docs/artifacts/)                           |
 | Create an artifact by asking my agent        | [Create an artifact with your agent](/docs/guides/create-with-agent/) |
 | Write or change a document in the browser    | [Edit a document in the browser](/docs/guides/edit-document/)         |
+| Use Docs blocks, tables and formulas         | [Docs](/docs/artifacts/markdown/)                                     |
 | Leave a comment on a page or a document      | [Comment on an artifact](/docs/guides/comment/)                       |
 | Split a document into tabs                   | [Use tabs in a document](/docs/guides/tabs/)                          |
 | Fill a section that is still a placeholder   | [Fill a pending section](/docs/guides/pending-sections/)              |

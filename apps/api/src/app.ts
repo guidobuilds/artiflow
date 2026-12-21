@@ -13,7 +13,6 @@ import { createEditingApp } from "./routes/editing.ts";
 import { createSceneApp } from "./routes/scene.ts";
 import { createAssetsApp } from "./routes/assets.ts";
 import { createCommentsApp } from "./routes/comments.ts";
-import { createSuggestionsApp } from "./routes/suggestions.ts";
 import { createTabsApp } from "./routes/tabs.ts";
 import { createDocumentExportApp } from "./routes/export.ts";
 import { createBrandApp } from "./routes/brand.ts";
@@ -22,6 +21,8 @@ import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/ver
 import { createLibraryApp } from "./routes/library.ts";
 import { createExamplesApp, exampleWriteOf } from "./routes/examples.ts";
 import { createManualArtifactsApp, manualArtifactWriteOf } from "./routes/manual-artifacts.ts";
+import { createDocArtifact } from "./domain/documents/doc-create.ts";
+import { DOC_FORMAT_VERSION } from "@artiflow/domain/doc";
 import { createMcpApp, createMcpBearerVerifier, createMultiAudienceBearerVerifier } from "./mcp/mount.ts";
 import { API_RESOURCE_SCOPES, publicApiResource, publicIssuer, publicResource } from "./oauth.ts";
 import { requiredScope, type ApiV1Method } from "./routes/v1/scopes.ts";
@@ -32,6 +33,21 @@ import { createArtifactUpdateV1App } from "./routes/v1/update.ts";
 import { createLinksV1App } from "./routes/v1/links.ts";
 import { createSceneV1App } from "./routes/v1/scene.ts";
 import { createGenerationV1App } from "./routes/v1/generation.ts";
+import { createDocV1App } from "./routes/v1/doc.ts";
+import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
+import { postgresDocStore } from "./adapters/postgres/doc-store.ts";
+import { createDocWriteTransport } from "./domain/documents/doc-tool-transport.ts";
+import { createDocHistoryHandlers } from "./domain/documents/doc-history.ts";
+import { createDocSuggestionHandlers } from "./domain/documents/doc-suggestions.ts";
+import { createDocSuggestionsApp } from "./routes/doc-suggestions.ts";
+import { createNotificationsApp } from "./routes/notifications.ts";
+import { createDocSuggestionNotifier } from "./domain/notifications/notifications.ts";
+import { drizzleDocGenerationCreate } from "./adapters/postgres/generation-service.ts";
+import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
+import { drizzleEditAnnouncementStore } from "./adapters/postgres/announcement-store.ts";
+import { applyDocWithGeneration } from "./domain/generation/doc-delivery.ts";
+import type { GenerationDocSupport } from "./domain/generation/service.ts";
+import type { Rooms } from "./collab/rooms.ts";
 import { createGenerationLiveApp } from "./routes/generation-live.ts";
 import { encodePrincipal, PRINCIPAL_HEADER, principalFromClaims } from "./http/principal.ts";
 import { accountIsActive } from "./identity/accounts.ts";
@@ -41,6 +57,8 @@ import { jsonError } from "./http/index.ts";
 import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
+import type { DocWriteTransport } from "@artiflow/mcp-server/doc-tools";
+import { createPrintClient, type HtmlPdfPrinter } from "./adapters/print/client.ts";
 
 export type ApiAppDeps = {
   config: AppConfig;
@@ -48,11 +66,28 @@ export type ApiAppDeps = {
   store: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
+  docWriteTransport?: DocWriteTransport;
+  docRooms?: Pick<Rooms, "applyExternalDoc" | "broadcastArtifactTitle">;
+  printClient?: HtmlPdfPrinter;
 };
 
-export function createApiApp({ config, database, store, auth: suppliedAuth, build: suppliedBuild }: ApiAppDeps) {
+export function createApiApp({
+  config,
+  database,
+  store,
+  auth: suppliedAuth,
+  build: suppliedBuild,
+  docWriteTransport,
+  docRooms,
+  printClient: suppliedPrintClient,
+}: ApiAppDeps) {
+  const printClient = suppliedPrintClient ?? createPrintClient();
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database;
+  const onArtifactRenamed =
+    docRooms === undefined
+      ? undefined
+      : (artifactId: string, title: string): void => docRooms.broadcastArtifactTitle(artifactId, title);
   type AppEnv = { Variables: { requestId: string } };
   const app = new Hono<AppEnv>();
 
@@ -106,10 +141,6 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
     createAuthApp(auth, config, holder.snapshot, () => readPasswordPolicyView(databaseView.db)),
   );
 
-  app.use("/api/artifacts/*/document", async (c, next) => {
-    if (c.req.method !== "PUT") return next();
-    return bodyLimit({ kind: "document-save", limitBytes: MAX_ARTIFACT_BYTES })(c, next);
-  });
   app.use("/api/artifacts/*/scene", async (c, next) => {
     if (c.req.method !== "PUT") return next();
     return bodyLimit({ kind: "document-save", limitBytes: MAX_ARTIFACT_BYTES })(c, next);
@@ -135,6 +166,52 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
     isAccountActive: (userId: string) => accountIsActive(databaseView.db, userId),
   };
 
+  const docPersistenceStore = postgresDocStore(databaseView, {
+    automaticVersionLimit: config.docHistoryAutomaticLimit,
+  });
+  const docPersistenceDocuments = drizzleDocumentStore(databaseView);
+  const applyExternalDoc =
+    docRooms === undefined
+      ? undefined
+      : (external: Parameters<Rooms["applyExternalDoc"]>[0]) => docRooms.applyExternalDoc(external);
+  const docWriteTransports =
+    applyExternalDoc === undefined
+      ? { mcp: docWriteTransport, api: docWriteTransport }
+      : {
+          mcp: createDocWriteTransport({
+            store: docPersistenceStore,
+            documents: docPersistenceDocuments,
+            surface: "mcp",
+            applyExternal: applyExternalDoc,
+          }),
+          api: createDocWriteTransport({
+            store: docPersistenceStore,
+            documents: docPersistenceDocuments,
+            surface: "api",
+            applyExternal: applyExternalDoc,
+          }),
+        };
+  const historyHandlers = (surface: "web" | "mcp" | "api") =>
+    createDocHistoryHandlers({
+      store: docPersistenceStore,
+      artifactStore: store,
+      surface,
+      ...(applyExternalDoc === undefined ? {} : { applyExternal: applyExternalDoc }),
+    });
+  const webDocHistory = historyHandlers("web");
+  const apiDocHistory = historyHandlers("api");
+  const mcpDocHistory = historyHandlers("mcp");
+  const suggestionHandlers = (surface: "web" | "mcp" | "api") =>
+    createDocSuggestionHandlers({
+      store: docPersistenceStore,
+      surface,
+      ...(applyExternalDoc === undefined ? {} : { applyExternal: applyExternalDoc }),
+      notifications: createDocSuggestionNotifier(databaseView.db),
+    });
+  const webDocSuggestions = suggestionHandlers("web");
+  const apiDocSuggestions = suggestionHandlers("api");
+  const mcpDocSuggestions = suggestionHandlers("mcp");
+
   app.route("/", createAdminApp({ database: databaseView, auth, publicOrigin: config.publicOrigin, config }));
   app.route("/", createAccountSessionsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route("/", createSharingApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
@@ -146,6 +223,8 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       store,
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      docStore: docPersistenceStore,
+      docHistory: webDocHistory,
     }),
   );
   app.route(
@@ -159,11 +238,43 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
     }),
   );
   app.route("/", createCommentsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
-  app.route("/", createSuggestionsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
+  app.route("/", createNotificationsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
+  app.route(
+    "/",
+    createDocSuggestionsApp({
+      database: databaseView,
+      auth,
+      store,
+      publicOrigin: config.publicOrigin,
+      handlers: webDocSuggestions,
+    }),
+  );
   app.route("/", createTabsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
-  app.route("/", createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
-  app.route("/", createAssetsApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin }));
-  app.route("/", createShareViewerApp({ database: databaseView, store, maxArtifactBytes: MAX_ARTIFACT_BYTES }));
+  app.route(
+    "/",
+    createDocumentExportApp({ database: databaseView, auth, store, publicOrigin: config.publicOrigin, printClient }),
+  );
+  app.route(
+    "/",
+    createAssetsApp({
+      database: databaseView,
+      auth,
+      store,
+      publicOrigin: config.publicOrigin,
+      previewSecret: config.authSecret,
+    }),
+  );
+  app.route(
+    "/",
+    createShareViewerApp({
+      database: databaseView,
+      store,
+      maxArtifactBytes: MAX_ARTIFACT_BYTES,
+      printClient,
+      auth,
+      previewSecret: config.authSecret,
+    }),
+  );
   app.route(
     "/",
     createGenerationLiveApp({
@@ -189,6 +300,23 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       auth,
       publicOrigin: config.publicOrigin,
       writer: manualArtifactWriteOf(databaseView, store),
+      docWriter: async (input: { ownerId: string; title: string; state?: import("@artiflow/domain/doc").DocState }) => {
+        const created = await createDocArtifact({
+          database: databaseView,
+          artifactStore: store,
+          ownerId: input.ownerId,
+          title: input.title,
+          ...(input.state === undefined ? {} : { state: input.state }),
+        });
+        return created.ok
+          ? {
+              ok: true as const,
+              artifactId: created.value.artifactId,
+              revisionId: created.value.revisionId,
+              formatVersion: DOC_FORMAT_VERSION,
+            }
+          : { ok: false as const, kind: created.kind, reason: created.reason };
+      },
     }),
   );
 
@@ -202,16 +330,55 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,
       bearerVerifier: createMultiAudienceBearerVerifier(auth, [mcpAuthOptions, apiAuthOptions]),
+      ...(onArtifactRenamed === undefined ? {} : { onArtifactRenamed }),
     }),
   );
 
+  const generationStore = drizzleGenerationStore(databaseView);
+  const generationDocuments = drizzleDocumentStore(databaseView);
+  const docAnnouncements = drizzleEditAnnouncementStore(databaseView);
+  const docGenerationOf = (transport: typeof docWriteTransport): GenerationDocSupport => ({
+    createArtifact: drizzleDocGenerationCreate(databaseView, store),
+    ...(transport === undefined ? {} : { writeTransport: transport }),
+  });
+  const docApplyOfTransport = (
+    transport: typeof docWriteTransport,
+  ):
+    | ((
+        input: Parameters<typeof applyDocWithGeneration>[1],
+      ) => Promise<Awaited<ReturnType<typeof applyDocWithGeneration>>>)
+    | undefined =>
+    transport === undefined
+      ? undefined
+      : (input) =>
+          applyDocWithGeneration(
+            {
+              store: generationStore,
+              documents: generationDocuments,
+              transport,
+              announcements: docAnnouncements,
+            },
+            input,
+          );
+  const mcpDocGeneration = docGenerationOf(docWriteTransports.mcp);
+  const apiDocGeneration = docGenerationOf(docWriteTransports.api);
+  const mcpDocApply = docApplyOfTransport(docWriteTransports.mcp);
+  const apiDocApply = docApplyOfTransport(docWriteTransports.api);
   const artifactTools = createArtifactTools({
-    backend: createMcpBackend(databaseView, store),
+    backend: createMcpBackend(databaseView, store, undefined, {
+      ...(mcpDocGeneration === undefined ? {} : { docGeneration: mcpDocGeneration }),
+      ...(onArtifactRenamed === undefined ? {} : { onArtifactTitleRenamed: onArtifactRenamed }),
+    }),
     database: databaseView,
     store,
     publicOrigin: config.publicOrigin,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
+    ...(docWriteTransports.mcp === undefined ? {} : { docWrite: docWriteTransports.mcp }),
+    ...(mcpDocApply === undefined ? {} : { docApply: mcpDocApply }),
+    docHistory: mcpDocHistory,
+    docSuggestions: mcpDocSuggestions,
+    printClient,
   });
 
   app.route(
@@ -229,7 +396,25 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   v1Target.route("/", createArtifactBytesV1App({ database: databaseView, store }));
   v1Target.route("/", createArtifactUpdateV1App({ database: databaseView, store }));
   v1Target.route("/", createSceneV1App({ database: databaseView, store }));
-  v1Target.route("/", createGenerationV1App({ database: databaseView, store, publicOrigin: config.publicOrigin }));
+  v1Target.route(
+    "/",
+    createGenerationV1App({
+      database: databaseView,
+      store,
+      publicOrigin: config.publicOrigin,
+      ...(apiDocGeneration === undefined ? {} : { docGeneration: apiDocGeneration }),
+    }),
+  );
+  v1Target.route(
+    "/",
+    createDocV1App({
+      database: databaseView,
+      store,
+      ...(docWriteTransports.api === undefined ? {} : { docWriteTransport: docWriteTransports.api }),
+      ...(apiDocApply === undefined ? {} : { docApply: apiDocApply }),
+      docHistory: apiDocHistory,
+    }),
+  );
   v1Target.route(
     "/",
     createGenerationLiveApp({
@@ -253,6 +438,8 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       store,
       publicOrigin: config.publicOrigin,
       principal: true,
+      docStore: docPersistenceStore,
+      docHistory: apiDocHistory,
     }),
   );
   v1Target.route(
@@ -267,6 +454,17 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
   );
   v1Target.route(
     "/",
+    createDocSuggestionsApp({
+      database: databaseView,
+      auth,
+      store,
+      publicOrigin: config.publicOrigin,
+      principal: true,
+      handlers: apiDocSuggestions,
+    }),
+  );
+  v1Target.route(
+    "/",
     createLibraryApp({
       database: databaseView,
       auth,
@@ -275,6 +473,7 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
       deletion: { publicOrigin: config.publicOrigin },
       publicOrigin: config.publicOrigin,
       principal: true,
+      ...(onArtifactRenamed === undefined ? {} : { onArtifactRenamed }),
     }),
   );
   const apiVerifier = createMcpBearerVerifier(auth, apiAuthOptions);

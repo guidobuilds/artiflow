@@ -1,0 +1,2 @@
+ALTER TABLE "documentDrafts" ADD COLUMN "protectedNodes" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "documentDrafts" ADD CONSTRAINT "documentDrafts_protectedNodes_array_check" CHECK (jsonb_typeof("protectedNodes") = 'array');

@@ -12,14 +12,14 @@ test("display names use explicit titles before kind-specific text and normalize 
   const cases = [
     [{ title: "  Chosen\n name ", kind: "html", text: "<title>Other</title>" }, "Chosen name"],
     [{ title: " \n ", kind: "html", text: "# Heading\n<TITLE>  HTML\n name </TITLE>" }, "HTML name"],
-    [{ kind: "markdown", text: "intro\n## First heading ##\n# Second" }, "First heading"],
-    [{ title: 42, kind: "markdown", text: "#  A\t  name " }, "A name"],
+    [{ kind: "doc", text: "intro\n## First heading ##\n# Second" }, "First heading"],
+    [{ title: 42, kind: "doc", text: "#  A\t  name " }, "A name"],
     [{ kind: "html", text: "# Not an HTML title" }, undefined],
-    [{ kind: "markdown", text: "<title>Not markdown</title>" }, undefined],
-    [{ kind: "markdown", text: "no heading" }, undefined],
-    [{ kind: "markdown", text: "```md\n# Code, not a heading\n```\n# Real heading" }, "Real heading"],
-    [{ kind: "markdown", text: "####### Not ATX\n#No separator\n# Valid" }, "Valid"],
-    [{ kind: "markdown", text: `# ${"x".repeat(100)}` }, "x".repeat(80)],
+    [{ kind: "doc", text: "<title>Not markdown</title>" }, undefined],
+    [{ kind: "doc", text: "no heading" }, undefined],
+    [{ kind: "doc", text: "```md\n# Code, not a heading\n```\n# Real heading" }, "Real heading"],
+    [{ kind: "doc", text: "####### Not ATX\n#No separator\n# Valid" }, "Valid"],
+    [{ kind: "doc", text: `# ${"x".repeat(100)}` }, "x".repeat(80)],
     [{ title: "   ", kind: "html", text: "<title> \n </title>" }, undefined],
     [{ title: "x".repeat(100) }, "x".repeat(80)],
     [{ kind: "html", text: `<title>${"x".repeat(100)}</title>` }, "x".repeat(80)],
@@ -72,9 +72,9 @@ test("record passes the tool method to the emitter so only generation_start open
       methods.push(method);
     },
   );
-  await associations.record("write", "s", { kind: "markdown" }, result("a"), at);
+  await associations.record("write", "s", { kind: "doc" }, result("a"), at);
   await associations.record("generation_start", "s", { kind: "canvas" }, result("b"), at);
-  await associations.record("get", "s", { kind: "markdown" }, result("c"), at);
+  await associations.record("get", "s", { kind: "doc" }, result("c"), at);
   assert.deepEqual(methods, ["write", "generation_start"]);
 });
 
@@ -86,18 +86,18 @@ const result = (artifactId: string, revisionNumber = 1) => ({
 });
 
 test("flat v1 write replies record the same association as the legacy envelope", () => {
-  const flat = associationFromWrite({ kind: "markdown" }, result("a", 2), at)!;
-  assert.deepEqual(flat, { artifactId: "a", kind: "markdown", revision: "r2", at, action: "updated" });
-  assert.deepEqual(associationFromWrite({ kind: "markdown" }, { structuredContent: result("a", 2) }, at), flat);
+  const flat = associationFromWrite({ kind: "doc" }, result("a", 2), at)!;
+  assert.deepEqual(flat, { artifactId: "a", kind: "doc", revision: "r2", at, action: "updated" });
+  assert.deepEqual(associationFromWrite({ kind: "doc" }, { structuredContent: result("a", 2) }, at), flat);
   assert.equal(associationFromWrite({}, { isError: true, ...result("a") }, at), undefined);
 });
 
 test("kinds propagate from arguments and file extensions, with old associations unchanged", async () => {
   for (const [input, kind] of [
-    [{ kind: "markdown", path: "page.html" }, "markdown"],
+    [{ kind: "doc", path: "page.html" }, "doc"],
     [{ kind: "html" }, "html"],
-    [{ path: "page.MD" }, "markdown"],
-    [{ path: "page.markdown" }, "markdown"],
+    [{ path: "page.MD" }, "doc"],
+    [{ path: "page.markdown" }, "doc"],
     [{ path: "page.txt" }, "html"],
     [{}, undefined],
   ] as const) {

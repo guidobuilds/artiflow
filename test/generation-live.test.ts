@@ -12,19 +12,10 @@ import {
   parseGenerationLiveSnapshot,
   type GenerationLiveSnapshot,
 } from "../apps/dashboard/src/generation-live.ts";
-import { applyOperations } from "../apps/api/src/domain/documents/service.ts";
-import { deliverGenerationDocument } from "../apps/api/src/domain/generation/delivery.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import { startGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
-import type { GenerationResult } from "../apps/api/src/domain/generation/model.ts";
+import { buildGenerationLiveSnapshot, readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
+import { readGeneration, updateGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
 import { NOW, OWNER, createWorld } from "./generation-fakes.ts";
-
-const valueOf = <T>(result: GenerationResult<T>, label: string): T => {
-  assert.equal(result.ok, true, `${label}: ${result.ok ? "" : `${result.kind}/${result.reason}`}`);
-  if (!result.ok) assert.fail("unreachable");
-  return result.value;
-};
 
 const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): GenerationLiveSnapshot => ({
   progressSeq: 2,
@@ -33,7 +24,7 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
     sessionId: "session-1",
     artifactId: "artifact-1",
     tabId: "main",
-    kind: "markdown",
+    kind: "doc",
     title: "Informe",
     status: "active",
     activity: "working",
@@ -47,7 +38,7 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
     closedAt: null,
   },
   shareable: {
-    kind: "markdown",
+    kind: "doc",
     formatVersion: 1,
     text: "# Informe\n\n> [!pending] Intro\n",
     blocks: [
@@ -66,72 +57,7 @@ const markdownSnapshot = (overrides: Partial<GenerationLiveSnapshot> = {}): Gene
   ...overrides,
 });
 
-test("readGenerationLiveSnapshot returns only confirmed shareable content and public session fields", async () => {
-  const world = createWorld();
-  const started = valueOf(
-    await startGeneration(world.ports, {
-      ownerId: OWNER,
-      idempotencyKey: "live-builder",
-      kind: "markdown",
-      title: "Live",
-      outline: [{ label: "A" }, { label: "B" }],
-    }),
-    "start",
-  );
-  const [a, b] = started.reservations;
-  assert.ok(a && b);
-  const human = await applyOperations({
-    store: world.ports.documents,
-    artifactStore: world.ports.artifactStore,
-    artifactId: started.artifactId,
-    authorKind: "person",
-    authorId: OWNER,
-    baseSeq: 0,
-    idempotencyKey: "live-human-private",
-    ops: [{ op: "append_blocks", text: "PRIVADO HUMANO A" }],
-    now: NOW,
-  });
-  assert.equal(human.ok, true);
-  const delivered = await deliverGenerationDocument(
-    { store: world.store, documents: world.ports.documents, artifactStore: world.ports.artifactStore },
-    {
-      artifactId: started.artifactId,
-      tabId: "main",
-      ownerId: OWNER,
-      authorKind: "agent",
-      authorId: OWNER,
-      baseSeq: 1,
-      idempotencyKey: "live-deliver-b",
-      ops: [{ op: "replace_block", blockId: b.id, markdown: "Contenido B compartido" }],
-      generation: { sessionId: started.sessionId },
-    },
-  );
-  assert.equal("ok" in delivered && delivered.ok, true);
-  const live = valueOf(
-    await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
-      artifactOwnerId: OWNER,
-      artifactId: started.artifactId,
-      tabId: "main",
-    }),
-    "live snapshot",
-  );
-  assert.equal(live.progressSeq, 1);
-  assert.equal(live.shareableSeq, 1);
-  assert.equal(live.generation?.status, "active");
-  assert.equal(live.shareable?.kind, "markdown");
-  if (live.shareable === null || live.shareable.kind !== "markdown") assert.fail("expected markdown shareable");
-  assert.equal(live.shareable.text.includes("Contenido B compartido"), true);
-  assert.equal(live.shareable.text.includes("PRIVADO HUMANO A"), false);
-  assert.equal(live.shareable.text.includes("> [!pending] A"), true);
-  assert.equal(live.generation !== null && "draftSeq" in live.generation, false);
-  assert.equal(live.generation !== null && "publishedSeq" in live.generation, false);
-  assert.equal(JSON.stringify(live).includes("PRIVADO HUMANO A"), false);
-  const draft = await world.ports.documents.readDraft(started.artifactId, "main");
-  assert.ok(draft);
-  assert.equal((draft.state as { text: string }).text.includes("PRIVADO HUMANO A"), true);
-});
-
-test("parseGenerationLiveSnapshot validates markdown and canvas snapshots and rejects private or malformed shapes", () => {
+test("parseGenerationLiveSnapshot validates doc and canvas snapshots and rejects private or malformed shapes", () => {
   const valid = parseGenerationLiveSnapshot(markdownSnapshot());
   assert.equal(valid.ok, true);
   const canvas = markdownSnapshot({
@@ -153,7 +79,7 @@ test("parseGenerationLiveSnapshot validates markdown and canvas snapshots and re
   assert.equal(
     parseGenerationLiveSnapshot({
       ...markdownSnapshot(),
-      shareable: { kind: "markdown", formatVersion: 1, text: 3, blocks: [] },
+      shareable: { kind: "doc", formatVersion: 1, text: 3, blocks: [] },
     }).ok,
     false,
   );
@@ -339,7 +265,7 @@ test("parseGenerationLiveSnapshot accepts an announcement-only snapshot and reje
   assert.equal(idless.ok, false, "an announcement needs an id");
   const shareableWithNoSession = parseGenerationLiveSnapshot({
     ...announcementSnapshot(),
-    shareable: { kind: "markdown", formatVersion: 1, text: "# A", blocks: [] },
+    shareable: { kind: "doc", formatVersion: 1, text: "# A", blocks: [] },
   });
   assert.equal(shareableWithNoSession.ok, false, "an announcement-only snapshot carries no shareable");
   const sessionWithAnnouncement = parseGenerationLiveSnapshot({
@@ -366,4 +292,84 @@ test("GenerationLiveTracker accepts an announcement appearing and clearing at th
   assert.equal(duplicate.duplicate, true);
   const cleared = tracker.accept(idle);
   assert.deepEqual([cleared.accepted, cleared.duplicate], [true, false]);
+});
+
+test("generation live refuses malformed shareables and obsolete-kind sessions without throwing", async () => {
+  const world = createWorld();
+  const sessionOf = (id: string, formatVersion: number) => ({
+    id,
+    artifactId: `artifact-${id}`,
+    ownerId: OWNER,
+    tabId: "main",
+    kind: "doc" as const,
+    title: "V2 generation",
+    status: "active" as const,
+    activity: "working" as const,
+    currentIntent: null,
+    reservations: [],
+    progressSeq: 1,
+    shareableSeq: 1,
+    shareable: {
+      formatVersion,
+      doc: {
+        type: "doc",
+        attrs: { schemaVersion: 1 },
+        content: [{ type: "paragraph", attrs: { nodeId: "bad" }, content: [] }],
+      },
+    } as never,
+    lastActivityAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+    closedAt: null,
+  });
+  world.store.sessions.set("v2", sessionOf("v2", 2));
+  world.store.sessions.set("v3", sessionOf("v3", 3));
+  world.store.sessions.set("obsolete", {
+    ...sessionOf("obsolete", 2),
+    kind: "markdown" as never,
+    shareable: { formatVersion: 2, text: "# Documento v2", blocks: [] } as never,
+  });
+
+  const v2 = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+    artifactOwnerId: OWNER,
+    artifactId: "artifact-v2",
+    tabId: "main",
+  });
+  assert.equal(v2.ok, false);
+  if (!v2.ok) assert.deepEqual([v2.kind, v2.reason], ["error", "generation_shareable_unavailable"]);
+  const unknown = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+    artifactOwnerId: OWNER,
+    artifactId: "artifact-v3",
+    tabId: "main",
+  });
+  assert.equal(unknown.ok, false);
+  if (!unknown.ok) assert.deepEqual([unknown.kind, unknown.reason], ["error", "generation_shareable_unavailable"]);
+  assert.equal(JSON.stringify(v2).includes("# Documento v2"), false);
+  assert.equal(JSON.stringify(unknown).includes("# Documento v2"), false);
+  const obsoleteSession = world.store.sessions.get("obsolete");
+  assert.ok(obsoleteSession);
+  const obsoleteSnapshot = buildGenerationLiveSnapshot(obsoleteSession);
+  assert.equal(obsoleteSnapshot.shareable, null, "an obsolete-kind session never crashes the shareable builder");
+  const obsolete = await readGenerationLiveSnapshot(world.ports as GenerationPorts, {
+    artifactOwnerId: OWNER,
+    artifactId: "artifact-obsolete",
+    tabId: "main",
+  });
+  assert.equal(obsolete.ok, false);
+  if (!obsolete.ok) assert.deepEqual([obsolete.kind, obsolete.reason], ["not_found", "generation_not_found"]);
+
+  const read = await readGeneration(world.ports as GenerationPorts, {
+    ownerId: OWNER,
+    target: { artifactId: "artifact-obsolete", tabId: "main" },
+  });
+  assert.equal(read.ok, false);
+  if (!read.ok) assert.deepEqual([read.kind, read.reason], ["not_found", "generation_not_found"]);
+  const cancelled = await updateGeneration(world.ports as GenerationPorts, {
+    ownerId: OWNER,
+    target: { artifactId: "artifact-obsolete", tabId: "main" },
+    mutation: { kind: "cancel" },
+  });
+  assert.equal(cancelled.ok, false);
+  if (!cancelled.ok) assert.deepEqual([cancelled.kind, cancelled.reason], ["not_found", "generation_not_found"]);
+  assert.equal(world.store.sessions.get("obsolete")?.status, "active", "the legacy row is never mutated");
 });

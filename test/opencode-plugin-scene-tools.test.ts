@@ -165,7 +165,7 @@ test("a read refusal keeps the frame, cap and kind details the route answered", 
     maxNodes: 200,
     requestedNodes: 201,
   };
-  const wrongKind = { error: "wrong_kind", message: "artifact_is_not_a_canvas", artifactId, kind: "markdown" };
+  const wrongKind = { error: "wrong_kind", message: "artifact_is_not_a_canvas", artifactId, kind: "doc" };
   const { sent, request } = transport([
     () => Response.json(oversized, { status: 413 }),
     () => Response.json(wrongKind, { status: 409 }),

@@ -19,11 +19,11 @@ test("howto without a topic lists every rule topic and the refusal guide", () =>
 });
 
 test("howto answers a known topic with the rules written for this plugin", () => {
-  const reply = answer("documents");
-  assert.equal(reply.id, "documents");
-  assert.match(reply.body, /artiflow_get_markdown/);
-  assert.match(reply.body, /artiflow_edit_lines/);
-  assert.doesNotMatch(reply.body, /\bartifact_get_markdown\b|\bartifact_edit_lines\b/);
+  const reply = answer("structured-docs");
+  assert.equal(reply.id, "structured-docs");
+  assert.match(reply.body, /artiflow_document_read/);
+  assert.match(reply.body, /artiflow_document_apply/);
+  assert.doesNotMatch(reply.body, /\bdocument_read\b|\bdocument_apply\b/);
 });
 
 test("howto says which tools this plugin does not serve", () => {
@@ -43,7 +43,7 @@ test("howto answers the progressive topic with the plugin link policy and never 
   assert.match(progressive, /artiflow_generation_start/);
   assert.match(progressive, /never send outline: \[\]/);
   assert.match(progressive, /giant final batch/i);
-  for (const topic of ["workflow", "documents", "scenes", "artifacts"]) {
+  for (const topic of ["workflow", "structured-docs", "scenes", "artifacts"]) {
     const reply = answer(topic);
     assert.ok(!reply.body.includes(HOWTO_LINK_POLICY.mcp), `${topic} drops the MCP link policy`);
     assert.ok(!reply.body.includes(HOWTO_LINK_POLICY.plugin), `${topic} keeps the policy in progressive only`);

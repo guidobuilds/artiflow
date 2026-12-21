@@ -93,14 +93,22 @@ async function directOutcome(context: CommandContext, target: DirectTarget): Pro
     checks.push({ name: "migrations", status: "skip", detail: "journal not found" });
   } else {
     try {
-      const result = await database?.pool.query<{ count: number }>(
-        "select count(*)::int as count from drizzle.__drizzle_migrations",
-      );
-      const applied = Number(result?.rows[0]?.count ?? 0);
-      if (applied < total) {
-        checks.push({ name: "migrations", status: "fail", detail: `${total - applied} pending` });
+      const { migrationReadiness } = await import("../../adapters/postgres/db/migrations.ts");
+      const readiness = await migrationReadiness(database!.pool);
+      if (!readiness.ordered) {
+        checks.push({ name: "migrations", status: "fail", detail: "journal order is not contiguous" });
+      } else if (readiness.pending.length > 0) {
+        checks.push({
+          name: "migrations",
+          status: "fail",
+          detail: `${readiness.pending.length} pending in order: ${readiness.pending.map((entry) => entry.tag).join(", ")}`,
+        });
       } else {
-        checks.push({ name: "migrations", status: "ok", detail: `${applied} of ${total} applied` });
+        checks.push({
+          name: "migrations",
+          status: "ok",
+          detail: `${readiness.applied} of ${readiness.total} applied`,
+        });
       }
     } catch {
       checks.push({ name: "migrations", status: "fail", detail: "the migrations table is missing" });

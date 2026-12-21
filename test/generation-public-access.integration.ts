@@ -14,12 +14,12 @@ import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ok, type StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
-import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
+import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { applyOperationsAndFreeze } from "../apps/api/src/domain/documents/service.ts";
+import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { accessPage, NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
@@ -100,7 +100,6 @@ let databaseName = "";
 let namespacePrefix = "";
 let owner: Owner;
 let canvas: Seeded;
-let documentArtifact: Seeded;
 let baselineCanvasSeeded = false;
 
 const read = async (path: string, init: RequestInit = {}): Promise<Reply> => {
@@ -232,24 +231,6 @@ const canvasDraft = async (artifactId: string) => {
   return applied.value;
 };
 
-const documentDraft = async (artifactId: string) => {
-  const applied = await applyOperationsAndFreeze({
-    store: drizzleDocumentStore(database),
-    artifactStore: store,
-    artifactId,
-    authorKind: "person",
-    authorId: owner.userId,
-    baseSeq: 0,
-    idempotencyKey: `genpub-draft-${randomUUID()}`,
-    ops: [{ op: "replace_document", text: `# Borrador\n\n${DRAFT_TEXT}\n` }],
-    now: new Date(),
-  });
-  assert.equal(applied.ok, true, "the document draft applied");
-  if (!applied.ok) assert.fail("unreachable");
-  assert.equal(applied.value.publish, "pending", "a single operation stays below the freeze threshold");
-  return applied.value;
-};
-
 before(async () => {
   if (!ENV_READY) return;
   config = loadConfig(process.env);
@@ -292,11 +273,6 @@ before(async () => {
     bytes: bytesOf(canonicalScene(publishedScene())),
     title: "Canvas public generation",
     kind: "canvas",
-  });
-  documentArtifact = await seedArtifact({
-    bytes: bytesOf(`# Plan\n\n${PUBLISHED_TEXT}\n`),
-    title: "Document public generation",
-    kind: "markdown",
   });
   baselineCanvasSeeded = true;
 });
@@ -473,38 +449,6 @@ test(
     assert.equal(newContent.status, 200);
     const newBody = newContent.json ?? {};
     assert.equal(newBody.access, "view", "the successor content stays a viewer grant");
-  },
-);
-
-test(
-  "a public markdown link serves the published text and never the pending draft",
-  { skip: SKIP, timeout: 60_000 },
-  async () => {
-    if (!baselineCanvasSeeded) assert.fail("the fixtures did seed");
-    const draft = await documentDraft(documentArtifact.artifactId);
-    assert.equal(draft.publishedSeq, 0, "the document draft stays unpublished");
-    const link = await createLink(documentArtifact.artifactId);
-    const page = await publicPage(link.token);
-    assert.equal(page.status, 200);
-    assert.equal(page.text.includes(PUBLISHED_TEXT), true, "the page delivers the published document text");
-    assert.equal(page.text.includes(DRAFT_TEXT), false, "the page never delivers the draft text");
-    const meta = await publicMeta(link.token);
-    const metaBody = meta.json ?? {};
-    assert.deepEqual(
-      [metaBody.kind, metaBody.revisionNumber, metaBody.sha256],
-      ["markdown", 1, documentArtifact.sha256],
-    );
-    const content = await publishedContent(link.token);
-    assert.deepEqual(
-      [content.status, content.json],
-      [409, { error: "wrong_kind" }],
-      "a non-scene link gets no published content delivery",
-    );
-    const revoked = await mutate("DELETE", `/api/artifacts/${documentArtifact.artifactId}/links/${link.id}`);
-    assert.equal(revoked.status, 200);
-    const after = await publicPage(link.token);
-    assert.deepEqual([after.status, after.text], [404, LINK_PAGE]);
-    assert.equal(after.text.includes(PUBLISHED_TEXT), false, "revocation stops the published document delivery");
   },
 );
 

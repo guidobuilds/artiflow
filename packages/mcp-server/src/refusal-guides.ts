@@ -111,13 +111,13 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "wrong_kind",
     meaning: "The artifact's kind does not take this tool.",
-    when: "A document tool met a Page or a Design, a scene tool met a markdown document, or a creation named a kind its write mode cannot serve.",
+    when: "A tool met an artifact of another kind, or a creation named a kind its write mode cannot serve.",
     fix: "Use the tool family that kind owns, or create the artifact with the kind this work needs.",
   },
   {
     code: "not_valid_utf8_markdown",
-    meaning: "The stored bytes cannot be a markdown document.",
-    when: "The decoded bytes of a markdown artifact are not valid UTF-8.",
+    meaning: "The stored bytes are not valid UTF-8.",
+    when: "The decoded bytes are not valid UTF-8.",
     fix: "Read it with artifact_get and treat the bytes as opaque; do not patch it as a document.",
   },
   {
@@ -135,8 +135,8 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "expectation_mismatch",
     meaning: "An expect guard did not match the live lines.",
-    when: "artifact_edit_lines expected bytes at a line that the document no longer holds.",
-    fix: "Read those lines with artifact_get_markdown and rebuild the operation on what it answers.",
+    when: "A guarded operation expected content the document no longer holds.",
+    fix: "Read the current document with document_read and rebuild the operation on what it answers.",
   },
   {
     code: "invalid_operation",
@@ -375,7 +375,7 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "unsupported_anchor_kind",
     meaning: "This artifact kind does not accept that anchor kind.",
-    when: "A comment used an anchor the kind does not address: a markdown document takes text-range or block, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
+    when: "A comment used an anchor the kind does not address: a Doc takes doc, a Page takes element or page-point, a Design takes board-point, artboard-point or interior-point, and a deck takes slide-point or artboard-point for an HTML slide.",
     fix: "Send the anchor kinds this artifact kind accepts, and the fields the one you picked requires.",
   },
   {
@@ -383,6 +383,24 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     meaning: "The quoted text no longer matches the source it points at.",
     when: "quotedText was not found at the anchor the comment names.",
     fix: "Read the source again and quote the text exactly as it now reads.",
+  },
+  {
+    code: "invalid_anchor",
+    meaning: "The anchor fields are malformed or do not fit the target they name.",
+    when: "A comment anchor has missing or invalid fields, names the wrong node kind or tab for its targetKind, or carries an image region outside the image.",
+    fix: "Read the target with document_read, copy its nodeId and text, and build the anchor shape the comments topic requires.",
+  },
+  {
+    code: "no_current_revision",
+    meaning: "The addressed document has no draft or revision to anchor against.",
+    when: "A Docs comment names a tab without a current draft, or a root needs a current revision and none exists.",
+    fix: "Open the document tab first or read the artifact to confirm it still exists, then place the anchor on the live draft.",
+  },
+  {
+    code: "unknown_mention",
+    meaning: "A mentioned account is not an active member of this instance.",
+    when: "A comment body or explicit mentionIds names a user id that does not exist, is inactive or is banned.",
+    fix: "Mention only an active account id, or remove the mention token and post the comment without it.",
   },
   {
     code: "comment_not_found",
@@ -465,8 +483,8 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
     code: "generation_kind_mismatch",
     meaning: "The delivery tool does not match the session kind.",
-    when: "document_apply met a canvas session, or scene_apply met a markdown session.",
-    fix: "Use document_apply with replace_block for a markdown session, or scene_apply with add_frame for a canvas session.",
+    when: "document_apply met a canvas session, or scene_apply met a Doc session.",
+    fix: "Use document_apply with replace_markdown or replace_node for a Doc session, or scene_apply with add_frame for a canvas session.",
   },
   {
     code: "generation_not_active",
@@ -508,8 +526,74 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
     code: "edit_not_announced",
     meaning:
       "A later phase will require announcing an edit before its batch lands, so the person sees the agent presence inside the artifact first.",
-    when: "Reserved for the phase that turns edit announcements into a requirement; in v1 a write without an announcement still applies and only answers the notice edit_unannounced.",
+    when: "A write arrived without a prior edit announcement; it still applies and only answers the notice edit_unannounced.",
     fix: "Call artifact_edit_announce with the target you are about to change, then resend the same batch while that announcement is active.",
+  },
+  {
+    code: "version_mismatch",
+    meaning: "This tool expects another document format version.",
+    when: "A Docs tool met a stored draft or revision whose formatVersion is not 2.",
+    fix: "Use document_read and document_apply with a format 2 Doc; legacy data is not converted or read through these tools. Nothing was changed.",
+  },
+  {
+    code: "unsupported_document_version",
+    meaning: "The stored document declares a format version this build does not know.",
+    when: "A draft, revision or operation envelope carries formatVersion outside 1 and 2, or an unknown operation schema.",
+    fix: "Do not rewrite or downgrade the content: report the artifactId, tabId and formatVersion from the refusal to the person.",
+  },
+  {
+    code: "doc_invalid",
+    meaning: "The Docs tree failed validation, so the call wrote nothing.",
+    when: "A node, attribute, mark or operation would leave an invalid Doc state; pointer and nodeId name the spot.",
+    fix: "Read the current nodes with document_read, rebuild the operation with the shape it reports and resend the whole corrected call.",
+  },
+  {
+    code: "block_protected",
+    meaning: "The write touches a block a person protected from agent edits.",
+    when: "An agent operation changes a protected node, its subtree, its container or a structural table change around it; nodeId, tabId and pointer name the target.",
+    fix: "Do not retry or edit around the protection: ask the person to unprotect the block or choose another spot.",
+  },
+  {
+    code: "node_not_found",
+    meaning: "The Docs nodeId or path does not exist in this tab.",
+    when: "document_read or document_apply addresses a node the current draft no longer holds.",
+    fix: "Read document_read for the tab and use the nodeId and guard it answers; rebuild the batch from current content.",
+  },
+  {
+    code: "guard_mismatch",
+    meaning: "A Docs subtree guard no longer matches the live node.",
+    when: "document_apply carried a guard from an older read and the node changed since then.",
+    fix: "Read document_read again, copy the fresh guard and rebuild only your change against the current node.",
+  },
+  {
+    code: "duplicate_node_id",
+    meaning: "A nodeId already exists elsewhere in the artifact.",
+    when: "An insert, copy or markdown conversion reused an n_ id already held by another node or tab.",
+    fix: "Generate fresh n_ ids with 32 lowercase hex characters for new nodes and resend the batch.",
+  },
+  {
+    code: "unknown_section",
+    meaning: "No heading matches the section selector.",
+    when: "document_read section names a heading title or nodeId the tab does not hold; headings lists what exists.",
+    fix: "Pick a title or nodeId from headings, or read with outline mode first and resend the read.",
+  },
+  {
+    code: "markdown_empty",
+    meaning: "A Markdown edit converted to no blocks.",
+    when: "insert_markdown or replace_markdown received whitespace or Markdown that produces no node.",
+    fix: "Send non-empty Markdown that represents the blocks you want, or use delete_node to remove a node.",
+  },
+  {
+    code: "doc_write_transport_required",
+    meaning: "Docs writes need an authorized room transport, and this instance has none configured.",
+    when: "document_apply ran without the injected authorized transport that serializes writers per room.",
+    fix: "Do not write through another path: report that Docs writes are not enabled on this instance yet and nothing was changed.",
+  },
+  {
+    code: "doc_backend_unavailable",
+    meaning: "This instance did not wire the Docs read backend.",
+    when: "document_read was called on an artifact tool server built without the Docs read port.",
+    fix: "Report that Docs reads are unavailable on this deployment; no argument changes that.",
   },
   {
     code: "unknown_topic",

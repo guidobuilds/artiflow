@@ -18,7 +18,7 @@ const READER = {
 const RESOURCE = `${ORIGIN}/mcp`;
 const MCP_ENDPOINT = `${BASE}/mcp`;
 const SCOPES = "artifacts:write artifacts:read";
-const RUNTIME = path.resolve(".runtime");
+const RUNTIME = path.resolve(process.env.ARTIFLOW_E2E_RUNTIME ?? ".runtime");
 const SEED = path.join(RUNTIME, "e2e-seed.json");
 const CANVAS_ARTBOARD_HTML = (heading, body) =>
   `<!doctype html><html style="width:1280px;height:800px"><head><meta charset="utf-8"></head><body style="margin:0;width:1280px;height:800px;font:16px/1.5 system-ui"><h1 id="hero">${heading}</h1><p>${body}</p></body></html>`;
@@ -83,13 +83,19 @@ async function createArtifact(cookie, kind) {
   return response.json();
 }
 
-async function saveDocument(cookie, id, text, seq) {
-  const response = await request(`/api/artifacts/${id}/document`, {
-    method: "PUT",
+async function createDoc(cookie, title, filename, text) {
+  const response = await request("/api/artifacts/import", {
+    method: "POST",
     headers: mutation(cookie),
-    body: JSON.stringify({ text, expectedSeq: seq }),
+    body: JSON.stringify({ filename, title, text }),
   });
-  if (!response.ok) throw new Error(`save failed: ${response.status} ${await response.text()}`);
+  if (!response.ok) throw new Error(`import doc failed: ${response.status} ${await response.text()}`);
+  return response.json();
+}
+
+async function documentState(cookie, id) {
+  const response = await request(`/api/artifacts/${id}/document`, { headers: { cookie } });
+  if (!response.ok) throw new Error(`document read failed: ${response.status} ${await response.text()}`);
   return response.json();
 }
 
@@ -100,12 +106,6 @@ async function saveScene(cookie, id, scene, seq) {
     body: JSON.stringify({ scene, expectedSeq: seq, requestId: randomUUID() }),
   });
   if (!response.ok) throw new Error(`scene save failed: ${response.status} ${await response.text()}`);
-  return response.json();
-}
-
-async function viewBlocks(cookie, id) {
-  const response = await request(`/api/artifacts/${id}/document-view`, { headers: { cookie } });
-  if (!response.ok) throw new Error(`document-view failed: ${response.status}`);
   return response.json();
 }
 
@@ -252,39 +252,58 @@ async function main() {
   for (const row of rows) if (!seed.artifacts[row.title]) seed.artifacts[row.title] = row.id;
 
   if (!seed.artifacts["Release notes"]) {
-    const doc = await createArtifact(cookie, "markdown");
-    const text = "# Release notes\n\nThe first paragraph seeds an e2e comment.\n";
-    await saveDocument(cookie, doc.artifactId, text, 0);
-    await rename(cookie, doc.artifactId, "Release notes");
-    const blocks = await viewBlocks(cookie, doc.artifactId);
-    const paragraph = blocks.blocks.find((block) => block.kind === "paragraph");
-    if (paragraph === undefined) throw new Error("the seeded document has no paragraph block");
+    const doc = await createDoc(
+      cookie,
+      "Release notes",
+      "release-notes.md",
+      "# Release notes\n\nThe first paragraph seeds an e2e comment.\n",
+    );
+    const read = await documentState(cookie, doc.artifactId);
+    const findParagraph = (node) => {
+      if (typeof node !== "object" || node === null) return null;
+      if (node.type === "paragraph") return node;
+      for (const child of node.content ?? []) {
+        const found = findParagraph(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    const paragraph = findParagraph(read.doc);
+    const nodeId = paragraph?.attrs?.nodeId;
+    if (typeof nodeId !== "string") throw new Error("the seeded document has no paragraph node");
     await addComment(
       cookie,
       doc.artifactId,
-      { kind: "block", blockId: paragraph.id, offset: 0, quotedText: paragraph.text },
+      {
+        kind: "doc",
+        tabId: "main",
+        nodeId,
+        targetKind: "block",
+        quotedText: "The first paragraph seeds an e2e comment.",
+      },
       "Seed thread from the e2e pass",
-      doc.revisionId,
+      read.revisionId ?? doc.revisionId,
     );
     seed.artifacts["Release notes"] = doc.artifactId;
   }
 
   if (!seed.artifacts["Scratch doc"]) {
-    const scratch = await createArtifact(cookie, "markdown");
-    await saveDocument(
+    const scratch = await createDoc(
       cookie,
-      scratch.artifactId,
+      "Scratch doc",
+      "scratch-doc.md",
       "# Scratch doc\n\nA disposable paragraph the collab e2e types over.\n",
-      0,
     );
-    await rename(cookie, scratch.artifactId, "Scratch doc");
     seed.artifacts["Scratch doc"] = scratch.artifactId;
   }
 
   if (!seed.artifacts["Status page"]) {
-    const page = await createArtifact(cookie, "markdown");
-    await saveDocument(cookie, page.artifactId, "# Status page\n\nA markdown document the viewer e2e reads.\n", 0);
-    await rename(cookie, page.artifactId, "Status page");
+    const page = await createDoc(
+      cookie,
+      "Status page",
+      "status-page.md",
+      "# Status page\n\nA structured document the viewer e2e reads.\n",
+    );
     seed.artifacts["Status page"] = page.artifactId;
   }
 

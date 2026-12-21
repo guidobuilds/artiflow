@@ -9,7 +9,7 @@ import { sceneBytes, validateSceneV2, type Scene } from "@artiflow/domain/scene"
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { announcementVisibleTo } from "../apps/api/src/routes/generation-live.ts";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
-import { openDraft, ensureBlocks } from "../apps/api/src/domain/documents/service.ts";
+import { openDraft } from "../apps/api/src/domain/documents/service.ts";
 import {
   announceArtifactEdit,
   clearEditAnnouncement,
@@ -23,7 +23,24 @@ import { createSceneUseCase } from "../apps/api/src/domain/scene/use-case.ts";
 import { createWorld, MemoryAnnouncementStore, NOW, OWNER, OTHER } from "./generation-fakes.ts";
 import { createGenerationWorld, scenePortsOf, seedSceneOf } from "./generation-harness.ts";
 
-const DOC_BYTES = new TextEncoder().encode("# Doc\n\nFirst paragraph.\n\nSecond paragraph.\n");
+const NODE_A = "n_00000000000000000000000000000001";
+const NODE_B = "n_00000000000000000000000000000002";
+const NODE_C = "n_00000000000000000000000000000003";
+const DOC_BYTES = new TextEncoder().encode(
+  JSON.stringify({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        { type: "heading", attrs: { nodeId: NODE_A, level: 1 }, content: [{ type: "text", text: "Doc" }] },
+        { type: "paragraph", attrs: { nodeId: NODE_B }, content: [{ type: "text", text: "First paragraph." }] },
+        { type: "paragraph", attrs: { nodeId: NODE_C }, content: [{ type: "text", text: "Second paragraph." }] },
+      ],
+    },
+  }),
+);
 const CAPS = { maxArtifactBytes: 16_777_216, maxChunkBytes: 1_048_576, maxCommentBody: 2000, maxCommentQuote: 500 };
 
 const valueOf = <T>(result: { ok: true; value: T } | { ok: false; reason: string }, label: string): T => {
@@ -38,7 +55,7 @@ const createMarkdownArtifact = async (world: ReturnType<typeof createWorld>): Pr
     ownerId: OWNER,
     artifactId,
     title: "Doc",
-    kind: "markdown",
+    kind: "doc",
     bytes: DOC_BYTES,
   });
   assert.equal(created.ok, true);
@@ -48,7 +65,7 @@ const createMarkdownArtifact = async (world: ReturnType<typeof createWorld>): Pr
     artifactId,
     now: NOW,
   });
-  assert.equal(opened.ok, true);
+  assert.equal(opened.ok, true, opened.ok ? "" : `${opened.kind}/${opened.reason}`);
   return artifactId;
 };
 
@@ -71,7 +88,7 @@ const createCanvasArtifact = async (world: ReturnType<typeof createWorld>): Prom
     artifactId,
     now: NOW,
   });
-  assert.equal(opened.ok, true);
+  assert.equal(opened.ok, true, opened.ok ? "" : `${opened.kind}/${opened.reason}`);
   return artifactId;
 };
 
@@ -97,25 +114,20 @@ const liveOf = async (
 test("an edit announcement on an existing document serves the live snapshot with no session, expires in thirty seconds and a newer one replaces it", async () => {
   const world = createWorld();
   const artifactId = await createMarkdownArtifact(world);
-  const ledger = await ensureBlocks({ store: world.ports.documents, artifactId, tabId: "main" });
-  assert.equal(ledger.ok, true);
-  if (!ledger.ok) return;
-  const blocks = ledger.value.filter((row) => row.deletedAt === null);
-  const firstBlock = blocks[0];
-  const secondBlock = blocks[1];
-  assert.ok(firstBlock && secondBlock);
+  const firstBlock = { blockId: NODE_B };
+  const secondBlock = { blockId: NODE_C };
 
   const announced = valueOf(
     await announceArtifactEdit(editPortsOf(world), {
       ownerId: OWNER,
       artifactId,
-      kind: "markdown",
+      kind: "doc",
       target: { kind: "replace-block", blockId: secondBlock.blockId },
     }),
     "announce replace-block",
   );
   assert.match(announced.announcementId, /^ann_[0-9a-f]+$/);
-  assert.equal(announced.kind, "markdown");
+  assert.equal(announced.kind, "doc");
   assert.equal(announced.tabId, "main");
   assert.deepEqual(announced.target, { kind: "replace-block", blockId: secondBlock.blockId });
   assert.equal(announced.expiresAt.getTime() - announced.createdAt.getTime(), EDIT_ANNOUNCEMENT_TTL_MS);
@@ -137,7 +149,7 @@ test("an edit announcement on an existing document serves the live snapshot with
     await announceArtifactEdit(editPortsOf(world), {
       ownerId: OWNER,
       artifactId,
-      kind: "markdown",
+      kind: "doc",
       target: { kind: "insert-block", afterBlockId: firstBlock.blockId },
     }),
     "renew announcement",
@@ -164,7 +176,7 @@ test("an edit announcement validates kind compatibility and target ids with type
     ownerId: OWNER,
     artifactId: canvasId,
     kind: "canvas",
-    target: { kind: "replace-block", blockId: "b_12345678" },
+    target: { kind: "replace-block", blockId: NODE_A },
   });
   assert.equal(wrongKindBlock.ok, false);
   if (!wrongKindBlock.ok) {
@@ -175,7 +187,7 @@ test("an edit announcement validates kind compatibility and target ids with type
   const wrongKindFrame = await announceArtifactEdit(editPortsOf(world), {
     ownerId: OWNER,
     artifactId: documentId,
-    kind: "markdown",
+    kind: "doc",
     target: { kind: "edit-frame", frameId: "f1" },
   });
   assert.equal(wrongKindFrame.ok, false);
@@ -187,7 +199,7 @@ test("an edit announcement validates kind compatibility and target ids with type
   const badBlockFormat = await announceArtifactEdit(editPortsOf(world), {
     ownerId: OWNER,
     artifactId: documentId,
-    kind: "markdown",
+    kind: "doc",
     target: { kind: "replace-block", blockId: "not-a-block" },
   });
   assert.equal(badBlockFormat.ok, false);
@@ -196,8 +208,8 @@ test("an edit announcement validates kind compatibility and target ids with type
   const unknownBlock = await announceArtifactEdit(editPortsOf(world), {
     ownerId: OWNER,
     artifactId: documentId,
-    kind: "markdown",
-    target: { kind: "replace-block", blockId: "b_deadbeef" },
+    kind: "doc",
+    target: { kind: "replace-block", blockId: "n_deadbeefdeadbeefdeadbeefdeadbeef" },
   });
   assert.equal(unknownBlock.ok, false);
   if (!unknownBlock.ok) {
@@ -263,7 +275,7 @@ test("an announcement coexists with a progressive session snapshot and clears on
     await startGeneration(world.ports, {
       ownerId: OWNER,
       idempotencyKey: "announce-with-session",
-      kind: "markdown",
+      kind: "doc",
       title: "Live",
       outline: [{ label: "A" }],
     }),
@@ -275,14 +287,14 @@ test("an announcement coexists with a progressive session snapshot and clears on
     await announceArtifactEdit(editPortsOf(world), {
       ownerId: OWNER,
       artifactId: started.artifactId,
-      kind: "markdown",
+      kind: "doc",
       target: { kind: "replace-block", blockId: reservation.id },
     }),
     "announce during session",
   );
   const live = valueOf(await liveOf(world, started.artifactId, { includeAnnouncement: true }), "live with session");
   assert.equal(live.generation?.sessionId, started.sessionId);
-  assert.equal(live.shareable?.kind, "markdown");
+  assert.equal(live.shareable?.kind, "doc");
   assert.equal(live.announcement?.announcementId, announced.announcementId);
   const publicView = valueOf(await liveOf(world, started.artifactId, { includeAnnouncement: false }), "public live");
   assert.equal(publicView.announcement, null);
@@ -445,8 +457,8 @@ test("the artifact_edit_announce MCP tool relays the announcement, refuses a wro
           announcementId: "ann_abc123",
           artifactId: input.artifactId,
           tabId: input.tabId ?? "main",
-          kind: "markdown" as const,
-          target: { kind: "replace-block" as const, blockId: "b_12345678" },
+          kind: "doc" as const,
+          target: { kind: "replace-block" as const, blockId: NODE_A },
           createdAt: NOW.toISOString(),
           expiresAt: new Date(NOW.getTime() + EDIT_ANNOUNCEMENT_TTL_MS).toISOString(),
         },
@@ -457,22 +469,22 @@ test("the artifact_edit_announce MCP tool relays the announcement, refuses a wro
   const { call } = await connectTools(backend);
   const answered = await call("artifact_edit_announce", {
     artifactId: "artifact-1",
-    target: { kind: "replace-block", blockId: "b_12345678" },
+    target: { kind: "replace-block", blockId: NODE_A },
   });
   assert.equal(answered.isError ?? false, false);
   const body = payloadOf(answered);
   assert.equal(body.announcementId, "ann_abc123");
-  assert.equal(body.kind, "markdown");
+  assert.equal(body.kind, "doc");
   assert.equal(body.expiresAt, new Date(NOW.getTime() + EDIT_ANNOUNCEMENT_TTL_MS).toISOString());
   assert.deepEqual(calls[0], {
     ownerId: "user-1",
     artifactId: "artifact-1",
-    target: { kind: "replace-block", blockId: "b_12345678" },
+    target: { kind: "replace-block", blockId: NODE_A },
   });
 
   const refused = await call("artifact_edit_announce", {
     artifactId: "wrong-kind",
-    target: { kind: "replace-block", blockId: "b_12345678" },
+    target: { kind: "replace-block", blockId: NODE_A },
   });
   assert.equal(refused.isError, true);
   const refusalBody = payloadOf(refused);
@@ -482,7 +494,7 @@ test("the artifact_edit_announce MCP tool relays the announcement, refuses a wro
   const readOnly = await connectTools(backend, ["artifacts:read"]);
   const denied = await readOnly.call("artifact_edit_announce", {
     artifactId: "artifact-1",
-    target: { kind: "replace-block", blockId: "b_12345678" },
+    target: { kind: "replace-block", blockId: NODE_A },
   });
   assert.equal(denied.isError, true);
   assert.equal(payloadOf(denied).error, "insufficient_scope");
@@ -497,7 +509,7 @@ test("the artifact_edit_announce MCP tool refuses unavailable when the backend c
   const { call } = await connectTools(backend);
   const refused = await call("artifact_edit_announce", {
     artifactId: "artifact-1",
-    target: { kind: "replace-block", blockId: "b_12345678" },
+    target: { kind: "replace-block", blockId: NODE_A },
   });
   assert.equal(refused.isError, true);
   assert.equal(payloadOf(refused).error, "unavailable");

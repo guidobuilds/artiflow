@@ -16,11 +16,32 @@ import {
 
 import { MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "@artiflow/contracts/comments";
 import { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND } from "@artiflow/domain/kinds";
+import { DOC_LIMITS } from "@artiflow/domain/doc";
+import {
+  DOC_SUGGESTION_CATEGORIES,
+  DOC_SUGGESTION_INTERVENTION_MAX_CHARS,
+  DOC_SUGGESTION_STATUSES,
+  DOC_SUGGESTION_SURFACES,
+  DOC_SUGGESTION_VERDICTS,
+} from "@artiflow/domain/doc-suggestions";
 import { DEFAULT_SHARE_ROLE, SHARE_ROLES } from "@artiflow/contracts/shares";
+import {
+  DOC_NOTIFICATION_ACTOR_KINDS,
+  DOC_NOTIFICATION_INTERVENTION_KEY_MAX_CHARS,
+  DOC_NOTIFICATION_KINDS,
+  DOC_NOTIFICATION_SURFACES,
+  DOC_NOTIFICATION_TARGET_KEYS,
+} from "@artiflow/domain/doc-notifications";
 import {
   DOCUMENT_AUTHOR_KINDS,
   DOCUMENT_FORMAT_VERSION,
-  DOCUMENT_SUGGESTION_STATUSES,
+  DOCUMENT_CONTEXT_MAX_CHARS,
+  DOCUMENT_PROTECTION_ACTIONS,
+  DOCUMENT_REQUEST_KEY_MAX_CHARS,
+  DOCUMENT_SURFACES,
+  DOCUMENT_VERSION_ACTIONS,
+  DOCUMENT_VERSION_KINDS,
+  DOCUMENT_VERSION_NAME_MAX_CHARS,
 } from "../../../domain/documents/constants.ts";
 import { user } from "./schema.ts";
 
@@ -32,7 +53,17 @@ export const STAGING_TTL_MINUTES = 60;
 export const DOCUMENT_OPERATION_RESULTS = ["applied", "rejected"] as const;
 
 export { ARTIFACT_KINDS, DEFAULT_ARTIFACT_KIND };
-export { DOCUMENT_FORMAT_VERSION, DOCUMENT_AUTHOR_KINDS, DOCUMENT_SUGGESTION_STATUSES };
+export {
+  DOCUMENT_FORMAT_VERSION,
+  DOCUMENT_AUTHOR_KINDS,
+  DOCUMENT_CONTEXT_MAX_CHARS,
+  DOCUMENT_PROTECTION_ACTIONS,
+  DOCUMENT_REQUEST_KEY_MAX_CHARS,
+  DOCUMENT_SURFACES,
+  DOCUMENT_VERSION_ACTIONS,
+  DOCUMENT_VERSION_KINDS,
+  DOCUMENT_VERSION_NAME_MAX_CHARS,
+};
 export { SHARE_ROLES, DEFAULT_SHARE_ROLE };
 
 const date = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -62,7 +93,10 @@ export const artifacts = pgTable(
   (table) => [
     index("artifacts_ownerId_idx").on(table.ownerId),
     check("artifacts_observedSizeBytes_cap_check", atMost("observedSizeBytes", MAX_ARTIFACT_BYTES)),
-    check("artifacts_kind_check", sql`${sql.identifier("kind")} in ('html', 'markdown', 'canvas', 'deck')`),
+    check(
+      "artifacts_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw([...ARTIFACT_KINDS, "markdown"].map((kind) => `'${kind}'`).join(", "))})`,
+    ),
     check("artifacts_publishedSeq_check", sql`${sql.identifier("publishedSeq")} >= 0`),
   ],
 );
@@ -91,6 +125,7 @@ export const artifactRevisions = pgTable(
     check("artifactRevisions_sizeBytes_cap_check", atMost("sizeBytes", MAX_ARTIFACT_BYTES)),
     check("artifactRevisions_sha256_hex_check", hexSha256("sha256")),
     check("artifactRevisions_formatVersion_check", sql`${sql.identifier("formatVersion")} >= 1`),
+    check("artifactRevisions_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
     check(
       "artifactRevisions_seqRange_check",
       sql`${sql.identifier("seqFrom")} >= 0 and ${sql.identifier("seqTo")} >= ${sql.identifier("seqFrom")}`,
@@ -220,7 +255,18 @@ export const artifactComments = pgTable(
     tabId: text("tabId"),
     revisionId: text("revisionId").references((): AnyPgColumn => artifactRevisions.id, { onDelete: "set null" }),
     resolvedBy: text("resolvedBy").references(() => user.id, { onDelete: "set null" }),
+    assigneeId: text("assigneeId").references(() => user.id, { onDelete: "set null" }),
     body: text("body").notNull(),
+    mentions: jsonb("mentions")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    reactions: jsonb("reactions")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    readBy: jsonb("readBy")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    editedAt: date("editedAt"),
     resolvedAt: date("resolvedAt"),
     createdAt: date("createdAt").notNull().defaultNow(),
     updatedAt: date("updatedAt").notNull().defaultNow(),
@@ -240,7 +286,7 @@ export const artifactComments = pgTable(
     ),
     check(
       "artifactComments_anchor_kind_check",
-      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('text-range', 'block', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point')`,
+      sql`${sql.identifier("anchor")} is null or ${sql.identifier("anchor")} ->> 'kind' in ('doc', 'element', 'page-point', 'board-point', 'slide-point', 'artboard-point', 'interior-point', 'text-range', 'block')`,
     ),
     check(
       "artifactComments_body_cap_check",
@@ -249,6 +295,13 @@ export const artifactComments = pgTable(
     check(
       "artifactComments_quote_cap_check",
       sql`${sql.identifier("anchor")} is null or char_length(${sql.identifier("anchor")} ->> 'quotedText') <= ${sql.raw(String(MAX_COMMENT_QUOTE))}`,
+    ),
+    check("artifactComments_mentions_array_check", sql`jsonb_typeof(${sql.identifier("mentions")}) = 'array'`),
+    check("artifactComments_reactions_array_check", sql`jsonb_typeof(${sql.identifier("reactions")}) = 'array'`),
+    check("artifactComments_readBy_array_check", sql`jsonb_typeof(${sql.identifier("readBy")}) = 'array'`),
+    check(
+      "artifactComments_reply_assignee_check",
+      sql`${sql.identifier("parentId")} is null or ${sql.identifier("assigneeId")} is null`,
     ),
   ],
 );
@@ -261,18 +314,32 @@ export const artifactPublicLinks = pgTable(
       .notNull()
       .references(() => artifacts.id, { onDelete: "cascade" }),
     tokenHash: text("tokenHash").notNull(),
+    name: text("name"),
     revokedAt: date("revokedAt"),
     rotatedFromId: uuid("rotatedFromId").references((): AnyPgColumn => artifactPublicLinks.id, {
       onDelete: "set null",
     }),
     showComments: boolean("showComments").notNull().default(false),
     pinnedRevisionId: text("pinnedRevisionId").references(() => artifactRevisions.id, { onDelete: "cascade" }),
+    tabs: jsonb("tabs"),
+    pinnedRevisions: jsonb("pinnedRevisions"),
+    pinnedTitle: text("pinnedTitle"),
+    downloads: boolean("downloads").notNull().default(false),
+    showGeneration: boolean("showGeneration").notNull().default(true),
     createdAt: date("createdAt").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("artifactPublicLinks_tokenHash_unique").on(table.tokenHash),
     index("artifactPublicLinks_artifactId_idx").on(table.artifactId),
     check("artifactPublicLinks_tokenHash_hex_check", hexSha256("tokenHash")),
+    check(
+      "artifactPublicLinks_tabs_array_check",
+      sql`${sql.identifier("tabs")} is null or jsonb_typeof(${sql.identifier("tabs")}) = 'array'`,
+    ),
+    check(
+      "artifactPublicLinks_pinnedRevisions_object_check",
+      sql`${sql.identifier("pinnedRevisions")} is null or jsonb_typeof(${sql.identifier("pinnedRevisions")}) = 'object'`,
+    ),
   ],
 );
 
@@ -298,6 +365,46 @@ export const documentTabs = pgTable(
   ],
 );
 
+export const documentTabTrash = pgTable(
+  "documentTabTrash",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull(),
+    name: text("name").notNull(),
+    position: integer("position").notNull(),
+    formatVersion: integer("formatVersion").notNull(),
+    seq: integer("seq").notNull(),
+    state: jsonb("state").notNull(),
+    anchors: jsonb("anchors")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    anchorMap: jsonb("anchorMap")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    protectedNodes: jsonb("protectedNodes")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    deletedAt: date("deletedAt").notNull().defaultNow(),
+    deletedByUserId: text("deletedByUserId").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("documentTabTrash_artifactId_deletedAt_idx").on(table.artifactId, table.deletedAt),
+    check("documentTabTrash_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check("documentTabTrash_position_check", sql`${sql.identifier("position")} >= 0`),
+    check("documentTabTrash_seq_check", sql`${sql.identifier("seq")} >= 0`),
+    check("documentTabTrash_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
+    check("documentTabTrash_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
+    check("documentTabTrash_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
+    check(
+      "documentTabTrash_protectedNodes_array_check",
+      sql`jsonb_typeof(${sql.identifier("protectedNodes")}) = 'array'`,
+    ),
+  ],
+);
+
 export const documentDrafts = pgTable(
   "documentDrafts",
   {
@@ -308,6 +415,18 @@ export const documentDrafts = pgTable(
     seq: integer("seq").notNull().default(0),
     formatVersion: integer("formatVersion").notNull().default(DOCUMENT_FORMAT_VERSION),
     state: jsonb("state").notNull(),
+    anchors: jsonb("anchors")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    anchorMap: jsonb("anchorMap")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    protectedNodes: jsonb("protectedNodes")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    provenance: jsonb("provenance")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     updatedByUserId: text("updatedByUserId").references(() => user.id, { onDelete: "set null" }),
     updatedAt: date("updatedAt").notNull().defaultNow(),
   },
@@ -315,6 +434,18 @@ export const documentDrafts = pgTable(
     primaryKey({ columns: [table.artifactId, table.tabId] }),
     check("documentDrafts_seq_check", sql`${sql.identifier("seq")} >= 0`),
     check("documentDrafts_formatVersion_check", sql`${sql.identifier("formatVersion")} >= 1`),
+    check("documentDrafts_formatVersion_allowlist_check", sql`${sql.identifier("formatVersion")} in (1, 2)`),
+    check(
+      "documentDrafts_kind_doc_check",
+      sql`(((${sql.identifier("state")} ->> 'kind') is null) and (${sql.identifier("formatVersion")} = 1 or (${sql.identifier("formatVersion")} = 2 and ${sql.identifier("state")} ? 'scene'))) or (coalesce(${sql.identifier("state")} ->> 'kind', '') = 'doc' and ${sql.identifier("formatVersion")} = 2 and ${sql.identifier("state")} ? 'doc')`,
+    ),
+    check("documentDrafts_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
+    check("documentDrafts_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
+    check(
+      "documentDrafts_protectedNodes_array_check",
+      sql`jsonb_typeof(${sql.identifier("protectedNodes")}) = 'array'`,
+    ),
+    check("documentDrafts_provenance_object_check", sql`jsonb_typeof(${sql.identifier("provenance")}) = 'object'`),
   ],
 );
 
@@ -334,6 +465,10 @@ export const documentOperations = pgTable(
     payloadDigest: text("payloadDigest"),
     result: text("result").notNull(),
     idempotencyKey: text("idempotencyKey").notNull(),
+    surface: text("surface"),
+    transactionId: text("transactionId"),
+    sessionId: text("sessionId"),
+    incarnation: text("incarnation"),
     createdAt: date("createdAt").notNull().defaultNow(),
   },
   (table) => [
@@ -345,94 +480,336 @@ export const documentOperations = pgTable(
     check("documentOperations_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
     check("documentOperations_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
     check("documentOperations_result_check", sql`${sql.identifier("result")} in ('applied', 'rejected')`),
+    check(
+      "documentOperations_ops_log_check",
+      sql`jsonb_typeof(${sql.identifier("ops")}) = 'array' or (jsonb_typeof(${sql.identifier("ops")}) = 'object' and coalesce(${sql.identifier("ops")} ->> 'opFormat', '') = 'doc' and coalesce(${sql.identifier("ops")} ->> 'schemaVersion', '') = '1' and coalesce(jsonb_typeof(${sql.identifier("ops")} -> 'ops'), '') = 'array')`,
+    ),
+    check(
+      "documentOperations_doc_provenance_check",
+      sql`not (jsonb_typeof(${sql.identifier("ops")}) = 'object' and coalesce(${sql.identifier("ops")} ->> 'opFormat', '') = 'doc') or (${sql.identifier("surface")} is not null and ${sql.identifier("transactionId")} is not null and ${sql.identifier("sessionId")} is not null and ${sql.identifier("incarnation")} is not null and ${sql.identifier("payloadDigest")} is not null)`,
+    ),
+    check(
+      "documentOperations_surface_check",
+      sql`${sql.identifier("surface")} is null or ${sql.identifier("surface")} in (${sql.raw(DOCUMENT_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentOperations_transactionId_check",
+      sql`${sql.identifier("transactionId")} is null or (char_length(${sql.identifier("transactionId")}) >= 1 and char_length(${sql.identifier("transactionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))})`,
+    ),
+    check(
+      "documentOperations_sessionId_check",
+      sql`${sql.identifier("sessionId")} is null or (char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))})`,
+    ),
+    check(
+      "documentOperations_incarnation_check",
+      sql`${sql.identifier("incarnation")} is null or (char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))})`,
+    ),
   ],
 );
 
-export const documentBlocks = pgTable(
-  "documentBlocks",
+export const documentRequests = pgTable(
+  "documentRequests",
   {
+    requestKey: text("requestKey").primaryKey(),
     artifactId: text("artifactId")
       .notNull()
       .references(() => artifacts.id, { onDelete: "cascade" }),
-    tabId: text("tabId").notNull().default("main"),
-    blockId: text("blockId").notNull(),
-    kind: text("kind").notNull(),
-    ordinal: integer("ordinal").notNull(),
-    line: integer("line").notNull(),
-    endLine: integer("endLine").notNull(),
-    hash: text("hash").notNull(),
-    seq: integer("seq").notNull(),
-    rev: integer("rev").notNull(),
-    meta: jsonb("meta"),
-    deletedAt: date("deletedAt"),
+    requestDigest: text("requestDigest").notNull(),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    transactionIds: jsonb("transactionIds").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
   },
   (table) => [
-    primaryKey({ columns: [table.artifactId, table.tabId, table.blockId] }),
-    index("documentBlocks_artifactId_tabId_line_idx").on(table.artifactId, table.tabId, table.line),
-    check("documentBlocks_blockId_check", sql`${sql.identifier("blockId")} ~ '^b_[0-9a-f]{8}$'`),
-    check("documentBlocks_hash_check", sql`${sql.identifier("hash")} ~ '^[0-9a-f]{16}$'`),
-    check("documentBlocks_line_check", sql`${sql.identifier("line")} >= 1`),
-    check("documentBlocks_endLine_check", sql`${sql.identifier("endLine")} >= ${sql.identifier("line")}`),
-    check("documentBlocks_ordinal_check", sql`${sql.identifier("ordinal")} >= 0`),
-    check("documentBlocks_seq_check", sql`${sql.identifier("seq")} >= 0`),
-    check("documentBlocks_rev_check", sql`${sql.identifier("rev")} >= 0`),
+    index("documentRequests_artifactId_idx").on(table.artifactId),
+    check(
+      "documentRequests_requestKey_check",
+      sql`char_length(${sql.identifier("requestKey")}) >= 1 and char_length(${sql.identifier("requestKey")}) <= ${sql.raw(String(DOCUMENT_REQUEST_KEY_MAX_CHARS))}`,
+    ),
+    check("documentRequests_requestDigest_hex_check", hexSha256("requestDigest")),
+    check("documentRequests_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentRequests_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOCUMENT_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentRequests_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentRequests_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentRequests_transactionIds_array_check",
+      sql`jsonb_typeof(${sql.identifier("transactionIds")}) = 'array'`,
+    ),
+    check("documentRequests_result_object_check", sql`jsonb_typeof(${sql.identifier("result")}) = 'object'`),
   ],
 );
 
-export const documentSuggestions = pgTable(
-  "documentSuggestions",
+export const documentVersions = pgTable(
+  "documentVersions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    versionId: uuid("versionId").notNull(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    action: text("action").notNull(),
+    name: text("name"),
+    tabId: text("tabId").notNull(),
+    seq: integer("seq").notNull(),
+    state: jsonb("state").notNull(),
+    anchors: jsonb("anchors")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    anchorMap: jsonb("anchorMap")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    restoredFromVersionId: text("restoredFromVersionId"),
+    createdAt: date("createdAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("documentVersions_versionId_tabId_unique").on(table.versionId, table.tabId),
+    index("documentVersions_artifactId_createdAt_idx").on(table.artifactId, table.createdAt),
+    check(
+      "documentVersions_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(DOCUMENT_VERSION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "documentVersions_action_check",
+      sql`${sql.identifier("action")} in (${sql.raw(DOCUMENT_VERSION_ACTIONS.map((action) => `'${action}'`).join(", "))})`,
+    ),
+    check(
+      "documentVersions_name_check",
+      sql`(${sql.identifier("kind")} = 'named' and ${sql.identifier("action")} = 'named' and ${sql.identifier("name")} is not null and char_length(${sql.identifier("name")}) >= 1 and char_length(${sql.identifier("name")}) <= ${sql.raw(String(DOCUMENT_VERSION_NAME_MAX_CHARS))}) or (${sql.identifier("kind")} = 'automatic' and ${sql.identifier("action")} in ('edit', 'restore') and ${sql.identifier("name")} is null)`,
+    ),
+    check("documentVersions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check("documentVersions_seq_check", sql`${sql.identifier("seq")} >= 0`),
+    check(
+      "documentVersions_state_doc_check",
+      sql`jsonb_typeof(${sql.identifier("state")}) = 'object' and coalesce(${sql.identifier("state")} ->> 'kind', '') = 'doc' and coalesce(${sql.identifier("state")} ->> 'formatVersion', '') = '2'`,
+    ),
+    check("documentVersions_anchors_array_check", sql`jsonb_typeof(${sql.identifier("anchors")}) = 'array'`),
+    check("documentVersions_anchorMap_object_check", sql`jsonb_typeof(${sql.identifier("anchorMap")}) = 'object'`),
+    check("documentVersions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentVersions_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOCUMENT_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentVersions_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentVersions_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentVersions_restoredFrom_check",
+      sql`${sql.identifier("restoredFromVersionId")} is null or char_length(${sql.identifier("restoredFromVersionId")}) <= 128`,
+    ),
+  ],
+);
+
+export const documentProtectionEvents = pgTable(
+  "documentProtectionEvents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    tabId: text("tabId").notNull(),
+    nodeId: text("nodeId").notNull(),
+    action: text("action").notNull(),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("documentProtectionEvents_artifactId_createdAt_idx").on(table.artifactId, table.createdAt),
+    check("documentProtectionEvents_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
+    check("documentProtectionEvents_nodeId_check", sql`${sql.identifier("nodeId")} ~ '^n_[0-9a-f]{32}$'`),
+    check(
+      "documentProtectionEvents_action_check",
+      sql`${sql.identifier("action")} in (${sql.raw(DOCUMENT_PROTECTION_ACTIONS.map((action) => `'${action}'`).join(", "))})`,
+    ),
+    check("documentProtectionEvents_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentProtectionEvents_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOCUMENT_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentProtectionEvents_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentProtectionEvents_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+  ],
+);
+
+export const documentReviewSuggestions = pgTable(
+  "documentReviewSuggestions",
   {
     id: text("id").primaryKey(),
     artifactId: text("artifactId")
       .notNull()
       .references(() => artifacts.id, { onDelete: "cascade" }),
     tabId: text("tabId").notNull().default("main"),
-    baseSeq: integer("baseSeq").notNull(),
-    baseRev: integer("baseRev").notNull(),
-    authorKind: text("authorKind").notNull(),
+    status: text("status").notNull().default("open"),
     authorId: text("authorId").notNull(),
-    status: text("status").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    baseSeq: integer("baseSeq").notNull(),
+    baseDigest: text("baseDigest").notNull(),
+    category: text("category").notNull(),
+    intervention: text("intervention"),
+    members: jsonb("members").notNull(),
+    operations: jsonb("operations").notNull(),
+    original: jsonb("original").notNull(),
+    proposed: jsonb("proposed").notNull(),
+    sectionNodeId: text("sectionNodeId"),
+    anchorNodeId: text("anchorNodeId"),
     asOf: text("asOf").notNull(),
     createdAt: date("createdAt").notNull().defaultNow(),
     decidedAt: date("decidedAt"),
     decidedBy: text("decidedBy"),
+    decidedKind: text("decidedKind"),
+    decidedSurface: text("decidedSurface"),
+    decidedSessionId: text("decidedSessionId"),
+    decidedIncarnation: text("decidedIncarnation"),
   },
   (table) => [
-    index("documentSuggestions_artifactId_tabId_status_idx").on(table.artifactId, table.tabId, table.status),
-    check("documentSuggestions_id_check", sql`${sql.identifier("id")} ~ '^sg_[0-9a-z]{12}$'`),
-    check("documentSuggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
-    check("documentSuggestions_baseRev_check", sql`${sql.identifier("baseRev")} >= 0`),
-    check("documentSuggestions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    index("documentReviewSuggestions_artifactId_tabId_status_idx").on(table.artifactId, table.tabId, table.status),
+    check("documentReviewSuggestions_id_check", sql`${sql.identifier("id")} ~ '^sgv_[0-9a-z]{12}$'`),
+    check("documentReviewSuggestions_tabId_check", sql`${sql.identifier("tabId")} ~ '^[a-z0-9][a-z0-9_-]{0,31}$'`),
     check(
-      "documentSuggestions_status_check",
-      sql`${sql.identifier("status")} in ('open', 'accepted', 'rejected', 'withdrawn')`,
+      "documentReviewSuggestions_status_check",
+      sql`${sql.identifier("status")} in (${sql.raw(DOC_SUGGESTION_STATUSES.map((value) => `'${value}'`).join(", "))})`,
     ),
-    check("documentSuggestions_asOf_check", hexSha256("asOf")),
+    check("documentReviewSuggestions_authorKind_check", sql`${sql.identifier("authorKind")} in ('person', 'agent')`),
+    check(
+      "documentReviewSuggestions_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOC_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentReviewSuggestions_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentReviewSuggestions_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check("documentReviewSuggestions_baseSeq_check", sql`${sql.identifier("baseSeq")} >= 0`),
+    check("documentReviewSuggestions_baseDigest_hex_check", hexSha256("baseDigest")),
+    check("documentReviewSuggestions_asOf_hex_check", hexSha256("asOf")),
+    check(
+      "documentReviewSuggestions_category_check",
+      sql`${sql.identifier("category")} in (${sql.raw(DOC_SUGGESTION_CATEGORIES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentReviewSuggestions_intervention_check",
+      sql`${sql.identifier("intervention")} is null or (char_length(${sql.identifier("intervention")}) >= 1 and char_length(${sql.identifier("intervention")}) <= ${sql.raw(String(DOC_SUGGESTION_INTERVENTION_MAX_CHARS))})`,
+    ),
+    check("documentReviewSuggestions_members_array_check", sql`jsonb_typeof(${sql.identifier("members")}) = 'array'`),
+    check(
+      "documentReviewSuggestions_operations_array_check",
+      sql`jsonb_typeof(${sql.identifier("operations")}) = 'array' and jsonb_array_length(${sql.identifier("operations")}) >= 1 and jsonb_array_length(${sql.identifier("operations")}) <= ${sql.raw(String(DOC_LIMITS.maxOpsPerBatch))}`,
+    ),
+    check("documentReviewSuggestions_original_array_check", sql`jsonb_typeof(${sql.identifier("original")}) = 'array'`),
+    check("documentReviewSuggestions_proposed_array_check", sql`jsonb_typeof(${sql.identifier("proposed")}) = 'array'`),
+    check(
+      "documentReviewSuggestions_sectionNodeId_check",
+      sql`${sql.identifier("sectionNodeId")} is null or ${sql.identifier("sectionNodeId")} ~ '^n_[0-9a-f]{32}$'`,
+    ),
+    check(
+      "documentReviewSuggestions_anchorNodeId_check",
+      sql`${sql.identifier("anchorNodeId")} is null or ${sql.identifier("anchorNodeId")} ~ '^n_[0-9a-f]{32}$'`,
+    ),
+    check(
+      "documentReviewSuggestions_decision_check",
+      sql`(${sql.identifier("status")} = 'open' and ${sql.identifier("decidedAt")} is null and ${sql.identifier("decidedBy")} is null and ${sql.identifier("decidedKind")} is null and ${sql.identifier("decidedSurface")} is null and ${sql.identifier("decidedSessionId")} is null and ${sql.identifier("decidedIncarnation")} is null) or (${sql.identifier("status")} in ('accepted', 'rejected', 'withdrawn') and ${sql.identifier("decidedAt")} is not null and ${sql.identifier("decidedBy")} is not null and char_length(${sql.identifier("decidedBy")}) >= 1 and char_length(${sql.identifier("decidedBy")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))} and ${sql.identifier("decidedKind")} in ('person', 'agent') and ${sql.identifier("decidedSurface")} in (${sql.raw(DOC_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))}) and ${sql.identifier("decidedSessionId")} is not null and ${sql.identifier("decidedIncarnation")} is not null)`,
+    ),
   ],
 );
 
-export const documentSuggestionOps = pgTable(
-  "documentSuggestionOps",
+export const documentReviewSuggestionRequests = pgTable(
+  "documentReviewSuggestionRequests",
   {
-    suggestionId: text("suggestionId")
+    requestKey: text("requestKey").primaryKey(),
+    artifactId: text("artifactId")
       .notNull()
-      .references(() => documentSuggestions.id, { onDelete: "cascade" }),
-    opIndex: integer("opIndex").notNull(),
-    blockId: text("blockId").notNull(),
-    ifHash: text("ifHash").notNull(),
-    op: jsonb("op").notNull(),
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    requestDigest: text("requestDigest").notNull(),
+    verdict: text("verdict").notNull(),
+    suggestionIds: jsonb("suggestionIds").notNull(),
+    authorId: text("authorId").notNull(),
+    authorKind: text("authorKind").notNull(),
+    surface: text("surface").notNull(),
+    sessionId: text("sessionId").notNull(),
+    incarnation: text("incarnation").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: date("createdAt").notNull().defaultNow(),
   },
   (table) => [
-    primaryKey({ columns: [table.suggestionId, table.opIndex] }),
-    check("documentSuggestionOps_opIndex_check", sql`${sql.identifier("opIndex")} >= 0`),
-    check("documentSuggestionOps_blockId_check", sql`${sql.identifier("blockId")} ~ '^b_[0-9a-f]{8}$'`),
-    check("documentSuggestionOps_ifHash_check", sql`${sql.identifier("ifHash")} ~ '^[0-9a-f]{16}$'`),
+    index("documentReviewSuggestionRequests_artifactId_idx").on(table.artifactId),
+    check(
+      "documentReviewSuggestionRequests_requestKey_check",
+      sql`char_length(${sql.identifier("requestKey")}) >= 1 and char_length(${sql.identifier("requestKey")}) <= ${sql.raw(String(DOCUMENT_REQUEST_KEY_MAX_CHARS))}`,
+    ),
+    check("documentReviewSuggestionRequests_requestDigest_hex_check", hexSha256("requestDigest")),
+    check(
+      "documentReviewSuggestionRequests_verdict_check",
+      sql`${sql.identifier("verdict")} in (${sql.raw(DOC_SUGGESTION_VERDICTS.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentReviewSuggestionRequests_suggestionIds_array_check",
+      sql`jsonb_typeof(${sql.identifier("suggestionIds")}) = 'array'`,
+    ),
+    check(
+      "documentReviewSuggestionRequests_authorKind_check",
+      sql`${sql.identifier("authorKind")} in ('person', 'agent')`,
+    ),
+    check(
+      "documentReviewSuggestionRequests_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOC_SUGGESTION_SURFACES.map((value) => `'${value}'`).join(", "))})`,
+    ),
+    check(
+      "documentReviewSuggestionRequests_sessionId_check",
+      sql`char_length(${sql.identifier("sessionId")}) >= 1 and char_length(${sql.identifier("sessionId")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentReviewSuggestionRequests_incarnation_check",
+      sql`char_length(${sql.identifier("incarnation")}) >= 1 and char_length(${sql.identifier("incarnation")}) <= ${sql.raw(String(DOCUMENT_CONTEXT_MAX_CHARS))}`,
+    ),
+    check(
+      "documentReviewSuggestionRequests_result_object_check",
+      sql`jsonb_typeof(${sql.identifier("result")}) = 'object'`,
+    ),
   ],
 );
 
 export const GENERATION_SESSION_STATUSES = ["active", "completed", "cancelled", "failed"] as const;
 export const GENERATION_SESSION_ACTIVITIES = ["working", "idle"] as const;
-export const GENERATION_SESSION_KINDS = ["markdown", "canvas"] as const;
+export const GENERATION_SESSION_KINDS = ["doc", "canvas"] as const;
 export const GENERATION_REQUEST_OPERATIONS = ["start", "update"] as const;
 export const MAX_GENERATION_IDEMPOTENCY_KEY_CHARS = 200;
 
@@ -606,6 +983,55 @@ export const artifactEditAnnouncements = pgTable(
   ],
 );
 
+export const documentNotifications = pgTable(
+  "documentNotifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recipientId: ownerRef("recipientId"),
+    artifactId: text("artifactId")
+      .notNull()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    surface: text("surface").notNull(),
+    actorId: text("actorId").references(() => user.id, { onDelete: "set null" }),
+    actorKind: text("actorKind").notNull(),
+    interventionKey: text("interventionKey").notNull(),
+    dedupeKey: text("dedupeKey").notNull(),
+    target: jsonb("target")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: date("createdAt").notNull().defaultNow(),
+    readAt: date("readAt"),
+  },
+  (table) => [
+    uniqueIndex("documentNotifications_recipientId_dedupeKey_unique").on(table.recipientId, table.dedupeKey),
+    index("documentNotifications_recipientId_createdAt_idx").on(table.recipientId, table.createdAt),
+    index("documentNotifications_artifactId_idx").on(table.artifactId),
+    check(
+      "documentNotifications_kind_check",
+      sql`${sql.identifier("kind")} in (${sql.raw(DOC_NOTIFICATION_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "documentNotifications_surface_check",
+      sql`${sql.identifier("surface")} in (${sql.raw(DOC_NOTIFICATION_SURFACES.map((surface) => `'${surface}'`).join(", "))})`,
+    ),
+    check(
+      "documentNotifications_actorKind_check",
+      sql`${sql.identifier("actorKind")} in (${sql.raw(DOC_NOTIFICATION_ACTOR_KINDS.map((kind) => `'${kind}'`).join(", "))})`,
+    ),
+    check(
+      "documentNotifications_interventionKey_check",
+      sql`char_length(${sql.identifier("interventionKey")}) >= 1 and char_length(${sql.identifier("interventionKey")}) <= ${sql.raw(String(DOC_NOTIFICATION_INTERVENTION_KEY_MAX_CHARS))}`,
+    ),
+    check("documentNotifications_dedupeKey_hex_check", hexSha256("dedupeKey")),
+    check("documentNotifications_target_object_check", sql`jsonb_typeof(${sql.identifier("target")}) = 'object'`),
+    check(
+      "documentNotifications_target_ids_check",
+      sql`${sql.identifier("target")} ${sql.raw(DOC_NOTIFICATION_TARGET_KEYS.map((key) => `- '${key}'`).join(" "))} = '{}'::jsonb`,
+    ),
+  ],
+);
+
 export const artifactSchema = {
   artifacts,
   artifactRevisions,
@@ -618,10 +1044,14 @@ export const artifactSchema = {
   artifactComments,
   documentOperations,
   documentTabs,
+  documentTabTrash,
   documentDrafts,
-  documentBlocks,
-  documentSuggestions,
-  documentSuggestionOps,
+  documentRequests,
+  documentVersions,
+  documentProtectionEvents,
+  documentReviewSuggestions,
+  documentReviewSuggestionRequests,
+  documentNotifications,
   generationSessions,
   generationRequestKeys,
   generationBatches,

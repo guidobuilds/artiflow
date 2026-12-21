@@ -71,7 +71,7 @@ test("one helper names the surface each kind opens, so every opener agrees", () 
     ARTIFACT_KINDS.map((kind) => [kind, openSurfaceOf(kind)]),
     [
       ["html", "view"],
-      ["markdown", "editor"],
+      ["doc", "editor"],
       ["canvas", "canvas"],
       ["deck", "deck"],
     ],
@@ -79,7 +79,7 @@ test("one helper names the surface each kind opens, so every opener agrees", () 
   );
   assert.equal(openSurfaceHref("canvas", DESIGN), `/canvas/${DESIGN}`);
   assert.equal(openSurfaceHref("deck", DESIGN), `/deck/${DESIGN}`);
-  assert.equal(openSurfaceHref("markdown", PAGE), `/edit/${PAGE}`);
+  assert.equal(openSurfaceHref("doc", PAGE), `/edit/${PAGE}`);
   assert.equal(openSurfaceHref("html", PAGE), `/view/${PAGE}`);
   assert.equal(openSurfaceHref("unknown", PAGE), null, "unknown has no in-app surface");
   assert.equal(ownArtifactOpenHref("deck", DESIGN), `/deck/${DESIGN}`);
@@ -131,7 +131,7 @@ test("the library lists the caller's own rows and only shared rows someone grant
 test("creating from an example opens the canvas for a Design and the viewer for a Page", () => {
   assert.equal(ownArtifactOpenHref("canvas", DESIGN), `/canvas/${DESIGN}`);
   assert.equal(ownArtifactOpenHref("html", PAGE), `/view/${PAGE}`);
-  assert.equal(ownArtifactOpenHref("markdown", PAGE), `/edit/${PAGE}`);
+  assert.equal(ownArtifactOpenHref("doc", PAGE), `/edit/${PAGE}`);
   const dialog = source(`${SRC}/ExampleDialog.tsx`);
   assert.match(dialog, /exampleCatalog\(\)/);
   assert.match(dialog, /createExampleArtifact\(chosen\)/);

@@ -49,10 +49,15 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
     "/api/artifacts/11111111-1111-4111-8111-111111111111/document",
     "/api/artifacts/11111111-1111-4111-8111-111111111111/revisions",
     "/api/artifacts/11111111-1111-4111-8111-111111111111/comments",
+    "/api/artifacts/11111111-1111-4111-8111-111111111111/comments/participants",
   ]) {
     assert.equal(requiredScope("GET", path), "artifacts:read", path);
   }
-  assert.equal(requiredScope("PUT", "/api/artifacts/11111111-1111-4111-8111-111111111111/document"), "artifacts:write");
+  assert.equal(
+    requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/document/apply"),
+    "artifacts:write",
+  );
+  assert.equal(requiredScope("PUT", "/api/artifacts/11111111-1111-4111-8111-111111111111/document"), null);
   assert.equal(
     requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/revisions/r1/restore"),
     "artifacts:write",
@@ -67,9 +72,20 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
     "comments:write",
   );
   assert.equal(
+    requiredScope("PATCH", "/api/artifacts/11111111-1111-4111-8111-111111111111/comments/c1"),
+    "comments:write",
+  );
+  assert.equal(
     requiredScope("DELETE", "/api/artifacts/11111111-1111-4111-8111-111111111111/comments/c1"),
     "comments:write",
   );
+  for (const action of ["assign", "reactions", "read", "relink"]) {
+    assert.equal(
+      requiredScope("POST", `/api/artifacts/11111111-1111-4111-8111-111111111111/comments/c1/${action}`),
+      "comments:write",
+      action,
+    );
+  }
   assert.equal(requiredScope("GET", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares"), "shares:manage");
   assert.equal(requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/shares"), "shares:manage");
   assert.equal(
@@ -107,6 +123,29 @@ test("the scope table maps every phase-1 read to artifacts:read and nothing else
   assert.equal(requiredScope("HEAD", "/api/artifacts/11111111-1111-4111-8111-111111111111/scene/apply"), null);
   assert.equal(requiredScope("PUT", "/api/artifacts/11111111-1111-4111-8111-111111111111/scene/read"), null);
   assert.equal(requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/scene/outline"), null);
+  assert.equal(
+    requiredScope(
+      "POST",
+      "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/sgv_26be9bc4bbc1/decide",
+    ),
+    "artifacts:write",
+    "the suggestion id path parameter is replaced by exact()",
+  );
+  assert.equal(
+    requiredScope(
+      "GET",
+      "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/sgv_26be9bc4bbc1/decide",
+    ),
+    null,
+  );
+  assert.equal(
+    requiredScope("POST", "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/decide"),
+    "artifacts:write",
+  );
+  assert.equal(
+    requiredScope("GET", "/api/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions"),
+    "artifacts:read",
+  );
 });
 
 test("the scene tools live behind the bearer surface and not on the cookie one", async () => {
@@ -152,6 +191,17 @@ test("unmapped methods and paths are 405 before credentials; orchestrated writes
     new Request("http://127.0.0.1:5173/api/v1/artifacts/11111111-1111-4111-8111-111111111111", { method: "DELETE" }),
   );
   assert.equal(unauthenticated.status, 401, "a real write rule reaches the verifier for its challenge");
+  const suggestionDecide = await app.fetch(
+    new Request(
+      "http://127.0.0.1:5173/api/v1/artifacts/11111111-1111-4111-8111-111111111111/document/suggestions/sgv_26be9bc4bbc1/decide",
+      { method: "POST" },
+    ),
+  );
+  assert.equal(
+    suggestionDecide.status,
+    401,
+    "the suggestion id decide path is scoped and reaches the bearer verifier instead of answering 405",
+  );
   for (const path of [
     "/api/v1/artifacts/11111111-1111-4111-8111-111111111111/scene/outline",
     "/api/v1/artifacts/11111111-1111-4111-8111-111111111111/scene/read",
@@ -185,7 +235,7 @@ test("the v1 write schemas accept every kind the plugin can create; byte updates
     );
   }
   assert.equal(
-    v1ArtifactUpdateRequestSchema.safeParse({ text: "x", kind: "markdown", expectedRevisionId: "r" }).success,
+    v1ArtifactUpdateRequestSchema.safeParse({ text: "x", kind: "doc", expectedRevisionId: "r" }).success,
     false,
     "markdown keeps its document route",
   );

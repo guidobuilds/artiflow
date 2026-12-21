@@ -41,19 +41,19 @@ the next revision, so two writers cannot both replace the same head.
 `artifactRevisions` is the history. A revision is immutable: no code updates a row after it is inserted,
 and restoring an old version inserts the old bytes as a new row.
 
-| Column             | Meaning                                                                       |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `id`               | The revision ID, a canonical lowercase UUID.                                  |
-| `artifactId`       | The artifact this revision belongs to.                                        |
-| `tabId`            | The document tab, defaulting to `main`. A Design and a Deck use the main tab. |
-| `revision`         | The revision number within the artifact and tab.                              |
-| `formatVersion`    | The content format version, starting at `DOCUMENT_FORMAT_VERSION`.            |
-| `seqFrom`, `seqTo` | The operation sequence range a frozen snapshot covers.                        |
-| `sizeBytes`        | The stored byte count, capped at `MAX_ARTIFACT_BYTES`.                        |
-| `sha256`           | Lowercase hex SHA-256 of the bytes. A check constraint enforces the shape.    |
-| `storageKey`       | The object key in storage.                                                    |
-| `blockIndex`       | The block index for a Markdown document, or the scene index for a scene.      |
-| `createdAt`        | When the revision was inserted.                                               |
+| Column             | Meaning                                                                        |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `id`               | The revision ID, a canonical lowercase UUID.                                   |
+| `artifactId`       | The artifact this revision belongs to.                                         |
+| `tabId`            | The document tab, defaulting to `main`. A Design and a Deck use the main tab.  |
+| `revision`         | The revision number within the artifact and tab.                               |
+| `formatVersion`    | The content format version: 2 for structured Docs (`DOCUMENT_FORMAT_VERSION`). |
+| `seqFrom`, `seqTo` | The operation sequence range a frozen snapshot covers.                         |
+| `sizeBytes`        | The stored byte count, capped at `MAX_ARTIFACT_BYTES`.                         |
+| `sha256`           | Lowercase hex SHA-256 of the bytes. A check constraint enforces the shape.     |
+| `storageKey`       | The object key in storage.                                                     |
+| `blockIndex`       | The block index for a Markdown document, or the scene index for a scene.       |
+| `createdAt`        | When the revision was inserted.                                                |
 
 A unique index on `(artifactId, tabId, revision)` keeps one row per number. `revisionHistory` in
 `apps/api/src/domain/revisions.ts` reads the newest rows for one tab and caps the list at

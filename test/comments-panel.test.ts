@@ -30,12 +30,10 @@ const server = await createServer({
 let panelModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 let fieldModule: Record<string, unknown>;
-let menuModule: Record<string, unknown>;
 try {
   panelModule = await server.ssrLoadModule("/src/components/comments/comments-panel.tsx");
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   fieldModule = await server.ssrLoadModule("/src/components/comments/comment-field.tsx");
-  menuModule = await server.ssrLoadModule("/src/components/editor/selection-menu.tsx");
 } catch (error) {
   await server.close();
   throw error;
@@ -47,7 +45,6 @@ after(async () => {
 
 const CommentsPanel = panelModule.CommentsPanel as ComponentType<Record<string, unknown>>;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
-const SelectionMenu = menuModule.SelectionMenu as ComponentType<Record<string, unknown>>;
 const mountCommentField = fieldModule.mountCommentField as (gate: { mounted: boolean }) => () => void;
 const submitCommentField = fieldModule.submitCommentField as (args: {
   body: string;
@@ -166,59 +163,6 @@ test("the field frees Send and shows the message after a failure, also when moun
   assert.match(fieldSource, /useEffect\(\(\) => mountCommentField\(gate\.current\), \[\]\);/);
   assert.match(fieldSource, /role="alert"/);
   assert.match(fieldSource, /bare && "mx-\[10px\] mb-2"/, "bare field messages clear the box border");
-});
-
-test("the selection menu for someone who can only comment shows only Comment on this", () => {
-  const html = renderToStaticMarkup(
-    createElement(
-      TooltipProvider,
-      null,
-      createElement(SelectionMenu, {
-        editor: {},
-        active: null,
-        canComment: true,
-        canFormat: false,
-        onComment: () => {},
-      }),
-    ),
-  );
-  assert.match(html, /aria-label="Comment on this"/);
-  assert.equal(html.includes('aria-label="Comment"'), false, "the word Comment disappears");
-  for (const label of ["Bold", "Italic", "Strikethrough", "Code", "Link"]) {
-    assert.equal(html.includes(`aria-label="${label}"`), false, `${label} is absent for a commenter`);
-  }
-  assert.equal(html.includes("w-px"), false, "no separator without formatting buttons");
-  const formatting = renderToStaticMarkup(
-    createElement(
-      TooltipProvider,
-      null,
-      createElement(SelectionMenu, {
-        editor: {},
-        active: null,
-        canComment: true,
-        canFormat: true,
-        onComment: () => {},
-      }),
-    ),
-  );
-  assert.match(formatting, /aria-label="Bold"/);
-  assert.match(formatting, /aria-label="Link"/);
-  assert.match(formatting, /aria-label="Comment on this"/);
-  assert.match(formatting, /w-px/, "the separator sits between formatting and Comment");
-  const viewer = renderToStaticMarkup(
-    createElement(
-      TooltipProvider,
-      null,
-      createElement(SelectionMenu, {
-        editor: {},
-        active: null,
-        canComment: false,
-        canFormat: false,
-        onComment: () => {},
-      }),
-    ),
-  );
-  assert.equal(viewer, "", "a viewer does not see the selection menu");
 });
 
 test("the page comment panel reports loading, error, empty and ready", async () => {

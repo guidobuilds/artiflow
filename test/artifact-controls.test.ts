@@ -13,7 +13,7 @@ import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import type { ArtifactKind } from "@artiflow/domain/kinds";
 
 const ROLES: readonly ArtifactAccess[] = ["owner", "editor", "commenter", "reader"];
-const KINDS: readonly ArtifactKind[] = ["markdown", "canvas", "html", "deck"];
+const KINDS: readonly ArtifactKind[] = ["doc", "canvas", "html", "deck"];
 const ENTRIES: readonly ArtifactEntry[] = ["app", "link", "opencode", "mcp"];
 const PHASES: readonly ArtifactPhase[] = ["ready", "loading", "empty", "old-version", "compare"];
 const OUTSIDE: readonly ArtifactEntry[] = ["link", "opencode", "mcp"];
@@ -39,7 +39,7 @@ const canEditRole = (access: ArtifactAccess) => access === "owner" || access ===
 const canCommentRole = (access: ArtifactAccess) => access !== "reader";
 const canEdit = (input: ArtifactControlsInput) => input.entry === "app" && canEditRole(input.access);
 const canComment = (input: ArtifactControlsInput) => input.entry === "app" && canCommentRole(input.access);
-const editableKind = (kind: ArtifactKind) => kind === "markdown" || kind === "canvas";
+const editableKind = (kind: ArtifactKind) => kind === "doc" || kind === "canvas";
 
 const editExpected = (input: ArtifactControlsInput, allowedKind: boolean, allowPlaying: boolean): ControlState => {
   const active = canEdit(input) && allowedKind && (allowPlaying || !input.playing);
@@ -76,7 +76,7 @@ test("menu, history, comments, copyLink, reload, shortcuts and viewVersion are a
 });
 
 test("people is enabled only for markdown inside the app", () => {
-  assertEveryCombo("people", (input) => (input.entry === "app" && input.artifact === "markdown" ? ENABLED : ABSENT));
+  assertEveryCombo("people", (input) => (input.entry === "app" && input.artifact === "doc" ? ENABLED : ABSENT));
 });
 
 test("status is blocked while loading and enabled otherwise", () => {
@@ -119,7 +119,7 @@ test("play is blocked without content and enabled otherwise", () => {
 
 test("export is absent for an in-app canvas and blocked for the other unsupported kinds", () => {
   assertEveryCombo("export", (input) =>
-    input.artifact === "markdown"
+    input.artifact === "doc"
       ? ENABLED
       : input.artifact === "canvas" && input.entry === "app" && !input.playing
         ? ABSENT
@@ -166,14 +166,14 @@ test("suggestions exist inside the app for markdown while not playing", () => {
   for (const playing of [false, true]) {
     assertEveryCombo(
       "suggestions",
-      (input) => (input.entry === "app" && input.artifact === "markdown" && !playing ? ENABLED : ABSENT),
+      (input) => (input.entry === "app" && input.artifact === "doc" && !playing ? ENABLED : ABSENT),
       { playing },
     );
   }
 });
 
 test("decideSuggestion belongs to editable roles for markdown inside the app", () => {
-  assertEveryCombo("decideSuggestion", (input) => (canEdit(input) && input.artifact === "markdown" ? ENABLED : ABSENT));
+  assertEveryCombo("decideSuggestion", (input) => (canEdit(input) && input.artifact === "doc" ? ENABLED : ABSENT));
 });
 
 test("comment follows comment roles, entries and the phase reasons", () => {
@@ -351,7 +351,7 @@ test("width exists only for playing canvas and blocks fixed widths", () => {
 
 test("fullScreen exists while playing and never for markdown", () => {
   for (const playing of [false, true]) {
-    assertEveryCombo("fullScreen", (input) => (playing && input.artifact !== "markdown" ? ENABLED : ABSENT), {
+    assertEveryCombo("fullScreen", (input) => (playing && input.artifact !== "doc" ? ENABLED : ABSENT), {
       playing,
     });
   }

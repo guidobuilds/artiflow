@@ -4,6 +4,7 @@ import ConnectDialog, { onOpenConnect, openConnect } from "../../ConnectDialog.t
 import { useSession } from "../../query/session.ts";
 import { type LibraryFilter } from "../../route-search.ts";
 import { AccountMenu } from "@/components/app/account-menu.tsx";
+import { NotificationsMenu } from "@/components/app/notifications-menu.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { Kbd } from "@/components/ui/kbd.tsx";
 import { Logo } from "@/components/ui/logo.tsx";
@@ -163,6 +164,7 @@ export function AppShell({
             </NavLink>
           ))}
         </nav>
+        <NotificationsMenu />
         {recent ? (
           <section
             aria-labelledby="recent-heading"

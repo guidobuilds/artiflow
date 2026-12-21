@@ -219,7 +219,7 @@ test("the shell draws one header from the cell lists it receives and decides no 
   assert.match(cells, /artifactControlsOf\(\{/, "the cells take their states from the one domain model");
   assert.match(cells, /access: "reader"/, "as the reader of a link");
   assert.match(cells, /entry: "link"/, "entering from a public link");
-  assert.match(cells, /kind === "markdown" \? "Read full screen" : "Play"/, "the two play flavours");
+  assert.match(cells, /kind === "doc" \? "Read full screen" : "Play"/, "the two play flavours");
 });
 
 test("the theme imports only the pure access definitions, and the panel imports only its icons", () => {

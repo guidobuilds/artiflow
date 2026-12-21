@@ -13,6 +13,13 @@ import {
 import * as syncProtocol from "y-protocols/sync";
 import type * as Y from "yjs";
 
+import {
+  DOC_SYNC_MESSAGE_TYPE,
+  DOC_SYNC_PROTOCOL_VERSION,
+  docSyncClientMessageSchema,
+  type DocSyncAck,
+  type DocSyncTitle,
+} from "@artiflow/contracts/document-sync";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
@@ -139,7 +146,35 @@ function send(ws: WebSocket, build: (encoder: encoding.Encoder) => void): void {
   ws.send(encoding.toUint8Array(encoder));
 }
 
-function connectionFor(ws: WebSocket, userId: string): RoomConnection {
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function sendDocAck(ws: WebSocket, ack: DocSyncAck): void {
+  const payload = encoder.encode(JSON.stringify(ack));
+  send(ws, (output) => {
+    encoding.writeVarUint(output, DOC_SYNC_MESSAGE_TYPE);
+    encoding.writeVarUint8Array(output, payload);
+  });
+}
+
+const rejectedSyncAck = (input: {
+  requestKey: string;
+  artifactId: string;
+  tabId: string;
+  kind: string;
+  reason: string;
+}): DocSyncAck => ({
+  type: "ack",
+  protocolVersion: DOC_SYNC_PROTOCOL_VERSION,
+  requestKey: input.requestKey,
+  artifactId: input.artifactId,
+  tabId: input.tabId,
+  status: "rejected",
+  kind: input.kind,
+  reason: input.reason,
+});
+
+function connectionFor(ws: WebSocket, userId: string, artifactId: string): RoomConnection {
   return {
     userId,
     sendUpdate: (update: Uint8Array): void =>
@@ -152,6 +187,19 @@ function connectionFor(ws: WebSocket, userId: string): RoomConnection {
         encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
         encoding.writeVarUint8Array(encoder, update);
       }),
+    sendTitle: (title: string): void => {
+      const message: DocSyncTitle = {
+        type: "title",
+        protocolVersion: DOC_SYNC_PROTOCOL_VERSION,
+        artifactId,
+        title,
+      };
+      const payload = encoder.encode(JSON.stringify(message));
+      send(ws, (output) => {
+        encoding.writeVarUint(output, DOC_SYNC_MESSAGE_TYPE);
+        encoding.writeVarUint8Array(output, payload);
+      });
+    },
   };
 }
 
@@ -188,6 +236,8 @@ async function serveSocket(input: {
   let cleanup: (() => void) | null = null;
   let terminateTimer: ReturnType<typeof setTimeout> | null = null;
   let dispatch: (bytes: Uint8Array) => void = (): void => undefined;
+  let transportIdentity: { sessionId: string; incarnation: string } | null = null;
+  let docTail: Promise<void> = Promise.resolve();
 
   ws.on("message", (data: RawData, isBinary: boolean) => {
     if (closed) return;
@@ -221,7 +271,7 @@ async function serveSocket(input: {
     return;
   }
 
-  const connection = connectionFor(ws, authorization.userId);
+  const connection = connectionFor(ws, authorization.userId, artifactId);
   const joined = await rooms.join({ artifactId, tabId, connection });
   if (!joined.ok) {
     if (!closed) ws.close(COLLAB_CLOSE_NOT_FOUND, joined.reason);
@@ -310,18 +360,70 @@ async function serveSocket(input: {
 
   dispatch = (bytes: Uint8Array): void => {
     if (closed) return;
-    const decoder = decoding.createDecoder(bytes);
-    const encoder = encoding.createEncoder();
+    const input = decoding.createDecoder(bytes);
+    const output = encoding.createEncoder();
     try {
-      const messageType = decoding.readVarUint(decoder);
+      const messageType = decoding.readVarUint(input);
       if (messageType === MESSAGE_SYNC) {
-        encoding.writeVarUint(encoder, MESSAGE_SYNC);
-        syncProtocol.readSyncMessage(decoder, encoder, room.doc, connection);
-        if (encoding.length(encoder) > 1 && ws.readyState === ws.OPEN) ws.send(encoding.toUint8Array(encoder));
+        encoding.writeVarUint(output, MESSAGE_SYNC);
+        syncProtocol.readSyncMessage(input, output, room.doc, connection);
+        if (encoding.length(output) > 1 && ws.readyState === ws.OPEN) ws.send(encoding.toUint8Array(output));
         return;
       }
-      if (messageType === MESSAGE_AWARENESS)
-        applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), connection);
+      if (messageType === MESSAGE_AWARENESS) {
+        applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(input), connection);
+        return;
+      }
+      if (messageType === DOC_SYNC_MESSAGE_TYPE) {
+        const payload = decoder.decode(decoding.readVarUint8Array(input));
+        let raw: unknown;
+        try {
+          raw = JSON.parse(payload) as unknown;
+        } catch {
+          refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
+          return;
+        }
+        const parsed = docSyncClientMessageSchema.safeParse(raw);
+        if (!parsed.success) {
+          refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
+          return;
+        }
+        const message = parsed.data;
+        if (message.type === "hello") {
+          transportIdentity = { sessionId: message.sessionId, incarnation: message.incarnation };
+          return;
+        }
+        const identity = transportIdentity;
+        if (identity === null) {
+          sendDocAck(
+            ws,
+            rejectedSyncAck({
+              requestKey: message.requestKey,
+              artifactId: message.artifactId,
+              tabId: message.tabId,
+              kind: "protocol",
+              reason: "transport_identity_required",
+            }),
+          );
+          return;
+        }
+        const run = async (): Promise<void> => {
+          const ack = await rooms.receiveDocMessage({
+            room,
+            transport: {
+              userId: connection.userId,
+              authorKind: "person",
+              surface: "web",
+              sessionId: identity.sessionId,
+              incarnation: identity.incarnation,
+            },
+            message,
+          });
+          if (ack !== null && !closed) sendDocAck(ws, ack);
+        };
+        docTail = docTail.then(run, run).catch(() => undefined);
+        return;
+      }
     } catch {
       refuse(COLLAB_CLOSE_PROTOCOL, "protocol_error");
     }

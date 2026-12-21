@@ -3,12 +3,17 @@ import MarkdownIt from "markdown-it";
 import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "./kinds.ts";
 import { frameNodesOf, type Scene, type SceneFrames } from "./scene.ts";
 import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
+import {
+  DOC_COMMENT_ANCHOR_KIND,
+  DOC_COMMENT_QUOTE_LIMIT,
+  docCommentTabId,
+  docImageRegionIsValid,
+  type DocCommentAnchor,
+} from "./doc-comments.ts";
 
 const quoteMarkdown = new MarkdownIt({ html: true });
 
 export type CommentAnchor = { startLine: number; startCol: number; endLine: number; endCol: number };
-export type TextRangeAnchor = { kind: "text-range"; quotedText: string } & CommentAnchor;
-export type BlockAnchor = { kind: "block"; blockId: string; offset: number; quotedText: string };
 export type ElementTextRange = { start: number; end: number; quotedText: string };
 export type ElementAnchor = {
   kind: "element";
@@ -41,8 +46,7 @@ export type InteriorPointAnchor = {
   point: { x: number; y: number };
 };
 export type AnyCommentAnchor =
-  | TextRangeAnchor
-  | BlockAnchor
+  | DocCommentAnchor
   | ElementAnchor
   | PagePointAnchor
   | BoardPointAnchor
@@ -60,7 +64,7 @@ const artboardIdentityKeyIsValid = (revisionId: unknown, htmlDigest: unknown): b
     : htmlDigest === undefined && nonEmptyString(revisionId);
 
 export const ANCHOR_KINDS_BY_DOCUMENT: Record<ArtifactKind, readonly CommentAnchorKind[]> = {
-  markdown: anchorsOf("markdown"),
+  doc: anchorsOf("doc"),
   html: anchorsOf("html"),
   canvas: anchorsOf("canvas"),
   deck: anchorsOf("deck"),
@@ -77,13 +81,13 @@ export const isSceneAnchor = (anchor: unknown): anchor is SceneAnchor =>
   SCENE_ANCHOR_KINDS.includes((anchor as { kind: CommentAnchorKind }).kind);
 export const isArtboardAnchor = (anchor: unknown): anchor is ArtboardPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "artboard-point";
-export const isBlockAnchor = (anchor: unknown): anchor is BlockAnchor =>
-  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "block";
 export const INTERIOR_ANCHOR_KINDS: readonly CommentAnchorKind[] = ["interior-point"];
 export const INTERIOR_ANCHOR_DIGEST_PATTERN = /^[0-9a-f]{16}$/;
 export const HIDDEN_INTERIOR_LOCATOR = "(hidden)";
 export const isInteriorAnchor = (anchor: unknown): anchor is InteriorPointAnchor =>
   typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === "interior-point";
+export const isDocAnchor = (anchor: unknown): anchor is DocCommentAnchor =>
+  typeof anchor === "object" && anchor !== null && (anchor as { kind?: unknown }).kind === DOC_COMMENT_ANCHOR_KIND;
 export const redactInteriorAnchor = (anchor: InteriorPointAnchor): InteriorPointAnchor => ({
   ...anchor,
   nodeId: HIDDEN_INTERIOR_LOCATOR,
@@ -237,16 +241,6 @@ const elementRangeIsValid = (value: unknown): boolean => {
 export function anchorShapeIsValid(anchor: unknown): boolean {
   if (!anchor || typeof anchor !== "object") return false;
   const candidate = anchor as AnyCommentAnchor;
-  if (candidate.kind === "text-range")
-    return (
-      [candidate.startLine, candidate.startCol, candidate.endLine, candidate.endCol].every(positiveInteger) &&
-      candidate.endLine >= candidate.startLine &&
-      nonEmptyString(candidate.quotedText)
-    );
-  if (candidate.kind === "block")
-    return (
-      nonEmptyString(candidate.blockId) && nonNegativeInteger(candidate.offset) && nonEmptyString(candidate.quotedText)
-    );
   if (candidate.kind === "element")
     return (
       typeof candidate.selector === "string" &&
@@ -289,20 +283,42 @@ export function anchorShapeIsValid(anchor: unknown): boolean {
       ratio(candidate.point?.x) &&
       ratio(candidate.point?.y)
     );
+  if (candidate.kind === DOC_COMMENT_ANCHOR_KIND) {
+    const anchor = candidate as DocCommentAnchor;
+    if (!docCommentTabId(anchor.tabId)) return false;
+    if (!nonEmptyString(anchor.nodeId) || !/^n_[0-9a-f]{32}$/.test(anchor.nodeId)) return false;
+    if (
+      anchor.targetKind !== "text" &&
+      anchor.targetKind !== "line" &&
+      anchor.targetKind !== "cell" &&
+      anchor.targetKind !== "image" &&
+      anchor.targetKind !== "block"
+    )
+      return false;
+    if (typeof anchor.quotedText !== "string" || Array.from(anchor.quotedText).length > DOC_COMMENT_QUOTE_LIMIT)
+      return false;
+    if (anchor.targetKind === "text")
+      return (
+        nonNegativeInteger(anchor.start) &&
+        nonNegativeInteger(anchor.end) &&
+        anchor.start < anchor.end &&
+        nonEmptyString(anchor.quotedText)
+      );
+    if (anchor.targetKind === "line")
+      return (
+        positiveInteger(anchor.line) &&
+        nonNegativeInteger(anchor.start ?? 0) &&
+        nonNegativeInteger(anchor.end ?? 1) &&
+        (anchor.start ?? 0) < (anchor.end ?? 1) &&
+        nonEmptyString(anchor.quotedText)
+      );
+    if (anchor.targetKind === "image" && anchor.region !== undefined && !docImageRegionIsValid(anchor.region))
+      return false;
+    return true;
+  }
   return false;
 }
 
-export const textRangeAnchorIsCurrent = (source: string, anchor: TextRangeAnchor): boolean =>
-  anchorText(source, anchor) === anchor.quotedText;
-export const blockAnchorIsCurrent = (blockContent: string, anchor: BlockAnchor): boolean =>
-  Number.isSafeInteger(anchor.offset) &&
-  anchor.offset >= 0 &&
-  anchor.offset + anchor.quotedText.length <= blockContent.length &&
-  blockContent.slice(anchor.offset, anchor.offset + anchor.quotedText.length) === anchor.quotedText;
-export const resolveBlockAnchor = (blockContent: string, anchor: BlockAnchor): CommentAnchor | null =>
-  blockAnchorIsCurrent(blockContent, anchor)
-    ? anchorFromOffsets(blockContent, anchor.offset, anchor.offset + anchor.quotedText.length)
-    : null;
 export const elementAnchorIsCurrent = (anchor: ElementAnchor): boolean => anchorShapeIsValid(anchor);
 export const pagePointAnchorIsCurrent = (anchor: PagePointAnchor): boolean => anchorShapeIsValid(anchor);
 
@@ -310,7 +326,7 @@ export function anchorIsCurrent(documentKind: string, source: string, anchor: un
   if (!anchorShapeIsValid(anchor)) return false;
   const candidate = anchor as AnyCommentAnchor;
   if (!anchorKindAllowed(documentKind, candidate.kind)) return false;
-  if (candidate.kind === "text-range") return textRangeAnchorIsCurrent(source, candidate);
+  void source;
   return true;
 }
 export function anchorFromOffsets(source: string, start: number, end: number): CommentAnchor | null {
@@ -347,6 +363,23 @@ export function sourceBlockSpan(source: string, startBlock: number, endBlock: nu
   return { start, end };
 }
 
+const stripHtmlTags = (html: string): string => {
+  let out = "";
+  let index = 0;
+  while (index < html.length) {
+    const open = html.indexOf("<", index);
+    if (open < 0) {
+      out += html.slice(index);
+      break;
+    }
+    out += html.slice(index, open);
+    const close = html.indexOf(">", open + 1);
+    if (close < 0) break;
+    index = close + 1;
+  }
+  return out;
+};
+
 export function renderedQuote(source: string): string {
   const literals: string[] = [];
   const prepared = source.replace(/\\([*_~`])/g, (_match, literal: string) => {
@@ -372,7 +405,7 @@ export function renderedQuote(source: string): string {
             })
             .join(""),
         ];
-      if (token.type === "html_block") return [renderedQuote(restore(token.content).replace(/<[^>]*>/g, ""))];
+      if (token.type === "html_block") return [renderedQuote(stripHtmlTags(restore(token.content)))];
       return token.type === "fence" || token.type === "code_block" ? [restore(token.content.trimEnd(), true)] : [];
     })
     .join("\n");
@@ -502,15 +535,92 @@ export function commentThreadAtPosition(
 }
 
 export type CommentRange = { id: string; from: number; to: number; stale: boolean; className: string };
+
+type CommentTextRange = { start: number; end: number };
+
+const isMarkdownLineTerminator = (char: string | undefined): boolean =>
+  char === "\n" || char === "\r" || char === "\u2028" || char === "\u2029";
+
+const linkBodyCloseIndexes = (text: string): Int32Array => {
+  const length = text.length;
+  const closeAt = new Int32Array(length + 2).fill(-1);
+  for (let index = length - 1; index >= 0; index -= 1) {
+    const char = text[index];
+    if (char === ")") closeAt[index] = index;
+    else if (char === "\\") {
+      const next = text[index + 1];
+      closeAt[index] = next !== undefined && !isMarkdownLineTerminator(next) ? (closeAt[index + 2] ?? -1) : -1;
+    } else closeAt[index] = closeAt[index + 1] ?? -1;
+  }
+  return closeAt;
+};
+
+const bracketStopIndexes = (text: string): Int32Array => {
+  const length = text.length;
+  const stopAt = new Int32Array(length + 2).fill(length);
+  for (let index = length - 1; index >= 0; index -= 1) {
+    const char = text[index];
+    stopAt[index] = char === "]" || char === "\n" ? index : (stopAt[index + 1] ?? length);
+  }
+  return stopAt;
+};
+
+const maskTextRanges = (text: string, ranges: readonly CommentTextRange[]): string => {
+  if (ranges.length === 0) return text;
+  let out = "";
+  let cursor = 0;
+  for (const range of ranges) {
+    out += text.slice(cursor, range.start);
+    for (let index = range.start; index < range.end; index += 1) out += text[index] === "\n" ? "\n" : "\0";
+    cursor = range.end;
+  }
+  return out + text.slice(cursor);
+};
+
+const imageMaskRanges = (text: string): CommentTextRange[] => {
+  const length = text.length;
+  const stopAt = bracketStopIndexes(text);
+  const closeAt = linkBodyCloseIndexes(text);
+  const ranges: CommentTextRange[] = [];
+  let cursor = 0;
+  while (cursor + 1 < length) {
+    const open = text.indexOf("![", cursor);
+    if (open < 0) break;
+    const stop = stopAt[open + 2] ?? length;
+    const close = text[stop] === "]" && text[stop + 1] === "(" ? (closeAt[stop + 2] ?? -1) : -1;
+    if (close >= 0) {
+      ranges.push({ start: open, end: close + 1 });
+      cursor = close + 1;
+    } else cursor = open + 1;
+  }
+  return ranges;
+};
+
+const linkMaskRanges = (text: string): CommentTextRange[] => {
+  const length = text.length;
+  const closeAt = linkBodyCloseIndexes(text);
+  const ranges: CommentTextRange[] = [];
+  let cursor = 0;
+  while (cursor + 1 < length) {
+    const open = text.indexOf("](", cursor);
+    if (open < 0) break;
+    const close = closeAt[open + 2] ?? -1;
+    if (close >= 0) {
+      ranges.push({ start: open, end: close + 1 });
+      cursor = close + 1;
+    } else cursor = open + 1;
+  }
+  return ranges;
+};
+
 export function commentDecorations(
   source: string,
   threads: { id: string; anchor: CommentAnchor; quotedText: string }[],
   runs: { text: string; from: number }[],
 ): CommentRange[] {
   const mask = (text: string) => text.replace(/[^\n]/g, "\0");
-  const visible = source
-    .replace(/!\[[^\]\n]*\]\((?:\\.|[^)\\])*\)/g, mask)
-    .replace(/\]\((?:\\.|[^)\\])*\)/g, mask)
+  const withoutImages = maskTextRanges(source, imageMaskRanges(source));
+  const visible = maskTextRanges(withoutImages, linkMaskRanges(withoutImages))
     .replace(/^ {0,3}(?:`{3,}|~{3,})[^\n]*/gm, mask)
     .replace(/^(\s*[-+*] )\[[ xX]\]/gm, (text, prefix: string) => prefix + mask(text.slice(prefix.length)));
   let cursor = 0;

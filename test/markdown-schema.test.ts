@@ -32,13 +32,19 @@ const kindCheckMigrations = journal.entries
   .filter((migration) => migration.sql.includes("artifacts_kind_check"));
 
 test("artifact kind is a defaulted, database-checked enum", () => {
-  assert.deepEqual([...ARTIFACT_KINDS], ["html", "markdown", "canvas", "deck"]);
+  assert.deepEqual([...ARTIFACT_KINDS], ["html", "doc", "canvas", "deck"]);
   const latestCheck = kindCheckMigrations.at(-1);
   assert.ok(latestCheck, "a migration keeps the kind check current");
   const stored = [...(/CHECK \("kind" in \(([^)]*)\)\)/.exec(latestCheck.sql)?.[1] ?? "").matchAll(/'([^']+)'/g)].map(
     (match) => match[1],
   );
-  assert.deepEqual(stored, [...ARTIFACT_KINDS], "the registry and the database check agree on the stored kinds");
+  assert.deepEqual(
+    stored,
+    [...ARTIFACT_KINDS, "markdown"],
+    "the check keeps historical markdown rows valid while the write guard closes new legacy writes",
+  );
+  assert.ok(latestCheck.sql.includes('CREATE TRIGGER "artifacts_kind_write_guard"'));
+  assert.equal(stored.includes("legacy-markdown"), false);
   assert.equal(DEFAULT_ARTIFACT_KIND, "html");
   const kind = columnsOf("artifacts").get("kind");
   assert.ok(kind, "artifacts.kind exists");

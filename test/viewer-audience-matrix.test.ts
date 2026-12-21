@@ -15,6 +15,7 @@ import {
   type ArtifactKind,
 } from "@artiflow/domain/kinds";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
+import { canonicalDocBytes, type DocState } from "@artiflow/domain/doc";
 
 import {
   artifactAssets,
@@ -30,9 +31,10 @@ import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/li
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { sceneCsp, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { DOCUMENT_CSP } from "../apps/api/src/viewer/artifact.ts";
-import { renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import type { ViewerActions, ViewerAudience, ViewerChrome, ViewerModel } from "../apps/api/src/viewer/model.ts";
 import { prepareViewer, type ViewerRequest } from "../apps/api/src/viewer/prepare.ts";
+import { renderDocReading } from "@artiflow/domain/doc-render";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 
 const ARTIFACT_ID = "artifact-one";
 const OWNER_ID = "user-owner";
@@ -41,7 +43,27 @@ const TOKEN = "a".repeat(43);
 const REVISION_ID = "55555555-5555-4555-8555-555555555555";
 const REVISION_NUMBER = 3;
 const TITLE = "Pricing artifact";
-const MARKDOWN_SOURCE = "# Pricing\n\nThe second paragraph target text.\n";
+const DOC_NODE_ID = "n_00000000000000000000000000000002";
+const MARKDOWN_SOURCE = JSON.stringify({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "heading",
+        attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 },
+        content: [{ type: "text", text: "Pricing" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: DOC_NODE_ID },
+        content: [{ type: "text", text: "The second paragraph target text." }],
+      },
+    ],
+  },
+});
 const HTML_SOURCE = `<!doctype html><html><body><h1>Pinned</h1><p>body</p></body></html>`;
 const ORIGIN = "http://localhost";
 const SCENE: Scene = {
@@ -64,15 +86,28 @@ const SCENE: Scene = {
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 const bytesOf = (kind: ArtifactKind): Uint8Array =>
-  new TextEncoder().encode(
-    kind === "html" ? HTML_SOURCE : kind === "markdown" ? MARKDOWN_SOURCE : canonicalScene(SCENE),
-  );
+  kind === "doc"
+    ? canonicalDocBytes(JSON.parse(MARKDOWN_SOURCE) as DocState)
+    : new TextEncoder().encode(kind === "html" ? HTML_SOURCE : canonicalScene(SCENE));
+
+const docFragmentOf = (): string => {
+  const rendered = renderDocReading(JSON.parse(MARKDOWN_SOURCE), { mode: "screen", ...docSpecializedRenderOptions() });
+  assert.equal(rendered.ok, true);
+  if (!rendered.ok) throw new Error("the Doc fixture must render");
+  return rendered.value.html;
+};
 
 const anchorOf = (kind: ArtifactKind): unknown =>
   kind === "html"
     ? { kind: "element", selector: "#hero", textHint: "Hero", point: { x: 0.5, y: 0.5 }, viewportWidth: 1200 }
-    : kind === "markdown"
-      ? { kind: "text-range", startLine: 3, startCol: 22, endLine: 3, endCol: 33, quotedText: "target text" }
+    : kind === "doc"
+      ? {
+          kind: "doc",
+          tabId: "main",
+          nodeId: DOC_NODE_ID,
+          targetKind: "block",
+          quotedText: "The second paragraph target text.",
+        }
       : kind === "canvas"
         ? { kind: "board-point", boardId: "home", nodeId: "n1", x: 0.5, y: 0.5 }
         : { kind: "slide-point", slideId: "home", nodeId: "n1", x: 0.5, y: 0.5 };
@@ -183,6 +218,7 @@ type Row = {
   sizeBytes: number;
   storageKey: string;
   showComments: boolean;
+  formatVersion?: number;
 };
 
 const rowOf = (seat: Seat, kind: ArtifactKind): Row => {
@@ -309,7 +345,7 @@ const cellOf = async (seat: Seat, kind: ArtifactKind, grant: string | null = acc
     artifact: row,
     request: requestOf(seat),
     embed: seat === "embed",
-    source: kind === "markdown" ? MARKDOWN_SOURCE : null,
+    source: kind === "doc" ? MARKDOWN_SOURCE : null,
     ...(rendersScene(kind) ? { publishedScene: async () => SCENE } : {}),
   });
   return { status: response.status, page, headers: response.headers, model, queries };
@@ -336,7 +372,7 @@ const islandOf = (page: string): Record<string, unknown> | null => {
 const barOf = (page: string): string | null => /<header class="vbar">([\s\S]*?)<\/header>/.exec(page)?.[1] ?? null;
 
 const policyOf = (kind: ArtifactKind): string =>
-  kind === "markdown" ? DOCUMENT_CSP : rendersScene(kind) ? sceneCsp(ORIGIN) : VIEWER_CSP;
+  kind === "doc" ? DOCUMENT_CSP : rendersScene(kind) ? sceneCsp(ORIGIN) : VIEWER_CSP;
 
 const publicBarControls = (seat: Seat, kind: ArtifactKind): string[] => [
   "menu",
@@ -344,7 +380,7 @@ const publicBarControls = (seat: Seat, kind: ArtifactKind): string[] => [
   ...(showsComments(seat) && !rendersScene(kind) ? ["comments"] : []),
   "signIn",
   "play",
-  ...(kind === "markdown" || kind === "html" ? ["exit"] : []),
+  ...(kind === "doc" || kind === "html" ? ["exit"] : []),
 ];
 
 const barRegionsOf = (bar: string): Record<string, unknown> => ({
@@ -409,9 +445,13 @@ test("the page path reads the artifact, the access and the threads once; a publi
         appSurfaceOf(seat, kind) !== null
           ? 1
           : isPublic(seat)
-            ? showsComments(seat) && !rendersScene(kind)
-              ? 2
-              : 1
+            ? kind === "doc"
+              ? showsComments(seat)
+                ? 3
+                : 2
+              : showsComments(seat) && !rendersScene(kind)
+                ? 2
+                : 1
             : isBearer(seat)
               ? 2
               : 3;
@@ -534,10 +574,10 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
           assert.equal(page.includes(needle), false, `${label} embed ships no ${name}`);
         if (kind === "html")
           assert.equal(srcdocOf(page), HTML_SOURCE, `${label} embed hands the frame the stored bytes`);
-        if (kind === "markdown")
+        if (kind === "doc")
           assert.equal(
             /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
-            renderMarkdownFragment(MARKDOWN_SOURCE),
+            docFragmentOf(),
             `${label} embed renders the document and nothing else`,
           );
       } else if (model.chrome === "none") {
@@ -554,10 +594,10 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
           assert.equal(page.includes(needle), false, `${label} embed ships no ${name}`);
         if (kind === "html")
           assert.equal(srcdocOf(page), HTML_SOURCE, `${label} embed hands the frame the stored bytes`);
-        if (kind === "markdown")
+        if (kind === "doc")
           assert.equal(
             /<main class="mdpage" id="document">([\s\S]*?)<\/main>/.exec(page)?.[1],
-            renderMarkdownFragment(MARKDOWN_SOURCE),
+            docFragmentOf(),
             `${label} embed renders the document and nothing else`,
           );
       } else {
@@ -626,9 +666,9 @@ test("the audience matrix: each seat receives only what its grant prepares", asy
       if (plan.kind !== "none")
         assert.equal(plan.config.threads.length, 1, `${label} the stored thread reaches the plan`);
 
-      if (kind === "markdown") assert.equal(/<iframe/.test(page), false, `${label} markdown mounts no frame`);
+      if (kind === "doc") assert.equal(/<iframe/.test(page), false, `${label} markdown mounts no frame`);
       else assert.equal((page.match(/<iframe /g) ?? []).length, 1, `${label} one frame`);
-      if (kind !== "markdown") {
+      if (kind !== "doc") {
         assert.ok(page.includes('sandbox="allow-scripts"'), `${label} script sandbox`);
         assert.equal(/allow-same-origin|allow-forms|allow-popups|allow-top-navigation/.test(page), false);
       }
@@ -782,7 +822,12 @@ test("one authorized preparation: both routes call prepareViewer and decide none
     "both audiences' refresh plans are built here, and nowhere else",
   );
   assert.match(prepareSource, /refreshPlan\(`\/api\/artifacts\/\$\{artifact\.id\}`\)/, "the session poll target");
-  assert.match(prepareSource, /refreshPlan\(`\/share\/\$\{request\.token\}\?meta=1`\)/, "the public poll target");
+  assert.match(
+    prepareSource,
+    /refreshPlan\(input\.refreshMetaUrl \?\? `\/share\/\$\{request\.token\}\?meta=1`\)/,
+    "the public poll target keeps the base meta URL and accepts the tab-scoped override",
+  );
+  assert.match(sharingSource, /refreshMetaUrl/, "the public route supplies the tab-scoped meta URL");
 });
 
 test("ownership is projected, not inferred from the reader", () => {
@@ -803,4 +848,69 @@ test("ownership is projected, not inferred from the reader", () => {
   );
   assert.match(htmlSource, /export type \{ RefreshPlan \} from "\.\/model\.ts"/, "and is re-exported where it was");
   assert.equal(/^export type RefreshPlan =/m.test(htmlSource), false, "html no longer declares it");
+});
+
+test("library pages render Docs through the shared reader and refuse unknown revisions typed", async () => {
+  const doc = JSON.stringify({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "paragraph",
+          attrs: { nodeId: "n_0123456789abcdef0123456789abcdef" },
+          content: [{ type: "text", text: "Contenido <script>alert(1)</script>" }],
+        },
+        {
+          type: "image",
+          attrs: {
+            nodeId: "n_00112233445566778899aabbccddeeff",
+            kind: "asset",
+            sha256: "c".repeat(64),
+            alt: "Imagen sin autorización",
+            caption: null,
+            width: null,
+            alignment: null,
+          },
+        },
+      ],
+    },
+  });
+  const pageFor = async (formatVersion: number) => {
+    const bytes = new TextEncoder().encode(doc);
+    const base = rowOf("bearer", "doc");
+    const row: Row = {
+      ...base,
+      sha256: digestOf(bytes),
+      sizeBytes: bytes.length,
+      formatVersion,
+    };
+    const database = { db: fakeDb(row, "commenter", [], () => undefined) } as unknown as Database;
+    const app = new Hono().route(
+      "/",
+      createLibraryApp({
+        database,
+        store: seededStore(row.storageKey, bytes),
+        auth: SESSION_AUTH,
+        bearerVerifier: BEARER,
+      }),
+    );
+    return app.request(`/artifact/${ARTIFACT_ID}`, {
+      headers: { authorization: "Bearer one", accept: "application/json" },
+    });
+  };
+  const documentPage = await pageFor(2);
+  assert.equal(documentPage.status, 200);
+  const html = await documentPage.text();
+  assert.match(html, /<main class="mdpage" id="document"><article class="doc" data-format-version="2"/);
+  assert.match(html, /Contenido &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.equal(/<script>alert\(1\)<\/script>/.test(html), false);
+  assert.match(html, /@media print/, "the shared reading styles travel with the Doc viewer");
+  assert.equal(html.includes("<img"), false, "an unauthorised Doc image stays unmaterialised");
+  assert.match(html, /Imagen sin autorización/);
+  const unknown = await pageFor(3);
+  assert.equal(unknown.status, 409);
+  assert.deepEqual(await unknown.json(), { error: "unsupported_document_version", formatVersion: 3 });
 });

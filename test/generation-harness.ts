@@ -4,12 +4,9 @@ import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/doma
 
 import {
   MAIN_TAB_ID,
-  textAt,
   type ArtifactDocumentState,
-  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
-  type InsertBlocksInput,
   type OperationRecord,
   type SnapshotRecord,
 } from "../apps/api/src/domain/documents/service.ts";
@@ -41,7 +38,6 @@ export type GenerationWorld = {
   driver: MemoryDriver;
   bytesOf: (storageKey: string) => Uint8Array;
   publishedBytes: () => Uint8Array;
-  readerText: (seq: number) => Promise<string>;
 };
 
 const keyOf = (artifactId: string, tabId: string): string => `${artifactId}\u0000${tabId}`;
@@ -71,7 +67,7 @@ export const sceneTextsOf = (scene: Scene): string[] =>
   scene.frames.flatMap((frame) => frame.nodes.filter((node) => "text" in node).map((node) => node.text as string));
 
 export const createGenerationWorld = (seed: {
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   text?: string;
   scene?: Scene;
   ownerId?: string;
@@ -106,7 +102,6 @@ export const createGenerationWorld = (seed: {
   ];
   const drafts = new Map<string, DraftRecord>();
   const operations: (OperationRecord & { id: string })[] = [];
-  const blocks: BlockRecord[] = [];
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(run: () => Promise<T>): Promise<T> => {
     const next = tail.then(run, run);
@@ -144,13 +139,6 @@ export const createGenerationWorld = (seed: {
     },
     readOperation: async (id: string, idempotencyKey: string) =>
       operations.find((row) => row.artifactId === id && row.idempotencyKey === idempotencyKey) ?? null,
-    readBlocks: async (id: string) => blocks.filter((row) => row.artifactId === id),
-    insertBlocks: async (input: InsertBlocksInput) => {
-      if (blocks.length > 0) return { inserted: false };
-      blocks.push(...input.blocks);
-      return { inserted: true };
-    },
-    readSuggestions: async () => [],
     readSnapshotAtOrBefore: async (id: string, seq: number, tabId = MAIN) => {
       const row = revisions
         .filter((revision) => revision.artifactId === id && (revision.tabId ?? MAIN) === tabId && revision.seqTo <= seq)
@@ -210,11 +198,6 @@ export const createGenerationWorld = (seed: {
       const current = revisions.find((revision) => revision.id === artifact.currentRevisionId);
       if (current === undefined) throw new Error("no current revision");
       return world.bytesOf(current.storageKey);
-    },
-    readerText: async (seq: number) => {
-      const opened = await textAt({ store: documents, artifactStore: store, artifactId, seq });
-      if (!opened.ok) throw new Error(`textAt refused: ${opened.reason}`);
-      return opened.value.text;
     },
   };
   return world;
@@ -293,6 +276,7 @@ export const revisionRowOf = (world: GenerationWorld, revisionId: string) => {
     sizeBytes: row.sizeBytes,
     storageKey: row.storageKey,
     sha256: row.sha256,
+    formatVersion: row.formatVersion,
     createdAt: row.createdAt,
   };
 };

@@ -13,7 +13,7 @@ const md = (artifactId: string, revisionNumber: number, sha256: string) => ({
   artifactId,
   revisionId: `rev-${revisionNumber}`,
   revisionNumber,
-  kind: "markdown",
+  kind: "doc",
   sha256,
   sizeBytes: 12,
 });

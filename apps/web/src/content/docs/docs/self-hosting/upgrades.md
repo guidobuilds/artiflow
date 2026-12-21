@@ -78,7 +78,7 @@ ARTIFLOW_VERSION=0.8.0 bun run deploy:up
 bun run deploy:logs
 ```
 
-`bun run deploy:build` builds the two images from the checkout instead, through
+`bun run deploy:build` builds the three images from the checkout instead, through
 `docker-compose.build.yml`, which is how you test a change before it is released. A local development
 instance applies the same migrations with `bun run db:migrate`.
 

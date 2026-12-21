@@ -11,6 +11,7 @@ export type GenerationLiveReservation = {
   label: string;
   state: "pending" | "completed" | "withdrawn";
   placement?: GenerationLiveReservationPlacement;
+  withdrawnExplicitly?: boolean;
 };
 
 export type GenerationLiveIntent = { label: string; reservationId?: string } | null;
@@ -34,7 +35,7 @@ export type GenerationLiveAnnouncement = {
   announcementId: string;
   artifactId: string;
   tabId: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   target: GenerationLiveAnnouncementTarget;
   createdAt: string;
   expiresAt: string;
@@ -44,7 +45,7 @@ export type GenerationLiveGeneration = {
   sessionId: string;
   artifactId: string;
   tabId: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   title: string | null;
   status: "active" | "completed" | "cancelled" | "failed";
   activity: "working" | "idle";
@@ -77,7 +78,7 @@ export type GenerationLiveShareableFrame = {
 
 export type GenerationLiveShareable =
   | {
-      kind: "markdown";
+      kind: "doc";
       formatVersion: number;
       text: string;
       blocks: readonly GenerationLiveShareableBlock[];
@@ -132,7 +133,7 @@ const parsePlacement = (value: unknown): GenerationLiveReservationPlacement | nu
 
 const parseReservation = (value: unknown): GenerationLiveReservation | null => {
   if (!isRecord(value)) return null;
-  const { id, label, state, placement } = value;
+  const { id, label, state, placement, withdrawnExplicitly } = value;
   if (!isString(id) || id.length === 0 || !isString(label)) return null;
   if (state !== "pending" && state !== "completed" && state !== "withdrawn") return null;
   const parsedPlacement = parsePlacement(placement);
@@ -142,6 +143,7 @@ const parseReservation = (value: unknown): GenerationLiveReservation | null => {
     label,
     state,
     ...(parsedPlacement === undefined ? {} : { placement: parsedPlacement }),
+    ...(withdrawnExplicitly === true ? { withdrawnExplicitly: true } : {}),
   };
 };
 
@@ -253,16 +255,16 @@ const parseAnnouncement = (value: unknown): GenerationLiveAnnouncement | null | 
     tabId.length === 0
   )
     return undefined;
-  if (kind !== "markdown" && kind !== "canvas") return undefined;
+  if (kind !== "doc" && kind !== "canvas") return undefined;
   if (!isString(createdAt) || !isString(expiresAt)) return undefined;
   const parsedTarget = parseAnnouncementTarget(target);
   if (parsedTarget === null) return undefined;
   return { announcementId, artifactId, tabId, kind, target: parsedTarget, createdAt, expiresAt };
 };
 
-const parseShareable = (kind: "markdown" | "canvas", value: unknown): GenerationLiveShareable | null => {
+const parseShareable = (kind: "doc" | "canvas", value: unknown): GenerationLiveShareable | null => {
   if (!isRecord(value) || value.kind !== kind) return null;
-  if (kind === "markdown") {
+  if (kind === "doc") {
     if (!isNonNegativeInt(value.formatVersion) || !isString(value.text) || !Array.isArray(value.blocks)) return null;
     const blocks: GenerationLiveShareableBlock[] = [];
     for (const entry of value.blocks) {
@@ -270,7 +272,7 @@ const parseShareable = (kind: "markdown" | "canvas", value: unknown): Generation
       if (block === null) return null;
       blocks.push(block);
     }
-    return { kind: "markdown", formatVersion: value.formatVersion, text: value.text, blocks };
+    return { kind: "doc", formatVersion: value.formatVersion, text: value.text, blocks };
   }
   if (!isRecord(value.scene) || !Array.isArray(value.scene.frames) || !Array.isArray(value.frames)) return null;
   const { formatVersion, frames: sceneFrames, pages } = value.scene;
@@ -333,7 +335,7 @@ export function parseGenerationLiveSnapshot(value: unknown): GenerationLiveParse
   if (!isString(sessionId) || !isString(artifactId) || !isString(tabId)) {
     return { ok: false, reason: "snapshot_identity_invalid" };
   }
-  if (kind !== "markdown" && kind !== "canvas") return { ok: false, reason: "snapshot_kind_invalid" };
+  if (kind !== "doc" && kind !== "canvas") return { ok: false, reason: "snapshot_kind_invalid" };
   if (!isNullableString(title)) return { ok: false, reason: "snapshot_title_invalid" };
   if (status !== "active" && status !== "completed" && status !== "cancelled" && status !== "failed")
     return { ok: false, reason: "snapshot_status_invalid" };

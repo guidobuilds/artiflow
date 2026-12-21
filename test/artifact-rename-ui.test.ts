@@ -7,6 +7,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 const DIALOG = "../apps/dashboard/src/components/artifact-rename-dialog.tsx";
 const HTML_VIEW = "../apps/dashboard/src/view/HtmlViewPage.tsx";
 const EDITOR = "../apps/dashboard/src/EditorPage.tsx";
+const DOC_EDITOR = "../apps/dashboard/src/document/doc-editor-page.tsx";
 const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";
 const CANVAS_WORKSPACE = "../apps/dashboard/src/canvas/canvas-workspace.tsx";
 const SHARED_BAR = "../apps/dashboard/src/components/chrome/artifact-top-bar.tsx";
@@ -64,15 +65,18 @@ test("the HTML viewer delegates rename to the shared menu and keeps its title ov
 });
 
 test("the document editor offers Rename through the shared menu and tracks the renamed title", () => {
-  const editor = read(EDITOR);
+  const editor = read(DOC_EDITOR);
+  const wrapper = read(EDITOR);
   const menu = read(ARTIFACT_MENU);
   const bar = read(SHARED_BAR);
   assert.match(menu, />\s*Rename\s*</);
   assert.match(menu, /controls\.rename/);
   assert.match(bar, /onRename=\{\(\) => \{\s*setOpenWindow\(null\);\s*setRenameOpen\(true\);/);
-  assert.match(editor, /const \[title, setTitle\] = useState\(initial\.title\);/);
-  assert.match(editor, /<ArtifactTopBar\s+artifactId=\{initial\.artifactId\}\s+kind="markdown"\s+title=\{title\}/);
-  assert.match(editor, /onRenamed=\{setTitle\}/);
+  assert.match(editor, /const \[displayTitle, setDisplayTitle\] = useState\(title\);/);
+  assert.match(editor, /title=\{displayTitle\}/);
+  assert.match(editor, /onTitleRenamed=\{\(nextTitle\) => \{/);
+  assert.match(wrapper, /<DocEditorPage/);
+  assert.match(wrapper, /title=\{detail\.title \?\? structured\.title\}/);
 });
 
 test("the rename handler updates the title and refreshes the artifact detail", () => {

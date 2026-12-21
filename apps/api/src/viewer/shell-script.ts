@@ -56,10 +56,10 @@ export const shellScript = (): string => `(() => {
     if (value === zoom) return;
     const stage = one(".vstage");
     const ratio = value / zoom;
-    const before = kind === "markdown" && stage !== null ? stage.scrollTop : 0;
+    const before = kind === "doc" && stage !== null ? stage.scrollTop : 0;
     zoom = value;
     syncZoom();
-    if (kind === "markdown" && stage !== null) stage.scrollTop = before * ratio;
+    if (kind === "doc" && stage !== null) stage.scrollTop = before * ratio;
   };
 
   const setTool = (next) => {
@@ -149,7 +149,7 @@ export const shellScript = (): string => `(() => {
 
   const isFull = () => root.classList.contains("full");
   const isPlaying = () => root.classList.contains("play");
-  const scriptedPlay = kind === "markdown" || kind === "html";
+  const scriptedPlay = kind === "doc" || kind === "html";
 
   const syncFull = () => {
     const full = isFull();
@@ -193,7 +193,7 @@ export const shellScript = (): string => `(() => {
   };
 
   const leave = () => {
-    if (isPlaying() && isFull() && kind !== "markdown") {
+    if (isPlaying() && isFull() && kind !== "doc") {
       root.classList.remove("full");
       root.classList.remove("idle");
       syncFull();
@@ -292,7 +292,7 @@ export const shellScript = (): string => `(() => {
       return;
     }
     if (action === "play") {
-      if (kind === "markdown") setFull(!isFull());
+      if (kind === "doc") setFull(!isFull());
       else setPlay(!isPlaying());
       return;
     }
@@ -380,7 +380,7 @@ export const shellScript = (): string => `(() => {
       return;
     }
     if (key === "f" && isPlaying()) {
-      if (kind === "markdown") leave();
+      if (kind === "doc") leave();
       else setFull(!isFull());
       event.preventDefault();
       return;

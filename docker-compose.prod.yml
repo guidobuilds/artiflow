@@ -19,6 +19,7 @@ services:
     environment:
       NODE_ENV: production
       ARTIFLOW_API_HOST: 0.0.0.0
+      ARTIFLOW_PRINT_SOCKET: /run/artiflow-print/print.sock
       # Storage driver. Empty means the env file decides: the four ARTIFLOW_S3_*
       # values select s3, ARTIFLOW_STORAGE_LOCAL_ROOT alone selects local. Set it
       # to s3 or local to pin the choice.
@@ -37,6 +38,7 @@ services:
       # ARTIFLOW_S3_FORCE_PATH_STYLE: ${ARTIFLOW_S3_FORCE_PATH_STYLE}
     volumes:
       - storage-data:/var/lib/artiflow/storage
+      - print-socket:/run/artiflow-print
     # No published ports: only the web container's proxy reaches the API.
     networks:
       - artiflow
@@ -55,6 +57,31 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    restart: unless-stopped
+
+  print:
+    image: ghcr.io/guidobuilds/artiflow-print:${ARTIFLOW_VERSION:?set ARTIFLOW_VERSION}
+    user: "1000:1000"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - seccomp=./docker/print-seccomp.json
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    volumes:
+      - print-socket:/run/artiflow-print
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/artiflow-print/print.sock"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   web:
@@ -79,6 +106,7 @@ volumes:
   caddy-data:
   caddy-config:
   storage-data:
+  print-socket:
 
 networks:
   artiflow:

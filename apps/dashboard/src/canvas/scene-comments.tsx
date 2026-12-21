@@ -163,8 +163,7 @@ const quoteOf = (thread: CommentThread): string => {
       return anchor.textHint || anchor.selector;
     case "page-point":
       return "Page";
-    case "text-range":
-    case "block":
+    case "doc":
       return anchor.quotedText;
   }
 };

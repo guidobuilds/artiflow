@@ -11,9 +11,15 @@ import {
   v1ArtifactUpdateRequestSchema,
 } from "@artiflow/contracts/artifacts";
 import {
+  assignCommentRequestSchema,
   commentListResponseSchema,
   commentMutationResponseSchema,
+  commentParticipantsResponseSchema,
+  commentReactionRequestSchema,
+  commentReactionsResponseSchema,
   createCommentRequestSchema,
+  relinkCommentRequestSchema,
+  updateCommentRequestSchema,
 } from "@artiflow/contracts/comments";
 import {
   documentResponseSchema,
@@ -32,6 +38,15 @@ import {
   updateShareRoleResponseSchema,
 } from "@artiflow/contracts/shares";
 import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
+import {
+  docApplyInput,
+  docDecideInput,
+  docHistoryInput,
+  docRestoreInput,
+  docSuggestInput,
+  docSuggestionsInput,
+  docVersionCreateInput,
+} from "@artiflow/mcp-server/doc-tools";
 import {
   documentApplyRequestSchema,
   generationStartInputSchema,
@@ -64,13 +79,7 @@ const restoreRequestSchema = z.object({
   expectedRevisionId: z.string().min(1),
   tabId: z.string().optional(),
 });
-const saveDocumentRequestSchema = z.looseObject({
-  text: z.string(),
-  expectedRevisionId: z.string().optional(),
-  expectedSeq: z.number().int().nonnegative().optional(),
-  requestId: z.string().optional(),
-  tabId: z.string().optional(),
-});
+
 const artifactDocumentSchema = z.union([documentResponseSchema, htmlDocumentResponseSchema]);
 const shareGrantResponseSchema = z.looseObject({
   id: z.string().min(1),
@@ -154,7 +163,7 @@ const generationSessionResponseSchema = z.looseObject({
   sessionId: z.string(),
   artifactId: z.string(),
   tabId: z.string(),
-  kind: z.enum(["markdown", "canvas"]),
+  kind: z.enum(["doc", "canvas"]),
   title: z.string().nullable(),
   status: z.enum(["active", "completed", "cancelled", "failed"]),
   activity: z.enum(["working", "idle"]),
@@ -182,7 +191,7 @@ const generationLiveResponseSchema = z.looseObject({
     sessionId: z.string(),
     artifactId: z.string(),
     tabId: z.string(),
-    kind: z.enum(["markdown", "canvas"]),
+    kind: z.enum(["doc", "canvas"]),
     title: z.string().nullable(),
     status: z.enum(["active", "completed", "cancelled", "failed"]),
     activity: z.enum(["working", "idle"]),
@@ -196,8 +205,90 @@ const generationLiveResponseSchema = z.looseObject({
     closedAt: z.string().nullable(),
   }),
   shareable: z.looseObject({
-    kind: z.enum(["markdown", "canvas"]),
+    kind: z.enum(["doc", "canvas"]),
   }),
+});
+const docReadSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  formatVersion: z.number().int(),
+  schemaVersion: z.number().int(),
+  seq: z.number().int(),
+  digest: z.string(),
+  mode: z.string(),
+});
+const docApplySchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  formatVersion: z.number().int(),
+  schemaVersion: z.number().int(),
+  baseSeq: z.number().int(),
+  requestKey: z.string(),
+  replayed: z.boolean(),
+  appliedOps: z.number().int(),
+  tabs: z.array(z.record(z.string(), z.unknown())),
+  affectedTabIds: z.array(z.string()),
+  documentDigest: z.string(),
+  losses: z.array(z.record(z.string(), z.unknown())),
+});
+const docApplyRequestSchema = docApplyInput.omit({ artifactId: true });
+const docHistorySchema = z.looseObject({
+  artifactId: z.string(),
+  entries: z.array(z.record(z.string(), z.unknown())).optional(),
+  total: z.number().int().optional(),
+  version: z.record(z.string(), z.unknown()).optional(),
+});
+const docHistoryRequestSchema = docHistoryInput.omit({ artifactId: true });
+const docVersionCreateRequestSchema = docVersionCreateInput.omit({ artifactId: true });
+const docVersionCreateSchema = z.looseObject({
+  artifactId: z.string(),
+  versionId: z.string(),
+  name: z.string(),
+  createdAt: z.string(),
+  tabs: z.array(z.record(z.string(), z.unknown())),
+});
+const docRestoreRequestSchema = docRestoreInput.omit({ artifactId: true });
+const docRestoreSchema = z.looseObject({
+  artifactId: z.string(),
+  versionId: z.string(),
+  restoredFromVersionId: z.string(),
+  scope: z.string(),
+  tabId: z.string(),
+  requestKey: z.string(),
+  replayed: z.boolean(),
+  tabs: z.array(z.record(z.string(), z.unknown())),
+  affectedTabIds: z.array(z.string()),
+  documentDigest: z.string(),
+});
+const docSuggestionSchema = z.looseObject({
+  id: z.string(),
+  artifactId: z.string(),
+  tabId: z.string(),
+  status: z.enum(["open", "accepted", "rejected", "withdrawn"]),
+  category: z.string(),
+  author: z.record(z.string(), z.unknown()),
+  members: z.array(z.string()),
+  original: z.array(z.record(z.string(), z.unknown())),
+  proposed: z.array(z.record(z.string(), z.unknown())),
+  current: z.array(z.record(z.string(), z.unknown())),
+  diverged: z.boolean(),
+});
+const docSuggestionListSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  suggestions: z.array(docSuggestionSchema),
+  groups: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+const docSuggestRequestSchema = docSuggestInput.omit({ artifactId: true });
+const docSuggestionsRequestSchema = docSuggestionsInput.omit({ artifactId: true });
+const docDecideRequestSchema = docDecideInput.omit({ artifactId: true });
+const docSuggestionDecisionSchema = z.looseObject({
+  artifactId: z.string(),
+  tabId: z.string(),
+  verdict: z.enum(["accept", "reject", "withdraw"]),
+  replayed: z.boolean(),
+  suggestions: z.array(z.record(z.string(), z.unknown())),
+  applied: z.record(z.string(), z.unknown()).nullable(),
 });
 const documentApplyResponseSchema = z.looseObject({
   artifactId: z.string(),
@@ -233,11 +324,16 @@ const schemas: Record<string, JsonObject> = {
   CreateArtifactRequest: jsonSchema(createArtifactRequestSchema),
   CreateArtifactResponse: jsonSchema(createArtifactResponseSchema),
   UpdateArtifactRequest: jsonSchema(v1ArtifactUpdateRequestSchema),
-  SaveDocumentRequest: jsonSchema(saveDocumentRequestSchema),
   RestoreRequest: jsonSchema(restoreRequestSchema),
   CommentList: jsonSchema(commentListResponseSchema),
   CreateCommentRequest: jsonSchema(createCommentRequestSchema),
   CommentMutation: jsonSchema(commentMutationResponseSchema),
+  UpdateCommentRequest: jsonSchema(updateCommentRequestSchema),
+  AssignCommentRequest: jsonSchema(assignCommentRequestSchema),
+  CommentReactionRequest: jsonSchema(commentReactionRequestSchema),
+  CommentReactions: jsonSchema(commentReactionsResponseSchema),
+  RelinkCommentRequest: jsonSchema(relinkCommentRequestSchema),
+  CommentParticipants: jsonSchema(commentParticipantsResponseSchema),
   ShareList: jsonSchema(shareListResponseSchema),
   CreateShareRequest: jsonSchema(createShareRequestSchema),
   UpdateShareRoleRequest: jsonSchema(updateShareRoleRequestSchema),
@@ -259,6 +355,21 @@ const schemas: Record<string, JsonObject> = {
   GenerationUpdateResponse: jsonSchema(generationUpdateResponseSchema),
   DocumentApplyRequest: jsonSchema(documentApplyRequestSchema),
   DocumentApply: jsonSchema(documentApplyResponseSchema),
+  DocRead: jsonSchema(docReadSchema),
+  DocApplyRequest: jsonSchema(docApplyRequestSchema),
+  DocApply: jsonSchema(docApplySchema),
+  DocHistory: jsonSchema(docHistorySchema),
+  DocHistoryRequest: jsonSchema(docHistoryRequestSchema),
+  DocVersionCreateRequest: jsonSchema(docVersionCreateRequestSchema),
+  DocVersionCreate: jsonSchema(docVersionCreateSchema),
+  DocRestoreRequest: jsonSchema(docRestoreRequestSchema),
+  DocRestore: jsonSchema(docRestoreSchema),
+  DocSuggestion: jsonSchema(docSuggestionSchema),
+  DocSuggestionList: jsonSchema(docSuggestionListSchema),
+  DocSuggestRequest: jsonSchema(docSuggestRequestSchema),
+  DocSuggestionsRequest: jsonSchema(docSuggestionsRequestSchema),
+  DocDecideRequest: jsonSchema(docDecideRequestSchema),
+  DocSuggestionDecision: jsonSchema(docSuggestionDecisionSchema),
   Ok: jsonSchema(okResponseSchema),
 };
 
@@ -287,6 +398,8 @@ const insufficientScope = (): JsonObject => ({
 
 const internalError = (): JsonObject =>
   jsonResponse("The instance could not complete the request; the body carries a stable error code.", "Error");
+
+const serviceUnavailable = (description: string): JsonObject => jsonResponse(description, "Error");
 
 const notFound = (description = "The artifact is unknown, deleted or not visible to this account."): JsonObject =>
   jsonResponse(description, "Error");
@@ -408,10 +521,10 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "getArtifactDocument",
         summary: "Read a document",
         description:
-          "Returns the Markdown draft of a markdown artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
+          "Returns the format 2 structured draft of a Doc artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
         tags: ["Revisions and bytes"],
         parameters: [
-          queryParameter("tabId", "Tab to read. Defaults to main; markdown artifacts only."),
+          queryParameter("tabId", "Tab to read. Defaults to main; Docs only."),
           queryParameter("revision", "Published revision id to read instead of the live draft."),
         ],
         responses: {
@@ -533,7 +646,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "startGeneration",
         summary: "Start a progressive generation session",
         description:
-          "Creates a markdown document or canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. kind defaults to markdown and outline creates placeholder blocks or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
+          "Creates a Doc (kind doc, the default) or a Design canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. outline creates placeholder Doc nodes or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
         tags: ["Generation"],
         body: {
           schema: "GenerationStartRequest",
@@ -637,56 +750,224 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "500": internalError(),
         },
       };
-    case "POST /api/artifacts/:id/document/apply":
+    case "GET /api/artifacts/:id/document/read":
       return {
-        operationId: "applyDocumentOperations",
-        summary: "Apply document operations",
+        operationId: "readDocDraft",
+        summary: "Read a Docs draft selectively",
         description:
-          "Applies an atomic batch of markdown operations under baseSeq and idempotencyKey, the same contract as the document_apply MCP tool. Without a generation session the historical behavior is unchanged. With a generation session, generation.sessionId is required and the active session accepts only replace_block operations on distinct live pending reservations; a successful batch marks them completed, updates the session plan and confirmed shareable view, and never publishes the historical revision.",
+          "Reads a format 2 Doc draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A stored draft whose formatVersion is not 2 refuses with version_mismatch.",
         tags: ["Revisions and bytes"],
-        body: {
-          schema: "DocumentApplyRequest",
-          required: true,
-          description: "The base sequence, idempotency key, operations and optional generation block.",
-        },
-        responses: {
-          "200": jsonResponse(
-            "The applied sequence, changed blocks and optional generation batch state.",
-            "DocumentApply",
+        parameters: [
+          queryParameter("tabId", "Tab id to read. Defaults to main."),
+          queryParameter("mode", "outline, nodes or markdown. Defaults to outline.", {
+            type: "string",
+            enum: ["outline", "nodes", "markdown"],
+          }),
+          queryParameter("section", "Heading title or nodeId selecting a section."),
+          queryParameter("nodeIds", "Comma-separated node ids selecting their subtrees."),
+          queryParameter(
+            "rangeStart",
+            "Inclusive range start: node ordinal in nodes mode or top-level block index in outline and markdown modes.",
           ),
-          "400": invalidRequest("The body, an operation or the generation block is invalid."),
+          queryParameter("rangeEnd", "Exclusive range end paired with rangeStart."),
+          queryParameter("offset", "Pagination offset over the selected entries or blocks."),
+          queryParameter("limit", "Pagination limit, 1 to 50 entries or blocks."),
+          queryParameter("includeGuards", "Set to false to omit subtree guards."),
+          queryParameter("includeAttrs", "Set to false to omit node attributes."),
+        ],
+        responses: {
+          "200": jsonResponse("The selected structured entries or Markdown projection.", "DocRead"),
+          "400": invalidRequest("A selector, version or range is invalid."),
           "401": unauthorized(),
           "403": insufficientScope(),
-          "404": notFound("The artifact is unknown or not owned by this account."),
-          "409": conflict(
-            "The artifact is not a markdown document, the base sequence is stale, the idempotency key conflicts, or the generation session is not active.",
-          ),
+          "404": notFound("The artifact, tab, node or section is unknown."),
+          "409": conflict("The draft is not format 2 or its stored tree is invalid."),
           "413": tooLarge(),
           "500": internalError(),
         },
       };
-    case "PUT /api/artifacts/:id/document":
+    case "GET /api/artifacts/:id/document/history":
       return {
-        operationId: "saveArtifactDocument",
-        summary: "Save a document",
+        operationId: "listDocHistory",
+        summary: "Read Docs version and protection history",
         description:
-          "Appends a revision to a markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work.",
+          "Lists automatic and named versions, published revisions and block protection changes with actor and channel. Filters narrow by kind, tab, surface, author, date range and search; versionId returns one version's tabs and states. No visual comparison is provided.",
         tags: ["Revisions and bytes"],
-        body: {
-          schema: "SaveDocumentRequest",
-          required: true,
-          description: "The full document text and the revision or sequence it is based on.",
-        },
+        parameters: [
+          queryParameter("kind", "Version kind or protection filter.", {
+            type: "string",
+            enum: ["named", "automatic", "protection"],
+          }),
+          queryParameter("tabId", "Tab id filter."),
+          queryParameter("surface", "Channel filter.", { type: "string", enum: ["web", "mcp", "plugin", "api"] }),
+          queryParameter("authorKind", "Actor kind filter.", { type: "string", enum: ["person", "agent"] }),
+          queryParameter("authorId", "Actor id filter."),
+          queryParameter("from", "Inclusive lower bound of the entry timestamp."),
+          queryParameter("to", "Inclusive upper bound of the entry timestamp."),
+          queryParameter("search", "Text filter over names, actions and actors."),
+          queryParameter("limit", "Result limit, 1 to 200."),
+          queryParameter("versionId", "Version or revision:<id> to read in detail."),
+        ],
         responses: {
-          "200": jsonResponse("The saved revision.", "SavedDocument"),
-          "400": invalidRequest("A required field, request id, sequence or tab id is invalid."),
+          "200": jsonResponse("The history entries or one version detail.", "DocHistory"),
+          "400": invalidRequest("A history filter is invalid."),
           "401": unauthorized(),
           "403": insufficientScope(),
-          "403_forbidden": jsonResponse("The caller can read but not edit the artifact.", "Error"),
-          "404": notFound("The artifact or the tab is unknown."),
-          "409": conflict("The artifact is not markdown, has no current revision, or the base revision is stale."),
+          "404": notFound("The artifact or version is unknown."),
+          "409": conflict("The draft is not a readable Docs draft."),
+          "500": internalError(),
+        },
+      };
+    case "GET /api/artifacts/:id/document/suggestions":
+      return {
+        operationId: "listDocSuggestions",
+        summary: "List Docs suggestions and grouped review views",
+        description:
+          "Lists suggestions for one tab with original, proposed and current previews, divergence flags, authorship with channel, status filters and optional groups by block, section, category, author or intervention.",
+        tags: ["Revisions and bytes"],
+        parameters: [
+          queryParameter("tabId", "Tab id; defaults to main."),
+          queryParameter("status", "Suggestion status filter.", {
+            type: "string",
+            enum: ["open", "accepted", "rejected", "withdrawn"],
+          }),
+          queryParameter("groupBy", "Grouping for review views.", {
+            type: "string",
+            enum: ["block", "section", "category", "author", "intervention"],
+          }),
+        ],
+        responses: {
+          "200": jsonResponse("The suggestions and optional groups.", "DocSuggestionList"),
+          "400": invalidRequest("A suggestion filter is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or tab is unknown."),
+          "409": conflict("The draft is not format 2."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/document/suggestions":
+      return {
+        operationId: "createDocSuggestion",
+        summary: "Propose guarded operations against a Docs draft",
+        description:
+          "Stores a Docs suggestion without changing the draft or its sequence. Accepts text, attribute, structure and table operations; attribution comes from the authenticated principal and channel, never from the body.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocSuggestRequest",
+          required: true,
+          description: "The proposed operations and optional base sequence and intervention.",
+        },
+        responses: {
+          "201": jsonResponse("The stored suggestion with previews and guards.", "DocSuggestion"),
+          "400": invalidRequest("The operations, target or intervention are invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or tab is unknown."),
+          "409": conflict("The draft changed or is not format 2."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/document/suggestions/decide":
+    case "POST /api/artifacts/:id/document/suggestions/:suggestionId/decide":
+      return {
+        operationId: path.includes(":suggestionId") ? "decideDocSuggestion" : "decideDocSuggestionGroup",
+        summary: path.includes(":suggestionId")
+          ? "Accept, reject or withdraw one Docs suggestion"
+          : "Accept, reject or withdraw a Docs suggestion group",
+        description:
+          "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocDecideRequest",
+          required: true,
+          description: "The verdict, target and optional idempotency key and expected sequence.",
+        },
+        responses: {
+          "200": jsonResponse("The decided suggestions and optional applied result.", "DocSuggestionDecision"),
+          "400": invalidRequest("The body, target or verdict is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact, suggestion or group is unknown."),
+          "409": conflict("The suggestion is closed, divergent or the draft changed."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/document/versions":
+      return {
+        operationId: "createDocNamedVersion",
+        summary: "Save a named Docs version",
+        description:
+          "Captures every format 2 tab of a Docs draft as one named version without changing content, sequence or permissions.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocVersionCreateRequest",
+          required: true,
+          description: "The version name.",
+        },
+        responses: {
+          "200": jsonResponse("The created named version.", "DocVersionCreate"),
+          "400": invalidRequest("The version name is missing or invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact or a format 2 draft is unknown."),
+          "409": conflict("The draft is not a Docs draft."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/document/restore":
+      return {
+        operationId: "restoreDocVersion",
+        summary: "Restore a Docs version scope",
+        description:
+          "Restores a named, automatic or published version at document, tab, section, block or cell scope as a new automatic version. Preserves anchors on surviving content, current permissions and current block protections (never restoring expired ones), keeps compatible later edits outside the scope and replays the same idempotencyKey. Refuses protected agent edits and writes only through the authorized room transport.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocRestoreRequest",
+          required: true,
+          description: "The version, scope, optional tab/node selector and idempotency key.",
+        },
+        responses: {
+          "200": jsonResponse("The restore summary with replay flag.", "DocRestore"),
+          "400": invalidRequest("The restore selection or key is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot edit the artifact.", "Error"),
+          "404": notFound("The artifact, version, tab or node is unknown."),
+          "409": conflict("The draft changed concurrently, the key conflicts or the document version differs."),
           "413": tooLarge(),
           "500": internalError(),
+          "503": serviceUnavailable(
+            "Docs writes need an authorized transport that is not configured on this instance.",
+          ),
+        },
+      };
+    case "POST /api/artifacts/:id/document/apply":
+      return {
+        operationId: "applyDocOperations",
+        summary: "Apply granular Docs operations",
+        description:
+          "Applies one atomic batch of granular Docs operations under baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc_write_transport_required and writes nothing.",
+        tags: ["Revisions and bytes"],
+        body: {
+          schema: "DocApplyRequest",
+          required: true,
+          description: "The base sequence, idempotency key and granular operations, including Markdown operations.",
+        },
+        responses: {
+          "200": jsonResponse("The compact applied batch summary.", "DocApply"),
+          "400": invalidRequest("The body or an operation is invalid."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound("The artifact, tab or node is unknown."),
+          "409": conflict(
+            "The base sequence is stale, the guard does not match, the key conflicts or the document version differs.",
+          ),
+          "413": tooLarge(),
+          "500": internalError(),
+          "503": serviceUnavailable(
+            "Docs writes need an authorized transport that is not configured on this instance.",
+          ),
         },
       };
     case "PUT /api/artifacts/:id":
@@ -773,6 +1054,21 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "500": internalError(),
         },
       };
+    case "GET /api/artifacts/:id/comments/participants":
+      return {
+        operationId: "listCommentParticipants",
+        summary: "List comment participants",
+        description:
+          "Returns the active accounts that own, authored, were mentioned in, were assigned to or read the comment threads of this artifact.",
+        tags: ["Comments"],
+        responses: {
+          "200": jsonResponse("The comment participants.", "CommentParticipants"),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "404": notFound(),
+          "500": internalError(),
+        },
+      };
     case "POST /api/artifacts/:id/comments":
       return {
         operationId: "createComment",
@@ -853,6 +1149,116 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
           "403": insufficientScope(),
           "403_forbidden": jsonResponse("The caller cannot resolve comments on this artifact.", "Error"),
           "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "PATCH /api/artifacts/:id/comments/:cid":
+      return {
+        operationId: "updateComment",
+        summary: "Edit a comment",
+        description:
+          "Replaces the body of a comment or reply authored by the caller, recalculates its mentions and records editedAt.",
+        tags: ["Comments"],
+        body: {
+          schema: "UpdateCommentRequest",
+          required: true,
+          description: "The new body of the comment or reply.",
+        },
+        responses: {
+          "200": jsonResponse("The edited comment id.", "CommentMutation"),
+          "400": invalidRequest(
+            "The body is missing, empty or mentions an unknown account (body_required, unknown_mention).",
+          ),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller did not author this comment.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "413": tooLarge(),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/assign":
+      return {
+        operationId: "assignComment",
+        summary: "Assign a comment thread",
+        description:
+          "Sets or clears the assignee of a root comment. A non-null assignee must be an active account; assignment never grants artifact access.",
+        tags: ["Comments"],
+        body: {
+          schema: "AssignCommentRequest",
+          required: true,
+          description: "The account id to assign, or null to leave the thread unassigned.",
+        },
+        responses: {
+          "200": jsonResponse("The assigned comment id.", "CommentMutation"),
+          "400": invalidRequest(
+            "assigneeId is missing, unknown or not allowed on a reply (invalid_assignee, unknown_assignee, root_required).",
+          ),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/reactions":
+      return {
+        operationId: "reactToComment",
+        summary: "Toggle a reaction",
+        description: "Adds or removes the caller's reaction with the given emoji on a comment and returns the summary.",
+        tags: ["Comments"],
+        body: {
+          schema: "CommentReactionRequest",
+          required: true,
+          description: "The emoji to toggle, up to 32 code points.",
+        },
+        responses: {
+          "200": jsonResponse("The comment id and the summarized reactions.", "CommentReactions"),
+          "400": invalidRequest("The emoji is missing or not acceptable (invalid_emoji)."),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/read":
+      return {
+        operationId: "markCommentRead",
+        summary: "Mark a comment thread read",
+        description: "Records a read receipt for the caller on a root comment and its replies, or on one reply.",
+        tags: ["Comments"],
+        responses: {
+          "200": jsonResponse("The read comment id.", "CommentMutation"),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "500": internalError(),
+        },
+      };
+    case "POST /api/artifacts/:id/comments/:cid/relink":
+      return {
+        operationId: "relinkComment",
+        summary: "Relink a comment anchor",
+        description: "Moves a root doc comment anchor to a new target on the current draft, clearing its orphan state.",
+        tags: ["Comments"],
+        body: {
+          schema: "RelinkCommentRequest",
+          required: true,
+          description: "The new doc anchor target.",
+        },
+        responses: {
+          "200": jsonResponse("The relinked comment id.", "CommentMutation"),
+          "400": invalidRequest(
+            "The anchor is missing, invalid or does not match the current draft (invalid_anchor, unknown_node, anchor_mismatch).",
+          ),
+          "401": unauthorized(),
+          "403": insufficientScope(),
+          "403_forbidden": jsonResponse("The caller cannot comment on this artifact.", "Error"),
+          "404": notFound("The artifact or the comment is unknown."),
+          "409": conflict("The tab has no doc draft or the comment is a reply (root_required)."),
+          "413": tooLarge(),
           "500": internalError(),
         },
       };

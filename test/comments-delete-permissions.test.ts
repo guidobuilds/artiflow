@@ -375,3 +375,28 @@ test("a cookie delete is guarded by origin and JSON content type, and succeeds o
   assert.deepEqual(await accepted.json(), { id: THREAD }, "the deleted thread is named back");
   assert.deepEqual(json.comments, [], "the accepted delete removes the row");
 });
+
+test("an unsupported legacy artifact refuses every comment operation with a typed wrong_kind", async () => {
+  const world = worldOf("owner");
+  world.doc.kind = "markdown";
+  const app = appFor(world);
+  const listed = await app.request(commentsPath(), { headers: asPrincipal() });
+  assert.equal(listed.status, 409);
+  assert.deepEqual(await listed.json(), { error: "wrong_kind" });
+
+  const created = await call(app, "POST", commentsPath(), asPrincipal(), {
+    anchor: ELEMENT_ANCHOR,
+    body: "A new note",
+    expectedRevisionId: REVISION,
+  });
+  assert.equal(created.status, 409);
+  assert.deepEqual(await created.json(), { error: "wrong_kind" });
+  const resolved = await call(app, "POST", threadPath("resolve"), asPrincipal());
+  assert.equal(resolved.status, 409);
+  assert.deepEqual(await resolved.json(), { error: "wrong_kind" });
+  assert.deepEqual(
+    world.comments.map((row) => row.body),
+    ["a thread"],
+  );
+  assert.equal(world.comments[0]?.resolvedAt, null);
+});

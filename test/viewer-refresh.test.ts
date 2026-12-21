@@ -684,8 +684,8 @@ test("the public share 200s all spread the widened viewer headers", () => {
   const sceneView = readFileSync(new URL("../apps/api/src/viewer/views/scene.ts", import.meta.url), "utf8");
   assert.equal(
     [...source.matchAll(/\.\.\.page\.headers/g)].length,
-    3,
-    "the markdown, HTML and scene share 200s spread the headers their builder returned",
+    6,
+    "the markdown, HTML and scene public and recipient-preview 200s spread the headers their builder returned",
   );
   assert.equal(source.includes("VIEWER_HEADERS"), false, "the route names no policy of a page it did not build");
   assert.equal(source.includes("WRAPPER_CSP"), false, "the share viewer never serves the narrow policy");
@@ -701,12 +701,20 @@ test("the public share 200s all spread the widened viewer headers", () => {
   );
   assert.equal(
     [...source.matchAll(/"x-robots-tag": "noindex"/g)].length,
-    5,
-    "every served page stays unindexable, as do the ?meta=1 projection and the link comments",
+    8,
+    "every served page stays unindexable, including the recipient preview, the ?meta=1 projection and the link comments",
   );
-  assert.equal([...source.matchAll(/markdownView\(model, /g)].length, 1, "the markdown share page is one of them");
-  assert.equal([...source.matchAll(/htmlView\(model, /g)].length, 1, "the HTML share page is the second");
-  assert.equal([...source.matchAll(/sceneView\(model, /g)].length, 1, "and the scene share page is the third");
+  assert.equal(
+    [...source.matchAll(/markdownView\(model, /g)].length,
+    2,
+    "the markdown share page and its recipient preview are two of them",
+  );
+  assert.equal([...source.matchAll(/htmlView\(model, /g)].length, 2, "the HTML share page and preview are two more");
+  assert.equal(
+    [...source.matchAll(/sceneView\(model, /g)].length,
+    2,
+    "and the scene share page and preview are the last two",
+  );
 });
 
 const MARKDOWN_REFRESH: ViewerRefresh = {

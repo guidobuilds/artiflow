@@ -254,7 +254,7 @@ test("space on a focused control activates it instead of stepping the deck", () 
 });
 
 test("a deck is the fourth kind with its own icon, plural and slide anchor", () => {
-  assert.deepEqual([...ARTIFACT_KINDS], ["html", "markdown", "canvas", "deck"]);
+  assert.deepEqual([...ARTIFACT_KINDS], ["html", "doc", "canvas", "deck"]);
   const capabilities = capabilitiesFor("deck");
   assert.ok(capabilities, "the registry holds a deck row");
   assert.equal(wireNameFor("deck"), "deck", "the wire value is the kind itself");

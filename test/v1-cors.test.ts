@@ -160,7 +160,7 @@ test("401, 403, 405 and 413 responses carry the origin header too", async () => 
   assert.equal(unauthorized.status, 401);
   assert.equal(unauthorized.headers.get("access-control-allow-origin"), "*");
 
-  const forbidden = await fetchApp("/api/v1/artifacts/11111111-1111-4111-8111-111111111111/document", {
+  const forbidden = await fetchApp("/api/v1/artifacts/11111111-1111-4111-8111-111111111111", {
     method: "PUT",
     headers: { authorization: `Bearer ${signer.sign("artifacts:read")}` },
   });

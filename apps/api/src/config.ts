@@ -1,6 +1,11 @@
 import { isAbsolute } from "node:path";
 
 import { SecretError, decodeSecretKey, type SecretKey } from "./settings/secrets.ts";
+import {
+  DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT,
+  DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX,
+  DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN,
+} from "./domain/documents/constants.ts";
 
 export type NodeEnv = "development" | "production" | "test";
 
@@ -36,6 +41,7 @@ export type AppConfig = {
   authSecret: string;
   authProviders: SocialProviders;
   secretEncryptionKey?: SecretKey | null;
+  docHistoryAutomaticLimit?: number;
   databaseUrl: string;
   storage: StorageConfig;
 };
@@ -364,6 +370,25 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     }
   }
 
+  const automaticLimitRaw = (env.ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT ?? "").trim();
+  let docHistoryAutomaticLimit = DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT;
+  if (automaticLimitRaw !== "") {
+    if (!/^\d+$/.test(automaticLimitRaw)) {
+      fail("ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT must be a positive integer.");
+    }
+    const parsed = Number(automaticLimitRaw);
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed < DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN ||
+      parsed > DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX
+    ) {
+      fail(
+        `ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT must be between ${DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN} and ${DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX}.`,
+      );
+    }
+    docHistoryAutomaticLimit = parsed;
+  }
+
   const databaseUrl = read(env, "DATABASE_URL") ?? "";
   if (!databaseUrl.startsWith("postgres://") && !databaseUrl.startsWith("postgresql://")) {
     fail("DATABASE_URL must be a postgres:// connection string.");
@@ -383,6 +408,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     authSecret,
     authProviders,
     secretEncryptionKey,
+    docHistoryAutomaticLimit,
     databaseUrl,
     storage: driver === "s3" ? s3StorageOf(env, nodeEnv) : localStorageOf(env),
   };

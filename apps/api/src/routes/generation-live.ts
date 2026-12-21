@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-import { artifacts, artifactPublicLinks } from "../adapters/postgres/db/artifact-schema.ts";
+import { artifactShares, artifacts } from "../adapters/postgres/db/artifact-schema.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
 import type { Database } from "../adapters/postgres/db/client.ts";
+import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import type { createAuth } from "../auth.ts";
 import { isActiveAccount } from "../identity/account-status.ts";
@@ -15,14 +16,34 @@ import { postgresGenerationPorts } from "../adapters/postgres/generation-service
 import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../domain/generation/live.ts";
 import type { SceneV2 } from "@artiflow/domain/scene";
 import { updateGeneration } from "../domain/generation/service.ts";
-import type { GenerationResult } from "../domain/generation/model.ts";
+import {
+  generationFailure,
+  generationOk,
+  type GenerationReservation,
+  type GenerationResult,
+} from "../domain/generation/model.ts";
+import { readVersionedDocument } from "@artiflow/domain/doc-readers";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
+import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
-import { hashLinkToken } from "./sharing.ts";
+import {
+  hashLinkToken,
+  normalizedLinkOf,
+  publicContentDigestOf,
+  publicDocumentOf,
+  publicRenderOptionsOf,
+  readPublicLinkRow,
+  resolvePublicLinkTab,
+  selectPublicTab,
+  type NormalizedLink,
+  type PublicTabResult,
+} from "./public-access.ts";
 import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
-import { renderShareMarkdown } from "../viewer/views/markdown.ts";
+import { renderDocReading } from "@artiflow/domain/doc-render";
+import { docScopedState } from "@artiflow/domain/doc-navigation";
 
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -44,6 +65,66 @@ export type GenerationLiveOptions = {
 
 type LiveFailure = { ok: false; kind: string; reason: string; [key: string]: unknown };
 type GenerationLiveResult = GenerationResult<GenerationLiveSnapshot>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const redactPublicSnapshot = (snapshot: GenerationLiveSnapshot): GenerationLiveSnapshot => {
+  if (snapshot.generation === null) return { ...snapshot, announcement: null };
+  return {
+    ...snapshot,
+    generation: { ...snapshot.generation, currentIntent: null, reservations: [] },
+    announcement: null,
+  };
+};
+
+const redactReaderSnapshot = (snapshot: GenerationLiveSnapshot): GenerationLiveSnapshot => {
+  if (snapshot.generation === null) return snapshot;
+  return {
+    ...snapshot,
+    generation: { ...snapshot.generation, currentIntent: null, reservations: [] },
+  };
+};
+
+const publicMarkdownFallbackOf = (snapshot: GenerationLiveSnapshot) => {
+  const generation = snapshot.generation;
+  const view = snapshot.shareable;
+  if (generation === null || view === null || view.kind !== "doc") return null;
+  if (!("doc" in view)) return null;
+  const projected = publicDocumentOf({ formatVersion: 2, kind: "doc", doc: view.doc }, generation.reservations);
+  if (projected === null) return null;
+  return {
+    kind: "doc" as const,
+    formatVersion: 2 as const,
+    doc: projected.doc,
+    text: projectMarkdown(projected).markdown,
+    blocks: [],
+  };
+};
+
+const publicCanvasShareableOf = (snapshot: GenerationLiveSnapshot) => {
+  const generation = snapshot.generation;
+  const view = snapshot.shareable;
+  if (generation === null || view === null || view.kind !== "canvas") return null;
+  const excluded = new Set(
+    generation.reservations
+      .filter((reservation) => reservation.state !== "completed")
+      .map((reservation) => reservation.id),
+  );
+  const scene = view.scene as { frames?: readonly { id?: string }[] };
+  const filteredScene =
+    excluded.size === 0 || !Array.isArray(scene.frames)
+      ? view.scene
+      : ({
+          ...scene,
+          frames: scene.frames.filter((frame) => frame.id === undefined || !excluded.has(frame.id)),
+        } as typeof view.scene);
+  return {
+    kind: "canvas" as const,
+    scene: filteredScene,
+    frames: view.frames.filter((frame) => !excluded.has(frame.frameId)).map((frame) => ({ ...frame })),
+  };
+};
 
 const STATUS_BY_KIND: Record<string, 400 | 401 | 403 | 404 | 409 | 500> = {
   validation: 400,
@@ -73,17 +154,30 @@ const failureResponse = (
   c: Context,
   failure: LiveFailure,
   headers: Record<string, string> = liveJsonHeaders,
-): Response =>
-  c.json(
+): Response => {
+  const versionReason = failure.reason === "unsupported_document_version" || failure.reason === "version_mismatch";
+  if (versionReason) return c.json({ error: failure.reason, message: failure.reason }, 409, headers);
+  return c.json(
     { error: failure.kind === "not_found" ? "generation_not_found" : failure.kind, message: failure.reason },
     STATUS_BY_KIND[failure.kind] ?? 500,
     headers,
   );
+};
 
 const parseTab = (c: Context): string | null => {
   const tab = c.req.query("tab") ?? c.req.query("tabId");
   if (tab === undefined || tab.length === 0) return MAIN_TAB_ID;
   return isTabId(tab) ? tab : null;
+};
+
+const publicTabOf = (c: Context, link: NormalizedLink): string | Response => {
+  const raw = c.req.query("tab") ?? c.req.query("tabId");
+  const selection = selectPublicTab(link, raw);
+  if (!selection.ok) {
+    if (selection.reason === "invalid") return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+  }
+  return selection.tabId;
 };
 
 const sseFrameOf = (snapshot: GenerationLiveSnapshot): string =>
@@ -183,6 +277,17 @@ function openEventStream(input: {
       closeStream();
       return;
     }
+    let allowedAfterRead = false;
+    try {
+      allowedAfterRead = await input.authorize();
+    } catch {
+      allowedAfterRead = false;
+    }
+    if (closed) return;
+    if (!allowedAfterRead) {
+      closeStream();
+      return;
+    }
     const key = snapshotKey(snapshot);
     if (key === lastKey) return;
     lastKey = key;
@@ -229,51 +334,184 @@ function openEventStream(input: {
 export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   const { database, store, auth } = options;
   const db = database.db;
+  const documents = drizzleDocumentStore(database);
   const ports = postgresGenerationPorts({ database, artifactStore: store });
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
   const app = new Hono();
 
-  const authenticatedOwner = async (artifactId: string, userId: string): Promise<string | null> => {
+  const authenticatedAccess = async (
+    artifactId: string,
+    userId: string,
+  ): Promise<{ ownerId: string; canEdit: boolean } | null> => {
     const viewer = (await db.select({ status: user.status }).from(user).where(eq(user.id, userId)).limit(1))[0];
     if (!viewer || !isActiveAccount(viewer.status)) return null;
     const row = (
       await db
-        .select({ ownerId: artifacts.ownerId, ownerStatus: user.status })
+        .select({ ownerId: artifacts.ownerId, ownerStatus: user.status, role: artifactShares.role })
         .from(artifacts)
         .innerJoin(user, eq(user.id, artifacts.ownerId))
+        .leftJoin(
+          artifactShares,
+          and(eq(artifactShares.artifactId, artifacts.id), eq(artifactShares.sharedWithUserId, userId)),
+        )
         .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
         .limit(1)
     )[0];
     if (!row || !isActiveAccount(row.ownerStatus)) return null;
-    return row.ownerId;
+    const canEdit = row.ownerId === userId || row.role === "editor" || row.role === "owner";
+    return { ownerId: row.ownerId, canEdit };
   };
 
-  const publicOwner = async (token: string): Promise<{ ownerId: string; artifactId: string } | null> => {
+  const authenticatedOwner = async (artifactId: string, userId: string): Promise<string | null> =>
+    (await authenticatedAccess(artifactId, userId))?.ownerId ?? null;
+
+  const publicOwner = async (
+    token: string,
+  ): Promise<{ ownerId: string; artifactId: string; link: NormalizedLink } | null> => {
     if (!LINK_TOKEN_RE.test(token)) return null;
-    const row = (
-      await db
-        .select({
-          artifactId: artifactPublicLinks.artifactId,
-          ownerId: artifacts.ownerId,
-          pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-          ownerStatus: user.status,
-        })
-        .from(artifactPublicLinks)
-        .innerJoin(artifacts, eq(artifacts.id, artifactPublicLinks.artifactId))
-        .innerJoin(user, eq(user.id, artifacts.ownerId))
-        .where(
-          and(
-            eq(artifactPublicLinks.tokenHash, hashLinkToken(token)),
-            isNull(artifactPublicLinks.revokedAt),
-            isNull(artifacts.deletedAt),
-          ),
-        )
-        .limit(1)
-    )[0];
-    if (!row || !isActiveAccount(row.ownerStatus)) return null;
-    if (typeof row.pinnedRevisionId === "string" && row.pinnedRevisionId.length > 0) return null;
-    return { ownerId: row.ownerId, artifactId: row.artifactId };
+    const row = await readPublicLinkRow(db, hashLinkToken(token));
+    if (row === undefined) return null;
+    const link = normalizedLinkOf(row);
+    if (link.state !== "live") return null;
+    if (link.ownerId === null) return null;
+    if (link.ownerStatus !== null && !isActiveAccount(link.ownerStatus)) return null;
+    if (link.pinned) return null;
+    if (!link.showGeneration) return null;
+    if (link.allowedTabs.length === 0) return null;
+    return { ownerId: link.ownerId, artifactId: link.artifactId, link };
+  };
+
+  const publicStillAllowed = async (token: string, tabId: string): Promise<boolean> => {
+    const current = await publicOwner(token);
+    if (current === null) return false;
+    const selection = selectPublicTab(current.link, tabId);
+    return selection.ok && selection.tabId === tabId;
+  };
+
+  const readAuthenticatedSnapshot = async (
+    artifactId: string,
+    tabId: string,
+    userId: string,
+  ): Promise<GenerationLiveResult> => {
+    const access = await authenticatedAccess(artifactId, userId);
+    if (access === null) return generationFailure("not_found", "generation_not_found");
+    const read = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: access.ownerId,
+      artifactId,
+      tabId,
+      includeAnnouncement: announcementVisibleTo(userId, access.ownerId),
+    });
+    if (!read.ok) return read;
+    if (access.canEdit) return generationOk(read.value);
+    const redacted = redactReaderSnapshot(read.value);
+    const generation = read.value.generation;
+    const view = read.value.shareable;
+    if (
+      generation !== null &&
+      generation.kind === "doc" &&
+      view !== null &&
+      view.kind === "doc" &&
+      "doc" in view &&
+      view.formatVersion === 2
+    ) {
+      const projection = await publicMarkdownProjectionOf(artifactId, tabId, generation.reservations);
+      if (projection.kind === "diverged") return generationFailure("error", "generation_shareable_unavailable");
+      if (projection.kind === "ok") return generationOk({ ...redacted, shareable: projection.shareable });
+      const fallback = publicMarkdownFallbackOf(read.value);
+      if (fallback !== null) return generationOk({ ...redacted, shareable: fallback });
+      return generationFailure("error", "generation_shareable_unavailable");
+    }
+    return generationOk(redacted);
+  };
+
+  type PublicGenerationAccess = { ownerId: string; artifactId: string; link: NormalizedLink };
+  type PublicMarkdownProjection =
+    | { kind: "ok"; shareable: GenerationLiveSnapshot["shareable"]; digest: string }
+    | { kind: "fallback" }
+    | { kind: "diverged" };
+
+  const publicMarkdownProjectionOf = async (
+    artifactId: string,
+    tabId: string,
+    reservations: readonly GenerationReservation[],
+  ): Promise<PublicMarkdownProjection> => {
+    let draft;
+    try {
+      draft = await documents.readDraft(artifactId, tabId);
+    } catch {
+      return { kind: "diverged" };
+    }
+    if (draft === null || draft === undefined) return { kind: "fallback" };
+    const rawState = isRecord(draft.state) ? draft.state : null;
+    if (rawState === null) return { kind: "diverged" };
+    const stateWithVersion =
+      rawState.formatVersion === undefined ? { ...rawState, formatVersion: draft.formatVersion } : rawState;
+    const decoded = readVersionedDocument(stateWithVersion, { tabId });
+    if (decoded === null || !decoded.ok) return { kind: "diverged" };
+    const projected = publicDocumentOf(decoded.value, reservations);
+    if (projected === null) return { kind: "diverged" };
+    const digest = publicContentDigestOf(projected).sha256;
+    return {
+      kind: "ok",
+      digest,
+      shareable: {
+        kind: "doc",
+        formatVersion: 2,
+        doc: projected.doc,
+        text: projectMarkdown(projected).markdown,
+        blocks: [],
+      },
+    };
+  };
+
+  const publicShareableFromResult = (
+    result: Extract<PublicTabResult, { ok: true }>,
+    options: Awaited<ReturnType<typeof publicRenderOptionsOf>>,
+  ): GenerationLiveSnapshot["shareable"] => {
+    if (result.formatVersion === 2 && result.doc !== undefined) {
+      const scoped = docScopedState(result.doc, {
+        tabId: result.tabId,
+        tabs: options.tabs,
+        allowedTabIds: options.allowedTabIds,
+      });
+      return {
+        kind: "doc",
+        formatVersion: 2,
+        doc: scoped.doc,
+        text: projectMarkdown(scoped).markdown,
+        blocks: [],
+      };
+    }
+    return null;
+  };
+
+  const readPublicSnapshot = async (
+    access: PublicGenerationAccess,
+    token: string,
+    tabId: string,
+  ): Promise<GenerationLiveResult> => {
+    const read = await readGenerationLiveSnapshot(ports, {
+      artifactOwnerId: access.ownerId,
+      artifactId: access.artifactId,
+      tabId,
+      publicView: false,
+    });
+    if (!read.ok) return read;
+    const snapshot = redactPublicSnapshot(read.value);
+    if (read.value.generation === null) return generationOk(snapshot);
+    const kind = read.value.generation.kind;
+    if (kind === "doc") {
+      const resolved = await resolvePublicLinkTab({ db, store, documents }, access.link, tabId, { readBytes: true });
+      if (!resolved.ok) return generationFailure("error", "public_projection_unavailable");
+      const options = await publicRenderOptionsOf({ db, store, documents }, access.link, token, tabId, resolved);
+      const shareable = publicShareableFromResult(resolved, options);
+      if (shareable === null) return generationFailure("error", "public_projection_unavailable");
+      return generationOk({ ...snapshot, shareable });
+    }
+    const shareable = publicCanvasShareableOf(read.value);
+    if (shareable === null) return generationFailure("error", "public_projection_unavailable");
+    return generationOk({ ...snapshot, shareable });
   };
 
   const withDashboardViewer = (c: Context, respond: (userId: string) => Promise<Response>): Promise<Response> => {
@@ -319,32 +557,18 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   const openAuthorizedStream = async (
     c: Context,
     input: {
-      ownerId: string;
-      artifactId: string;
-      tabId: string;
-      includeAnnouncement: boolean;
+      read: () => Promise<GenerationLiveResult>;
       authorize: () => Promise<boolean>;
       headers?: Record<string, string>;
     },
   ): Promise<Response> => {
-    const includeAnnouncement = input.includeAnnouncement;
-    const initial = await readGenerationLiveSnapshot(ports, {
-      artifactOwnerId: input.ownerId,
-      artifactId: input.artifactId,
-      tabId: input.tabId,
-      includeAnnouncement,
-    });
+    const initial = await input.read();
     if (!initial.ok) return failureResponse(c, initial, input.headers ?? liveJsonHeaders);
+    if (!(await input.authorize())) return c.json({ error: "not_found" }, 404, input.headers ?? liveJsonHeaders);
     return openEventStream({
       initial: initial.value,
       authorize: input.authorize,
-      read: () =>
-        readGenerationLiveSnapshot(ports, {
-          artifactOwnerId: input.ownerId,
-          artifactId: input.artifactId,
-          tabId: input.tabId,
-          includeAnnouncement,
-        }),
+      read: input.read,
       signal: c.req.raw.signal,
       pollIntervalMs,
       heartbeatIntervalMs,
@@ -352,27 +576,17 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   };
 
   registerAuthenticated("/api/artifacts/:id/generation/live", async (c, userId, artifactId, tabId) => {
-    const ownerId = await authenticatedOwner(artifactId, userId);
-    if (ownerId === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const snapshot = await readGenerationLiveSnapshot(ports, {
-      artifactOwnerId: ownerId,
-      artifactId,
-      tabId,
-      includeAnnouncement: announcementVisibleTo(userId, ownerId),
-    });
+    const snapshot = await readAuthenticatedSnapshot(artifactId, tabId, userId);
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
   });
 
   registerAuthenticated("/api/artifacts/:id/generation/events", async (c, userId, artifactId, tabId) => {
-    const ownerId = await authenticatedOwner(artifactId, userId);
-    if (ownerId === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    const access = await authenticatedAccess(artifactId, userId);
+    if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return openAuthorizedStream(c, {
-      ownerId,
-      artifactId,
-      tabId,
-      includeAnnouncement: announcementVisibleTo(userId, ownerId),
-      authorize: async () => (await authenticatedOwner(artifactId, userId)) !== null,
+      read: () => readAuthenticatedSnapshot(artifactId, tabId, userId),
+      authorize: async () => (await authenticatedAccess(artifactId, userId)) !== null,
     });
   });
 
@@ -426,14 +640,11 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = parseTab(c);
-    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
-    const snapshot = await readGenerationLiveSnapshot(ports, {
-      artifactOwnerId: access.ownerId,
-      artifactId: access.artifactId,
-      tabId,
-    });
+    const tabId = publicTabOf(c, access.link);
+    if (tabId instanceof Response) return tabId;
+    const snapshot = await readPublicSnapshot(access, token, tabId);
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
+    if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return c.json(snapshot.value, 200, liveJsonHeaders);
   });
 
@@ -441,13 +652,9 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = parseTab(c);
-    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
-    const snapshot = await readGenerationLiveSnapshot(ports, {
-      artifactOwnerId: access.ownerId,
-      artifactId: access.artifactId,
-      tabId,
-    });
+    const tabId = publicTabOf(c, access.link);
+    if (tabId instanceof Response) return tabId;
+    const snapshot = await readPublicSnapshot(access, token, tabId);
     if (!snapshot.ok) return failureResponse(c, snapshot, liveJsonHeaders);
     const shareable = snapshot.value.shareable;
     if (shareable === null) return c.json({ error: "generation_not_found" }, 404, liveJsonHeaders);
@@ -477,6 +684,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         page,
         { reservations: liveReservationsOf(snapshot.value, scene, page) },
       );
+      if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
       return c.json(
         {
           progressSeq: snapshot.value.progressSeq,
@@ -488,32 +696,59 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
         liveJsonHeaders,
       );
     }
-    return c.json(
-      {
-        progressSeq: snapshot.value.progressSeq,
-        shareableSeq: snapshot.value.shareableSeq,
-        current,
-        html: renderShareMarkdown(shareable.text, shareable.blocks),
-      },
-      200,
-      liveJsonHeaders,
-    );
+    if (!(await publicStillAllowed(token, tabId))) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
+    if ("doc" in shareable) {
+      const selectedResult = {
+        ok: true as const,
+        tabId,
+        kind: "doc",
+        pinned: false,
+        title: access.link.title,
+        revisionId: null,
+        revisionNumber: 0,
+        sha256: "",
+        sizeBytes: 0,
+        formatVersion: 2 as const,
+        storageKey: null,
+        createdAt: null,
+        fromDraft: false,
+        doc: { formatVersion: 2 as const, kind: "doc" as const, doc: shareable.doc },
+      };
+      const options = await publicRenderOptionsOf({ db, store, documents }, access.link, token, tabId, selectedResult);
+      const rendered = renderDocReading(selectedResult.doc, {
+        mode: "screen",
+        ...options,
+        ...docSpecializedRenderOptions(),
+      });
+      if (!rendered.ok) return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
+      return c.json(
+        {
+          progressSeq: snapshot.value.progressSeq,
+          shareableSeq: snapshot.value.shareableSeq,
+          current,
+          html: rendered.value.html,
+        },
+        200,
+        liveJsonHeaders,
+      );
+    }
+    return c.json({ error: "generation_shareable_unavailable" }, 500, liveJsonHeaders);
   });
 
   app.get("/api/share/:token/generation/events", async (c: Context) => {
     const token = c.req.param("token") ?? "";
     const access = await publicOwner(token);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
-    const tabId = parseTab(c);
-    if (tabId === null) return c.json({ error: "tab_id_invalid" }, 400, liveJsonHeaders);
+    const tabId = publicTabOf(c, access.link);
+    if (tabId instanceof Response) return tabId;
     return openAuthorizedStream(c, {
-      ownerId: access.ownerId,
-      artifactId: access.artifactId,
-      tabId,
-      includeAnnouncement: announcementVisibleTo(null, access.ownerId),
-      authorize: async () => (await publicOwner(token)) !== null,
+      read: async () => {
+        const current = await publicOwner(token);
+        if (current === null) return generationFailure("not_found", "generation_not_found");
+        return readPublicSnapshot(current, token, tabId);
+      },
+      authorize: async () => publicStillAllowed(token, tabId),
     });
   });
-
   return app;
 }

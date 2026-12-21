@@ -77,7 +77,7 @@ test("a page opens at /view and another kind leaves that route for its own surfa
   assert.equal(viewHandoffOf("html", "rev-1"), null);
   assert.equal(viewHandoffOf("canvas", "rev-1")?.to, "/canvas/$artifactId");
   assert.equal(viewHandoffOf("deck", null)?.to, "/deck/$artifactId");
-  assert.equal(viewHandoffOf("markdown", "rev-1")?.to, "/edit/$artifactId");
+  assert.equal(viewHandoffOf("doc", "rev-1")?.to, "/edit/$artifactId");
   assert.deepEqual(viewHandoffOf("canvas", "rev-1")?.search, { revision: "rev-1" });
 });
 
@@ -359,7 +359,7 @@ test("the four surfaces render viewer chrome under embed and normal routes keep 
     /const role: ArtifactAccess = embed \|\| detail === null \? "reader" : artifactRoleOf\(detail\);/,
   );
   assert.match(editor, /embed=\{embed\}/);
-  assert.match(editor, /canDelete=\{embed \? false : detail\.capabilities\?\.delete === true\}/);
+  assert.match(editor, /<DocEditorPage/);
 
   const deck = read("../apps/dashboard/src/deck/DeckPage.tsx");
   assert.match(deck, /const role = embed \? "reader" : artifactRoleOf\(detailValue\);/);

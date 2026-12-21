@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 
-import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
 import { moveFrame, surfaceLayout } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { SceneGesture } from "../apps/dashboard/src/canvas/scene-gesture.ts";
@@ -82,7 +82,7 @@ const dragStep = async (policy: Policy): Promise<Step> => {
   let historyEntries = 0;
   let paints = 0;
   let live = true;
-  const session = new SceneAutosave(
+  const session: SceneAutosave = new SceneAutosave(
     { revisionId: "revision-0", seq: 4, publishedSeq: 2, scene: snapshot },
     async () => {
       saves += 1;

@@ -649,7 +649,7 @@
       "get": {
         "operationId": "getArtifactDocument",
         "summary": "Read a document",
-        "description": "Returns the Markdown draft of a markdown artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
+        "description": "Returns the format 2 structured draft of a Doc artifact, or the sandboxed HTML document of an html artifact. Query an earlier revision with revision.",
         "tags": [
           "Revisions and bytes"
         ],
@@ -675,7 +675,7 @@
             "name": "tabId",
             "in": "query",
             "required": false,
-            "description": "Tab to read. Defaults to main; markdown artifacts only.",
+            "description": "Tab to read. Defaults to main; Docs only.",
             "schema": {
               "type": "string"
             }
@@ -753,142 +753,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The instance could not complete the request; the body carries a stable error code.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "saveArtifactDocument",
-        "summary": "Save a document",
-        "description": "Appends a revision to a markdown document. Send the revision or sequence the edit is based on so a stale write is refused instead of overwriting newer work.",
-        "tags": [
-          "Revisions and bytes"
-        ],
-        "security": [
-          {
-            "bearer": [
-              "artifacts:write"
-            ]
-          }
-        ],
-        "x-required-scope": "artifacts:write",
-        "parameters": [
-          {
-            "name": "artifactId",
-            "in": "path",
-            "required": true,
-            "description": "Artifact id returned by a create or list call.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The full document text and the revision or sequence it is based on.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveDocumentRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The saved revision.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SavedDocument"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A required field, request id, sequence or tab id is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "headers": {
-              "WWW-Authenticate": {
-                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
-            "headers": {
-              "WWW-Authenticate": {
-                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The artifact or the tab is unknown.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The artifact is not markdown, has no current revision, or the base revision is stale.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A size cap refused the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLargeError"
                 }
               }
             }
@@ -1718,6 +1582,103 @@
         }
       }
     },
+    "/artifacts/{artifactId}/comments/participants": {
+      "get": {
+        "operationId": "listCommentParticipants",
+        "summary": "List comment participants",
+        "description": "Returns the active accounts that own, authored, were mentioned in, were assigned to or read the comment threads of this artifact.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The comment participants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentParticipants"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact is unknown, deleted or not visible to this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/artifacts/{artifactId}/scene/system": {
       "get": {
         "operationId": "getSceneSystem",
@@ -2098,22 +2059,22 @@
         }
       }
     },
-    "/artifacts/{artifactId}/document/apply": {
-      "post": {
-        "operationId": "applyDocumentOperations",
-        "summary": "Apply document operations",
-        "description": "Applies an atomic batch of markdown operations under baseSeq and idempotencyKey, the same contract as the document_apply MCP tool. Without a generation session the historical behavior is unchanged. With a generation session, generation.sessionId is required and the active session accepts only replace_block operations on distinct live pending reservations; a successful batch marks them completed, updates the session plan and confirmed shareable view, and never publishes the historical revision.",
+    "/artifacts/{artifactId}/document/read": {
+      "get": {
+        "operationId": "readDocDraft",
+        "summary": "Read a Docs draft selectively",
+        "description": "Reads a format 2 Doc draft by tab and mode: outline (top-level blocks), nodes selected by nodeIds, heading section, ordinal range and pagination, or an explicit Markdown projection with its declared losses. Returns compact structured entries with version, sequence, digest and subtree guards. A stored draft whose formatVersion is not 2 refuses with version_mismatch.",
         "tags": [
           "Revisions and bytes"
         ],
         "security": [
           {
             "bearer": [
-              "artifacts:write"
+              "artifacts:read"
             ]
           }
         ],
-        "x-required-scope": "artifacts:write",
+        "x-required-scope": "artifacts:read",
         "parameters": [
           {
             "name": "artifactId",
@@ -2123,32 +2084,116 @@
             "schema": {
               "type": "string"
             }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "The base sequence, idempotency key, operations and optional generation block.",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocumentApplyRequest"
-              }
+          },
+          {
+            "name": "tabId",
+            "in": "query",
+            "required": false,
+            "description": "Tab id to read. Defaults to main.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "description": "outline, nodes or markdown. Defaults to outline.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "outline",
+                "nodes",
+                "markdown"
+              ]
+            }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "description": "Heading title or nodeId selecting a section.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeIds",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated node ids selecting their subtrees.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rangeStart",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive range start: node ordinal in nodes mode or top-level block index in outline and markdown modes.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rangeEnd",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive range end paired with rangeStart.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Pagination offset over the selected entries or blocks.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Pagination limit, 1 to 50 entries or blocks.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeGuards",
+            "in": "query",
+            "required": false,
+            "description": "Set to false to omit subtree guards.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeAttrs",
+            "in": "query",
+            "required": false,
+            "description": "Set to false to omit node attributes.",
+            "schema": {
+              "type": "string"
             }
           }
-        },
+        ],
         "responses": {
           "200": {
-            "description": "The applied sequence, changed blocks and optional generation batch state.",
+            "description": "The selected structured entries or Markdown projection.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocumentApply"
+                  "$ref": "#/components/schemas/DocRead"
                 }
               }
             }
           },
           "400": {
-            "description": "The body, an operation or the generation block is invalid.",
+            "description": "A selector, version or range is invalid.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2194,7 +2239,7 @@
             }
           },
           "404": {
-            "description": "The artifact is unknown or not owned by this account.",
+            "description": "The artifact, tab, node or section is unknown.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2204,7 +2249,7 @@
             }
           },
           "409": {
-            "description": "The artifact is not a markdown document, the base sequence is stale, the idempotency key conflicts, or the generation session is not active.",
+            "description": "The draft is not format 2 or its stored tree is invalid.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2225,6 +2270,1200 @@
           },
           "500": {
             "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/history": {
+      "get": {
+        "operationId": "listDocHistory",
+        "summary": "Read Docs version and protection history",
+        "description": "Lists automatic and named versions, published revisions and block protection changes with actor and channel. Filters narrow by kind, tab, surface, author, date range and search; versionId returns one version's tabs and states. No visual comparison is provided.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Version kind or protection filter.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "named",
+                "automatic",
+                "protection"
+              ]
+            }
+          },
+          {
+            "name": "tabId",
+            "in": "query",
+            "required": false,
+            "description": "Tab id filter.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "surface",
+            "in": "query",
+            "required": false,
+            "description": "Channel filter.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web",
+                "mcp",
+                "plugin",
+                "api"
+              ]
+            }
+          },
+          {
+            "name": "authorKind",
+            "in": "query",
+            "required": false,
+            "description": "Actor kind filter.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "person",
+                "agent"
+              ]
+            }
+          },
+          {
+            "name": "authorId",
+            "in": "query",
+            "required": false,
+            "description": "Actor id filter.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound of the entry timestamp.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive upper bound of the entry timestamp.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Text filter over names, actions and actors.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Result limit, 1 to 200.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "description": "Version or revision:<id> to read in detail.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The history entries or one version detail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A history filter is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or version is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft is not a readable Docs draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/suggestions": {
+      "get": {
+        "operationId": "listDocSuggestions",
+        "summary": "List Docs suggestions and grouped review views",
+        "description": "Lists suggestions for one tab with original, proposed and current previews, divergence flags, authorship with channel, status filters and optional groups by block, section, category, author or intervention.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:read"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:read",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tabId",
+            "in": "query",
+            "required": false,
+            "description": "Tab id; defaults to main.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Suggestion status filter.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "accepted",
+                "rejected",
+                "withdrawn"
+              ]
+            }
+          },
+          {
+            "name": "groupBy",
+            "in": "query",
+            "required": false,
+            "description": "Grouping for review views.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "block",
+                "section",
+                "category",
+                "author",
+                "intervention"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions and optional groups.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSuggestionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A suggestion filter is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or tab is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft is not format 2.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDocSuggestion",
+        "summary": "Propose guarded operations against a Docs draft",
+        "description": "Stores a Docs suggestion without changing the draft or its sequence. Accepts text, attribute, structure and table operations; attribution comes from the authenticated principal and channel, never from the body.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The proposed operations and optional base sequence and intervention.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocSuggestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored suggestion with previews and guards.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSuggestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The operations, target or intervention are invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or tab is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed or is not format 2.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/suggestions/decide": {
+      "post": {
+        "operationId": "decideDocSuggestionGroup",
+        "summary": "Accept, reject or withdraw a Docs suggestion group",
+        "description": "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The verdict, target and optional idempotency key and expected sequence.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocDecideRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The decided suggestions and optional applied result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSuggestionDecision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body, target or verdict is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, suggestion or group is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The suggestion is closed, divergent or the draft changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/suggestions/{suggestionId}/decide": {
+      "post": {
+        "operationId": "decideDocSuggestion",
+        "summary": "Accept, reject or withdraw one Docs suggestion",
+        "description": "Decides one suggestion or every open suggestion in a group atomically. Accept applies the stored operations and the decision state in one transaction, refuses divergent content with original, proposed and current previews, and replays an idempotencyKey without applying twice.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "suggestionId",
+            "in": "path",
+            "required": true,
+            "description": "Path parameter.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The verdict, target and optional idempotency key and expected sequence.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocDecideRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The decided suggestions and optional applied result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocSuggestionDecision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body, target or verdict is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, suggestion or group is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The suggestion is closed, divergent or the draft changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/apply": {
+      "post": {
+        "operationId": "applyDocOperations",
+        "summary": "Apply granular Docs operations",
+        "description": "Applies one atomic batch of granular Docs operations under baseSeq and idempotencyKey: JSON Doc operations plus insert_markdown and replace_markdown converted through the Markdown adapter. set_attrs is partial and preserves omitted attributes and the nodeId under a fresh subtree guard. Writes require an authorized room transport; when none is configured the route refuses with unavailable/doc_write_transport_required and writes nothing.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The base sequence, idempotency key and granular operations, including Markdown operations.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The compact applied batch summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocApply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or an operation is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, tab or node is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The base sequence is stale, the guard does not match, the key conflicts or the document version differs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docs writes need an authorized transport that is not configured on this instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/versions": {
+      "post": {
+        "operationId": "createDocNamedVersion",
+        "summary": "Save a named Docs version",
+        "description": "Captures every format 2 tab of a Docs draft as one named version without changing content, sequence or permissions.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The version name.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocVersionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The created named version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocVersionCreate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The version name is missing or invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not carry the scope this operation requires.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or a format 2 draft is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft is not a Docs draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/document/restore": {
+      "post": {
+        "operationId": "restoreDocVersion",
+        "summary": "Restore a Docs version scope",
+        "description": "Restores a named, automatic or published version at document, tab, section, block or cell scope as a new automatic version. Preserves anchors on surviving content, current permissions and current block protections (never restoring expired ones), keeps compatible later edits outside the scope and replays the same idempotencyKey. Refuses protected agent edits and writes only through the authorized room transport.",
+        "tags": [
+          "Revisions and bytes"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "artifacts:write"
+            ]
+          }
+        ],
+        "x-required-scope": "artifacts:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The version, scope, optional tab/node selector and idempotency key.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocRestoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The restore summary with replay flag.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocRestore"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The restore selection or key is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact, version, tab or node is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed concurrently, the key conflicts or the document version differs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docs writes need an authorized transport that is not configured on this instance.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2387,7 +3626,7 @@
       "post": {
         "operationId": "startGeneration",
         "summary": "Start a progressive generation session",
-        "description": "Creates a markdown document or canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. kind defaults to markdown and outline creates placeholder blocks or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
+        "description": "Creates a Doc (kind doc, the default) or a Design canvas with its first valid revision, a draft at sequence 0 and a generation session plan of pending reservations. outline creates placeholder Doc nodes or canvas frame ids. idempotencyKey replays the same artifact and session for the same payload and refuses a different payload with request_payload_mismatch. Returns the session snapshot with draftSeq as the baseSeq document_apply or scene_apply takes, plus url when the viewer origin is configured.",
         "tags": [
           "Generation"
         ],
@@ -2990,6 +4229,141 @@
       }
     },
     "/artifacts/{artifactId}/comments/{commentId}": {
+      "patch": {
+        "operationId": "updateComment",
+        "summary": "Edit a comment",
+        "description": "Replaces the body of a comment or reply authored by the caller, recalculates its mentions and records editedAt.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new body of the comment or reply.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCommentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The edited comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is missing, empty or mentions an unknown account (body_required, unknown_mention).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteComment",
         "summary": "Delete a comment",
@@ -3078,6 +4452,513 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/assign": {
+      "post": {
+        "operationId": "assignComment",
+        "summary": "Assign a comment thread",
+        "description": "Sets or clears the assignee of a root comment. A non-null assignee must be an active account; assignment never grants artifact access.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The account id to assign, or null to leave the thread unassigned.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCommentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The assigned comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "assigneeId is missing, unknown or not allowed on a reply (invalid_assignee, unknown_assignee, root_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/reactions": {
+      "post": {
+        "operationId": "reactToComment",
+        "summary": "Toggle a reaction",
+        "description": "Adds or removes the caller's reaction with the given emoji on a comment and returns the summary.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The emoji to toggle, up to 32 code points.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentReactionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The comment id and the summarized reactions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentReactions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The emoji is missing or not acceptable (invalid_emoji).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/read": {
+      "post": {
+        "operationId": "markCommentRead",
+        "summary": "Mark a comment thread read",
+        "description": "Records a read receipt for the caller on a root comment and its replies, or on one reply.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The read comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The instance could not complete the request; the body carries a stable error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/artifacts/{artifactId}/comments/{commentId}/relink": {
+      "post": {
+        "operationId": "relinkComment",
+        "summary": "Relink a comment anchor",
+        "description": "Moves a root doc comment anchor to a new target on the current draft, clearing its orphan state.",
+        "tags": [
+          "Comments"
+        ],
+        "security": [
+          {
+            "bearer": [
+              "comments:write"
+            ]
+          }
+        ],
+        "x-required-scope": "comments:write",
+        "parameters": [
+          {
+            "name": "artifactId",
+            "in": "path",
+            "required": true,
+            "description": "Artifact id returned by a create or list call.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "commentId",
+            "in": "path",
+            "required": true,
+            "description": "Comment id returned by the create call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The new doc anchor target.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelinkCommentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The relinked comment id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentMutation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The anchor is missing, invalid or does not match the current draft (invalid_anchor, unknown_node, anchor_mismatch).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The bearer token is missing, malformed, expired or issued for another resource (invalid_token).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the required scope (insufficient_scope), or the account may not perform this action (forbidden).",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Bearer challenge. A 401 carries the resource metadata; a 403 names the missing scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The artifact or the comment is unknown.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The tab has no doc draft or the comment is a reply (root_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A size cap refused the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLargeError"
                 }
               }
             }
@@ -4191,7 +6072,7 @@
                   "type": "string",
                   "enum": [
                     "html",
-                    "markdown",
+                    "doc",
                     "canvas",
                     "deck",
                     "unknown"
@@ -4267,7 +6148,7 @@
                   "type": "string",
                   "enum": [
                     "html",
-                    "markdown",
+                    "doc",
                     "canvas",
                     "deck",
                     "unknown"
@@ -4350,7 +6231,7 @@
             "type": "string",
             "enum": [
               "html",
-              "markdown",
+              "doc",
               "canvas",
               "deck",
               "unknown"
@@ -4454,8 +6335,7 @@
                 ]
               },
               "kind": {
-                "type": "string",
-                "const": "markdown"
+                "type": "string"
               },
               "revisionId": {
                 "anyOf": [
@@ -4473,9 +6353,15 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
-              "text": {
-                "type": "string"
+              "formatVersion": {
+                "type": "number",
+                "const": 2
               },
+              "schemaVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "doc": {},
               "seq": {
                 "type": "integer",
                 "minimum": 0,
@@ -4496,7 +6382,9 @@
               "kind",
               "revisionId",
               "revisionNumber",
-              "text"
+              "formatVersion",
+              "schemaVersion",
+              "doc"
             ],
             "additionalProperties": false
           },
@@ -4559,7 +6447,7 @@
             "type": "string",
             "enum": [
               "html",
-              "markdown",
+              "doc",
               "canvas",
               "deck",
               "unknown"
@@ -4757,7 +6645,6 @@
             "type": "string",
             "enum": [
               "html",
-              "markdown",
               "canvas",
               "deck"
             ]
@@ -4845,32 +6732,6 @@
         ],
         "additionalProperties": false
       },
-      "SaveDocumentRequest": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string"
-          },
-          "expectedRevisionId": {
-            "type": "string"
-          },
-          "expectedSeq": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "tabId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "text"
-        ],
-        "additionalProperties": {}
-      },
       "RestoreRequest": {
         "type": "object",
         "properties": {
@@ -4938,71 +6799,83 @@
                           "properties": {
                             "kind": {
                               "type": "string",
-                              "const": "text-range"
+                              "const": "doc"
                             },
-                            "startLine": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "startCol": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "endLine": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "endCol": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 9007199254740991
-                            },
-                            "quotedText": {
+                            "tabId": {
                               "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
-                            }
-                          },
-                          "required": [
-                            "kind",
-                            "startLine",
-                            "startCol",
-                            "endLine",
-                            "endCol",
-                            "quotedText"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "kind": {
-                              "type": "string",
-                              "const": "block"
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
                             },
-                            "blockId": {
+                            "nodeId": {
                               "type": "string",
-                              "minLength": 1,
-                              "maxLength": 200
+                              "pattern": "^n_[0-9a-f]{32}$"
                             },
-                            "offset": {
+                            "targetKind": {
+                              "type": "string",
+                              "enum": [
+                                "text",
+                                "line",
+                                "cell",
+                                "image",
+                                "block"
+                              ]
+                            },
+                            "start": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "end": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "line": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "region": {
+                              "type": "object",
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "width": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "height": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                }
+                              },
+                              "required": [
+                                "x",
+                                "y",
+                                "width",
+                                "height"
+                              ],
+                              "additionalProperties": false
+                            },
                             "quotedText": {
                               "type": "string",
-                              "minLength": 1,
                               "maxLength": 2000
                             }
                           },
                           "required": [
                             "kind",
-                            "blockId",
-                            "offset",
+                            "tabId",
+                            "nodeId",
+                            "targetKind",
                             "quotedText"
                           ],
                           "additionalProperties": false
@@ -5318,6 +7191,100 @@
                 "canDelete": {
                   "type": "boolean"
                 },
+                "editedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "assignee": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "image": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "image"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mentions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "image": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "image"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "reactions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "emoji": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "reacted": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "emoji",
+                      "count",
+                      "reacted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "read": {
+                  "type": "boolean"
+                },
                 "replies": {
                   "type": "array",
                   "items": {
@@ -5363,71 +7330,83 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
-                                    "const": "text-range"
+                                    "const": "doc"
                                   },
-                                  "startLine": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "startCol": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "endLine": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "endCol": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 9007199254740991
-                                  },
-                                  "quotedText": {
+                                  "tabId": {
                                     "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 2000
-                                  }
-                                },
-                                "required": [
-                                  "kind",
-                                  "startLine",
-                                  "startCol",
-                                  "endLine",
-                                  "endCol",
-                                  "quotedText"
-                                ],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "const": "block"
+                                    "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
                                   },
-                                  "blockId": {
+                                  "nodeId": {
                                     "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 200
+                                    "pattern": "^n_[0-9a-f]{32}$"
                                   },
-                                  "offset": {
+                                  "targetKind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "text",
+                                      "line",
+                                      "cell",
+                                      "image",
+                                      "block"
+                                    ]
+                                  },
+                                  "start": {
                                     "type": "integer",
                                     "minimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "end": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "line": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "region": {
+                                    "type": "object",
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "width": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "height": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "x",
+                                      "y",
+                                      "width",
+                                      "height"
+                                    ],
+                                    "additionalProperties": false
+                                  },
                                   "quotedText": {
                                     "type": "string",
-                                    "minLength": 1,
                                     "maxLength": 2000
                                   }
                                 },
                                 "required": [
                                   "kind",
-                                  "blockId",
-                                  "offset",
+                                  "tabId",
+                                  "nodeId",
+                                  "targetKind",
                                   "quotedText"
                                 ],
                                 "additionalProperties": false
@@ -5742,6 +7721,100 @@
                       },
                       "canDelete": {
                         "type": "boolean"
+                      },
+                      "editedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "assignee": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "image": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "image"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "mentions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "image"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "reactions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "emoji": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "reacted": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "emoji",
+                            "count",
+                            "reacted"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "read": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -5758,6 +7831,9 @@
                   }
                 },
                 "orphaned": {
+                  "type": "boolean"
+                },
+                "unread": {
                   "type": "boolean"
                 },
                 "tabId": {
@@ -5799,71 +7875,83 @@
                 "properties": {
                   "kind": {
                     "type": "string",
-                    "const": "text-range"
+                    "const": "doc"
                   },
-                  "startLine": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "startCol": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "endLine": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "endCol": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  },
-                  "quotedText": {
+                  "tabId": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                },
-                "required": [
-                  "kind",
-                  "startLine",
-                  "startCol",
-                  "endLine",
-                  "endCol",
-                  "quotedText"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "block"
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
                   },
-                  "blockId": {
+                  "nodeId": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
+                    "pattern": "^n_[0-9a-f]{32}$"
                   },
-                  "offset": {
+                  "targetKind": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "line",
+                      "cell",
+                      "image",
+                      "block"
+                    ]
+                  },
+                  "start": {
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "end": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "line": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "region": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "width": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "height": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "width",
+                      "height"
+                    ],
+                    "additionalProperties": false
+                  },
                   "quotedText": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 2000
                   }
                 },
                 "required": [
                   "kind",
-                  "blockId",
-                  "offset",
+                  "tabId",
+                  "nodeId",
+                  "targetKind",
                   "quotedText"
                 ],
                 "additionalProperties": false
@@ -6171,6 +8259,30 @@
           "expectedRevisionId": {
             "type": "string",
             "minLength": 1
+          },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "mentionIds": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6188,6 +8300,225 @@
         },
         "required": [
           "id"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateCommentRequest": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "AssignCommentRequest": {
+        "type": "object",
+        "properties": {
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "assigneeId"
+        ],
+        "additionalProperties": false
+      },
+      "CommentReactionRequest": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "emoji"
+        ],
+        "additionalProperties": false
+      },
+      "CommentReactions": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "emoji": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "reacted": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "emoji",
+                "count",
+                "reacted"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "reactions"
+        ],
+        "additionalProperties": false
+      },
+      "RelinkCommentRequest": {
+        "type": "object",
+        "properties": {
+          "anchor": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "doc"
+              },
+              "tabId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+              },
+              "nodeId": {
+                "type": "string",
+                "pattern": "^n_[0-9a-f]{32}$"
+              },
+              "targetKind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "line",
+                  "cell",
+                  "image",
+                  "block"
+                ]
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "region": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              },
+              "quotedText": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "kind",
+              "tabId",
+              "nodeId",
+              "targetKind",
+              "quotedText"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "anchor"
+        ],
+        "additionalProperties": false
+      },
+      "CommentParticipants": {
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "image"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "users"
         ],
         "additionalProperties": false
       },
@@ -6363,6 +8694,12 @@
                     "null"
                   ]
                 },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "showComments": {
                   "type": "boolean"
                 },
@@ -6389,6 +8726,47 @@
                     "string",
                     "null"
                   ]
+                },
+                "pinnedTitle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tabs": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pinnedRevisions": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "downloads": {
+                  "type": "boolean"
+                },
+                "showGeneration": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -6408,6 +8786,17 @@
       "CreateLinkRequest": {
         "type": "object",
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pinnedRevisionId": {
             "anyOf": [
               {
@@ -6418,6 +8807,42 @@
                 "type": "null"
               }
             ]
+          },
+          "pinnedRevisions": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "downloads": {
+            "type": "boolean"
+          },
+          "allowDownloads": {
+            "type": "boolean"
+          },
+          "showGeneration": {
+            "type": "boolean"
+          },
+          "showComments": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -6433,6 +8858,12 @@
           },
           "token": {
             "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "showComments": {
             "type": "boolean"
@@ -6454,6 +8885,41 @@
                 "type": "null"
               }
             ]
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pinnedRevisions": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "downloads": {
+            "type": "boolean"
+          },
+          "showGeneration": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8631,7 +11097,7 @@
           "kind": {
             "type": "string",
             "enum": [
-              "markdown",
+              "doc",
               "canvas"
             ]
           },
@@ -8777,7 +11243,7 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "markdown",
+                  "doc",
                   "canvas"
                 ]
               },
@@ -8886,7 +11352,7 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "markdown",
+                  "doc",
                   "canvas"
                 ]
               }
@@ -8914,9 +11380,10 @@
             "maxLength": 200
           },
           "kind": {
+            "default": "doc",
             "type": "string",
             "enum": [
-              "markdown",
+              "doc",
               "canvas"
             ]
           },
@@ -8957,6 +11424,26 @@
                     "h"
                   ],
                   "additionalProperties": false
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "paragraph",
+                    "heading",
+                    "blockquote",
+                    "bulletList",
+                    "orderedList",
+                    "taskList",
+                    "codeBlock",
+                    "mermaidBlock",
+                    "mathBlock",
+                    "table"
+                  ]
+                },
+                "level": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
                 }
               },
               "required": [
@@ -8973,6 +11460,7 @@
         },
         "required": [
           "title",
+          "kind",
           "idempotencyKey"
         ],
         "additionalProperties": false
@@ -9103,6 +11591,26 @@
                             "h"
                           ],
                           "additionalProperties": false
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "paragraph",
+                            "heading",
+                            "blockquote",
+                            "bulletList",
+                            "orderedList",
+                            "taskList",
+                            "codeBlock",
+                            "mermaidBlock",
+                            "mathBlock",
+                            "table"
+                          ]
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 6
                         }
                       },
                       "required": [
@@ -9215,7 +11723,7 @@
           "kind": {
             "type": "string",
             "enum": [
-              "markdown",
+              "doc",
               "canvas"
             ]
           },
@@ -9818,6 +12326,841 @@
           "blocks",
           "deletedBlocks",
           "notices"
+        ],
+        "additionalProperties": {}
+      },
+      "DocRead": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "formatVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "digest": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "formatVersion",
+          "schemaVersion",
+          "seq",
+          "digest",
+          "mode"
+        ],
+        "additionalProperties": {}
+      },
+      "DocApplyRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "baseSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+          },
+          "ops": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "Granular operations: doc B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes."
+          },
+          "generation": {
+            "description": "Progressive Docs generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active generation session.",
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "nextIntent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "reservationId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "close": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sessionId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "baseSeq",
+          "idempotencyKey",
+          "ops"
+        ],
+        "additionalProperties": false
+      },
+      "DocApply": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "formatVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "baseSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "requestKey": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "appliedOps": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "affectedTabIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "documentDigest": {
+            "type": "string"
+          },
+          "losses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "formatVersion",
+          "schemaVersion",
+          "baseSeq",
+          "requestKey",
+          "replayed",
+          "appliedOps",
+          "tabs",
+          "affectedTabIds",
+          "documentDigest",
+          "losses"
+        ],
+        "additionalProperties": {}
+      },
+      "DocHistory": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "version": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "artifactId"
+        ],
+        "additionalProperties": {}
+      },
+      "DocHistoryRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "named",
+              "automatic",
+              "protection"
+            ]
+          },
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "web",
+              "mcp",
+              "plugin",
+              "api"
+            ]
+          },
+          "authorKind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "agent"
+            ]
+          },
+          "authorId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "versionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "additionalProperties": false
+      },
+      "DocVersionCreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "DocVersionCreate": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "artifactId",
+          "versionId",
+          "name",
+          "createdAt",
+          "tabs"
+        ],
+        "additionalProperties": {}
+      },
+      "DocRestoreRequest": {
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "document",
+              "tab",
+              "section",
+              "block",
+              "cell"
+            ]
+          },
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+          }
+        },
+        "required": [
+          "versionId",
+          "scope"
+        ],
+        "additionalProperties": false
+      },
+      "DocRestore": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          },
+          "restoredFromVersionId": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "requestKey": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "affectedTabIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "documentDigest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifactId",
+          "versionId",
+          "restoredFromVersionId",
+          "scope",
+          "tabId",
+          "requestKey",
+          "replayed",
+          "tabs",
+          "affectedTabIds",
+          "documentDigest"
+        ],
+        "additionalProperties": {}
+      },
+      "DocSuggestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "rejected",
+              "withdrawn"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "author": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "original": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "proposed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "current": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "diverged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "artifactId",
+          "tabId",
+          "status",
+          "category",
+          "author",
+          "members",
+          "original",
+          "proposed",
+          "current",
+          "diverged"
+        ],
+        "additionalProperties": {}
+      },
+      "DocSuggestionList": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "artifactId": {
+                  "type": "string"
+                },
+                "tabId": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "accepted",
+                    "rejected",
+                    "withdrawn"
+                  ]
+                },
+                "category": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                "members": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "original": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "proposed": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "current": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "diverged": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "artifactId",
+                "tabId",
+                "status",
+                "category",
+                "author",
+                "members",
+                "original",
+                "proposed",
+                "current",
+                "diverged"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "suggestions"
+        ],
+        "additionalProperties": {}
+      },
+      "DocSuggestRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "baseSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ops": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "description": "Doc B2 operations, each stored with subtree guards against the current draft."
+          },
+          "intervention": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "additionalProperties": false
+      },
+      "DocSuggestionsRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "rejected",
+              "withdrawn"
+            ]
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "block",
+              "section",
+              "category",
+              "author",
+              "intervention"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DocDecideRequest": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "description": "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab."
+          },
+          "suggestionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "block",
+              "section",
+              "category",
+              "author",
+              "intervention"
+            ]
+          },
+          "groupKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject",
+              "withdraw"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$"
+          },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "asOf": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      "DocSuggestionDecision": {
+        "type": "object",
+        "properties": {
+          "artifactId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject",
+              "withdraw"
+            ]
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "applied": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "artifactId",
+          "tabId",
+          "verdict",
+          "replayed",
+          "suggestions",
+          "applied"
         ],
         "additionalProperties": {}
       },

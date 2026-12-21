@@ -1,10 +1,10 @@
 import type { CommentAnchorKind } from "./comment-anchors.ts";
 
-export type KindViewer = "sandboxed-html" | "inline-markdown" | "scene";
+export type KindViewer = "sandboxed-html" | "doc" | "scene";
 export type AgentWriteMode = "replace-document" | "text-operations";
 export type TitleSource = "html-title" | "first-heading" | "frame-name";
 
-export const KIND_VIEWERS: readonly KindViewer[] = ["sandboxed-html", "inline-markdown", "scene"];
+export const KIND_VIEWERS: readonly KindViewer[] = ["sandboxed-html", "doc", "scene"];
 export const AGENT_WRITE_MODES: readonly AgentWriteMode[] = ["replace-document", "text-operations"];
 export const TITLE_SOURCES: readonly TitleSource[] = ["html-title", "first-heading", "frame-name"];
 export const KIND_ICONS = ["page", "document", "canvas", "slides", "unknown"] as const;
@@ -23,7 +23,7 @@ export type KindCapabilities = {
   extensions: readonly string[];
 };
 
-export const ARTIFACT_KINDS = ["html", "markdown", "canvas", "deck"] as const;
+export const ARTIFACT_KINDS = ["html", "doc", "canvas", "deck"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 export const UNKNOWN_KIND = "unknown";
 export type WireKind = ArtifactKind | typeof UNKNOWN_KIND;
@@ -42,12 +42,12 @@ export const KIND_CAPABILITIES: Record<ArtifactKind, KindCapabilities> = {
     appEdit: false,
     extensions: [".html", ".htm"],
   },
-  markdown: {
+  doc: {
     label: "Doc",
     plural: "Docs",
     icon: "document",
-    viewer: "inline-markdown",
-    anchors: ["text-range", "block"],
+    viewer: "doc",
+    anchors: ["doc"],
     comments: true,
     agentWrite: "text-operations",
     titleSource: "first-heading",
@@ -116,7 +116,7 @@ export const extensionsFor = (kind: string): readonly string[] => capabilitiesFo
 
 export const rendersSandboxedHtml = (kind: string): boolean => viewerFor(kind) === "sandboxed-html";
 
-export const rendersInlineMarkdown = (kind: string): boolean => viewerFor(kind) === "inline-markdown";
+export const rendersDoc = (kind: string): boolean => viewerFor(kind) === "doc";
 
 export const rendersScene = (kind: string): boolean => viewerFor(kind) === "scene";
 

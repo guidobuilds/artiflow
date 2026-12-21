@@ -13,11 +13,19 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "GET", path: "/api/artifacts/:id/bytes", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/revisions", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/comments", scope: "artifacts:read" },
+  { method: "GET", path: "/api/artifacts/:id/comments/participants", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/scene/system", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/scene/outline", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/scene/read", scope: "artifacts:read" },
-  { method: "PUT", path: "/api/artifacts/:id/document", scope: "artifacts:write" },
+  { method: "GET", path: "/api/artifacts/:id/document/read", scope: "artifacts:read" },
+  { method: "GET", path: "/api/artifacts/:id/document/history", scope: "artifacts:read" },
+  { method: "GET", path: "/api/artifacts/:id/document/suggestions", scope: "artifacts:read" },
+  { method: "POST", path: "/api/artifacts/:id/document/suggestions", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/document/suggestions/decide", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/document/suggestions/:suggestionId/decide", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/document/apply", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/document/versions", scope: "artifacts:write" },
+  { method: "POST", path: "/api/artifacts/:id/document/restore", scope: "artifacts:write" },
   { method: "PUT", path: "/api/artifacts/:id", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/revisions/:rid/restore", scope: "artifacts:write" },
   { method: "DELETE", path: "/api/artifacts/:id", scope: "artifacts:write" },
@@ -28,6 +36,11 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "POST", path: "/api/artifacts/:id/scene/apply", scope: "artifacts:write" },
   { method: "POST", path: "/api/artifacts/:id/comments/:cid/resolve", scope: "comments:write" },
   { method: "POST", path: "/api/artifacts/:id/comments/:cid/unresolve", scope: "comments:write" },
+  { method: "PATCH", path: "/api/artifacts/:id/comments/:cid", scope: "comments:write" },
+  { method: "POST", path: "/api/artifacts/:id/comments/:cid/assign", scope: "comments:write" },
+  { method: "POST", path: "/api/artifacts/:id/comments/:cid/reactions", scope: "comments:write" },
+  { method: "POST", path: "/api/artifacts/:id/comments/:cid/read", scope: "comments:write" },
+  { method: "POST", path: "/api/artifacts/:id/comments/:cid/relink", scope: "comments:write" },
   { method: "DELETE", path: "/api/artifacts/:id/comments/:cid", scope: "comments:write" },
   { method: "GET", path: "/api/links/resolve", scope: "artifacts:read" },
   { method: "GET", path: "/api/artifacts/:id/shares", scope: "shares:manage" },
@@ -40,13 +53,7 @@ export const API_V1_RULES: readonly ScopeRule[] = [
   { method: "DELETE", path: "/api/artifacts/:id/links/:cid", scope: "shares:manage" },
 ];
 
-const exact = (pattern: string): RegExp =>
-  new RegExp(
-    `^${pattern
-      .replace(/\/:rid/g, "/[^/]+")
-      .replace(/\/:cid/g, "/[^/]+")
-      .replace(/\/:id/g, "/[^/]+")}$`,
-  );
+const exact = (pattern: string): RegExp => new RegExp(`^${pattern.replace(/\/:[A-Za-z0-9_]+/g, "/[^/]+")}$`);
 
 const RULES = API_V1_RULES.map((rule) => ({ ...rule, pattern: exact(rule.path) }));
 

@@ -21,6 +21,31 @@ export interface AssociationEvent {
 const object = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
+const atxHeadingContent = (line: string): string | undefined | null => {
+  let index = 0;
+  while (index < line.length && line[index] === " ") index += 1;
+  if (index > 3) return null;
+  const hashStart = index;
+  while (index < line.length && line[index] === "#") index += 1;
+  const hashCount = index - hashStart;
+  if (hashCount === 0 || hashCount > 6) return null;
+  if (index < line.length && line[index] !== " " && line[index] !== "\t") return null;
+  while (index < line.length && (line[index] === " " || line[index] === "\t")) index += 1;
+  if (index === line.length) return undefined;
+  const content = line.slice(index);
+  let end = content.length;
+  while (end > 0 && (content[end - 1] === " " || content[end - 1] === "\t")) end -= 1;
+  let closingStart = end;
+  while (closingStart > 0 && content[closingStart - 1] === "#") closingStart -= 1;
+  if (closingStart === end) return content;
+  let separatorStart = closingStart;
+  while (separatorStart > 0 && (content[separatorStart - 1] === " " || content[separatorStart - 1] === "\t")) {
+    separatorStart -= 1;
+  }
+  if (separatorStart === closingStart) return content;
+  return content.slice(0, separatorStart);
+};
+
 export function displayName(input: unknown): string | undefined {
   const args = object(input);
   const normalize = (value: unknown) =>
@@ -46,8 +71,8 @@ export function displayName(input: unknown): string | undefined {
         continue;
       }
       if (fenced) continue;
-      const heading = line.match(/^ {0,3}#{1,6}(?:[\t ]+(.+?)|[\t ]*)$/);
-      if (heading) return normalize(heading[1]?.replace(/[\t ]+#+[\t ]*$/, ""));
+      const heading = atxHeadingContent(line);
+      if (heading !== null) return normalize(heading);
     }
   }
 }

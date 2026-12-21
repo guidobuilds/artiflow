@@ -29,11 +29,9 @@ import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-s
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   applyOperations,
-  ensureBlocks,
   openDraft,
   type ArtifactDocumentState,
   type DocumentStore,
-  type BlockRecord,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
@@ -45,7 +43,6 @@ import { jsonPayloadOf } from "./mcp-reply.ts";
 
 const CANVAS_ID = "11111111-1111-4111-8111-111111111111";
 const HTML_ID = "22222222-2222-4222-8222-222222222222";
-const MARKDOWN_ID = "33333333-3333-4333-8333-333333333333";
 const OWNER = "44444444-4444-4444-8444-444444444444";
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const PRINCIPAL = JSON.stringify({ userId: OWNER, scopes: [] });
@@ -81,7 +78,6 @@ const SCENE: Scene = {
   ],
 };
 
-const MARKDOWN = "# Hello world\n\nThe anchored sentence.\n";
 const ANCHOR = { kind: "board-point", boardId: FRAME, nodeId: LIVE, x: 0.25, y: 0.5 };
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
@@ -105,7 +101,6 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
     createdAt: NOW,
   };
   const drafts = new Map<string, DraftRecord>();
-  const blocks = new Map<string, BlockRecord>();
   const operations: OperationRecord[] = [];
   const store: DocumentStore = {
     readArtifact: async (artifactId: string): Promise<ArtifactDocumentState> => ({
@@ -137,13 +132,6 @@ function workspace(input: { text: string; kind: string; formatVersion?: number; 
     },
     readOperation: async (_artifactId: string, idempotencyKey: string): Promise<OperationRecord | null> =>
       operations.find((row) => row.idempotencyKey === idempotencyKey) ?? null,
-    readBlocks: async (artifactId: string): Promise<BlockRecord[]> =>
-      [...blocks.values()].filter((row) => row.artifactId === artifactId),
-    insertBlocks: async (input): Promise<{ inserted: boolean }> => {
-      if (drafts.get(input.artifactId)?.seq !== input.expectedSeq) return { inserted: false };
-      for (const block of input.blocks) blocks.set(block.blockId, block);
-      return { inserted: true };
-    },
     readSnapshotAtOrBefore: async (_artifactId: string, seq: number) => (seq >= revision.seqTo ? revision : null),
     readAppliedOperations: async (): Promise<OperationRecord[]> => [],
     commitOperation: async ({ operation, draft }): Promise<{ committed: boolean }> => {
@@ -491,143 +479,13 @@ test("html element anchors and markdown text ranges keep their existing payloads
     "the html payload gains no orphan field and names no tab",
   );
   assert.deepEqual(pinned?.anchor, htmlState.comments[0]?.anchor, "the element anchor is unchanged");
-
-  const markdown = workspace({ kind: "markdown", text: MARKDOWN });
-  const markdownState = commentWorld("markdown", MARKDOWN_ID, markdown.revision);
-  const markdownApp = commentsApp({ store: markdown, id: MARKDOWN_ID, kind: "markdown" }, markdownState);
-  const range = {
-    kind: "text-range",
-    startLine: 3,
-    startCol: 5,
-    endLine: 3,
-    endCol: 22,
-    quotedText: "anchored sentence",
-  };
-  const created = await call(markdownApp, MARKDOWN_ID, "POST", {
-    anchor: range,
-    body: "Quoted",
-    expectedRevisionId: markdown.revision.id,
-  });
-  assert.equal(created.status, 201, await created.text());
-  const mismatched = await call(markdownApp, MARKDOWN_ID, "POST", {
-    anchor: { ...range, quotedText: "something else" },
-    body: "Wrong quote",
-  });
-  assert.equal(mismatched.status, 400, "a text range is still verified against the stored source");
-  assert.deepEqual(await mismatched.json(), { error: "anchor_mismatch" });
-  const thread = (await listed(markdownApp, MARKDOWN_ID)).comments[0];
-  assert.equal(thread?.orphaned, undefined, "the markdown payload gains no orphan field");
-  assert.deepEqual(thread?.anchor, range);
-});
-
-test("a markdown comment belongs to the tab it names and the list answers one tab at a time", async () => {
-  const markdown = workspace({ kind: "markdown", text: MARKDOWN, tabs: ["main", "metrics"] });
-  const state = commentWorld("markdown", MARKDOWN_ID, markdown.revision);
-  const app = commentsApp({ store: markdown, id: MARKDOWN_ID, kind: "markdown" }, state);
-  const range = {
-    kind: "text-range",
-    startLine: 3,
-    startCol: 5,
-    endLine: 3,
-    endCol: 22,
-    quotedText: "anchored sentence",
-  };
-  const listOf = async (query = "") => {
-    const response = await app.request(`${pathOf(MARKDOWN_ID)}${query}`, {
-      headers: { "x-artiflow-principal": PRINCIPAL, "content-type": "application/json" },
-    });
-    return {
-      status: response.status,
-      body: (await response.json()) as {
-        comments?: { id: string; tabId: string | null; replies: { id: string }[] }[];
-        error?: string;
-      },
-    };
-  };
-
-  const metrics = await call(app, MARKDOWN_ID, "POST", {
-    anchor: range,
-    body: "On metrics",
-    tabId: "metrics",
-    expectedRevisionId: markdown.revision.id,
-  });
-  const metricsCreated = { status: metrics.status, body: (await metrics.json()) as { id?: string } };
-  assert.deepEqual(metricsCreated.status, 201, JSON.stringify(metricsCreated.body));
-  const metricsId = metricsCreated.body.id ?? "";
-  const main = await call(app, MARKDOWN_ID, "POST", {
-    anchor: range,
-    body: "On main",
-    expectedRevisionId: markdown.revision.id,
-  });
-  assert.equal(main.status, 201, await main.text());
-  assert.deepEqual(
-    state.comments.map((row) => row.tabId),
-    ["metrics", null],
-    "a named tab is stored and the main tab keeps no tab at all",
-  );
-  const reply = await call(app, MARKDOWN_ID, "POST", { parentId: metricsId, body: "A reply" });
-  assert.equal(reply.status, 201, JSON.stringify(await reply.json()));
-
-  const one = await listOf("?tab=metrics");
-  assert.equal(one.status, 200);
-  assert.deepEqual(
-    one.body.comments?.map((thread) => [thread.id, thread.tabId, thread.replies.length]),
-    [[metricsId, "metrics", 1]],
-    "one tab answers its own roots and the replies that hang from them",
-  );
-  const unfiltered = await listOf();
-  assert.deepEqual(
-    unfiltered.body.comments?.map((thread) => thread.tabId),
-    ["metrics", "main"],
-    "with no tab named every root still says which tab it belongs to",
-  );
-  assert.deepEqual(
-    (await listOf("?tab=main")).body.comments?.map((thread) => thread.tabId),
-    ["main"],
-    "the main tab answers only the roots that name no tab",
-  );
-  assert.deepEqual(await listOf("?tab=gone"), {
-    status: 400,
-    body: { error: "unknown_tab" },
-  });
-
-  const tabbedReply = await call(app, MARKDOWN_ID, "POST", { parentId: metricsId, body: "A reply", tabId: "main" });
-  assert.deepEqual(
-    [tabbedReply.status, await tabbedReply.json()],
-    [400, { error: "reply_has_no_tab" }],
-    "a reply rides with its root, so it names no tab",
-  );
-  assert.equal(state.comments.length, 3, "a refused reply stores nothing");
-
-  const html = workspace({ kind: "html", text: "<p>Static</p>" });
-  const htmlState = commentWorld("html", HTML_ID, html.revision);
-  const htmlApp = commentsApp({ store: html, id: HTML_ID, kind: "html" }, htmlState);
-  const htmlListing = await htmlApp.request(`${pathOf(HTML_ID)}?tab=main`, {
-    headers: { "x-artiflow-principal": PRINCIPAL },
-  });
-  assert.deepEqual(
-    [htmlListing.status, await htmlListing.json()],
-    [400, { error: "unknown_tab" }],
-    "a page holds no tabs to scope by",
-  );
-  const htmlRoot = await call(htmlApp, HTML_ID, "POST", {
-    anchor: { kind: "element", selector: "p", point: { x: 0.5, y: 0.5 }, textHint: "Static", viewportWidth: 800 },
-    body: "A note",
-    tabId: "main",
-    expectedRevisionId: html.revision.id,
-  });
-  assert.deepEqual(
-    [htmlRoot.status, await htmlRoot.json(), htmlState.comments.length],
-    [400, { error: "unknown_tab" }, 0],
-    "a page refuses a tab it cannot hold",
-  );
 });
 
 const mcpComments = (
   world: ReturnType<typeof workspace>,
   artifactId = CANVAS_ID,
   kind = "canvas",
-  tabs: Readonly<Record<string, string>> = {},
+  _tabs: Readonly<Record<string, string>> = {},
 ) => {
   const comments: McpCommentRow[] = [];
   const backend = {
@@ -639,40 +497,6 @@ const mcpComments = (
       access: "owner",
       deletedAt: null,
     }),
-    documentOpen: async (
-      _userId: string,
-      _artifactId: string,
-      tabId?: string,
-    ): Promise<
-      | { ok: true; value: { artifactId: string; kind: string; seq: number; text: string } }
-      | { ok: false; kind: string; reason: string }
-    > => {
-      const tabText = tabId === undefined ? undefined : tabs[tabId];
-      if (tabText !== undefined) return { ok: true, value: { artifactId, kind, seq: 1, text: tabText } };
-      if (tabId !== undefined) return { ok: false, kind: "validation", reason: "unknown_tab" };
-      const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
-      if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
-      return { ok: true, value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text } };
-    },
-    documentBlocks: async () => {
-      const rows = await ensureBlocks({ store: world.store, artifactId });
-      if (!rows.ok) return { ok: false as const, kind: rows.kind, reason: rows.reason };
-      return {
-        ok: true as const,
-        value: rows.value.map((row) => ({
-          blockId: row.blockId,
-          kind: row.kind,
-          ordinal: row.ordinal,
-          line: row.line,
-          endLine: row.endLine,
-          hash: row.hash,
-          seq: row.seq,
-          rev: row.rev,
-          intent: row.meta?.intent ?? null,
-          deleted: row.deletedAt !== null,
-        })),
-      };
-    },
     getRevisionBytes: async (input: { storageKey: string; maxBytes: number }) => {
       const stored = world.driver.objects.get(input.storageKey);
       return stored === undefined
@@ -861,135 +685,6 @@ test("the agent surface accepts a live node and lists it un-orphaned", async () 
     ],
     "each thread says whether its node is still in the current scene",
   );
-});
-
-test("the agent surface validates a block anchor against the live block index", async () => {
-  const world = workspace({ kind: "markdown", text: MARKDOWN });
-  const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
-  const callTool = await connect(backend);
-  const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId: MARKDOWN_ID });
-  assert.equal(opened.ok, true, "the seeded draft opens");
-  const rows = await ensureBlocks({ store: world.store, artifactId: MARKDOWN_ID });
-  assert.equal(rows.ok, true, JSON.stringify(rows));
-  const paragraph = rows.ok ? rows.value.find((row) => row.deletedAt === null && row.kind === "paragraph") : undefined;
-  assert.ok(paragraph !== undefined, "the seeded paragraph is one live block");
-  const anchor = { kind: "block", blockId: paragraph.blockId, offset: 4, quotedText: "anchored" };
-  const accepted = await callTool("artifact_add_comment", { artifactId: MARKDOWN_ID, anchor, body: "A note" });
-  assert.equal(accepted.isError ?? false, false, JSON.stringify(payloadOf(accepted)));
-  assert.deepEqual(
-    comments.map((row) => row.anchor),
-    [anchor],
-    "the anchor that names a live block is stored once",
-  );
-  for (const [label, stale] of [
-    ["a block the draft does not hold", { ...anchor, blockId: "b_deadbeef" }],
-    ["a quote that is not at that offset", { ...anchor, offset: 0 }],
-  ] as const) {
-    const refused = await callTool("artifact_add_comment", {
-      artifactId: MARKDOWN_ID,
-      anchor: stale,
-      body: "A note",
-    });
-    assert.equal(refused.isError, true, `${label} is a refusal`);
-    assert.equal(payloadOf(refused).error, "unknown_block", `${label} names the reason`);
-  }
-  assert.equal(comments.length, 1, "a refused anchor stores no row");
-});
-
-test("the agent surface keeps a comment on the tab whose draft it quotes", async () => {
-  const world = workspace({ kind: "markdown", text: MARKDOWN });
-  const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown", {
-    metrics: "# Metrics\n\nThe counts land here.\n",
-  });
-  const callTool = await connect(backend);
-  const mainAnchor = {
-    kind: "text-range",
-    startLine: 3,
-    startCol: 5,
-    endLine: 3,
-    endCol: 22,
-    quotedText: "anchored sentence",
-  };
-  const metricsAnchor = {
-    kind: "text-range",
-    startLine: 3,
-    startCol: 5,
-    endLine: 3,
-    endCol: 21,
-    quotedText: "counts land here",
-  };
-  const accepted = await callTool("artifact_add_comment", {
-    artifactId: MARKDOWN_ID,
-    anchor: metricsAnchor,
-    body: "On metrics",
-    tabId: "metrics",
-  });
-  assert.equal(accepted.isError ?? false, false, JSON.stringify(payloadOf(accepted)));
-  assert.deepEqual(
-    comments.map((row) => row.tabId),
-    ["metrics"],
-    "the root is stored on the tab it names",
-  );
-  const wrongTab = await callTool("artifact_add_comment", {
-    artifactId: MARKDOWN_ID,
-    anchor: mainAnchor,
-    body: "On metrics",
-    tabId: "metrics",
-  });
-  assert.equal(wrongTab.isError, true, "a quote the named tab does not hold is refused");
-  assert.equal(payloadOf(wrongTab).error, "anchor_mismatch", "the refusal names the mismatch");
-  const mainRoot = await callTool("artifact_add_comment", {
-    artifactId: MARKDOWN_ID,
-    anchor: mainAnchor,
-    body: "On main",
-  });
-  assert.equal(mainRoot.isError ?? false, false, JSON.stringify(payloadOf(mainRoot)));
-  assert.deepEqual(
-    comments.map((row) => row.tabId),
-    ["metrics", null],
-    "a root with no tab is stored on the main tab",
-  );
-
-  const tabsOf = async (args: Record<string, unknown>): Promise<{ tabId: string | null }[]> =>
-    payloadOf(await callTool("artifact_list_comments", { artifactId: MARKDOWN_ID, ...args })).comments as {
-      tabId: string | null;
-    }[];
-  assert.deepEqual(
-    (await tabsOf({ tabId: "metrics" })).map((thread) => thread.tabId),
-    ["metrics"],
-    "one tab answers only its own roots",
-  );
-  assert.deepEqual(
-    (await tabsOf({ tabId: "main" })).map((thread) => thread.tabId),
-    ["main"],
-    "the main tab answers the roots that name no tab",
-  );
-  assert.deepEqual(
-    (await tabsOf({})).map((thread) => thread.tabId),
-    ["metrics", "main"],
-    "with no tab named every root is labelled with its tab",
-  );
-
-  const canvas = workspace({ kind: "canvas", text: canonicalScene(SCENE) });
-  const canvasTool = await connect(mcpComments(canvas).backend);
-  for (const [label, name, args] of [
-    ["listing", "artifact_list_comments", { artifactId: CANVAS_ID, tabId: "main" }],
-    ["adding", "artifact_add_comment", { artifactId: CANVAS_ID, anchor: ANCHOR, body: "A pin", tabId: "main" }],
-  ] as const) {
-    const refused = await canvasTool(name, args);
-    assert.equal(refused.isError, true, `${label} with a tab on a canvas is a refusal`);
-    assert.deepEqual(
-      payloadOf(refused),
-      {
-        error: "unknown_tab",
-        message: "document_has_no_tabs",
-        artifactId: CANVAS_ID,
-        kind: "canvas",
-        guide: "refusal.unknown_tab",
-      },
-      `${label} names the reason`,
-    );
-  }
 });
 
 const INTERIOR_FRAME = "frame-live";
@@ -1281,20 +976,4 @@ test("the published design draws an interior thread as a node pin and never draw
     ),
   );
   assert.equal(reader.includes('"nodeId":"0/1/0"'), false, "a reader without comment permission sees no pin");
-});
-
-test("the agent surface refuses a comment when the current revision is missing", async () => {
-  const world = workspace({ kind: "markdown", text: MARKDOWN });
-  const { backend, comments } = mcpComments(world, MARKDOWN_ID, "markdown");
-  const withoutRevision: McpBackend = { ...backend, currentRevision: async () => undefined as never };
-  const callTool = await connect(withoutRevision);
-  const result = await callTool("artifact_add_comment", {
-    artifactId: MARKDOWN_ID,
-    anchor: { kind: "text-range", startLine: 3, startCol: 5, endLine: 3, endCol: 22, quotedText: "anchored sentence" },
-    body: "A note",
-  });
-  assert.equal(result.isError, true);
-  assert.equal(payloadOf(result).error, "not_found");
-  assert.equal(payloadOf(result).message, "revision_not_found");
-  assert.deepEqual(comments, []);
 });

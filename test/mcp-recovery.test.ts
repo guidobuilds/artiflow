@@ -22,7 +22,7 @@ test("a refusal that names a sequence rejects the re-read of the same tool", () 
     assert.equal(scene?.resend, false, "the refused call is never resent unchanged");
     assert.equal((scene?.nextStep.length ?? 0) > 0, true, "the next step is explained");
     const document = recoveryOf("document_apply", { error });
-    assert.equal(document?.tool, "document_outline", `${error} re-reads the document outline`);
+    assert.equal(document?.tool, "document_read", `${error} re-reads the document outline`);
     assert.deepEqual(document?.arguments, { artifactId: "artifact-1" }, "the tab is named only when it was asked");
   }
   const tabbed = recoveryOf(
@@ -42,7 +42,7 @@ test("a sequence reason carried as the message of an invalid operation still rec
     const scene = recoveryOf("scene_apply", { error: "invalid_operation", message });
     assert.equal(scene?.tool, "scene_outline", `${message} names the read to make next`);
     const document = recoveryOf("document_apply", { error: "invalid_operation", message });
-    assert.equal(document?.tool, "document_outline");
+    assert.equal(document?.tool, "document_read");
   }
 });
 
@@ -60,19 +60,18 @@ test("a stale artboard recovers by reading the frame it named", () => {
   );
 });
 
-test("a stale block recovers by reading that block, and an unknown one by searching for it", () => {
-  const stale = recoveryOf("document_apply", { error: "stale_block" }, { artifactId: "artifact-1", blockId: "b7" });
-  assert.equal(stale?.tool, "document_read");
-  assert.deepEqual(stale?.arguments, { artifactId: "artifact-1", blockIds: ["b7"] });
-  const unknown = recoveryOf(
+test("a stale or missing Doc node recovers by reading the draft again", () => {
+  for (const error of ["stale_block", "guard_mismatch", "node_not_found"]) {
+    const stale = recoveryOf("document_apply", { error }, { artifactId: "artifact-1" });
+    assert.equal(stale?.tool, "document_read");
+    assert.deepEqual(stale?.arguments, { artifactId: "artifact-1" });
+  }
+  const tabbed = recoveryOf(
     "document_apply",
-    { error: "unknown_block" },
-    { artifactId: "artifact-1", searchText: "the missing sentence" },
+    { error: "guard_mismatch" },
+    { artifactId: "artifact-1", tabId: "tab-2" },
   );
-  assert.equal(unknown?.tool, "document_query");
-  assert.deepEqual(unknown?.arguments, { artifactId: "artifact-1", text: "the missing sentence" });
-  const unsearched = recoveryOf("document_apply", { error: "unknown_block" });
-  assert.deepEqual(unsearched?.arguments, { artifactId: "artifact-1" }, "a batch with no search text sends none");
+  assert.deepEqual(tabbed?.arguments, { artifactId: "artifact-1", tabId: "tab-2" });
 });
 
 test("a mismatched replay recovers on the same tool with a new key and the current sequence", () => {

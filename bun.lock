@@ -42,6 +42,7 @@
         "markdown-it": "^15.0.3",
         "pdf-lib": "^1.17.1",
         "pg": "8.23.1",
+        "playwright-core": "1.66.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "tailwind-merge": "^3.7.3",
@@ -139,6 +140,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@artiflow/contracts": "*",
+        "@noble/hashes": "^2.4.0",
         "@tiptap/core": "^3.34.0",
         "@tiptap/extension-image": "^3.35.1",
         "@tiptap/extension-table": "^3.35.1",

@@ -18,7 +18,6 @@ import {
   type DocumentResponse,
   type RevisionListResponse,
   type RestoreRevisionRequest,
-  type SaveDocumentRequest,
   type SavedRevision,
 } from "@artiflow/contracts/document";
 import {
@@ -135,11 +134,6 @@ export function createSdkClient(options: SdkClientOptions = {}) {
       });
       if (!response.ok) return fail(response.status, payload, "get_failed");
       return accept(documentResponseSchema, response.status, payload, "get_unreadable");
-    },
-    saveDocument: async (id: string, body: SaveDocumentRequest): Promise<SdkResult<SavedRevision>> => {
-      const { response, payload } = await mutation(`/api/artifacts/${encodeURIComponent(id)}/document`, body, "PUT");
-      if (!response.ok) return fail(response.status, payload, "save_failed");
-      return accept(savedRevisionSchema, response.status, payload, "save_unreadable");
     },
     restoreRevision: async (
       id: string,

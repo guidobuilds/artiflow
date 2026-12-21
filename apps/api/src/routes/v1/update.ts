@@ -76,6 +76,25 @@ export function createArtifactUpdateV1App({ database, store }: Options): Hono {
       if (written.kind === "concurrent_commit") {
         return c.json({ error: "concurrent_commit", currentRevisionId: written.currentRevisionId }, 409);
       }
+      if (written.kind === "validation" && written.reason === "version_mismatch") {
+        return c.json(
+          {
+            error: "version_mismatch",
+            expectedFormatVersion: written.expectedFormatVersion ?? 1,
+            actualFormatVersion: written.actualFormatVersion ?? 2,
+          },
+          409,
+        );
+      }
+      if (written.kind === "validation" && written.reason === "unsupported_document_version") {
+        return c.json(
+          {
+            error: "unsupported_document_version",
+            ...(written.formatVersion === undefined ? {} : { formatVersion: written.formatVersion }),
+          },
+          409,
+        );
+      }
       const status = failureStatus[written.kind] ?? 500;
       return c.json({ error: written.kind === "validation" ? written.reason : written.kind }, status);
     }

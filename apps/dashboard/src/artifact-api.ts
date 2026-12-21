@@ -48,7 +48,7 @@ export async function renameArtifact(artifactId: string, title: string): Promise
   return message === undefined ? result : { ...result, error: message };
 }
 
-export type ManualArtifactKind = "markdown" | "canvas";
+export type ManualArtifactKind = "doc" | "canvas";
 
 export type ManualArtifactOutcome = {
   readonly artifactId: string;
@@ -67,7 +67,7 @@ const MANUAL_MESSAGES: Record<string, string> = {
 const MANUAL_FAILED = "The server did not confirm the creation, so nothing was created.";
 
 const manualKindOf = (value: unknown): ManualArtifactKind | null =>
-  value === "markdown" || value === "canvas" ? value : null;
+  value === "doc" || value === "canvas" ? value : null;
 
 const filled = (value: unknown): value is string => typeof value === "string" && value !== "";
 
@@ -121,4 +121,68 @@ export async function createExampleArtifact(example: string): Promise<ManageResu
   if (result.ok) return result;
   const message = exampleMessage(result.code);
   return message === undefined ? result : { ...result, error: message };
+}
+
+export type ImportedArtifactOutcome = ManualArtifactOutcome & {
+  readonly format: string;
+  readonly formatVersion?: number;
+};
+
+const IMPORT_MESSAGES: Record<string, string> = {
+  import_format_required: "Choose a Markdown, TXT, HTML or CSV file to import.",
+  import_format_unsupported: "That file type cannot be imported yet. Import Markdown, TXT, sanitized HTML or CSV.",
+  import_empty: "That file has no content to import.",
+  import_invalid_unicode: "That file is not valid UTF-8 text.",
+  too_large: "That file is larger than the document import limit.",
+  csv_invalid_shape: "That CSV has rows with different column counts or an unclosed quote.",
+  csv_row_limit: "That CSV has more rows than a table can hold.",
+  csv_column_limit: "That CSV has more columns than a table can hold.",
+  csv_cell_limit: "That CSV has a cell that is too long.",
+  unsupported_markdown_construct: "That Markdown uses a construct the editor cannot import.",
+  unresolved_image: "That Markdown references an image that cannot be imported from a file yet.",
+  doc_invalid: "The imported content could not be represented as a document.",
+  title_too_long: `Titles are limited to ${ARTIFACT_TITLE_LIMIT} characters.`,
+};
+
+const parseImportedArtifact = (body: unknown): ImportedArtifactOutcome | null => {
+  const base = parseManualArtifact(body);
+  if (base === null || !record(body)) return null;
+  if (body.format !== "markdown" && body.format !== "text" && body.format !== "html" && body.format !== "csv")
+    return null;
+  return {
+    ...base,
+    format: body.format,
+    ...(typeof body.formatVersion === "number" ? { formatVersion: body.formatVersion } : {}),
+  };
+};
+
+export function importMessage(code: string): string {
+  return IMPORT_MESSAGES[code] ?? MANUAL_FAILED;
+}
+
+export async function importDocumentText(
+  filename: string,
+  text: string,
+  title?: string,
+): Promise<ManageResult<ImportedArtifactOutcome>> {
+  const result = await manageRequest("/api/artifacts/import", "POST", parseImportedArtifact, {
+    filename,
+    text,
+    ...(title === undefined ? {} : { title }),
+  });
+  if (result.ok) return result;
+  return { ...result, error: importMessage(result.code) };
+}
+
+export async function importDocumentFile(file: {
+  name: string;
+  text: () => Promise<string>;
+}): Promise<ManageResult<ImportedArtifactOutcome>> {
+  let text: string;
+  try {
+    text = await file.text();
+  } catch {
+    return { ok: false, error: "That file could not be read.", code: "read_failed", signInRequired: false };
+  }
+  return importDocumentText(file.name, text);
 }

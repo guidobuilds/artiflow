@@ -77,7 +77,7 @@ export type ShellFacts = {
 };
 
 const KIND_ICON: Record<ArtifactKind, IconName> = {
-  markdown: "markdown",
+  doc: "markdown",
   canvas: "frame",
   html: "html",
   deck: "slides",
@@ -115,9 +115,9 @@ const separator = (className?: string): ShellCell =>
   className === undefined ? { type: "separator" } : { type: "separator", className };
 
 const playCell = (facts: ShellFacts, controls: ArtifactControls): ShellCell => {
-  const label = facts.kind === "markdown" ? "Read full screen" : "Play";
-  const icon: IconName = facts.kind === "markdown" ? "max" : "play";
-  if (facts.kind === "markdown") return action({ id: "play", control: controls.play, label, icon, action: "full" });
+  const label = facts.kind === "doc" ? "Read full screen" : "Play";
+  const icon: IconName = facts.kind === "doc" ? "max" : "play";
+  if (facts.kind === "doc") return action({ id: "play", control: controls.play, label, icon, action: "full" });
   if (facts.kind === "html") return action({ id: "play", control: controls.play, label, icon, action: "play" });
   return action({
     id: "play",
@@ -130,7 +130,7 @@ const playCell = (facts: ShellFacts, controls: ArtifactControls): ShellCell => {
 };
 
 const exitCell = (facts: ShellFacts): ShellCell => {
-  const scripted = facts.kind === "markdown" || facts.kind === "html";
+  const scripted = facts.kind === "doc" || facts.kind === "html";
   return action({
     id: "exit",
     control: { kind: "enabled" },
@@ -214,7 +214,7 @@ const fullScreenCell = (controls: ArtifactControls): ShellCell =>
   });
 
 const toolCells = (facts: ShellFacts, controls: ArtifactControls, playing: boolean): readonly ShellCell[] => {
-  if (facts.kind === "markdown") return [];
+  if (facts.kind === "doc") return [];
   if (facts.kind === "html")
     return playing ? [reloadCell(controls), separator(), fullScreenCell(controls)] : [reloadCell(controls)];
   if (facts.kind === "canvas" && !playing)
@@ -365,7 +365,7 @@ const navPopupOf = (facts: ShellFacts): ShellNavPopup | null => {
 export function shellListsOf(facts: ShellFacts): ShellLists {
   const normal = controlsOf(facts, false);
   const inPlay = controlsOf(facts, true);
-  const scripted = facts.kind === "markdown" || facts.kind === "html";
+  const scripted = facts.kind === "doc" || facts.kind === "html";
   const left: ShellCell[] = [
     action({
       id: "menu",

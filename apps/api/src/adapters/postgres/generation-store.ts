@@ -284,6 +284,18 @@ export function drizzleGenerationStore(database: Database): GenerationStore {
       return sessionOf(row, row.title ?? null);
     },
 
+    async readSessionByArtifact(input): Promise<GenerationSessionRecord | null> {
+      const rows = await db
+        .select({ ...SESSION_COLUMNS, title: artifacts.title })
+        .from(generationSessions)
+        .innerJoin(artifacts, eq(artifacts.id, generationSessions.artifactId))
+        .where(and(eq(generationSessions.artifactId, input.artifactId), eq(generationSessions.tabId, input.tabId)))
+        .limit(1);
+      const row = rows[0];
+      if (row === undefined) return null;
+      return sessionOf(row, row.title ?? null);
+    },
+
     async createSession(input: GenerationCreateSessionInput): Promise<GenerationCreateSessionOutcome> {
       try {
         return await db.transaction(async (tx) => {

@@ -27,6 +27,7 @@ import {
   type SharedArtifactListResponse,
 } from "@artiflow/contracts/artifacts";
 import { acceptsHtml } from "@artiflow/domain/artifact-access";
+import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import { originOf } from "../viewer/artifact.ts";
 import {
   accessPage,
@@ -38,19 +39,19 @@ import {
 import { commentConfig, commentThreads } from "../viewer/model.ts";
 import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
-import { markdownView, renderMarkdownFragment } from "../viewer/views/markdown.ts";
+import { markdownView } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView, type SceneImages } from "../viewer/views/scene.ts";
 import { canEdit, documentFor } from "./editing.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
-import { decodeMarkdownText } from "@artiflow/domain/markdown";
+import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
+import { renderDocReading } from "@artiflow/domain/doc-render";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import { acceptsSceneAnchors } from "@artiflow/domain/comment-anchors";
 import {
-  acceptsTextOperations,
-  rendersInlineMarkdown,
+  rendersDoc,
   editsDocumentInApp,
   editsSceneInApp,
   presentsSlides,
@@ -77,6 +78,7 @@ export type LibraryOptions = {
   deletion?: DeletionWiring;
   publicOrigin?: string;
   principal?: true;
+  onArtifactRenamed?: (artifactId: string, title: string) => void;
 };
 const columns = {
   id: artifacts.id,
@@ -92,6 +94,7 @@ const columns = {
   sha256: artifactRevisions.sha256,
   sizeBytes: artifactRevisions.sizeBytes,
   storageKey: artifactRevisions.storageKey,
+  formatVersion: artifactRevisions.formatVersion,
 };
 const revisionCount = sql<number>`(select count(*)::int from ${artifactRevisions} where ${artifactRevisions.artifactId} = ${artifacts.id})`;
 const ownedPredicate = (ownerId: string) => and(eq(artifacts.ownerId, ownerId), isNull(artifacts.deletedAt));
@@ -118,7 +121,12 @@ async function listSharedArtifacts(db: AppDb, userId: string) {
     .limit(SHARED_LIMIT);
 }
 
-type ReadableArtifactRow = { storageKey: string | null; sha256: string | null; revisionNumber: number | null };
+type ReadableArtifactRow = {
+  storageKey: string | null;
+  sha256: string | null;
+  revisionNumber: number | null;
+  formatVersion?: number | null;
+};
 
 export type CommentsListGate<A extends ReadableArtifactRow> =
   | { kind: "ok"; ownerId: string; artifact: A; storageKey: string; sha256: string; revisionNumber: number }
@@ -281,10 +289,10 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     requestedRevisionId?: string,
     email: string | null = null,
   ) => {
-    const failure = (status: 409 | 500, error: string): Response =>
+    const failure = (status: 409 | 500, error: string, extra: Record<string, unknown> = {}): Response =>
       transport === "session" && acceptsHtml(c.req.header("accept"))
         ? accessResponse(c, status, { reason: "server", returnTo: requestAddress(c) })
-        : c.json({ error }, status);
+        : c.json({ error, ...extra }, status);
     const row = await readableArtifact(db, artifactId, viewerId);
     const artifactHref = `/artifact/${encodeURIComponent(artifactId)}`;
     if (!row) {
@@ -314,6 +322,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
             revisionNumber: row.revisionNumber,
             sha256: row.sha256,
             storageKey: row.storageKey,
+            formatVersion: row.formatVersion ?? (rendersDoc(row.kind) ? 2 : 1),
             publishedAt: row.updatedAt,
           }
         : {
@@ -321,6 +330,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
             revisionNumber: pinnedRow.revisionNumber,
             sha256: pinnedRow.sha256,
             storageKey: pinnedRow.storageKey,
+            formatVersion: pinnedRow.formatVersion,
             publishedAt: pinnedRow.createdAt,
           };
     const artifact = { ...row, revisionId: shown.id, revisionNumber: shown.revisionNumber, sha256: shown.sha256 };
@@ -330,11 +340,19 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (!read.ok) return failure(500, "artifact_unavailable");
     const search = new URL(c.req.url).searchParams;
     const shared = { db, artifact, request, embed };
-    if (rendersInlineMarkdown(row.kind)) {
-      const decoded = decodeMarkdownText(read.value.bytes);
+    if (rendersDoc(row.kind)) {
+      const parsedVersion = parseDocumentFormatVersion(shown.formatVersion ?? 2);
+      if (!parsedVersion.ok) {
+        const formatVersion = parsedVersion.error.formatVersion;
+        return failure(409, "unsupported_document_version", formatVersion === undefined ? {} : { formatVersion });
+      }
+      if (parsedVersion.value !== 2) return failure(409, "version_mismatch", { formatVersion: parsedVersion.value });
+      const decoded = readRevisionBytes(read.value.bytes, 2, { tabId: "main" });
       if (!decoded.ok) return failure(500, "artifact_unavailable");
-      const model = await prepareViewer({ ...shared, source: decoded.text });
-      const page = markdownView(model, renderMarkdownFragment(decoded.text));
+      const rendered = renderDocReading(decoded.value, { mode: "screen", ...docSpecializedRenderOptions() });
+      if (!rendered.ok) return failure(500, "artifact_unavailable");
+      const model = await prepareViewer({ ...shared, source: null });
+      const page = markdownView(model, rendered.value.html);
       return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
     if (viewerFor(row.kind) === "scene") {
@@ -370,6 +388,7 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       });
       return c.html(page.html, 200, { ...page.headers, vary: "accept" });
     }
+    if (!rendersSandboxedHtml(row.kind)) return failure(409, "wrong_kind");
     const model = await prepareViewer({ ...shared, source: null });
     const page = htmlView(model, new TextDecoder().decode(read.value.bytes));
     return c.html(page.html, 200, { ...page.headers, vary: "accept" });
@@ -531,20 +550,12 @@ export function createLibraryApp(options: LibraryOptions): Hono {
     if (gate.kind === "not_found") return c.json({ error: "not_found" }, 404);
     if (gate.kind === "no_current_revision") return c.json({ error: "no_current_revision" }, 409);
     if (gate.kind !== "ok") return c.json({ error: "not_found" }, 404);
-    let source: string | null = null;
-    if (acceptsTextOperations(gate.artifact.kind)) {
-      const read = await store.getRevision(gate.storageKey, gate.sha256, maxBytes);
-      if (!read.ok) return c.json({ error: "artifact_unavailable" }, 500);
-      const decoded = decodeMarkdownText(read.value.bytes);
-      if (!decoded.ok) return c.json({ error: "artifact_unavailable" }, 500);
-      source = decoded.text;
-    }
     const model = await prepareViewer({
       db,
       artifact: { ...gate.artifact, revisionNumber: gate.revisionNumber, sha256: gate.sha256 },
       request: { kind: "session", viewerId: gate.ownerId },
       embed: false,
-      source,
+      source: null,
       ...(acceptsSceneAnchors(gate.artifact.kind)
         ? { publishedScene: publishedSceneOf(gate.storageKey, gate.sha256) }
         : {}),
@@ -579,7 +590,10 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       })();
       const title = typeof body?.title === "string" ? body.title.trim() : "";
       const renamed = await renameArtifact(db, { artifactId, ownerId, title });
-      if (renamed.ok) return c.json(renamed.value satisfies ArtifactMetadataUpdateResponse, 200);
+      if (renamed.ok) {
+        options.onArtifactRenamed?.(artifactId, renamed.value.title);
+        return c.json(renamed.value satisfies ArtifactMetadataUpdateResponse, 200);
+      }
       if (renamed.kind === "validation") return jsonError(c, renamed.reason, 400);
       if (renamed.kind === "not_found" || renamed.kind === "gone") return jsonError(c, "not_found", 404);
       return jsonError(c, "rename_failed", 500);
@@ -600,7 +614,9 @@ export function createLibraryApp(options: LibraryOptions): Hono {
       const artifactId = c.req.param("id");
       if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
       const deleted = await deleteArtifact({ database, artifactStore: store, deleteRevision }, artifactId, ownerId);
-      return deleted.ok ? c.json({ ok: true }, 200) : c.json({ error: "not_found" }, 404);
+      if (deleted.ok) return c.json({ ok: true }, 200);
+      if (deleted.reason === "not_found") return c.json({ error: "not_found" }, 404);
+      return c.json({ error: deleted.reason }, deleted.reason === "not_deletable" ? 409 : 500);
     });
   }
 

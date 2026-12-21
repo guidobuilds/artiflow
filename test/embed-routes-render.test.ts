@@ -70,7 +70,7 @@ after(async () => {
 const OWNER = { id: "owner-1", name: "E2E Owner", email: "e2e-owner@example.test", image: null };
 const REVISION = "11111111-1111-4111-8111-111111111111";
 
-type Fixture = { id: string; title: string; kind: "markdown" | "canvas" | "deck" | "html"; path: string };
+type Fixture = { id: string; title: string; kind: "doc" | "canvas" | "deck" | "html"; path: string };
 
 const FIXTURES: readonly Fixture[] = [
   {
@@ -88,7 +88,7 @@ const FIXTURES: readonly Fixture[] = [
   {
     id: "10000000-0000-4000-8000-000000000003",
     title: "Embed document",
-    kind: "markdown",
+    kind: "doc",
     path: "/edit/10000000-0000-4000-8000-000000000003?view=read&embed=1",
   },
   {
@@ -160,14 +160,26 @@ const answer = async (route: Route, url: URL, fixture: Fixture | undefined): Pro
     return json(200, { canComment: true, comments: [] });
   }
   if (path === `/api/artifacts/${fixture.id}/document`) {
-    if (fixture.kind === "markdown") {
+    if (fixture.kind === "doc") {
       return json(200, {
         artifactId: fixture.id,
         title: fixture.title,
-        kind: "markdown",
+        kind: "doc",
         revisionId: REVISION,
         revisionNumber: 2,
-        text: "# Embed body",
+        formatVersion: 2,
+        schemaVersion: 1,
+        doc: {
+          type: "doc",
+          attrs: { schemaVersion: 1 },
+          content: [
+            {
+              type: "paragraph",
+              attrs: { nodeId: "n_00000000000000000000000000000001" },
+              content: [{ type: "text", text: "Embed body" }],
+            },
+          ],
+        },
         seq: 5,
         publishedSeq: 5,
       });

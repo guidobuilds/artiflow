@@ -1,6 +1,6 @@
 ---
 title: Docs
-description: What a Markdown document artifact is for, how it renders and edits in the browser, and where its comments and exports live.
+description: What a structured Doc stores, how people read, edit, review and export it, and how Markdown moves content in and out.
 quadrant: reference
 reader: user
 sidebar:
@@ -10,123 +10,53 @@ next:
   label: Designs
 ---
 
-A **Doc** is a Markdown document. Artiflow keeps the source text, renders it for reading and edits it
-in the browser, so a Doc is the type to choose when the content will change after it is published.
+A **Doc** is the document artifact. Its artifact kind is `doc`, its draft is a format 2 tree of typed
+blocks with `n_` node ids, and Markdown is the interchange format used to move content in and out. There
+is one editor and one document surface: no legacy draft format, flag, alias or fallback remains.
 
-## When to choose a Doc
+## What a Doc holds
 
-Choose a Doc when the result is text that people will read, review and change: notes, a specification,
-a report that needs comments, a document you will hand over as a Word file or PDF.
+The editor works on typed blocks with stable node ids. Blocks cover paragraphs, headings 1 to 6, quotes,
+callouts, toggles, bullet and numbered lists, task lists, code blocks with language and copy controls,
+Mermaid diagrams, LaTeX math, typed tables with formula columns and aggregates, authorized images with
+alt text, caption, width and alignment, dividers and inserted indexes. Inline content supports marks,
+links, inline math, internal references, dates, mentions, local select options and line breaks.
 
-Choose a [Page](/docs/artifacts/pages/) instead when the result is one visual screen, and a
-[Design](/docs/artifacts/canvas/) when the work has several screens.
+Limits per document are 25,000 nodes, depth 32, 4 MiB, 64 tables, 500 rows and 32 columns per table,
+131,072 bytes of code or Mermaid, 8,192 bytes of math and 256 images.
 
-## Reading and editing
+## Editing, review and protection
 
-Opening a Doc from the library goes straight to the editor. The editor is a rich-text surface with the
-shared 52 px top bar, a floating tools bar at the bottom, a **Tabs** button at the bottom left, the
-page zoom at the bottom right, comments and, when a proposal is waiting, the suggestions panel. The
-**Suggestions** button sits at the end of the tools bar and always shows, with the number of open
-suggestions when there is one. A reader who was invited to the artifact opens the same document, the
-status button says **You can view**, and nothing saves. A reader sees only **Suggestions** in the
-tools bar; a commenter sees **Suggestions** and **Add comment**.
+The top bar offers three modes: **Editing**, **Suggesting** and **Viewing**. Editing and suggesting
+follow the server permissions: owners and editors edit; commenters propose suggestions in Suggesting
+mode; readers only view. Suggestions are grouped review proposals with original, proposed and current
+previews, atomic accept, reject or own withdraw decisions, and divergence notices. Comments anchor to
+text ranges, blocks, table cells, images or source lines of code, Mermaid and math blocks. Version
+history records automatic versions, named versions, published revisions and block protection changes,
+with filters, granular restore and no visual comparison. **Publish** freezes the current tab as a
+revision. Blocks can be protected from agent edits only by a signed-in owner or editor. Agents read
+and write the same structured draft through `document_read` and `document_apply`; an unavailable write
+transport fails closed with `unavailable/doc_write_transport_required`.
 
-**Read full screen** in the top bar, or **F**, shows the text alone on the whole screen: the top bar
-turns its button into the X **Exit**, and the tools bar keeps only **Add comment** for the roles that
-can comment (a reader gets no tools bar). The bars hide after a moment without movement and come
-back on a move, a key, a touch or focus in the bar; the column keeps the zoom chosen before. **F**,
-**Esc** or **Exit** leaves it, focus returns to **Read full screen**, and the address keeps
-`?view=read` so reloading keeps the mode and going back leaves it. `Esc` closes an open comment draft
-or picking before leaving.
+## Exchange and import
 
-The top bar carries the back link, the title menu, the status button, the version button, the people
-who are here, the comments button and, for the owner, **Share**. The title menu offers **Rename** to
-the owner, **Copy link to this artifact**, **Export** with the Markdown, Word and PDF formats,
-**Reload**, **Shortcuts** and **Delete**. The version button reads `v1`,
-`v2` and so on and toggles the history panel; a previous version opens read-only and the version button
-turns to **Viewing version N. Open the history** with **Back to the current version** beside it.
+Markdown is exchange only: the `render` projection used by export, `document_read` with
+`mode: "markdown"`, and `insert_markdown`/`replace_markdown` operations. Export renders Markdown, plain
+text, standalone HTML, Word and PDF through the shared reading model; the HTML export embeds authorized
+images and never prints an asset digest of an unauthorized image. Imports accept Markdown, TXT,
+sanitized HTML and CSV and create a structured Doc directly; DOCX and PDF import are deferred.
 
-The status button opens a window with the state of the document:
+## Creating and finding Docs
 
-| Title                                           | Meaning                                                                            |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------- |
-| **Saved and published**                         | The document and the current revision are the same, including in a live session    |
-| **Saving**                                      | A save is in flight or edits are not sent yet                                      |
-| **Couldn’t save**                               | The last save failed; your change is still here, with **Try again** and **Reload** |
-| **Couldn’t restore**                            | Restoring would discard unpublished edits, so nothing changed; **Reload**          |
-| **Someone changed the same part**               | Another writer saved first; your edits are kept and **Reload** is offered          |
-| **Someone changed the same part**               | Live editing was refused, so autosave stopped; the window says autosave is stopped |
-| **A newer version is available**                | A newer version waits while you have unsaved edits; load it to discard them        |
-| **Live editing is off**                         | Live collaboration is unavailable or refused; autosave still runs where permitted  |
-| **You can view** / **You can view and comment** | Your role cannot edit; the window says who can change it                           |
-| **An agent is working**                         | An agent is writing; **Follow** resumes the view when you scrolled away            |
-
-Autosave appends a revision as you type. Open the same Doc in a second tab or browser and both
-sessions share one document: you see the other session's cursor and selection in its own colour, with
-its name on it. The people icons in the top bar name who is here. If the connection drops, the status
-button shows **You’re offline** and keeps autosave working.
-
-## While an agent writes
-
-Every new Doc an agent creates starts this way as soon as its title and type are known, before any
-drafting or research, and the agent fills each section as soon as it is ready. When the sections are
-not known at the start, the agent appends them to the plan as they become known, and each one shows as
-a quiet placeholder before its text arrives. The status button opens a window that says what the agent
-is doing: preparing, writing a named section, working or waiting. When the agent finishes, stops or
-could not finish, the status window says so before returning to the saved state. The section it is
-writing carries an **Agent** cursor, and the page scrolls to keep it in view. Scroll, click or type and
-the page stops following you; **Follow** in the status window picks it up again. The page never scrolls
-while you are typing, and the cursor never takes focus or changes your selection.
-
-You can keep writing above, between and below the placeholders while the agent works. Readers,
-including anyone with a public link, see only the sections the agent has delivered, each one
-appearing in turn. A delivered batch lands whole, so a section appears when the agent's batch arrives
-rather than character by character; the status window is what reports presence and progress while the
-agent works. A link pinned to a version stays on that version, and a revoked link shows that
-it was turned off. With reduced motion turned on, nothing blinks, pulses or animates.
-
-## What renders
-
-- Headings, paragraphs, lists, tables, fenced code blocks, blockquotes, rules and links render as you
-  expect. A bare URL becomes a link.
-- Raw HTML in the source appears as text. Markdown cannot inject markup or a script.
-- Text, tables and code travel well. A remote image or a web font does not load, because the document
-  is served under a policy that allows only the instance's own assets. An image hosted on the
-  instance can load.
-
-## Comments on a Doc
-
-Select text and choose **Comment on this** in the floating menu, or **Add comment** in the tools bar, to
-start a thread anchored to that selection. The selection is quoted as it appears in the source. If the
-text changes later, the thread is marked **Text changed** instead of being moved to different words.
-You can reply (one level deep), resolve and reopen, and a comment never changes the document or adds a
-revision. Bodies are capped at 4000 characters and quoted selections at 2000. Resolved threads are shown
-or hidden with **Show resolved comments** in the comments panel.
-
-The owner, and anyone invited with **Can comment** or **Can edit**, can comment. A **Can view**
-invitation cannot comment, so that reader sees the document without the comment tools.
-
-## Versions and copies
-
-**Version history** lists every revision newest first, with the current one marked. **Restore** on an
-older version appends it as a new revision, so earlier versions stay in the list.
-
-**Export** in the title menu downloads the version you are looking at as **Markdown**, a **Word
-document (.docx)** or a **PDF**. The draft is exported as it stands, so nothing has to be published first, and an unresolved
-pending section is left out of the file. The filename comes from the artifact title, lowercased and
-reduced to letters, digits and single hyphens.
-
-## What it does not do yet
-
-- **No raw HTML or scripts.** The source stays inert.
-- **No remote assets.** A remote image or web font renders as missing.
-- **No page layout.** A Doc is one column of prose; use a Page for a designed screen.
-- **No editor for suggestions.** You review and decide proposals here; an agent writes them.
-- **No per-section access.** Sharing covers the whole document and all of its tabs.
+A new Doc starts through the progressive agent session (`artifact_generation_start` with kind `doc`) or
+from the dashboard **New** menu, or through `document_create` for direct and imported creation. Import
+and manual creation write kind `doc` and a format 2 draft. A legacy `markdown` artifact from an earlier
+installation is preserved but not read as a Doc: opening it in the editor shows that it is an
+unsupported legacy document, and it is never converted or deleted.
 
 ## Related
 
-- [Edit a document in the browser](/docs/guides/edit-document/) covers autosave, live sessions and
-  conflicts step by step.
-- [Export a document](/docs/guides/export/) covers the three download formats.
-- [Pages](/docs/artifacts/pages/) are the type for a single visual screen.
+- [Read, edit and review a document](/docs/guides/edit-document/) for the user flow.
+- [Document suggestions](/docs/guides/suggestions/) for proposing and deciding edits.
+- [Export a document](/docs/guides/export/) for the exchange formats.
+- [Document artifacts](/docs/internals/documents/) for the draft, history and API contract.

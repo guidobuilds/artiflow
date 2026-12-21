@@ -81,6 +81,8 @@ every claimed route must exist in the router, and every feature file must be lin
   renames and refusals over `POST /mcp`.
 - [OpenCode plugin](./opencode-plugin.md) covers the plugin surfaces: bundles, generated skill copies,
   parity tests and the REST client against a live instance.
+- [Notifications](./notifications.md) covers the internal notifications entry, the grouped panel and
+  the read state that survives a reload.
 
 ## Not mapped yet
 

@@ -93,6 +93,7 @@ export function drizzleEditAnnouncementStore(database: Database): EditAnnounceme
             eq(artifactEditAnnouncements.artifactId, input.artifactId),
             eq(artifactEditAnnouncements.tabId, input.tabId),
             eq(artifactEditAnnouncements.ownerId, input.ownerId),
+            ...(input.announcementId === undefined ? [] : [eq(artifactEditAnnouncements.id, input.announcementId)]),
           ),
         );
     },

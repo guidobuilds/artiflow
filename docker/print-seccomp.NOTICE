@@ -1,0 +1,11 @@
+docker/print-seccomp.json is derived from Docker Engine's default seccomp profile
+(moby/moby, profiles/seccomp/default.json), Copyright Docker, Inc.,
+licensed under the Apache License, Version 2.0 (see print-seccomp.LICENSE).
+
+Changes for the Artiflow print service:
+- default deny, with a single unprivileged syscall allowlist;
+- capability-gated rules removed because the service drops all capabilities;
+- ptrace and process_vm_readv/process_vm_writev removed;
+- architectures limited to x86_64 and aarch64 (with their 32-bit sub-architectures);
+- clone, unshare and chroot allowed so the unprivileged Chromium namespace sandbox
+  can create its own user namespace; clone3 still returns ENOSYS.

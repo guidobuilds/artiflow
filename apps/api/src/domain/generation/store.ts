@@ -92,10 +92,12 @@ export type EditAnnouncementLookup = {
   ownerId: string;
 };
 
+export type EditAnnouncementClearInput = EditAnnouncementLookup & { announcementId?: string };
+
 export type EditAnnouncementStore = {
   write(input: EditAnnouncementWriteInput): Promise<EditAnnouncementRecord>;
   read(input: EditAnnouncementLookup): Promise<EditAnnouncementRecord | null>;
-  clear(input: EditAnnouncementLookup): Promise<void>;
+  clear(input: EditAnnouncementClearInput): Promise<void>;
 };
 
 export type GenerationStore = {
@@ -109,6 +111,7 @@ export type GenerationStore = {
   releaseRequest(input: { ownerId: string; operation: GenerationRequestOperation; key: string }): Promise<void>;
   createSession(input: GenerationCreateSessionInput): Promise<GenerationCreateSessionOutcome>;
   readSession(input: { lookup: GenerationSessionLookup; ownerId: string }): Promise<GenerationSessionRecord | null>;
+  readSessionByArtifact?(input: { artifactId: string; tabId: string }): Promise<GenerationSessionRecord | null>;
   mutateSession(input: GenerationSessionMutationInput): Promise<GenerationSessionOutcome>;
   claimBatch(input: {
     sessionId: string;

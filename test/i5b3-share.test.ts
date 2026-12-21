@@ -9,7 +9,10 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
+import { importDocument } from "@artiflow/domain/document-import";
+
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
@@ -23,6 +26,7 @@ import { accessPage, NOT_FOUND_PAGE, THEME_BOOTSTRAP, VIEWER_CSP } from "../apps
 import { shellScript } from "../apps/api/src/viewer/shell-script.ts";
 import { scriptTags } from "./helpers/html-scan.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
+import { createDisposableBucket, disposeBucket, newDisposableBucketName } from "./helpers/disposable-bucket.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -49,10 +53,10 @@ let admin: Pool, pool: Pool, storage: Storage, driver: S3Driver, store: Artifact
 let server: ReturnType<typeof serve>;
 let database: Database;
 let baseUrl = "",
-  databaseName = "";
+  databaseName = "",
+  bucketName = "";
 let a: Owner, b: Owner, artA: Artifact, artB: Artifact, linkA: Link;
 const usedKeys: string[] = [];
-let baselineKeys = new Set<string>();
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const revisionKeyOf = async (revisionId: string): Promise<string> => {
@@ -103,7 +107,7 @@ const seedOwner = async (name: string): Promise<Owner> => {
   );
   return { cookie: owner.cookie, email: owner.email, userId: owner.userId };
 };
-const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"): Promise<Artifact> => {
+const seed = async (owner: Owner, html: string, title: string): Promise<Artifact> => {
   const bytes = Buffer.from(html, "utf8"),
     uploadId = `upload-${randomUUID()}`,
     sha256 = digestOf(bytes);
@@ -130,7 +134,6 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
     uploadId,
     bytes,
     title,
-    kind,
   });
   if (!committed.ok) throw new Error(`seed refused: ${committed.reason}`);
   assert.equal(
@@ -140,6 +143,20 @@ const seed = async (owner: Owner, html: string, title: string, kind?: "markdown"
   );
   usedKeys.push(committed.value.storageKey);
   return { id: committed.value.artifactId, revisionId: committed.value.revisionId };
+};
+const seedDoc = async (owner: Owner, title: string, markdown: string): Promise<Artifact> => {
+  const imported = importDocument({ text: markdown, format: "markdown" });
+  if (!imported.ok) throw new Error(`import refused: ${imported.error.reason}`);
+  const created = await createDocArtifact({
+    database,
+    artifactStore: store,
+    ownerId: owner.userId,
+    title,
+    state: imported.value.state,
+  });
+  if (!created.ok) throw new Error(`seed refused: ${created.reason}`);
+  usedKeys.push(await revisionKeyOf(created.value.revisionId));
+  return { id: created.value.artifactId, revisionId: created.value.revisionId };
 };
 const currentRevisionOf = async (artifactId: string) => {
   const row = await pool.query<{ revision: number; sha256: string; sizeBytes: number; kind: string }>(
@@ -180,27 +197,32 @@ before(async () => {
   assert.equal(url.pathname, "/artiflow", "owned database name");
   admin = new Pool({ connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
   databaseName = `artiflow_share_test_${randomUUID().replaceAll("-", "")}`;
+  const unusedDatabase = await admin.query("select 1 from pg_database where datname = $1", [databaseName]);
+  assert.equal(unusedDatabase.rowCount, 0, "the throwaway database name is unused before creation");
   await admin.query("CREATE DATABASE " + escapeIdentifier(databaseName));
   database = createDatabase(new URL(`/${databaseName}`, DATABASE_URL).toString());
   pool = database.pool;
   await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
+  const currentDatabase = await pool.query<{ name: string }>("select current_database() as name");
+  assert.equal(currentDatabase.rows[0]?.name, databaseName, "the test uses its own database before seed");
   const endpoint = new URL(process.env.ARTIFLOW_S3_ENDPOINT ?? "");
   assert.equal(
     ["127.0.0.1", "localhost"].includes(endpoint.hostname) || process.env.ARTIFLOW_TEST_S3 === "1",
     true,
     "test storage must be loopback or ARTIFLOW_TEST_S3=1",
   );
+  bucketName = newDisposableBucketName("artiflow-i5b3");
   storage = createStorage({
     endpoint: endpoint.origin,
     region: (process.env.ARTIFLOW_S3_REGION ?? "us-east-1").trim() || "us-east-1",
-    bucket: process.env.ARTIFLOW_S3_BUCKET ?? "",
+    bucket: bucketName,
     accessKeyId: process.env.ARTIFLOW_S3_ACCESS_KEY_ID ?? "",
     secretAccessKey: process.env.ARTIFLOW_S3_SECRET_ACCESS_KEY ?? "",
     forcePathStyle: true,
   });
+  await createDisposableBucket(storage.client, bucketName);
   driver = new S3Driver(storage);
   store = new ArtifactStore(driver);
-  baselineKeys = await revisionKeys();
   const config = loadConfig(process.env),
     auth = createAuth(config, database),
     app = new Hono();
@@ -222,31 +244,54 @@ before(async () => {
 
 after(async () => {
   if (!ENV_READY) return;
-  const own = new Set([
-    ...usedKeys,
-    ...(await pool.query<{ storageKey: string }>(`select "storageKey" from "artifactRevisions"`)).rows.map(
-      (row) => row.storageKey,
-    ),
-  ]);
-  let remaining = 0;
-  for (const key of own) {
-    assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
-    const left = (await driver.head(key)).ok;
-    if (left) remaining += 1;
-  }
-  assert.equal(remaining, 0, "every own S3 key was deleted");
-  const leftObjects = [...(await revisionKeys())].filter((key) => !baselineKeys.has(key));
-  assert.deepEqual(leftObjects, [], "this run left no revision object behind");
-  storage.destroy();
-  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  await pool.end();
-  await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName));
-  const leftover = await admin.query<{ count: number }>(
-    "select count(*)::int as count from pg_database where datname like $1",
-    ["artiflow_share_test_%"],
-  );
-  assert.equal(leftover.rows[0]?.count, 0, "no throwaway database remains");
-  await admin.end();
+  const failures: unknown[] = [];
+  const attempt = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+  await attempt(async () => {
+    const own = new Set([
+      ...usedKeys,
+      ...(await pool.query<{ storageKey: string }>(`select "storageKey" from "artifactRevisions"`)).rows.map(
+        (row) => row.storageKey,
+      ),
+    ]);
+    let remaining = 0;
+    for (const key of own) {
+      assert.equal((await driver.delete(key)).ok, true, "the cleanup removed its own object");
+      const left = (await driver.head(key)).ok;
+      if (left) remaining += 1;
+    }
+    assert.equal(remaining, 0, "every own S3 key was deleted");
+    assert.deepEqual([...(await revisionKeys())], [], "this run left no revision object behind");
+  });
+  await attempt(async () => {
+    await disposeBucket(storage.client, bucketName);
+  });
+  await attempt(async () => {
+    storage.destroy();
+  });
+  await attempt(async () => {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  });
+  await attempt(async () => {
+    await pool.end();
+  });
+  await attempt(async () => {
+    await admin.query("DROP DATABASE IF EXISTS " + escapeIdentifier(databaseName));
+    const leftover = await admin.query<{ count: number }>(
+      "select count(*)::int as count from pg_database where datname = $1",
+      [databaseName],
+    );
+    assert.equal(leftover.rows[0]?.count, 0, "no throwaway database remains");
+  });
+  await attempt(async () => {
+    await admin.end();
+  });
+  if (failures.length > 0) throw failures[0];
 });
 
 test(
@@ -360,10 +405,10 @@ test(
 );
 
 test(
-  "a public markdown link renders the document read-only, without owner chrome",
+  "a public Doc link renders the document read-only, without owner chrome",
   { skip: SKIP, timeout: 60_000 },
   async () => {
-    const doc = await seed(a, "# Notas\n\np\u00e1rrafo con **negrita**\n", "Public markdown", "markdown");
+    const doc = await seedDoc(a, "Public Doc", "# Notas\n\np\u00e1rrafo con **negrita**\n");
     const link = await createLink(a, doc.id);
     const reply = await read(`/share/${link.token}`);
     assert.equal(reply.status, 200);
@@ -386,8 +431,8 @@ test(
     const shared = JSON.parse(island ?? "{}") as { threads?: unknown[]; canComment?: boolean };
     assert.deepEqual(shared.threads ?? [], [], "a link carries no thread the document never had");
     assert.equal(shared.canComment ?? false, false, "the public reader never writes");
-    assert.ok(/<h1>Notas<\/h1>/.test(reply.text), "the sanitized fragment is inline");
-    assert.ok(/&lt;strong&gt;negrita|<strong>negrita|negrita/.test(reply.text), "emphasis survives rendering");
+    assert.match(reply.text, /<h1[^>]*>Notas<\/h1>/, "the sanitized fragment is inline");
+    assert.match(reply.text, /<strong>negrita<\/strong>/, "emphasis survives rendering");
     assert.equal(reply.text.includes('href="/"'), false, "no owner back link on the public page");
     assert.equal(reply.headers.get("x-robots-tag"), "noindex");
   },
