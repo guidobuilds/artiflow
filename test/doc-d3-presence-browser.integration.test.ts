@@ -330,27 +330,43 @@ const readSelection = (page: Page) =>
   });
 
 const END_OF_LINE_KEY = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
+const WORD_SELECTION_ATTEMPTS = 3;
+
+type WordSelectionDebug = {
+  text: string | null;
+  activeClass: string;
+  selection: string;
+  anchorOffset: number;
+  focusOffset: number;
+};
 
 const selectLastWord = async (page: Page, nodeId: string, word: string): Promise<void> => {
-  await page.locator(`.doc-editor-content [data-node-id="${nodeId}"]`).first().click();
-  await page.keyboard.press(END_OF_LINE_KEY);
-  await page.keyboard.down("Shift");
-  for (let index = 0; index < word.length; index += 1) await page.keyboard.press("ArrowLeft");
-  await page.keyboard.up("Shift");
-  await page.waitForTimeout(150);
-  const debug = await page.evaluate((id) => {
-    const text = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent ?? null;
-    const active = document.activeElement;
-    const selection = window.getSelection();
-    return {
-      text,
-      activeClass: typeof active?.className === "string" ? active.className : "",
-      selection: selection?.toString() ?? "",
-      anchorOffset: selection?.anchorOffset ?? -1,
-      focusOffset: selection?.focusOffset ?? -1,
-    };
-  }, nodeId);
-  assert.equal(debug.selection, word, `selecting ${word}: ${JSON.stringify(debug)}`);
+  let debug: WordSelectionDebug | null = null;
+  for (let attempt = 0; attempt < WORD_SELECTION_ATTEMPTS; attempt += 1) {
+    await page.locator(`.doc-editor-content [data-node-id="${nodeId}"]`).first().click();
+    await page.keyboard.press(END_OF_LINE_KEY);
+    for (let index = 0; index < word.length; index += 1) {
+      await page.keyboard.press("Shift+ArrowLeft");
+    }
+    const deadline = Date.now() + 1_000;
+    while (Date.now() < deadline) {
+      debug = await page.evaluate((id): WordSelectionDebug => {
+        const text = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent ?? null;
+        const active = document.activeElement;
+        const selection = window.getSelection();
+        return {
+          text,
+          activeClass: typeof active?.className === "string" ? active.className : "",
+          selection: selection?.toString() ?? "",
+          anchorOffset: selection?.anchorOffset ?? -1,
+          focusOffset: selection?.focusOffset ?? -1,
+        };
+      }, nodeId);
+      if (debug.selection === word) return;
+      await page.waitForTimeout(50);
+    }
+  }
+  assert.equal(debug?.selection ?? null, word, `selecting ${word}: ${JSON.stringify(debug)}`);
 };
 
 const readScroll = (page: Page, targetId: string) =>
