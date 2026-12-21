@@ -3950,6 +3950,17 @@ mark.viewer-comment-mark-resolved {
 .docv2-table-total[data-aggregate-error] {
   color: var(--danger-text, #c0392b);
 }
+.docv2-remote-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+}
+.docv2-remote-selection {
+  border-radius: 2px;
+}
 
 @media (max-width: 900px) {
   .docv2-shell-header {

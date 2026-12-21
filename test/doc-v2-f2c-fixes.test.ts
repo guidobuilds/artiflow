@@ -120,3 +120,48 @@ test("comments offer commenting from the selection bar, mark commented text and 
   assert.match(comments, /event\.key !== "Escape"/);
   assert.match(comments, /setVisible\(false\);\n      writeCommentsVisible\(storage, false\)/);
 });
+
+test("presence carries remote cursors and selections and renders them in the document", async () => {
+  const { docV2PeoplePresenceOf } = await import("../apps/dashboard/src/doc-v2/doc-v2-presence.ts");
+  const people = docV2PeoplePresenceOf(
+    new Map<number, unknown>([
+      [
+        2,
+        {
+          user: { id: "u2", name: "Ada" },
+          docV2: {
+            kind: "person",
+            surface: "web",
+            artifactId: "a1",
+            tabId: "main",
+            color: "#123456",
+            cursor: { nodeId: "n1", offset: 3 },
+            selection: { anchorNodeId: "n1", anchorOffset: 0, headNodeId: "n1", headOffset: 3 },
+          },
+        },
+      ],
+    ]),
+    { artifactId: "a1", tabId: "main", selfConnectionId: 1 },
+  ) as {
+    cursor?: { nodeId: string; offset: number };
+    selection?: { anchorNodeId: string; anchorOffset: number; headNodeId: string; headOffset: number };
+  }[];
+  assert.deepEqual(people[0]?.cursor, { nodeId: "n1", offset: 3 });
+  assert.deepEqual(people[0]?.selection, {
+    anchorNodeId: "n1",
+    anchorOffset: 0,
+    headNodeId: "n1",
+    headOffset: 3,
+  });
+
+  const page = read("../apps/dashboard/src/doc-v2/doc-v2-editor-page.tsx");
+  const client = read("../apps/dashboard/src/doc-v2-sync-client.ts");
+  const marks = read("../apps/dashboard/src/doc-v2/doc-v2-presence-marks.ts");
+  const ui = read("../apps/dashboard/src/doc-v2/doc-v2-presence-ui.tsx");
+  assert.match(client, /setLocalPresence\(/);
+  assert.match(page, /createDocV2PresenceMarksPlugin/);
+  assert.match(page, /client\.setLocalPresence\(localPresenceAtSelection\(currentEditor\)\)/);
+  assert.match(marks, /docv2-remote-cursor/);
+  assert.match(marks, /docv2-remote-selection/);
+  assert.match(ui, /" · selection"/);
+});

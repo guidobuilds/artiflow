@@ -138,7 +138,12 @@ import { DocV2SyncCoordinator, type DocV2CoordinatorSnapshot } from "./doc-v2-sy
 import { DocV2LocalDraftStore } from "./doc-v2-draft-storage.ts";
 import { deriveDocV2SyncView } from "./doc-v2-sync-state.ts";
 import { useGenerationLive } from "../components/editor/agent-presence.tsx";
-import { docV2PresenceTargetId } from "./doc-v2-presence.ts";
+import { docV2PeoplePresenceOf, docV2PresenceTargetId } from "./doc-v2-presence.ts";
+import {
+  createDocV2PresenceMarksPlugin,
+  DOC_V2_PRESENCE_MARKS_KEY,
+  localPresenceAtSelection,
+} from "./doc-v2-presence-marks.ts";
 import { DocV2PresenceBar, useDocV2PresenceFollow } from "./doc-v2-presence-ui.tsx";
 import {
   DOC_V2_RESERVATION_REFRESH_META,
@@ -936,6 +941,24 @@ export function DocV2EditorPage({
     if (editor === null || editor.isDestroyed) return;
     editor.view.dispatch(editor.state.tr.setMeta(DOC_V2_SUGGESTION_MARKS_KEY, true));
   }, [editor, suggestionEntries]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    editor.registerPlugin(
+      createDocV2PresenceMarksPlugin(() => {
+        const client = clientRef.current;
+        if (client === null) return [];
+        return docV2PeoplePresenceOf(client.awareness.getStates(), {
+          artifactId,
+          tabId,
+          selfConnectionId: client.doc.clientID,
+        });
+      }),
+    );
+    return () => {
+      if (!editor.isDestroyed) editor.unregisterPlugin(DOC_V2_PRESENCE_MARKS_KEY);
+    };
+  }, [editor, artifactId, tabId]);
   const presenceFollow = useDocV2PresenceFollow({
     targetId: activeReservationId,
     contentKey: liveSnapshot?.shareableSeq ?? 0,
@@ -1358,10 +1381,22 @@ export function DocV2EditorPage({
     [syncActiveTable],
   );
 
+  const syncLocalPresence = useCallback((currentEditor: Editor): void => {
+    const client = clientRef.current;
+    if (client === null || currentEditor.isDestroyed) return;
+    client.setLocalPresence(localPresenceAtSelection(currentEditor));
+  }, []);
+
   callbacksRef.current.onSelection = (updated: Editor) => {
     selectionBeforeEditRef.current = captureSelection(updated);
     syncActiveBlockFromEditor(updated, { followHover: true });
+    syncLocalPresence(updated);
   };
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    syncLocalPresence(editor);
+  }, [editor, localState, syncLocalPresence]);
 
   const handleEditorUpdate = useCallback(
     (updated: Editor): void => {
@@ -2308,10 +2343,22 @@ export function DocV2EditorPage({
         coordinator.handleConflict(event.ack);
       }
     });
+    const refreshPresenceMarks = (): void => {
+      const currentEditor = editorRef.current;
+      if (currentEditor === null || currentEditor.isDestroyed) return;
+      currentEditor.view.dispatch(currentEditor.state.tr.setMeta(DOC_V2_PRESENCE_MARKS_KEY, true));
+    };
+    client.awareness.on("change", refreshPresenceMarks);
+    const currentEditor = editorRef.current;
+    if (currentEditor !== null && !currentEditor.isDestroyed) {
+      client.setLocalPresence(localPresenceAtSelection(currentEditor));
+    }
+    refreshPresenceMarks();
     client.connect();
     coordinator.handleConnection(client.connection());
     setSyncTick((tick) => tick + 1);
     return () => {
+      client.awareness.off("change", refreshPresenceMarks);
       coordinator.flushNow(true);
       unsubscribe();
       coordinator.dispose();

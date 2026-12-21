@@ -236,7 +236,13 @@ export function DocV2PresenceBar({
               <span aria-hidden="true" className="docv2-presence-dot" style={{ backgroundColor: person.color }} />
               <span>
                 {person.name}
-                {person.self ? " (you)" : ""}
+                {person.self
+                  ? " (you)"
+                  : person.selection !== undefined && person.selection !== null
+                    ? " · selection"
+                    : person.cursor !== undefined && person.cursor !== null
+                      ? " · cursor"
+                      : ""}
               </span>
             </span>
           ))
