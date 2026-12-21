@@ -47,6 +47,7 @@ import {
   loadDocV2SyncIdentity,
 } from "./doc-v2-local-storage.ts";
 import { docV2EditorExtensions } from "./doc-v2-extensions.ts";
+import { focusSourceBlockById, redirectSourceBlockKey } from "./doc-v2-source-focus.ts";
 import { docV2Clipboard } from "./doc-v2-clipboard.ts";
 import { docV2ImageInput } from "./doc-v2-image-input.ts";
 import { DocV2ImageDialog, DocV2ImagePanel } from "./doc-v2-image-ui.tsx";
@@ -432,6 +433,11 @@ const focusBlockById = (editor: Editor, nodeId: string): boolean => {
     });
   }
   if (targetPos !== null) editor.commands.setTextSelection(targetPos);
+  else if (
+    (node.type.name === "mermaidBlock" || node.type.name === "mathBlock") &&
+    focusSourceBlockById(editor, nodeId)
+  )
+    return true;
   else editor.commands.setNodeSelection(found.pos);
   editor.view.focus();
   return true;
@@ -619,6 +625,7 @@ export function DocV2EditorPage({
     canEditNow: () => boolean;
     openSlash: (position: { top: number; left: number }) => void;
     slashKey: (event: KeyboardEvent) => boolean;
+    sourceKey: (event: KeyboardEvent) => boolean;
     tableKey: (event: KeyboardEvent) => boolean;
     tableClick: (event: MouseEvent) => void;
     tableContextMenu: (event: MouseEvent) => boolean;
@@ -638,6 +645,7 @@ export function DocV2EditorPage({
     canEditNow: () => false,
     openSlash: () => {},
     slashKey: () => false,
+    sourceKey: () => false,
     tableKey: () => false,
     tableClick: () => {},
     tableContextMenu: () => false,
@@ -870,6 +878,7 @@ export function DocV2EditorPage({
           event: KeyboardEvent,
         ) => {
           if (callbacksRef.current.tableKey(event)) return true;
+          if (callbacksRef.current.sourceKey(event)) return true;
           if (callbacksRef.current.slashKey(event)) return true;
           if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const { $from, empty } = view.state.selection;
@@ -920,6 +929,10 @@ export function DocV2EditorPage({
   const readOnlyView = reading || readOnlySession;
 
   callbacksRef.current.canEditNow = () => editableNow;
+  callbacksRef.current.sourceKey = (event) => {
+    const current = editorRef.current;
+    return current !== null && !current.isDestroyed && redirectSourceBlockKey(current, event);
+  };
   selectedBlocksRef.current = selectedBlocks;
   editableNowRef.current = editableNow;
 
