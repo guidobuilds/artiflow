@@ -8,19 +8,26 @@ export type DocV2SuggestionMarkEntry = {
   readonly diverged: boolean;
   readonly original: readonly { readonly nodeId: string; readonly exists: boolean; readonly text: string | null }[];
   readonly proposed: readonly { readonly nodeId: string; readonly exists: boolean; readonly text: string | null }[];
+  readonly current?: readonly { readonly nodeId: string; readonly exists: boolean; readonly text: string | null }[];
 };
 
 export const DOC_V2_SUGGESTION_MARKS_KEY = new PluginKey<DecorationSet>("docV2SuggestionMarks");
 
-const snippetOf = (entry: DocV2SuggestionMarkEntry): string => {
-  const proposed = entry.proposed
-    .map((preview) => (preview.exists ? (preview.text ?? "") : ""))
-    .find((text) => text.trim() !== "");
-  if (proposed !== undefined) return proposed.trim();
-  const original = entry.original
-    .map((preview) => (preview.exists ? (preview.text ?? "") : ""))
-    .find((text) => text.trim() !== "");
-  return original?.trim() ?? "";
+const previewTextOf = (
+  previews: readonly { readonly nodeId: string; readonly exists: boolean; readonly text: string | null }[] | undefined,
+  nodeId: string,
+): string => {
+  const match = previews?.find(
+    (preview) => preview.nodeId === nodeId && preview.exists && (preview.text ?? "").trim() !== "",
+  );
+  return match?.text ?? "";
+};
+
+const inlineSnippetOf = (entry: DocV2SuggestionMarkEntry, nodeId: string): string => {
+  const original = previewTextOf(entry.original, nodeId);
+  const current = previewTextOf(entry.current, nodeId);
+  const proposed = previewTextOf(entry.proposed, nodeId);
+  return entry.diverged ? current || original || proposed : original || current || proposed;
 };
 
 export const buildDocV2SuggestionDecorations = (
@@ -36,7 +43,6 @@ export const buildDocV2SuggestionDecorations = (
         .map((preview) => preview.nodeId),
     );
     if (nodeIds.size === 0) continue;
-    const snippet = snippetOf(entry);
     doc.descendants((node, pos) => {
       const nodeId = typeof node.attrs.nodeId === "string" ? node.attrs.nodeId : "";
       if (!nodeIds.has(nodeId)) return true;
@@ -56,16 +62,17 @@ export const buildDocV2SuggestionDecorations = (
           ...(entry.diverged ? { "data-suggestion-diverged": "true" } : {}),
         }),
       );
-      if (snippet !== "") {
-        const offset = node.textContent.indexOf(snippet);
-        if (offset >= 0) {
-          decorations.push(
-            Decoration.inline(pos + 1 + offset, pos + 1 + offset + snippet.length, {
-              class: `docv2-suggestion-text${entry.diverged ? " is-diverged" : ""}`,
-              "data-suggestion-id": entry.id,
-            }),
-          );
-        }
+      const snippet = inlineSnippetOf(entry, nodeId);
+      const offset = snippet === "" ? -1 : node.textContent.indexOf(snippet);
+      const inlineLength = offset >= 0 ? snippet.length : node.content.size;
+      if (inlineLength > 0) {
+        const inlineOffset = offset >= 0 ? offset : 0;
+        decorations.push(
+          Decoration.inline(pos + 1 + inlineOffset, pos + 1 + inlineOffset + inlineLength, {
+            class: `docv2-suggestion-text${entry.diverged ? " is-diverged" : ""}`,
+            "data-suggestion-id": entry.id,
+          }),
+        );
       }
       return false;
     });

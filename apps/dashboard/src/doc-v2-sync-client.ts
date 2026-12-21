@@ -187,6 +187,9 @@ export class DocV2SyncClient {
         color: presenceColor(this.user.id),
       },
     });
+    this.awareness.on("update", (_changes: unknown, origin: string) => {
+      if (origin === "local") this.sendAwareness();
+    });
     this.entries = parseStoredOutbox(this.storage.load());
     for (const entry of this.entries) {
       for (const tab of entry.request.bases) {

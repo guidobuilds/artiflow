@@ -47,6 +47,20 @@ const collectById = (nodes: readonly unknown[], out: Map<string, unknown>): void
 
 const sameJson = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
 
+export const suggestionKeyOf = (ops: readonly DocV2SuggestedOperation[] | null): string | null => {
+  const first = ops?.[0];
+  if (first === undefined) return null;
+  const target = first.target ?? first.node;
+  if (typeof target === "object" && target !== null) {
+    const nodeId = (target as { nodeId?: unknown }).nodeId;
+    if (typeof nodeId === "string" && nodeId !== "") return `block:${nodeId}`;
+  }
+  if (first.op === "insert_nodes" && first.parent === "doc" && typeof first.index === "number") {
+    return `insert:doc:${first.index}`;
+  }
+  return null;
+};
+
 export const suggestOperationsBetween = (
   previous: { readonly doc: { readonly content: readonly unknown[] } },
   next: { readonly doc: { readonly content: readonly unknown[] } },

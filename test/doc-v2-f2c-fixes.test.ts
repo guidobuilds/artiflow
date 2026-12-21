@@ -270,8 +270,8 @@ test("suggesting mode proposes text and paragraph edits instead of changing the 
   assert.match(page, /const canSuggest =/);
   assert.match(page, /const suggestEditableNow =/);
   assert.match(page, /editor\.setEditable\(editorEditableNow\)/);
-  assert.match(page, /suggestOperationsBetween\(previous, converted\.value\)/);
-  assert.match(page, /createDocV2Suggestion\(artifactId, \{ tabId, ops \}\)/);
+  assert.match(page, /suggestOperationsBetween\(base, converted\.value\)/);
+  assert.match(page, /createDocV2Suggestion\(artifactId, \{ tabId, ops: draft\.ops \}\)/);
   assert.match(panel, /export async function createDocV2Suggestion/);
   assert.match(panel, /\/doc-v2\/suggestions`/);
 });

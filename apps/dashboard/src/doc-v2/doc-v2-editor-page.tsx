@@ -66,7 +66,9 @@ import { DocV2Comments } from "./doc-v2-comments.tsx";
 import type { DocV2CommentsHandle } from "./doc-v2-comments.tsx";
 import { DocV2Suggestions } from "./doc-v2-suggestions.tsx";
 import { createDocV2Suggestion } from "./doc-v2-suggestions.tsx";
-import { suggestOperationsBetween } from "./doc-v2-suggest-edits.ts";
+import { suggestionKeyOf, suggestOperationsBetween } from "./doc-v2-suggest-edits.ts";
+import { DocV2SuggestionCoalescer, type DocV2SuggestionDraft } from "./doc-v2-suggest-coalescer.ts";
+import { docV2EscapeIntent } from "./doc-v2-escape.ts";
 import type { DocV2SuggestionsHandle } from "./doc-v2-suggestions.tsx";
 import {
   createDocV2SuggestionMarksPlugin,
@@ -650,6 +652,7 @@ export function DocV2EditorPage({
     canEditNow: () => boolean;
     openSlash: (position: { top: number; left: number }) => void;
     slashKey: (event: KeyboardEvent) => boolean;
+    suggestUndo: () => boolean;
     openMention: (position: { top: number; left: number }) => void;
     mentionKey: (event: KeyboardEvent) => boolean;
     sourceKey: (event: KeyboardEvent) => boolean;
@@ -672,6 +675,7 @@ export function DocV2EditorPage({
     canEditNow: () => false,
     openSlash: () => {},
     slashKey: () => false,
+    suggestUndo: () => false,
     openMention: () => {},
     mentionKey: () => false,
     sourceKey: () => false,
@@ -744,7 +748,11 @@ export function DocV2EditorPage({
   const [activeTableCell, setActiveTableCell] = useState<TableCellContext | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
-  const focusVisibleToggle = (label: string): void => {
+  const suggestionCoalescerRef = useRef<DocV2SuggestionCoalescer | null>(null);
+  const suggestBaseStateRef = useRef<DocV2State | null>(null);
+  const suggestDraftStatesRef = useRef<DocV2State[]>([]);
+  const suggestDraftKeyRef = useRef<string | null>(null);
+  const focusVisibleToggle = useCallback((label: string): void => {
     window.requestAnimationFrame(() => {
       const buttons = Array.from(document.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`));
       const visible = buttons.find((button) => button.getClientRects().length > 0) ?? buttons[0];
@@ -754,11 +762,19 @@ export function DocV2EditorPage({
         if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
       }
     });
-  };
+  }, []);
   const closeSidePanel = useCallback((): void => {
     setPanelOpen(false);
     focusVisibleToggle("Toggle side panel");
-  }, []);
+  }, [focusVisibleToggle]);
+  const closeTablePanel = useCallback((): void => {
+    setTablePanelOpen(false);
+    focusVisibleToggle("Table data");
+  }, [focusVisibleToggle]);
+  const closeLinkEditor = useCallback((): void => {
+    setLinkOpen(false);
+    focusVisibleToggle("Link");
+  }, [focusVisibleToggle]);
   const tableRangeRef = useRef<PendingTableRange | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkValue, setLinkValue] = useState("");
@@ -940,6 +956,14 @@ export function DocV2EditorPage({
           event: KeyboardEvent,
         ) => {
           if (callbacksRef.current.tableKey(event)) return true;
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            !event.shiftKey &&
+            !event.altKey &&
+            event.key.toLowerCase() === "z" &&
+            callbacksRef.current.suggestUndo()
+          )
+            return true;
           if (callbacksRef.current.sourceKey(event)) return true;
           if (callbacksRef.current.mentionKey(event)) return true;
           if (callbacksRef.current.slashKey(event)) return true;
@@ -1506,6 +1530,54 @@ export function DocV2EditorPage({
     syncLocalPresence(editor);
   }, [editor, localState, syncLocalPresence]);
 
+  const getSuggestionCoalescer = useCallback((): DocV2SuggestionCoalescer => {
+    if (suggestionCoalescerRef.current === null) {
+      suggestionCoalescerRef.current = new DocV2SuggestionCoalescer({
+        delayMs: 650,
+        submit: (draft: DocV2SuggestionDraft) => {
+          const base = suggestBaseStateRef.current;
+          if (base !== null) {
+            suggestBaseStateRef.current = null;
+            suggestDraftStatesRef.current = [];
+            suggestDraftKeyRef.current = null;
+            const currentEditor = editorRef.current;
+            if (currentEditor !== null && !currentEditor.isDestroyed) {
+              patchEditorToState(base, { selectionBefore: captureSelection(currentEditor) });
+            }
+          }
+          setNotice("Sending suggestion…");
+          return createDocV2Suggestion(artifactId, { tabId, ops: draft.ops }).then((result) => {
+            if (!result.ok) {
+              suggestionCoalescerRef.current?.restore(draft, { schedule: false });
+              setNotice(result.message);
+              return;
+            }
+            setNotice("Suggestion sent for review.");
+            void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2Suggestions(artifactId) });
+          });
+        },
+      });
+    }
+    return suggestionCoalescerRef.current;
+  }, [artifactId, patchEditorToState, queryClient, tabId]);
+
+  useEffect(() => {
+    if (suggesting) return;
+    suggestionCoalescerRef.current?.flush();
+  }, [suggesting]);
+
+  useEffect(
+    () => () => {
+      const coalescer = suggestionCoalescerRef.current;
+      suggestionCoalescerRef.current = null;
+      if (coalescer !== null) {
+        coalescer.flush();
+        coalescer.dispose();
+      }
+    },
+    [artifactId, tabId],
+  );
+
   const handleEditorUpdate = useCallback(
     (updated: Editor): void => {
       if (applyingEditorRef.current || !(editableNow || suggestEditableNow)) return;
@@ -1521,22 +1593,40 @@ export function DocV2EditorPage({
         return;
       }
       if (suggesting) {
-        const ops = suggestOperationsBetween(previous, converted.value);
+        const coalescer = getSuggestionCoalescer();
+        const pendingBefore = coalescer.pendingDraft;
+        const base = suggestBaseStateRef.current ?? previous;
+        if (suggestBaseStateRef.current === null) {
+          suggestBaseStateRef.current = base;
+          suggestDraftStatesRef.current = [base];
+          suggestDraftKeyRef.current = null;
+        }
         const selectionAfterEdit = captureSelection(updated);
-        patchEditorToState(previous, { selectionBefore: selectionAfterEdit });
+        const ops = suggestOperationsBetween(base, converted.value);
+        const editKey =
+          suggestionKeyOf(ops) ?? selectionAfterEdit?.anchorNodeId ?? activeBlockIdRef.current ?? "document";
+        if (docV2StatesSemanticallyEqual(base, converted.value)) {
+          suggestBaseStateRef.current = null;
+          suggestDraftStatesRef.current = [];
+          suggestDraftKeyRef.current = null;
+          coalescer.push(editKey, []);
+          setNotice("");
+          return;
+        }
         if (ops === null) {
           setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
           return;
         }
-        setNotice("Sending suggestion…");
-        void createDocV2Suggestion(artifactId, { tabId, ops }).then((result) => {
-          if (!result.ok) {
-            setNotice(result.message);
-            return;
-          }
-          setNotice("Suggestion sent for review.");
-          void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docV2Suggestions(artifactId) });
-        });
+        if (suggestDraftKeyRef.current !== editKey) {
+          suggestDraftStatesRef.current = [base];
+          suggestDraftKeyRef.current = editKey;
+        }
+        if (pendingBefore !== null && pendingBefore.key !== editKey) {
+          suggestDraftStatesRef.current = [base];
+        }
+        suggestDraftStatesRef.current.push(converted.value);
+        coalescer.push(editKey, ops);
+        setNotice("Suggestion pending; it will be sent when you pause.");
         return;
       }
       const previousHeading = firstHeadingTitle(previous);
@@ -1639,6 +1729,7 @@ export function DocV2EditorPage({
       commitLocalState,
       editableNow,
       patchEditorToState,
+      getSuggestionCoalescer,
       queryClient,
       role,
       scheduleTitleRename,
@@ -2453,6 +2544,35 @@ export function DocV2EditorPage({
   );
   callbacksRef.current.mentionKey = mentionKey;
   callbacksRef.current.slashKey = slashKey;
+  callbacksRef.current.suggestUndo = (): boolean => {
+    if (!suggesting) return false;
+    const states = suggestDraftStatesRef.current;
+    if (states.length <= 1) {
+      setNotice("Nothing to undo in Suggesting mode.");
+      return true;
+    }
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return true;
+    const selectionBefore = captureSelection(currentEditor);
+    states.pop();
+    const target = states[states.length - 1];
+    const base = states[0];
+    if (target === undefined || base === undefined) return true;
+    patchEditorToState(target, { selectionBefore });
+    const ops = suggestOperationsBetween(base, target);
+    const key = suggestionKeyOf(ops) ?? suggestDraftKeyRef.current ?? activeBlockIdRef.current ?? "document";
+    if (ops === null) {
+      suggestionCoalescerRef.current?.push(key, []);
+      suggestBaseStateRef.current = null;
+      suggestDraftStatesRef.current = [];
+      suggestDraftKeyRef.current = null;
+      setNotice("");
+      return true;
+    }
+    suggestionCoalescerRef.current?.push(key, ops);
+    setNotice("Suggestion pending; it will be sent when you pause.");
+    return true;
+  };
 
   const applyLink = (remove: boolean): void => {
     const currentEditor = editorRef.current;
@@ -2695,22 +2815,30 @@ export function DocV2EditorPage({
   }, [historyOpen]);
 
   useEffect(() => {
-    if (!panelOpen) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (slashStateRef.current !== null) return;
-      if (selectedBlocks.length > 0) return;
-      if (
-        imageDialog !== null ||
-        richDialog !== null ||
-        tableDialog !== null ||
-        tableMenu !== null ||
-        tablePanelOpen ||
-        linkOpen ||
-        handleMenuOpen
-      )
+      if (event.key !== "Escape") return;
+      if (document.querySelector("[data-doc-v2-suggestions], [data-doc-v2-comments], [data-doc-v2-history]") !== null)
         return;
+      const intent = docV2EscapeIntent({
+        tablePanelOpen,
+        linkOpen,
+        dialogOpen: imageDialog !== null || richDialog !== null || tableDialog !== null,
+        tableMenuOpen: tableMenu !== null,
+        slashOpen: slashStateRef.current !== null,
+        selectionCount: selectedBlocks.length,
+        handleMenuOpen,
+        sidePanelOpen: panelOpen,
+      });
+      if (intent === null) return;
       event.preventDefault();
+      if (intent === "tablePanel") {
+        closeTablePanel();
+        return;
+      }
+      if (intent === "link") {
+        closeLinkEditor();
+        return;
+      }
       closeSidePanel();
     };
     window.addEventListener("keydown", onKey);
@@ -2726,6 +2854,8 @@ export function DocV2EditorPage({
     linkOpen,
     handleMenuOpen,
     closeSidePanel,
+    closeTablePanel,
+    closeLinkEditor,
   ]);
 
   const activeTools = useEditorState({
@@ -3724,11 +3854,7 @@ export function DocV2EditorPage({
           onUpdateColumn={panelUpdateColumn}
           onUpdateCell={panelUpdateCell}
           onPaste={panelPaste}
-          onClose={() => {
-            setTablePanelOpen(false);
-            const currentEditor = editorRef.current;
-            if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
-          }}
+          onClose={closeTablePanel}
         />
       ) : null}
       {imageDialog !== null && !readOnlyView ? (

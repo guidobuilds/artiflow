@@ -12,7 +12,7 @@ export type DocV2LocalPresence = {
     readonly anchorOffset: number;
     readonly headNodeId: string;
     readonly headOffset: number;
-  };
+  } | null;
 };
 
 export const DOC_V2_PRESENCE_MARKS_KEY = new PluginKey<DecorationSet>("docV2PresenceMarks");
@@ -40,12 +40,15 @@ export const localPresenceAtSelection = (editor: Editor): DocV2LocalPresence | n
   if (anchor === null || head === null) return null;
   return {
     cursor: { nodeId: head.nodeId, offset: head.offset },
-    selection: {
-      anchorNodeId: anchor.nodeId,
-      anchorOffset: anchor.offset,
-      headNodeId: head.nodeId,
-      headOffset: head.offset,
-    },
+    selection:
+      selection.from === selection.to
+        ? null
+        : {
+            anchorNodeId: anchor.nodeId,
+            anchorOffset: anchor.offset,
+            headNodeId: head.nodeId,
+            headOffset: head.offset,
+          },
   };
 };
 
