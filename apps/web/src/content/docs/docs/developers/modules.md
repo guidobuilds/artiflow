@@ -263,8 +263,8 @@ builds. Files under `test/` may import routes. No route queries the database: a 
 limits a schema module exports, but not its tables.
 
 HTTP and MCP share operations through `apps/api/src/application/`, so inside the API only `apps/api/src/app.ts`
-and `apps/api/src/mcp/` may import `@artiflow/mcp-server` or the `mcp` folder, types included. The imports
-that still break this rule are listed under `mcp-outside-mcp` in the same exceptions file.
+and `apps/api/src/mcp/` may import `@artiflow/mcp-server` or the `mcp` folder, types included. The rule has
+no exceptions.
 
 An import in `apps/`, `packages/` or `plugins/opencode/src` must also be declared in the `package.json` of
 the workspace that contains the file, even when another workspace already installs the package. `apps/api` has no manifest of its own, so the root
