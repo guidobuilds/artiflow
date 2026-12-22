@@ -237,10 +237,12 @@ test("R9 the reader still dismisses layers and still browses pages and artboards
   );
   assert.doesNotMatch(showPage, /editScene|session/, "switching a page only moves the view");
   assert.match(workspace, /onShow=\{showPage\}/, "a reader can still open another page");
-  const toggle = workspace.slice(
-    workspace.indexOf("const toggleInteraction"),
-    workspace.indexOf("const interiorLayersShown"),
-  );
+  const interactionFocus = read("hooks/useInteractionFocus.ts");
+  const toggleStart = interactionFocus.indexOf("const toggleInteraction");
+  const toggleEnd = interactionFocus.indexOf("return { toggleInteraction, closeInteraction };");
+  assert.notEqual(toggleStart, -1, "the interaction hook owns the toggle");
+  assert.equal(toggleEnd > toggleStart, true, "the slice covers the toggle and the close");
+  const toggle = interactionFocus.slice(toggleStart, toggleEnd);
   assert.doesNotMatch(toggle, /editScene|commitEdit|session/, "entering Interact only moves the view");
 });
 

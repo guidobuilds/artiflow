@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { canvasWorkspaceSource } from "./helpers/canvas-source.ts";
 import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -62,9 +63,14 @@ test("ArtifactTopBar owns the shared rename dialog and the views keep none", () 
   const usage = block(bar, "<ArtifactRenameDialog", "/>");
   assert.match(usage, /id=\{artifactId\}/);
   assert.match(usage, /title=\{title\}/);
-  for (const page of [...HTML_VIEW_FILES, EDITOR, TOP_BAR, CANVAS_WORKSPACE]) {
+  for (const page of [...HTML_VIEW_FILES, EDITOR, TOP_BAR]) {
     assert.equal(read(page).includes("<ArtifactRenameDialog"), false, `${page} keeps no dialog of its own`);
   }
+  assert.equal(
+    canvasWorkspaceSource().includes("<ArtifactRenameDialog"),
+    false,
+    "the canvas workspace keeps no dialog of its own",
+  );
 });
 
 test("the HTML viewer delegates rename to the shared menu and keeps its title override", () => {
@@ -126,9 +132,10 @@ test("the design top bar uses the shared rename menu and title state", () => {
 
 test("the canvas workspace delegates rename and share and delete to the shared bar", () => {
   const source = read(CANVAS_WORKSPACE);
+  const all = canvasWorkspaceSource();
   assert.match(source, /onRenamed=\{setTitleOverride\}/);
-  assert.equal(source.includes("ArtifactRenameDialog"), false);
-  assert.equal(source.includes("ShareModal"), false);
-  assert.equal(source.includes("DeleteModal"), false);
-  assert.doesNotMatch(source, /planned rename|panel === "rename"|panel === "share"|panel === "delete"/);
+  assert.equal(all.includes("ArtifactRenameDialog"), false);
+  assert.equal(all.includes("ShareModal"), false);
+  assert.equal(all.includes("DeleteModal"), false);
+  assert.doesNotMatch(all, /planned rename|panel === "rename"|panel === "share"|panel === "delete"/);
 });
