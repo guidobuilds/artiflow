@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const HEADER = "../apps/dashboard/src/doc/doc-header.tsx";
 const VIEWPORT = "../apps/dashboard/src/doc/doc-viewport-hooks.ts";
-const CSS = "../apps/dashboard/src/styles/globals.css";
 
 test("Doc header edits the artifact title, shares and focuses new documents", () => {
   const header = read(HEADER);
@@ -100,7 +100,7 @@ test("local undo history survives remote state and groups edits", () => {
 });
 
 test("mobile controls fit the viewport and expose a bottom action panel", () => {
-  const css = read(CSS);
+  const css = dashboardCss();
   assert.equal(css.includes("left: -30px"), false);
   assert.match(css, /\.doc-editor-content \{[\s\S]*font-size: 16px;[\s\S]*line-height: 26px;/);
   assert.match(css, /\.doc-editor-content h4 \{\s*font-size: 20px;/);

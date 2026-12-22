@@ -9,6 +9,7 @@ import { createServer } from "vite";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -157,7 +158,7 @@ test("suggestions refresh live, mark blocks, hide Accept when diverged and close
   const panel = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
   const page = docEditorSource();
   const marks = read("../apps/dashboard/src/doc/doc-suggestion-marks.ts");
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   for (const role of ["owner", "editor", "commenter"] as const) {
     const query = suggestionsQuery(role, false);
     const options = observerOptionsOf(query);
@@ -277,7 +278,7 @@ test("presence carries remote cursors and selections and renders them in the doc
 
 test("header presence hides the duplicate save label and the empty MCP session status", () => {
   const ui = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(ui, /data-testid="doc-presence-save"[\s\S]*hidden/);
   assert.match(ui, /data-testid="doc-presence-mcp"[\s\S]*hidden=\{mcp === null\}/);
   assert.match(css, /\.doc-presence-group\[hidden\] \{\s*display: none;/);
@@ -287,7 +288,7 @@ test("search highlights matches, traverses them and opens with Cmd+F", () => {
   const marks = read("../apps/dashboard/src/doc/doc-search-marks.ts");
   const panel = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
   const page = docEditorSource();
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(marks, /doc-search-match/);
   assert.match(marks, /is-active/);
   assert.match(panel, /aria-label="Previous match"/);

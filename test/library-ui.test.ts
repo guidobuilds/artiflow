@@ -11,6 +11,7 @@ import {
 import { createManualArtifact, parseManualArtifact } from "../apps/dashboard/src/lib/artifact-api.ts";
 import { labelFor, editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
 import { safeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
@@ -54,7 +55,7 @@ test("SPA 404 shows the safely rendered requested path in a terminal sample", ()
   assert.match(page, /className="caret"/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.match(page, /<a\s+href="\/"[^>]*>\s*Back to your library\s*<\/a>/);
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(css, /\.caret\s*\{/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   const guards = source("../apps/dashboard/src/auth/route-guards.ts");

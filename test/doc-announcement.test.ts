@@ -22,6 +22,7 @@ import {
   type DocEditAnnouncement,
 } from "../apps/dashboard/src/doc/doc-announcement.ts";
 import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const nodeIdAttribute = { default: null };
 const Doc = Node.create({
@@ -208,7 +209,7 @@ test("refreshing the announcement decorations changes no document content, histo
 });
 
 test("reduced motion disables the announcement cursor and blink animations", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const reduced = css.split("@media (prefers-reduced-motion: reduce)").slice(1).join("\n");
   assert.match(reduced, /\.markdown-editor \.af-agent-caret,/);
   assert.match(reduced, /\.markdown-editor \.af-agent-blink-gap,/);

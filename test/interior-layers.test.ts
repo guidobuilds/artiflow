@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { InteriorLayers, interiorLayersMarkup } from "../apps/dashboard/src/canvas/interior-layers.ts";
@@ -15,6 +14,7 @@ import {
   type InteriorNode,
   type InteriorSnapshot,
 } from "../packages/domain/src/html/interior-protocol.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -117,7 +117,7 @@ test("the layers section owns a class the selection overlay does not position", 
   const { element } = markup(interiorTreeViewOf({ snapshot: null }));
   const section = collect(element, (entry) => entry.type === "section")[0];
   assert.equal(section?.props["className"], "canvas-element-layers");
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const rules = css.match(/^\.canvas-interior \{/gm) ?? [];
   assert.equal(rules.length, 1, "only the selection overlay defines .canvas-interior");
   assert.match(css, /^\.canvas-element-layers \{\s*display: grid;/m);

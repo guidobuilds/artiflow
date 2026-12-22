@@ -6,6 +6,7 @@ import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 
 import { canvasBarItems } from "../apps/dashboard/src/canvas/canvas-tools.ts";
 import { sceneCommentSource, canvasWorkspaceSource } from "./helpers/canvas-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(`../apps/dashboard/src/${path}`, import.meta.url), "utf8");
 
@@ -124,7 +125,7 @@ test("the shared comment chrome draws no toggle and the deck bar owns the only o
   const bar = read("deck/deck-bar.tsx");
   assert.match(bar, /data-scene-comment-toggle/, "the deck bar carries the one toggle attribute");
   assert.match(bar, /toggleSceneCommenting\(pins\)/, "and uses the shared toggle helper");
-  const css = read("styles/globals.css");
+  const css = dashboardCss();
   assert.equal(css.includes(".scene-comment-tools"), false, "the old floating tools rule is deleted");
   assert.equal(css.includes(".scene-comment-toggle"), false, "the old floating toggle rule is deleted");
 });

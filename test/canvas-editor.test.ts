@@ -50,6 +50,7 @@ import {
 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -1311,7 +1312,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /event\.altKey/);
   assert.match(page, /event\.key === "ArrowUp"/);
   assert.match(page, /event\.key === "ArrowDown"/);
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(css, /\.canvas-layer-row\b/);
   assert.doesNotMatch(css, /\.canvas-inspector\s*\{/, "the floating inspector rule is gone");
   const inspector = source("../apps/dashboard/src/canvas/inspector/InspectorPanel.tsx");
@@ -1370,7 +1371,7 @@ test("the canvas wheel pans the view by default and zooms only with ctrl or cmd"
 
 test("a shift click on the canvas adds to the selection instead of starting a native text selection", () => {
   const page = canvasEditorSource();
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
 
   const startDrag = /const startDrag =[\s\S]*?const onPointerMove/.exec(page)?.[0];
   assert.ok(startDrag, "the node pointer path is still one function");
@@ -1812,7 +1813,7 @@ test("a selection rectangle over the surface takes the canvas-level nodes it tou
 
 test("the canvas screen draws the canvas-level nodes above every frame on the one node gesture path", () => {
   const page = canvasPage();
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(page, /const looseNodes = scene\.nodes \?\? \[\];/, "the canvas level is read once");
   assert.equal(
     (page.match(/nodeMarkup\(node, /g) ?? []).length,
