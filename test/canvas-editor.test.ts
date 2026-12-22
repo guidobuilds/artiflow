@@ -1414,7 +1414,7 @@ test("the canvas route is gated by the access gate and leaves the markdown route
   assert.match(router, /<CanvasEditorPage artifactId=/);
   assert.match(router, /<EditorPage artifactId=/);
   assert.doesNotMatch(router, /kind === "canvas"/);
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(library, /openArtifact\(artifact, window\.location\)/);
   assert.doesNotMatch(library, /editsSceneInApp|openCanvas\(/, "the row no longer picks the surface itself");
   assert.doesNotMatch(library, /kind === "canvas"/);
