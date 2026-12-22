@@ -17,6 +17,20 @@ const PAGE = "c2f7a1b9-8e3d-4a6f-b4c1-7d0e2f9a3b58";
 const root = new URL("..", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
+const pageFiles = [
+  "HtmlViewPage.tsx",
+  "html-notice.tsx",
+  "html-refresh.ts",
+  "use-page-conflict.ts",
+  "use-page-document.ts",
+  "use-page-draft.ts",
+  "use-page-keys.ts",
+  "use-page-shortcuts.ts",
+  "use-page-zoom.ts",
+]
+  .map((name) => read(`../apps/dashboard/src/html/${name}`))
+  .join("\n");
+
 const served = '<!doctype html><p>Kept exactly</p><script nonce="abc">bridge()</script>';
 
 test("the page frame sandboxes scripts only and renders the served document unchanged", () => {
@@ -29,8 +43,8 @@ test("the page frame sandboxes scripts only and renders the served document unch
   assert.match(page, /sandbox=\{frameProps\.sandbox\}/);
   assert.match(page, /referrerPolicy=\{frameProps\.referrerPolicy\}/);
   assert.match(page, /srcDoc=\{frameProps\.srcDoc\}/);
-  assert.equal(page.includes("allow-same-origin"), false);
-  assert.equal(page.includes("srcDoc={value.html"), false, "the page does not rewrite the served document");
+  assert.equal(pageFiles.includes("allow-same-origin"), false);
+  assert.equal(pageFiles.includes("srcDoc={value.html"), false, "the page does not rewrite the served document");
 });
 
 test("the dashboard never grants an artifact frame a real origin", () => {
@@ -148,18 +162,17 @@ test("the page renames through one metadata patch and its refusals tell the read
     /import \{ ArtifactRenameDialog \} from "@\/components\/chrome\/artifact-rename-dialog\.tsx";/,
     "the shared bar renders the shared rename dialog",
   );
-  assert.equal(page.includes("<ArtifactRenameDialog"), false, "the page keeps no dialog of its own");
+  assert.equal(pageFiles.includes("<ArtifactRenameDialog"), false, "the page keeps no dialog of its own");
   const dialog = read("../apps/dashboard/src/components/chrome/artifact-rename-dialog.tsx");
   assert.match(
     dialog,
     /import \{ renameArtifact, renameNotice, renameState \} from "@\/lib\/artifact-api\.ts";/,
     "the shared dialog imports the one copy of the rules",
   );
-  assert.equal(/200/.test(page), false, "and keeps no cap of its own");
+  assert.equal(/200/.test(pageFiles), false, "and keeps no cap of its own");
 });
 
 test("Share leaves the menu and lives on the shared bar", () => {
-  const page = read("../apps/dashboard/src/html/HtmlViewPage.tsx");
   const bar = read("../apps/dashboard/src/components/chrome/artifact-top-bar.tsx");
   const menu = read("../apps/dashboard/src/components/chrome/artifact-menu.tsx");
   assert.match(bar, /controls\.share\.kind === "absent"/, "the Share button is gated by the control table");
@@ -169,9 +182,9 @@ test("Share leaves the menu and lives on the shared bar", () => {
     "Share opens the shared share window",
   );
   assert.equal(menu.includes("Share"), false, "Share no longer lives in the menu");
-  assert.equal(page.includes("ShareModal"), false, "the page keeps no modal copy");
+  assert.equal(pageFiles.includes("ShareModal"), false, "the page keeps no modal copy");
   assert.equal(
-    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(page),
+    /className="artifact-action-button"[^\n]*\n\s*Share\n/.test(pageFiles),
     false,
     "no loose Share button sits in the viewer header",
   );
@@ -194,9 +207,9 @@ test("the viewer renders the shared artifact top bar with the editor title and p
   assert.match(bar, /titleId="editor-title"/, "the page title id comes from the shared bar");
   assert.match(page, /labelledBy="editor-title"/, "the frame labels itself with the bar title");
   assert.match(page, /<VersionHistoryPanel/, "the page draws the shared history panel");
-  assert.equal(page.includes("RevisionChrome"), false, "the old revision strip is gone");
-  assert.equal(page.includes("editor-topbar"), false, "no hand-written top bar remains");
-  assert.equal(page.includes("html-view-doc"), false, "the old title trigger class is gone");
+  assert.equal(pageFiles.includes("RevisionChrome"), false, "the old revision strip is gone");
+  assert.equal(pageFiles.includes("editor-topbar"), false, "no hand-written top bar remains");
+  assert.equal(pageFiles.includes("html-view-doc"), false, "the old title trigger class is gone");
 });
 
 test("the viewer uses the shared role-driven menu and version action", () => {
@@ -218,10 +231,10 @@ test("the viewer uses the shared role-driven menu and version action", () => {
 
 test("the viewer header has no loose Share control", () => {
   const page = read("../apps/dashboard/src/html/HtmlViewPage.tsx");
-  assert.equal(page.includes("canvas-present-button"), false, "both present buttons are gone");
-  assert.equal((page.match(/Share…/g) ?? []).length, 0, "the menu no longer says Share");
-  assert.equal((page.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
-  assert.equal((page.match(/>Share</g) ?? []).length, 0, "no Share button text");
+  assert.equal(pageFiles.includes("canvas-present-button"), false, "both present buttons are gone");
+  assert.equal((pageFiles.match(/Share…/g) ?? []).length, 0, "the menu no longer says Share");
+  assert.equal((pageFiles.match(/label="Share/g) ?? []).length, 0, "no Share icon action");
+  assert.equal((pageFiles.match(/>Share</g) ?? []).length, 0, "no Share button text");
   assert.equal(topBarOf(page).includes("artifact-action-button"), false);
 });
 
@@ -237,11 +250,10 @@ test("the viewer header keeps comment mode and reads the shared panel preference
 });
 
 test("the old focus exit is gone from the page viewer", () => {
-  const page = read("../apps/dashboard/src/html/HtmlViewPage.tsx");
   const styles = read("../apps/dashboard/src/styles/globals.css");
-  assert.equal(page.includes("Exit focus"), false, "the old focus exit is gone");
-  assert.equal(page.includes("html-view-exit"), false, "the old exit button is gone");
-  assert.equal(page.includes("focusKeyOf"), false, "the old focus key reader is gone");
+  assert.equal(pageFiles.includes("Exit focus"), false, "the old focus exit is gone");
+  assert.equal(pageFiles.includes("html-view-exit"), false, "the old exit button is gone");
+  assert.equal(pageFiles.includes("focusKeyOf"), false, "the old focus key reader is gone");
   assert.equal(styles.includes(".html-view-exit"), false, "the old exit style is gone");
 });
 
@@ -266,9 +278,9 @@ test("the page draws the shared comments panel and the new comment box beside it
   assert.match(read("../apps/dashboard/src/html/page-draft-box.tsx"), /<CommentField\b/);
   assert.match(page, /<CommentPopover\b/);
   assert.match(page, /className="comment-new-box comment-new-box-page"/);
-  assert.equal((page.match(/<CommentPopover\b/g) ?? []).length, 1, "one shared draft box");
+  assert.equal((pageFiles.match(/<CommentPopover\b/g) ?? []).length, 1, "one shared draft box");
   assert.match(page, /useHtmlFrameComments\(/);
-  assert.equal(page.includes("function PageCommentBox"), false, "the page shares the one placement component");
+  assert.equal(pageFiles.includes("function PageCommentBox"), false, "the page shares the one placement component");
   assert.match(frame, /<CommentPopover\b/, "the public viewer uses the same placement component");
   assert.match(frame, /className="html-comment-popover"/, "the public class is passed as a prop");
   const popover = read("../apps/dashboard/src/components/comments/comment-popover.tsx");
