@@ -31,7 +31,7 @@ import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/utils.ts";
 import { iconFor, labelFor, pluralFor, type KindIcon } from "@artiflow/domain/kinds";
 import { openArtifact } from "../editor-api.ts";
-import ShareModal from "../ShareModal.tsx";
+import ShareModal from "../share/ShareModal.tsx";
 import DeleteModal from "./DeleteModal.tsx";
 import CommandPalette from "./CommandPalette.tsx";
 import { openConnect, setupPrompt } from "../ConnectDialog.tsx";

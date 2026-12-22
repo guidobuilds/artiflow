@@ -21,27 +21,27 @@ import {
   type ManageResult,
   type PublicLinkRow,
   type ShareGrant,
-} from "./auth-client.ts";
-import { listRevisions } from "./revisions/revisions-api.ts";
-import { getDocument, isDocDocument } from "./editor-api.ts";
-import { listDocHistory, snapshotDocPinnedVersion } from "./document/doc-api.ts";
-import { DOC_CURRENT_VERSION, docPinOptionsOf } from "./document/doc-pin-options.ts";
+} from "../auth-client.ts";
+import { listRevisions } from "../revisions/revisions-api.ts";
+import { getDocument, isDocDocument } from "../editor-api.ts";
+import { listDocHistory, snapshotDocPinnedVersion } from "../document/doc-api.ts";
+import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../document/doc-pin-options.ts";
 import { forgetRevealedLinkUrl, rememberRevealedLinkUrl, revealedLinkUrlOf } from "./share-link-memory.ts";
-import { listTabs } from "./tabs-api.ts";
-import { tabFromSearch } from "./viewer-tabs.ts";
-import { ArtifactPopover, ArtifactWindowButton } from "./components/chrome/artifact-popover.tsx";
-import { Avatar, UserAvatar } from "./components/ui/avatar.tsx";
-import { DISMISS_LEVEL } from "./components/ui/dismiss-stack.ts";
-import { Dialog, DialogContent, DialogHead, DialogSection, DialogTitle } from "./components/ui/dialog.tsx";
-import { Icon } from "./components/ui/icon.tsx";
-import { Select, type SelectOption } from "./components/ui/select.tsx";
-import { ToolbarButton } from "./components/ui/toolbar.tsx";
-import { useToast } from "./components/ui/toast.tsx";
-import { useDismissLayer } from "./components/ui/use-dismiss-layer.ts";
-import { queryKeys } from "./query/keys.ts";
-import { useSessionUser } from "./query/session.ts";
-import { invalidateLinkList, invalidateShareList, shareRows } from "./query/shares.ts";
-import { cn } from "./lib/utils.ts";
+import { listTabs } from "../tabs-api.ts";
+import { tabFromSearch } from "../viewer-tabs.ts";
+import { ArtifactPopover, ArtifactWindowButton } from "../components/chrome/artifact-popover.tsx";
+import { Avatar, UserAvatar } from "../components/ui/avatar.tsx";
+import { DISMISS_LEVEL } from "../components/ui/dismiss-stack.ts";
+import { Dialog, DialogContent, DialogHead, DialogSection, DialogTitle } from "../components/ui/dialog.tsx";
+import { Icon } from "../components/ui/icon.tsx";
+import { Select, type SelectOption } from "../components/ui/select.tsx";
+import { ToolbarButton } from "../components/ui/toolbar.tsx";
+import { useToast } from "../components/ui/toast.tsx";
+import { useDismissLayer } from "../components/ui/use-dismiss-layer.ts";
+import { queryKeys } from "../query/keys.ts";
+import { useSessionUser } from "../query/session.ts";
+import { invalidateLinkList, invalidateShareList, shareRows } from "../query/shares.ts";
+import { cn } from "../lib/utils.ts";
 
 const dayOf = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "date unknown");
 

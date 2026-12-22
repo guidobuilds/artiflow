@@ -83,7 +83,7 @@ test("ordinary authorization links use neutral underlined styling", () => {
 });
 
 test("the public link copies when known and offers a selectable address when the clipboard refuses", () => {
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /copyAddress/);
   assert.match(share, /toast\.toast\("Link copied"\)/);
   assert.match(
@@ -502,7 +502,7 @@ test("closing the library share window returns focus to the row's More actions b
   assert.match(page, /const shareReturnFocus = useRef<HTMLButtonElement>\(null\);/);
   assert.match(page, /shareReturnFocus\.current = actionButtons\.current\.get\(artifact\.id\) \?\? null;/);
   assert.match(page, /<ShareModal[\s\S]*?returnFocus=\{shareReturnFocus\}/);
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /onCloseAutoFocus=\{\(event\) => \{/);
   assert.match(share, /event\.preventDefault\(\);/);
   assert.match(share, /target\.focus\(\{ preventScroll: true \}\);/);

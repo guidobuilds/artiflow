@@ -519,7 +519,7 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
     CSS,
     /\[data-doc-suggestions\],\s*\[data-doc-history\] \{[\s\S]*top: 104px;[\s\S]*width: min\(380px, 100vw\);/,
   );
-  const share = read("../apps/dashboard/src/ShareModal.tsx");
+  const share = read("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
   assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
   assert.match(
@@ -604,7 +604,7 @@ test("notices and block errors stay friendly and the remaining inventory copy is
   const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
   assert.equal(history.includes("Could not restore that version (${code})"), false);
   assert.match(history, /return "Could not restore that version\.";/);
-  const share = read("../apps/dashboard/src/ShareModal.tsx");
+  const share = read("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /Only people you invite can open it\./);
   const specialized = read("../apps/dashboard/src/document/doc-specialized-ui.ts");
   assert.equal(specialized.includes("Math error (${"), false);
