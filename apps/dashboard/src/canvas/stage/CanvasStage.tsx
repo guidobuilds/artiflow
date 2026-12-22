@@ -24,7 +24,9 @@ import { frameIsInteractive, type ArtboardInteraction } from "../artboard-intera
 import { SelectionOverlay, TextEditOverlay } from "./SelectionOverlay.tsx";
 import { InteriorCommentLayer, type InteriorCommentRequest } from "../interior-comments.tsx";
 import { interiorCommentPickingOf, interiorSnapshotMissingOf } from "../interior-comments.ts";
-import { FrameScenePins, SceneCommentChrome, useScenePins } from "../scene-comments.tsx";
+import { FrameScenePins } from "../scene-frame-pins.tsx";
+import { SceneCommentChrome } from "../scene-comment-chrome.tsx";
+import { useScenePins } from "../scene-comments.tsx";
 import { ArtboardHeader } from "./ArtboardHeader.tsx";
 import { ElementBar } from "./ElementBar.tsx";
 import { frameCarriesInlineArtboard, frameIsLocked, guideLines } from "../scene-api.ts";

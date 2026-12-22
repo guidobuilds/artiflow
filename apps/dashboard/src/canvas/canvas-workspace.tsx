@@ -60,13 +60,10 @@ import { PagesPanel } from "./chrome/PagesPanel.tsx";
 import { CanvasBar } from "./chrome/CanvasBar.tsx";
 import { TopBar } from "./chrome/TopBar.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
-import {
-  SceneCommentDock,
-  SceneComments,
-  SceneCommentsPanel,
-  toggleSceneCommenting,
-  useSceneComments,
-} from "./scene-comments.tsx";
+import { SceneCommentDock } from "./scene-comment-dock.tsx";
+import { SceneComments, toggleSceneCommenting } from "./scene-comments.tsx";
+import { SceneCommentsPanel } from "./scene-comments-panel.tsx";
+import { useSceneComments } from "./hooks/useSceneComments.ts";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { SelectionInspector } from "./inspector/SelectionInspector.tsx";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";

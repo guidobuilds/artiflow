@@ -283,9 +283,16 @@ test("automatic resolution only runs on a live, editable design with permission"
     workspace,
     /autoResolve: interiorCommentAutoResolveOf\(\{\s*live: route\.revision === null && route\.compare === null,\s*editable: !controls\.editLocked,\s*canResolve: topControls\.resolve\.kind === "enabled",\s*\}\)/,
   );
-  const scene = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
+  const scene = readFileSync(
+    new URL("../apps/dashboard/src/canvas/hooks/useSceneComments.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(scene, /autoResolve = false/);
-  assert.match(scene, /if \(!autoResolve \|\| !permission\.resolve \|\| interiorFrameId === null\) return;/);
+  const resolver = readFileSync(
+    new URL("../apps/dashboard/src/canvas/hooks/useSceneAutoResolve.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(resolver, /if \(!autoResolve \|\| !permission\.resolve \|\| interiorFrameId === null\) return;/);
   const layer = readFileSync(new URL("../apps/dashboard/src/canvas/interior-comments.tsx", import.meta.url), "utf8");
   assert.equal(layer.includes("savedDigest"), false, "the interior layer no longer takes its old data props");
   assert.equal(layer.includes("artifactId"), false);

@@ -25,14 +25,11 @@ import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { designSystemSignatureOf } from "../canvas/artboard-preview.ts";
 import { getPublishedScene, type PublishedScene } from "../canvas/scene-api.ts";
 import { sceneHandoffOf } from "../canvas/scene-surface.ts";
-import {
-  SceneCommentChrome,
-  SceneCommentDock,
-  SceneComments,
-  SceneCommentsPanel,
-  toggleSceneCommenting,
-  useSceneComments,
-} from "../canvas/scene-comments.tsx";
+import { SceneCommentChrome } from "../canvas/scene-comment-chrome.tsx";
+import { SceneCommentDock } from "../canvas/scene-comment-dock.tsx";
+import { SceneComments, toggleSceneCommenting } from "../canvas/scene-comments.tsx";
+import { SceneCommentsPanel } from "../canvas/scene-comments-panel.tsx";
+import { useSceneComments } from "../canvas/hooks/useSceneComments.ts";
 import { artifactRoleOf, getArtifactDetail } from "../lib/editor-api.ts";
 import type { DetailWire } from "../lib/editor-freshness.ts";
 import { useLastGood } from "../query/use-last-good.ts";
