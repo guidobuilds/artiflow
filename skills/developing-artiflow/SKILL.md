@@ -42,9 +42,8 @@ Ask these in order and stop at the first yes.
    import a route or know about HTTP status codes.
 4. Is it a query, a driver or a file format on disk? `apps/api/src/adapters/`. It does not decide who may
    do what.
-5. Does it turn a request into that call and the result into a status? `apps/api/src/routes/`. New
-   code there holds no rule and no second copy of an operation. `routes/scene.ts` still holds both for a
-   person's save, so do not take it as the pattern.
+5. Does it turn a request into that call and the result into a status? `apps/api/src/routes/`. A
+   route holds no rule and no second copy of an operation.
 6. Is it the name, the schema or the wording an agent sees? `packages/mcp-server`. It receives its
    operations through ports and never imports the API.
 7. Is it what a person sees or does on screen? Its surface folder in `apps/dashboard/src/`. It never
@@ -60,7 +59,7 @@ a stricter limit there can make an existing artifact unreadable.
 ## How a write travels
 
 ```text
-person, canvas   PUT scene or frame HTML -> routes/scene.ts             -> documents/service.ts
+person, canvas   PUT scene or frame HTML -> scene/edit-*.ts             -> documents/service.ts
 agent, canvas    scene_apply or v1       -> scene/deliver.ts            -> documents/service.ts
 person, Doc      collaboration socket    -> collab/rooms.ts             -> documents/doc-persistence.ts
 agent, Doc       document_apply or v1    -> generation/doc-delivery.ts  -> the same room

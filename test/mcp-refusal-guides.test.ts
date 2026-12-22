@@ -47,7 +47,7 @@ const normalised = (codes: readonly string[]): string[] =>
 const toolCodes = (): string[] => {
   const files = TOOL_SOURCES.flatMap((folder) =>
     readdirSync(new URL(folder, ROOT)).map((name) => `${folder}/${name}`),
-  ).filter((file) => file.endsWith(".ts") && !file.endsWith("/howto-topics.ts"));
+  ).filter((file) => file.endsWith(".ts") && !file.endsWith("/howto-topics.ts") && !file.includes("/scene/edit-"));
   const codes = files.flatMap((file) => {
     const text = read(file);
     return [...scan(text, /refusal\(\s*"([a-z_0-9]+)"/g), ...scan(text, /error:\s*"([a-z_0-9]+)"/g)];

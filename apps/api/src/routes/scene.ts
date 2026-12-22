@@ -2,12 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { Hono, type Context } from "hono";
 
-import { diffSceneOperations } from "@artiflow/domain/scene-operations";
 import {
   frameSourceOf,
-  htmlIsComplete,
   readScene,
-  SCENE_MAX_ARTBOARD_HTML_BYTES,
   validateScene,
   type Scene,
   type SceneArtboardOverrides,
@@ -22,7 +19,7 @@ import {
 import { designLookupOf } from "@artiflow/domain/design-system";
 import { appliedArtboardOverridesOf, SCENE_HTML_DIGEST_PATTERN } from "@artiflow/domain/scene-overrides";
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
-import type { PublishedSceneResponse, SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
+import type { PublishedSceneResponse, SceneDraftResponse } from "@artiflow/contracts/scene";
 import type { PublishState } from "@artiflow/contracts/document";
 import { documentFor, type DocRow } from "../adapters/postgres/document-access.ts";
 import {
@@ -43,19 +40,19 @@ import {
 } from "../http/published-scene.ts";
 import { readerLiveSceneOf } from "../application/generation/reader-scene.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
+import { editFrameHtml } from "../application/scene/edit-frame-html.ts";
+import {
+  RETIRED_SCENE_REASONS,
+  unreadableDraftRefusal,
+  type SceneEditRefusal,
+} from "../application/scene/edit-refusals.ts";
+import { editScene } from "../application/scene/edit-scene.ts";
 import { revisionRow } from "../application/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import {
-  applyOperationsAndFreeze,
-  freezeIfDue,
-  openDraft,
-  operationDigest,
-  type DocumentErrorKind,
-} from "../application/documents/service.ts";
+import { openDraft } from "../application/documents/service.ts";
 import { artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
-import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { originOf } from "../viewer/artifact.ts";
@@ -79,44 +76,18 @@ export type FrameHtmlState = {
   readonly publish: PublishState;
 };
 
-export type FrameHtmlWrite = {
-  readonly artifactId: string;
-  readonly frameId: string;
-  readonly seq: number;
-  readonly htmlDigest: string;
-  readonly applied: number;
-  readonly opId: string;
-  readonly publishedSeq: number;
-  readonly publish: PublishState;
-  readonly publishFailure: string | null;
-};
-
 const FRAME_OP_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
-const digestOfRecordedBatch = (ops: unknown): string | null => {
-  if (!Array.isArray(ops)) return null;
-  for (const op of ops) {
-    if (typeof op !== "object" || op === null) continue;
-    const entry = op as { op?: unknown; props?: unknown };
-    if (entry.op !== "update_frame" || typeof entry.props !== "object" || entry.props === null) continue;
-    const html = (entry.props as { html?: unknown }).html;
-    if (typeof html === "string" && html !== "") return sceneArtboardDigest(html);
-  }
-  return null;
+const EDIT_REFUSAL_STATUS: Record<string, 400 | 404 | 413 | 500> = {
+  scene_required: 400,
+  html_digest_invalid: 400,
+  not_found: 404,
+  too_large: 413,
+  artifact_unavailable: 500,
 };
 
-const unavailable = (c: Context, kind: DocumentErrorKind): Response =>
-  kind === "not_found" ? c.json({ error: "not_found" }, 404) : c.json({ error: "artifact_unavailable" }, 500);
-
-const RETIRED_SCENE_REASONS: readonly string[] = ["snapshot_is_not_valid_scene", "unsupported_scene_format"];
-
-const unavailableDraft = (
-  c: Context,
-  opened: { readonly kind: DocumentErrorKind; readonly reason?: string },
-): Response =>
-  opened.reason !== undefined && RETIRED_SCENE_REASONS.includes(opened.reason)
-    ? c.json({ error: "unsupported_scene_format", reason: opened.reason }, 409)
-    : unavailable(c, opened.kind);
+const editRefused = (c: Context, refusal: SceneEditRefusal): Response =>
+  c.json(refusal, EDIT_REFUSAL_STATUS[refusal.error] ?? 409);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -154,7 +125,7 @@ export function createSceneApp(options: SceneOptions) {
       artifactStore,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailableDraft(c, opened);
+    if (!opened.ok) return editRefused(c, unreadableDraftRefusal(opened));
     if (opened.value.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     return c.json({
       kind: "canvas",
@@ -198,112 +169,19 @@ export function createSceneApp(options: SceneOptions) {
     if (requestId === undefined) return c.json({ error: "request_id_invalid" }, 400);
     if (Buffer.byteLength(JSON.stringify(wanted), "utf8") > cap)
       return c.json({ error: "too_large", maxBytes: cap }, 413);
-    const opened = await openDraft({
-      store,
-      artifactStore,
-      artifactId: row.id,
-    });
-    if (!opened.ok) return unavailableDraft(c, opened);
-    const current = opened.value;
-    if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-    const payloadFingerprint = operationDigest(wanted);
-    if (requestId !== null) {
-      const recorded = await store.readOperation(row.id, requestId);
-      if (recorded !== null) {
-        if (recorded.result !== "applied")
-          return c.json(
-            {
-              error: "operation_rejected",
-              kind: "operation_rejected",
-              reason: "replayed_rejection",
-              currentSeq: current.seq,
-              currentRevisionId: row.revisionId,
-            },
-            409,
-          );
-        if (recorded.payloadDigest != null && recorded.payloadDigest !== payloadFingerprint)
-          return c.json(
-            {
-              error: "operation_rejected",
-              kind: "operation_rejected",
-              reason: "request_payload_mismatch",
-              currentSeq: current.seq,
-              currentRevisionId: row.revisionId,
-            },
-            409,
-          );
-        const retried = await freezeIfDue({ store, artifactStore, artifactId: row.id });
-        return c.json({
-          artifactId: row.id,
-          seq: recorded.seq,
-          headSeq: current.seq,
-          publishedSeq: retried.ok ? retried.value.publishedSeq : row.publishedSeq,
-          frozen: retried.ok ? retried.value.frozen : false,
-          applied: 0,
-          revisionId:
-            retried.ok && retried.value.revisionId !== null ? retried.value.revisionId : (row.revisionId as string),
-          publish: retried.ok ? (retried.value.frozen ? "published" : "pending") : "failed",
-          publishFailure: retried.ok ? null : retried.reason,
-        } satisfies SavedScene);
-      }
-    }
-    if (!Array.isArray(wanted.frames)) return c.json({ error: "scene_required" }, 400);
-    const checked = validateScene(wanted);
-    if (!checked.ok)
-      return c.json(
-        { error: "operation_rejected", kind: "validation", reason: checked.reason, path: checked.path },
-        409,
-      );
-    const operations = diffSceneOperations(current.scene, checked.value);
-    if (expectedSeq === undefined)
-      return c.json({ error: "sequence_required", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
-    if (expectedSeq !== current.seq)
-      return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentRevisionId: row.revisionId }, 409);
-    const unchanged = (): Response =>
-      c.json({
+    const saved = await editScene(
+      { store, artifactStore },
+      {
         artifactId: row.id,
-        seq: current.seq,
-        publishedSeq: row.publishedSeq,
-        frozen: false,
-        applied: 0,
-        revisionId: row.revisionId as string,
-        publish: current.seq > row.publishedSeq ? "pending" : "published",
-        publishFailure: null,
-      } satisfies SavedScene);
-    if (operations.length === 0) return unchanged();
-    const applied = await applyOperationsAndFreeze({
-      store,
-      artifactStore,
-      artifactId: row.id,
-      authorKind: "person",
-      authorId: gate.userId,
-      baseSeq: current.seq,
-      idempotencyKey: requestId ?? randomUUID(),
-      payloadFingerprint,
-      ops: operations,
-    });
-    if (!applied.ok) {
-      if (applied.kind === "concurrent_edit")
-        return c.json(
-          { error: "concurrent_edit", currentSeq: applied.currentSeq, currentRevisionId: row.revisionId },
-          409,
-        );
-      if (applied.kind === "not_found") return c.json({ error: "not_found" }, 404);
-      return c.json({ error: "operation_rejected", kind: applied.kind, reason: applied.reason }, 409);
-    }
-    return c.json({
-      artifactId: row.id,
-      seq: applied.value.seq,
-      publishedSeq: applied.value.publishedSeq,
-      frozen: applied.value.published,
-      applied: applied.value.applied,
-      revisionId:
-        applied.value.published && applied.value.revisionId !== null
-          ? applied.value.revisionId
-          : (row.revisionId as string),
-      publish: applied.value.publish,
-      publishFailure: applied.value.publishFailure,
-    } satisfies SavedScene);
+        authorId: gate.userId,
+        published: { revisionId: row.revisionId as string, publishedSeq: row.publishedSeq },
+        scene: wanted,
+        expectedSeq: expectedSeq as number | undefined,
+        requestId,
+      },
+    );
+    if (!saved.ok) return editRefused(c, saved.refusal);
+    return c.json(saved.value);
   });
 
   const publishedRevisionOf = async (
@@ -470,7 +348,7 @@ export function createSceneApp(options: SceneOptions) {
       artifactStore,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailableDraft(c, opened);
+    if (!opened.ok) return editRefused(c, unreadableDraftRefusal(opened));
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     return artboardPickResponse(c, {
@@ -496,7 +374,7 @@ export function createSceneApp(options: SceneOptions) {
       artifactStore,
       artifactId: row.id,
     });
-    if (!opened.ok) return unavailableDraft(c, opened);
+    if (!opened.ok) return editRefused(c, unreadableDraftRefusal(opened));
     const current = opened.value;
     if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
     const frameId = c.req.param("frameId") ?? "";
@@ -552,139 +430,21 @@ export function createSceneApp(options: SceneOptions) {
     if (invalid !== null) return c.json({ error: "edit_invalid", reason: invalid.reason, index: invalid.index }, 400);
     if (Buffer.byteLength(JSON.stringify(body.ops), "utf8") > cap)
       return c.json({ error: "too_large", maxBytes: cap }, 413);
-    const opened = await openDraft({
-      store,
-      artifactStore,
-      artifactId: row.id,
-    });
-    if (!opened.ok) return unavailableDraft(c, opened);
-    const current = opened.value;
-    if (current.scene === null) return c.json({ error: "artifact_unavailable" }, 500);
-    const frameId = c.req.param("frameId") ?? "";
-    const artboard = sceneArtboardOf(current.scene, frameId);
-    if (artboard === null) return c.json({ error: "not_an_artboard" }, 409);
-    const recorded = await store.readOperation(row.id, opId);
-    if (recorded !== null) {
-      if (recorded.result !== "applied")
-        return c.json(
-          {
-            error: "edit_rejected",
-            reason: "replayed_rejection",
-            currentSeq: current.seq,
-            currentHtmlDigest: artboard.sha256,
-            opId,
-          },
-          409,
-        );
-      const recordedDigest = digestOfRecordedBatch(recorded.ops);
-      return c.json({
+    const written = await editFrameHtml(
+      { store, artifactStore },
+      {
         artifactId: row.id,
-        frameId,
-        seq: current.seq,
-        htmlDigest: recordedDigest ?? artboard.sha256,
-        applied: 0,
-        opId,
+        authorId: gate.userId,
         publishedSeq: row.publishedSeq,
-        publish: current.seq > row.publishedSeq ? "pending" : "published",
-        publishFailure: null,
-      } satisfies FrameHtmlWrite);
-    }
-    if (expectedSeq !== current.seq)
-      return c.json({ error: "concurrent_edit", currentSeq: current.seq, currentHtmlDigest: artboard.sha256 }, 409);
-    const edited = editArtboardHtml({
-      html: artboard.html,
-      expectedHtmlDigest: body.htmlDigest,
-      ops: body.ops,
-      maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES,
-    });
-    if (!edited.ok) {
-      const refusal = edited.refusal;
-      if (refusal.error === "invalid_html_digest") return c.json({ error: "html_digest_invalid" }, 400);
-      if (refusal.error === "stale_artboard")
-        return c.json(
-          { error: "stale_artboard", currentSeq: current.seq, currentHtmlDigest: refusal.currentHtmlDigest },
-          409,
-        );
-      if (refusal.error === "too_large") return c.json({ error: "too_large", maxBytes: refusal.maxBytes }, 413);
-      if (refusal.rejection.reason === "too-large")
-        return c.json({ error: "too_large", maxBytes: SCENE_MAX_ARTBOARD_HTML_BYTES }, 413);
-      return c.json(
-        {
-          error: "edit_rejected",
-          reason: refusal.rejection.reason,
-          kind: refusal.rejection.kind,
-          index: refusal.rejection.index,
-          nodeId: refusal.rejection.nodeId,
-          currentSeq: current.seq,
-          currentHtmlDigest: artboard.sha256,
-        },
-        409,
-      );
-    }
-    if (!edited.changed)
-      return c.json({
-        artifactId: row.id,
-        frameId,
-        seq: current.seq,
-        htmlDigest: artboard.sha256,
-        applied: 0,
+        frameId: c.req.param("frameId") ?? "",
+        ops: body.ops,
+        htmlDigest: body.htmlDigest,
+        expectedSeq: expectedSeq as number,
         opId,
-        publishedSeq: row.publishedSeq,
-        publish: current.seq > row.publishedSeq ? "pending" : "published",
-        publishFailure: null,
-      } satisfies FrameHtmlWrite);
-    const applied = await applyOperationsAndFreeze({
-      store,
-      artifactStore,
-      artifactId: row.id,
-      authorKind: "person",
-      authorId: gate.userId,
-      baseSeq: current.seq,
-      idempotencyKey: opId,
-      htmlCompleteness: htmlIsComplete(artboard.html),
-      ops: [{ op: "update_frame", id: frameId, props: { html: edited.html } }],
-    });
-    if (!applied.ok) {
-      if (applied.kind === "concurrent_edit")
-        return c.json(
-          { error: "concurrent_edit", currentSeq: applied.currentSeq, currentHtmlDigest: artboard.sha256 },
-          409,
-        );
-      if (applied.kind === "not_found") return c.json({ error: "not_found" }, 404);
-      return c.json(
-        {
-          error: "edit_rejected",
-          reason: applied.reason,
-          currentSeq: current.seq,
-          currentHtmlDigest: artboard.sha256,
-          opId,
-        },
-        409,
-      );
-    }
-    const replayed = applied.value.replayed === true;
-    const settled = replayed
-      ? await openDraft({
-          store,
-          artifactStore,
-          artifactId: row.id,
-        })
-      : null;
-    const storedDigest =
-      settled !== null && settled.ok && settled.value.scene !== null
-        ? (sceneArtboardOf(settled.value.scene, frameId)?.sha256 ?? edited.htmlDigest)
-        : edited.htmlDigest;
-    return c.json({
-      artifactId: row.id,
-      frameId,
-      seq: applied.value.seq,
-      htmlDigest: storedDigest,
-      applied: replayed ? 0 : edited.applied,
-      opId,
-      publishedSeq: applied.value.publishedSeq,
-      publish: applied.value.publish,
-      publishFailure: applied.value.publishFailure,
-    } satisfies FrameHtmlWrite);
+      },
+    );
+    if (!written.ok) return editRefused(c, written.refusal);
+    return c.json(written.value);
   });
 
   const deliveryOf = async (
