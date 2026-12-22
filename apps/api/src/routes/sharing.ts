@@ -71,13 +71,13 @@ import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import type { SceneV2 } from "@artiflow/domain/scene";
 import { cookieMutationGuard, sessionUserId } from "../http/index.ts";
-import { publishedSceneResponse, requireScene } from "./published-scene.ts";
+import { publishedSceneResponse, requireScene } from "../http/published-scene.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { ownedArtifactId, ownedArtifactOf } from "../adapters/postgres/artifact-access.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
 import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../application/generation/live.ts";
 import { announceShareAccessChanged } from "../collab/share-changes.ts";
-import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
+import { liveReservationsOf, shareableIsCurrent } from "../application/generation/reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { createPreviewAssetToken } from "../application/public-links/preview-token.ts";
 import {
