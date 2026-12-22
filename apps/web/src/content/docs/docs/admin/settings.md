@@ -12,8 +12,7 @@ Needs server access.
 
 Set these variables in `.env.prod` on your server, keep that file at mode `0600`, then restart the
 services. Artiflow reads them once, at startup. A missing or invalid value stops the server with a
-message that names the variable and never shows its value. Release v0.10.0 does not have
-`ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT` or the print service variables; they arrive in a later release.
+message that names the variable and never shows its value.
 
 ## API process variables
 

@@ -30,7 +30,7 @@ access to the server to read logs. You approve any fix.
 curl -sS https://artifacts.example.com/api/health
 # {"status":"ok","checks":{"database":"ok","storage":"ok"}}
 curl -sS https://artifacts.example.com/api/version
-# {"version":"0.10.0","revision":"<git sha>"}
+# {"version":"0.11.0","revision":"<git sha>"}
 ```
 
 The health address answers `200` when both the database and the file storage respond. Otherwise it

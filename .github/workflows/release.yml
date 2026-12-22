@@ -205,4 +205,4 @@ jobs:
               --generate-notes \
               "${args[@]}"
           fi
-          gh release upload "$TAG" docker-compose.prod.yml env.prod.example arti-linux-x64 arti-linux-arm64 --clobber
+          gh release upload "$TAG" docker-compose.prod.yml env.prod.example docker/print-seccomp.json docker/print-seccomp.LICENSE docker/print-seccomp.NOTICE arti-linux-x64 arti-linux-arm64 --clobber
