@@ -32,6 +32,11 @@ also served as `howto` topic `workflow`, for a host with no skill installed.
 
 ### Repository-only skills
 
+[`developing-artiflow/SKILL.md`](developing-artiflow/SKILL.md) teaches maintainers and their agents
+where a change goes: which layer owns a rule, where a write starts and which checks prove the result.
+It links the map in `apps/web/src/content/docs/docs/developers/modules.md` instead of repeating it.
+`AGENTS.md` asks for it before any code is planned, edited or reviewed.
+
 [`writing-product-docs/SKILL.md`](writing-product-docs/SKILL.md) teaches maintainers how to write
 and review the product documentation on the website. It is not packaged into a harness: it edits
 `apps/web/src/content/docs/docs/`, not an artifact through MCP.
@@ -39,8 +44,8 @@ and review the product documentation on the website. It is not packaged into a h
 [`verify-dashboard/SKILL.md`](verify-dashboard/SKILL.md) teaches maintainers and their agents to prove
 behavior against the real app: launch it, drive the dashboard through
 `scripts/verify-dashboard.mjs`, call the MCP surface with the same CLI, and follow the feature map in
-[`verify-dashboard/features/README.md`](verify-dashboard/features/README.md). Neither file is packaged
-into a harness: they drive this repository's own surfaces.
+[`verify-dashboard/features/README.md`](verify-dashboard/features/README.md). None of the three is
+packaged into a harness: they serve this repository's own code, surfaces and docs.
 
 ### Install the development skills in your harness
 

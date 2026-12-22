@@ -72,7 +72,12 @@ either port is taken; `ARTIFLOW_DEV_RUNTIME=bun|node` picks the API runtime (def
 
 ## Agent skills for contributors
 
-`bun run skills:dev` links the repository-only skills, including `skills/verify-dashboard` and
-`skills/writing-product-docs`, so your agent discovers them. Run it once per clone.
+`bun run skills:dev` links the repository-only skills so your agent discovers them. Run it once per
+clone.
+
+- `skills/developing-artiflow` helps it decide where a change goes and how to prove it. `AGENTS.md` tells
+  every agent to read it before planning, editing or reviewing code.
+- `skills/verify-dashboard` drives the real dashboard, the MCP tools and the plugin.
+- `skills/writing-product-docs` covers these pages.
 
 Branch, commit and pull request rules are in the repository's `CONTRIBUTING.md`.

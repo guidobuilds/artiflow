@@ -7,6 +7,13 @@ const SCRIPT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const KINDS_FILE = "packages/domain/src/kinds.ts";
 const TOOLS_FILE = "packages/mcp-server/src/server.ts";
 const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "plugins/opencode"];
+const CITING_FILES = ["AGENTS.md", "CONTRIBUTING.md"];
+const CITED_ROOTS = ["apps", "packages", "plugins", "scripts", "skills", "test", "docker", "drizzle", ".github"];
+const GENERATED_SEGMENTS = new Set(["dist", "node_modules", ".runtime", ".astro"]);
+const CITED_PATH = new RegExp(`(?<![\\w./@-])(?:${CITED_ROOTS.join("|").replace(".", "\\.")})/[\\w.*{},<>$/-]*`, "g");
+const CITED_SOURCE = /^(?!\/)[\w.*/-]*[\w*-]\.(?:tsx?|mjs|css)$/;
+const CITED_COMMAND = /\bbun\s+run\s+(?!-)([\w:./-]+)/g;
+const WORKSPACE_ROOTS = ["apps", "packages", "plugins"];
 const SITE_PAGES = "apps/web/src/content/docs/docs";
 const PAGE_META_FILE = "apps/web/src/page-meta.mjs";
 const SITE_CONFIG_FILE = "apps/web/src/redirects.mjs";
@@ -111,7 +118,8 @@ function markdownFiles(root) {
     if (!fs.existsSync(absolute)) return;
     const stat = fs.statSync(absolute);
     if (stat.isDirectory()) {
-      for (const entry of fs.readdirSync(absolute)) walk(path.posix.join(relative, entry));
+      for (const entry of fs.readdirSync(absolute))
+        if (entry !== "node_modules") walk(path.posix.join(relative, entry));
       return;
     }
     if (entryName(relative).endsWith(".md")) files.push(relative);
@@ -125,7 +133,7 @@ function entryName(relative) {
 }
 
 function maskFences(text) {
-  return text.replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, " "));
+  return text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (block) => block.replace(/[^\n]/g, " "));
 }
 
 function lineOf(text, index) {
@@ -276,6 +284,121 @@ function linkViolations(root, files) {
   return { violations, links };
 }
 
+function repositoryPaths(root) {
+  const paths = new Set();
+  const walk = (relative) => {
+    const absolute = path.join(root, relative);
+    if (!fs.existsSync(absolute)) return;
+    paths.add(relative);
+    for (const entry of fs.readdirSync(absolute, { withFileTypes: true })) {
+      if (GENERATED_SEGMENTS.has(entry.name)) continue;
+      const child = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) walk(child);
+      else paths.add(child);
+    }
+  };
+  for (const directory of CITED_ROOTS) walk(directory);
+  return [...paths];
+}
+
+function citationPattern(citation, prefix) {
+  const body = citation
+    .replace(/[.+?^$()|[\]\\]/g, "\\$&")
+    .replace(/\{([^{}]*)\}/g, (_, options) => `(?:${options.replaceAll(",", "|")})`)
+    .replace(/\*\*?/g, (stars) => (stars === "**" ? ".*" : "[^/]*"));
+  return new RegExp(`${prefix}${body}$`);
+}
+
+function codeSpans(text) {
+  return [...text.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|`(?:[^`\n]|\n(?!\n))+`/g)].map((span) => ({
+    index: span.index,
+    code: span[0],
+  }));
+}
+
+function citedPaths(text) {
+  const cited = [];
+  for (const span of codeSpans(text)) {
+    for (const match of span.code.matchAll(CITED_PATH)) {
+      cited.push({
+        index: span.index + match.index,
+        citation: match[0].replace(/[.,/]+$/, ""),
+        prefix: "^",
+      });
+    }
+  }
+  for (const match of maskFences(text).matchAll(/`([^`\n]+)`/g)) {
+    const citation = match[1].replace(/:\d+(?:-\d+)?$/, "");
+    if (!CITED_SOURCE.test(citation) || CITED_ROOTS.includes(citation.split("/")[0])) continue;
+    cited.push({ index: match.index, citation, prefix: "(?:^|/)" });
+  }
+  return cited.filter(
+    ({ citation }) =>
+      !/[<>$]/.test(citation) && !citation.split("/").some((segment) => GENERATED_SEGMENTS.has(segment)),
+  );
+}
+
+function declaredScripts(root) {
+  const workspaces = WORKSPACE_ROOTS.filter((directory) => fs.existsSync(path.join(root, directory))).flatMap(
+    (directory) => fs.readdirSync(path.join(root, directory)).map((name) => path.join(directory, name)),
+  );
+  const names = new Set();
+  for (const directory of ["", ...workspaces]) {
+    const manifest = path.join(root, directory, "package.json");
+    if (!fs.existsSync(manifest)) continue;
+    for (const name of Object.keys(JSON.parse(fs.readFileSync(manifest, "utf8")).scripts ?? {})) names.add(name);
+  }
+  return names;
+}
+
+function citationViolations(root, files) {
+  const scripts = declaredScripts(root);
+  const paths = repositoryPaths(root);
+  const known = new Map();
+  const exists = (citation, prefix) => {
+    const key = `${prefix}${citation}`;
+    if (!known.has(key)) {
+      const pattern = citationPattern(citation, prefix);
+      known.set(
+        key,
+        paths.some((candidate) => pattern.test(candidate)),
+      );
+    }
+    return known.get(key);
+  };
+  const violations = [];
+  let citations = 0;
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(root, file), "utf8");
+    for (const cited of citedPaths(text)) {
+      citations += 1;
+      if (exists(cited.citation, cited.prefix)) continue;
+      if (exists(path.posix.join(path.posix.dirname(file), cited.citation), "^")) continue;
+      violations.push({
+        file,
+        line: lineOf(text, cited.index),
+        message: `cites ${cited.citation}, which does not exist in the repository.`,
+        advice: " Cite the file that owns it now, or remove the citation.",
+      });
+    }
+    for (const span of codeSpans(text)) {
+      for (const match of span.code.matchAll(CITED_COMMAND)) {
+        const name = match[1].replace(/[.:]+$/, "");
+        if (name.includes("/")) continue;
+        citations += 1;
+        if (scripts.has(name)) continue;
+        violations.push({
+          file,
+          line: lineOf(text, span.index + match.index),
+          message: `cites bun run ${name}, which no package.json declares.`,
+          advice: " Cite a script a workspace package.json declares.",
+        });
+      }
+    }
+  }
+  return { violations, citations };
+}
+
 function frontmatterOf(text) {
   return text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
 }
@@ -402,6 +525,9 @@ for (const relative of files) {
 
 const links = linkViolations(root, files);
 violations.push(...links.violations);
+const citing = [...CITING_FILES.filter((file) => fs.existsSync(path.join(root, file))), ...files];
+const cited = citationViolations(root, citing);
+violations.push(...cited.violations);
 violations.push(...(await sitePageViolations(root, tools)).map((violation) => ({ ...violation, site: true })));
 
 if (violations.length > 0) {
@@ -415,9 +541,11 @@ if (violations.length > 0) {
     })
     .sort((left, right) => (left.file === right.file ? left.line - right.line : left.file.localeCompare(right.file)));
   for (const violation of sorted) {
-    const advice = violation.site
-      ? ""
-      : ` Fix the doc from the source of truth (${KINDS_FILE} for kinds, ${TOOLS_FILE} for tools). Do not hardcode a count.`;
+    const advice =
+      violation.advice ??
+      (violation.site
+        ? ""
+        : ` Fix the doc from the source of truth (${KINDS_FILE} for kinds, ${TOOLS_FILE} for tools). Do not hardcode a count.`);
     console.error(`${violation.file}:${violation.line}: ${violation.message}${advice}`);
   }
   console.error(`check-docs: ${sorted.length} contradiction(s) in ${files.length} files`);
@@ -425,5 +553,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-  `check-docs: ${links.links} relative links in ${files.length} files agree with ${kinds.length} kinds and ${tools.length} tools`,
+  `check-docs: ${links.links} relative links and ${cited.citations} cited paths and commands in ${citing.length} files agree with ${kinds.length} kinds and ${tools.length} tools`,
 );

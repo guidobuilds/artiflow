@@ -24,6 +24,8 @@ Read, in this order:
 - [`README.md`](README.md) — requirements, quick path and deployment overview.
 - [Development](https://artiflow.dev/docs/developers/set-up/) — repository
   layout, tests and the checks that run in CI.
+- [`skills/developing-artiflow/SKILL.md`](skills/developing-artiflow/SKILL.md) — where
+  a change goes, who owns each rule and how to prove the result.
 - [`skills/writing-product-docs/SKILL.md`](skills/writing-product-docs/SKILL.md) — how
   to update the product documentation.
 
@@ -60,8 +62,8 @@ the components listed in `apps/dashboard/retouche.config.ts`.
 
 ### Development skills
 
-`bun run skills:dev` links the repository-only skills (`skills/verify-dashboard`,
-`skills/writing-product-docs`) into `.claude/skills/`, `.opencode/skills/`, `.pi/skills/` and
+`bun run skills:dev` links the repository-only skills (`skills/developing-artiflow`,
+`skills/verify-dashboard`, `skills/writing-product-docs`) into `.claude/skills/`, `.opencode/skills/`, `.pi/skills/` and
 `.agents/skills/` so the agent harness a contributor uses discovers them. Pass `--agents` with `all`,
 `claude`, `opencode`, `pi`, `agents` or a comma list to link only those. The links are git-ignored and
 relative: run it once per clone. `node scripts/dev-skills.mjs --check` reports missing links and
@@ -352,7 +354,7 @@ Examples:
   to TypeScript 7 until Astro's `ts-content-mapper` replaces that API: with 7, `astro check` exits
   on startup and the parser API is gone.
 - **Persistence:** product queries belong in repositories that receive the typed
-  `AppDb`/`AppTx` from `apps/api/src/db/client.ts`. HTTP routes and MCP tools consume
+  `AppDb`/`AppTx` from `apps/api/src/adapters/postgres/db/client.ts`. HTTP routes and MCP tools consume
   the same operations instead of duplicating SQL. Prefer Drizzle builders; keep
   typed `sql` fragments for CAS, database-clock expressions and constructs
   without a builder. `bun run check:boundaries` enforces the import edges.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -33,9 +33,16 @@ const FIXTURE_SOURCES: Record<string, string> = {
   "packages/mcp-apps/src/leaks-pg.ts": 'import { Pool } from "pg";\n',
   "packages/mcp-apps/src/leaks-io.ts": 'import { readFile } from "node:fs";\n',
   "packages/contracts/src/leaks-domain-rel.ts": 'import { work } from "../../domain/src/work.ts";\n',
+  "packages/domain/src/leaks-commented.ts":
+    'import {\n  // the whole app\n  app, /* it */\n} from "../../../apps/api/src/app.ts";\n',
+  "packages/domain/src/leaks-require.ts": 'const app = require("../../../apps/api/src/app.ts");\n',
+  "packages/domain/src/leaks-template.ts": "const app = import(`../../../apps/api/src/app.ts`);\n",
 };
 
 const EXPECTED_VIOLATIONS = [
+  ["packages/domain/src/leaks-commented.ts:1", "../../../apps/api/src/app.ts"],
+  ["packages/domain/src/leaks-require.ts:1", "../../../apps/api/src/app.ts"],
+  ["packages/domain/src/leaks-template.ts:1", "../../../apps/api/src/app.ts"],
   ["apps/dashboard/src/leaks-api.ts:1", "../../api/src/app.ts"],
   ["apps/dashboard/src/leaks-db.ts:1", "node:fs/promises"],
   ["apps/dashboard/src/leaks-sdk.ts:1", "@aws-sdk/client-s3"],
@@ -111,6 +118,122 @@ test("check-boundaries accepts allowed edges and exits 0", async () => {
     assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   } finally {
     await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+async function checkFixture(files: Record<string, string>) {
+  const fixture = await mkdtemp(path.join(tmpdir(), "artiflow-boundaries-"));
+  try {
+    for (const [file, content] of Object.entries(files)) {
+      const target = path.join(fixture, file);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content);
+    }
+    const result = runChecker(fixture);
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+}
+
+const API_APP = { "apps/api/src/app.ts": "export const app = 1;\n" };
+
+const APP_IMPORTS_FROM_PACKAGES: Record<string, string> = {
+  relative: 'import { app } from "../../../apps/api/src/app.ts";\n',
+  alias: 'import { app } from "@artiflow/api/app";\n',
+  reexport: 'export { app } from "../../../apps/api/src/app.ts";\n',
+  "reexport-all": 'export * from "../../../apps/api/src/app.ts";\n',
+  type: 'import type { App } from "../../../apps/api/src/app.ts";\n',
+  dynamic: 'export const load = () => import("../../../apps/api/src/app.ts");\n',
+};
+
+for (const owner of ["domain", "mcp-server", "mcp-apps", "plugin-core", "future"]) {
+  test(`check-boundaries keeps application code out of packages/${owner} in every import form`, async () => {
+    const files: Record<string, string> = { ...API_APP };
+    for (const [form, source] of Object.entries(APP_IMPORTS_FROM_PACKAGES))
+      files[`packages/${owner}/src/${form}.ts`] = source;
+    const { status, output } = await checkFixture(files);
+    assert.equal(status, 1, output);
+    for (const form of Object.keys(APP_IMPORTS_FROM_PACKAGES))
+      assert.match(output, new RegExp(`packages/${owner}/src/${form}\\.ts:1: .*packages must not import app code`));
+  });
+}
+
+test("check-boundaries accepts packages that import each other in every form", async () => {
+  const { status, output } = await checkFixture({
+    "packages/domain/src/kinds.ts": "export const kinds = 1;\n",
+    "packages/mcp-server/src/ok.ts": [
+      'import { kinds } from "@artiflow/domain/kinds";',
+      'import type { Kinds } from "../../domain/src/kinds.ts";',
+      'export * from "@artiflow/domain/kinds";',
+      'export const load = () => import("@artiflow/domain/kinds");',
+      "",
+    ].join("\n"),
+  });
+  assert.equal(status, 0, output);
+});
+
+const ROUTE = { "apps/api/src/routes/assets.ts": "export const asset = 1;\n" };
+const exceptionFor = (file: string) =>
+  JSON.stringify({ "routes-as-library": [{ file, imports: "apps/api/src/routes/assets.ts" }] });
+
+test("check-boundaries rejects routes imported as a library", async () => {
+  const { status, output } = await checkFixture({
+    ...ROUTE,
+    "apps/api/src/collab/static.ts": 'import { asset } from "../routes/assets.ts";\n',
+    "apps/api/src/collab/type.ts": 'import type { Asset } from "../routes/assets.ts";\n',
+    "apps/api/src/collab/reexport.ts": 'export { asset } from "../routes/assets.ts";\n',
+    "apps/api/src/collab/dynamic.ts": 'export const load = () => import("../routes/assets.ts");\n',
+    "scripts/reads-route.mjs": 'import { asset } from "../apps/api/src/routes/assets.ts";\n',
+  });
+  assert.equal(status, 1, output);
+  for (const file of ["apps/api/src/collab/static", "apps/api/src/collab/type", "apps/api/src/collab/reexport"])
+    assert.match(output, new RegExp(`${file}\\.ts:1: .*routes is not a library`));
+  assert.match(output, /apps\/api\/src\/collab\/dynamic\.ts:1: .*routes is not a library/);
+  assert.match(output, /scripts\/reads-route\.mjs:1: .*routes is not a library/);
+});
+
+test("check-boundaries lets app.ts, other routes, tests and a listed exception import a route", async () => {
+  const { status, output } = await checkFixture({
+    ...ROUTE,
+    "apps/api/src/app.ts": 'import { asset } from "./routes/assets.ts";\n',
+    "apps/api/src/routes/v1/bytes.ts": 'import { asset } from "../assets.ts";\n',
+    "test/assets.test.ts": 'import { asset } from "../apps/api/src/routes/assets.ts";\n',
+    "apps/api/src/collab/socket.ts": 'import { asset } from "../routes/assets.ts";\n',
+    "scripts/boundary-exceptions.json": exceptionFor("apps/api/src/collab/socket.ts"),
+  });
+  assert.equal(status, 0, output);
+});
+
+test("check-boundaries fails on an exception nothing needs any more", async () => {
+  const { status, output } = await checkFixture({
+    ...ROUTE,
+    "apps/api/src/collab/socket.ts": "export const socket = 1;\n",
+    "scripts/boundary-exceptions.json": exceptionFor("apps/api/src/collab/socket.ts"),
+  });
+  assert.equal(status, 1, output);
+  assert.match(
+    output,
+    /boundary-exceptions\.json: routes-as-library no longer needs apps\/api\/src\/collab\/socket\.ts/,
+  );
+});
+
+const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {
+  "routes-as-library": [
+    "apps/api/src/collab/socket.ts -> apps/api/src/routes/editing.ts",
+    "apps/api/src/mcp/artifact-tools.ts -> apps/api/src/routes/assets.ts",
+    "scripts/generate-openapi.ts -> apps/api/src/routes/v1/openapi.ts",
+  ],
+};
+
+test("the boundary exception list only shrinks", async () => {
+  const current: Record<string, { file: string; imports: string }[]> = JSON.parse(
+    await readFile(path.join(repoRoot, "scripts/boundary-exceptions.json"), "utf8"),
+  );
+  for (const [rule, entries] of Object.entries(current)) {
+    const allowed = INITIAL_EXCEPTIONS[rule] ?? [];
+    for (const entry of entries)
+      assert.ok(allowed.includes(`${entry.file} -> ${entry.imports}`), `${rule} gained ${entry.file}`);
   }
 });
 

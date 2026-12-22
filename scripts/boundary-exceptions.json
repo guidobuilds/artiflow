@@ -1,0 +1,16 @@
+{
+  "routes-as-library": [
+    {
+      "file": "apps/api/src/collab/socket.ts",
+      "imports": "apps/api/src/routes/editing.ts"
+    },
+    {
+      "file": "apps/api/src/mcp/artifact-tools.ts",
+      "imports": "apps/api/src/routes/assets.ts"
+    },
+    {
+      "file": "scripts/generate-openapi.ts",
+      "imports": "apps/api/src/routes/v1/openapi.ts"
+    }
+  ]
+}

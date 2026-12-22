@@ -104,7 +104,8 @@ degrades to Markdown. The REST routes for Docs are under `/api/v1/artifacts/{id}
 `apply`, `history`, `versions`, `restore`, `publish`, `export` and the suggestion routes); the
 dashboard session routes add tabs, protection and snapshots. Imports accept Markdown, TXT, sanitized
 HTML and CSV through `document-import.ts` and convert them to a format 2 tree; exports render
-Markdown, HTML, DOCX, TXT and PDF through `document-export.ts` and `doc-export.ts`.
+Markdown, HTML, DOCX and TXT through `doc-export.ts`, and PDF through
+`apps/api/src/adapters/print/document-pdf.ts`, which prints the reading view from `doc-render.ts`.
 
 ## Editing from the dashboard
 

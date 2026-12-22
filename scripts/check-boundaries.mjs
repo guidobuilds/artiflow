@@ -6,11 +6,14 @@ const SCANNED_DIRS = ["apps", "packages", "plugins/opencode/src", "scripts", "te
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "drizzle", "brand"]);
 const SCANNED_EXTENSIONS = new Set([".ts", ".tsx", ".mjs"]);
 const DASHBOARD_ALIAS_ROOT = "apps/dashboard/src";
+const EXCEPTIONS_FILE = "scripts/boundary-exceptions.json";
+const ROUTES_DIR = "apps/api/src/routes";
+const ROUTES_COMPOSITION = "apps/api/src/app.ts";
 
 const IMPORT_PATTERNS = [
-  /\bimport\s+(?:type\s+)?(?:[\w*{}\s,$]*?\s*from\s*)?["']([^"'\n]+)["']/g,
+  /\bimport(?:\s+|(?=[{*]))(?:type\s+)?(?:(?:[\w*{}\s,$]|\/\*[^]*?\*\/|\/\/[^\n]*\n)*?\bfrom\s*)?["']([^"'\n]+)["']/g,
   /\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*["']([^"'\n]+)["']/g,
-  /\bimport\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
+  /\b(?:import|require)\s*\(\s*["'`]([^"'`$\n]+)["'`]\s*\)/g,
 ];
 
 const SERVER_ONLY_MODULES = {
@@ -99,6 +102,32 @@ function within(target, base) {
   return target === base || target.startsWith(`${base}/`);
 }
 
+function readExceptions(root) {
+  const absolute = path.join(root, EXCEPTIONS_FILE);
+  if (!existsSync(absolute)) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(absolute, "utf8"));
+  } catch (error) {
+    fail(`${EXCEPTIONS_FILE} is not valid JSON: ${error.message}`);
+  }
+  return Object.entries(parsed).flatMap(([rule, entries]) =>
+    entries.map((entry) => ({ rule, file: entry.file, imports: entry.imports, used: false })),
+  );
+}
+
+function excused(exceptions, rule, file, target) {
+  const entry = exceptions.find((item) => item.rule === rule && item.file === file && item.imports === target);
+  if (!entry) return false;
+  entry.used = true;
+  return true;
+}
+
+function routesAsLibrary(file, target) {
+  if (target === null || !within(target, ROUTES_DIR)) return false;
+  return !within(file, ROUTES_DIR) && file !== ROUTES_COMPOSITION && !within(file, "test");
+}
+
 function violationOf(area, specifier, file, root) {
   const serverOnly = SERVER_ONLY_MODULES[area] && forbiddenModule(specifier, SERVER_ONLY_MODULES[area]);
   if (serverOnly) return `server-only module ${serverOnly} is not importable from ${area}`;
@@ -116,7 +145,8 @@ function violationOf(area, specifier, file, root) {
     return `contracts is a leaf: it must not import other packages or app code: ${target}`;
   if (area === "packages/sdk" && !within(target, "packages/sdk") && !within(target, "packages/contracts"))
     return `sdk may only depend on contracts, not ${target}`;
-  if (area === "packages" && !target.startsWith("packages/")) return `packages must not import app code: ${target}`;
+  if (area.startsWith("packages") && !target.startsWith("packages/"))
+    return `packages must not import app code: ${target}`;
   if (area === "api" && /^(apps\/dashboard\/|plugins\/|src\/)/.test(target))
     return `api must not import dashboard, plugin or legacy web code: ${target}`;
   if (area === "plugin" && target.startsWith("apps/")) return `plugin must not import app internals: ${target}`;
@@ -125,20 +155,29 @@ function violationOf(area, specifier, file, root) {
 
 const root = resolveRoot(process.argv.slice(2));
 const files = sourceFiles(root);
+const exceptions = readExceptions(root);
 const violations = [];
 
 for (const file of files) {
   const area = areaOf(file);
-  if (!area) continue;
   const text = readFileSync(path.join(root, file), "utf8");
   for (const pattern of IMPORT_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
-      const reason = violationOf(area, match[1], file, root);
-      if (!reason) continue;
+      const reasons = [area && violationOf(area, match[1], file, root)];
+      const target = resolveImport(match[1], file, root);
+      if (routesAsLibrary(file, target) && !excused(exceptions, "routes-as-library", file, target))
+        reasons.push(`routes is not a library: only ${ROUTES_COMPOSITION} and other routes may import ${target}`);
       const line = text.slice(0, match.index).split("\n").length;
-      violations.push(`${file}:${line}: import "${match[1]}" — ${reason}`);
+      for (const reason of reasons) if (reason) violations.push(`${file}:${line}: import "${match[1]}" — ${reason}`);
     }
   }
+}
+
+for (const entry of exceptions) {
+  if (entry.used) continue;
+  violations.push(
+    `${EXCEPTIONS_FILE}: ${entry.rule} no longer needs ${entry.file} -> ${entry.imports}; delete the entry, the list only shrinks`,
+  );
 }
 
 if (violations.length > 0) {
