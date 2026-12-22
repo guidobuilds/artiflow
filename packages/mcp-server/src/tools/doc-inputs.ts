@@ -9,10 +9,9 @@ import {
   docVersionCreateInput,
 } from "@artiflow/contracts/doc-operations";
 
-import { inputFragmentOf } from "./input-fragment.ts";
+import { inputFragmentOf } from "../input-fragment.ts";
 
 export * from "@artiflow/contracts/doc-operations";
-export type * from "@artiflow/domain/doc-handlers";
 
 export const docReadInputSchema = inputFragmentOf(docReadInput);
 export const docApplyInputSchema = inputFragmentOf(docApplyInput);

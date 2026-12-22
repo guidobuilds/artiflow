@@ -5,7 +5,7 @@ import {
   generationUpdateInputSchema,
 } from "@artiflow/contracts/generation";
 
-import { inputFragmentOf, type InputFragment } from "./input-fragment.ts";
+import { inputFragmentOf, type InputFragment } from "../input-fragment.ts";
 
 export * from "@artiflow/contracts/generation";
 

@@ -285,12 +285,13 @@ test("the scene descriptions carry the operating rules the model must follow", (
 });
 
 test("the shared scene core carries no MCP transport into the plugin bundle", async () => {
-  const source = await readFile(new URL("../packages/mcp-server/src/scene-tools.ts", import.meta.url), "utf8");
+  const source = await readFile(new URL("../packages/mcp-server/src/tools/scene-inputs.ts", import.meta.url), "utf8");
   const specifiers = [...source.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1] ?? "");
   assert.ok(specifiers.length > 0, "the module has imports to inspect");
   for (const specifier of specifiers) {
     assert.ok(!specifier.startsWith("@modelcontextprotocol/"), `${specifier} would bundle the MCP SDK`);
-    assert.notEqual(specifier, "./server.ts", "the shared core must not import the registrations");
+    assert.notEqual(specifier, "../server.ts", "the shared core must not import the registrations");
+    assert.ok(!specifier.startsWith("./"), `${specifier} would import a sibling registration module`);
   }
 });
 

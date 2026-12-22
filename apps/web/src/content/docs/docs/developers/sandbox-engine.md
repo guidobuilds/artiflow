@@ -14,7 +14,7 @@ sanitizer; the isolation is the frame sandbox plus the content security policy.
 
 ## The write
 
-The agent path is the `artifact_write` tool in `packages/mcp-server/src/server.ts` with `kind: "html"`,
+The agent path is the `artifact_write` tool in `packages/mcp-server/src/tools/uploads.ts` with `kind: "html"`,
 or with no kind because `DEFAULT_ARTIFACT_KIND` is `html` in `packages/domain/src/kinds.ts`. The HTTP
 path is `POST /api/v1/artifacts` in `apps/api/src/routes/v1/create.ts`. Both call `writeArtifact` in
 `apps/api/src/application/commit-flow.ts`.

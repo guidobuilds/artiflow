@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const KINDS_FILE = "packages/domain/src/kinds.ts";
-const TOOLS_FILE = "packages/mcp-server/src/server.ts";
+const TOOLS_DIR = "packages/mcp-server/src/tools";
 const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "plugins/opencode"];
 const CITING_FILES = ["AGENTS.md", "CONTRIBUTING.md"];
 const CITED_ROOTS = ["apps", "packages", "plugins", "scripts", "skills", "test", "docker", "drizzle", ".github"];
@@ -87,6 +87,17 @@ function readSource(root, relative) {
   return fs.readFileSync(absolute, "utf8");
 }
 
+function readSources(root, directory) {
+  const absolute = path.join(root, directory);
+  if (!fs.existsSync(absolute)) fail(`missing source of truth ${directory}`);
+  return fs
+    .readdirSync(absolute, { recursive: true })
+    .filter((name) => name.endsWith(".ts"))
+    .sort()
+    .map((name) => fs.readFileSync(path.join(absolute, name), "utf8"))
+    .join("\n");
+}
+
 function readKinds(source) {
   const match = source.match(/export const ARTIFACT_KINDS = \[([^\]]+)\] as const/);
   const kinds = match ? [...match[1].matchAll(/"([^"]+)"/g)].map((item) => item[1]) : [];
@@ -106,7 +117,7 @@ function readTools(source) {
   }
   const unique = [...new Set(tools)].sort();
   if (unique.length === 0) {
-    fail(`could not read registerTool names from ${TOOLS_FILE}; fix the checker against that file`);
+    fail(`could not read registerTool names from ${TOOLS_DIR}; fix the checker against that folder`);
   }
   return unique;
 }
@@ -251,7 +262,7 @@ function factViolations(relative, original, kinds, tools) {
     for (const match of masked.matchAll(pattern)) {
       const count = parseNumber(match[1]);
       if (count === undefined || count === tools.length) continue;
-      push(match.index, `states ${count} MCP tools, but ${TOOLS_FILE} registers ${tools.length}.`);
+      push(match.index, `states ${count} MCP tools, but ${TOOLS_DIR} registers ${tools.length}.`);
     }
   }
 
@@ -512,7 +523,7 @@ async function sitePageViolations(root, tools) {
 
 const root = resolveRoot(process.argv.slice(2));
 const kinds = readKinds(readSource(root, KINDS_FILE));
-const tools = readTools(readSource(root, TOOLS_FILE));
+const tools = readTools(readSources(root, TOOLS_DIR));
 const files = markdownFiles(root);
 const violations = [];
 
@@ -545,7 +556,7 @@ if (violations.length > 0) {
       violation.advice ??
       (violation.site
         ? ""
-        : ` Fix the doc from the source of truth (${KINDS_FILE} for kinds, ${TOOLS_FILE} for tools). Do not hardcode a count.`);
+        : ` Fix the doc from the source of truth (${KINDS_FILE} for kinds, ${TOOLS_DIR} for tools). Do not hardcode a count.`);
     console.error(`${violation.file}:${violation.line}: ${violation.message}${advice}`);
   }
   console.error(`check-docs: ${sorted.length} contradiction(s) in ${files.length} files`);
