@@ -11,14 +11,6 @@
       "imports": "sql"
     },
     {
-      "file": "apps/api/src/routes/generation-live.ts",
-      "imports": "sql"
-    },
-    {
-      "file": "apps/api/src/routes/generation-reader-scene.ts",
-      "imports": "sql"
-    },
-    {
       "file": "apps/api/src/routes/library.ts",
       "imports": "sql"
     }

@@ -1,7 +1,9 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 
+import { isActiveAccount } from "../../identity/account-status.ts";
 import { artifactRevisions, artifactShares, artifacts } from "./db/artifact-schema.ts";
 import type { AppDb } from "./db/client.ts";
+import { user } from "./db/schema.ts";
 
 export function readableArtifactPredicate(userId: string) {
   return and(
@@ -67,4 +69,40 @@ export async function canReadArtifact(db: AppDb, userId: string, artifactId: str
         .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
     ).length > 0
   );
+}
+
+export async function activeArtifactAccess(
+  db: AppDb,
+  artifactId: string,
+  userId: string,
+): Promise<{ ownerId: string; canEdit: boolean } | null> {
+  const viewer = (await db.select({ status: user.status }).from(user).where(eq(user.id, userId)).limit(1))[0];
+  if (!viewer || !isActiveAccount(viewer.status)) return null;
+  const row = (
+    await db
+      .select({ ownerId: artifacts.ownerId, ownerStatus: user.status, role: artifactShares.role })
+      .from(artifacts)
+      .innerJoin(user, eq(user.id, artifacts.ownerId))
+      .leftJoin(
+        artifactShares,
+        and(eq(artifactShares.artifactId, artifacts.id), eq(artifactShares.sharedWithUserId, userId)),
+      )
+      .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
+      .limit(1)
+  )[0];
+  if (!row || !isActiveAccount(row.ownerStatus)) return null;
+  const canEdit = row.ownerId === userId || row.role === "editor" || row.role === "owner";
+  return { ownerId: row.ownerId, canEdit };
+}
+
+export async function publishedAfter(db: AppDb, artifactId: string, since: string): Promise<boolean> {
+  const row = (
+    await db
+      .select({ createdAt: artifactRevisions.createdAt })
+      .from(artifacts)
+      .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
+      .where(eq(artifacts.id, artifactId))
+      .limit(1)
+  )[0];
+  return row !== undefined && new Date(row.createdAt).getTime() > Date.parse(since);
 }

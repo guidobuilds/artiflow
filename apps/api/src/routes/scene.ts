@@ -35,8 +35,13 @@ import {
   type DocGate,
 } from "../http/document-gate.ts";
 import type { EditingOptions } from "./editing.ts";
-import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
-import { readerLiveSceneOf } from "./generation-reader-scene.ts";
+import {
+  publishedAccessOf,
+  publishedSceneResponse,
+  requireScene,
+  type PublishedRevision,
+} from "../http/published-scene.ts";
+import { readerLiveSceneOf } from "../application/generation/reader-scene.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
 import { revisionRow } from "../application/revisions.ts";
 import { isUuid } from "../http/index.ts";

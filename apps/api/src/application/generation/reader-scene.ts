@@ -1,27 +1,13 @@
-import { eq } from "drizzle-orm";
-
 import { reservationBoxesOf, type ReservationBox } from "@artiflow/domain/generation-layout";
 import type { SceneV2 } from "@artiflow/domain/scene";
 
-import { MAIN_TAB_ID } from "../application/documents/service.ts";
-import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../application/generation/live.ts";
-import type { GenerationPorts } from "../application/generation/service.ts";
-import { artifacts, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
-import type { AppDb } from "../adapters/postgres/db/client.ts";
+import { publishedAfter } from "../../adapters/postgres/artifact-access.ts";
+import type { AppDb } from "../../adapters/postgres/db/client.ts";
+import { MAIN_TAB_ID } from "../documents/service.ts";
+import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "./live.ts";
+import type { GenerationPorts } from "./service.ts";
 
 export type ReaderLiveScene = { readonly scene: SceneV2; readonly snapshot: GenerationLiveSnapshot };
-
-export async function publishedAfter(db: AppDb, artifactId: string, since: string): Promise<boolean> {
-  const row = (
-    await db
-      .select({ createdAt: artifactRevisions.createdAt })
-      .from(artifacts)
-      .innerJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
-      .where(eq(artifacts.id, artifactId))
-      .limit(1)
-  )[0];
-  return row !== undefined && new Date(row.createdAt).getTime() > Date.parse(since);
-}
 
 export async function shareableIsCurrent(
   db: AppDb,
