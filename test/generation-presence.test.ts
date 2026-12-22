@@ -36,6 +36,7 @@ import {
   REVEAL_MAX_MS,
   REVEAL_MIN_MS,
 } from "../apps/dashboard/src/lib/generation-presence.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 type Overrides = {
   progressSeq?: number;
@@ -482,7 +483,7 @@ test("while following, new content above the target brings it back into view, an
 });
 
 test("the progressive intent and announcement cursor wrappers never intercept pointers", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   for (const selector of [".markdown-editor .af-agent-announcement", ".markdown-editor .af-agent-presence-cursor"]) {
     const start = css.indexOf(`${selector} {`);
     assert.ok(start >= 0, `${selector} is styled`);
@@ -492,7 +493,7 @@ test("the progressive intent and announcement cursor wrappers never intercept po
 });
 
 test("the old presence pill rules and component are gone in favour of the status window", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const presence = readFileSync(
     new URL("../apps/dashboard/src/components/chrome/agent-presence.tsx", import.meta.url),
     "utf8",

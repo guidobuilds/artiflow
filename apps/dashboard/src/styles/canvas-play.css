@@ -1,0 +1,50 @@
+.canvas-play-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-bottom: 64px;
+  overflow: hidden;
+  background: var(--stage-play);
+}
+.canvas-play-stage[data-full="true"] {
+  padding-bottom: 0;
+}
+.canvas-play-artboard {
+  position: relative;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--slide-bg);
+  box-shadow: var(--shadow-slide);
+}
+.canvas-play-artboard[data-fluid="true"] {
+  width: min(84%, 980px);
+  aspect-ratio: 16 / 10;
+  max-height: 84%;
+}
+[data-artifact-frame][data-mode="full"] .canvas-play-artboard[data-fluid="true"] {
+  width: min(94%, 1180px);
+  max-height: 94%;
+}
+.canvas-play-artboard[data-fluid="true"][data-width="390"] {
+  width: auto;
+  height: 88%;
+  max-height: none;
+  aspect-ratio: 9 / 17;
+  border-radius: 18px;
+}
+[data-artifact-frame][data-mode="full"] .canvas-play-artboard[data-fluid="true"][data-width="390"] {
+  width: auto;
+  height: 88%;
+  max-height: none;
+}
+.canvas-play-artboard.frozen {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.canvas-play-scene {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: center center;
+}

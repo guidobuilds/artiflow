@@ -1,0 +1,413 @@
+.canvas-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  background-color: var(--surface);
+  background-image: radial-gradient(circle at 1px 1px, var(--line-strong) 1px, transparent 0);
+  background-size: 22px 22px;
+}
+.canvas-stage[data-tool="hand"],
+.canvas-stage[data-tool="hand"] * {
+  cursor: grab;
+}
+.canvas-stage[data-tool="hand"]:active,
+.canvas-stage[data-tool="hand"]:active * {
+  cursor: grabbing;
+}
+.canvas-stage[data-tool="hand"] .canvas-node,
+.canvas-stage[data-tool="hand"] .canvas-handle {
+  pointer-events: none;
+}
+.canvas-surface {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.canvas-dismiss-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: transparent;
+}
+.canvas-surface[data-following="true"] {
+  transition: transform 360ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.canvas-reservation {
+  position: absolute;
+  box-sizing: border-box;
+  border: 0 solid transparent;
+  border-radius: 2px;
+  color: var(--fg-subtle);
+  transition: border-color 140ms var(--ease);
+}
+.canvas-reservation::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  animation: canvas-reservation-breathe 3.6s ease-in-out infinite;
+}
+.canvas-reservation[data-active="true"]::before {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.canvas-reservation:hover,
+.canvas-reservation:focus-within {
+  border-color: color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.canvas-reservation-announcement {
+  z-index: 3;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+  animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+.canvas-reservation-announcement * {
+  pointer-events: none;
+}
+.canvas-frame-agent {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+  animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+.canvas-frame-agent :is(.canvas-artboard-header) {
+  animation: canvas-agent-blink 1.5s ease-in-out infinite;
+}
+@keyframes canvas-agent-blink {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes canvas-reservation-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+.canvas-reservation-header {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  color: var(--fg-muted);
+}
+.canvas-reservation-name-text {
+  color: var(--fg-muted);
+  font-weight: 500;
+  cursor: default;
+}
+.canvas-reservation-wait {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+  border-radius: inherit;
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+.canvas-agent-cursor {
+  position: absolute;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.canvas-agent-cursor[data-gliding="true"] {
+  transition:
+    left 420ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    top 420ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.canvas-agent-cursor-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 0 0;
+}
+.canvas-agent-cursor-mark svg {
+  display: block;
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.canvas-agent-cursor-label {
+  position: absolute;
+  top: 15px;
+  left: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-surface[data-following="true"],
+  .canvas-agent-cursor[data-gliding="true"],
+  .canvas-reservation,
+  .canvas-reservation-announcement,
+  .canvas-frame-agent,
+  .canvas-frame-agent :is(.canvas-artboard-header) {
+    transition: none;
+    animation: none;
+  }
+  .canvas-reservation::before {
+    animation: none;
+  }
+}
+.canvas-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  transform-origin: 0 0;
+  background: #ffffff;
+  border-radius: 2px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.28);
+}
+.canvas-node {
+  position: absolute;
+  cursor: move;
+  outline: 1px solid transparent;
+  user-select: none;
+}
+.canvas-frame:not(.canvas-frame-active) .canvas-node {
+  pointer-events: none;
+}
+.canvas-surface > .canvas-node {
+  z-index: 1;
+}
+.canvas-node:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.canvas-node-text {
+  overflow: hidden;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.canvas-node-image {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 1px dashed #b3b9bf;
+  border-radius: 4px;
+  background: repeating-linear-gradient(45deg, #f5f6f7, #f5f6f7 6px, #eceef0 6px, #eceef0 12px);
+  color: #5c636a;
+  font-size: 11px;
+}
+.canvas-image-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-node-path {
+  overflow: visible;
+}
+.canvas-node-path svg {
+  overflow: visible;
+}
+.canvas-stage[data-tool="pencil"],
+.canvas-stage[data-tool="pencil"] .canvas-frame {
+  cursor: crosshair;
+}
+.canvas-stage[data-tool="pencil"] .canvas-node,
+.canvas-stage[data-tool="pencil"] .canvas-handle {
+  pointer-events: none;
+}
+.canvas-stroke-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.canvas-node-selected {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.canvas-note {
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 6px;
+  background: #fef3c7;
+  line-height: 1.35;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.16),
+    0 6px 16px rgba(15, 23, 42, 0.08);
+}
+.canvas-note-input {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+}
+.canvas-stage[data-tool="note"],
+.canvas-stage[data-tool="note"] .canvas-frame {
+  cursor: crosshair;
+}
+.canvas-stage[data-tool="note"] .canvas-node,
+.canvas-stage[data-tool="note"] .canvas-handle {
+  pointer-events: none;
+}
+.canvas-handle {
+  position: absolute;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  touch-action: none;
+}
+.canvas-handle-width {
+  top: 50%;
+  right: -5px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  cursor: ew-resize;
+}
+.canvas-handle-height {
+  bottom: -5px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  cursor: ns-resize;
+}
+.canvas-handle-corner {
+  right: -5px;
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  cursor: nwse-resize;
+}
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 0 24px 60px;
+  text-align: center;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+.canvas-empty-title {
+  margin: 0;
+  color: var(--fg);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.canvas-empty-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-empty-action:hover {
+  color: var(--accent-text);
+}
+.canvas-empty-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.canvas-empty-text {
+  margin: 0;
+}
+
+.canvas-marquee {
+  position: absolute;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
+.canvas-loading {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.canvas-loading-frame {
+  position: absolute;
+  top: 96px;
+  width: 350px;
+}
+.canvas-loading-frame[data-loading-frame="0"] {
+  left: 54px;
+}
+.canvas-loading-frame[data-loading-frame="1"] {
+  left: 444px;
+}
+.canvas-loading-frame[data-loading-frame="2"] {
+  left: 834px;
+}
+.canvas-loading-label {
+  height: 14px;
+  margin: 8px 0 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.canvas-loading-body {
+  height: 262px;
+  margin: 0;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+@container (max-width: 680px) {
+  .canvas-loading-frame {
+    left: 20px;
+    width: min(350px, calc(100% - 40px));
+  }
+  .canvas-loading-frame[data-loading-frame="0"] {
+    top: 24px;
+  }
+  .canvas-loading-frame[data-loading-frame="1"] {
+    top: 350px;
+  }
+  .canvas-loading-frame[data-loading-frame="2"] {
+    top: 676px;
+  }
+}
+.canvas-artboard-draft {
+  position: absolute;
+  z-index: 2;
+  border: 1px dashed var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+.canvas-interior {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 2;
+  pointer-events: none;
+}

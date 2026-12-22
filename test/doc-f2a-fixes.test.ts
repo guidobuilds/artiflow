@@ -7,6 +7,7 @@ import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { docEditorExtensions } from "../apps/dashboard/src/doc/doc-extensions.ts";
 import { insertIndexAfter, stateNodeIds } from "../apps/dashboard/src/doc/doc-actions.ts";
 import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -92,7 +93,7 @@ test("editor locks index blocks, keeps the mobile panel closed and warns when le
   const page = docEditorSource();
   const viewport = read("../apps/dashboard/src/doc/doc-viewport-hooks.ts");
   const header = read("../apps/dashboard/src/doc/doc-header.tsx");
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(extensions, /filterTransaction/);
   assert.match(extensions, /selectionTouchesIndex/);
   assert.match(page, /preparationError !== null/);

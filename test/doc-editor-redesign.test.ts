@@ -6,6 +6,7 @@ import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc/d
 import { validateDocState, type DocState } from "../packages/domain/src/doc/doc.ts";
 import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/doc/doc-actions.ts";
 import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const docFile = (name: string): string => read(`../apps/dashboard/src/doc/${name}`);
@@ -28,7 +29,7 @@ const UI_PARTS = [
 ];
 const PAGE = docEditorSource();
 const CHROME = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
-const CSS = read("../apps/dashboard/src/styles/globals.css");
+const CSS = dashboardCss();
 const EXT = read("../apps/dashboard/src/doc/doc-extensions.ts");
 const SUGGESTIONS = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
 const EDITOR_PAGE = read("../apps/dashboard/src/doc/EditorPage.tsx");

@@ -12,6 +12,7 @@ import { viewHandoffOf } from "../apps/dashboard/src/html/html-surface.ts";
 import { openSurfaceHref, openSurfaceOf, ownArtifactOpenHref } from "../apps/dashboard/src/lib/library-access.ts";
 import { parseViewSearch, viewSearch } from "../apps/dashboard/src/lib/route-search.ts";
 import { renameMessage, renameNotice, renameState } from "../apps/dashboard/src/lib/artifact-api.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const PAGE = "c2f7a1b9-8e3d-4a6f-b4c1-7d0e2f9a3b58";
 const root = new URL("..", import.meta.url);
@@ -250,7 +251,7 @@ test("the viewer header keeps comment mode and reads the shared panel preference
 });
 
 test("the old focus exit is gone from the page viewer", () => {
-  const styles = read("../apps/dashboard/src/styles/globals.css");
+  const styles = dashboardCss();
   assert.equal(pageFiles.includes("Exit focus"), false, "the old focus exit is gone");
   assert.equal(pageFiles.includes("html-view-exit"), false, "the old exit button is gone");
   assert.equal(pageFiles.includes("focusKeyOf"), false, "the old focus key reader is gone");
@@ -259,7 +260,7 @@ test("the old focus exit is gone from the page viewer", () => {
 
 test("the html viewer reads and writes threads in a popover over the page stage", () => {
   const frame = read("../apps/dashboard/src/html/html-frame-comments.tsx");
-  const styles = read("../apps/dashboard/src/styles/globals.css");
+  const styles = dashboardCss();
   assert.match(frame, /<CommentThreadCard/);
   assert.match(frame, /<HtmlCommentPopover/);
   assert.match(frame, /className="html-comment-popover"/);
@@ -271,7 +272,7 @@ test("the html viewer reads and writes threads in a popover over the page stage"
 test("the page draws the shared comments panel and the new comment box beside its pin", () => {
   const page = read("../apps/dashboard/src/html/HtmlViewPage.tsx");
   const frame = read("../apps/dashboard/src/html/html-frame-comments.tsx");
-  const styles = read("../apps/dashboard/src/styles/globals.css");
+  const styles = dashboardCss();
   assert.match(page, /<ArtifactFrame\b/);
   assert.match(page, /<CommentsPanel\b/);
   assert.match(page, /<PageDraftBox\b/);

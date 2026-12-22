@@ -24,6 +24,7 @@ afterEach(() => {
 });
 
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const json = (body: unknown, status = 200): Response =>
@@ -217,7 +218,7 @@ test("the card lays no bar over the artboard HTML", () => {
   const card = cardSource();
   assert.equal(card.includes("canvas-artboard-info"), false);
   assert.equal(card.includes("canvas-artboard-hint"), false);
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.equal(css.includes(".canvas-artboard-info"), false);
   assert.equal(card.includes("canvas-artboard-links"), false, "no links inside the artboard");
   const start = css.indexOf(".canvas-artboard-header {");
@@ -227,7 +228,7 @@ test("the card lays no bar over the artboard HTML", () => {
 });
 
 test("the canvas preview cannot take the pointer of the canvas", () => {
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   const start = css.indexOf(".canvas-artboard-preview {");
   assert.ok(start >= 0, "the canvas styles the artboard preview");
   const block = css.slice(start, css.indexOf("}", start));
