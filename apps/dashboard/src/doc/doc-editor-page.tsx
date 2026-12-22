@@ -134,19 +134,15 @@ import {
   type InsertItemId,
 } from "./doc-controls.ts";
 import { DocRichInsertDialog, type RichInsertPayload } from "./doc-rich.tsx";
-import {
-  DocHeader,
-  DocInsertTableDialog,
-  DocMentionMenu,
-  DocModeSelector,
-  DocSelectionBar,
-  DocSlashMenu,
-  DocTableMenu,
-  DocToolbar,
-  useNarrowViewport,
-  useTouchInput,
-  type DocModeValue,
-} from "./doc-editor-ui.tsx";
+import { DocHeader } from "./doc-header.tsx";
+import { DocInsertTableDialog } from "./doc-insert-dialogs.tsx";
+import { DocMentionMenu } from "./doc-mention-menu.tsx";
+import { DocModeSelector, type DocModeValue } from "./doc-mode-selector.tsx";
+import { DocSelectionBar } from "./doc-selection-bar.tsx";
+import { DocSlashMenu } from "./doc-slash-menu.tsx";
+import { DocTableMenu } from "./doc-table-menu.tsx";
+import { DocToolbar } from "./doc-toolbar.tsx";
+import { useNarrowViewport, useTouchInput } from "./doc-viewport-hooks.ts";
 import {
   DocFindBar,
   DocIndexSettings,

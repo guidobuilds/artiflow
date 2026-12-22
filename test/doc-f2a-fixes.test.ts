@@ -89,7 +89,8 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 test("editor locks index blocks, keeps the mobile panel closed and warns when leaving unsaved preparation errors", () => {
   const extensions = read("../apps/dashboard/src/doc/doc-extensions.ts");
   const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
-  const ui = read("../apps/dashboard/src/doc/doc-editor-ui.tsx");
+  const viewport = read("../apps/dashboard/src/doc/doc-viewport-hooks.ts");
+  const header = read("../apps/dashboard/src/doc/doc-header.tsx");
   const css = read("../apps/dashboard/src/styles/globals.css");
   assert.match(extensions, /filterTransaction/);
   assert.match(extensions, /selectionTouchesIndex/);
@@ -98,8 +99,8 @@ test("editor locks index blocks, keeps the mobile panel closed and warns when le
   assert.match(page, /event\.preventDefault\(\)/);
   assert.match(page, /outlineOpenByDefault\(typeof window === "undefined" \? 1440 : window\.innerWidth\)/);
   assert.match(read("../apps/dashboard/src/doc/doc-side-panel.tsx"), /viewportWidth >= 1280/);
-  assert.match(ui, /max-width: 900px/);
-  assert.match(ui, /label={`Menu: \$\{title\}`}/);
-  assert.match(ui, /narrow && compactMenu !== undefined/);
+  assert.match(viewport, /max-width: 900px/);
+  assert.match(header, /label={`Menu: \$\{title\}`}/);
+  assert.match(header, /narrow && compactMenu !== undefined/);
   assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.doc-editor-content table \{[\s\S]*overflow-x: auto;/);
 });

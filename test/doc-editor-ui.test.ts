@@ -4,24 +4,37 @@ import { test } from "node:test";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const PAGE = "../apps/dashboard/src/doc/doc-editor-page.tsx";
-const UI = "../apps/dashboard/src/doc/doc-editor-ui.tsx";
+const HEADER = "../apps/dashboard/src/doc/doc-header.tsx";
+const VIEWPORT = "../apps/dashboard/src/doc/doc-viewport-hooks.ts";
 const CSS = "../apps/dashboard/src/styles/globals.css";
 
 test("Doc header edits the artifact title, shares and focuses new documents", () => {
-  const ui = read(UI);
+  const header = read(HEADER);
   const page = read(PAGE);
-  assert.match(ui, /aria-label="Document title"/);
-  assert.match(ui, /renameArtifact\(artifactId, next\)/);
-  assert.match(ui, /<ShareWindow/);
-  assert.match(ui, /input\.focus\(\{ preventScroll: true \}\);\s*input\.select\(\)/);
+  assert.match(header, /aria-label="Document title"/);
+  assert.match(header, /renameArtifact\(artifactId, next\)/);
+  assert.match(header, /<ShareWindow/);
+  assert.match(header, /input\.focus\(\{ preventScroll: true \}\);\s*input\.select\(\)/);
   assert.match(page, /<DocHeader/);
   assert.match(page, /autoFocusTitle=\{autoFocusTitle\}/);
   assert.match(page, /onTitleRenamed=/);
-  assert.match(ui, /onTitleEnter\?\.\(\)/);
+  assert.match(header, /onTitleEnter\?\.\(\)/);
   assert.match(page, /onTitleEnter=\{focusEditorFromTitle\}/);
   assert.match(page, /scheduleTitleRename\(candidate, nextHeading\.nodeId\)/);
   assert.match(page, /returnFocus=\{editorFocusRef\}/);
-  assert.match(page, /doc-editor-ui\.tsx/);
+  for (const file of [
+    "doc-header.tsx",
+    "doc-insert-dialogs.tsx",
+    "doc-mention-menu.tsx",
+    "doc-mode-selector.tsx",
+    "doc-selection-bar.tsx",
+    "doc-slash-menu.tsx",
+    "doc-table-menu.tsx",
+    "doc-toolbar.tsx",
+    "doc-viewport-hooks.ts",
+  ]) {
+    assert.ok(page.includes(`from "./${file}"`), `the editor page imports ${file}`);
+  }
 });
 
 test("reading mode hides editing chrome and exposes a readonly document", () => {
@@ -101,13 +114,14 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
     css,
     /@media \(max-width: 640px\) \{[\s\S]*\.doc-selection-bar \{[\s\S]*position: fixed;[\s\S]*bottom: 0;/,
   );
-  const ui = read(UI);
-  assert.match(ui, /showLabel/);
-  assert.match(ui, /label={`Menu: \$\{title\}`}/);
-  assert.match(ui, /narrow && compactMenu !== undefined/);
-  assert.match(ui, /doc-title-menu/);
-  assert.match(ui, /compactMenu/);
-  assert.match(ui, /useTouchInput/);
+  const header = read(HEADER);
+  const viewport = read(VIEWPORT);
+  assert.match(header, /showLabel/);
+  assert.match(header, /label={`Menu: \$\{title\}`}/);
+  assert.match(header, /narrow && compactMenu !== undefined/);
+  assert.match(header, /doc-title-menu/);
+  assert.match(header, /compactMenu/);
+  assert.match(viewport, /useTouchInput/);
   const page = read(PAGE);
   assert.match(
     page,
