@@ -316,7 +316,7 @@ test("the embed param parses into all four surface searches and rides their navi
     /const embed = useSearch\(\{ from: "\/deck\/\$artifactId", select: \(search\) => search\.embed === "1" \}\);/,
   );
   assert.match(deck, /embed: embed \? "1" : null,/);
-  const html = read(`${SRC}/view/HtmlViewPage.tsx`);
+  const html = read(`${SRC}/html/HtmlViewPage.tsx`);
   assert.match(
     html,
     /const embed = useSearch\(\{ from: "\/view\/\$artifactId", select: \(search\) => search\.embed === "1" \}\);/,

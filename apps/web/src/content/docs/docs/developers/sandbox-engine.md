@@ -53,7 +53,7 @@ and does not depend on the dashboard build.
 The signed-in entry point is `GET /artifact/:id` in `apps/api/src/routes/library.ts`. Without a
 session, a browser request that accepts `text/html` receives the **Sign in to open this** screen with
 status `401`; other clients keep the JSON `401`. With a session it redirects an HTML Page to
-`/view/<id>`, which is the React surface in `apps/dashboard/src/view/HtmlViewPage.tsx`, once the
+`/view/<id>`, which is the React surface in `apps/dashboard/src/html/HtmlViewPage.tsx`, once the
 artifact and any pinned revision exist. A missing artifact, denied access, a missing version and a
 server failure answer the shared error screens with their statuses. With a bearer token, or with
 `?embed=1`, it serves the server-rendered page instead.
@@ -66,7 +66,7 @@ The server path uses `htmlView` in `apps/api/src/viewer/views/html.ts`:
 - The response carries `VIEWER_CSP` through `VIEWER_HEADERS`.
 
 The dashboard path fetches `/api/artifacts/:id/document` through `getHtmlDocument` in
-`apps/dashboard/src/html-document-api.ts`. That endpoint is `htmlDocumentResponse` in
+`apps/dashboard/src/html/html-document-api.ts`. That endpoint is `htmlDocumentResponse` in
 `apps/api/src/routes/html-document.ts`. It prepends the document policy with `withDocumentPolicy` and
 appends the comment bridge script with `htmlBridgeScript`. The React surface then mounts the returned
 HTML in an iframe with `HTML_FRAME_SANDBOX = "allow-scripts"` and `referrerPolicy: "no-referrer"`.
@@ -116,14 +116,14 @@ resource missing. Inline scripts and inline styles do run, because `script-src` 
 
 HTML comments anchor to an element or to a point on the page; `KIND_CAPABILITIES` in
 `packages/domain/src/kinds.ts` declares `element` and `page-point` for this kind. In the dashboard view
-the comment bridge is `apps/dashboard/src/html-frame-bridge.ts` and the frame renderer is
-`apps/dashboard/src/html-frame-comments.tsx`. On the server, `htmlDocumentResponse` appends
+the comment bridge is `apps/dashboard/src/html/html-frame-bridge.ts` and the frame renderer is
+`apps/dashboard/src/html/html-frame-comments.tsx`. On the server, `htmlDocumentResponse` appends
 `htmlBridgeScript` with a per-request nonce and the pins from `bridgePins`.
 
 ## Freshness
 
 An open Page polls its metadata every 8 seconds (`HTML_REFRESH_MS` in
-`apps/dashboard/src/html-refresh.ts` for the app surface, and `INTERVAL_MS` in `viewerRefreshScript` for
+`apps/dashboard/src/html/html-refresh.ts` for the app surface, and `INTERVAL_MS` in `viewerRefreshScript` for
 the server-rendered page). A changed revision number or SHA-256 reloads the page. A pinned revision
 does not poll. If a comment draft has text, the app surface defers the reload until the draft is sent or
 cancelled.

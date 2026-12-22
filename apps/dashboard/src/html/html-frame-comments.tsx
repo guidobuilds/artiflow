@@ -20,8 +20,8 @@ import { CommentPopover } from "@/components/comments/comment-popover.tsx";
 import { CommentThreadCard } from "@/components/comments/comment-thread-card.tsx";
 import type { CommentThread, ThreadReply } from "@/components/comments/comment-types.ts";
 import CommentThreadMargin, { commentsVisibilityChrome } from "@/components/comments/comment-thread-margin.tsx";
-import { attemptMutation } from "@/viewer-mutations.ts";
-import { draftFlagOf, republishedSince, viewportAnchor } from "@/viewer-thread-sync.ts";
+import { attemptMutation } from "@/html/viewer-mutations.ts";
+import { draftFlagOf, republishedSince, viewportAnchor } from "@/html/viewer-thread-sync.ts";
 
 import { acceptFrameMessage, encodeFrameCommand } from "./html-frame-bridge.ts";
 import { DRAFT_PIN_ID, draftPinOf, openPins } from "./html-frame-pins.ts";

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { HtmlFrameComments, type HtmlFrameThread } from "@/html-frame-comments.tsx";
+import { HtmlFrameComments, type HtmlFrameThread } from "@/html/html-frame-comments.tsx";
 
 import "@/styles/globals.css";
 

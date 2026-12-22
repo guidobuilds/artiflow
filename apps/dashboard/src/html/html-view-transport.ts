@@ -10,7 +10,7 @@ import {
   type CommentList,
   type CommentThread,
 } from "../comments-api.ts";
-import type { HtmlFrameThread, HtmlFrameTransport } from "../html-frame-transport.ts";
+import type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
 import { queryKeys } from "../query/keys.ts";
 
 export type HtmlViewCommentsApi = {

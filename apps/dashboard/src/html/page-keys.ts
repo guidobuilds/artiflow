@@ -1,4 +1,4 @@
-import { editingTarget } from "../html-surface.ts";
+import { editingTarget } from "./html-surface.ts";
 
 export type PageKeyAction =
   "comment" | "reload" | "shortcuts" | "zoom-in" | "zoom-out" | "zoom-fit" | "play" | "full" | "ignore";

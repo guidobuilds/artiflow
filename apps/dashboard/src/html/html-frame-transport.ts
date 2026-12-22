@@ -1,6 +1,6 @@
 import type { ElementAnchor } from "@artiflow/domain/comment-anchors";
 
-import type { CommentThread } from "./components/comments/comment-types.ts";
+import type { CommentThread } from "../components/comments/comment-types.ts";
 
 export type HtmlFrameThread = CommentThread & { anchor?: unknown };
 
