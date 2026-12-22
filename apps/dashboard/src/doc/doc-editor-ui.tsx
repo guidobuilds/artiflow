@@ -13,7 +13,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import { renameArtifact, renameNotice, renameState } from "../artifact-api.ts";
+import { renameArtifact, renameNotice, renameState } from "../lib/artifact-api.ts";
 import { ShareWindow } from "../share/ShareModal.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
 import { ArtifactPeople } from "@/components/chrome/artifact-people.tsx";
@@ -37,7 +37,7 @@ import { queryKeys } from "@/query/keys.ts";
 import { filterSlashItems, INSERT_GROUPS, STYLE_ITEMS, type InsertItem, type InsertItemId } from "./doc-controls.ts";
 import type { BlockActionKind } from "./doc-actions.ts";
 import { TABLE_ACTION_ITEMS, type TableActionId } from "./doc-table-actions.ts";
-import { EXPORT_OFFERINGS, exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
+import { EXPORT_OFFERINGS, exportUrl, type ExportFormat } from "@/lib/viewer-tabs.ts";
 
 const DOC_EXPORT_ICONS: Record<ExportFormat, "markdown" | "doc" | "html" | "text" | "ext"> = {
   markdown: "markdown",

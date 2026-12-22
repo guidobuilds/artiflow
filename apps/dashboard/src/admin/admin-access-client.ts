@@ -1,4 +1,4 @@
-import { manageRequest } from "../auth-client.ts";
+import { manageRequest } from "../lib/auth-client.ts";
 
 export type AccessProviderName = "google" | "github";
 export type AccessProviderView = { enabled: boolean; clientId: string; credentialConfigured: boolean };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import * as client from "../apps/dashboard/src/auth-client.ts";
+import * as client from "../apps/dashboard/src/lib/auth-client.ts";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 type InvitationApi = {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import { canvasActionsOf } from "../apps/dashboard/src/canvas/canvas-actions.ts";
-import { getArtifactDetail } from "../apps/dashboard/src/editor-api.ts";
+import { getArtifactDetail } from "../apps/dashboard/src/lib/editor-api.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const realFetch = globalThis.fetch;

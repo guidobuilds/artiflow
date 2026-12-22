@@ -4,8 +4,8 @@ import {
   generationPhaseLabel,
   generationPhaseOf,
   type GenerationPhase,
-} from "../generation-presence.ts";
-import type { GenerationLiveSnapshot } from "../generation-live.ts";
+} from "../lib/generation-presence.ts";
+import type { GenerationLiveSnapshot } from "../lib/generation-live.ts";
 
 export type DocPersonCursor = { readonly nodeId: string; readonly offset: number };
 

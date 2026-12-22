@@ -1,4 +1,4 @@
-import { DEFAULT_TAB_ID } from "../viewer-tabs.ts";
+import { DEFAULT_TAB_ID } from "../lib/viewer-tabs.ts";
 
 export type UserDirectoryFilter = {
   page: number;

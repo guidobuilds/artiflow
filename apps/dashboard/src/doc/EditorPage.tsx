@@ -9,14 +9,20 @@ import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
 import { DocumentLoadingColumn } from "@/doc/document-states.tsx";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import { artifactRoleOf, getArtifactDetail, getDocument, getDocumentAtRevision, isDocDocument } from "../editor-api.ts";
+import {
+  artifactRoleOf,
+  getArtifactDetail,
+  getDocument,
+  getDocumentAtRevision,
+  isDocDocument,
+} from "../lib/editor-api.ts";
 import { DocEditorPage } from "./doc-editor-page.tsx";
-import { editorSearch } from "../route-search.ts";
-import { documentStatus } from "../artifact-status.ts";
+import { editorSearch } from "../lib/route-search.ts";
+import { documentStatus } from "../lib/artifact-status.ts";
 import { readingNavigation } from "./document-reading.ts";
 import { queryKeys } from "../query/keys.ts";
 import { useLastGood } from "../query/use-last-good.ts";
-import { DEFAULT_TAB_ID } from "../viewer-tabs.ts";
+import { DEFAULT_TAB_ID } from "../lib/viewer-tabs.ts";
 
 const REVISION_NOT_FOUND_CODE = "revision_not_found";
 

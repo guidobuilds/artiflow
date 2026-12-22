@@ -2,8 +2,8 @@ import { useState } from "react";
 
 import { exampleCatalog } from "@artiflow/domain/examples";
 import { labelFor } from "@artiflow/domain/kinds";
-import { createExampleArtifact } from "../artifact-api.ts";
-import { ownArtifactOpenHref } from "../library-access.ts";
+import { createExampleArtifact } from "../lib/artifact-api.ts";
+import { ownArtifactOpenHref } from "../lib/library-access.ts";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import {
   Dialog,

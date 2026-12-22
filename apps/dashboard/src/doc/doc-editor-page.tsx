@@ -40,17 +40,17 @@ import {
 } from "@artiflow/domain/doc-editor";
 import { mergeDocStates, type DocCollabConflict } from "@artiflow/domain/doc-collab";
 import { ARTIFACT_TITLE_LIMIT } from "@artiflow/contracts/artifacts";
-import { artifactShortcuts } from "../artifact-shortcuts.ts";
+import { artifactShortcuts } from "../lib/artifact-shortcuts.ts";
 import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import { renameArtifact } from "../artifact-api.ts";
+import { renameArtifact } from "../lib/artifact-api.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { createDocSyncClient, type DocSyncClient } from "./doc-sync-client.ts";
-import { getArtifactDetail, getDocument, isDocDocument, type Document } from "../editor-api.ts";
-import { listTabs } from "../tabs-api.ts";
-import { editorTabSearch } from "../route-search.ts";
-import { DEFAULT_TAB_ID, tabLabel } from "../viewer-tabs.ts";
+import { getArtifactDetail, getDocument, isDocDocument, type Document } from "../lib/editor-api.ts";
+import { listTabs } from "../lib/tabs-api.ts";
+import { editorTabSearch } from "../lib/route-search.ts";
+import { DEFAULT_TAB_ID, tabLabel } from "../lib/viewer-tabs.ts";
 import {
   browserPageZoomStorage,
   clampPageZoom,
@@ -59,14 +59,14 @@ import {
   PAGE_ZOOM_DEFAULT,
   readPageZoom,
   writePageZoom,
-} from "../document-page.ts";
+} from "../lib/document-page.ts";
 import { useSession } from "../query/session.ts";
 import { useOnline } from "../lib/use-online.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { publishDocTab, saveDocProtection } from "./doc-api.ts";
-import { listCommentParticipants, type CommentAuthor } from "../comments-api.ts";
+import { listCommentParticipants, type CommentAuthor } from "../lib/comments-api.ts";
 import { DocHistoryPanel } from "./doc-history-panel.tsx";
 import {
   DocLocalOutbox,
@@ -183,7 +183,7 @@ import { captureReaderScroll, restoreReaderScroll } from "./doc-reader-scroll.ts
 import { DocSyncCoordinator, type DocCoordinatorSnapshot } from "./doc-sync-coordinator.ts";
 import { DocLocalDraftStore } from "./doc-draft-storage.ts";
 import { deriveDocSyncView } from "./doc-sync-state.ts";
-import { useActiveAnnouncement, useGenerationLive } from "../components/editor/agent-presence.tsx";
+import { useActiveAnnouncement, useGenerationLive } from "../components/chrome/agent-presence.tsx";
 import { docPeoplePresenceOf, docPresenceTargetId } from "./doc-presence.ts";
 import { createDocSearchMarksPlugin, DOC_SEARCH_MARKS_KEY } from "./doc-search-marks.ts";
 import {

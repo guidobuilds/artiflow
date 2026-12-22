@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryObserver } from "@tanstack/react-query";
 
-import type { ArtifactSummary } from "../apps/dashboard/src/auth-client.ts";
+import type { ArtifactSummary } from "../apps/dashboard/src/lib/auth-client.ts";
 import { createQueryClient } from "../apps/dashboard/src/query/client.ts";
 import {
   invalidateLibrary,

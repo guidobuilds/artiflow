@@ -1,4 +1,4 @@
-import { manageRequest, type ManageResult } from "../auth-client.ts";
+import { manageRequest, type ManageResult } from "../lib/auth-client.ts";
 
 export type Version = { id: string; number: number; createdAt: string };
 export type RestoredVersion = { revisionId: string; revisionNumber: number; seq?: number };

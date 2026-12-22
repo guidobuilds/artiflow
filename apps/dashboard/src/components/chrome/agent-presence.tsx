@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
-import { GenerationLiveConnection, type LiveConnectionState, type SnapshotRead } from "../../generation-connection.ts";
-import { generationLiveUrl, parseGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../../generation-live.ts";
-import { editAnnouncementOf, type GenerationPhase } from "../../generation-presence.ts";
+import {
+  GenerationLiveConnection,
+  type LiveConnectionState,
+  type SnapshotRead,
+} from "../../lib/generation-connection.ts";
+import {
+  generationLiveUrl,
+  parseGenerationLiveSnapshot,
+  type GenerationLiveSnapshot,
+} from "../../lib/generation-live.ts";
+import { editAnnouncementOf, type GenerationPhase } from "../../lib/generation-presence.ts";
 
 const livePath = (artifactId: string) => `/api/artifacts/${encodeURIComponent(artifactId)}/generation`;
 

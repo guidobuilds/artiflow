@@ -30,7 +30,7 @@ import {
   type AdminUserList,
   type AdminUserRow,
 } from "../apps/dashboard/src/admin/admin-users-client.ts";
-import { getSession } from "../apps/dashboard/src/auth-client.ts";
+import { getSession } from "../apps/dashboard/src/lib/auth-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;

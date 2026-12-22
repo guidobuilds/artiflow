@@ -6,8 +6,8 @@ import {
   type ImportedArtifactOutcome,
   type ManualArtifactKind,
   type ManualArtifactOutcome,
-} from "../artifact-api.ts";
-import { ownArtifactOpenHref } from "../library-access.ts";
+} from "../lib/artifact-api.ts";
+import { ownArtifactOpenHref } from "../lib/library-access.ts";
 import { Button, type ButtonProps } from "@/components/ui/button.tsx";
 import { Menu, MenuItem } from "@/components/ui/menu.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";

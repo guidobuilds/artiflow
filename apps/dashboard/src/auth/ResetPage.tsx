@@ -8,7 +8,7 @@ import {
   RESET_PASSWORD_MISMATCH,
   RESET_REFUSED,
   tokenFromFragment,
-} from "../auth-client.ts";
+} from "../lib/auth-client.ts";
 import { queryKeys } from "../query/keys.ts";
 import { BareShell } from "@/components/app/app-shell.tsx";
 import { Button } from "@/components/ui/button.tsx";

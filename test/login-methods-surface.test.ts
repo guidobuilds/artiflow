@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { getCapabilities, signIn, type Capabilities } from "../apps/dashboard/src/auth-client.ts";
+import { getCapabilities, signIn, type Capabilities } from "../apps/dashboard/src/lib/auth-client.ts";
 import {
   EMERGENCY_COPY,
   EMERGENCY_REACHABLE,
@@ -11,7 +11,7 @@ import {
   METHODS_UNAVAILABLE,
   loginSurface,
 } from "../apps/dashboard/src/auth/login-methods.ts";
-import { providerLabel, providerMark } from "../apps/dashboard/src/provider-marks.ts";
+import { providerLabel, providerMark } from "../apps/dashboard/src/lib/provider-marks.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;

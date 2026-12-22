@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import { getSession, type AuthUser } from "../auth-client.ts";
+import { getSession, type AuthUser } from "../lib/auth-client.ts";
 import { queryKeys } from "./keys.ts";
 
 export const sessionQueryOptions = queryOptions({

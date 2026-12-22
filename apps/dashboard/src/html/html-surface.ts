@@ -1,6 +1,6 @@
 import { editsDocumentInApp, editsSceneInApp, presentsSlides, rendersSandboxedHtml } from "@artiflow/domain/kinds";
 
-import { canvasSearch, deckSearch, type CanvasSearchParams, type DeckSearchParams } from "../route-search.ts";
+import { canvasSearch, deckSearch, type CanvasSearchParams, type DeckSearchParams } from "../lib/route-search.ts";
 
 export type ViewHandoff =
   | { readonly to: "/canvas/$artifactId"; readonly search: CanvasSearchParams }

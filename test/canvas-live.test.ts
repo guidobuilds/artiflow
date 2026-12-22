@@ -22,13 +22,13 @@ import {
 import { nextCanvasOpening } from "../apps/dashboard/src/canvas/canvas-opening.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { moveFrame, surfaceLayout } from "../apps/dashboard/src/canvas/scene-api.ts";
-import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
+import type { GenerationLiveSnapshot } from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   agentTargetOf,
   EDIT_ANNOUNCEMENT_TTL_MS,
   generationPhaseLabel,
   generationPhaseOf,
-} from "../apps/dashboard/src/generation-presence.ts";
+} from "../apps/dashboard/src/lib/generation-presence.ts";
 import { SHARE_CANVAS_LIVE_SCRIPT } from "../apps/api/src/viewer/share-canvas-live-script.ts";
 import { canvasControllerScript } from "../apps/api/src/viewer/views/canvas-controller.ts";
 import { canvasLiveControllerScript } from "../apps/api/src/viewer/views/canvas-live-controller.ts";

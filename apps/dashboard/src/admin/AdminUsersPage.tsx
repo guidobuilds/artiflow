@@ -58,7 +58,7 @@ import {
 } from "./admin-users-client.ts";
 import { useHeldQuery } from "../query/held.ts";
 import { queryKeys } from "../query/keys.ts";
-import { FIRST_ADMIN_USERS_FILTER, adminUsersSearch } from "../route-search.ts";
+import { FIRST_ADMIN_USERS_FILTER, adminUsersSearch } from "../lib/route-search.ts";
 
 const EMAIL_NOTICE =
   "No verification is required in this version: the new address takes effect immediately and the person keeps their linked sign-in methods.";

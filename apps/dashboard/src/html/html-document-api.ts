@@ -1,4 +1,4 @@
-import { manageRequest, type ManageResult } from "../auth-client.ts";
+import { manageRequest, type ManageResult } from "../lib/auth-client.ts";
 
 export const HTML_FRAME_SANDBOX = "allow-scripts";
 

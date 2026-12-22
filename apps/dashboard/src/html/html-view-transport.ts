@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { ManageResult } from "../auth-client.ts";
+import type { ManageResult } from "../lib/auth-client.ts";
 import { commentErrorMessage } from "../components/comments/comment-errors.ts";
 import {
   createComment,
@@ -9,7 +9,7 @@ import {
   resolveComment,
   type CommentList,
   type CommentThread,
-} from "../comments-api.ts";
+} from "../lib/comments-api.ts";
 import type { HtmlFrameThread, HtmlFrameTransport } from "./html-frame-transport.ts";
 import { queryKeys } from "../query/keys.ts";
 

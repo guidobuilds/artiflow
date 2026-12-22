@@ -1,6 +1,6 @@
 import type { ControlState } from "@artiflow/domain/artifact-controls";
 
-import { pageZoomLabel, zoomStepBlockedReason } from "../../document-page.ts";
+import { pageZoomLabel, zoomStepBlockedReason } from "../../lib/document-page.ts";
 
 import { visibleBarItems, type BarItem } from "./action-bar-items.ts";
 

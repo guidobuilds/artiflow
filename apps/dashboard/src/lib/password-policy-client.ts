@@ -2,7 +2,7 @@ import {
   PUBLIC_POLICY_PATH,
   parsePublicPasswordPolicy,
   type PublicPasswordPolicy,
-} from "./admin/admin-password-policy-client.ts";
+} from "../admin/admin-password-policy-client.ts";
 import { manageRequest } from "./auth-client.ts";
 
 export type PasswordPolicyRead = { ok: true; value: PublicPasswordPolicy } | { ok: false; error: string };

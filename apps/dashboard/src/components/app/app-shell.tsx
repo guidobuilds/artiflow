@@ -1,8 +1,8 @@
 import { useEffect, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 
-import ConnectDialog, { onOpenConnect, openConnect } from "../../ConnectDialog.tsx";
+import ConnectDialog, { onOpenConnect, openConnect } from "./ConnectDialog.tsx";
 import { useSession } from "../../query/session.ts";
-import { type LibraryFilter } from "../../route-search.ts";
+import { type LibraryFilter } from "../../lib/route-search.ts";
 import { AccountMenu } from "@/components/app/account-menu.tsx";
 import { NotificationsMenu } from "@/components/app/notifications-menu.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";

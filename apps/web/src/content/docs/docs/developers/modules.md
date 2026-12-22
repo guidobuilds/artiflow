@@ -90,15 +90,24 @@ read on its side.
 design canvas, the deck presentation, the HTML page surface, sharing dialogs, account screens and the
 admin screens. It talks to the API over `fetch` and keeps server state in TanStack Query.
 
-| Part        | Path                                                                                                                        | Responsibility                                                                                                                              |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shells      | `apps/dashboard/src/components/app/app-shell.tsx`                                                                           | The library navigation, account menu and responsive frame used by the signed-in screens.                                                    |
-| Router      | `apps/dashboard/src/router.tsx`                                                                                             | Routes `/`, `/library`, `/edit/$artifactId`, `/canvas/$artifactId`, `/deck/$artifactId`, `/view/$artifactId` and the account/admin screens. |
-| Editor      | `apps/dashboard/src/doc/EditorPage.tsx`, `apps/dashboard/src/doc/`                                                          | Docs editor: structured blocks, tables, review modes, floating outline and docks, table of contents settings, history and comments.         |
-| Canvas      | `apps/dashboard/src/canvas/`                                                                                                | Scene canvas, artboard previews, interior edits, autosave, reconnect handling and design system panel.                                      |
-| Deck        | `apps/dashboard/src/deck/DeckPage.tsx`                                                                                      | Read-only slide presentation from the published scene.                                                                                      |
-| HTML view   | `apps/dashboard/src/html/HtmlViewPage.tsx`                                                                                  | Sandboxed `srcdoc` frame, comments bridge, Play mode and revision chrome.                                                                   |
-| API clients | `apps/dashboard/src/auth-client.ts`, `artifact-api.ts`, `editor-api.ts`, `canvas/scene-api.ts`, `html/html-document-api.ts` | Typed `manageRequest` calls to the API, each with its own response parser.                                                                  |
+| Part        | Path                                                                                                                                    | Responsibility                                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shells      | `apps/dashboard/src/components/app/app-shell.tsx`                                                                                       | The library navigation, account menu and responsive frame used by the signed-in screens.                                                    |
+| Router      | `apps/dashboard/src/router.tsx`                                                                                                         | Routes `/`, `/library`, `/edit/$artifactId`, `/canvas/$artifactId`, `/deck/$artifactId`, `/view/$artifactId` and the account/admin screens. |
+| Editor      | `apps/dashboard/src/doc/EditorPage.tsx`, `apps/dashboard/src/doc/`                                                                      | Docs editor: structured blocks, tables, review modes, floating outline and docks, table of contents settings, history and comments.         |
+| Canvas      | `apps/dashboard/src/canvas/`                                                                                                            | Scene canvas, artboard previews, interior edits, autosave, reconnect handling and design system panel.                                      |
+| Deck        | `apps/dashboard/src/deck/DeckPage.tsx`                                                                                                  | Read-only slide presentation from the published scene.                                                                                      |
+| HTML view   | `apps/dashboard/src/html/HtmlViewPage.tsx`                                                                                              | Sandboxed `srcdoc` frame, comments bridge, Play mode and revision chrome.                                                                   |
+| API clients | `apps/dashboard/src/lib/auth-client.ts`, `lib/artifact-api.ts`, `lib/editor-api.ts`, `canvas/scene-api.ts`, `html/html-document-api.ts` | Typed `manageRequest` calls to the API, each with its own response parser.                                                                  |
+
+Each surface has a folder in `apps/dashboard/src/`: `admin/`, `auth/`, `account/`, `library/`, `share/`,
+`html/`, `doc/`, `canvas/` and `deck/`. A surface may use a screen or a component of another one: the
+library opens the share window, and a deck draws its slides with the canvas. What belongs to no surface is
+apart: `components/` for interface pieces, `query/` for server state, `lib/` for API clients and small
+helpers, `access/` for the screens that decide who may open an artifact and `revisions/` for version
+history. The root keeps the entries,
+`main.tsx`, `router.tsx`, `viewer-comments.tsx` and `retouche.tsx`: the API and Vite load the last two by
+their path.
 
 The boundary example is `apps/dashboard/src/canvas/scene-autosave.ts`: it imports `canonicalScene`
 from `@artiflow/domain/scene`, so the browser and the server serialize a scene with the same pure
@@ -258,9 +267,9 @@ skills:build` writes the OpenCode copies under `plugins/opencode/skills/`; `bun 
 
 Put a new file in the folder of the concept it belongs to, not next to the file that happens to call it.
 
-- **Dashboard:** the folder of its surface, such as `apps/dashboard/src/canvas/`,
-  `apps/dashboard/src/doc/` or `apps/dashboard/src/html/`. Do not add files to the root of
-  `apps/dashboard/src/`.
+- **Dashboard:** the folder of its surface in `apps/dashboard/src/`, listed under "apps/dashboard" above.
+  When a second surface needs it, move it to `components/`, `query/` or `lib/`. Do not add files to the
+  root.
 - **API:** HTTP translation in `apps/api/src/routes/`, the operation in `apps/api/src/application/`, and
   queries or drivers in `apps/api/src/adapters/`.
 - **Domain:** the folder of the concept in `packages/domain/src/`, listed under "packages/domain" above.

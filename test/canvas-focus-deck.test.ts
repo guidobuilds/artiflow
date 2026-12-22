@@ -6,7 +6,7 @@ import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
 
 import { sceneHandoffOf } from "../apps/dashboard/src/canvas/scene-surface.ts";
 import { deckFrameFallsBack, deckSlideOf, deckStepOf } from "../apps/dashboard/src/deck/deck-slides.ts";
-import { openSurfaceHref, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
+import { openSurfaceHref, ownArtifactOpenHref } from "../apps/dashboard/src/lib/library-access.ts";
 import {
   canvasRouteOf,
   canvasSearch,
@@ -14,7 +14,7 @@ import {
   parseCanvasSearch,
   parseDeckSearch,
   presentMigrationOf,
-} from "../apps/dashboard/src/route-search.ts";
+} from "../apps/dashboard/src/lib/route-search.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { SessionRows } from "@/account/session-rows.tsx";
-import { signOut } from "../auth-client.ts";
+import { signOut } from "../lib/auth-client.ts";
 import { useHeldQuery } from "../query/held.ts";
 import { queryKeys } from "../query/keys.ts";
 import { useSession } from "../query/session.ts";

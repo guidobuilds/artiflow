@@ -6,8 +6,15 @@ import type { DocIndexConfig, DocState } from "@artiflow/domain/doc";
 import { docOutline, searchDoc, type DocOutlineEntry, type DocSearchMatch } from "@artiflow/domain/doc-navigation";
 
 import { queryKeys } from "@/query/keys.ts";
-import { editorTabSearch } from "@/route-search.ts";
-import { DEFAULT_TAB_ID, canDeleteTab, newTabId, orderAfterMove, tabLabel, type DocumentTab } from "@/viewer-tabs.ts";
+import { editorTabSearch } from "@/lib/route-search.ts";
+import {
+  DEFAULT_TAB_ID,
+  canDeleteTab,
+  newTabId,
+  orderAfterMove,
+  tabLabel,
+  type DocumentTab,
+} from "@/lib/viewer-tabs.ts";
 import {
   createTab,
   deleteTab,
@@ -18,7 +25,7 @@ import {
   renameTab,
   reorderTabs,
   tabMessage,
-} from "@/tabs-api.ts";
+} from "@/lib/tabs-api.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";

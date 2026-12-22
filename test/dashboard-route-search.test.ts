@@ -20,7 +20,7 @@ import {
   parseLibrarySearch,
   parseViewSearch,
   viewSearch,
-} from "../apps/dashboard/src/route-search.ts";
+} from "../apps/dashboard/src/lib/route-search.ts";
 
 const SRC = "../apps/dashboard/src";
 const ROUTER = `${SRC}/router.tsx`;

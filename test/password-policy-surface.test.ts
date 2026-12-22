@@ -7,13 +7,13 @@ import {
   completePasswordReset,
   INVITE_PASSWORD,
   RESET_PASSWORD,
-} from "../apps/dashboard/src/auth-client.ts";
+} from "../apps/dashboard/src/lib/auth-client.ts";
 import { parsePublicPasswordPolicy } from "../apps/dashboard/src/admin/admin-password-policy-client.ts";
 import {
   PASSWORD_POLICY_UNAVAILABLE,
   passwordPolicyStatements,
   readPasswordPolicyInForce,
-} from "../apps/dashboard/src/password-policy-client.ts";
+} from "../apps/dashboard/src/lib/password-policy-client.ts";
 
 type Call = { url: string; init: RequestInit };
 
@@ -49,7 +49,7 @@ const REGISTER = "../apps/dashboard/src/auth/RegisterPage.tsx";
 const RESET = "../apps/dashboard/src/auth/ResetPage.tsx";
 const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
 const NOTICE = "../apps/dashboard/src/components/ui/password-policy-notice.tsx";
-const POLICY_CLIENT = "../apps/dashboard/src/password-policy-client.ts";
+const POLICY_CLIENT = "../apps/dashboard/src/lib/password-policy-client.ts";
 
 const TOKEN = "AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHHIIIIJJJJKKK";
 const MIN_LENGTH = "The password must be at least 14 characters.";

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { passwordPolicyStatements, readPasswordPolicyInForce } from "../../password-policy-client.ts";
+import { passwordPolicyStatements, readPasswordPolicyInForce } from "../../lib/password-policy-client.ts";
 import { queryKeys } from "../../query/keys.ts";
 
 export type PasswordPolicyReading =

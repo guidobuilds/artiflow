@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import * as client from "../apps/dashboard/src/auth-client.ts";
+import * as client from "../apps/dashboard/src/lib/auth-client.ts";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 type ResetApi = {
@@ -204,7 +204,7 @@ test("the chosen password is never stored, logged or returned", async () => {
     console.debug = saved.debug;
   }
 
-  const source = readFileSync(new URL("../apps/dashboard/src/auth-client.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../apps/dashboard/src/lib/auth-client.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /localStorage|sessionStorage|document\.cookie/);
   assert.doesNotMatch(source, /console\./);
 });

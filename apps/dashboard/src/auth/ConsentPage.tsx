@@ -9,7 +9,7 @@ import {
   signOut,
   submitConsent,
   type PublicClient,
-} from "../auth-client.ts";
+} from "../lib/auth-client.ts";
 import { queryKeys } from "../query/keys.ts";
 import { loginHref } from "./route-guards.ts";
 import { useSessionUser } from "../query/session.ts";

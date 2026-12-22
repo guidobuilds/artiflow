@@ -25,7 +25,7 @@ import EditorPage from "./doc/EditorPage.tsx";
 import LibraryPage from "./library/LibraryPage.tsx";
 import HtmlViewPage from "./html/HtmlViewPage.tsx";
 import LoginPage from "./auth/LoginPage.tsx";
-import NotFoundPage from "./NotFoundPage.tsx";
+import NotFoundPage from "./components/app/NotFoundPage.tsx";
 import RegisterPage from "./auth/RegisterPage.tsx";
 import ResetPage from "./auth/ResetPage.tsx";
 import { queryClient } from "./query/client.ts";
@@ -44,7 +44,7 @@ import {
   type EditorSearchParams,
   type LibrarySearchParams,
   type ViewSearchParams,
-} from "./route-search.ts";
+} from "./lib/route-search.ts";
 import { ArtifactAccessGate } from "./access/access-gate.tsx";
 import { prefetchDeck, prefetchDocument, prefetchScene } from "./access/artifact-loaders.ts";
 

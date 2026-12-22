@@ -37,9 +37,9 @@ const exportedPolicy = (
 };
 
 test("a comment delete sends the JSON content type its route demands", () => {
-  const api = read("../apps/dashboard/src/comments-api.ts");
+  const api = read("../apps/dashboard/src/lib/comments-api.ts");
   assert.match(api, /manageRequest\(`\$\{path\(id\)\}\/\$\{encodeURIComponent\(commentId\)\}`, "DELETE", confirmed\)/);
-  const client = read("../apps/dashboard/src/auth-client.ts");
+  const client = read("../apps/dashboard/src/lib/auth-client.ts");
   assert.match(
     client,
     /headers: \{ "content-type": "application\/json"/,
@@ -392,7 +392,7 @@ test("the public viewer only reads comments while the link option is on", () => 
 
 test("the share dialog offers the show-comments option and persists it with the link patch", () => {
   const modal = read("../apps/dashboard/src/share/ShareModal.tsx");
-  const client = read("../apps/dashboard/src/auth-client.ts");
+  const client = read("../apps/dashboard/src/lib/auth-client.ts");
   assert.match(modal, /Show comments/);
   assert.match(modal, /checked=\{activeLink\.showComments\}/);
   assert.match(modal, /setLinkShowComments\(artifactId, activeLink\.id, showComments\)/);

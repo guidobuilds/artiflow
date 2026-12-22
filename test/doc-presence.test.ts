@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
+import type { GenerationLiveSnapshot } from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   docMcpSessionPresenceOf,
   docPeoplePresenceOf,

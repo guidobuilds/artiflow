@@ -2,7 +2,13 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import AuthScreen from "./AuthScreen.tsx";
-import { completeInvitation, INVITE_REFUSED, previewInvitation, signIn, tokenFromFragment } from "../auth-client.ts";
+import {
+  completeInvitation,
+  INVITE_REFUSED,
+  previewInvitation,
+  signIn,
+  tokenFromFragment,
+} from "../lib/auth-client.ts";
 import { queryKeys } from "../query/keys.ts";
 import { Logo } from "@/components/ui/logo.tsx";
 import { usePasswordPolicyReading } from "@/components/ui/password-policy-notice.tsx";

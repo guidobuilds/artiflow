@@ -8,7 +8,7 @@ import {
   ssoSignIn,
   SSO_PROVIDER_ID,
   type Capabilities,
-} from "../apps/dashboard/src/auth-client.ts";
+} from "../apps/dashboard/src/lib/auth-client.ts";
 import {
   EMERGENCY_COPY,
   EMERGENCY_TITLE,

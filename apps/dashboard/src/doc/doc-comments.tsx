@@ -19,10 +19,14 @@ import {
   type CommentAuthor,
   type CommentEntry,
   type CommentThread,
-} from "../comments-api.ts";
+} from "../lib/comments-api.ts";
 import { commentErrorMessage } from "@/components/comments/comment-errors.ts";
 import { useArtifactComments } from "@/components/comments/use-artifact-comments.ts";
-import { readCommentsVisible, writeCommentsVisible, browserCommentStorage } from "@/comment-visibility.ts";
+import {
+  readCommentsVisible,
+  writeCommentsVisible,
+  browserCommentStorage,
+} from "@/components/comments/comment-visibility.ts";
 import {
   docAnchorAtSelection,
   docAnchorTargetLabel,
