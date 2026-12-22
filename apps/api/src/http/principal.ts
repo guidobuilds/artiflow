@@ -1,4 +1,4 @@
-import type { McpClaims } from "@artiflow/mcp-server/claims";
+import type { TokenClaims } from "../identity/token-claims.ts";
 
 export type Principal = { userId: string; scopes: string[] };
 
@@ -27,6 +27,6 @@ export function readPrincipal(headers: Headers): Principal | null {
   }
 }
 
-export function principalFromClaims(claims: McpClaims): Principal | null {
+export function principalFromClaims(claims: TokenClaims): Principal | null {
   return claims.userId === null ? null : { userId: claims.userId, scopes: claims.scopes };
 }

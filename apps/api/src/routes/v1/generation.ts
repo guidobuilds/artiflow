@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 
-import { generationStartInputSchema, generationUpdateInputSchema } from "@artiflow/mcp-server/generation-tools";
+import { generationStartInputSchema, generationUpdateInputSchema } from "@artiflow/contracts/generation";
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";

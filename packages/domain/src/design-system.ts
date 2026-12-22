@@ -1,4 +1,10 @@
 import {
+  DESIGN_MAX_COMPONENTS,
+  DESIGN_MAX_COMPONENT_ENTRIES,
+  DESIGN_MAX_NAME,
+  DESIGN_MAX_TOKENS,
+} from "@artiflow/contracts/scene-vocabulary";
+import {
   DESIGN_MAX_ID_LENGTH,
   elementKeyOf,
   isDesignId,
@@ -37,10 +43,7 @@ import type {
   SceneRefusalDetail,
 } from "./scene.ts";
 
-export const DESIGN_MAX_TOKENS = 60;
-export const DESIGN_MAX_COMPONENTS = 24;
-export const DESIGN_MAX_COMPONENT_ENTRIES = 20;
-export const DESIGN_MAX_NAME = 80;
+export { DESIGN_MAX_COMPONENTS, DESIGN_MAX_COMPONENT_ENTRIES, DESIGN_MAX_NAME, DESIGN_MAX_TOKENS };
 
 export const DESIGN_SYSTEM_KEYS = ["tokens", "components"] as const;
 export const DESIGN_TOKEN_KEYS = ["id", "kind", "name", "value"] as const;

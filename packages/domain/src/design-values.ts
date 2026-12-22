@@ -1,5 +1,8 @@
+import { DESIGN_TOKEN_KINDS } from "@artiflow/contracts/scene-vocabulary";
 import { MAX_SELECTION_HINT, MAX_SELECTION_SELECTOR } from "./html-bridge.ts";
 import type { TextAlign } from "./scene.ts";
+
+export { DESIGN_TOKEN_KINDS };
 
 export const SCENE_MAX_OVERRIDE_TEXT = 400;
 export const SCENE_OVERRIDE_SPACING_MAX = 96;
@@ -7,7 +10,6 @@ export const SCENE_OVERRIDE_FONT_SIZE_MIN = 6;
 export const SCENE_OVERRIDE_FONT_SIZE_MAX = 200;
 export const SCENE_OVERRIDE_COLOR_MAX = 32;
 
-export const DESIGN_TOKEN_KINDS = ["color", "font-size", "spacing"] as const;
 export type DesignTokenKind = (typeof DESIGN_TOKEN_KINDS)[number];
 
 export type StyleTokenRef = { readonly token: string };

@@ -1,3 +1,5 @@
+import { REFUSAL_TOPIC_PREFIX, refusalTopicId, type RefusalCode } from "@artiflow/contracts/refusals";
+
 import {
   ARTBOARD_RECOVERY_STEP,
   REPLAY_RECOVERY_STEP,
@@ -7,9 +9,9 @@ import {
   UNKNOWN_BLOCK_RECOVERY_STEP,
 } from "./recovery.ts";
 
-export type RefusalGuide = { code: string; meaning: string; when: string; fix: string };
+export { REFUSAL_TOPIC_PREFIX, refusalTopicId };
 
-export const REFUSAL_TOPIC_PREFIX = "refusal.";
+export type RefusalGuide = { code: RefusalCode; meaning: string; when: string; fix: string };
 
 export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   {
@@ -603,14 +605,12 @@ export const REFUSAL_GUIDES: readonly RefusalGuide[] = [
   },
 ];
 
-const GUIDES_BY_CODE = new Map(REFUSAL_GUIDES.map((guide) => [guide.code, guide]));
+const GUIDES_BY_CODE: ReadonlyMap<string, RefusalGuide> = new Map(REFUSAL_GUIDES.map((guide) => [guide.code, guide]));
 
 export const REFUSAL_GUIDE_SUFFIX =
   "A refusal changes nothing else, so fix what this names and resend the whole corrected call, never unchanged and never blind.";
 
 export const refusalGuide = (code: string): RefusalGuide | undefined => GUIDES_BY_CODE.get(code);
-
-export const refusalTopicId = (code: string): string => REFUSAL_TOPIC_PREFIX + code;
 
 export const refusalTopicBody = (guide: RefusalGuide): string =>
   [

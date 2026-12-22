@@ -1,11 +1,10 @@
+import { INTERIOR_INSERT_KINDS, INTERIOR_INSERT_POSITIONS } from "@artiflow/contracts/scene-vocabulary";
 import { INTERIOR_EDIT_DIGEST_SOURCE, INTERIOR_EDIT_PATH_SOURCE } from "./interior-edit.ts";
 import { INTERIOR_CHANNEL, INTERIOR_VERSION, interiorPathOf, type InteriorRole } from "./interior-protocol.ts";
 
-export const INTERIOR_INSERT_KINDS = ["text", "stack", "grid", "rect", "link"] as const;
+export { INTERIOR_INSERT_KINDS, INTERIOR_INSERT_POSITIONS };
 
 export type InteriorInsertKind = (typeof INTERIOR_INSERT_KINDS)[number];
-
-export const INTERIOR_INSERT_POSITIONS = ["before", "after", "into"] as const;
 
 export const INTERIOR_STRUCTURE_OPS = ["duplicate", "remove"] as const;
 

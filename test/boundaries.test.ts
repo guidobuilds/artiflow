@@ -285,8 +285,38 @@ test("check-boundaries rejects SQL in a route and allows the schema constants", 
   assert.match(output, /9 forbidden import\(s\)/);
 });
 
+test("check-boundaries keeps MCP out of the API modules that HTTP shares", async () => {
+  const { status, output } = await checkFixture({
+    "packages/mcp-server/src/doc-tools.ts": "export type Handler = object;\n",
+    "apps/api/src/mcp/backend.ts":
+      'import type { Handler } from "@artiflow/mcp-server/doc-tools";\nexport type B = Handler;\n',
+    "apps/api/src/app.ts":
+      'import type { Handler } from "@artiflow/mcp-server/doc-tools";\nimport "./mcp/backend.ts";\n',
+    "apps/api/src/routes/v1/doc.ts": 'import type { Handler } from "@artiflow/mcp-server/doc-tools";\n',
+    "apps/api/src/application/doc.ts": 'export type { Handler } from "@artiflow/mcp-server/doc-tools";\n',
+    "apps/api/src/http/principal.ts": 'import type { B } from "../mcp/backend.ts";\n',
+  });
+  assert.equal(status, 1, output);
+  for (const file of ["routes/v1/doc", "application/doc", "http/principal"])
+    assert.match(output, new RegExp(`${file}\\.ts:1: .*only apps/api/src/app\\.ts and apps/api/src/mcp may import`));
+  assert.match(output, /3 forbidden import\(s\)/);
+});
+
 const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {
   "routes-as-library": ["scripts/generate-openapi.ts -> apps/api/src/routes/v1/openapi.ts"],
+  "mcp-outside-mcp": [
+    "apps/api/src/application/documents/doc-history.ts -> packages/mcp-server",
+    "apps/api/src/application/documents/doc-suggestions.ts -> packages/mcp-server",
+    "apps/api/src/application/documents/doc-tool-transport.ts -> packages/mcp-server",
+    "apps/api/src/application/generation/doc-delivery.ts -> packages/mcp-server",
+    "apps/api/src/application/generation/service.ts -> packages/mcp-server",
+    "apps/api/src/routes/doc-suggestions.ts -> packages/mcp-server",
+    "apps/api/src/routes/editing.ts -> packages/mcp-server",
+    "apps/api/src/routes/v1/doc.ts -> packages/mcp-server",
+    "apps/api/src/routes/v1/links.ts -> packages/mcp-server",
+    "apps/api/src/routes/v1/scene.ts -> packages/mcp-server",
+    "apps/api/src/routes/v1/generation.ts -> apps/api/src/mcp/backend.ts",
+  ],
   "sql-in-routes": [],
 };
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { McpClaims } from "@artiflow/mcp-server/claims";
+import type { TokenClaims } from "./token-claims.ts";
 import {
   deriveDocAuthorKind,
   docAuthorLabel,
@@ -169,7 +169,7 @@ export const derivePluginDocActor = (input: {
 }): DocIdentityResult => deriveDocActor({ ...input, channel: "plugin" });
 
 export const deriveMcpDocActor = (input: {
-  claims: McpClaims;
+  claims: TokenClaims;
   sessionId?: string;
   incarnation?: string;
 }): DocIdentityResult => {
