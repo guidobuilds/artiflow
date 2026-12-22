@@ -123,12 +123,17 @@ test("a recipient page renders the Download menu only when the delivery allows d
 test("the Docs editor offers Publish and the share dialog wires named versions and snapshots", () => {
   const header = source("../apps/dashboard/src/doc/doc-header.tsx");
   const page = docEditorSource();
-  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
+  const content = source("../apps/dashboard/src/share/shareable-content.ts");
+  const newDelivery = source("../apps/dashboard/src/share/new-delivery.ts");
+  const deliveryEdit = source("../apps/dashboard/src/share/delivery-edit.ts");
+  const confirmations = source("../apps/dashboard/src/share/link-confirmations.ts");
   assert.match(header, /label="Publish"/);
   assert.match(page, /publishDocTab\(artifactId, tabId\)/);
   assert.match(page, /Published version \$\{result\.revisionNumber\}\./);
-  assert.match(share, /docPinOptionsOf\(docHistoryEntries, dayOf\)/);
-  assert.match(share, /snapshotDocPinnedVersion\(artifactId/);
-  assert.match(share, /docVersion/);
-  assert.match(share, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
+  assert.match(content, /docPinOptionsOf\(docHistoryEntries, dayOf\)/);
+  assert.match(newDelivery, /snapshotDocPinnedVersion\(artifactId/);
+  assert.match(deliveryEdit, /snapshotDocPinnedVersion\(artifactId/);
+  assert.match(newDelivery, /docVersion/);
+  assert.match(newDelivery, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
+  assert.match(confirmations, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
 });
