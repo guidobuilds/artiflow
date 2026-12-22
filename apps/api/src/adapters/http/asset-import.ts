@@ -1,8 +1,8 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
-import { MAX_ASSET_BYTES } from "../adapters/postgres/db/artifact-schema.ts";
-import { isRasterType } from "../adapters/postgres/asset-store.ts";
+import { MAX_ASSET_BYTES } from "../postgres/db/artifact-schema.ts";
+import { isRasterType } from "../postgres/asset-store.ts";
 
 const MAX_URL_LENGTH = 2_048;
 const MAX_REDIRECTS = 3;

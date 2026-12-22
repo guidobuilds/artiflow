@@ -19,7 +19,7 @@ import type {
 } from "@artiflow/mcp-server/doc-tools";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
-import { deliverableAsset } from "../routes/assets.ts";
+import { deliverableAsset } from "../adapters/postgres/asset-access.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 

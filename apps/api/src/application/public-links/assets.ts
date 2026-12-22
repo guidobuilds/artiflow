@@ -22,24 +22,6 @@ export const docAssetDigests = (doc: DocState): ReadonlySet<string> => {
   return used;
 };
 
-export const sceneAssetDigestsOf = (scene: Scene | SceneV2, artifactId: string): ReadonlySet<string> => {
-  const used = new Set<string>();
-  for (const frame of scene.frames) {
-    const frameAny = frame as { nodes?: unknown[]; html?: unknown };
-    if (Array.isArray(frameAny.nodes)) {
-      for (const node of frameAny.nodes) {
-        if (isRecord(node) && node.type === "image" && typeof node.assetId === "string") used.add(node.assetId);
-      }
-    }
-    if (typeof frameAny.html === "string")
-      for (const digest of assetIdsInPublicText(frameAny.html, artifactId)) used.add(digest);
-  }
-  for (const node of scene.nodes ?? []) {
-    if (isRecord(node) && node.type === "image" && typeof node.assetId === "string") used.add(node.assetId);
-  }
-  return used;
-};
-
 export const decodeSceneBytes = (bytes: Uint8Array): Scene | SceneV2 | null => {
   const parsed = readScene(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes));
   return parsed.ok ? parsed.value : null;

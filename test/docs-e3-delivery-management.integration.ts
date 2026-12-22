@@ -15,7 +15,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
-import { createPreviewAssetToken } from "../apps/api/src/routes/preview-token.ts";
+import { createPreviewAssetToken } from "../apps/api/src/application/public-links/preview-token.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createTabsApp } from "../apps/api/src/routes/tabs.ts";
 import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";

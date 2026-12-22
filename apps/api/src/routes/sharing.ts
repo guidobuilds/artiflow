@@ -39,7 +39,8 @@ import {
 } from "@artiflow/domain/doc-export";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
-import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
+import { artifactAsset } from "../adapters/postgres/asset-access.ts";
+import { collectPublicAssetDigests } from "../application/public-links/asset-digests.ts";
 import { editsDocumentInApp, isArtifactKind, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
 import {
   readPublicLinkRow,
@@ -79,7 +80,7 @@ import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../appl
 import { announceShareAccessChanged } from "../collab/share-changes.ts";
 import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
-import { createPreviewAssetToken } from "./preview-token.ts";
+import { createPreviewAssetToken } from "../application/public-links/preview-token.ts";
 import {
   DEFAULT_SHARE_ROLE,
   isShareRole,

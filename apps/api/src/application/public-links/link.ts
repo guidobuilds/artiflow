@@ -129,3 +129,14 @@ export function selectPublicTab(link: NormalizedLink, raw: unknown): PublicTabSe
 export function tabAllowedByLink(link: NormalizedLink, tabId: string): boolean {
   return link.allowedTabs.includes(tabId);
 }
+
+export const publicLinkSignature = (link: NormalizedLink): string =>
+  JSON.stringify({
+    state: link.state,
+    artifactId: link.artifactId,
+    tabs: link.allowedTabs,
+    pinned: link.pinned,
+    pinnedRevisions: link.pinnedRevisions,
+    downloads: link.downloads,
+    showGeneration: link.showGeneration,
+  });
