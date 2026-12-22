@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { loginReturnHref, safeInternalPath } from "@artiflow/domain/artifact-access";
-import { sessionQueryOptions } from "./query/session.ts";
+import { sessionQueryOptions } from "../query/session.ts";
 
 export const LOGIN_PATH = "/login";
 

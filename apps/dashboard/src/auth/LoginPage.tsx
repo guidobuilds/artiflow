@@ -11,9 +11,9 @@ import {
   signInWithOAuthQuery,
   ssoSignIn,
   type Continuation,
-} from "./auth-client.ts";
+} from "../auth-client.ts";
 import AuthScreen, { ConnectionPanel, EmergencyPanel } from "./AuthScreen.tsx";
-import { queryKeys } from "./query/keys.ts";
+import { queryKeys } from "../query/keys.ts";
 import { BareShell } from "@/components/app/app-shell.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";

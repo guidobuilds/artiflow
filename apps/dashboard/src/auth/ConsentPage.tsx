@@ -9,10 +9,10 @@ import {
   signOut,
   submitConsent,
   type PublicClient,
-} from "./auth-client.ts";
-import { queryKeys } from "./query/keys.ts";
+} from "../auth-client.ts";
+import { queryKeys } from "../query/keys.ts";
 import { loginHref } from "./route-guards.ts";
-import { useSessionUser } from "./query/session.ts";
+import { useSessionUser } from "../query/session.ts";
 import { BareShell } from "@/components/app/app-shell.tsx";
 import { AgentLogo, type AgentMarkName } from "@/components/ui/agent-logo.tsx";
 import { UserAvatar } from "@/components/ui/avatar.tsx";

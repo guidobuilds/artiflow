@@ -5,7 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 import { safeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
 import { queryKeys } from "../apps/dashboard/src/query/keys.ts";
-import { continuationOf, loginHref, loginTarget, signedOutRedirect } from "../apps/dashboard/src/route-guards.ts";
+import { continuationOf, loginHref, loginTarget, signedOutRedirect } from "../apps/dashboard/src/auth/route-guards.ts";
 
 const SRC = "../apps/dashboard/src";
 const ROUTER = `${SRC}/router.tsx`;
@@ -157,7 +157,7 @@ test("the shell and the screens no longer redirect on their own", () => {
 
 test("consent still bounces a visitor the request needs signed in", () => {
   assert.match(
-    read(`${SRC}/ConsentPage.tsx`),
+    read(`${SRC}/auth/ConsentPage.tsx`),
     /window\.location\.replace\(loginHref\(window\.location\.pathname, window\.location\.search\)\)/,
   );
 });

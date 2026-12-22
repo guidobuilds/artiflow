@@ -20,13 +20,13 @@ import {
   SSO_TENANT_MISMATCH,
   SSO_UNKNOWN_ACCOUNT,
   ssoFailure,
-} from "../apps/dashboard/src/login-methods.ts";
+} from "../apps/dashboard/src/auth/login-methods.ts";
 import { SSO_CONNECTION_PROVIDER_ID, ssoPinnedTenant } from "../apps/api/src/settings/sso-connection.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
-const SCREEN = "../apps/dashboard/src/AuthScreen.tsx";
-const CONTINUATION = "../apps/dashboard/src/LoginPage.tsx";
+const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
+const CONTINUATION = "../apps/dashboard/src/auth/LoginPage.tsx";
 
 function useFetch(reply: (call: Call, index: number) => Response): Call[] {
   const calls: Call[] = [];
@@ -87,7 +87,7 @@ test("the connection is one action labelled with its display name, asking for no
   assert.doesNotMatch(panel, /<Input|type="email"|auth-email/, "the connection asks for no email first");
   assert.match(screen, /const connectionSignIn = async \(\)[\s\S]*ssoSignIn\(/, "the action starts the flow");
 
-  for (const path of [SCREEN, CONTINUATION, "../apps/dashboard/src/login-methods.ts"]) {
+  for (const path of [SCREEN, CONTINUATION, "../apps/dashboard/src/auth/login-methods.ts"]) {
     assert.doesNotMatch(read(path), /not available yet in this build/, `${path} no longer disclaims the sign-in`);
   }
 });

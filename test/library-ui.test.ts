@@ -52,14 +52,14 @@ test("SPA 404 shows the safely rendered requested path in a terminal sample", ()
   const css = source("../apps/dashboard/src/styles/globals.css");
   assert.match(css, /\.caret\s*\{/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
-  const guards = source("../apps/dashboard/src/route-guards.ts");
+  const guards = source("../apps/dashboard/src/auth/route-guards.ts");
   assert.match(guards, /export function loginTarget\(/);
   assert.match(source("../apps/dashboard/src/router.tsx"), /beforeLoad: requireSession/);
 });
 
 test("authorization states remain perceivable without decorative status tags", () => {
-  const login = source("../apps/dashboard/src/LoginPage.tsx");
-  const consent = source("../apps/dashboard/src/ConsentPage.tsx");
+  const login = source("../apps/dashboard/src/auth/LoginPage.tsx");
+  const consent = source("../apps/dashboard/src/auth/ConsentPage.tsx");
   for (const page of [login, consent]) {
     assert.doesNotMatch(page, /<Tag\b/);
     assert.match(page, /aria-busy=/);
@@ -72,7 +72,7 @@ test("authorization states remain perceivable without decorative status tags", (
 });
 
 test("ordinary authorization links use neutral underlined styling", () => {
-  for (const path of ["LibraryPage.tsx", "LoginPage.tsx", "ConsentPage.tsx"]) {
+  for (const path of ["LibraryPage.tsx", "auth/LoginPage.tsx", "auth/ConsentPage.tsx"]) {
     const links = source(`../apps/dashboard/src/${path}`).match(/<a\s[^>]*>/g) ?? [];
     for (const link of links) {
       assert.doesNotMatch(link, /accent/);
@@ -113,15 +113,18 @@ test("library and sign-in omit development copy while polling remains wired", ()
   assert.match(library, /invalidateLibrary\(/);
   assert.match(source("../apps/dashboard/src/query/library.ts"), /refetchInterval: LIBRARY_POLL_MS/);
   assert.match(source("../apps/dashboard/src/query/library.ts"), /refetchIntervalInBackground: true/);
-  assert.doesNotMatch(source("../apps/dashboard/src/LoginPage.tsx"), /local account|127\.0\.0\.1|No email is sent/);
+  assert.doesNotMatch(
+    source("../apps/dashboard/src/auth/LoginPage.tsx"),
+    /local account|127\.0\.0\.1|No email is sent/,
+  );
   const html = source("../apps/dashboard/index.html");
   assert.match(html, /<title>Artiflow<\/title>/);
   assert.doesNotMatch(html, /name="description"/);
 });
 
 test("authorization section labels use sentence case and preserve technical acronyms", () => {
-  assert.match(source("../apps/dashboard/src/LoginPage.tsx"), />\s*Sign in to continue\s*</);
-  assert.match(source("../apps/dashboard/src/ConsentPage.tsx"), />\s*It will be able to\s*</);
+  assert.match(source("../apps/dashboard/src/auth/LoginPage.tsx"), />\s*Sign in to continue\s*</);
+  assert.match(source("../apps/dashboard/src/auth/ConsentPage.tsx"), />\s*It will be able to\s*</);
   assert.match(
     source("../apps/dashboard/src/LibraryPage.tsx"),
     /label: labelFor\(/,
@@ -271,7 +274,7 @@ test("return paths allow only internal paths without whitespace or backslashes",
 
 test("only the consent screen still replaces the route when the request needs a session", () => {
   const library = source("../apps/dashboard/src/LibraryPage.tsx");
-  const consent = source("../apps/dashboard/src/ConsentPage.tsx");
+  const consent = source("../apps/dashboard/src/auth/ConsentPage.tsx");
   assert.match(
     consent,
     /window\.location\.replace\(loginHref\(window\.location\.pathname, window\.location\.search\)\)/,
@@ -281,7 +284,7 @@ test("only the consent screen still replaces the route when the request needs a 
   assert.doesNotMatch(library, /window\.location\.replace/);
   assert.doesNotMatch(library, /redirecting/);
   assert.match(library, /if \(view\.kind === "loading"\) return null;/);
-  const auth = source("../apps/dashboard/src/AuthScreen.tsx");
+  const auth = source("../apps/dashboard/src/auth/AuthScreen.tsx");
   assert.match(auth, /safeInternalPath\(new URLSearchParams\(search\)\.get\("return"\) \?\? ""\) \?\? "\/"/);
   assert.match(auth, /window\.location\.assign\(returnPath\)/);
 });

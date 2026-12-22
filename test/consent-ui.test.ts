@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 test("consent centers one card with client identity and prominent decisions", () => {
-  const page = readFileSync(new URL("../apps/dashboard/src/ConsentPage.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../apps/dashboard/src/auth/ConsentPage.tsx", import.meta.url), "utf8");
   assert.match(page, /<div className="[^"]*flex-1[^"]*place-items-center/);
   const card = page.match(/<section\b[^>]*data-consent-card=""[\s\S]*?<\/section>/)?.[0];
   assert.ok(card, "client identity and decisions must share the centered consent card");
