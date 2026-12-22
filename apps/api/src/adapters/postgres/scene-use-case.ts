@@ -1,5 +1,6 @@
 import { getCurrentState } from "../../application/commits.ts";
-import { createSceneUseCase, type SceneUseCase } from "../../application/scene/use-case.ts";
+import { createSceneUseCase } from "../../application/scene/use-case.ts";
+import { type SceneUseCase } from "../../application/scene/port.ts";
 import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 import { currentSourceRevisionOf, sourceArtifactOf } from "./artboard-sources.ts";
 import { storeArtifactAsset } from "./asset-store.ts";

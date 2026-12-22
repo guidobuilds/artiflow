@@ -6,14 +6,12 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import type {
   McpBackend,
-  McpGenerationBatch,
   McpGenerationGetInput,
   McpGenerationMutation,
   McpGenerationSnapshot,
   McpGenerationStartInput,
   McpGenerationUpdateCommand,
   McpResult,
-  McpSceneApplyInput,
 } from "@artiflow/mcp-server/ports";
 import { Associations, type AssociationEvent } from "@artiflow/plugin-core/associations";
 import { createArtifactApi, type ArtifactApi } from "@artiflow/plugin-core/core";
@@ -37,6 +35,8 @@ import {
 } from "../apps/api/src/application/generation/service.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import { NOW, OWNER, createWorld, type World } from "./generation-fakes.ts";
+import type { SceneApplyCommand } from "@artiflow/domain/scene-handlers";
+import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const CAPS = {
   maxArtifactBytes: 16_777_216,
@@ -102,13 +102,6 @@ const mcpGenerationView = (view: GenerationSessionView): McpGenerationSnapshot =
   })),
 });
 
-const mcpGenerationBatch = (generation: McpGenerationBatch): McpGenerationBatch => ({
-  ...mcpGenerationView(generation),
-  contentSeq: generation.contentSeq,
-  completedReservationIds: [...generation.completedReservationIds],
-  remaining: [...generation.remaining],
-});
-
 const flowBackend = (world: World): McpBackend => {
   const ports = world.ports as GenerationPorts;
   return {
@@ -163,48 +156,52 @@ const flowBackend = (world: World): McpBackend => {
         },
       };
     },
-    sceneApply: async (input: McpSceneApplyInput) => {
-      const session = await ports.store.readSession({
-        lookup: { artifactId: input.artifactId, tabId: "main" },
-        ownerId: input.ownerId,
-      });
-      if (session === null) return { ok: false, kind: "not_found", reason: "generation_not_found" };
-      const delivered = await deliverGenerationScene(
-        { store: ports.store, documents: ports.documents, artifactStore: ports.artifactStore, now: () => NOW },
-        {
-          artifactId: input.artifactId,
+    scene: sceneHandlersOf({
+      selectReadRevision: async () => null,
+      readDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
+      deliverScene: async (input) => {
+        const session = await ports.store.readSession({
+          lookup: { artifactId: input.artifactId, tabId: "main" },
           ownerId: input.ownerId,
-          authorKind: input.authorKind,
-          authorId: input.authorId,
-          baseSeq: input.baseSeq,
-          idempotencyKey: input.idempotencyKey,
-          ops: input.ops,
-          ...(input.generation === undefined ? {} : { generation: input.generation }),
-        },
-      );
-      if ("mode" in delivered) return { ok: false, kind: "error", reason: "generation_session_missing" };
-      if (!delivered.ok) return generationFailureOf(delivered);
-      const value = delivered.value;
-      return {
-        ok: true,
-        value: {
-          artifactId: input.artifactId,
-          seq: value.seq,
-          applied: value.applied,
-          replayed: value.replayed,
-          published: value.published,
-          revisionId: value.revisionId,
-          publishedSeq: value.publishedSeq,
-          publish: value.publish,
-          publishFailure: value.publishFailure,
-          boxes: value.boxes === undefined ? [] : [...value.boxes],
-          violations: value.violations === undefined ? [] : [...value.violations],
-          ...(value.frames === undefined || value.frames.length === 0 ? {} : { frames: [...value.frames] }),
-          stored: true,
-          generation: mcpGenerationBatch(value.generation),
-        },
-      };
-    },
+        });
+        if (session === null) return { ok: false, kind: "not_found", reason: "generation_not_found" };
+        const delivered = await deliverGenerationScene(
+          { store: ports.store, documents: ports.documents, artifactStore: ports.artifactStore, now: () => NOW },
+          {
+            artifactId: input.artifactId,
+            ownerId: input.ownerId,
+            authorKind: input.authorKind,
+            authorId: input.authorId,
+            baseSeq: input.baseSeq,
+            idempotencyKey: input.idempotencyKey,
+            ops: input.ops,
+            ...(input.generation === undefined ? {} : { generation: input.generation }),
+          },
+        );
+        if ("mode" in delivered) return { ok: false, kind: "error", reason: "generation_session_missing" };
+        if (!delivered.ok) return generationFailureOf(delivered);
+        const value = delivered.value;
+        return {
+          ok: true,
+          value: {
+            artifactId: input.artifactId,
+            seq: value.seq,
+            applied: value.applied,
+            replayed: value.replayed,
+            published: value.published,
+            revisionId: value.revisionId,
+            publishedSeq: value.publishedSeq,
+            publish: value.publish,
+            publishFailure: value.publishFailure,
+            boxes: value.boxes === undefined ? [] : [...value.boxes],
+            violations: value.violations === undefined ? [] : [...value.violations],
+            frames: value.frames === undefined ? [] : [...value.frames],
+            stored: true,
+            generation: value.generation,
+          },
+        };
+      },
+    }),
   };
 };
 
@@ -359,35 +356,21 @@ const createOpencode = (world: World): AgentAdapter => {
     }
     if (method === "POST" && artifactMatch !== null && rewritePath.endsWith("/scene/apply")) {
       assert.ok(body);
-      const applied = await backend.sceneApply({
-        artifactId: artifactMatch[1] as string,
-        ownerId: OWNER,
-        authorKind: "agent",
-        authorId: OWNER,
-        baseSeq: Number(body.baseSeq),
-        idempotencyKey: String(body.idempotencyKey),
-        ops: body.ops as McpSceneApplyInput["ops"],
-        ...(body.generation === undefined ? {} : { generation: body.generation as McpSceneApplyInput["generation"] }),
-      });
-      if (!applied.ok) return failure(applied as FailureLike);
-      const value = applied.value;
-      return Response.json({
-        artifactId: artifactMatch[1] as string,
-        baseSeq: Number(body.baseSeq),
-        seq: value.seq,
-        applied: value.applied,
-        replayed: value.replayed,
-        published: value.published,
-        revisionId: value.revisionId,
-        publishedSeq: value.publishedSeq,
-        publish: value.publish,
-        publishFailure: value.publishFailure,
-        boxes: value.boxes,
-        violations: value.violations,
-        ...(value.frames === undefined ? {} : { frames: value.frames }),
-        ...(value.stored === undefined ? {} : { stored: value.stored }),
-        ...(value.generation === undefined ? {} : { generation: value.generation }),
-      });
+      const applied = await backend.scene.deliver(
+        { ownerId: OWNER, authorKind: "agent", authorId: OWNER },
+        {
+          artifactId: artifactMatch[1] as string,
+          baseSeq: Number(body.baseSeq),
+          idempotencyKey: String(body.idempotencyKey),
+          ops: body.ops as SceneApplyCommand["ops"],
+          ...(body.generation === undefined ? {} : { generation: body.generation as SceneApplyCommand["generation"] }),
+        },
+      );
+      if (!applied.ok) {
+        const { error, message, ...detail } = applied.refusal;
+        return failure({ kind: error, reason: message, ...detail });
+      }
+      return Response.json(applied.value);
     }
     return Response.json({ error: "not_found" }, { status: 404 });
   };

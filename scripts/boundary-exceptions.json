@@ -11,10 +11,6 @@
       "imports": "packages/mcp-server"
     },
     {
-      "file": "apps/api/src/routes/v1/scene.ts",
-      "imports": "packages/mcp-server"
-    },
-    {
       "file": "apps/api/src/routes/v1/generation.ts",
       "imports": "apps/api/src/mcp/backend.ts"
     }

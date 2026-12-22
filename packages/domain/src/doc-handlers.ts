@@ -8,6 +8,7 @@ import type {
   DocSuggestToolInput,
   DocVersionCreateToolInput,
 } from "@artiflow/contracts/doc-operations";
+import type { GenerationBatchView } from "@artiflow/contracts/generation";
 import type { DocState } from "@artiflow/domain/doc";
 import type { DocConversionLoss } from "@artiflow/domain/doc-markdown";
 
@@ -32,36 +33,10 @@ export type DocApplyOutcome =
         documentDigest: string;
         losses: DocConversionLoss[];
         stored?: boolean;
-        generation?: DocGenerationBatch;
+        generation?: GenerationBatchView;
       };
     }
   | { ok: false; refusal: DocRefusalBody };
-
-export type DocGenerationIntent = { label: string; reservationId?: string } | null;
-
-export type DocGenerationBatch = {
-  sessionId: string;
-  artifactId: string;
-  tabId: string;
-  kind: "doc" | "canvas";
-  formatVersion?: 2;
-  title: string | null;
-  status: "active" | "completed" | "cancelled" | "failed";
-  activity: "working" | "idle";
-  currentIntent: DocGenerationIntent;
-  progressSeq: number;
-  shareableSeq: number;
-  reservations: readonly Record<string, unknown>[];
-  createdAt: string;
-  updatedAt: string;
-  lastActivityAt: string;
-  closedAt: string | null;
-  draftSeq: number;
-  publishedSeq: number;
-  contentSeq: number;
-  completedReservationIds: readonly string[];
-  remaining: readonly string[];
-};
 
 export type DocReadHandler = (input: DocReadToolInput & { caller: DocToolCaller }) => Promise<DocReadOutcome>;
 

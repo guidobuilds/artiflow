@@ -17,9 +17,10 @@ import {
 } from "@artiflow/mcp-server/refusal-guides";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const ROOT = new URL("../", import.meta.url);
-const TOOL_SOURCES = ["packages/mcp-server/src", "apps/api/src/application/doc"];
+const TOOL_SOURCES = ["packages/mcp-server/src", "apps/api/src/application/doc", "apps/api/src/application/scene"];
 const MAX_GUIDE_BODY_CHARS = 900;
 const REMAPPED_REASONS: Record<string, string> = { operation_rejected: "invalid_operation" };
 const REASON_CODES_CARRIED_IN_A_MESSAGE = [
@@ -67,6 +68,10 @@ const stubBackend = {
   caps: CAPS,
   documentApply: async () => ({ ok: false, kind: "invalid_operation", reason: "stale_block" }),
   selectReadRevision: async () => undefined,
+  scene: sceneHandlersOf({
+    selectReadRevision: async () => null,
+    readDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
+  }),
 } as unknown as McpBackend;
 
 const connect = async () => {

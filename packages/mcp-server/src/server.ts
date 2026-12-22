@@ -29,19 +29,8 @@ import {
   type McpExecutor,
 } from "@artiflow/mcp-server/ports";
 import { resolveViewerLink } from "@artiflow/mcp-server/link-resolution";
-import {
-  loadScene,
-  sceneApplyInput,
-  sceneApplyOf,
-  sceneCurrentOf,
-  sceneOutlineInput,
-  sceneOutlineOf,
-  sceneReadInput,
-  sceneReadOf,
-  sceneSystemInput,
-  sceneSystemOf,
-  type SceneRefusalBody,
-} from "@artiflow/mcp-server/scene-tools";
+import { sceneApplyInput, sceneOutlineInput, sceneReadInput, sceneSystemInput } from "@artiflow/mcp-server/scene-tools";
+import type { LoadedScene, SceneOutcome, SceneRefusalBody } from "@artiflow/domain/scene-handlers";
 
 import {
   acceptsSceneAnchors,
@@ -1419,7 +1408,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       );
     };
     const currentSceneOf = (userId: string, artifactId: string): Promise<Scene | SceneV2 | null> =>
-      sceneCurrentOf(backend, userId, artifactId);
+      backend.scene.load(userId, artifactId).then((loaded) => (loaded.ok ? loaded.value.scene : null));
     server.registerTool(
       "scene_outline",
       {
@@ -1431,7 +1420,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const outcome = await sceneOutlineOf(backend, { artifactId, ownerId: access.userId });
+        const outcome = await backend.scene.outline({ artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
         return replyWith(objectRecord(outcome.value), {
           external: ["frames[].name", "pages[].name", "delivery.notes"],
@@ -1451,7 +1440,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (!access.ok) return access.reply;
         const render = options.sceneDocument;
         if (render === undefined) return refusal("unavailable", "scene_document_renderer_unavailable", { artifactId });
-        const loaded = await loadScene(backend, access.userId, artifactId);
+        const loaded = await backend.scene.load(access.userId, artifactId);
         if (!loaded.ok) return sceneRefusalOf(loaded.refusal);
         return reply({
           artifactId,
@@ -1477,7 +1466,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const outcome = await sceneSystemOf(backend, { artifactId, ownerId: access.userId });
+        const outcome = await backend.scene.system({ artifactId, ownerId: access.userId });
         if (!outcome.ok) return sceneRefusalOf(outcome.refusal);
         return replyWith(objectRecord(outcome.value), {
           external: ["tokens[].name", "components[].name", "components[].entries[]"],
@@ -1495,7 +1484,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async ({ artifactId, frameId, nodeIds, includeHtml, includeElements, elementId }) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const outcome = await sceneReadOf(backend, {
+        const outcome = await backend.scene.read({
           artifactId,
           ownerId: access.userId,
           frameId,
@@ -1554,8 +1543,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        const outcome = await sceneApplyOf(
-          backend,
+        const outcome = await backend.scene.deliver(
           { ownerId: access.userId, authorKind: "agent", authorId: access.userId },
           {
             artifactId: input.artifactId,
@@ -1832,14 +1820,14 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
         if (tabId !== undefined && !rendersDoc(doc.kind))
           return refusal("unknown_tab", "document_has_no_tabs", { artifactId, kind: doc.kind });
         type PreparedAnchor =
-          | { kind: "scene"; anchor: SceneAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
-          | { kind: "artboard"; anchor: ArtboardPointAnchor; loaded: Awaited<ReturnType<typeof loadScene>> }
+          | { kind: "scene"; anchor: SceneAnchor; loaded: SceneOutcome<LoadedScene> }
+          | { kind: "artboard"; anchor: ArtboardPointAnchor; loaded: SceneOutcome<LoadedScene> }
           | { kind: "plain" };
         const prepareAnchor = async (): Promise<PreparedAnchor> => {
           if (isSceneAnchor(anchor))
-            return { kind: "scene", anchor, loaded: await loadScene(backend, access.userId, artifactId) };
+            return { kind: "scene", anchor, loaded: await backend.scene.load(access.userId, artifactId) };
           if (isArtboardAnchor(anchor))
-            return { kind: "artboard", anchor, loaded: await loadScene(backend, access.userId, artifactId) };
+            return { kind: "artboard", anchor, loaded: await backend.scene.load(access.userId, artifactId) };
           return { kind: "plain" };
         };
         for (let attempt = 0; ; attempt += 1) {
