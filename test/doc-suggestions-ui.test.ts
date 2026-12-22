@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const PANEL = "../apps/dashboard/src/doc/doc-suggestions.tsx";
-const PAGE = "../apps/dashboard/src/doc/doc-editor-page.tsx";
 
 test("Docs editor mounts the isolated suggestions panel with minimal editor-page wiring", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   const panel = read(PANEL);
   assert.match(page, /import \{[^}]*\bDocSuggestions\b[^}]*\} from "\.\/doc-suggestions\.tsx";/);
   assert.match(page, /<DocSuggestions\s+artifactId=\{artifactId\}\s+tabId=\{tabId\}\s+role=\{role\}/);

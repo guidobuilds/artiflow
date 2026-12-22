@@ -6,6 +6,7 @@ import { getSchema } from "@tiptap/core";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { docEditorExtensions } from "../apps/dashboard/src/doc/doc-extensions.ts";
 import { insertIndexAfter, stateNodeIds } from "../apps/dashboard/src/doc/doc-actions.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -88,7 +89,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 test("editor locks index blocks, keeps the mobile panel closed and warns when leaving unsaved preparation errors", () => {
   const extensions = read("../apps/dashboard/src/doc/doc-extensions.ts");
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const viewport = read("../apps/dashboard/src/doc/doc-viewport-hooks.ts");
   const header = read("../apps/dashboard/src/doc/doc-header.tsx");
   const css = read("../apps/dashboard/src/styles/globals.css");

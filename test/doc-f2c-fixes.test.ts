@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -95,7 +96,7 @@ const pollingIntervalWhen = (
 
 test("mermaid and math blocks open their source with the cursor on insert and hide the empty error", () => {
   const ui = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const focus = read("../apps/dashboard/src/doc/doc-source-focus.ts");
   assert.match(ui, /docFocusSource = openSource/);
   assert.match(ui, /doc-source-hint/);
@@ -154,7 +155,7 @@ test("suggestion groups use readable text labels instead of internal node ids", 
 
 test("suggestions refresh live, mark blocks, hide Accept when diverged and close with Escape returning focus", () => {
   const panel = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const marks = read("../apps/dashboard/src/doc/doc-suggestion-marks.ts");
   const css = read("../apps/dashboard/src/styles/globals.css");
   for (const role of ["owner", "editor", "commenter"] as const) {
@@ -216,7 +217,7 @@ test("formulas accept column names and bracketed labels, explain references and 
 });
 
 test("comments offer commenting from the selection bar, mark commented text and stop calling own threads unread", () => {
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   const marks = read("../apps/dashboard/src/doc/doc-comment-marks.ts");
   assert.match(page, /label="Comment"[\s\S]*commentsRef\.current\?\.startDraft\(\)/);
@@ -262,7 +263,7 @@ test("presence carries remote cursors and selections and renders them in the doc
     headOffset: 3,
   });
 
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const client = read("../apps/dashboard/src/doc/doc-sync-client.ts");
   const marks = read("../apps/dashboard/src/doc/doc-presence-marks.ts");
   const ui = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
@@ -285,7 +286,7 @@ test("header presence hides the duplicate save label and the empty MCP session s
 test("search highlights matches, traverses them and opens with Cmd+F", () => {
   const marks = read("../apps/dashboard/src/doc/doc-search-marks.ts");
   const panel = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const css = read("../apps/dashboard/src/styles/globals.css");
   assert.match(marks, /doc-search-match/);
   assert.match(marks, /is-active/);
@@ -301,7 +302,7 @@ test("search highlights matches, traverses them and opens with Cmd+F", () => {
 });
 
 test("Escape closes the floating outline, find box and history, returning focus to their toggles", () => {
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   const find = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
   assert.match(history, /event\.key !== "Escape"[\s\S]*onClose\(\)/);
@@ -313,7 +314,7 @@ test("Escape closes the floating outline, find box and history, returning focus 
 });
 
 test("mentions open a people search and slash works mid-sentence", () => {
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const mention = read("../apps/dashboard/src/doc/doc-mention-menu.tsx");
   assert.match(page, /listCommentParticipants\(artifactId\)/);
   assert.match(page, /aria-label="Mention people"|DocMentionMenu/);
@@ -372,7 +373,7 @@ test("suggesting mode proposes text and paragraph edits instead of changing the 
     "delete_node",
   );
 
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const mode = read("../apps/dashboard/src/doc/doc-mode-selector.tsx");
   const panel = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
   assert.match(mode, /Edits become suggestions/);

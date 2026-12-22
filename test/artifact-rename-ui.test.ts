@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const DIALOG = "../apps/dashboard/src/components/chrome/artifact-rename-dialog.tsx";
 const HTML_VIEW = "../apps/dashboard/src/html/HtmlViewPage.tsx";
 const EDITOR = "../apps/dashboard/src/doc/EditorPage.tsx";
-const DOC_EDITOR = "../apps/dashboard/src/doc/doc-editor-page.tsx";
 const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";
 const CANVAS_WORKSPACE = "../apps/dashboard/src/canvas/canvas-workspace.tsx";
 const SHARED_BAR = "../apps/dashboard/src/components/chrome/artifact-top-bar.tsx";
@@ -65,7 +65,7 @@ test("the HTML viewer delegates rename to the shared menu and keeps its title ov
 });
 
 test("the document editor offers Rename through the shared menu and tracks the renamed title", () => {
-  const editor = read(DOC_EDITOR);
+  const editor = docEditorSource();
   const wrapper = read(EDITOR);
   const menu = read(ARTIFACT_MENU);
   const bar = read(SHARED_BAR);

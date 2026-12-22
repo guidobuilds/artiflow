@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { getSchema } from "@tiptap/core";
@@ -8,8 +7,8 @@ import { docEditorExtensions } from "../apps/dashboard/src/doc/doc-extensions.ts
 import { buildDocSuggestionDecorations } from "../apps/dashboard/src/doc/doc-suggestion-marks.ts";
 import { localPresenceAtSelection } from "../apps/dashboard/src/doc/doc-presence-marks.ts";
 import { createDocSyncClient } from "../apps/dashboard/src/doc/doc-sync-client.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const schema = getSchema(docEditorExtensions({ undo: () => {}, redo: () => {}, link: () => {} }));
 const paragraphDoc = (text: string) =>
   schema.node("doc", null, [schema.node("paragraph", { nodeId: "n04" }, [schema.text(text)])]);
@@ -233,7 +232,7 @@ test("Escape closes an overlay table panel first and the page wires focus restor
     }),
     "sidePanel",
   );
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   assert.match(page, /const closeTablePanel = useCallback/);
   assert.match(page, /const closeLinkEditor = useCallback/);
   assert.match(page, /docEscapeIntent\(/);

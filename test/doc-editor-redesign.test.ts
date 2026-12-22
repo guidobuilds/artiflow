@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc/doc-navigation.ts";
 import { validateDocState, type DocState } from "../packages/domain/src/doc/doc.ts";
 import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/doc/doc-actions.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const docFile = (name: string): string => read(`../apps/dashboard/src/doc/${name}`);
@@ -25,7 +26,7 @@ const UI_PARTS = [
   docFile("doc-table-menu.tsx"),
   docFile("doc-viewport-hooks.ts"),
 ];
-const PAGE = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+const PAGE = docEditorSource();
 const CHROME = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
 const CSS = read("../apps/dashboard/src/styles/globals.css");
 const EXT = read("../apps/dashboard/src/doc/doc-extensions.ts");
