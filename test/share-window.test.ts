@@ -21,7 +21,7 @@ let shareModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 let toastModule: Record<string, unknown>;
 try {
-  shareModule = await server.ssrLoadModule("/src/share/ShareModal.tsx");
+  shareModule = await server.ssrLoadModule("/src/share/share-content.tsx");
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   toastModule = await server.ssrLoadModule("/src/components/ui/toast.tsx");
 } catch (error) {
@@ -40,7 +40,41 @@ const ShareContent = shareModule.ShareContent as ComponentType<{
 }>;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 const ToastProvider = toastModule.ToastProvider as ComponentType<{ children?: ReactNode }>;
-const source = readFileSync(new URL("../apps/dashboard/src/share/ShareModal.tsx", import.meta.url), "utf8");
+const shareFile = (name: string): string =>
+  readFileSync(new URL(`../apps/dashboard/src/share/${name}`, import.meta.url), "utf8");
+const content = shareFile("share-content.tsx");
+const modal = shareFile("ShareModal.tsx");
+const inviteRow = shareFile("invite-row.tsx");
+const frameFile = shareFile("share-frame.ts");
+const publicLink = shareFile("public-link.ts");
+const newDelivery = shareFile("new-delivery.ts");
+const confirmations = shareFile("link-confirmations.ts");
+const source = [
+  "ShareModal.tsx",
+  "delivery-edit.ts",
+  "invite-row.tsx",
+  "link-confirmations.ts",
+  "link-delivery.ts",
+  "new-delivery.ts",
+  "public-link.ts",
+  "share-content.tsx",
+  "share-focus.ts",
+  "share-frame.ts",
+  "share-people.ts",
+  "share-roles.ts",
+  "share-window.tsx",
+  "shareable-content.ts",
+]
+  .map(shareFile)
+  .join("\n");
+
+const between = (text: string, from: string, to: string): string => {
+  const start = text.indexOf(from);
+  assert.notEqual(start, -1, `${from} is present`);
+  const end = text.indexOf(to, start);
+  assert.notEqual(end, -1, `${to} follows ${from}`);
+  return text.slice(start, end);
+};
 
 const share = (id: string, email: string, role: string) => ({
   id,
@@ -132,8 +166,8 @@ test("the share window with only the owner shows the invite controls and no link
   assert.match(html, /Link options/);
   assert.match(html, /aria-expanded="false"/);
   assert.equal(html.includes("Show comments to visitors"), false);
-  assert.match(source, /"Write an email first"/);
-  assert.match(source, /"One moment"/);
+  assert.match(inviteRow, /"Write an email first"/);
+  assert.match(inviteRow, /"One moment"/);
 });
 
 test("the share window lists people with role selects and actions for an active link", () => {
@@ -158,7 +192,7 @@ test("the share window lists people with role selects and actions for an active 
   const personRole = /<button[^>]*aria-label="Role for emma@example\.com"[^>]*>/.exec(html)?.[0] ?? "";
   assert.match(personRole, /border-line-strong/);
   assert.equal(personRole.includes("border-0"), false);
-  assert.match(source, /action=\{\{ label: "Remove", danger: true, onSelect: \(\) => removeGrant\(grant\) \}\}/);
+  assert.match(content, /action=\{\{ label: "Remove", danger: true, onSelect: \(\) => removeGrant\(grant\) \}\}/);
   assert.match(html, /Anyone with the link can view/);
   assert.match(html, /aria-label="Copy public link"/);
   assert.match(
@@ -193,22 +227,23 @@ test("a deck and a design never show the comments row, while a document does", (
 });
 
 test("the turn-off confirmation replaces the comments row and hides the link options row", () => {
-  assert.match(source, /Turn off this link\? It stops working right away for everyone who has it\./);
-  assert.match(source, /Turn off/);
-  assert.match(source, /Keep it/);
-  assert.match(source, /\{turnOffOpen \? null : \(/, "the Link options row hides while confirming");
-  assert.match(source, /\{!turnOffOpen \? \(/, "the comments row is replaced while confirming");
-  assert.match(source, /useDismissLayer\(/, "the confirmation uses the shared dismiss stack");
-  assert.match(source, /DISMISS_LEVEL\.confirmation/);
+  assert.match(content, /Turn off this link\? It stops working right away for everyone who has it\./);
+  assert.match(content, /Turn off/);
+  assert.match(content, /Keep it/);
+  assert.match(content, /\{turnOffOpen \? null : \(/, "the Link options row hides while confirming");
+  assert.match(content, /\{!turnOffOpen \? \(/, "the comments row is replaced while confirming");
+  assert.match(confirmations, /useDismissLayer\(/, "the confirmation uses the shared dismiss stack");
+  assert.match(confirmations, /DISMISS_LEVEL\.confirmation/);
   assert.equal(source.includes('addEventListener("keydown"'), false, "no private Escape listener remains");
 });
 
 test("the address is copied after creating or renewing a link and renew offers the only copy of an unknown address", () => {
-  assert.match(source, /copyAddress\(result\.value\.url\)/);
-  assert.match(source, /toast\.toast\("Link copied"\)/);
-  assert.match(source, /const LINK_COPY_REASON = "Renew the link to copy it: the address is only shown once";/);
-  assert.match(source, /disabledReason=\{knownUrl === null \? LINK_COPY_REASON : undefined\}/);
-  assert.match(source, /readOnly/);
+  assert.match(newDelivery, /copyAddress\(result\.value\.url\)/);
+  assert.match(confirmations, /copyAddress\(result\.value\.url\)/);
+  assert.match(publicLink, /toast\.toast\("Link copied"\)/);
+  assert.match(publicLink, /const LINK_COPY_REASON = "Renew the link to copy it: the address is only shown once";/);
+  assert.match(content, /disabledReason=\{knownUrl === null \? LINK_COPY_REASON : undefined\}/);
+  assert.match(content, /readOnly/);
 });
 
 test("the people list and its skeletons constrain the grid column so a long email truncates", () => {
@@ -240,11 +275,11 @@ test("the checkbox and radios keep their drawn size at every width", () => {
 });
 
 test("the library window takes its compact sizes from the viewport, not the dialog container", () => {
-  assert.match(source, /frame="viewport"/);
+  assert.match(modal, /frame="viewport"/);
   assert.equal(source.includes("@container"), false, "the dialog no longer makes itself the size container");
-  assert.match(source, /max-\[681px\]:h-11/);
-  assert.match(source, /max-\[681px\]:min-h-11/);
-  assert.match(source, /max-\[681px\]:w-11/);
+  assert.match(frameFile, /max-\[681px\]:h-11/);
+  assert.match(frameFile, /max-\[681px\]:min-h-11/);
+  assert.match(frameFile, /max-\[681px\]:w-11/);
   const compact = render({
     frame: "viewport",
     shares: { ok: true, value: [share("share-1", "someone@example.com", "reader")] },
@@ -263,23 +298,20 @@ test("the library window takes its compact sizes from the viewport, not the dial
 });
 
 test("focus moves to the matching control after each link action and confirmation", () => {
-  const turnOn = source.slice(source.indexOf("const turnOn = () => {"), source.indexOf("const turnOff = () => {"));
-  const turnOff = source.slice(source.indexOf("const turnOff = () => {"), source.indexOf("const renew = () => {"));
-  const renew = source.slice(source.indexOf("const renew = () => {"), source.indexOf("const toggleComments"));
-  const closeTurnOff = source.slice(
-    source.indexOf("const closeTurnOff = () => {"),
-    source.indexOf("const closeRenew = () => {"),
-  );
-  const closeRenew = source.slice(source.indexOf("const closeRenew = () => {"), source.indexOf("useDismissLayer("));
+  const turnOn = between(newDelivery, "const turnOn = () => {", "const previewNewDelivery");
+  const turnOff = between(confirmations, "const turnOff = () => {", "const renew = () => {");
+  const renew = between(confirmations, "const renew = () => {", "return { turnOffOpen");
+  const closeTurnOff = between(confirmations, "const closeTurnOff = () => {", "const closeRenew = () => {");
+  const closeRenew = between(confirmations, "const closeRenew = () => {", "useDismissLayer(");
   assert.match(turnOn, /setFocusAfter\("copy-link"\)/);
   assert.match(turnOff, /setFocusAfter\("create-link"\)/);
   assert.match(renew, /setFocusAfter\("copy-link"\)/);
   assert.match(closeTurnOff, /setFocusAfter\("turn-off-link"\)/);
   assert.match(closeRenew, /setFocusAfter\("renew-link"\)/);
-  assert.match(source, /setFocusAfter\("keep-it"\)/);
-  assert.match(source, /setFocusAfter\("cancel-renew"\)/);
+  assert.match(content, /setFocusAfter\("keep-it"\)/);
+  assert.match(content, /setFocusAfter\("cancel-renew"\)/);
   for (const ref of ["copyLinkRef", "createLinkRef", "turnOffLinkRef", "renewLinkRef", "keepItRef", "cancelRenewRef"]) {
-    assert.match(source, new RegExp(`ref=\\{${ref}\\}`), `${ref} is bound to its control`);
+    assert.match(content, new RegExp(`ref=\\{${ref}\\}`), `${ref} is bound to its control`);
   }
 });
 
@@ -293,8 +325,8 @@ test("the email field opts out of password managers", () => {
 });
 
 test("the version selector spans the row and searches only past eight versions", () => {
-  assert.match(source, /label="Version the link stays on"/);
-  assert.match(source, /className=\{cn\("w-full", sizes\.h\)\}/);
-  assert.match(source, /search=\{revisions\.length > 8 \? "Search versions" : undefined\}/);
-  assert.match(source, /Version \$\{revision\.number\} · \$\{dayOf\(revision\.createdAt\)\}/);
+  assert.match(content, /label="Version the link stays on"/);
+  assert.match(content, /className=\{cn\("w-full", sizes\.h\)\}/);
+  assert.match(content, /search=\{revisions\.length > 8 \? "Search versions" : undefined\}/);
+  assert.match(content, /Version \$\{revision\.number\} · \$\{dayOf\(revision\.createdAt\)\}/);
 });

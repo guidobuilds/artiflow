@@ -391,11 +391,12 @@ test("the public viewer only reads comments while the link option is on", () => 
 });
 
 test("the share dialog offers the show-comments option and persists it with the link patch", () => {
-  const modal = read("../apps/dashboard/src/share/ShareModal.tsx");
+  const modal = read("../apps/dashboard/src/share/share-content.tsx");
+  const publicLink = read("../apps/dashboard/src/share/public-link.ts");
   const client = read("../apps/dashboard/src/lib/auth-client.ts");
   assert.match(modal, /Show comments/);
   assert.match(modal, /checked=\{activeLink\.showComments\}/);
-  assert.match(modal, /setLinkShowComments\(artifactId, activeLink\.id, showComments\)/);
+  assert.match(publicLink, /setLinkShowComments\(artifactId, activeLink\.id, showComments\)/);
   assert.match(client, /export const setLinkShowComments/);
   assert.match(client, /"PATCH"/);
   assert.match(client, /showComments: value\.showComments === true/, "the row defaults to off");

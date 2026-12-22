@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact, renameNotice, renameState } from "../lib/artifact-api.ts";
-import { ShareWindow } from "../share/ShareModal.tsx";
+import { ShareWindow } from "../share/share-window.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
 import { ArtifactPeople } from "@/components/chrome/artifact-people.tsx";
 import {

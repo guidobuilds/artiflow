@@ -88,11 +88,12 @@ test("ordinary authorization links use neutral underlined styling", () => {
 });
 
 test("the public link copies when known and offers a selectable address when the clipboard refuses", () => {
-  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
-  assert.match(share, /copyAddress/);
-  assert.match(share, /toast\.toast\("Link copied"\)/);
+  const share = source("../apps/dashboard/src/share/share-content.tsx");
+  const publicLink = source("../apps/dashboard/src/share/public-link.ts");
+  assert.match(publicLink, /copyAddress/);
+  assert.match(publicLink, /toast\.toast\("Link copied"\)/);
   assert.match(
-    share,
+    publicLink,
     /Renew the link to copy it: the address is only shown once/,
     "an unknown address cannot be copied and says why",
   );
