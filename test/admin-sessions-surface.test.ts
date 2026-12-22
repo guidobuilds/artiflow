@@ -16,7 +16,7 @@ import {
   revokeAccountSessions,
   sessionRefusalMessage,
   type SessionRow,
-} from "../apps/dashboard/src/sessions-client.ts";
+} from "../apps/dashboard/src/account/sessions-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
@@ -24,8 +24,8 @@ const MUTATION_ORIGIN = "http://127.0.0.1:5173";
 const SRC = "../apps/dashboard/src";
 const USERS_PAGE = `${SRC}/admin/AdminUsersPage.tsx`;
 const PANEL = `${SRC}/admin/account-sessions.tsx`;
-const SESSION_ROWS = `${SRC}/components/app/session-rows.tsx`;
-const CLIENT = `${SRC}/sessions-client.ts`;
+const SESSION_ROWS = `${SRC}/account/session-rows.tsx`;
+const CLIENT = `${SRC}/account/sessions-client.ts`;
 const CHROME_MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 

@@ -146,7 +146,7 @@ test("the shell and the screens no longer redirect on their own", () => {
   assert.doesNotMatch(shell, /requireSession/);
   assert.doesNotMatch(shell, /redirecting/);
   assert.doesNotMatch(shell, /window\.location\.replace/);
-  assert.doesNotMatch(read(`${SRC}/AccountPage.tsx`), /requireSession/);
+  assert.doesNotMatch(read(`${SRC}/account/AccountPage.tsx`), /requireSession/);
   const library = read(`${SRC}/LibraryPage.tsx`);
   assert.doesNotMatch(library, /window\.location\.replace/);
   assert.doesNotMatch(library, /redirecting/);
