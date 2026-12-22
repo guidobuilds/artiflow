@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import { AdminShell } from "@/components/app/admin-shell.tsx";
+import { AdminShell } from "@/admin/admin-shell.tsx";
 import { PageHeader } from "@/components/app/app-shell.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Eyebrow } from "@/components/ui/eyebrow.tsx";
@@ -17,8 +17,8 @@ import {
   savePasswordPolicy,
   type PasswordPolicyDraft,
 } from "./admin-password-policy-client.ts";
-import { useAdminConfiguration } from "./query/held.ts";
-import { queryKeys } from "./query/keys.ts";
+import { useAdminConfiguration } from "../query/held.ts";
+import { queryKeys } from "../query/keys.ts";
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (

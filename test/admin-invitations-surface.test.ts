@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { ADMIN_SECTIONS } from "../apps/dashboard/src/admin-entry.ts";
+import { ADMIN_SECTIONS } from "../apps/dashboard/src/admin/admin-entry.ts";
 import {
   ADMIN_INVITATIONS_PATH,
   ADMIN_RESET_LINKS_PATH,
@@ -33,17 +33,17 @@ import {
   revokedNotice,
   type AdminInvitation,
   type InvitationListResult,
-} from "../apps/dashboard/src/admin-invitations-client.ts";
-import { deliveryNotice, parseDelivery } from "../apps/dashboard/src/email-delivery.ts";
+} from "../apps/dashboard/src/admin/admin-invitations-client.ts";
+import { deliveryNotice, parseDelivery } from "../apps/dashboard/src/admin/email-delivery.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
 const MUTATION_ORIGIN = "http://127.0.0.1:5173";
 const SRC = "../apps/dashboard/src";
-const INVITATIONS_PAGE = `${SRC}/AdminInvitationsPage.tsx`;
-const USERS_PAGE = `${SRC}/AdminUsersPage.tsx`;
-const CLIENT = `${SRC}/admin-invitations-client.ts`;
-const ONE_TIME_LINK = `${SRC}/components/app/one-time-link.tsx`;
+const INVITATIONS_PAGE = `${SRC}/admin/AdminInvitationsPage.tsx`;
+const USERS_PAGE = `${SRC}/admin/AdminUsersPage.tsx`;
+const CLIENT = `${SRC}/admin/admin-invitations-client.ts`;
+const ONE_TIME_LINK = `${SRC}/admin/one-time-link.tsx`;
 
 const read = (path: string): string => {
   const file = new URL(path, import.meta.url);

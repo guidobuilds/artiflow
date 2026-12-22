@@ -8,7 +8,7 @@ import {
   INVITE_PASSWORD,
   RESET_PASSWORD,
 } from "../apps/dashboard/src/auth-client.ts";
-import { parsePublicPasswordPolicy } from "../apps/dashboard/src/admin-password-policy-client.ts";
+import { parsePublicPasswordPolicy } from "../apps/dashboard/src/admin/admin-password-policy-client.ts";
 import {
   PASSWORD_POLICY_UNAVAILABLE,
   passwordPolicyStatements,

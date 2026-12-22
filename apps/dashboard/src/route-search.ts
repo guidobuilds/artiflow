@@ -1,4 +1,4 @@
-import type { AdminRole, AdminUserFilter, AdminUserMethod, AdminUserStatus } from "./admin-users-client.ts";
+import type { AdminRole, AdminUserFilter, AdminUserMethod, AdminUserStatus } from "./admin/admin-users-client.ts";
 import { ARTIFACT_KINDS, type ArtifactKind } from "@artiflow/domain/kinds";
 import { ARTBOARD_VIEWPORT_WIDTHS, type ArtboardViewportWidth } from "@artiflow/domain/scene";
 import { DEFAULT_ARTBOARD_VIEWPORT, parseSceneLink, sceneViewHref, type SceneLink } from "@artiflow/domain/scene-link";

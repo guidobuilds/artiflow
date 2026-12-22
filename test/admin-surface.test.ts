@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { adminSectionPath } from "../apps/dashboard/src/admin-entry.ts";
+import { adminSectionPath } from "../apps/dashboard/src/admin/admin-entry.ts";
 import {
   ACCESS_PROVIDERS,
   REGISTRATION_NOTES,
@@ -18,17 +18,17 @@ import {
   saveAccessConfiguration,
   type AccessConfiguration,
   type AccessDraft,
-} from "../apps/dashboard/src/admin-access-client.ts";
+} from "../apps/dashboard/src/admin/admin-access-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
 const MUTATION_ORIGIN = "http://127.0.0.1:5173";
 const TYPED_INPUT = "replacement-input";
-const PAGE = "../apps/dashboard/src/AdminAccessPage.tsx";
-const CLIENT = "../apps/dashboard/src/admin-access-client.ts";
+const PAGE = "../apps/dashboard/src/admin/AdminAccessPage.tsx";
+const CLIENT = "../apps/dashboard/src/admin/admin-access-client.ts";
 const ROUTER = "../apps/dashboard/src/router.tsx";
 const SHELL = "../apps/dashboard/src/components/app/app-shell.tsx";
-const ADMIN_SHELL = "../apps/dashboard/src/components/app/admin-shell.tsx";
+const ADMIN_SHELL = "../apps/dashboard/src/admin/admin-shell.tsx";
 
 const read = (path: string): string => {
   const file = new URL(path, import.meta.url);
@@ -90,7 +90,7 @@ afterEach(() => {
 
 test("the administration surface has its own route, before the 404, and stays out of member navigation", () => {
   const router = read(ROUTER);
-  assert.match(router, /from "\.\/AdminAccessPage\.tsx"/);
+  assert.match(router, /from "\.\/admin\/AdminAccessPage\.tsx"/);
   assert.match(router, /path: "\/admin\/access"/);
   assert.match(router, /component: AdminAccessPage/, "the router must mount <AdminAccessPage /> at its own route");
   assert.match(router, /notFoundComponent: NotFoundPage/, "unknown paths still render the not-found page");

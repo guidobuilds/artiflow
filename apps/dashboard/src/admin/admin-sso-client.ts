@@ -1,4 +1,4 @@
-import { manageRequest } from "./auth-client.ts";
+import { manageRequest } from "../auth-client.ts";
 
 export const SSO_PATH = "/api/admin/sso";
 

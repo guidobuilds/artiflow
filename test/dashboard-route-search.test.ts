@@ -25,7 +25,7 @@ import {
 const SRC = "../apps/dashboard/src";
 const ROUTER = `${SRC}/router.tsx`;
 const LIBRARY = `${SRC}/LibraryPage.tsx`;
-const ADMIN_USERS = `${SRC}/AdminUsersPage.tsx`;
+const ADMIN_USERS = `${SRC}/admin/AdminUsersPage.tsx`;
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 

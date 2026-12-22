@@ -1,4 +1,4 @@
-import { getSession, type AuthUser } from "./auth-client.ts";
+import { getSession, type AuthUser } from "../auth-client.ts";
 
 export type AdminSection = "users" | "invitations" | "access" | "sso" | "password-policy" | "email";
 export type AdminSectionGroup = "People" | "Authentication" | "Delivery";

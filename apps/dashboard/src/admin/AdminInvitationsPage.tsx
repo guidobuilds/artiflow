@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { AdminShell } from "@/components/app/admin-shell.tsx";
+import { AdminShell } from "@/admin/admin-shell.tsx";
 import { PageHeader } from "@/components/app/app-shell.tsx";
-import { DeliveryMessage } from "@/components/app/delivery-message.tsx";
-import { OneTimeLink } from "@/components/app/one-time-link.tsx";
+import { DeliveryMessage } from "@/admin/delivery-message.tsx";
+import { OneTimeLink } from "@/admin/one-time-link.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
@@ -29,8 +29,8 @@ import {
 } from "./admin-invitations-client.ts";
 import type { AdminGate } from "./admin-entry.ts";
 import { NOT_ATTEMPTED, deliveryNotice, sendingInvitationNotice, type Delivery } from "./email-delivery.ts";
-import { useHeldQuery } from "./query/held.ts";
-import { queryKeys } from "./query/keys.ts";
+import { useHeldQuery } from "../query/held.ts";
+import { queryKeys } from "../query/keys.ts";
 
 const LEDE_EMAILED =
   "One single-use link per person, emailed as soon as it is issued. The link also appears here once, on the call that creates it, and a reload loses it.";

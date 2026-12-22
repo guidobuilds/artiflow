@@ -1,4 +1,4 @@
-import type { DeliveryNotice } from "../../email-delivery.ts";
+import type { DeliveryNotice } from "./email-delivery.ts";
 
 export function DeliveryMessage({ notice }: { notice: DeliveryNotice | null }) {
   if (notice === null) return null;

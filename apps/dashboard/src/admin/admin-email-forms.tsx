@@ -16,7 +16,7 @@ import {
   type EmailFieldErrors,
   type EmailTlsMode,
   type EmailTransportName,
-} from "../../admin-email-client.ts";
+} from "./admin-email-client.ts";
 
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 const TLS_MODES: readonly EmailTlsMode[] = ["starttls", "implicit", "none"];

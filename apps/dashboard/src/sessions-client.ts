@@ -1,4 +1,4 @@
-import { ADMIN_USERS_PATH } from "./admin-users-client.ts";
+import { ADMIN_USERS_PATH } from "./admin/admin-users-client.ts";
 import { manageRequest } from "./auth-client.ts";
 
 export type SessionRow = {
