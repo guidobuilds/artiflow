@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 
 const SCANNED_DIRS = ["apps", "packages", "plugins/opencode/src", "scripts", "test"];
@@ -128,6 +129,36 @@ function routesAsLibrary(file, target) {
   return !within(file, ROUTES_DIR) && file !== ROUTES_COMPOSITION && !within(file, "test");
 }
 
+const manifests = new Map();
+
+function manifestFor(file, root) {
+  let directory = path.posix.dirname(file);
+  while (true) {
+    if (!manifests.has(directory)) {
+      const absolute = path.join(root, directory, "package.json");
+      manifests.set(directory, existsSync(absolute) ? JSON.parse(readFileSync(absolute, "utf8")) : null);
+    }
+    const manifest = manifests.get(directory);
+    if (manifest !== null) return { file: path.posix.join(directory, "package.json"), manifest };
+    if (directory === ".") return null;
+    directory = path.posix.dirname(directory);
+  }
+}
+
+function undeclaredPackage(specifier, file, root) {
+  if (/^(?:[./#]|@\/|src(?:\/|$))|:/.test(specifier)) return null;
+  const name = specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+  if (name === "bun" || builtinModules.includes(name)) return null;
+  const owner = manifestFor(file, root);
+  if (owner === null || owner.manifest.name === name) return null;
+  const { dependencies, devDependencies, peerDependencies } = owner.manifest;
+  if ([dependencies, devDependencies, peerDependencies].some((group) => group?.[name] !== undefined)) return null;
+  return `${name} is not declared in ${owner.file}, the package that imports it`;
+}
+
 function violationOf(area, specifier, file, root) {
   const serverOnly = SERVER_ONLY_MODULES[area] && forbiddenModule(specifier, SERVER_ONLY_MODULES[area]);
   if (serverOnly) return `server-only module ${serverOnly} is not importable from ${area}`;
@@ -163,7 +194,7 @@ for (const file of files) {
   const text = readFileSync(path.join(root, file), "utf8");
   for (const pattern of IMPORT_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
-      const reasons = [area && violationOf(area, match[1], file, root)];
+      const reasons = area ? [violationOf(area, match[1], file, root), undeclaredPackage(match[1], file, root)] : [];
       const target = resolveImport(match[1], file, root);
       if (routesAsLibrary(file, target) && !excused(exceptions, "routes-as-library", file, target))
         reasons.push(`routes is not a library: only ${ROUTES_COMPOSITION} and other routes may import ${target}`);
