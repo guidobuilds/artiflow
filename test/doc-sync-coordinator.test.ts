@@ -8,7 +8,9 @@ import {
   type DocCoordinatorTransport,
 } from "../apps/dashboard/src/document/doc-sync-coordinator.ts";
 import { DocLocalOutbox, docOutboxKey } from "../apps/dashboard/src/document/doc-local-storage.ts";
+import type { DocSyncAck, DocSyncOutboxEntry } from "@artiflow/contracts/document-sync";
 import type { DocState } from "@artiflow/domain/doc";
+import type { DocYStateRead } from "@artiflow/domain/doc-sync";
 import { editorJsonToDocState } from "@artiflow/domain/doc-editor";
 
 const memoryStorage = () => {
@@ -192,4 +194,95 @@ test("empty outbox is removed from local storage instead of persisting an empty 
   outbox.save("[]");
   assert.equal(shared.data.has(docOutboxKey("user-a", "doc-1", "main")), false);
   assert.equal(outbox.load(), null);
+});
+
+const queueHarness = () => {
+  const remote = { state: stateOf("base"), seq: 1 };
+  const entries: DocSyncOutboxEntry[] = [];
+  const sent: { key: string; baseSeq: number | undefined }[] = [];
+  const coordinator = new DocSyncCoordinator({
+    tabId: "main",
+    transport: {
+      outbox: () => entries,
+      yState: () => ({ ok: true, value: { ...remote } }) as DocYStateRead,
+      enqueueTabOperations: (_operations, options) => {
+        const key = `key-${sent.length + 1}`;
+        sent.push({ key, baseSeq: options?.baseSeq });
+        entries.push({
+          state: "pending",
+          request: { requestKey: key, operations: [] },
+        } as unknown as DocSyncOutboxEntry);
+        return key;
+      },
+      resolveConflict: (key) => {
+        const index = entries.findIndex((entry) => entry.request.requestKey === key);
+        if (index >= 0) entries.splice(index, 1);
+        return null;
+      },
+    },
+    initial: remote.state,
+    initialSeq: remote.seq,
+    quietDelayMs: 60_000,
+    maxWaitMs: 60_000,
+    onEditorState: () => {},
+    onChange: () => {},
+    onNotice: () => {},
+  });
+  const conflict = (requestKey: string, currentSeq: number): void =>
+    coordinator.handleConflict({ status: "conflict", requestKey, currentSeq } as unknown as Extract<
+      DocSyncAck,
+      { status: "conflict" }
+    >);
+  return { coordinator, remote, entries, sent, conflict };
+};
+
+test("a conflict against a revision the editor already holds sends the pending edit again", () => {
+  const { coordinator, entries, sent, conflict } = queueHarness();
+  coordinator.syncFromEditor(stateOf("base!"));
+  coordinator.flushNow();
+  assert.equal(sent.length, 1);
+  conflict("key-1", 1);
+  assert.equal(sent.length, 2, "the edit is queued again instead of waiting for another keystroke");
+  assert.equal(entries.length, 1);
+  coordinator.dispose();
+});
+
+test("an edit held by a conflict is sent when the awaited revision was already read", () => {
+  const { coordinator, remote, sent, conflict } = queueHarness();
+  coordinator.syncFromEditor(stateOf("base!"));
+  coordinator.flushNow();
+  conflict("key-1", 2);
+  assert.equal(sent.length, 1, "nothing is sent before the awaited revision arrives");
+  remote.seq = 2;
+  coordinator.flushNow();
+  coordinator.handleStateEvent({ ok: true, value: { ...remote } } as DocYStateRead);
+  assert.deepEqual(sent[1], { key: "key-2", baseSeq: 2 });
+  coordinator.dispose();
+});
+
+test("typing while an earlier edit is in flight never turns that edit into a conflict", () => {
+  const { coordinator, remote, sent } = queueHarness();
+  coordinator.syncFromEditor(stateOf("Abase"));
+  coordinator.flushNow();
+  coordinator.syncFromEditor(stateOf("Ab base"));
+  coordinator.flushNow();
+  assert.equal(sent.length, 2, "the newer text replaces the queued request");
+  remote.state = stateOf("Abase");
+  remote.seq = 2;
+  coordinator.handleStateEvent({ ok: true, value: { ...remote } } as DocYStateRead);
+  assert.equal(coordinator.snapshot().hasConflict, false);
+  assert.deepEqual(coordinator.editorSnapshot(), stateOf("Ab base"));
+  assert.deepEqual(sent[2], { key: "key-3", baseSeq: 2 }, "the rest of the text is sent on top of the landed edit");
+  coordinator.dispose();
+});
+
+test("another person's edit to the same text is still a conflict", () => {
+  const { coordinator, remote } = queueHarness();
+  coordinator.syncFromEditor(stateOf("Abase"));
+  coordinator.flushNow();
+  remote.state = stateOf("Zbase");
+  remote.seq = 2;
+  coordinator.handleStateEvent({ ok: true, value: { ...remote } } as DocYStateRead);
+  assert.equal(coordinator.snapshot().hasConflict, true);
+  coordinator.dispose();
 });

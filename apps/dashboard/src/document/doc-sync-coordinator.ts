@@ -67,6 +67,8 @@ export type DocCoordinatorOptions = {
   onRejected?: (ack: Extract<DocSyncAck, { status: "rejected" }>) => void;
 };
 
+const SENT_TARGET_LIMIT = 50;
+
 export class DocSyncCoordinator {
   private readonly tabId: string;
   private readonly transport: DocCoordinatorTransport;
@@ -85,6 +87,7 @@ export class DocSyncCoordinator {
   private editorState: DocState;
   private conflicts: DocCollabConflict[] = [];
   private readonly pendingMeta = new Map<string, { baseState: DocState; targetState: DocState }>();
+  private sentTargets: { baseSeq: number; state: DocState }[] = [];
   private queuedTarget: DocState | null = null;
   private queuedBaseSeq: number | null = null;
   private localHold = false;
@@ -210,9 +213,10 @@ export class DocSyncCoordinator {
       this.onChange();
       return;
     }
+    const resumed = this.waitingForRemoteSeq !== null;
     this.waitingForRemoteSeq = null;
     const changed = this.applyRemote(read.value.state, read.value.seq, true);
-    if (changed) this.runFlush("event");
+    if (changed || resumed) this.runFlush("event");
   }
 
   handleAck(ack: DocSyncAck): void {
@@ -265,8 +269,8 @@ export class DocSyncCoordinator {
     const y = this.transport.yState();
     if (y.ok && (expectedSeq === null || y.value.seq >= expectedSeq)) {
       this.waitingForRemoteSeq = null;
-      const changed = this.applyRemote(y.value.state, y.value.seq, true);
-      if (changed) this.runFlush("event");
+      this.applyRemote(y.value.state, y.value.seq, true);
+      this.runFlush("event");
       return;
     }
     this.waitingForRemoteSeq = expectedSeq;
@@ -450,6 +454,7 @@ export class DocSyncCoordinator {
     }
     this.discardOutbox();
     this.pendingMeta.clear();
+    this.sentTargets = [];
     this.queuedTarget = null;
     this.queuedBaseSeq = null;
     this.syncDraftStorage();
@@ -459,8 +464,11 @@ export class DocSyncCoordinator {
 
   private applyRemote(remote: DocState, seq: number, emitEditor: boolean): boolean {
     if (docStatesSemanticallyEqual(remote, this.serverState) && seq === this.serverSeq) return false;
-    const matched = [...this.pendingMeta.values()].some((meta) => docStatesSemanticallyEqual(meta.targetState, remote));
-    if (matched) {
+    const matched = this.sentTargets.findIndex(
+      (sent) => seq > sent.baseSeq && docStatesSemanticallyEqual(sent.state, remote),
+    );
+    if (matched >= 0) {
+      this.sentTargets = this.sentTargets.slice(matched + 1);
       this.baseState = remote;
       this.serverState = remote;
       this.serverSeq = seq;
@@ -518,6 +526,7 @@ export class DocSyncCoordinator {
       if (!alreadyQueued) {
         this.discardOutbox();
         this.pendingMeta.clear();
+        this.sentTargets = this.sentTargets.slice(-SENT_TARGET_LIMIT);
         let running = this.serverState;
         let chunkIndex = 0;
         for (let offset = 0; offset < diff.operations.length; offset += 50) {
@@ -535,6 +544,7 @@ export class DocSyncCoordinator {
           const baseSeq = this.serverSeq + chunkIndex;
           const key = this.transport.enqueueTabOperations(chunk, { tabId: this.tabId, baseSeq });
           this.pendingMeta.set(key, { baseState: running, targetState });
+          this.sentTargets.push({ baseSeq, state: targetState });
           running = targetState;
           chunkIndex += 1;
         }
