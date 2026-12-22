@@ -119,10 +119,12 @@ PUT /api/artifacts/<artifactId>/scene
 { "scene": { ... }, "expectedSeq": 12, "requestId": "<uuid>" }
 ```
 
-The route in `apps/api/src/routes/scene.ts` validates the scene with `validateScene`, diffs it against
+The route in `apps/api/src/routes/scene.ts` checks access and the request, and calls `editScene` in
+`apps/api/src/application/scene/edit-scene.ts`. It validates the scene with `validateScene`, diffs it against
 the open draft with `diffSceneOperations`, and calls `applyOperationsAndFreeze` with
 `authorKind: "person"`. A sequence that no longer matches answers `409 concurrent_edit` with the
-current sequence; nothing is overwritten.
+current sequence; nothing is overwritten. A person's save never needs a generation session and never
+changes one.
 
 ## How a save is confirmed
 
@@ -162,10 +164,12 @@ PUT /api/artifacts/<artifactId>/frames/<frameId>/html
 { "ops": [...], "htmlDigest": "<sha256>", "expectedSeq": 12, "opId": "<uuid>" }
 ```
 
-The route in `apps/api/src/routes/scene.ts`:
+The route in `apps/api/src/routes/scene.ts` checks the scene kind, the editor permission and the current
+revision, and rejects a batch that is not a valid artboard operation list or is over the artifact cap. Then
+`editFrameHtml` in `apps/api/src/application/scene/edit-frame-html.ts`:
 
-1. Checks the scene kind, the editor permission, the current revision and the sequence.
-2. Rejects a batch that is not a valid artboard operation list, or one over the artifact cap.
+1. Opens the draft and refuses a frame that holds no HTML.
+2. Answers a repeated `opId` with the stored result, and refuses a sequence that is not the current one.
 3. Calls `editArtboardHtml` in `packages/domain/src/artboard-frame-edit.ts`, which applies the batch to
    the stored HTML only when `htmlDigest` still matches.
 4. Applies the result as one `update_frame` operation through `applyOperationsAndFreeze`, with the
