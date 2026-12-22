@@ -47,6 +47,7 @@ Two behaviours are worth knowing before you reach for one of these under pressur
   `user:reset-password` answer the link as their only stdout line, so a caller that redirects standard
   output keeps the link untouched while the operator keeps the record. Every other command writes no
   audit line to stderr, and a refusal switches them: the reason goes to stderr, stdout stays empty.
+  With email delivery on, these two commands also report on standard error whether the email was sent.
 
 ## Running a command
 
@@ -153,8 +154,9 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run 
 ```
 
 **Syntax.** `bun run user:invite EMAIL`: one address, no options. Registration is invitation-only, so
-this is the only way an account is created by hand; the enterprise connection may provision one too, and
-nothing here sends an email.
+this is the only way an account is created by hand; the enterprise connection may provision one too.
+When [email delivery](/docs/self-hosting/administration/#email-delivery) is on, the link is also
+emailed to that address.
 
 **What it changes.** A pending registration invitation for that address, valid 24 hours, stored as a
 SHA-256 digest of the token and nothing more.

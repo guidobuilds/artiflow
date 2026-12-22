@@ -44,6 +44,7 @@ grant the role.
 | Password policy       | `/admin/password-policy` | What a password must contain when it is set                       |
 | Invitations           | `/admin/invitations`     | Pending registration links, with revoke and regenerate            |
 | Enterprise connection | `/admin/sso`             | The single OIDC connection, reached from **Access**               |
+| Email                 | `/admin/email`           | How invitations and reset links are emailed, off until configured |
 
 Every write needs a JSON body and an `Origin` matching `ARTIFLOW_PUBLIC_ORIGIN`, like every other
 browser mutation. Refusals are named codes with their own wording on the page, never a raw code.
@@ -109,7 +110,8 @@ refusals and the procedure.
 
 **Password reset** issues a single-use link for the account open in the panel. It is shown once, in
 the answer that creates it, with a copy action and the statement that it cannot be seen again; a
-reload loses it. The link expires one hour after it is issued, and issuing another one replaces any
+reload loses it. When [email delivery](#email-delivery) is on, the link is also emailed to the
+account's address. The link expires one hour after it is issued, and issuing another one replaces any
 pending link for that account. Only an active account can receive one: a deactivated account is
 refused with its own wording, never reported as a missing account. Reactivate first.
 
@@ -208,9 +210,10 @@ policy in force needs no session, which is what lets the invitation and reset fo
 
 ## Invitations and reset links
 
-Invitations create accounts; reset links replace a password. Both are single-use bearer links that
-this instance never emails: you hand them over outside Artiflow, and both are shown once, by the call
-that creates them.
+Invitations create accounts; reset links replace a password. Both are single-use bearer links, shown
+once, by the call that creates them. With [email delivery](#email-delivery) on, the same call also
+emails the link to the person. With it off, which is the default, you hand the link over outside
+Artiflow.
 
 |                    | Invitation                                   | Reset link                                   |
 | ------------------ | -------------------------------------------- | -------------------------------------------- |
@@ -244,7 +247,79 @@ interface to bring a deactivated person back. The exact invocations and exit cod
 operator's side.
 
 Possession of a link is not proof of a mailbox, the public preview and completion answer one generic
-refusal whatever went wrong with the link, and no email is ever sent.
+refusal whatever went wrong with the link, and an emailed link does not mark the address as verified.
+
+## Email delivery
+
+`/admin/email` holds the one transport this instance sends through. Nothing is emailed until an
+administrator configures it, and only two messages exist: the invitation and the password reset link.
+
+| Transport        | Signs in with                                             | Sends as                       |
+| ---------------- | --------------------------------------------------------- | ------------------------------ |
+| Microsoft 365    | An Entra application: tenant ID, client ID and secret     | A mailbox in the tenant        |
+| Google Workspace | A service account key with domain-wide delegation         | A user in the Workspace domain |
+| SMTP             | A username and password, or nothing for an internal relay | An address the server accepts  |
+
+**Save and send test email** sends a message through the settings on screen and stores them only if
+the provider accepts it. A failed test names the cause and saves nothing, so the transport that was
+working keeps working. Acceptance does not prove the message reached the inbox: check that it arrived.
+
+Credentials need `ARTIFLOW_SECRET_ENCRYPTION_KEY`. They are stored encrypted, and no page or answer
+ever returns them. A stored SMTP password is asked for again when the host changes or when encryption
+is turned off, so it is never sent somewhere it was not entered for. **Disabled** stops the emails at
+once and keeps the settings; turning delivery back on needs a passing test.
+
+### When an email fails
+
+A failed email never costs the link. The invitation or reset link is already valid and is still shown
+once on screen, with the reason the email failed beside it, so you can share it yourself. Each send is
+tried twice, with ten seconds for each attempt. After a timeout the message may still have been sent;
+a duplicate carries the same link.
+
+A request that sends an email can take around 21 seconds. If you run your own reverse proxy, give the
+API at least 30 seconds to answer, or the proxy may drop the answer that carries the link. If that
+happens, regenerate the invitation or issue another reset link.
+
+### Microsoft 365
+
+Register a single-tenant application in the Microsoft Entra admin center, create a client secret and
+give the application permission to send. There are two ways to give it:
+
+- **RBAC for Applications in Exchange Online, recommended.** An Exchange administrator assigns the
+  `Application Mail.Send` role with a management scope that holds only the sender mailbox. Do not also
+  grant `Mail.Send` in Entra: the two grants add up, and the tenant-wide one removes the limit.
+- **The `Mail.Send` application permission in Entra, with admin consent.** The application can then
+  send as any mailbox in the tenant. `New-ApplicationAccessPolicy` can restrict this grant, but it is
+  the legacy mechanism that RBAC for Applications replaces.
+
+Microsoft documents a delay of 30 minutes to 2 hours before permission changes apply. The steps are in
+[RBAC for Applications](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac).
+
+### Google Workspace
+
+Enable the Gmail API in a Google Cloud project, create a service account there and download a JSON
+key. In the Google Admin console, under **Security**, **API controls**, **Domain-wide delegation**,
+authorize the service account's numeric client ID for this scope only:
+
+```text
+https://www.googleapis.com/auth/gmail.send
+```
+
+A new authorization can take up to 24 hours. It lets the service account send as any user in the
+domain, so protect the key as you would a password.
+
+### SMTP
+
+**STARTTLS** refuses to send if the server cannot upgrade the connection, and **Implicit TLS** is
+encrypted from the first byte. **None** sends the password, the recipients and the account links in
+plain text: use it only for a relay on a network you trust. Certificates are always verified. For a
+server with a private certificate authority, mount its certificate in the `api` container and set
+`NODE_EXTRA_CA_CERTS` to that path.
+
+### Reaching the inbox
+
+Artiflow does not sign messages or manage DNS. Publish SPF, DKIM and DMARC records for the sender's
+domain as your provider describes, or the messages may be accepted and then filed as spam.
 
 ## Sessions
 
@@ -281,6 +356,9 @@ code, so an operation without a registered event is a compile error rather than 
 | `password.reset.issued`                                                   | A reset link is issued, from the interface or console |
 | `access.methods.updated`, `access.sso.updated`, `password.policy.updated` | A settings document is saved                          |
 | `login.fallback.used`                                                     | An emergency sign-in is admitted or refused           |
+| `email.settings.updated`                                                  | The email settings are saved or disabled              |
+| `email.test.succeeded`, `email.test.failed`                               | A test email is accepted or refused                   |
+| `email.delivery.succeeded`, `email.delivery.failed`                       | An invitation or reset email is accepted or fails     |
 
 What the shape cannot carry, because it has no field for it: passwords, tokens, session identifiers as
 credentials, invitation or reset links, client secrets, request bodies, and any credential the
@@ -288,8 +366,11 @@ provider returned. Invitation and reset lines name the invitation or the account
 A fallback attempt for an address that holds no account is recorded as `unattributed` with the role
 `anonymous`, and the attempted address is never written.
 
-A refused operation records nothing: the guards answer before any line, and a write that loses a race
-emits nothing. The two console commands that print a link answer it on standard output, so their log
+Email lines add the transport, the template, a failure code and the message identifier the provider
+returned, never the recipient address or the link.
+
+A refused operation records nothing, except a failed email or test email: the guards answer before any
+line, and a write that loses a race emits nothing. The two console commands that print a link answer it on standard output, so their log
 line goes to standard error instead, so a caller that redirects standard output keeps the link and the
 operator keeps the record. Nothing writes these lines to a file, there is no audit page in the product
 and no export: the record is whatever your container or process logging already keeps. See
@@ -303,7 +384,10 @@ and no export: the record is whatever your container or process logging already 
 - **No impersonation.** An administrator cannot act as another account.
 - **No account creation.** Invitations and just-in-time provisioning are the only ways in.
 - **No audit page, export or retention setting.** The log is a stream.
-- **No email.** No invitation, reset link or notification is ever sent by the instance.
+- **No other email.** Invitations and reset links can be emailed. Comments, shares and every other
+  event send nothing.
+- **No bounce tracking or send queue.** The instance knows whether the provider accepted a message,
+  not whether it arrived, and it does not retry later.
 - **No SAML connection.** The single connection is OIDC; see
   [Identity providers](/docs/self-hosting/identity-providers/).
 - **No password expiry, reuse history or rotation timer.** The policy governs what a new password

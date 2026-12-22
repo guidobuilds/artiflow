@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { EmailDeliveryFailureCode } from "@artiflow/contracts/email";
+import type { EmailTransportName } from "@artiflow/contracts/settings";
+
 import type { UserRole } from "../identity/roles.ts";
 
 export const ADMIN_EVENTS = [
@@ -20,6 +23,11 @@ export const ADMIN_EVENTS = [
   "session.revoked",
   "sessions.revoked",
   "login.fallback.used",
+  "email.settings.updated",
+  "email.test.succeeded",
+  "email.test.failed",
+  "email.delivery.succeeded",
+  "email.delivery.failed",
 ] as const;
 
 export type AdminEventName = (typeof ADMIN_EVENTS)[number];
@@ -39,7 +47,7 @@ export type RoleAdminEvent = AdminEventBase & {
 };
 
 export type SettingAdminEvent = AdminEventBase & {
-  event: "access.methods.updated" | "access.sso.updated" | "password.policy.updated";
+  event: "access.methods.updated" | "access.sso.updated" | "password.policy.updated" | "email.settings.updated";
   settingKey: string;
 };
 export type UserAdminEvent = AdminEventBase & {
@@ -88,6 +96,24 @@ export type FallbackAdminEvent = {
   requestId?: string;
 };
 
+export type EmailTemplateId = "invitation" | "password-reset";
+
+type EmailSendDetails = {
+  transport: EmailTransportName;
+  code?: EmailDeliveryFailureCode;
+  providerMessageId?: string;
+};
+
+export type EmailTestAdminEvent = AdminEventBase &
+  EmailSendDetails & { event: "email.test.succeeded" | "email.test.failed"; settingKey: string };
+
+export type EmailDeliveryAdminEvent = AdminEventBase &
+  EmailSendDetails & {
+    event: "email.delivery.succeeded" | "email.delivery.failed";
+    subjectId: string;
+    template: EmailTemplateId;
+  };
+
 export type AdminEventInput =
   | RoleAdminEvent
   | SettingAdminEvent
@@ -98,7 +124,9 @@ export type AdminEventInput =
   | InvitationAdminEvent
   | PasswordResetAdminEvent
   | SessionAdminEvent
-  | FallbackAdminEvent;
+  | FallbackAdminEvent
+  | EmailTestAdminEvent
+  | EmailDeliveryAdminEvent;
 
 type WriteLine = (line: string) => void;
 
@@ -116,7 +144,21 @@ export async function withAuditOnStderr<T>(fn: () => Promise<T>): Promise<T> {
   return auditRouting.run(writeDiagnosticLine, fn);
 }
 
+function sendDetailsOf(input: EmailSendDetails): Record<string, string> {
+  return {
+    transport: input.transport,
+    ...(input.code === undefined ? {} : { code: input.code }),
+    ...(input.providerMessageId === undefined ? {} : { providerMessageId: input.providerMessageId }),
+  };
+}
+
 function detailsOf(input: AdminEventInput): Record<string, string> {
+  if (input.event === "email.test.succeeded" || input.event === "email.test.failed") {
+    return { settingKey: input.settingKey, ...sendDetailsOf(input) };
+  }
+  if (input.event === "email.delivery.succeeded" || input.event === "email.delivery.failed") {
+    return { subjectId: input.subjectId, template: input.template, ...sendDetailsOf(input) };
+  }
   if ("settingKey" in input) return { settingKey: input.settingKey };
   if (input.event === "session.revoked") return { subjectId: input.subjectId, sessionId: input.sessionId };
   if (input.event === "user.updated" && input.emailChange !== undefined) {

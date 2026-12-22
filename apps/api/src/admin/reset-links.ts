@@ -18,7 +18,7 @@ export type IssueResetLinkInput = {
 };
 
 export type IssueResetLinkOutcome =
-  | { kind: "issued"; link: string; expiresAt: string }
+  | { kind: "issued"; link: string; expiresAt: string; account: { id: string; email: string } }
   | { kind: "invalid-email" }
   | { kind: "no-account" }
   | { kind: "account-deactivated" };
@@ -49,5 +49,6 @@ export async function issueAdminResetLink(input: IssueResetLinkInput): Promise<I
     kind: "issued",
     link: resetPasswordUrl(input.publicOrigin, issued.token),
     expiresAt: issued.expiresAt.toISOString(),
+    account: { id: account.id, email },
   };
 }

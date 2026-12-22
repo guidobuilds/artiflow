@@ -1,7 +1,16 @@
 import { z } from "zod";
 
 import { accountSessionSchema, revokedSessionSchema } from "./account.ts";
-import { passwordPolicyDocumentSchema } from "./settings.ts";
+import { emailDeliverySchema } from "./email.ts";
+import {
+  emailGoogleFields,
+  emailMessageFields,
+  emailMicrosoftFields,
+  emailSmtpFields,
+  emailTlsModeSchema,
+  emailTransportNameSchema,
+  passwordPolicyDocumentSchema,
+} from "./settings.ts";
 
 export const userRoleSchema = z.enum(["member", "administrator"]);
 export type UserRole = z.infer<typeof userRoleSchema>;
@@ -39,6 +48,7 @@ export const adminUserListResponseSchema = z.strictObject({
   total: z.number().int().min(0),
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1),
+  emailEnabled: z.boolean(),
 });
 export type AdminUserListResponse = z.infer<typeof adminUserListResponseSchema>;
 
@@ -163,6 +173,71 @@ export const updateSsoConnectionRequestSchema = z.strictObject({
 });
 export type UpdateSsoConnectionRequest = z.infer<typeof updateSsoConnectionRequestSchema>;
 
+const credentialView = { credentialConfigured: z.boolean() } as const;
+
+export const emailConfigurationSchema = z.object({
+  revision: z.number().int().min(1).nullable(),
+  enabled: z.boolean(),
+  transport: emailTransportNameSchema.nullable(),
+  ...emailMessageFields,
+  transports: z.object({
+    microsoft: z.object({ ...emailMicrosoftFields, ...credentialView }),
+    google: z.object({ ...emailGoogleFields, ...credentialView }),
+    smtp: z.object({ ...emailSmtpFields, ...credentialView }),
+  }),
+  readiness: z.object({ encryptionKey: z.boolean(), storedSecretReadable: z.boolean() }),
+  verifiedAt: z.iso.datetime().nullable(),
+  provenance: z.object({ source: z.string().min(1), at: z.iso.datetime() }).nullable(),
+});
+export type EmailConfiguration = z.infer<typeof emailConfigurationSchema>;
+
+export const disableEmailDeliveryRequestSchema = z.strictObject({
+  revision: z.number().int().min(1).nullable(),
+  enabled: z.literal(false),
+});
+export type DisableEmailDeliveryRequest = z.infer<typeof disableEmailDeliveryRequestSchema>;
+
+const emailText = z.string().max(320);
+const emailSecretText = z.string().max(16_384);
+
+export const saveEmailConfigurationRequestSchema = z.strictObject({
+  revision: z.number().int().min(1).nullable(),
+  enabled: z.literal(true),
+  transport: z.string().nullable(),
+  displayName: emailText,
+  replyTo: emailText,
+  subjectPrefix: emailText,
+  transports: z.strictObject({
+    microsoft: z
+      .strictObject({
+        tenantId: emailText,
+        clientId: emailText,
+        sender: emailText,
+        clientSecret: emailSecretText.optional(),
+      })
+      .optional(),
+    google: z.strictObject({ sender: emailText, serviceAccountKey: emailSecretText.optional() }).optional(),
+    smtp: z
+      .strictObject({
+        host: emailText,
+        port: z.number().nullable(),
+        tls: emailTlsModeSchema,
+        username: emailText.nullable(),
+        sender: emailText,
+        password: emailSecretText.optional(),
+      })
+      .optional(),
+  }),
+  testRecipient: emailText,
+});
+export type SaveEmailConfigurationRequest = z.infer<typeof saveEmailConfigurationRequestSchema>;
+
+export const updateEmailConfigurationRequestSchema = z.discriminatedUnion("enabled", [
+  disableEmailDeliveryRequestSchema,
+  saveEmailConfigurationRequestSchema,
+]);
+export type UpdateEmailConfigurationRequest = z.infer<typeof updateEmailConfigurationRequestSchema>;
+
 export const updateAccessConfigurationRequestSchema = z.strictObject({
   revision: z.number().int().min(1).nullable(),
   passwordEnabled: z.boolean(),
@@ -191,6 +266,7 @@ export type AdminInvitation = z.infer<typeof adminInvitationSchema>;
 
 export const adminInvitationListResponseSchema = z.strictObject({
   invitations: z.array(adminInvitationSchema),
+  emailEnabled: z.boolean(),
 });
 export type AdminInvitationListResponse = z.infer<typeof adminInvitationListResponseSchema>;
 
@@ -201,12 +277,14 @@ export const createAdminInvitationResponseSchema = z.strictObject({
   invitation: adminInvitationSchema,
   link: z.string().min(1),
   reactivated: z.boolean(),
+  delivery: emailDeliverySchema,
 });
 export type CreateAdminInvitationResponse = z.infer<typeof createAdminInvitationResponseSchema>;
 
 export const regenerateAdminInvitationResponseSchema = z.strictObject({
   invitation: adminInvitationSchema,
   link: z.string().min(1),
+  delivery: emailDeliverySchema,
 });
 export type RegenerateAdminInvitationResponse = z.infer<typeof regenerateAdminInvitationResponseSchema>;
 
@@ -221,6 +299,7 @@ export type IssueAdminResetLinkRequest = z.infer<typeof issueAdminResetLinkReque
 export const issueAdminResetLinkResponseSchema = z.strictObject({
   link: z.string().min(1),
   expiresAt: z.iso.datetime(),
+  delivery: emailDeliverySchema,
 });
 export type IssueAdminResetLinkResponse = z.infer<typeof issueAdminResetLinkResponseSchema>;
 

@@ -99,7 +99,8 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml exec api bun run 
 ```
 
 It prints exactly one URL and nothing else. Hand it to the person out of band, exactly as an invitation
-is delivered; no email is sent. The link is single use, expires 1 hour after it is issued, and issuing
+is delivered. When [email delivery](/docs/self-hosting/administration/#email-delivery) is on, the
+command also emails it and reports the result on standard error. The link is single use, expires 1 hour after it is issued, and issuing
 a new link deletes the pending links for that account, so the earlier ones stop working. Only a SHA-256
 digest of the token is stored.
 

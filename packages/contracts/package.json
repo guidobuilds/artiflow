@@ -16,6 +16,7 @@
     "./admin": "./src/admin.ts",
     "./account": "./src/account.ts",
     "./settings": "./src/settings.ts",
+    "./email": "./src/email.ts",
     "./errors": "./src/errors.ts"
   },
   "scripts": {

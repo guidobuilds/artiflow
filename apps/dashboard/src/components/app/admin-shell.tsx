@@ -19,6 +19,7 @@ const SECTION_ICONS: Record<AdminSection, IconName> = {
   access: "key",
   sso: "shield",
   "password-policy": "lock",
+  email: "send",
 };
 
 function AdminNav({ section }: { section: AdminSection }) {

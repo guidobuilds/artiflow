@@ -34,6 +34,7 @@ import {
   type AdminInvitation,
   type InvitationListResult,
 } from "../apps/dashboard/src/admin-invitations-client.ts";
+import { deliveryNotice, parseDelivery } from "../apps/dashboard/src/email-delivery.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
@@ -82,6 +83,7 @@ const FROM_CONSOLE: AdminInvitation = {
   createdAt: "2026-12-01T09:00:00.000Z",
   issuedBy: null,
 };
+const SKIPPED = { status: "skipped", code: "", message: "" } as const;
 const LINK = "https://artiflow.example.test/register#token-abc";
 
 const listBody = (overrides: Record<string, unknown> = {}): unknown => ({
@@ -134,7 +136,7 @@ test("the pending list names the author and the expiry of every invitation", asy
   assert.equal(calls[0]?.url, "/api/admin/invitations");
   assert.equal(calls[0]?.init.method, "GET");
   assert.equal(calls[0]?.init.body, undefined);
-  assert.deepEqual(listed.ok ? listed.value : null, [PENDING, FROM_CONSOLE]);
+  assert.deepEqual(listed.ok ? listed.value : null, { invitations: [PENDING, FROM_CONSOLE], emailEnabled: false });
 
   assert.equal(issuerLabel(ADA), "Issued by Ada Lovelace");
   assert.equal(
@@ -145,7 +147,7 @@ test("the pending list names the author and the expiry of every invitation", asy
   assert.equal(dayLabel("2026-12-01T09:00:00.000Z"), "2026-12-01");
   assert.equal(dayLabel("not a date"), "an unknown date");
 
-  assert.equal(parseInvitationList({ invitations: [PENDING] })?.[0]?.email, "grace@example.test");
+  assert.equal(parseInvitationList({ invitations: [PENDING] })?.invitations[0]?.email, "grace@example.test");
   assert.equal(parseInvitationList({ invitations: [{ ...PENDING, issuedBy: { id: "" } }] }), null);
   assert.equal(parseInvitationList({ invitations: [{ ...PENDING, expiresAt: undefined }] }), null);
   assert.equal(parseInvitationList({}), null);
@@ -160,7 +162,7 @@ test("the pending list names the author and the expiry of every invitation", asy
 });
 
 test("the link is shown once and a reload loses it", () => {
-  const reveal = revealInvitationLink(LINK);
+  const reveal = revealInvitationLink({ invitation: PENDING, link: LINK, delivery: SKIPPED });
   const notice = linkNotice(reveal);
   assert.equal(notice?.url, LINK);
   assert.match(notice?.warning ?? "", /shown once/i);
@@ -173,7 +175,7 @@ test("the link is shown once and a reload loses it", () => {
   const page = read(INVITATIONS_PAGE);
   assert.match(page, /useState<LinkReveal>\(HIDDEN_LINK\)/, "the reveal starts empty on every load");
   assert.match(page, /<OneTimeLink state=\{reveal\} onDismiss=\{\(\) => setReveal\(dismissLink\(\)\)\} \/>/);
-  assert.match(page, /revealInvitationLink\(result\.value\.link\)/);
+  assert.match(page, /revealInvitationLink\(result\.value\)/);
   assert.doesNotMatch(page, /row\.link|invitation\.link/, "the pending rows never carry a link");
 
   const component = read(ONE_TIME_LINK);
@@ -223,13 +225,13 @@ test("revoking and regenerating send the right payload", async () => {
 });
 
 test("issuing for a deactivated account says the account is active again", async () => {
-  const reactivatedNotice = issuedNotice({ invitation: PENDING, link: LINK, reactivated: true });
+  const reactivatedNotice = issuedNotice({ invitation: PENDING, link: LINK, reactivated: true, delivery: SKIPPED });
   assert.match(reactivatedNotice, /grace@example\.test/);
   assert.match(reactivatedNotice, /deactivated/i);
   assert.match(reactivatedNotice, /active again/i);
   assert.match(reactivatedNotice, /password/i);
 
-  const freshNotice = issuedNotice({ invitation: PENDING, link: LINK, reactivated: false });
+  const freshNotice = issuedNotice({ invitation: PENDING, link: LINK, reactivated: false, delivery: SKIPPED });
   assert.match(freshNotice, /grace@example\.test/);
   assert.match(freshNotice, /24 hours/i);
   assert.match(freshNotice, /once/i);
@@ -287,7 +289,11 @@ test("the users page issues a reset link and states the active-account rule", as
   assert.equal(calls[0]?.init.method, "POST");
   assert.equal(headers(calls[0])["origin"], MUTATION_ORIGIN);
   assert.deepEqual(calls[0] && JSON.parse(String(calls[0].init.body)), { email: "grace@example.test" });
-  assert.deepEqual(issued.ok ? issued.value : null, { link: LINK, expiresAt: "2026-12-01T10:00:00.000Z" });
+  assert.deepEqual(issued.ok ? issued.value : null, {
+    link: LINK,
+    expiresAt: "2026-12-01T10:00:00.000Z",
+    delivery: SKIPPED,
+  });
 
   assert.equal(parseResetLink({ link: LINK }), null);
   assert.equal(parseResetLink({ link: "", expiresAt: "2026-12-01T10:00:00.000Z" }), null);
@@ -297,7 +303,11 @@ test("the users page issues a reset link and states the active-account rule", as
   assert.match(resetNotice, /one hour/i);
   assert.match(resetNotice, /once/i);
 
-  const reveal = revealResetLink(LINK);
+  const reveal = revealResetLink("grace@example.test", {
+    link: LINK,
+    expiresAt: "2026-12-01T10:00:00.000Z",
+    delivery: SKIPPED,
+  });
   assert.match(linkNotice(reveal)?.warning ?? "", /cannot be seen again/i);
 
   const users = read(USERS_PAGE);
@@ -306,7 +316,7 @@ test("the users page issues a reset link and states the active-account rule", as
   assert.match(users, /\{RESET_LINK_ACTIVE_ACCOUNT\}/);
   assert.match(users, /useState<LinkReveal>\(HIDDEN_LINK\)/);
   assert.match(users, /<OneTimeLink state=\{resetReveal\} onDismiss=\{\(\) => setResetReveal\(dismissLink\(\)\)\} \/>/);
-  assert.match(users, /revealResetLink\(result\.value\.link\)/);
+  assert.match(users, /revealResetLink\(subject\.email, result\.value\)/);
   assert.match(users, /resetIssuedNotice\(/);
   assert.match(users, /Issue reset link/);
 });
@@ -320,7 +330,7 @@ test("no link ever reaches storage or a log", () => {
 
   const parsed = parseInvitationList({ invitations: [{ ...PENDING, link: LINK }] });
   assert.ok(parsed);
-  assert.equal("link" in (parsed[0] ?? {}), false, "a list row that carries a link keeps no such field");
+  assert.equal("link" in (parsed.invitations[0] ?? {}), false, "a list row that carries a link keeps no such field");
 
   assert.match(invitationRefusalMessage("unreadable_answer"), /answered unexpectedly/i);
   assert.match(invitationRefusalMessage("network"), /could not be reached/i);
@@ -328,7 +338,7 @@ test("no link ever reaches storage or a log", () => {
   const loaded = parseInvitationList(listBody());
   assert.ok(loaded);
   const first = applyInvitationRead(EMPTY_INVITATION_READ, { ok: true, value: loaded });
-  assert.deepEqual(first, { invitations: loaded, failure: "", signInRequired: false });
+  assert.deepEqual(first, { ...loaded, failure: "", signInRequired: false });
 
   const lapsed: InvitationListResult = {
     ok: false,
@@ -337,9 +347,68 @@ test("no link ever reaches storage or a log", () => {
     signInRequired: false,
   };
   const after = applyInvitationRead(first, lapsed);
-  assert.deepEqual(after.invitations, loaded, "a failed refresh keeps the last list on screen");
+  assert.deepEqual(after.invitations, loaded.invitations, "a failed refresh keeps the last list on screen");
   assert.match(after.failure, /administrator/i);
   assert.deepEqual(applyInvitationRead(EMPTY_INVITATION_READ, lapsed).invitations, null);
 
   assert.ok(ADMIN_SECTIONS.some((section) => section.href === "/admin/invitations"));
+});
+
+test("the delivery result sits beside the link and never costs the link", async () => {
+  const sent = parseIssuedInvitation({
+    invitation: PENDING,
+    link: LINK,
+    reactivated: false,
+    delivery: { status: "sent", providerMessageId: "1" },
+  });
+  assert.ok(sent);
+  assert.match(
+    deliveryNotice("invitation", PENDING.email, sent.delivery)?.text ?? "",
+    /^Invitation email sent to grace@/,
+  );
+  assert.match(
+    linkNotice(revealInvitationLink(sent))?.warning ?? "",
+    /for grace@example\.test\..*email carries the same/,
+  );
+
+  const failed = parseDelivery({
+    status: "failed",
+    code: "connection_failed",
+    message: "This server could not connect.",
+  });
+  assert.deepEqual(deliveryNotice("invitation", "a@b.test", failed), {
+    tone: "alert",
+    text: "The invitation email to a@b.test was not sent. This server could not connect. The invitation is valid: copy the link below and share it yourself.",
+  });
+  assert.match(deliveryNotice("reset", "a@b.test", failed)?.text ?? "", /The reset link is valid/);
+  const timedOut = deliveryNotice("reset", "a@b.test", parseDelivery({ status: "failed", code: "timeout" }));
+  assert.match(timedOut?.text ?? "", /may not have been sent/);
+  assert.doesNotMatch(timedOut?.text ?? "", /was not sent/);
+
+  for (const delivery of [undefined, null, "sent", {}, { status: "queued" }, { status: "skipped" }]) {
+    const parsed = parseIssuedInvitation({ invitation: PENDING, link: LINK, reactivated: false, delivery });
+    assert.equal(parsed?.link, LINK, "an unknown delivery never hides the link");
+    assert.equal(parsed && deliveryNotice("invitation", PENDING.email, parsed.delivery), null);
+    assert.match(parsed ? (linkNotice(revealInvitationLink(parsed))?.warning ?? "") : "", /share it outside Artiflow/);
+  }
+});
+
+test("the copy that says no email is sent depends on the stored configuration", () => {
+  assert.equal(parseInvitationList(listBody())?.emailEnabled, false);
+  assert.equal(parseInvitationList(listBody({ emailEnabled: true }))?.emailEnabled, true);
+  const page = read(INVITATIONS_PAGE);
+  assert.match(page, /lede=\{read\.emailEnabled \? LEDE_EMAILED : LEDE_SHARED\}/);
+  assert.match(page, /<DeliveryMessage notice=\{deliveryNotice\("invitation", sent\.email, sent\.delivery\)\} \/>/);
+  const users = read(USERS_PAGE);
+  assert.match(users, /rows\?\.emailEnabled === true \? ` \$\{resetEmailedStatement\(subject\.email\)\}` : null/);
+  assert.match(
+    users,
+    /<DeliveryMessage notice=\{deliveryNotice\("reset", resetSent\.email, resetSent\.delivery\)\} \/>/,
+  );
+});
+
+test("a lost answer never claims that nothing was issued", () => {
+  for (const code of ["network", "unreadable_answer", "http_502", "http_504", "anything_else"]) {
+    assert.doesNotMatch(invitationRefusalMessage(code), /nothing was/i, code);
+  }
 });

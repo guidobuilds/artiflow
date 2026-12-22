@@ -1,3 +1,5 @@
+import type { EmailDelivery } from "@artiflow/contracts/email";
+
 import type { PurgeContent } from "../../admin/purge.ts";
 
 export type RoleGrantResult = "missing" | "unchanged" | "changed";
@@ -8,9 +10,9 @@ export type LifecycleResult = "missing" | "unchanged" | "changed";
 
 export type PurgeResult = "missing" | "target-missing" | "same-account" | "purged";
 
-export type InviteResult = { kind: "created"; link: string } | { kind: "email-in-use" };
+export type InviteResult = { kind: "created"; link: string; delivery?: EmailDelivery } | { kind: "email-in-use" };
 
-export type ResetLinkResult = { kind: "issued"; link: string } | { kind: "no-account" };
+export type ResetLinkResult = { kind: "issued"; link: string; delivery?: EmailDelivery } | { kind: "no-account" };
 
 export type AccountRef = { id: string };
 

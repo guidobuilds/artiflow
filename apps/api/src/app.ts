@@ -4,6 +4,7 @@ import { bodyLimit } from "./http/body-limit.ts";
 
 import { createArtifactTools } from "./mcp/artifact-tools.ts";
 import { createAuthApp } from "./auth.ts";
+import type { EmailTransportFactory } from "./email/transport.ts";
 import { createAuthHolder, type AuthHolder } from "./auth-holder.ts";
 import { resolveMcpNetwork, type AppConfig } from "./config.ts";
 import { MAX_ARTIFACT_BYTES } from "./adapters/postgres/db/artifact-schema.ts";
@@ -48,9 +49,17 @@ export type ApiAppDeps = {
   store: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
+  createEmailTransport?: EmailTransportFactory;
 };
 
-export function createApiApp({ config, database, store, auth: suppliedAuth, build: suppliedBuild }: ApiAppDeps) {
+export function createApiApp({
+  config,
+  database,
+  store,
+  auth: suppliedAuth,
+  build: suppliedBuild,
+  createEmailTransport,
+}: ApiAppDeps) {
   const mcpNetwork = resolveMcpNetwork(config);
   const databaseView = database;
   type AppEnv = { Variables: { requestId: string } };
@@ -135,7 +144,16 @@ export function createApiApp({ config, database, store, auth: suppliedAuth, buil
     isAccountActive: (userId: string) => accountIsActive(databaseView.db, userId),
   };
 
-  app.route("/", createAdminApp({ database: databaseView, auth, publicOrigin: config.publicOrigin, config }));
+  app.route(
+    "/",
+    createAdminApp({
+      database: databaseView,
+      auth,
+      publicOrigin: config.publicOrigin,
+      config,
+      ...(createEmailTransport === undefined ? {} : { createEmailTransport }),
+    }),
+  );
   app.route("/", createAccountSessionsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route("/", createSharingApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route(

@@ -35,8 +35,9 @@ https://artifacts.example.com/register#token=<token>
 Standard output carries the link alone. The `invitation.created` audit line goes to standard error, so a
 caller that redirects standard output keeps the link untouched. Hand the link to the person directly,
 out of band. It is single use, expires 24 hours after it is issued, and only a SHA-256 digest of the
-token is stored, so a database read never yields a usable link. No email is sent, and possession of the
-link is not treated as proof of the mailbox.
+token is stored, so a database read never yields a usable link. A new instance sends no
+email; once [email delivery](/docs/self-hosting/administration/#email-delivery) is on, the command also
+emails the link. Possession of the link is not treated as proof of the mailbox.
 
 The command refuses an address that already holds an account, a malformed address, and a missing or
 extra argument. Each refusal writes one line to standard error and exits `1`, and nothing changes.
@@ -54,7 +55,7 @@ and [The arti command line](/docs/self-hosting/arti/) has the current command an
 4. If that automatic sign-in fails, the page shows the created confirmation with a link to the sign-in
    form instead of retrying the consumed invitation. Every later attempt with the same link is refused.
 
-The account keeps `emailVerified: false`: the instance sends no email and verifies no address. An
+The account keeps `emailVerified: false`: the instance verifies no address, even when it emailed the link. An
 expired, consumed, revoked, tampered or incomplete link answers one generic refusal that asks for a new
 invitation, so the page never reveals which of those happened.
 
