@@ -8,16 +8,6 @@ import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
 export type McpExecutor = object | undefined;
 
-export type McpDocDraft = {
-  artifactId: string;
-  tabId: string;
-  seq: number;
-  publishedSeq: number;
-  revisionId: string | null;
-  state: DocState;
-  protectedNodes: readonly string[];
-};
-
 export type McpDocCreateInput = {
   ownerId: string;
   title: string;
@@ -38,12 +28,6 @@ export type McpDocCreated = {
   state: DocState;
   sizeBytes: number;
   sha256: string;
-};
-
-export type McpDocReadCall = {
-  artifactId: string;
-  tabId?: string;
-  caller: { userId: string; scopes: readonly string[] };
 };
 
 export type McpCaps = {
@@ -505,7 +489,6 @@ export type McpBackend = {
   commentTransaction<T>(run: (executor: McpExecutor) => Promise<T>): Promise<T>;
   docCreate?(input: McpDocCreateInput): Promise<McpResult<McpDocCreated>>;
   docExportSource(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocExportSource>>;
-  docRead?(input: McpDocReadCall): Promise<McpResult<McpDocDraft>>;
   documentVersion(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDraftVersion>>;
   documentDraft(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentDraft>>;
   documentTabs(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentTab[]>>;

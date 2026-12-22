@@ -5,10 +5,7 @@ import { test } from "node:test";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { buildAnchorMap, type DocTabOperation } from "@artiflow/domain/doc-operations";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import {
   persistDocDocumentBatch,
   type DocCommitInput,

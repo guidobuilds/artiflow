@@ -10,7 +10,7 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";

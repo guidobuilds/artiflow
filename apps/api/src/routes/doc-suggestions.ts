@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 
 import { refusalTopicFor } from "@artiflow/contracts/refusals";
-import type { DocRefusalBody, DocSuggestionHandlers } from "@artiflow/mcp-server/doc-tools";
+import type { DocRefusalBody, DocSuggestionHandlers } from "@artiflow/domain/doc-handlers";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { createAuth } from "../auth.ts";

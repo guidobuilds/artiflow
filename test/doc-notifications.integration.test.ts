@@ -21,10 +21,7 @@ import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts
 import { drizzleDocGenerationCreate } from "../apps/api/src/adapters/postgres/generation-service.ts";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { createDocSuggestionHandlers } from "../apps/api/src/application/documents/doc-suggestions.ts";
 import {
   commentNotificationDrafts,
@@ -42,6 +39,7 @@ import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createNotificationsApp } from "../apps/api/src/routes/notifications.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
+import { docReadHandler, plainDocApply } from "./helpers/doc-handlers.ts";
 
 const DRIZZLE = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -182,7 +180,8 @@ const connectTools = async (input: {
     store: artifactStore,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
-    docWrite: docWriteTransport,
+    docRead: docReadHandler(input.database, "mcp"),
+    docApply: plainDocApply(docWriteTransport),
     ...(input.handlers === undefined ? {} : { docSuggestions: input.handlers }),
   })({ userId: input.userId, scopes: input.scopes });
   const client = new Client({ name: "d6-mcp-test", version: "0.0.0" });

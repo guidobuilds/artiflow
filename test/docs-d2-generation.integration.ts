@@ -19,10 +19,7 @@ import {
   postgresGenerationPorts,
 } from "../apps/api/src/adapters/postgres/generation-service.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
 import { applyDocWithGeneration } from "../apps/api/src/application/generation/doc-delivery.ts";
 import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
@@ -34,6 +31,7 @@ import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";
 import { createDocV1App } from "../apps/api/src/routes/v1/doc.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { docReadHandler } from "./helpers/doc-handlers.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -168,7 +166,7 @@ test(
             publicOrigin: "https://artifacts.example",
             requireScope: "artifacts:write",
             readScope: "artifacts:read",
-            docWrite: input.transport ?? mcpTransport,
+            docRead: docReadHandler(database, "mcp"),
             docApply: input.apply ?? applyHandler(input.transport ?? mcpTransport),
           })({ userId: input.userId, scopes: input.scopes });
           const client = new Client({ name: "d2-mcp-test", version: "0.0.0" });
@@ -601,9 +599,7 @@ test(
               docGeneration: apiGeneration,
             });
             const pluginDocApp = createDocV1App({
-              database,
-              store: artifactStore,
-              docWriteTransport: apiTransport,
+              docRead: docReadHandler(database, "api"),
               docApply: applyHandler(apiTransport),
             });
             const headers = (userId: string, scopes: string[]) => ({

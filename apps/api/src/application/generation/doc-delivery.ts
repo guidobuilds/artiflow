@@ -13,14 +13,10 @@ import {
   type DocTabOperation,
 } from "@artiflow/domain/doc-operations";
 import type { DocConversionLoss } from "@artiflow/domain/doc-markdown";
-import {
-  docApplyOf,
-  prepareDocTabOperations,
-  type DocApplyOutcome,
-  type DocGenerationBatch,
-  type DocRefusalBody,
-  type DocWriteTransport,
-} from "@artiflow/mcp-server/doc-tools";
+import { docApplyOf } from "../doc/apply.ts";
+import { prepareDocTabOperations } from "../doc/prepare.ts";
+import { type DocApplyOutcome, type DocGenerationBatch, type DocRefusalBody } from "@artiflow/domain/doc-handlers";
+import { type DocWriteTransport } from "../doc/port.ts";
 
 import type { DocumentStore } from "../documents/service.ts";
 import { clearEditAnnouncement, readActiveEditAnnouncement } from "./announcement.ts";

@@ -2,33 +2,25 @@ import { Hono, type Context } from "hono";
 
 import {
   docApplyInput,
-  docApplyOf,
   docHistoryInput,
   docReadInput,
-  docReadOf,
   docRestoreInput,
   docVersionCreateInput,
-  type DocApplyHandler,
-  type DocHistoryHandlers,
-  type DocReadPorts,
-  type DocRefusalBody,
-  type DocWriteTransport,
-} from "@artiflow/mcp-server/doc-tools";
+} from "@artiflow/contracts/doc-operations";
+import type {
+  DocApplyHandler,
+  DocHistoryHandlers,
+  DocReadHandler,
+  DocRefusalBody,
+} from "@artiflow/domain/doc-handlers";
 import { refusalTopicFor } from "@artiflow/contracts/refusals";
 
-import { drizzleDocumentStore } from "../../adapters/postgres/documents-store.ts";
-import { postgresDocStore } from "../../adapters/postgres/doc-store.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
-import { createDocReadPort } from "../../application/documents/doc-tool-transport.ts";
-import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = {
-  database: Database;
-  store: ArtifactStore;
-  docWriteTransport?: DocWriteTransport;
-  docApply?: DocApplyHandler;
+  docRead: DocReadHandler;
+  docApply: DocApplyHandler;
   docHistory?: DocHistoryHandlers;
 };
 
@@ -95,13 +87,7 @@ const boolOf = (value: string | undefined): boolean | undefined | "invalid" => {
   return "invalid";
 };
 
-export function createDocV1App({ database, docWriteTransport, docApply, docHistory }: Options): Hono {
-  const readPort = createDocReadPort({
-    store: postgresDocStore(database),
-    documents: drizzleDocumentStore(database),
-    surface: "api",
-  });
-  const ports: DocReadPorts = { readDraft: (call) => readPort(call) };
+export function createDocV1App({ docRead, docApply, docHistory }: Options): Hono {
   const app = new Hono();
 
   app.get("/api/artifacts/:id/document/read", async (c: Context) => {
@@ -145,7 +131,7 @@ export function createDocV1App({ database, docWriteTransport, docApply, docHisto
       ...(includeAttrs === undefined ? {} : { includeAttrs }),
     });
     if (!parsed.success) return c.json({ error: "invalid_request", message: "invalid_query", artifactId }, 400);
-    const outcome = await docReadOf(ports, {
+    const outcome = await docRead({
       ...parsed.data,
       artifactId,
       caller: { userId: principal.userId, scopes: principal.scopes },
@@ -259,15 +245,11 @@ export function createDocV1App({ database, docWriteTransport, docApply, docHisto
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = docApplyInput.omit({ artifactId: true }).safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request", artifactId }, 400);
-    const applyInput = {
+    const outcome = await docApply({
       ...parsed.data,
       artifactId,
       caller: { userId: principal.userId, scopes: principal.scopes },
-    };
-    const outcome =
-      docApply !== undefined
-        ? await docApply(applyInput)
-        : await docApplyOf(docWriteTransport === undefined ? {} : { writeTransport: docWriteTransport }, applyInput);
+    });
     if (!outcome.ok) return refused(c, outcome.refusal, artifactId);
     return c.json(outcome.value, 200);
   });

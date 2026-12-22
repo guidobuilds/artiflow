@@ -11,18 +11,20 @@ import {
   docHistoryInput,
   docRestoreInput,
   docVersionCreateInput,
+  type DocHistoryToolInput,
+  type DocRestoreToolInput,
+} from "@artiflow/contracts/doc-operations";
+import {
   type DocHistoryEntryWire,
   type DocHistoryHandlers,
   type DocHistoryListValue,
   type DocHistoryOutcome,
-  type DocHistoryToolInput,
   type DocRefusalBody,
-  type DocRestoreToolInput,
   type DocRestoreValue,
   type DocToolCaller,
   type DocVersionCreateValue,
   type DocVersionDetailValue,
-} from "@artiflow/mcp-server/doc-tools";
+} from "@artiflow/domain/doc-handlers";
 
 import {
   deriveApiDocActor,

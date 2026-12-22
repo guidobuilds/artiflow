@@ -4,10 +4,7 @@ import { randomUUID } from "node:crypto";
 import { buildAnchorMap } from "@artiflow/domain/doc-operations";
 import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { createDocSyncAuthority } from "../../apps/api/src/collab/doc-sync.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../../apps/api/src/application/doc/transport.ts";
 import type {
   DocCommitInput,
   DocCommitOutcome,

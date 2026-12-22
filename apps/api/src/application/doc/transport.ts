@@ -5,13 +5,6 @@ import type { DocSyncAck } from "@artiflow/contracts/document-sync";
 import { validateDocState } from "@artiflow/domain/doc";
 import { docOperationBases } from "@artiflow/domain/doc-sync";
 import { authorizeDocAccess, normalizeDocRole, type DocPermissionFailure } from "@artiflow/domain/doc-permissions";
-import type {
-  DocWriteReplayInput,
-  DocWriteTransport,
-  DocWriteTransportInput,
-  DocWriteTransportValue,
-} from "@artiflow/mcp-server/doc-tools";
-import type { McpDocDraft, McpDocReadCall, McpResult } from "@artiflow/mcp-server/ports";
 
 import {
   deriveApiDocActor,
@@ -28,8 +21,17 @@ import {
   type DocPersistFailure,
   type DocPersistenceStore,
   type DocStoredDraft,
-} from "./doc-persistence.ts";
-import type { DocumentStore } from "./service.ts";
+} from "../documents/doc-persistence.ts";
+import type { DocumentStore } from "../documents/service.ts";
+import type {
+  DocDraftView,
+  DocPortResult,
+  DocReadCall,
+  DocWriteReplayInput,
+  DocWriteTransport,
+  DocWriteTransportInput,
+  DocWriteTransportValue,
+} from "./port.ts";
 
 export type DocToolSurface = "mcp" | "plugin" | "api";
 
@@ -65,7 +67,7 @@ const deterministicSessionId = (surface: DocToolSurface, userId: string): string
 const deterministicIncarnation = (surface: DocToolSurface, userId: string, context: string): string =>
   `doc2-${surface}-${sha256Prefix(`${userId}:${context}`)}`;
 
-const identityFailureToMcp = (failure: Extract<DocIdentityResult, { ok: false }>): McpResult<never> => ({
+const identityFailure = (failure: Extract<DocIdentityResult, { ok: false }>): DocPortResult<never> => ({
   ok: false,
   kind: failure.kind === "validation" ? "validation" : "forbidden",
   reason: failure.reason,
@@ -100,7 +102,7 @@ const deriveActorForCaller = (
   });
 };
 
-const persistFailureToMcp = <T>(failure: DocPersistFailure): McpResult<T> => ({
+const persistFailure = <T>(failure: DocPersistFailure): DocPortResult<T> => ({
   ok: false,
   kind: failure.kind,
   reason: failure.reason,
@@ -118,7 +120,7 @@ const persistFailureToMcp = <T>(failure: DocPersistFailure): McpResult<T> => ({
   ...(failure.validation === undefined ? {} : { validation: failure.validation }),
 });
 
-const permissionFailureToMcp = (failure: DocPermissionFailure): McpResult<never> => ({
+const permissionFailure = (failure: DocPermissionFailure): DocPortResult<never> => ({
   ok: false,
   kind: failure.kind,
   reason: failure.reason,
@@ -144,7 +146,7 @@ const draftResultOf = async (input: {
   requestedTabId: string | undefined;
   drafts: readonly DocStoredDraft[];
   documents: TabVersionSource | undefined;
-}): Promise<McpResult<McpDocDraft>> => {
+}): Promise<DocPortResult<DocDraftView>> => {
   const tabId = input.requestedTabId ?? "main";
   const draft = input.drafts.find((candidate) => candidate.tabId === tabId);
   if (draft === undefined) return { ok: false, kind: "not_found", reason: "draft_not_found", tabId };
@@ -201,14 +203,14 @@ const readDraftNow = async (input: {
   artifactId: string;
   tabId: string | undefined;
   actor: DocActor;
-}): Promise<McpResult<McpDocDraft>> => {
+}): Promise<DocPortResult<DocDraftView>> => {
   const authorized = await readDocDocumentAuthorized({
     store: input.store,
     artifactId: input.artifactId,
     actor: input.actor,
     scopes: input.actor.scopes,
   });
-  if (!authorized.ok) return persistFailureToMcp(authorized);
+  if (!authorized.ok) return persistFailure(authorized);
   return draftResultOf({
     artifactId: input.artifactId,
     requestedTabId: input.tabId,
@@ -217,7 +219,7 @@ const readDraftNow = async (input: {
   });
 };
 
-const unsupportedKindOf = (access: DocAccess | null): McpResult<never> | null =>
+const unsupportedKindOf = (access: DocAccess | null): DocPortResult<never> | null =>
   access !== null && access.kind !== undefined && access.kind !== "doc"
     ? { ok: false, kind: "wrong_kind", reason: "artifact_kind_not_supported" }
     : null;
@@ -228,7 +230,7 @@ const draftForWriteNow = async (input: {
   artifactId: string;
   tabId: string | undefined;
   actor: DocActor;
-}): Promise<McpResult<McpDocDraft>> => {
+}): Promise<DocPortResult<DocDraftView>> => {
   const access: DocAccess | null = await input.store.readDocAccess({
     artifactId: input.artifactId,
     authorId: input.actor.authorId,
@@ -247,7 +249,7 @@ const draftForWriteNow = async (input: {
     mode: "write",
     ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
   });
-  if (!decision.ok) return permissionFailureToMcp(decision);
+  if (!decision.ok) return permissionFailure(decision);
   const context = await input.store.readDocDrafts({ artifactId: input.artifactId });
   return draftResultOf({
     artifactId: input.artifactId,
@@ -261,10 +263,10 @@ export function createDocReadPort(input: {
   store: DocPersistenceStore;
   documents?: TabVersionSource;
   surface: DocToolSurface;
-}): (call: McpDocReadCall) => Promise<McpResult<McpDocDraft>> {
+}): (call: DocReadCall) => Promise<DocPortResult<DocDraftView>> {
   return async (call) => {
     const actor = deriveActorForCaller(input.surface, call.caller, "read");
-    if (!actor.ok) return identityFailureToMcp(actor);
+    if (!actor.ok) return identityFailure(actor);
     return readDraftNow({
       store: input.store,
       documents: input.documents,
@@ -279,7 +281,7 @@ const authorizeWriteActor = async (input: {
   store: DocPersistenceStore;
   artifactId: string;
   actor: DocActor;
-}): Promise<McpResult<never> | null> => {
+}): Promise<DocPortResult<never> | null> => {
   const access = await input.store.readDocAccess({
     artifactId: input.artifactId,
     authorId: input.actor.authorId,
@@ -297,7 +299,7 @@ const authorizeWriteActor = async (input: {
     mode: "write",
     ...(input.actor.scopes === undefined ? {} : { scopes: input.actor.scopes }),
   });
-  if (!decision.ok) return permissionFailureToMcp(decision);
+  if (!decision.ok) return permissionFailure(decision);
   return null;
 };
 
@@ -307,9 +309,9 @@ export function createDocWriteTransport(input: {
   surface: DocToolSurface;
   applyExternal: (external: DocSyncExternalInput) => Promise<DocSyncAck>;
 }): DocWriteTransport {
-  const readForWrite = async (call: McpDocReadCall): Promise<McpResult<McpDocDraft>> => {
+  const readForWrite = async (call: DocReadCall): Promise<DocPortResult<DocDraftView>> => {
     const actor = deriveActorForCaller(input.surface, call.caller, "write");
-    if (!actor.ok) return identityFailureToMcp(actor);
+    if (!actor.ok) return identityFailure(actor);
     return draftForWriteNow({
       store: input.store,
       documents: input.documents,
@@ -333,7 +335,7 @@ export function createDocWriteTransport(input: {
   const ackFailure = (
     ack: Exclude<DocSyncAck, { status: "applied" }>,
     call: DocWriteTransportInput,
-  ): McpResult<DocWriteTransportValue> => {
+  ): DocPortResult<DocWriteTransportValue> => {
     if (ack.status === "conflict") {
       if (ack.reason === "concurrent_edit")
         return {
@@ -365,9 +367,9 @@ export function createDocWriteTransport(input: {
       ...(ack.detail === undefined ? {} : { detail: ack.detail }),
     };
   };
-  const replay = async (call: DocWriteReplayInput): Promise<McpResult<DocWriteTransportValue | null>> => {
+  const replay = async (call: DocWriteReplayInput): Promise<DocPortResult<DocWriteTransportValue | null>> => {
     const actor = deriveActorForCaller(input.surface, call.caller, call.requestKey);
-    if (!actor.ok) return identityFailureToMcp(actor);
+    if (!actor.ok) return identityFailure(actor);
     const denied = await authorizeWriteActor({
       store: input.store,
       artifactId: call.artifactId,
@@ -471,7 +473,7 @@ export function createDocWriteTransport(input: {
       },
     };
   };
-  const write = async (call: DocWriteTransportInput): Promise<McpResult<DocWriteTransportValue>> => {
+  const write = async (call: DocWriteTransportInput): Promise<DocPortResult<DocWriteTransportValue>> => {
     const derived = deriveDocActorFromPayload({
       authenticated: {
         userId: call.caller.userId,
@@ -488,7 +490,7 @@ export function createDocWriteTransport(input: {
         operations: call.operations,
       },
     });
-    if (!derived.ok) return identityFailureToMcp(derived);
+    if (!derived.ok) return identityFailure(derived);
     const bases = docOperationBases(call.operations);
     if (!bases.ok) return { ok: false, kind: "validation", reason: bases.reason };
     const ack = await docToolMetadata.run({ toolInputDigest: call.toolInputDigest, appliedOps: call.appliedOps }, () =>
