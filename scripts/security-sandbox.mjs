@@ -41,7 +41,7 @@ const INTEGRATION_SUITES = [
   "test/v1-bearer.integration.ts",
 ];
 const INTEGRATION_EXTRA_FILES = [
-  "apps/dashboard/src/auth-client.ts",
+  "apps/dashboard/src/lib/auth-client.ts",
   "apps/web/src/content/docs/docs/developers/mcp-quickstart.md",
 ];
 const TOOLING = [

@@ -46,7 +46,7 @@ import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { useSessionUser } from "@/query/session.ts";
 
-import { createComment, deleteComment, resolveComment, type CommentThread } from "../comments-api.ts";
+import { createComment, deleteComment, resolveComment, type CommentThread } from "../lib/comments-api.ts";
 import { invalidateComments } from "../query/comments.ts";
 import {
   canvasCommentBoxPlacement,

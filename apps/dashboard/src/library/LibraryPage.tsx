@@ -2,10 +2,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { type ArtifactSummary } from "../auth-client.ts";
+import { type ArtifactSummary } from "../lib/auth-client.ts";
 import { invalidateLibrary, libraryOwnedQuery, librarySharedQuery, libraryView } from "../query/library.ts";
-import { LIBRARY_KINDS, librarySearch, type LibraryFilter, type LibraryKindFilter } from "../route-search.ts";
-import { libraryRowAccess } from "../library-access.ts";
+import { LIBRARY_KINDS, librarySearch, type LibraryFilter, type LibraryKindFilter } from "../lib/route-search.ts";
+import { libraryRowAccess } from "../lib/library-access.ts";
 import ExampleDialog from "./ExampleDialog.tsx";
 import { NewArtifactMenu } from "@/library/new-artifact-menu.tsx";
 import { AppShell, PageHeader } from "@/components/app/app-shell.tsx";
@@ -30,11 +30,11 @@ import { Segmented, SegmentedItem } from "@/components/ui/segmented.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/utils.ts";
 import { iconFor, labelFor, pluralFor, type KindIcon } from "@artiflow/domain/kinds";
-import { openArtifact } from "../editor-api.ts";
+import { openArtifact } from "../lib/editor-api.ts";
 import ShareModal from "../share/ShareModal.tsx";
 import DeleteModal from "./DeleteModal.tsx";
 import CommandPalette from "./CommandPalette.tsx";
-import { openConnect, setupPrompt } from "../ConnectDialog.tsx";
+import { openConnect, setupPrompt } from "../components/app/ConnectDialog.tsx";
 
 type Row = { artifact: ArtifactSummary; owner?: string };
 type Layout = "list" | "grid";

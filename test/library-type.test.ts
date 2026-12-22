@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { ARTIFACT_KINDS, editsDocumentInApp, editsSceneInApp, labelFor } from "../packages/domain/src/kinds.ts";
-import { LIBRARY_KINDS, librarySearch, parseLibrarySearch } from "../apps/dashboard/src/route-search.ts";
+import { LIBRARY_KINDS, librarySearch, parseLibrarySearch } from "../apps/dashboard/src/lib/route-search.ts";
 import {
   libraryRowAccess,
   openSurfaceHref,
   openSurfaceOf,
   ownArtifactOpenHref,
-} from "../apps/dashboard/src/library-access.ts";
-import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
+} from "../apps/dashboard/src/lib/library-access.ts";
+import { openArtifact } from "../apps/dashboard/src/lib/editor-api.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const SRC = "../apps/dashboard/src";

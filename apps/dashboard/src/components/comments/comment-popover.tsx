@@ -1,6 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-import { commentPopoverPlacement, placeNewCommentBox, STAGE_EDGE, type PopoverRect } from "@/html/page-geometry.ts";
+import {
+  commentPopoverPlacement,
+  placeNewCommentBox,
+  STAGE_EDGE,
+  type PopoverRect,
+} from "@/components/comments/page-geometry.ts";
 
 export type CommentPopoverProps = {
   frame: HTMLIFrameElement | null;

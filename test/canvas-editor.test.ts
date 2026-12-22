@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypes } from "./helpers/strip-types.ts";
 import { afterEach, test } from "node:test";
 
-import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
+import { openArtifact } from "../apps/dashboard/src/lib/editor-api.ts";
 import {
   addNode,
   addScenePage,
@@ -41,7 +41,7 @@ import {
   type SurfaceLayout,
 } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import {
   SCENE_FORMAT_VERSION,
   surfaceLayout as domainSurfaceLayout,
@@ -1320,7 +1320,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(css, /\.canvas-marquee\b/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /replace_scene|add_frame|move_node|update_node/);
-  const status = source("../apps/dashboard/src/artifact-status.ts");
+  const status = source("../apps/dashboard/src/lib/artifact-status.ts");
   assert.match(status, /Your edits are kept here\. Copy them before you reload\./);
   assert.match(status, /This artboard changed on the server\. Your edit was not saved and nothing was overwritten\./);
   assert.equal(page.includes("Someone saved a newer version."), false, "the canvas keeps no strip of its own");
@@ -1418,7 +1418,7 @@ test("the canvas route is gated by the access gate and leaves the markdown route
   assert.match(library, /openArtifact\(artifact, window\.location\)/);
   assert.doesNotMatch(library, /editsSceneInApp|openCanvas\(/, "the row no longer picks the surface itself");
   assert.doesNotMatch(library, /kind === "canvas"/);
-  const access = source("../apps/dashboard/src/library-access.ts");
+  const access = source("../apps/dashboard/src/lib/library-access.ts");
   assert.match(access, /openSurfaceOf = \(kind: string\): OpenSurface =>/);
   assert.match(access, /editsSceneInApp\(kind\)\s*\?\s*"canvas"/);
   assert.match(access, /presentsSlides\(kind\)\s*\?\s*"deck"/);

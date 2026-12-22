@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { fetchArtifacts, formatBytes, getPublicClient, parseArtifactList } from "../apps/dashboard/src/auth-client.ts";
-import { createManualArtifact, parseManualArtifact } from "../apps/dashboard/src/artifact-api.ts";
+import {
+  fetchArtifacts,
+  formatBytes,
+  getPublicClient,
+  parseArtifactList,
+} from "../apps/dashboard/src/lib/auth-client.ts";
+import { createManualArtifact, parseManualArtifact } from "../apps/dashboard/src/lib/artifact-api.ts";
 import { labelFor, editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
 import { safeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
 
@@ -43,7 +48,7 @@ afterEach(() => {
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("SPA 404 shows the safely rendered requested path in a terminal sample", () => {
-  const page = source("../apps/dashboard/src/NotFoundPage.tsx");
+  const page = source("../apps/dashboard/src/components/app/NotFoundPage.tsx");
   assert.match(page, /const requestedPath = window\.location\.pathname/);
   assert.match(page, /<Terminal\b[\s\S]*GET \{requestedPath\}[\s\S]*<\/Terminal>/);
   assert.match(page, /className="caret"/);
@@ -337,7 +342,7 @@ test("refresh refetches the list instead of reusing the previous answer", async 
 });
 
 test("the connect overlay is a labelled dialog with product tabs and per-method steps", () => {
-  const dialog = source("../apps/dashboard/src/ConnectDialog.tsx");
+  const dialog = source("../apps/dashboard/src/components/app/ConnectDialog.tsx");
   assert.match(dialog, /<DialogTitle\b[^>]*>Connect an agent<\/DialogTitle>/);
   assert.match(dialog, /role="tablist"[\s\S]*?aria-label="Agent"/);
   assert.match(dialog, /role="tabpanel"[\s\S]*?aria-labelledby=\{`\$\{id\}-tab-\$\{clientIndex\}`\}/);
@@ -357,7 +362,7 @@ test("the connect overlay is a labelled dialog with product tabs and per-method 
 });
 
 test("the connect dialog offers every product in the canonical order with plugin defaults", () => {
-  const dialog = source("../apps/dashboard/src/ConnectDialog.tsx");
+  const dialog = source("../apps/dashboard/src/components/app/ConnectDialog.tsx");
   const products = dialog.slice(dialog.indexOf("const PRODUCTS"), dialog.indexOf("const PLUGIN_STEPS"));
   assert.deepEqual(
     [...products.matchAll(/^    name: "([^"]+)",$/gm)].map((match) => match[1]),

@@ -8,7 +8,7 @@ import { artifacts, artifactRevisions, artifactShares } from "../apps/api/src/ad
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
-import { artifactRoleOf } from "../apps/dashboard/src/editor-api.ts";
+import { artifactRoleOf } from "../apps/dashboard/src/lib/editor-api.ts";
 
 const OWNER = "user-owner";
 const READER = "user-reader";

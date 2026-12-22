@@ -3,12 +3,12 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import { editAnnouncementOf } from "../generation-presence.ts";
+import { editAnnouncementOf } from "../lib/generation-presence.ts";
 import type {
   GenerationLiveAnnouncement,
   GenerationLiveAnnouncementTarget,
   GenerationLiveSnapshot,
-} from "../generation-live.ts";
+} from "../lib/generation-live.ts";
 
 export const docAnnouncementKey = new PluginKey("docAnnouncement");
 export const DOC_ANNOUNCEMENT_REFRESH_META = "af-doc-announcement-refresh";

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
-import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
+import type { ArtifactStatus, ArtifactStatusAction } from "@/lib/artifact-status.ts";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu.tsx";
 import { useScenePins } from "../scene-comments.tsx";

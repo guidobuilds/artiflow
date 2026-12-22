@@ -22,9 +22,9 @@ import { TextLink } from "@/components/ui/text-link.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
-import { browserCommentStorage, openThreadCount } from "@/comment-visibility.ts";
-import { listComments, type CommentList } from "@/comments-api.ts";
-import type { ManageResult } from "@/auth-client.ts";
+import { browserCommentStorage, openThreadCount } from "@/components/comments/comment-visibility.ts";
+import { listComments, type CommentList } from "@/lib/comments-api.ts";
+import type { ManageResult } from "@/lib/auth-client.ts";
 import {
   PAGE_VIEW_ZOOM_KEY,
   PAGE_ZOOM_DEFAULT,
@@ -33,11 +33,11 @@ import {
   nextPageZoom,
   readPageZoom,
   writePageZoom,
-} from "@/document-page.ts";
-import { artifactShortcuts } from "@/artifact-shortcuts.ts";
-import { artifactRoleOf, getArtifactDetail } from "@/editor-api.ts";
+} from "@/lib/document-page.ts";
+import { artifactShortcuts } from "@/lib/artifact-shortcuts.ts";
+import { artifactRoleOf, getArtifactDetail } from "@/lib/editor-api.ts";
 import { pageIsEmpty } from "@/html/html-empty-page.ts";
-import { viewStatus } from "@/artifact-status.ts";
+import { viewStatus } from "@/lib/artifact-status.ts";
 import { DRAFT_PIN_ID } from "@/html/html-frame-pins.ts";
 import { useHtmlFrameComments } from "@/html/html-frame-comments.tsx";
 import { getHtmlDocument, htmlFrameProps, type HtmlDocument } from "@/html/html-document-api.ts";
@@ -48,14 +48,14 @@ import { commentPanelStatus } from "@/query/comments.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { useSessionUser } from "@/query/session.ts";
 import { useLastGood } from "@/query/use-last-good.ts";
-import { viewSearch } from "@/route-search.ts";
+import { viewSearch } from "@/lib/route-search.ts";
 import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
 import { useVersionHistory } from "@/revisions/use-version-history.ts";
 import { frameThread, htmlViewTransport } from "@/html/html-view-transport.ts";
 import { PageBar } from "@/html/page-bar.tsx";
 import { pageEmptyText, PAGE_EMPTY_TITLE } from "@/html/page-empty.ts";
 import { effectiveCommentControl } from "@/html/page-comment-control.ts";
-import { frameGeometryTop } from "@/html/page-geometry.ts";
+import { frameGeometryTop } from "@/components/comments/page-geometry.ts";
 import { pageKeyAction } from "@/html/page-keys.ts";
 import { PageDraftBox } from "@/html/page-draft-box.tsx";
 import {

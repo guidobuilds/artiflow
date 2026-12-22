@@ -10,7 +10,7 @@ import {
   notificationGroupSummary,
   type NotificationGroup,
   type NotificationList,
-} from "@/notifications-api.ts";
+} from "@/lib/notifications-api.ts";
 import { useSession } from "@/query/session.ts";
 
 const ROW_BUTTON =

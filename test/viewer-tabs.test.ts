@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseTabList } from "../apps/dashboard/src/tabs-api.ts";
+import { parseTabList } from "../apps/dashboard/src/lib/tabs-api.ts";
 import {
   canDeleteTab,
   canRenameTab,
@@ -15,7 +15,7 @@ import {
   tabLabel,
   tabRevisionIdOf,
   withTab,
-} from "../apps/dashboard/src/viewer-tabs.ts";
+} from "../apps/dashboard/src/lib/viewer-tabs.ts";
 
 test("the tab query names a valid tab and anything else opens the main tab", () => {
   assert.equal(DEFAULT_TAB_ID, "main");

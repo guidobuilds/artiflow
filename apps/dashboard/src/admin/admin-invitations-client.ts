@@ -1,4 +1,4 @@
-import { manageRequest } from "../auth-client.ts";
+import { manageRequest } from "../lib/auth-client.ts";
 import { parseDelivery, type Delivery } from "./email-delivery.ts";
 
 export type InvitationIssuer = { id: string; name: string; email: string };

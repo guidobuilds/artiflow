@@ -6,7 +6,7 @@ import {
   interiorThreadsToResolve,
 } from "@artiflow/domain/interior-anchors";
 import type { InteriorNode, InteriorSnapshot } from "@artiflow/domain/interior-protocol";
-import { NEW_COMMENT_BOTTOM, placeNewCommentBox } from "../html/page-geometry.ts";
+import { NEW_COMMENT_BOTTOM, placeNewCommentBox } from "../components/comments/page-geometry.ts";
 
 export const INTERIOR_COMMENT_CHANGED = "Element changed";
 export const INTERIOR_COMMENT_UNAVAILABLE = "This element is no longer on the artboard.";

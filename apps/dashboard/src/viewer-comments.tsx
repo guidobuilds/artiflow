@@ -6,7 +6,7 @@ import { HtmlFrameComments, type HtmlFrameThread } from "@/html/html-frame-comme
 import "@/styles/globals.css";
 
 import CommentThreadMargin, { type CommentThread } from "@/components/comments/comment-thread-margin.tsx";
-import { anchorOffsets } from "@/comment-thread-layout.ts";
+import { anchorOffsets } from "@/components/comments/comment-thread-layout.ts";
 import { Switch } from "@/components/ui/switch.tsx";
 
 type ViewerThread = CommentThread & { occurrence: number; anchor?: unknown };

@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
-const DIALOG = "../apps/dashboard/src/components/artifact-rename-dialog.tsx";
+const DIALOG = "../apps/dashboard/src/components/chrome/artifact-rename-dialog.tsx";
 const HTML_VIEW = "../apps/dashboard/src/html/HtmlViewPage.tsx";
 const EDITOR = "../apps/dashboard/src/doc/EditorPage.tsx";
 const DOC_EDITOR = "../apps/dashboard/src/doc/doc-editor-page.tsx";
@@ -12,7 +12,7 @@ const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";
 const CANVAS_WORKSPACE = "../apps/dashboard/src/canvas/canvas-workspace.tsx";
 const SHARED_BAR = "../apps/dashboard/src/components/chrome/artifact-top-bar.tsx";
 const ARTIFACT_MENU = "../apps/dashboard/src/components/chrome/artifact-menu.tsx";
-const ARTIFACT_API = "../apps/dashboard/src/artifact-api.ts";
+const ARTIFACT_API = "../apps/dashboard/src/lib/artifact-api.ts";
 
 const block = (source: string, from: string, to: string): string => {
   const start = source.indexOf(from);
@@ -46,7 +46,7 @@ test("the rename dialog is a shared component that patches artifact metadata onl
 
 test("ArtifactTopBar owns the shared rename dialog and the views keep none", () => {
   const bar = read(SHARED_BAR);
-  assert.match(bar, /import \{ ArtifactRenameDialog \} from "@\/components\/artifact-rename-dialog\.tsx";/);
+  assert.match(bar, /import \{ ArtifactRenameDialog \} from "@\/components\/chrome\/artifact-rename-dialog\.tsx";/);
   assert.match(bar, /<ArtifactRenameDialog/);
   const usage = block(bar, "<ArtifactRenameDialog", "/>");
   assert.match(usage, /id=\{artifactId\}/);

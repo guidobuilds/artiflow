@@ -9,7 +9,7 @@ import {
   notificationGroupSummary,
   notificationKindLabel,
   type NotificationGroup,
-} from "../apps/dashboard/src/notifications-api.ts";
+} from "../apps/dashboard/src/lib/notifications-api.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const MENU = "../apps/dashboard/src/components/app/notifications-menu.tsx";

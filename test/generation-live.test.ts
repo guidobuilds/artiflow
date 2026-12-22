@@ -11,7 +11,7 @@ import {
   parseGenerationLiveEventData,
   parseGenerationLiveSnapshot,
   type GenerationLiveSnapshot,
-} from "../apps/dashboard/src/generation-live.ts";
+} from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   buildGenerationLiveSnapshot,
   readGenerationLiveSnapshot,

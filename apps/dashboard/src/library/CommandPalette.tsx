@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 
-import { signOut, type ArtifactSummary, type SharedArtifactSummary } from "../auth-client.ts";
-import { openArtifact } from "../editor-api.ts";
+import { signOut, type ArtifactSummary, type SharedArtifactSummary } from "../lib/auth-client.ts";
+import { openArtifact } from "../lib/editor-api.ts";
 import { useTheme } from "@/components/app/theme-provider.tsx";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";

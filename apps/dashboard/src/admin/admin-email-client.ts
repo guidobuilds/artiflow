@@ -15,7 +15,7 @@ import {
 } from "@artiflow/contracts/email";
 import type { EmailTlsMode, EmailTransportName } from "@artiflow/contracts/settings";
 
-import { manageRequest } from "../auth-client.ts";
+import { manageRequest } from "../lib/auth-client.ts";
 
 export type { EmailConfiguration, EmailFieldErrorCode, EmailTlsMode, EmailTransportName };
 

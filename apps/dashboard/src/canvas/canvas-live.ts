@@ -5,8 +5,8 @@ import type {
   GenerationLiveAnnouncement,
   GenerationLiveAnnouncementTarget,
   GenerationLiveSnapshot,
-} from "../generation-live.ts";
-import { agentTargetOf, editAnnouncementOf } from "../generation-presence.ts";
+} from "../lib/generation-live.ts";
+import { agentTargetOf, editAnnouncementOf } from "../lib/generation-presence.ts";
 
 export type CanvasAnnouncementKind = "add-frame" | "edit-frame" | "move-frame";
 

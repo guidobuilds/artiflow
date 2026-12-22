@@ -4,8 +4,8 @@ import { createApiApp, type ApiAppDeps } from "../apps/api/src/app.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import type { AppConfig } from "../apps/api/src/config.ts";
 import { artifactListResponseSchema } from "@artiflow/contracts/artifacts";
-import { parseArtifactList } from "../apps/dashboard/src/auth-client.ts";
-import { parseComments } from "../apps/dashboard/src/comments-api.ts";
+import { parseArtifactList } from "../apps/dashboard/src/lib/auth-client.ts";
+import { parseComments } from "../apps/dashboard/src/lib/comments-api.ts";
 
 function fixtureConfig(): AppConfig {
   return {

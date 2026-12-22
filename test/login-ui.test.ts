@@ -8,7 +8,7 @@ import {
   followAuthorize,
   getSession,
   signInWithOAuthQuery,
-} from "../apps/dashboard/src/auth-client.ts";
+} from "../apps/dashboard/src/lib/auth-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;

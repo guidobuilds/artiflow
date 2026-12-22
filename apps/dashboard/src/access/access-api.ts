@@ -1,4 +1,4 @@
-import { manageRequest, type ManageResult } from "../auth-client.ts";
+import { manageRequest, type ManageResult } from "../lib/auth-client.ts";
 
 export type ArtifactAccess = "allowed" | "denied" | "missing";
 export type ArtifactAccessAnswer = { readonly access: ArtifactAccess };

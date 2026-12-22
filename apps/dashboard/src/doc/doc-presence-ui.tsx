@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { Editor } from "@tiptap/react";
 
-import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
+import { useAgentStatusPhase } from "../components/chrome/agent-presence.tsx";
 import {
   createScrollGuard,
   followKeep,
@@ -14,8 +14,8 @@ import {
   MANUAL_KEYS_IGNORED,
   type FollowState,
   type GenerationPhase,
-} from "../generation-presence.ts";
-import type { GenerationLiveSnapshot } from "../generation-live.ts";
+} from "../lib/generation-presence.ts";
+import type { GenerationLiveSnapshot } from "../lib/generation-live.ts";
 import type { DocSyncClient } from "./doc-sync-client.ts";
 import {
   docMcpSessionPresenceOf,

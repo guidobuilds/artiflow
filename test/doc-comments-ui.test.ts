@@ -11,7 +11,7 @@ import {
   reactToComment,
   relinkComment,
   updateComment,
-} from "../apps/dashboard/src/comments-api.ts";
+} from "../apps/dashboard/src/lib/comments-api.ts";
 import {
   docAnchorAtSelection,
   docImageAssetOf,

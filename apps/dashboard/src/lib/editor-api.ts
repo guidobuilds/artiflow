@@ -5,7 +5,7 @@ import { manageRequest, type LocationTarget } from "./auth-client.ts";
 import { openSurfaceHref, openSurfaceOf } from "./library-access.ts";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
-import type { ArtifactCapabilities, DetailWire } from "./lib/editor-freshness.ts";
+import type { ArtifactCapabilities, DetailWire } from "./editor-freshness.ts";
 
 export type Document = {
   formatVersion: 2;

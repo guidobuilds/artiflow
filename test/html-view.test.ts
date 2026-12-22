@@ -9,9 +9,9 @@ import { htmlFrameProps, parseHtmlDocument } from "../apps/dashboard/src/html/ht
 import { acceptFrameMessage } from "../apps/dashboard/src/html/html-frame-bridge.ts";
 import { htmlFollowStamp, htmlRefreshDecision } from "../apps/dashboard/src/html/html-refresh.ts";
 import { viewHandoffOf } from "../apps/dashboard/src/html/html-surface.ts";
-import { openSurfaceHref, openSurfaceOf, ownArtifactOpenHref } from "../apps/dashboard/src/library-access.ts";
-import { parseViewSearch, viewSearch } from "../apps/dashboard/src/route-search.ts";
-import { renameMessage, renameNotice, renameState } from "../apps/dashboard/src/artifact-api.ts";
+import { openSurfaceHref, openSurfaceOf, ownArtifactOpenHref } from "../apps/dashboard/src/lib/library-access.ts";
+import { parseViewSearch, viewSearch } from "../apps/dashboard/src/lib/route-search.ts";
+import { renameMessage, renameNotice, renameState } from "../apps/dashboard/src/lib/artifact-api.ts";
 
 const PAGE = "c2f7a1b9-8e3d-4a6f-b4c1-7d0e2f9a3b58";
 const root = new URL("..", import.meta.url);
@@ -122,7 +122,7 @@ test("a rename refuses nothing new, a blank title or one past the cap, and says 
 });
 
 test("the page renames through one metadata patch and its refusals tell the reader what to do", () => {
-  const api = read("../apps/dashboard/src/artifact-api.ts");
+  const api = read("../apps/dashboard/src/lib/artifact-api.ts");
   assert.match(
     api,
     /manageRequest\(\s*`\/api\/artifacts\/\$\{encodeURIComponent\(artifactId\)\}\/metadata`,\s*"PATCH",/,
@@ -145,14 +145,14 @@ test("the page renames through one metadata patch and its refusals tell the read
   assert.match(page, /onRenamed=\{setTitleOverride\}/, "the page delegates rename to the shared bar");
   assert.match(
     bar,
-    /import \{ ArtifactRenameDialog \} from "@\/components\/artifact-rename-dialog\.tsx";/,
+    /import \{ ArtifactRenameDialog \} from "@\/components\/chrome\/artifact-rename-dialog\.tsx";/,
     "the shared bar renders the shared rename dialog",
   );
   assert.equal(page.includes("<ArtifactRenameDialog"), false, "the page keeps no dialog of its own");
-  const dialog = read("../apps/dashboard/src/components/artifact-rename-dialog.tsx");
+  const dialog = read("../apps/dashboard/src/components/chrome/artifact-rename-dialog.tsx");
   assert.match(
     dialog,
-    /import \{ renameArtifact, renameNotice, renameState \} from "@\/artifact-api\.ts";/,
+    /import \{ renameArtifact, renameNotice, renameState \} from "@\/lib\/artifact-api\.ts";/,
     "the shared dialog imports the one copy of the rules",
   );
   assert.equal(/200/.test(page), false, "and keeps no cap of its own");
@@ -315,13 +315,13 @@ test("the four surfaces render viewer chrome under embed and normal routes keep 
   assert.match(bar, /embed = false,/, "embed is off by default, so normal routes keep their chrome");
   assert.match(
     bar,
-    /import \{[^}]*\breaderStatus\b[^}]*\} from "@\/artifact-status.ts";/,
+    /import \{[^}]*\breaderStatus\b[^}]*\} from "@\/lib\/artifact-status.ts";/,
     "embed reuses the reader status instead of a second copy",
   );
   assert.match(bar, /const barStatus = embed \? readerStatus\(\) : status;/, "and only under embed");
   assert.doesNotMatch(bar, /EMBED_STATUS/, "the bar keeps no duplicate of the reader status to drift");
   assert.match(
-    read("../apps/dashboard/src/artifact-status.ts"),
+    read("../apps/dashboard/src/lib/artifact-status.ts"),
     /export const readerStatus = \(\): ArtifactStatus => \(\{[\s\S]*?title: "You can view"/,
     "artifact-status exports the reader status embed forces",
   );

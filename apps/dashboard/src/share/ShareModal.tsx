@@ -21,14 +21,14 @@ import {
   type ManageResult,
   type PublicLinkRow,
   type ShareGrant,
-} from "../auth-client.ts";
+} from "../lib/auth-client.ts";
 import { listRevisions } from "../revisions/revisions-api.ts";
-import { getDocument, isDocDocument } from "../editor-api.ts";
+import { getDocument, isDocDocument } from "../lib/editor-api.ts";
 import { listDocHistory, snapshotDocPinnedVersion } from "../doc/doc-api.ts";
 import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../doc/doc-pin-options.ts";
 import { forgetRevealedLinkUrl, rememberRevealedLinkUrl, revealedLinkUrlOf } from "./share-link-memory.ts";
-import { listTabs } from "../tabs-api.ts";
-import { tabFromSearch } from "../viewer-tabs.ts";
+import { listTabs } from "../lib/tabs-api.ts";
+import { tabFromSearch } from "../lib/viewer-tabs.ts";
 import { ArtifactPopover, ArtifactWindowButton } from "../components/chrome/artifact-popover.tsx";
 import { Avatar, UserAvatar } from "../components/ui/avatar.tsx";
 import { DISMISS_LEVEL } from "../components/ui/dismiss-stack.ts";

@@ -11,7 +11,7 @@ import {
 
 import { bridgePins, createMessageBudget, type ParentCommand } from "@artiflow/domain/html-bridge";
 import type { ElementAnchor } from "@artiflow/domain/comment-anchors";
-import { openThreadCount } from "@/comment-visibility.ts";
+import { openThreadCount } from "@/components/comments/comment-visibility.ts";
 import { CommentTopbarControl } from "@/components/comments/comment-topbar-control.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";

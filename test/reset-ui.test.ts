@@ -9,7 +9,7 @@ const read = (path: string): string => {
 };
 const RESET = "../apps/dashboard/src/auth/ResetPage.tsx";
 const ROUTER = "../apps/dashboard/src/router.tsx";
-const CLIENT = "../apps/dashboard/src/auth-client.ts";
+const CLIENT = "../apps/dashboard/src/lib/auth-client.ts";
 const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
 
 test("the reset page is routed from /reset-password and its fragment, before the 404 fallback", () => {

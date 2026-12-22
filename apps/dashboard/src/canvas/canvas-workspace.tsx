@@ -12,7 +12,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import type { ArtifactControls, ControlState } from "@artiflow/domain/artifact-controls";
 
-import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
+import type { ArtifactStatus, ArtifactStatusAction } from "../lib/artifact-status.ts";
 import { ActionBar } from "@/components/chrome/action-bar.tsx";
 import { StagePill } from "@/components/chrome/stage-pill.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
@@ -22,7 +22,7 @@ import { narrowPanelViewport, type ArtifactPanelController } from "@/components/
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
-import { canvasSearch, type CanvasRoute } from "../route-search.ts";
+import { canvasSearch, type CanvasRoute } from "../lib/route-search.ts";
 import { canvasAddressOf } from "./canvas-address.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import { VersionCompare } from "../revisions/version-compare.tsx";

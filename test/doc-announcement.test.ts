@@ -10,7 +10,7 @@ import type {
   GenerationLiveAnnouncement,
   GenerationLiveAnnouncementTarget,
   GenerationLiveSnapshot,
-} from "../apps/dashboard/src/generation-live.ts";
+} from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   DOC_ANNOUNCEMENT_REFRESH_META,
   docAnnouncementDecorations,

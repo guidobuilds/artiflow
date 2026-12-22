@@ -1,4 +1,4 @@
-import { providerMark } from "@/provider-marks.ts";
+import { providerMark } from "@/lib/provider-marks.ts";
 import { cn } from "@/lib/utils.ts";
 
 const SIZE = "size-4 shrink-0";

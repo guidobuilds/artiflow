@@ -8,7 +8,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu.tsx";
-import { EXPORT_OFFERINGS, type ExportFormat } from "@/viewer-tabs.ts";
+import { EXPORT_OFFERINGS, type ExportFormat } from "@/lib/viewer-tabs.ts";
 
 export const blockedReasonOf = (control: ControlState): string | undefined =>
   control.kind === "blocked" ? control.reason : undefined;

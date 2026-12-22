@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { getCapabilities, signIn, signUp, socialSignIn, ssoSignIn } from "../auth-client.ts";
+import { getCapabilities, signIn, signUp, socialSignIn, ssoSignIn } from "../lib/auth-client.ts";
 import { queryKeys } from "../query/keys.ts";
 import {
   CONNECTION_ERROR_PATH,
@@ -14,7 +14,7 @@ import {
   type EmergencyNotice,
 } from "./login-methods.ts";
 import { safeInternalPath } from "../lib/utils.ts";
-import { providerLabel } from "../provider-marks.ts";
+import { providerLabel } from "../lib/provider-marks.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
 import { Logo } from "@/components/ui/logo.tsx";

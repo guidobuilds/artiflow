@@ -4,9 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ArtifactKind } from "@artiflow/contracts/artifacts";
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
-import { readerStatus, type ArtifactStatus, type ArtifactStatusAction } from "@/artifact-status.ts";
-import { artifactShortcuts } from "@/artifact-shortcuts.ts";
-import { ArtifactRenameDialog } from "@/components/artifact-rename-dialog.tsx";
+import { readerStatus, type ArtifactStatus, type ArtifactStatusAction } from "@/lib/artifact-status.ts";
+import { artifactShortcuts } from "@/lib/artifact-shortcuts.ts";
+import { ArtifactRenameDialog } from "@/components/chrome/artifact-rename-dialog.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
 import { ARTIFACT_BAR_HEADER, ARTIFACT_BAR_LEFT, ARTIFACT_BAR_RIGHT } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactMenu, blockedReasonOf } from "@/components/chrome/artifact-menu.tsx";
@@ -20,7 +20,7 @@ import { ToolbarButton, toolbarButtonClass } from "@/components/ui/toolbar.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
 import { queryKeys } from "@/query/keys.ts";
 import { ShareWindow } from "@/share/ShareModal.tsx";
-import { exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
+import { exportUrl, type ExportFormat } from "@/lib/viewer-tabs.ts";
 
 import { cn } from "@/lib/utils.ts";
 

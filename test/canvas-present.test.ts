@@ -19,7 +19,7 @@ import {
   presentScaleOf,
   presentStepOf,
 } from "../apps/dashboard/src/canvas/canvas-present.ts";
-import { canvasSearch, parseCanvasSearch, presentMigrationOf } from "../apps/dashboard/src/route-search.ts";
+import { canvasSearch, parseCanvasSearch, presentMigrationOf } from "../apps/dashboard/src/lib/route-search.ts";
 import { radixSsrPlugin } from "./helpers/radix-ssr-plugin.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));

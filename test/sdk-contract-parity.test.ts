@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSdkClient } from "@artiflow/sdk/client";
 import { artifactDetailSchema } from "@artiflow/contracts/artifacts";
-import { parseArtifactList } from "../apps/dashboard/src/auth-client.ts";
+import { parseArtifactList } from "../apps/dashboard/src/lib/auth-client.ts";
 import { metadataFromDetail, type DetailWire } from "../apps/dashboard/src/lib/editor-freshness.ts";
 
 const json = (body: unknown, status = 200): Response =>
