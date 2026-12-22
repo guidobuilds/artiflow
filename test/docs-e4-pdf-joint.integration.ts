@@ -69,7 +69,7 @@ const startPrintService = async (): Promise<{ socketPath: string; stop: () => Pr
     LANG: process.env.LANG,
     ARTIFLOW_PRINT_SOCKET: socketPath,
   };
-  const child: ChildProcess = spawn(process.execPath, ["apps/api/src/adapters/print/service.ts"], {
+  const child: ChildProcess = spawn("node", ["apps/api/src/adapters/print/service.ts"], {
     cwd: process.cwd(),
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -140,7 +140,7 @@ const earnToken = async (input: {
     code_challenge_method: "S256",
   });
   const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie: input.cookie },
+    headers: { "sec-fetch-mode": "cors", cookie: input.cookie },
     redirect: "manual",
   });
   assert.equal(authorized.status, 200);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
-import { stripTypeScriptTypes } from "node:module";
+import { stripTypes } from "./helpers/strip-types.ts";
 import test from "node:test";
 import { artifactIdFromTab, embedKey } from "../plugins/opencode/src/gui-display.ts";
 
@@ -36,7 +36,7 @@ function host(tokenReply?: () => Promise<string | null>) {
     client: { rpc: () => ({ "viewer.token": tokenReply ?? (() => token) }) },
   };
   const openViewer = compileFunction(
-    `const inFlight = new Map();\n${stripTypeScriptTypes(source.slice(start, end))}\nreturn openViewer;`,
+    `const inFlight = new Map();\n${stripTypes(source.slice(start, end))}\nreturn openViewer;`,
     ["ctx", "bridge", "Associated", "artifactIdFromTab", "embedKey", "closeVersions"],
   )(ctx, bridge, {}, artifactIdFromTab, embedKey, closeVersions);
   return { openViewer, closeVersions, calls, disposed, resolveToken, resolveOpen, rejectOpen };

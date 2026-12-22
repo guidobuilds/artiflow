@@ -142,7 +142,7 @@ jobs:
       - name: Build plugin bundles
         run: npm run build:plugin
       - name: Plugin tests
-        run: node --test test/opencode-plugin*.test.ts
+        run: bun test --parallel --timeout 60000 ./test/opencode-plugin*.test.ts
       - name: Pack smoke
         env:
           PACK_CHECK: ${{ runner.temp }}/pack-check

@@ -80,7 +80,7 @@ test("root scripts delegate to the web workspace without replacing the dashboard
     scriptsUnderTest.build,
     "bun run check:docs && bun run check:boundaries && bun run check:comments && bun run check:effects && vite build --config apps/dashboard/vite.config.ts && tsc -p tsconfig.api.json --noEmit",
   );
-  assert.equal(scriptsUnderTest.test, "node --test test/*.test.ts");
+  assert.equal(scriptsUnderTest.test, "bun test --parallel --timeout 60000 ./test/*.test.ts");
 });
 
 test("the web workspace declares the docs toolchain and no server adapter", () => {

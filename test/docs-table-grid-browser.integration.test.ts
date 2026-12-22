@@ -162,7 +162,7 @@ const startHarness = async (): Promise<Harness> => {
     });
     const viteBin = `${ROOT}node_modules/vite/bin/vite.js`;
     vite = spawn(
-      process.execPath,
+      "node",
       [
         viteBin,
         "--bypass-lock",

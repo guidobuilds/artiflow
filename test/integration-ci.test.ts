@@ -12,7 +12,7 @@ const wait = path.join(repoRoot, "scripts/wait-integration-services.mjs");
 const workflow = path.join(repoRoot, ".github/workflows/verify.yml");
 
 function run(script: string, args: string[], env: NodeJS.ProcessEnv) {
-  return spawnSync(process.execPath, [script, ...args], {
+  return spawnSync("node", [script, ...args], {
     cwd: repoRoot,
     encoding: "utf8",
     env,
@@ -73,7 +73,7 @@ test("integration runner fails when a configured test skips", () => {
     const result = run(runner, ["--file", fixture.file], exampleEnv());
     assert.equal(result.status, 1);
     assert.match(result.stderr, /1 test\(s\) skipped/);
-    assert.match(result.stderr, /proves nothing \(DATABASE_URL or S3 missing\)/);
+    assert.match(result.stderr, /fixture\.test\.mjs proves nothing/);
     assert.doesNotMatch(result.stdout, /passed with no skipped tests/);
   } finally {
     fixture.remove();
@@ -108,6 +108,35 @@ test("integration runner preserves a real test failure", () => {
     assert.doesNotMatch(result.stdout, /passed with no skipped tests/);
   } finally {
     fixture.remove();
+  }
+});
+
+test("integration runner fails when a file runs no test", () => {
+  const fixture = withFixture("export {};");
+  try {
+    const result = run(runner, ["--file", fixture.file], exampleEnv());
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /no test ran/);
+    assert.doesNotMatch(result.stdout, /passed with no skipped tests/);
+  } finally {
+    fixture.remove();
+  }
+});
+
+test("integration runner keeps running after a failed file and still fails", () => {
+  const broken = withFixture('throw new Error("does not load");');
+  const healthy = withFixture(`
+    import { test } from "node:test";
+    test("holds", () => { console.log("second file ran"); });
+  `);
+  try {
+    const result = run(runner, ["--file", broken.file, "--file", healthy.file], exampleEnv());
+    assert.equal(result.status, 1);
+    assert.match(result.stdout + result.stderr, /second file ran/);
+    assert.match(result.stderr, /test run failed with exit 1/);
+  } finally {
+    broken.remove();
+    healthy.remove();
   }
 });
 

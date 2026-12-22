@@ -197,7 +197,7 @@ comment`. When an agent session is live the bottom pill sits above that strip an
   `aria` and `shot` proof while `[data-agent-cursor]` is present and expect it to vanish on apply or expiry.
 - Docs presence needs a format 2 Doc with a current revision; any other artifact kind shows the
   generic unsupported document type message instead. The two-session, MCP and permission path is also covered by
-  `node --env-file=.env.local --test test/doc-d3-presence-browser.integration.test.ts`.
+  `NODE_ENV=development bun --env-file=.env.local test --timeout 120000 ./test/doc-d3-presence-browser.integration.test.ts`.
 - The Docs history panel is a right overlay; close it with **Close version history** before clicking
   editor blocks that fall under it. Named versions and restores mutate the synthetic fixture, so
   re-run `seed-doc-fixture.mjs` afterwards. The filter selects are native HTML selects, so the

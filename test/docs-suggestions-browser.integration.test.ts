@@ -123,7 +123,7 @@ const startHarness = async (): Promise<Harness> => {
     });
     const viteBin = `${ROOT}node_modules/vite/bin/vite.js`;
     vite = spawn(
-      process.execPath,
+      "node",
       [
         viteBin,
         "--bypass-lock",
@@ -412,7 +412,7 @@ const earnApiToken = async (harness: Harness, cookie: string): Promise<string> =
     code_challenge_method: "S256",
   });
   const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie },
+    headers: { "sec-fetch-mode": "cors", cookie },
     redirect: "manual",
   });
   if (authorized.status !== 200) throw new Error(`authorize failed: HTTP ${authorized.status}`);

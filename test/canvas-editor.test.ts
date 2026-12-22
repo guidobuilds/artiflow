@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
+import { stripTypes } from "./helpers/strip-types.ts";
 import { afterEach, test } from "node:test";
 
 import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
@@ -87,7 +87,7 @@ type HistoryModule = {
   redoHistory: (undo: Scene[], redo: Scene[], current: Scene) => HistoryStep | null;
 };
 const historyModule = async (): Promise<HistoryModule> => {
-  const code = stripTypeScriptTypes(historyRegion(), { mode: "strip" });
+  const code = stripTypes(historyRegion());
   const url = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
   return (await import(url)) as HistoryModule;
 };

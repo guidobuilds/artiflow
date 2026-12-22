@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import { afterEach, test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, surfaceLayout, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 
-register("./helpers/canvas-hook-loader.mjs", import.meta.url);
+await import("./helpers/register-hook-runtime.ts");
 
 const RUNTIME = new URL("./helpers/canvas-hook-runtime.mjs", import.meta.url).href;
 

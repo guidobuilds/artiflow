@@ -42,7 +42,7 @@ jobs:
         run: npm run build:plugin
 
       - name: Plugin tests
-        run: node --test test/opencode-plugin*.test.ts
+        run: bun test --parallel --timeout 60000 ./test/opencode-plugin*.test.ts
 
       - name: Verify the packaged skills
         run: node plugins/opencode/scripts/pack-plugin.mjs verify

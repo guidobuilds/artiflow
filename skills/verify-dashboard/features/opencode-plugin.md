@@ -25,7 +25,7 @@ GUI needs a real OpenCode session.
 - Install the published plugin in OpenCode; the plugin contributes tools, the skills in
   `plugins/opencode/skills/` and the viewer link it opens itself.
 - From a checkout: `npm run build --prefix plugins/opencode`, `bun run skills:build --check` and
-  `node --test test/opencode-plugin-*.test.ts`.
+  `bun test --parallel --timeout 60000 ./test/opencode-plugin-*.test.ts`.
 - With a running instance, a token and one artifact: `scripts/smoke-plugin-parity.mjs`.
 
 ## Driving it with verify-dashboard
@@ -40,7 +40,7 @@ Preconditions:
 - **Skill copies.** Run `bun run skills:build --check`. It exits `0` while
   `plugins/opencode/skills/` matches `skills/`.
 - **Unit and parity tests.** Run
-  `node --test test/opencode-plugin-parity.test.ts test/opencode-plugin-skills.test.ts`. All tests
+  `bun test --parallel --timeout 60000 ./test/opencode-plugin-parity.test.ts ./test/opencode-plugin-skills.test.ts`. All tests
   pass; parity fails when a tool exists on only one surface.
 - **Live REST client.** Run:
 
@@ -71,7 +71,7 @@ Preconditions:
   script prints `smoke-plugin-parity: all steps passed`. The write mutates only the synthetic
   fixture; re-run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` afterwards to restore
   it. The plugin tool surface and schemas are also checked by
-  `node --test test/opencode-plugin-doc.test.ts test/opencode-plugin-parity.test.ts`; the
+  `bun test --parallel --timeout 60000 ./test/opencode-plugin-doc.test.ts ./test/opencode-plugin-parity.test.ts`; the
   fail-closed deployment without a transport is covered by the MCP and disposable Postgres suites.
 
 - **Token for the plugin.** `node scripts/verify-dashboard.mjs token` prints an access token for the

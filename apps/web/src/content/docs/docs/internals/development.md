@@ -16,13 +16,13 @@ and pull-request conventions.
 
 ## Requirements
 
-| Tool          | Version                                         | Used for                                                 |
-| ------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Bun           | `>=1.2` (verified on 1.4.5)                     | Package manager, repository scripts, the API runtime     |
-| Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, check scripts, the `node --test` runner |
-| PostgreSQL 16 | External                                        | Metadata and tests that need a database                  |
-| Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                           |
-| Docker        | Optional                                        | Disposable integration stack and production images       |
+| Tool          | Version                                         | Used for                                           |
+| ------------- | ----------------------------------------------- | -------------------------------------------------- |
+| Bun           | `>=1.4.5`                                       | Package manager, test runner, the API runtime      |
+| Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, repository scripts                |
+| PostgreSQL 16 | External                                        | Metadata and tests that need a database            |
+| Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                     |
+| Docker        | Optional                                        | Disposable integration stack and production images |
 
 `bun.lock` is the single lockfile; do not add a second package manager's lock file. The workspace
 covers `apps/*`, `packages/*` and `plugins/opencode`, and one root install feeds all of them.
@@ -67,13 +67,13 @@ either port is taken; `ARTIFLOW_DEV_RUNTIME=bun|node` picks the API runtime (def
 
 ## Tests and checks
 
-The root suite runs on Node, not Bun. Some tests depend on Node-only APIs (`stripTypeScriptTypes` and
-`module.register()` loaders) and the integration runner depends on a `node --test` reporter. Keep using
-`node --test` until those tests are migrated.
+The suites run on `bun test` and need Bun 1.4.5 or newer; `bun run test` and `bun run test:integration`
+check the version first. To run one file, pass a path that starts with `./` and raise Bun's 5-second
+limit: `bun test --timeout 60000 ./test/web-docs.test.ts`.
 
 | Command                       | What it runs                                                                                                                                                                                                                                                                                                                        |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run test`                | Every `test/*.test.ts` under `node --test`. Unit and UI tests; no services required, gated suites self-skip.                                                                                                                                                                                                                        |
+| `bun run test`                | Every `test/*.test.ts` under `bun test`. Unit and UI tests; no services required, gated suites self-skip.                                                                                                                                                                                                                           |
 | `bun run test:integration`    | Every `test/*.integration.ts` and each `test/*.test.ts` that reads a variable from `test/integration-config.example`, serially. Requires the disposable PostgreSQL + Garage stack. Fails if a required variable is missing or any test skips.                                                                                       |
 | `bun run test:auth`           | `test/auth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                                                                                                                    |
 | `bun run test:oauth`          | `test/oauth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                                                                                                                   |
@@ -92,9 +92,9 @@ The integration stack is defined by `docker-compose.yml` and `test/integration-c
 point those commands at data you care about. The docs site has its own checks:
 
 ```sh
-node --test test/web-docs.test.ts         # workspace config, sidebar groups and every /docs/ link
-node --test test/web-validation.test.ts   # public CLI of the built-output link verifier
-node --test test/web-reference.test.ts    # public CLI of the configuration verifier
+bun test ./test/web-docs.test.ts         # workspace config, sidebar groups and every /docs/ link
+bun test ./test/web-validation.test.ts   # public CLI of the built-output link verifier
+bun test ./test/web-reference.test.ts    # public CLI of the configuration verifier
 bun run web:verify                        # astro check, the build, then both verifiers
 node scripts/check-docs.mjs               # links, plus tool and kind facts against server.ts and kinds.ts
 ```
@@ -143,7 +143,7 @@ pinned to a patched version regardless.
    fails on a link that does not.
 4. Describe only what the code supports. If a behavior is partial, future or unverified, say so
    instead of promising it.
-5. Run `node --test test/web-docs.test.ts`, `node scripts/check-docs.mjs` and `bun run web:verify`.
+5. Run `bun test ./test/web-docs.test.ts`, `node scripts/check-docs.mjs` and `bun run web:verify`.
    Use `bun run web:dev` to read the page at <http://127.0.0.1:4321/docs/>.
 
 The site is English-only today: no locales are configured, so there are no translated routes to keep
