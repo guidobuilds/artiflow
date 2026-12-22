@@ -55,3 +55,25 @@ export const canvasCommentSource = (): string =>
   canvasCommentFiles()
     .map((path) => readFileSync(path, "utf8"))
     .join("\n");
+
+export const sceneCommentFiles = (): string[] =>
+  [
+    "scene-comments.tsx",
+    "scene-comments-panel.tsx",
+    "scene-comment-dock.tsx",
+    "scene-comment-chrome.tsx",
+    "scene-frame-pins.tsx",
+    "scene-pin-drafts.ts",
+    "hooks/useSceneComments.ts",
+    "hooks/useSceneCommentPicking.ts",
+    "hooks/useSceneThreadActions.ts",
+    "hooks/useSceneThreadPlacements.ts",
+    "hooks/useSceneDraftPin.ts",
+    "hooks/useSceneAutoResolve.ts",
+    "hooks/useSceneDockFocusReturn.ts",
+  ].map((module) => join(CANVAS_ROOT, module));
+
+export const sceneCommentSource = (): string =>
+  sceneCommentFiles()
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
