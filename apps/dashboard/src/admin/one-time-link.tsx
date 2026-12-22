@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
-import { linkNotice, type LinkReveal } from "../../admin-invitations-client.ts";
+import { linkNotice, type LinkReveal } from "./admin-invitations-client.ts";
 
 export function OneTimeLink({ state, onDismiss }: { state: LinkReveal; onDismiss: () => void }) {
   const toast = useToast();

@@ -12,12 +12,12 @@ import {
 
 import { Button } from "@/components/ui/button.tsx";
 import AccountPage from "./AccountPage.tsx";
-import AdminAccessPage from "./AdminAccessPage.tsx";
-import AdminEmailPage from "./AdminEmailPage.tsx";
-import AdminInvitationsPage from "./AdminInvitationsPage.tsx";
-import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
-import AdminSsoPage from "./AdminSsoPage.tsx";
-import AdminUsersPage from "./AdminUsersPage.tsx";
+import AdminAccessPage from "./admin/AdminAccessPage.tsx";
+import AdminEmailPage from "./admin/AdminEmailPage.tsx";
+import AdminInvitationsPage from "./admin/AdminInvitationsPage.tsx";
+import AdminPasswordPolicyPage from "./admin/AdminPasswordPolicyPage.tsx";
+import AdminSsoPage from "./admin/AdminSsoPage.tsx";
+import AdminUsersPage from "./admin/AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
 import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./ConsentPage.tsx";

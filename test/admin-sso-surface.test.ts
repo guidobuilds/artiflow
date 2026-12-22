@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { ADMIN_SECTIONS, adminSectionPath } from "../apps/dashboard/src/admin-entry.ts";
+import { ADMIN_SECTIONS, adminSectionPath } from "../apps/dashboard/src/admin/admin-entry.ts";
 import {
   SSO_REFUSAL_CODES,
   addDomain,
@@ -19,17 +19,17 @@ import {
   updateDomain,
   type SsoConnectionConfiguration,
   type SsoConnectionDraft,
-} from "../apps/dashboard/src/admin-sso-client.ts";
+} from "../apps/dashboard/src/admin/admin-sso-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
 const MUTATION_ORIGIN = "http://127.0.0.1:5173";
 const WARNING = "Every account the identity provider authenticates will be able to sign in.";
-const PAGE = "../apps/dashboard/src/AdminSsoPage.tsx";
-const CLIENT = "../apps/dashboard/src/admin-sso-client.ts";
+const PAGE = "../apps/dashboard/src/admin/AdminSsoPage.tsx";
+const CLIENT = "../apps/dashboard/src/admin/admin-sso-client.ts";
 const ROUTER = "../apps/dashboard/src/router.tsx";
-const ACCESS_PAGE = "../apps/dashboard/src/AdminAccessPage.tsx";
-const ADMIN_SHELL = "../apps/dashboard/src/components/app/admin-shell.tsx";
+const ACCESS_PAGE = "../apps/dashboard/src/admin/AdminAccessPage.tsx";
+const ADMIN_SHELL = "../apps/dashboard/src/admin/admin-shell.tsx";
 
 const read = (path: string): string => {
   const file = new URL(path, import.meta.url);
@@ -85,7 +85,7 @@ afterEach(() => {
 
 test("the connection page has its own route before the 404 and lives inside the administration shell", () => {
   const router = read(ROUTER);
-  assert.match(router, /from "\.\/AdminSsoPage\.tsx"/);
+  assert.match(router, /from "\.\/admin\/AdminSsoPage\.tsx"/);
   assert.match(router, /path: "\/admin\/sso"/);
   assert.match(router, /component: AdminSsoPage/, "the router must mount <AdminSsoPage /> at its own route");
   assert.match(router, /notFoundComponent: NotFoundPage/, "unknown paths still render the not-found page");

@@ -1,4 +1,4 @@
-import { manageRequest } from "./auth-client.ts";
+import { manageRequest } from "../auth-client.ts";
 
 export type PasswordPolicy = {
   minLength: number;

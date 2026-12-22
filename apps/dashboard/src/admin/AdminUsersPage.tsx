@@ -2,11 +2,11 @@ import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { AdminShell } from "@/components/app/admin-shell.tsx";
-import { AccountSessionsPanel } from "@/components/app/account-sessions.tsx";
+import { AdminShell } from "@/admin/admin-shell.tsx";
+import { AccountSessionsPanel } from "@/admin/account-sessions.tsx";
 import { PageHeader } from "@/components/app/app-shell.tsx";
-import { DeliveryMessage } from "@/components/app/delivery-message.tsx";
-import { OneTimeLink } from "@/components/app/one-time-link.tsx";
+import { DeliveryMessage } from "@/admin/delivery-message.tsx";
+import { OneTimeLink } from "@/admin/one-time-link.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
@@ -56,9 +56,9 @@ import {
   type AdminUserStatus,
   type DirectoryRead,
 } from "./admin-users-client.ts";
-import { useHeldQuery } from "./query/held.ts";
-import { queryKeys } from "./query/keys.ts";
-import { FIRST_ADMIN_USERS_FILTER, adminUsersSearch } from "./route-search.ts";
+import { useHeldQuery } from "../query/held.ts";
+import { queryKeys } from "../query/keys.ts";
+import { FIRST_ADMIN_USERS_FILTER, adminUsersSearch } from "../route-search.ts";
 
 const EMAIL_NOTICE =
   "No verification is required in this version: the new address takes effect immediately and the person keeps their linked sign-in methods.";

@@ -10,10 +10,10 @@ import {
   SetupPanel,
   TestRecipientField,
   TransportForm,
-} from "@/components/app/admin-email-forms.tsx";
-import { AdminShell } from "@/components/app/admin-shell.tsx";
+} from "@/admin/admin-email-forms.tsx";
+import { AdminShell } from "@/admin/admin-shell.tsx";
 import { PageHeader } from "@/components/app/app-shell.tsx";
-import { DeliveryMessage } from "@/components/app/delivery-message.tsx";
+import { DeliveryMessage } from "@/admin/delivery-message.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Eyebrow } from "@/components/ui/eyebrow.tsx";
 import { Tag } from "@/components/ui/tag.tsx";
@@ -37,8 +37,8 @@ import {
   type EmailSaveFailure,
 } from "./admin-email-client.ts";
 import type { DeliveryNotice } from "./email-delivery.ts";
-import { useAdminConfiguration } from "./query/held.ts";
-import { queryKeys } from "./query/keys.ts";
+import { useAdminConfiguration } from "../query/held.ts";
+import { queryKeys } from "../query/keys.ts";
 
 const LEDE =
   "How this instance sends invitations and password reset links. Nothing here is saved until a test email has been sent with it.";

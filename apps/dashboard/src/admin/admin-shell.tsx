@@ -7,7 +7,7 @@ import {
   ADMIN_SECTIONS,
   type AdminGate,
   type AdminSection,
-} from "../../admin-entry.ts";
+} from "./admin-entry.ts";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { Logo } from "@/components/ui/logo.tsx";

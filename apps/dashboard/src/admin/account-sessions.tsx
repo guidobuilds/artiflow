@@ -17,9 +17,9 @@ import {
   revokeAccountSession,
   revokeAccountSessions,
   type SessionRow,
-} from "../../sessions-client.ts";
-import { useHeldQuery } from "../../query/held.ts";
-import { queryKeys } from "../../query/keys.ts";
+} from "../sessions-client.ts";
+import { useHeldQuery } from "../query/held.ts";
+import { queryKeys } from "../query/keys.ts";
 
 export function AccountSessionsPanel({ userId, who }: { userId: string; who: string }) {
   const client = useQueryClient();
