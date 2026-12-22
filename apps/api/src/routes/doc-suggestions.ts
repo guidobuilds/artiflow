@@ -5,7 +5,7 @@ import type { DocRefusalBody, DocSuggestionHandlers } from "@artiflow/mcp-server
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { createAuth } from "../auth.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { cookieMutationGuard, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 

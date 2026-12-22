@@ -4,12 +4,12 @@ import { generationStartInputSchema, generationUpdateInputSchema } from "@artifl
 
 import { createMcpBackend } from "../../mcp/backend.ts";
 import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
-import { isGenerationKind } from "../../domain/generation/model.ts";
-import type { GenerationDocSupport } from "../../domain/generation/service.ts";
+import { isGenerationKind } from "../../application/generation/model.ts";
+import type { GenerationDocSupport } from "../../application/generation/service.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = {
   database: Database;

@@ -9,9 +9,9 @@ import {
   emptyDocProvenance,
   updateDocProvenance,
   type DocProvenance,
-} from "../apps/api/src/domain/documents/doc-provenance.ts";
+} from "../apps/api/src/application/documents/doc-provenance.ts";
 import { publicGenerationDocumentOf } from "../apps/api/src/routes/public-access.ts";
-import type { GenerationReservation } from "../apps/api/src/domain/generation/model.ts";
+import type { GenerationReservation } from "../apps/api/src/application/generation/model.ts";
 
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const HEADING = nodeId(1);

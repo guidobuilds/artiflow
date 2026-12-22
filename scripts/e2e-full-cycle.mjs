@@ -159,7 +159,7 @@ const report = () =>
 
 const { loadConfig } = await import("../apps/api/src/config.ts");
 const { createStorageBackend } = await import("../apps/api/src/adapters/storage/select.ts");
-const { STAGING_KEY_PREFIX } = await import("../apps/api/src/domain/storage/artifact-store.ts");
+const { STAGING_KEY_PREFIX } = await import("../apps/api/src/application/storage/artifact-store.ts");
 const { Pool } = await import("pg");
 const backend = createStorageBackend(loadConfig(process.env).storage);
 const { driver, store } = backend;

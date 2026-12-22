@@ -1,12 +1,12 @@
 import { Hono, type Context } from "hono";
 import { createHash } from "node:crypto";
 
-import { writeArtifact } from "../../domain/commit-flow.ts";
+import { writeArtifact } from "../../application/commit-flow.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
 import { createArtifactRequestSchema, type CreateArtifactResponse } from "@artiflow/contracts/artifacts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = { database: Database; store: ArtifactStore };
 

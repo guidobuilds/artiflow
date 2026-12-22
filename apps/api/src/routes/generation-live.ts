@@ -11,21 +11,21 @@ import { isActiveAccount } from "../identity/account-status.ts";
 import { cookieMutationGuard, isUuid, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
-import { MAIN_TAB_ID, isTabId } from "../domain/documents/service.ts";
+import { MAIN_TAB_ID, isTabId } from "../application/documents/service.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
-import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../domain/generation/live.ts";
+import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../application/generation/live.ts";
 import type { SceneV2 } from "@artiflow/domain/scene";
-import { updateGeneration } from "../domain/generation/service.ts";
+import { updateGeneration } from "../application/generation/service.ts";
 import {
   generationFailure,
   generationOk,
   type GenerationReservation,
   type GenerationResult,
-} from "../domain/generation/model.ts";
+} from "../application/generation/model.ts";
 import { readVersionedDocument } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import {
   hashLinkToken,
   normalizedLinkOf,

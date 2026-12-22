@@ -1,5 +1,5 @@
 import { localStorageWarning, type StorageConfig } from "../../config.ts";
-import { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../../application/storage/artifact-store.ts";
 import { createStorage } from "./client.ts";
 import type { StorageDriver } from "./driver.ts";
 import { LocalDriver } from "./local-driver.ts";

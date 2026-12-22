@@ -5,7 +5,7 @@ import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
 
-import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revisions.ts";
+import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../application/revisions.ts";
 import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
@@ -19,9 +19,9 @@ import {
   restoreDocument,
   type DocumentStore,
   type TabRecord,
-} from "../domain/documents/service.ts";
-import { updateDocProtectedNodes, type DocPersistenceStore } from "../domain/documents/doc-persistence.ts";
-import { publishDocDrafts, snapshotDocForLink, type DocPublishFailure } from "../domain/documents/doc-publish.ts";
+} from "../application/documents/service.ts";
+import { updateDocProtectedNodes, type DocPersistenceStore } from "../application/documents/doc-persistence.ts";
+import { publishDocDrafts, snapshotDocForLink, type DocPublishFailure } from "../application/documents/doc-publish.ts";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
 import { deriveApiDocActor, deriveWebDocActor } from "../identity/doc-actor.ts";
 import {
@@ -42,10 +42,10 @@ import {
   generationSessions,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
-import { readGenerationLiveSnapshot } from "../domain/generation/live.ts";
-import { projectDocShareable } from "../domain/generation/doc.ts";
+import { readGenerationLiveSnapshot } from "../application/generation/live.ts";
+import { projectDocShareable } from "../application/generation/doc.ts";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 
 type EditingAuth = ReturnType<typeof createAuth>;

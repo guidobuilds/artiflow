@@ -16,7 +16,7 @@ import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { editsDocumentInApp, editsSceneInApp, presentsSlides } from "@artiflow/domain/kinds";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { seededStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";

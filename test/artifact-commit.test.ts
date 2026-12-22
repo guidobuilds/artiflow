@@ -16,7 +16,7 @@ import {
   type CommitFailure,
   type CommitResult,
   type RevisionInput,
-} from "../apps/api/src/domain/commits.ts";
+} from "../apps/api/src/application/commits.ts";
 import { MAX_ARTIFACT_BYTES } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { selectReadRevision } from "../apps/api/src/adapters/postgres/comments-repo.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";

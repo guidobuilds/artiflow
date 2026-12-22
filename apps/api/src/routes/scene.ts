@@ -39,7 +39,7 @@ import {
 import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
 import { readerLiveSceneOf } from "./generation-reader-scene.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
-import { revisionRow } from "../domain/revisions.ts";
+import { revisionRow } from "../application/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
@@ -49,7 +49,7 @@ import {
   openDraft,
   operationDigest,
   type DocumentErrorKind,
-} from "../domain/documents/service.ts";
+} from "../application/documents/service.ts";
 import { artboardOpsFailureOf } from "@artiflow/domain/artboard-ops";
 import { editArtboardHtml } from "@artiflow/domain/artboard-frame-edit";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";

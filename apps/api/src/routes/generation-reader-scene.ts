@@ -3,9 +3,9 @@ import { eq } from "drizzle-orm";
 import { reservationBoxesOf, type ReservationBox } from "@artiflow/domain/generation-layout";
 import type { SceneV2 } from "@artiflow/domain/scene";
 
-import { MAIN_TAB_ID } from "../domain/documents/service.ts";
-import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../domain/generation/live.ts";
-import type { GenerationPorts } from "../domain/generation/service.ts";
+import { MAIN_TAB_ID } from "../application/documents/service.ts";
+import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../application/generation/live.ts";
+import type { GenerationPorts } from "../application/generation/service.ts";
 import { artifacts, artifactRevisions } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 

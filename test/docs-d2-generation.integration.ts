@@ -22,12 +22,12 @@ import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import {
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
-import { persistDocDocumentBatch } from "../apps/api/src/domain/documents/doc-persistence.ts";
-import { applyDocWithGeneration } from "../apps/api/src/domain/generation/doc-delivery.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import type { GenerationDocSupport } from "../apps/api/src/domain/generation/service.ts";
-import type { GenerationStore } from "../apps/api/src/domain/generation/store.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
+import { applyDocWithGeneration } from "../apps/api/src/application/generation/doc-delivery.ts";
+import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
+import type { GenerationDocSupport } from "../apps/api/src/application/generation/service.ts";
+import type { GenerationStore } from "../apps/api/src/application/generation/store.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";

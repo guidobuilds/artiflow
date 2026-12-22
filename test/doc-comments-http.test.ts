@@ -15,7 +15,7 @@ import {
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { user } from "../apps/api/src/adapters/postgres/db/schema.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
-import type { DocumentStore, DraftRecord } from "../apps/api/src/domain/documents/service.ts";
+import type { DocumentStore, DraftRecord } from "../apps/api/src/application/documents/service.ts";
 import { applyDocDocumentBatch, type DocAnchor, type DocDocumentOperation } from "@artiflow/domain/doc-operations";
 import type { DocState } from "@artiflow/domain/doc";
 import { memoryStore } from "./helpers/storage-fakes.ts";

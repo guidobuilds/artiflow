@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createArtifactWithRevision } from "../apps/api/src/domain/commits.ts";
+import { createArtifactWithRevision } from "../apps/api/src/application/commits.ts";
 import type { AppDb } from "../apps/api/src/adapters/postgres/db/client.ts";
 
 test("an unknown transaction failure is an internal error, not a conflict", async () => {

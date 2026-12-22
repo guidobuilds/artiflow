@@ -16,7 +16,7 @@ import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { artifactShares, documentVersions } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
-import { createDocArtifact, initialDocStateForTitle } from "../apps/api/src/domain/documents/doc-create.ts";
+import { createDocArtifact, initialDocStateForTitle } from "../apps/api/src/application/documents/doc-create.ts";
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";

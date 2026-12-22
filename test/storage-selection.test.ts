@@ -16,7 +16,7 @@ import {
   type LocalStorageConfig,
   type S3StorageConfig,
 } from "../apps/api/src/config.ts";
-import { ARTIFACT_KEY_PREFIX } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ARTIFACT_KEY_PREFIX } from "../apps/api/src/application/storage/artifact-store.ts";
 
 const DATABASE_URL = "postgres://artiflow:local-db-secret@127.0.0.1:5432/artiflow";
 

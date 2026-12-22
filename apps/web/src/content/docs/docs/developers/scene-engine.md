@@ -70,7 +70,7 @@ After creation the agent works with three tools in `packages/mcp-server/src/scen
   `set_scene_delivery`, `set_system`, `apply_component`, `remove_component` and `replace_scene`.
 
 `scene_apply` publishes as it applies. The tool calls `sceneApply` in
-`apps/api/src/domain/scene/use-case.ts`, which passes `publishNow: true` to
+`apps/api/src/application/scene/use-case.ts`, which passes `publishNow: true` to
 `applyOperationsAndFreeze`. The reply reports the new `seq`, `applied`, `published`, `revisionId`,
 `publishedSeq`, `publish`, the computed `boxes`, the `violations` and, when the batch changed frame
 HTML, the `frames` list with each new `htmlSha256`.
@@ -279,7 +279,7 @@ An agent changes a deck with the same scene tools:
 - `scene_apply` applies frame and node operations and publishes the batch as it applies.
 
 The implementation is `packages/mcp-server/src/scene-tools.ts`, backed by
-`apps/api/src/domain/scene/use-case.ts`. `sceneApply` passes `publishNow: true` to
+`apps/api/src/application/scene/use-case.ts`. `sceneApply` passes `publishNow: true` to
 `applyOperationsAndFreeze`, so an applied slide operation is visible in the viewer without a separate
 publish call.
 

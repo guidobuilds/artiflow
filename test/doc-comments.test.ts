@@ -21,7 +21,7 @@ import {
   validateDocCommentAnchor,
   type DocCommentAnchor,
 } from "@artiflow/domain/doc-comments";
-import { retargetDocCommentAnchor } from "../apps/api/src/domain/comments/doc-comment-support.ts";
+import { retargetDocCommentAnchor } from "../apps/api/src/application/comments/doc-comment-support.ts";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const ids = {

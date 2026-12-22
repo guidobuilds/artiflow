@@ -24,7 +24,7 @@ import {
   createDocReadPort,
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 

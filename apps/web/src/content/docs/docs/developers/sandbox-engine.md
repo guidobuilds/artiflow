@@ -17,7 +17,7 @@ sanitizer; the isolation is the frame sandbox plus the content security policy.
 The agent path is the `artifact_write` tool in `packages/mcp-server/src/server.ts` with `kind: "html"`,
 or with no kind because `DEFAULT_ARTIFACT_KIND` is `html` in `packages/domain/src/kinds.ts`. The HTTP
 path is `POST /api/v1/artifacts` in `apps/api/src/routes/v1/create.ts`. Both call `writeArtifact` in
-`apps/api/src/domain/commit-flow.ts`.
+`apps/api/src/application/commit-flow.ts`.
 
 `writeArtifact` applies these checks before it stores anything:
 
@@ -35,15 +35,15 @@ artifact cap.
 ## Storage
 
 `writeArtifact` computes the SHA-256, creates a key with `newRevisionStorageKey`, and calls
-`ArtifactStore.putRevisionAtKey` in `apps/api/src/domain/storage/artifact-store.ts`. The store verifies
+`ArtifactStore.putRevisionAtKey` in `apps/api/src/application/storage/artifact-store.ts`. The store verifies
 the digest, rejects an empty payload, applies the size cap, and calls the active driver's `put`.
 
 - The object key is `artifacts/<uuid>`.
 - The content type passed to the driver is `text/html; charset=utf-8`.
 - The row is inserted afterwards by `createArtifactWithRevision` in
-  `apps/api/src/domain/commits.ts`, in a transaction that also sets `currentRevisionId`.
+  `apps/api/src/application/commits.ts`, in a transaction that also sets `currentRevisionId`.
 - An object whose row never commits is removed later by `startRevisionGcLoop` in
-  `apps/api/src/domain/gc.ts`.
+  `apps/api/src/application/gc.ts`.
 
 The HTML bytes are therefore the same bytes in storage and on read. A Page is not a rendered snapshot
 and does not depend on the dashboard build.

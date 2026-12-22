@@ -15,9 +15,9 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER_ID = "0f0e6d5c-4b3a-4928-8176-655443322110";

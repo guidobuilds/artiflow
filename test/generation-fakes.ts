@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
-import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/domain/documents/constants.ts";
+import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/application/documents/constants.ts";
 import { SCENE_FORMAT_VERSION } from "@artiflow/domain/scene";
 import { canonicalDocBytes } from "@artiflow/domain/doc";
 
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import {
   MAIN_TAB_ID,
   type ArtifactDocumentState,
@@ -13,12 +13,12 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 import {
   generationFailure,
   type EditAnnouncementRecord,
   type GenerationSessionRecord,
-} from "../apps/api/src/domain/generation/model.ts";
+} from "../apps/api/src/application/generation/model.ts";
 import type {
   EditAnnouncementClearInput,
   EditAnnouncementLookup,
@@ -34,12 +34,12 @@ import type {
   GenerationSessionMutationInput,
   GenerationSessionOutcome,
   GenerationStore,
-} from "../apps/api/src/domain/generation/store.ts";
+} from "../apps/api/src/application/generation/store.ts";
 import type {
   GenerationArtifactCreateResult,
   GenerationArtifactPort,
   GenerationPorts,
-} from "../apps/api/src/domain/generation/service.ts";
+} from "../apps/api/src/application/generation/service.ts";
 import { memoryDriver, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 export const OWNER = "owner-a";

@@ -9,16 +9,16 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
-import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
+import { commitUpload } from "../apps/api/src/application/commit-flow.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { MAX_ARTIFACT_BYTES } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
+import { createUpload, putChunk } from "../apps/api/src/application/staging.ts";
 import { NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import type { DeleteRevisionFn } from "../apps/api/src/domain/deletion.ts";
+import type { DeleteRevisionFn } from "../apps/api/src/application/deletion.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { canReadArtifact, createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
@@ -226,7 +226,7 @@ after(async () => {
 });
 
 test("(k) cleanup exposes no cross-artifact reference decision", async () => {
-  const surface = await import("../apps/api/src/domain/deletion.ts");
+  const surface = await import("../apps/api/src/application/deletion.ts");
   assert.deepEqual(
     Object.keys(surface).filter((name) => /referenc/i.test(name)),
     [],

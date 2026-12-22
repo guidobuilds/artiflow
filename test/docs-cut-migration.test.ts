@@ -13,8 +13,8 @@ import { Hono } from "hono";
 
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
-import { deleteArtifact } from "../apps/api/src/domain/deletion.ts";
-import { persistDocDocumentBatch } from "../apps/api/src/domain/documents/doc-persistence.ts";
+import { deleteArtifact } from "../apps/api/src/application/deletion.ts";
+import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 import { createSharingApp } from "../apps/api/src/routes/sharing.ts";

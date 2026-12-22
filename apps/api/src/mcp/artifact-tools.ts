@@ -10,7 +10,7 @@ import { markdownViewerPage } from "../viewer/views/markdown.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
 import { readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import type {
   DocApplyHandler,
   DocHistoryHandlers,

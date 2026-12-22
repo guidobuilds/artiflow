@@ -50,7 +50,7 @@ const serverCodes = (): string[] => {
 
 const backendCodes = (): string[] =>
   normalised([
-    ...scan(read("apps/api/src/domain/documents/service.ts"), /fail\(\s*"([a-z_0-9]+)"/g),
+    ...scan(read("apps/api/src/application/documents/service.ts"), /fail\(\s*"([a-z_0-9]+)"/g),
     ...scan(read("apps/api/src/routes/assets.ts"), /code:\s*"([a-z_0-9]+)"/g),
     ...scan(read("apps/api/src/mcp/backend.ts"), /kind:\s*"([a-z_0-9]+)"/g),
   ]);

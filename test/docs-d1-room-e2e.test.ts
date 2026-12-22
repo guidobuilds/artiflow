@@ -26,7 +26,7 @@ import {
   createSessionAuthorizer,
   type CollabServer,
 } from "../apps/api/src/collab/socket.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/documents/doc-tool-transport.ts";
 import { publicApiResource, publicResource } from "../apps/api/src/oauth.ts";
 import {
   createDocSyncClient,

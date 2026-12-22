@@ -7,7 +7,7 @@ import {
   type DocumentAuthorKind,
   type DocumentStore,
   type OperationRecord,
-} from "../../domain/documents/service.ts";
+} from "../../application/documents/service.ts";
 import {
   artifacts,
   artifactRevisions,
