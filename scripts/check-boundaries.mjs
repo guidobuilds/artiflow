@@ -11,6 +11,7 @@ const EXCEPTIONS_FILE = "scripts/boundary-exceptions.json";
 const ROUTES_DIR = "apps/api/src/routes";
 const ROUTES_COMPOSITION = "apps/api/src/app.ts";
 const API_DIR = "apps/api/src";
+const API_MANIFEST = "apps/api/package.json";
 const MCP_DIR = "apps/api/src/mcp";
 const TABLES_DIR = "apps/api/src/adapters/postgres/db";
 const CONSTANTS_ONLY =
@@ -176,6 +177,8 @@ function undeclaredPackage(specifier, file, root) {
   const owner = manifestFor(file, root);
   if (owner === null || owner.manifest.name === name) return null;
   const { dependencies, devDependencies, peerDependencies } = owner.manifest;
+  if (owner.file === API_MANIFEST && dependencies?.[name] === undefined && devDependencies?.[name] !== undefined)
+    return `${name} is a devDependency in ${owner.file}, and the production image does not install those`;
   if ([dependencies, devDependencies, peerDependencies].some((group) => group?.[name] !== undefined)) return null;
   return `${name} is not declared in ${owner.file}, the package that imports it`;
 }

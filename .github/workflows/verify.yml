@@ -317,6 +317,14 @@ jobs:
           cache-from: type=gha,scope=print
           cache-to: type=gha,mode=max,scope=print
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
       - name: Verify print runtime
         run: >-
           node scripts/verify-print-runtime.mjs
