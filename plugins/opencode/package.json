@@ -58,14 +58,14 @@
     "@artiflow/domain": "*",
     "@artiflow/plugin-core": "*",
     "@artiflow/sdk": "*",
-    "@opencode/plugin": "2.4.5",
+    "@opencode/plugin": "2.5.1",
     "effect": "4.1.0",
     "esbuild": "^0.28.0",
-    "vite": "^8.4.1",
+    "vite": "^8.4.4",
     "vite-plugin-solid": "^2.11.17",
     "solid-js": "^1.9.19",
-    "electron": "^45.6.1",
+    "electron": "^45.8.2",
     "typescript": "6.0.3",
-    "@types/node": "^24.19.4"
+    "@types/node": "^24.19.5"
   }
 }
