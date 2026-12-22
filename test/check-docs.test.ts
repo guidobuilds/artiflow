@@ -165,6 +165,7 @@ test("check-docs rejects a citation of a file that does not exist", async () => 
     "CONTRIBUTING.md": "Types live in `apps/api/src/db/client.ts:12`.\n",
     "README.md": "The parser is `document-blocks.ts`.\n\nThe page is `canvas/scene-gone.ts`.\n",
     "skills/developing/SKILL.md": "```text\nroute -> apps/api/src/gone.ts\n```\n\nSuites: `test/*.missing.ts`.\n",
+    "docs/tilde.md": "~~~text\napps/api/src/gone-tilde.ts\n~~~\n",
   });
   assert.equal(status, 1, output);
   for (const snippet of [
@@ -173,20 +174,21 @@ test("check-docs rejects a citation of a file that does not exist", async () => 
     "README.md:1: cites document-blocks.ts, which does not exist",
     "README.md:3: cites canvas/scene-gone.ts, which does not exist",
     "skills/developing/SKILL.md:2: cites apps/api/src/gone.ts, which does not exist",
+    "docs/tilde.md:2: cites apps/api/src/gone-tilde.ts, which does not exist",
     "skills/developing/SKILL.md:5: cites test/*.missing.ts, which does not exist",
   ]) {
     assert.ok(output.includes(snippet), `missing ${snippet} in:\n${output}`);
   }
 });
 
-test("check-docs rejects a bun run command the root manifest does not declare", async () => {
+test("check-docs rejects a bun run command no manifest declares", async () => {
   const { status, output } = await checkCitations({
     "AGENTS.md": "Run `bun run check:gone` first.\n",
     "skills/developing/SKILL.md": "```sh\nbun run dev\nbun run nothing\n```\n",
   });
   assert.equal(status, 1, output);
-  assert.match(output, /AGENTS\.md:1: cites bun run check:gone, which package\.json does not declare/);
-  assert.match(output, /skills\/developing\/SKILL\.md:3: cites bun run nothing, which package\.json does not declare/);
+  assert.match(output, /AGENTS\.md:1: cites bun run check:gone, which no package\.json declares/);
+  assert.match(output, /skills\/developing\/SKILL\.md:3: cites bun run nothing, which no package\.json declares/);
   assert.ok(!output.includes("bun run dev,"), output);
 });
 
@@ -199,7 +201,9 @@ test("check-docs accepts real files, globs, placeholders, generated output and d
       "Documented in the packages/skills docs. Only `.ts` files count.",
       "",
     ].join("\n"),
-    "plugins/opencode/README.md": "Run `node scripts/pack.mjs`.\n",
+    "plugins/opencode/README.md": "Run `node scripts/pack.mjs` and `bun run prepack`.\n",
+    "plugins/opencode/package.json": JSON.stringify({ scripts: { prepack: "node scripts/pack.mjs" } }),
+    "plugins/opencode/node_modules/dep/README.md": "Run `bun run gone`.\n",
     "plugins/opencode/scripts/pack.mjs": "export const pack = 1;\n",
   });
   assert.equal(status, 0, output);

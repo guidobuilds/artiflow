@@ -9,10 +9,11 @@ const TOOLS_FILE = "packages/mcp-server/src/server.ts";
 const DOC_ROOTS = ["README.md", "docs", "skills", "apps/web/src/content/docs", "plugins/opencode"];
 const CITING_FILES = ["AGENTS.md", "CONTRIBUTING.md"];
 const CITED_ROOTS = ["apps", "packages", "plugins", "scripts", "skills", "test", "docker", "drizzle", ".github"];
-const GENERATED_SEGMENTS = new Set(["dist", "node_modules", ".runtime"]);
+const GENERATED_SEGMENTS = new Set(["dist", "node_modules", ".runtime", ".astro"]);
 const CITED_PATH = new RegExp(`(?<![\\w./@-])(?:${CITED_ROOTS.join("|").replace(".", "\\.")})/[\\w.*{},<>$/-]*`, "g");
 const CITED_SOURCE = /^(?!\/)[\w.*/-]*[\w*-]\.(?:tsx?|mjs|css)$/;
 const CITED_COMMAND = /\bbun\s+run\s+(?!-)([\w:./-]+)/g;
+const WORKSPACE_ROOTS = ["apps", "packages", "plugins"];
 const SITE_PAGES = "apps/web/src/content/docs/docs";
 const PAGE_META_FILE = "apps/web/src/page-meta.mjs";
 const SITE_CONFIG_FILE = "apps/web/src/redirects.mjs";
@@ -117,7 +118,8 @@ function markdownFiles(root) {
     if (!fs.existsSync(absolute)) return;
     const stat = fs.statSync(absolute);
     if (stat.isDirectory()) {
-      for (const entry of fs.readdirSync(absolute)) walk(path.posix.join(relative, entry));
+      for (const entry of fs.readdirSync(absolute))
+        if (entry !== "node_modules") walk(path.posix.join(relative, entry));
       return;
     }
     if (entryName(relative).endsWith(".md")) files.push(relative);
@@ -131,7 +133,7 @@ function entryName(relative) {
 }
 
 function maskFences(text) {
-  return text.replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, " "));
+  return text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (block) => block.replace(/[^\n]/g, " "));
 }
 
 function lineOf(text, index) {
@@ -308,7 +310,7 @@ function citationPattern(citation, prefix) {
 }
 
 function codeSpans(text) {
-  return [...text.matchAll(/```[\s\S]*?```|`(?:[^`\n]|\n(?!\n))+`/g)].map((span) => ({
+  return [...text.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|`(?:[^`\n]|\n(?!\n))+`/g)].map((span) => ({
     index: span.index,
     code: span[0],
   }));
@@ -336,9 +338,21 @@ function citedPaths(text) {
   );
 }
 
+function declaredScripts(root) {
+  const workspaces = WORKSPACE_ROOTS.filter((directory) => fs.existsSync(path.join(root, directory))).flatMap(
+    (directory) => fs.readdirSync(path.join(root, directory)).map((name) => path.join(directory, name)),
+  );
+  const names = new Set();
+  for (const directory of ["", ...workspaces]) {
+    const manifest = path.join(root, directory, "package.json");
+    if (!fs.existsSync(manifest)) continue;
+    for (const name of Object.keys(JSON.parse(fs.readFileSync(manifest, "utf8")).scripts ?? {})) names.add(name);
+  }
+  return names;
+}
+
 function citationViolations(root, files) {
-  const manifest = path.join(root, "package.json");
-  const scripts = fs.existsSync(manifest) ? (JSON.parse(fs.readFileSync(manifest, "utf8")).scripts ?? {}) : null;
+  const scripts = declaredScripts(root);
   const paths = repositoryPaths(root);
   const known = new Map();
   const exists = (citation, prefix) => {
@@ -367,18 +381,17 @@ function citationViolations(root, files) {
         advice: " Cite the file that owns it now, or remove the citation.",
       });
     }
-    if (scripts === null) continue;
     for (const span of codeSpans(text)) {
       for (const match of span.code.matchAll(CITED_COMMAND)) {
         const name = match[1].replace(/[.:]+$/, "");
         if (name.includes("/")) continue;
         citations += 1;
-        if (Object.hasOwn(scripts, name)) continue;
+        if (scripts.has(name)) continue;
         violations.push({
           file,
           line: lineOf(text, span.index + match.index),
-          message: `cites bun run ${name}, which package.json does not declare.`,
-          advice: " Cite a script the root package.json declares.",
+          message: `cites bun run ${name}, which no package.json declares.`,
+          advice: " Cite a script a workspace package.json declares.",
         });
       }
     }

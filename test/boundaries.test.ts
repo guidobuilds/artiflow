@@ -33,9 +33,16 @@ const FIXTURE_SOURCES: Record<string, string> = {
   "packages/mcp-apps/src/leaks-pg.ts": 'import { Pool } from "pg";\n',
   "packages/mcp-apps/src/leaks-io.ts": 'import { readFile } from "node:fs";\n',
   "packages/contracts/src/leaks-domain-rel.ts": 'import { work } from "../../domain/src/work.ts";\n',
+  "packages/domain/src/leaks-commented.ts":
+    'import {\n  // the whole app\n  app, /* it */\n} from "../../../apps/api/src/app.ts";\n',
+  "packages/domain/src/leaks-require.ts": 'const app = require("../../../apps/api/src/app.ts");\n',
+  "packages/domain/src/leaks-template.ts": "const app = import(`../../../apps/api/src/app.ts`);\n",
 };
 
 const EXPECTED_VIOLATIONS = [
+  ["packages/domain/src/leaks-commented.ts:1", "../../../apps/api/src/app.ts"],
+  ["packages/domain/src/leaks-require.ts:1", "../../../apps/api/src/app.ts"],
+  ["packages/domain/src/leaks-template.ts:1", "../../../apps/api/src/app.ts"],
   ["apps/dashboard/src/leaks-api.ts:1", "../../api/src/app.ts"],
   ["apps/dashboard/src/leaks-db.ts:1", "node:fs/promises"],
   ["apps/dashboard/src/leaks-sdk.ts:1", "@aws-sdk/client-s3"],

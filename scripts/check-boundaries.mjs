@@ -11,9 +11,9 @@ const ROUTES_DIR = "apps/api/src/routes";
 const ROUTES_COMPOSITION = "apps/api/src/app.ts";
 
 const IMPORT_PATTERNS = [
-  /\bimport\s+(?:type\s+)?(?:[\w*{}\s,$]*?\s*from\s*)?["']([^"'\n]+)["']/g,
+  /\bimport(?:\s+|(?=[{*]))(?:type\s+)?(?:(?:[\w*{}\s,$]|\/\*[^]*?\*\/|\/\/[^\n]*\n)*?\bfrom\s*)?["']([^"'\n]+)["']/g,
   /\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*["']([^"'\n]+)["']/g,
-  /\bimport\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
+  /\b(?:import|require)\s*\(\s*["'`]([^"'`$\n]+)["'`]\s*\)/g,
 ];
 
 const SERVER_ONLY_MODULES = {
