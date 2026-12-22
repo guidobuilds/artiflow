@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AdminShell } from "@/components/app/admin-shell.tsx";
 import { AccountSessionsPanel } from "@/components/app/account-sessions.tsx";
 import { PageHeader } from "@/components/app/app-shell.tsx";
+import { DeliveryMessage } from "@/components/app/delivery-message.tsx";
 import { OneTimeLink } from "@/components/app/one-time-link.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
@@ -22,6 +23,13 @@ import {
   type LinkReveal,
 } from "./admin-invitations-client.ts";
 import type { AdminGate } from "./admin-entry.ts";
+import {
+  NOT_ATTEMPTED,
+  deliveryNotice,
+  resetEmailedStatement,
+  sendingResetNotice,
+  type Delivery,
+} from "./email-delivery.ts";
 import {
   ADMIN_USERS_PAGE_SIZE,
   EMPTY_DIRECTORY,
@@ -101,6 +109,7 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
   const [resetReveal, setResetReveal] = useState<LinkReveal>(HIDDEN_LINK);
   const [resetError, setResetError] = useState("");
   const [resetNotice, setResetNotice] = useState("");
+  const [resetSent, setResetSent] = useState<{ email: string; delivery: Delivery }>(NOT_ATTEMPTED);
   const [busy, setBusy] = useState(false);
   const [sessionsOpen, setSessionsOpen] = useState(false);
 
@@ -128,6 +137,7 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
     setResetReveal(dismissLink());
     setResetError("");
     setResetNotice("");
+    setResetSent(NOT_ATTEMPTED);
   };
 
   const closeEditor = () => {
@@ -138,22 +148,29 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
     setResetReveal(dismissLink());
     setResetError("");
     setResetNotice("");
+    setResetSent(NOT_ATTEMPTED);
   };
 
   const issueReset = async () => {
     if (subject === null || busy) return;
     setBusy(true);
     setResetError("");
-    setResetNotice("");
+    setResetNotice(rows?.emailEnabled === true ? sendingResetNotice(subject.email) : "");
+    setResetSent(NOT_ATTEMPTED);
     const result = await issueResetLink(subject.email);
     setBusy(false);
     if (!result.ok) {
+      setResetNotice("");
       setResetReveal(dismissLink());
       setResetError(result.error);
       return;
     }
-    setResetReveal(revealResetLink(result.value.link));
+    setResetReveal(revealResetLink(subject.email, result.value));
     setResetNotice(resetIssuedNotice(subject.email, result.value.expiresAt));
+    setResetSent({ email: subject.email, delivery: result.value.delivery });
+    if ((result.value.delivery.status === "skipped") === (rows?.emailEnabled === true)) {
+      void client.invalidateQueries({ queryKey: queryKeys.admin.users(filter) });
+    }
   };
 
   const save = async () => {
@@ -480,7 +497,10 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
             {sessionsOpen ? (
               <AccountSessionsPanel userId={subject.id} who={subject.name.trim() || subject.email} />
             ) : null}
-            <p className="text-[13px] text-fg-muted">{RESET_LINK_ACTIVE_ACCOUNT}</p>
+            <p className="text-[13px] text-fg-muted">
+              {RESET_LINK_ACTIVE_ACCOUNT}
+              {rows?.emailEnabled === true ? ` ${resetEmailedStatement(subject.email)}` : null}
+            </p>
             {resetError ? (
               <p role="alert" className="text-[13px] text-danger-text">
                 {resetError}
@@ -491,6 +511,7 @@ export default function AdminUsersPage({ filter }: { filter: AdminUserFilter }) 
                 {resetNotice}
               </p>
             ) : null}
+            <DeliveryMessage notice={deliveryNotice("reset", resetSent.email, resetSent.delivery)} />
             <OneTimeLink state={resetReveal} onDismiss={() => setResetReveal(dismissLink())} />
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="primary" disabled={busy} onClick={() => void save()}>

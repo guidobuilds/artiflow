@@ -77,6 +77,7 @@ test("every path the entry dispatched still mounts the same screen", () => {
     ["/admin/access", "component: AdminAccessPage"],
     ["/admin/sso", "component: AdminSsoPage"],
     ["/admin/password-policy", "component: AdminPasswordPolicyPage"],
+    ["/admin/email", "component: AdminEmailPage"],
     ["/admin/invitations", "component: AdminInvitationsPage"],
     ["/edit/$artifactId", "component: EditorRoute"],
     ["/canvas/$artifactId", "component: CanvasRoute"],

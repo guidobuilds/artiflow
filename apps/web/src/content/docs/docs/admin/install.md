@@ -137,8 +137,7 @@ an agent, and send the link only to that person. It works once and expires after
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec api arti user invite person@example.com
 ```
 
-The command prints a registration link. No email is sent. Open the link, enter a name and a password,
-and submit. Loading the page alone does not use up the link.
+The command prints a registration link. A new server sends no email until [email delivery](/docs/admin/email/) is set up, so the command only prints the link. Open the link, enter a name and a password, and submit. Loading the page alone does not use up the link.
 
 ![The invitation page with a fixed email address, a name field and a password field.](../../../../assets/docs/register.png)
 

@@ -4,6 +4,7 @@ import { bodyLimit } from "./http/body-limit.ts";
 
 import { createArtifactTools } from "./mcp/artifact-tools.ts";
 import { createAuthApp } from "./auth.ts";
+import type { EmailTransportFactory } from "./email/transport.ts";
 import { createAuthHolder, type AuthHolder } from "./auth-holder.ts";
 import { resolveMcpNetwork, type AppConfig } from "./config.ts";
 import { MAX_ARTIFACT_BYTES } from "./adapters/postgres/db/artifact-schema.ts";
@@ -66,6 +67,7 @@ export type ApiAppDeps = {
   store: ArtifactStore;
   auth?: AuthHolder;
   build?: BuildInfo;
+  createEmailTransport?: EmailTransportFactory;
   docWriteTransport?: DocWriteTransport;
   docRooms?: Pick<Rooms, "applyExternalDoc" | "broadcastArtifactTitle">;
   printClient?: HtmlPdfPrinter;
@@ -77,6 +79,7 @@ export function createApiApp({
   store,
   auth: suppliedAuth,
   build: suppliedBuild,
+  createEmailTransport,
   docWriteTransport,
   docRooms,
   printClient: suppliedPrintClient,
@@ -212,7 +215,16 @@ export function createApiApp({
   const apiDocSuggestions = suggestionHandlers("api");
   const mcpDocSuggestions = suggestionHandlers("mcp");
 
-  app.route("/", createAdminApp({ database: databaseView, auth, publicOrigin: config.publicOrigin, config }));
+  app.route(
+    "/",
+    createAdminApp({
+      database: databaseView,
+      auth,
+      publicOrigin: config.publicOrigin,
+      config,
+      ...(createEmailTransport === undefined ? {} : { createEmailTransport }),
+    }),
+  );
   app.route("/", createAccountSessionsApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route("/", createSharingApp({ database: databaseView, auth, publicOrigin: config.publicOrigin }));
   app.route(

@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button.tsx";
 import AccountPage from "./AccountPage.tsx";
 import AdminAccessPage from "./AdminAccessPage.tsx";
+import AdminEmailPage from "./AdminEmailPage.tsx";
 import AdminInvitationsPage from "./AdminInvitationsPage.tsx";
 import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
 import AdminSsoPage from "./AdminSsoPage.tsx";
@@ -267,6 +268,13 @@ const adminPasswordPolicyRoute = createRoute({
   component: AdminPasswordPolicyPage,
 });
 
+const adminEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/email",
+  beforeLoad: requireSession,
+  component: AdminEmailPage,
+});
+
 const adminInvitationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin/invitations",
@@ -318,6 +326,7 @@ const routeTree = rootRoute.addChildren([
   adminAccessRoute,
   adminSsoRoute,
   adminPasswordPolicyRoute,
+  adminEmailRoute,
   adminInvitationsRoute,
   editorRoute,
   canvasRoute,

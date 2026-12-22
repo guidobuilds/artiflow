@@ -86,6 +86,7 @@ export const sidebar = [
           { label: "Choose how people sign in", link: "/docs/admin/sign-in-methods/" },
           { label: "Add Google or GitHub sign-in", link: "/docs/admin/google-github/" },
           { label: "Set up single sign-on", link: "/docs/admin/single-sign-on/" },
+          { label: "Set up email delivery", link: "/docs/admin/email/" },
         ],
       },
       {

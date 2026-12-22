@@ -40,7 +40,7 @@ Granting the role does not reactivate a deactivated account. Use `arti user acti
 arti user reset-password person@example.com
 ```
 
-Send the printed link to the person privately. No email is sent. It works once, for 1 hour, and a new link cancels the earlier one.
+Send the printed link to the person privately. When [email delivery](/docs/admin/email/) is on, the command also emails the link and reports the result on standard error. It works once, for 1 hour, and a new link cancels the earlier one.
 
 ## Sign-in itself is broken
 

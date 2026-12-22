@@ -1,5 +1,6 @@
 import { EXIT } from "../core/exit-codes.ts";
 import { fail, ok, type Outcome } from "../core/outcome.ts";
+import { deliveryNotes, deliveryResult } from "./delivery-report.ts";
 import type { AccountsDeps } from "./types.ts";
 import type { Wording } from "./wording.ts";
 
@@ -18,5 +19,9 @@ export async function executeResetPassword(
       `${wording.prefix}: no account exists for that address; this command never creates an account.`,
     );
   }
-  return ok({ email: input.email, link: result.link }, [result.link]);
+  return ok(
+    { email: input.email, link: result.link, ...deliveryResult(result.delivery) },
+    [result.link],
+    deliveryNotes(result.delivery, input.email, wording),
+  );
 }

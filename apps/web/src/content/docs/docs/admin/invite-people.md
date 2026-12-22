@@ -15,7 +15,7 @@ Browser only. An invitation is the way to create an account yourself. With singl
 1. Open the account menu and choose **Administration**, then **Invitations**.
 2. Enter the person's address in **Email** and choose **Issue invitation**.
 3. Copy the link right away. It is shown only once, and reloading the page loses it.
-4. Send the link to the person yourself. Artiflow sends no email.
+4. Send the link to the person yourself, unless [email delivery](/docs/admin/email/) is on: then the same call also emails the link.
 
 The link works once, expires after 24 hours and only creates an account for that address. The person opens it, enters a name and a password, and lands in their library. They start as a member. To make them an administrator, see [Manage people](/docs/admin/manage-people/).
 

@@ -129,6 +129,10 @@ and the same audit line written to the same stream:
 | `user:activate EMAIL`       | `arti user activate`       | `user.reactivated`, stdout      |
 | `user:purge EMAIL ...`      | `arti user purge ...`      | `user.purged`, stdout           |
 
+When email delivery is on, the two link commands also write one `email.delivery.succeeded` or
+`email.delivery.failed` line and one sentence with the result to stderr. A failed email does not change
+the exit code.
+
 Messages keep the legacy text after the prefix. The prefix is the command, `arti admin grant:`, where
 the legacy scripts used `admin:grant:` or `invitation:`. A message that names another command names
 its `arti` form, for example `invite it with arti user invite first`. Usage lines read

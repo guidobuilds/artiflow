@@ -4,6 +4,8 @@ import type { ZodType } from "zod";
 import {
   accessMethodsDocumentReadSchema,
   accessMethodsDocumentSchema,
+  emailDeliveryDocumentReadSchema,
+  emailDeliveryDocumentSchema,
   passwordPolicyDocumentReadSchema,
   passwordPolicyDocumentSchema,
   sessionPolicyDocumentReadSchema,
@@ -11,6 +13,7 @@ import {
   ssoConnectionDocumentReadSchema,
   ssoConnectionDocumentSchema,
   type AccessMethodsDocument,
+  type EmailDeliveryDocument,
   type PasswordPolicyDocument,
   type SessionPolicyDocument,
   type SsoConnectionDocument,
@@ -25,6 +28,7 @@ export const ACCESS_METHODS_KEY = "access.methods";
 export const SSO_CONNECTION_KEY = "access.sso";
 export const PASSWORD_POLICY_KEY = "password.policy";
 export const SESSIONS_POLICY_KEY = "sessions.policy";
+export const EMAIL_DELIVERY_KEY = "email.delivery";
 
 export type SettingDefinition<T> = {
   key: string;
@@ -56,11 +60,18 @@ export const ssoConnectionSetting: SettingDefinition<SsoConnectionDocument> = {
   read: ssoConnectionDocumentReadSchema,
 };
 
+export const emailDeliverySetting: SettingDefinition<EmailDeliveryDocument> = {
+  key: EMAIL_DELIVERY_KEY,
+  write: emailDeliveryDocumentSchema,
+  read: emailDeliveryDocumentReadSchema,
+};
+
 export const settingDefinitions = {
   accessMethods: accessMethodsSetting,
   sessionPolicy: sessionPolicySetting,
   passwordPolicy: passwordPolicySetting,
   ssoConnection: ssoConnectionSetting,
+  emailDelivery: emailDeliverySetting,
 } as const;
 
 export type StoredSetting<T> = {

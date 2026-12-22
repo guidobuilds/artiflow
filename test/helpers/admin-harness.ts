@@ -15,6 +15,7 @@ import { createApiApp } from "../../apps/api/src/app.ts";
 import { createAuthHolder, type AuthHolder } from "../../apps/api/src/auth-holder.ts";
 import { createDatabase, type Database } from "../../apps/api/src/adapters/postgres/db/client.ts";
 import type { AppConfig } from "../../apps/api/src/config.ts";
+import type { EmailTransportFactory } from "../../apps/api/src/email/transport.ts";
 import { memoryStore } from "./storage-fakes.ts";
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -28,6 +29,7 @@ export type AdminHarness = {
   baseUrl: string;
   config: AppConfig;
   database: Database;
+  databaseUrl: string;
   auth: AuthHolder;
   command(script: string, args: string[], stdin?: string): CommandResult;
   close(): Promise<void>;
@@ -53,7 +55,9 @@ async function freePort(): Promise<number> {
   });
 }
 
-export async function startAdminHarness(config: AppConfig): Promise<AdminHarness> {
+export type AdminHarnessOptions = { createEmailTransport?: EmailTransportFactory };
+
+export async function startAdminHarness(config: AppConfig, options: AdminHarnessOptions = {}): Promise<AdminHarness> {
   const raw = process.env.DATABASE_URL ?? "";
   const url = new URL(raw);
   if (!LOOPBACK_HOSTS.has(url.hostname)) throw new Error("the test database must be a loopback PostgreSQL instance");
@@ -80,6 +84,7 @@ export async function startAdminHarness(config: AppConfig): Promise<AdminHarness
     database,
     store,
     auth,
+    ...options,
   });
 
   const started = await new Promise<{ server: ReturnType<typeof serve>; baseUrl: string }>((resolve, reject) => {
@@ -98,6 +103,7 @@ export async function startAdminHarness(config: AppConfig): Promise<AdminHarness
     baseUrl: started.baseUrl,
     config,
     database,
+    databaseUrl: testUrl.toString(),
     auth,
     command(script, args, stdin) {
       const result = spawnSync(bun, ["run", "--silent", script, ...args], {

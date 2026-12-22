@@ -91,6 +91,7 @@ test("the policy page has its own route before the 404, its own navigation entry
       ["Sign-in methods", "/admin/access"],
       ["Enterprise SSO", "/admin/sso"],
       ["Password policy", "/admin/password-policy"],
+      ["Email", "/admin/email"],
     ],
   );
   assert.equal(adminSectionPath("password-policy"), "/admin/password-policy");
