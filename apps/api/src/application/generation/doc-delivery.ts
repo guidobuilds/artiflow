@@ -20,14 +20,20 @@ import { type DocApplyOutcome, type DocRefusalBody } from "@artiflow/domain/doc-
 import { type DocWriteTransport } from "../doc/port.ts";
 
 import type { DocumentStore } from "../documents/service.ts";
-import { clearEditAnnouncement, readActiveEditAnnouncement } from "./announcement.ts";
+import { clearEditAnnouncement, readActiveEditAnnouncement } from "./announcements.ts";
 import {
-  parseGenerationIntent,
+  generationBatchReplayOf,
+  generationBlockPayload,
+  hasStoredResult,
+  parseGenerationBlock,
+  unavailableReservationsReason,
+  type GenerationDeliveryBlock,
+  type ParsedGenerationBlock,
+} from "./batch-protocol.ts";
+import {
   type GenerationCurrentIntent,
-  type GenerationResult,
-  type GenerationReservation,
   type GenerationSessionRecord,
-  type GenerationSnapshot,
+  type GenerationUnavailable,
   type ShareableDoc,
 } from "./model.ts";
 import {
@@ -54,18 +60,8 @@ export type DocGenerationDeliveryInput = {
   baseSeq: number;
   idempotencyKey: string;
   ops: readonly unknown[];
-  generation?: {
-    sessionId: string;
-    nextIntent?: GenerationCurrentIntent | null;
-    close?: boolean;
-  };
+  generation?: GenerationDeliveryBlock;
   caller: { userId: string; scopes: readonly string[] };
-};
-
-type ParsedBlock = {
-  sessionId: string;
-  nextIntent: { present: boolean; value: GenerationCurrentIntent | null };
-  close: boolean;
 };
 
 type DeliveryMeta = {
@@ -107,26 +103,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const refusal = (body: DocRefusalBody): DocApplyOutcome => ({ ok: false, refusal: body });
-
-const parseBlock = (raw: unknown): GenerationResult<ParsedBlock> => {
-  if (!isRecord(raw)) return { ok: false, kind: "validation", reason: "generation_session_required" };
-  if (typeof raw.sessionId !== "string" || raw.sessionId.length === 0)
-    return { ok: false, kind: "validation", reason: "generation_session_required" };
-  let nextIntent: ParsedBlock["nextIntent"] = { present: false, value: null };
-  if (raw.nextIntent !== undefined) {
-    const parsed = parseGenerationIntent(raw.nextIntent);
-    if (!parsed.ok) return parsed;
-    nextIntent = { present: true, value: parsed.value };
-  }
-  let close = false;
-  if (raw.close !== undefined) {
-    if (typeof raw.close !== "boolean") return { ok: false, kind: "validation", reason: "close_invalid" };
-    close = raw.close;
-  }
-  if (close && nextIntent.present && nextIntent.value !== null)
-    return { ok: false, kind: "validation", reason: "close_conflicts_with_intent" };
-  return { ok: true, value: { sessionId: raw.sessionId, nextIntent, close } };
-};
 
 const failureFields = (failure: {
   currentSeq?: number;
@@ -224,11 +200,6 @@ const resolveTargetNodeId = (state: DocState, ref: unknown): string | null => {
   }
   if (!isRecord(current) || !isRecord(current.attrs)) return null;
   return typeof current.attrs.nodeId === "string" ? current.attrs.nodeId : null;
-};
-
-const unavailableReasonText = (unavailable: readonly { reservationId: string; reason: string }[]): string => {
-  if (unavailable.length === 1) return `reservation_${unavailable[0]?.reason}`;
-  return "reservation_unavailable";
 };
 
 const reconcileDeliverySession = async (
@@ -332,16 +303,13 @@ const reconcileDeliverySession = async (
 };
 
 const usablePendingIds = (
-  session: GenerationSessionRecord | readonly GenerationReservation[],
+  session: GenerationSessionRecord,
   state: DocState | null,
   excludeIds: readonly string[] = [],
 ): string[] => {
-  const reservations: readonly GenerationReservation[] = Array.isArray(session)
-    ? (session as readonly GenerationReservation[])
-    : (session as GenerationSessionRecord).reservations;
   const excluded = new Set(excludeIds);
   const ids: string[] = [];
-  for (const entry of reservations) {
+  for (const entry of session.reservations) {
     if (entry.state !== "pending" || excluded.has(entry.id)) continue;
     if (state !== null) {
       const digest = subtreeDigestOf(state, entry.id);
@@ -451,7 +419,7 @@ const buildPlan = (input: {
   ops: readonly unknown[];
   session: GenerationSessionRecord;
   draftState: DocState;
-  block: ParsedBlock;
+  block: ParsedGenerationBlock;
 }): PlanResult => {
   const { artifactId, tabId, baseSeq, idempotencyKey, ops, session, draftState, block } = input;
   const augmentation = {
@@ -465,7 +433,7 @@ const buildPlan = (input: {
     };
   const planById = new Map(session.reservations.map((entry) => [entry.id, entry] as const));
   const seen = new Set<string>();
-  const unavailable: { reservationId: string; reason: string }[] = [];
+  const unavailable: GenerationUnavailable[] = [];
   const completedReservationIds: string[] = [];
   const prepared: DocTabOperation[] = [];
   const losses: DocConversionLoss[] = [];
@@ -589,7 +557,7 @@ const buildPlan = (input: {
       ok: false,
       refusal: {
         error: "invalid_operation",
-        message: unavailableReasonText(unavailable),
+        message: unavailableReservationsReason(unavailable),
         ...augmentation,
         reservationId: unavailable[0]?.reservationId,
         unavailable,
@@ -888,7 +856,7 @@ const commitPlan = async (
   }
   if (!recorded) {
     const fresh = await deps.store.readBatch({ sessionId: opts.session.id, key: input.idempotencyKey });
-    if (fresh !== null && fresh.status !== "pending" && fresh.status !== "rejected") {
+    if (hasStoredResult(fresh)) {
       const existingStored = storedContentOf(fresh.result);
       if (existingStored !== null) {
         if (fresh.status === "content_applied")
@@ -929,7 +897,8 @@ const handleExisting = async (
   const tabId = input.tabId ?? "main";
   const plan = planOfStored(opts.existing.result);
   const remaining = usablePendingIds(opts.session, null, plan?.reservationIds ?? []);
-  if (opts.existing.payloadDigest !== opts.payloadDigest)
+  const replay = generationBatchReplayOf(opts.existing, opts.payloadDigest);
+  if (replay === "payload_mismatch")
     return refusal({
       error: "invalid_operation",
       message: "request_payload_mismatch",
@@ -938,7 +907,7 @@ const handleExisting = async (
       generation: snapshotOf(opts.session),
       remaining,
     });
-  if (opts.existing.status === "rejected")
+  if (replay === "replay_rejection")
     return refusal(
       storedFailureRefusal(opts.existing.failure, {
         artifactId: input.artifactId,
@@ -956,7 +925,7 @@ const handleExisting = async (
       generation: snapshotOf(opts.session),
       remaining,
     });
-  if (opts.existing.status === "pending")
+  if (replay === "recover_content")
     return commitPlan(deps, input, { session: opts.session, plan, replayed: true, now: opts.now });
   const stored = storedContentOf(opts.existing.result);
   if (stored === null)
@@ -968,7 +937,7 @@ const handleExisting = async (
       generation: snapshotOf(opts.session),
       remaining,
     });
-  if (opts.existing.status === "content_applied")
+  if (replay === "complete_session")
     return completeStored(deps, input, { session: opts.session, stored, replayed: true, now: opts.now });
   const fresh =
     (await deps.store.readSessionByArtifact?.({ artifactId: input.artifactId, tabId })) ??
@@ -1067,10 +1036,10 @@ export async function applyDocWithGeneration(
       tabId,
       generation: snapshotOf(session),
     });
-  const parsed = parseBlock(input.generation);
+  const parsed = parseGenerationBlock(input.generation);
   if (!parsed.ok)
     return refusal({
-      error: parsed.kind === "validation" ? "validation" : parsed.kind,
+      error: parsed.kind === "generation_session_required" ? "validation" : parsed.kind,
       message: parsed.reason,
       artifactId: input.artifactId,
       tabId,
@@ -1100,10 +1069,7 @@ export async function applyDocWithGeneration(
     artifactId: input.artifactId,
     tabId,
     sessionId: session.id,
-    generation: {
-      close: block.close,
-      ...(block.nextIntent.present ? { nextIntent: block.nextIntent.value } : {}),
-    },
+    generation: generationBlockPayload(block),
     ops: input.ops,
   });
   const existing = await deps.store.readBatch({ sessionId: session.id, key: input.idempotencyKey });
@@ -1194,5 +1160,3 @@ export async function applyDocWithGeneration(
     return finish(await handleExisting(deps, input, { session, existing: claim.record, payloadDigest, now }));
   return finish(await commitPlan(deps, input, { session, plan, replayed: false, now }));
 }
-
-export type { GenerationSnapshot };

@@ -180,6 +180,18 @@ viewer link are the same operations over HTTP and MCP. Each has one implementati
 `packages/domain/src/` (`doc-handlers.ts`, `scene-handlers.ts`, `generation-handlers.ts` and
 `link-handlers.ts`), so neither transport depends on the other.
 
+A delivery inside a generation session is a batch with a key. The files in
+`apps/api/src/application/generation/` divide the work:
+
+- `batch-protocol.ts` reads the `generation` block and says what a repeated key means: a different
+  payload, a stored refusal, content that still has to be confirmed, a session that still has to advance,
+  or a finished result.
+- `session-state.ts` holds the transitions of a session. They are pure functions.
+- `scene-delivery.ts` and `doc-delivery.ts` apply the batch to a Design or a Doc. They recover
+  differently on purpose. A Design looks for the recorded operation and refuses when it finds no proof. A
+  Doc runs the same plan again, because its write is safe to repeat.
+- `announcements.ts` holds the short notice that an agent is about to edit.
+
 ## packages/mcp-apps
 
 `packages/mcp-apps` builds the MCP Apps viewer document and the host-capability helpers. It imports

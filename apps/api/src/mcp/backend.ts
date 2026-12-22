@@ -62,7 +62,7 @@ import { generationPortsOf } from "../adapters/postgres/generation-ports.ts";
 import { createViewerLinkHandler } from "../adapters/postgres/viewer-link.ts";
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
 import { commentNotificationDrafts, recordDocNotifications } from "../application/notifications/notifications.ts";
-import { announceArtifactEdit, announcementViewOf } from "../application/generation/announcement.ts";
+import { announceArtifactEdit, announcementViewOf } from "../application/generation/announcements.ts";
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";

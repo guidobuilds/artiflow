@@ -16,7 +16,7 @@ import { openDraft } from "../apps/api/src/application/documents/service.ts";
 import {
   deliverGenerationScene,
   type GenerationDeliveryFailure,
-} from "../apps/api/src/application/generation/delivery.ts";
+} from "../apps/api/src/application/generation/scene-delivery.ts";
 import { type GenerationPorts } from "../apps/api/src/application/generation/service.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import { NOW, OWNER, createWorld, type World } from "./generation-fakes.ts";

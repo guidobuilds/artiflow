@@ -12,7 +12,7 @@ import { escapeIdentifier, Pool } from "pg";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { artifactPublicLinks, artifactShares } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { postgresGenerationPorts } from "../apps/api/src/adapters/postgres/generation-service.ts";
-import { deliverGenerationScene } from "../apps/api/src/application/generation/delivery.ts";
+import { deliverGenerationScene } from "../apps/api/src/application/generation/scene-delivery.ts";
 import { startGeneration, updateGeneration } from "../apps/api/src/application/generation/service.ts";
 import { applyOperations } from "../apps/api/src/application/documents/service.ts";
 import { createGenerationLiveApp, type GenerationLiveOptions } from "../apps/api/src/routes/generation-live.ts";

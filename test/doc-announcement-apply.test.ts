@@ -18,7 +18,7 @@ import type { DocumentStore, TabRecord } from "../apps/api/src/application/docum
 import {
   announceArtifactEdit,
   readActiveEditAnnouncement,
-} from "../apps/api/src/application/generation/announcement.ts";
+} from "../apps/api/src/application/generation/announcements.ts";
 import { applyDocWithGeneration } from "../apps/api/src/application/generation/doc-delivery.ts";
 import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
 import {
