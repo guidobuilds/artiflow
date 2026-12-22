@@ -40,3 +40,31 @@ export async function readableRevision(
       .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
   )[0];
 }
+
+export async function ownedArtifactOf(
+  db: AppDb,
+  artifactId: string,
+  ownerId: string,
+): Promise<{ id: string; title: string | null; kind: string } | undefined> {
+  return (
+    await db
+      .select({ id: artifacts.id, ownerId: artifacts.ownerId, title: artifacts.title, kind: artifacts.kind })
+      .from(artifacts)
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId), isNull(artifacts.deletedAt)))
+  )[0];
+}
+
+export async function ownedArtifactId(db: AppDb, artifactId: string, ownerId: string): Promise<string | undefined> {
+  return (await ownedArtifactOf(db, artifactId, ownerId))?.id;
+}
+
+export async function canReadArtifact(db: AppDb, userId: string, artifactId: string): Promise<boolean> {
+  return (
+    (
+      await db
+        .select({ id: artifacts.id })
+        .from(artifacts)
+        .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
+    ).length > 0
+  );
+}

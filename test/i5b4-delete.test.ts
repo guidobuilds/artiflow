@@ -20,7 +20,8 @@ import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { DeleteRevisionFn } from "../apps/api/src/application/deletion.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
-import { canReadArtifact, createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
+import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
+import { canReadArtifact } from "../apps/api/src/adapters/postgres/artifact-access.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 

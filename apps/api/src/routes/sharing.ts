@@ -1,20 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { Hono, type Context } from "hono";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
 import type { createAuth } from "../auth.ts";
-import {
-  artifacts,
-  artifactShares,
-  artifactPublicLinks,
-  artifactRevisions,
-  documentTabs,
-  documentVersions,
-  generationSessions,
-  MAX_ARTIFACT_BYTES,
-} from "../adapters/postgres/db/artifact-schema.ts";
-import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
-import { user } from "../adapters/postgres/db/schema.ts";
+import { MAX_ARTIFACT_BYTES } from "../adapters/postgres/db/artifact-schema.ts";
+import type { Database } from "../adapters/postgres/db/client.ts";
+import { findRecipient, grantShare, listShares, revokeShare, updateShareRole } from "../adapters/postgres/shares.ts";
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { recordDocNotifications, shareNotificationDrafts } from "../application/notifications/notifications.ts";
@@ -43,6 +33,15 @@ import { artifactAsset } from "../adapters/postgres/asset-access.ts";
 import { collectPublicAssetDigests } from "../application/public-links/asset-digests.ts";
 import { editsDocumentInApp, isArtifactKind, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
 import {
+  currentRevisionIdOfTab,
+  documentVersionTabs,
+  generationKindOfTab,
+  insertLink,
+  linkState,
+  listLinks,
+  previewArtifact,
+  revokeLink,
+  updateLiveLink,
   readPublicLinkRow,
   readPublicLinkRowById,
   revisionRowForTab,
@@ -58,6 +57,7 @@ import {
   type NormalizedLink,
   type PreviewDocOverride,
 } from "../application/public-links/link.ts";
+import { rotateLink } from "../application/public-links/rotate-link.ts";
 import { publicRenderOptionsOf, type PublicDocRenderOptions } from "../application/public-links/render-options.ts";
 import { resolvePublicLinkTab, type PublicTabResult } from "../application/public-links/resolve-tab.ts";
 import { accessPage, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
@@ -70,11 +70,10 @@ import { renderViewOf, sceneView } from "../viewer/views/scene.ts";
 import { commentTabOf, commentsOnTab } from "@artiflow/domain/comment-tabs";
 import { parseSceneLink, planSceneView, sceneLinkGap } from "@artiflow/domain/scene-link";
 import type { SceneV2 } from "@artiflow/domain/scene";
-import { cookieMutationGuard, Rollback, sessionUserId } from "../http/index.ts";
+import { cookieMutationGuard, sessionUserId } from "../http/index.ts";
 import { publishedSceneResponse, requireScene } from "./published-scene.ts";
-import { ACTIVE_ACCOUNT_STATUS } from "../identity/account-status.ts";
 import { readPrincipal } from "../http/principal.ts";
-import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { ownedArtifactId, ownedArtifactOf } from "../adapters/postgres/artifact-access.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
 import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../application/generation/live.ts";
 import { announceShareAccessChanged } from "../collab/share-changes.ts";
@@ -98,96 +97,6 @@ export type SharingOptions = {
   principal?: true;
 };
 
-async function listShares(db: AppDb, artifactId: string) {
-  return db
-    .select({
-      id: artifactShares.id,
-      sharedWithUserId: artifactShares.sharedWithUserId,
-      email: user.email,
-      createdAt: artifactShares.createdAt,
-      role: artifactShares.role,
-    })
-    .from(artifactShares)
-    .innerJoin(user, eq(user.id, artifactShares.sharedWithUserId))
-    .where(eq(artifactShares.artifactId, artifactId))
-    .orderBy(asc(artifactShares.createdAt), asc(artifactShares.id))
-    .limit(200);
-}
-
-async function findRecipient(db: AppDb, email: string) {
-  return (
-    await db
-      .select({ id: user.id, email: user.email })
-      .from(user)
-      .where(and(sql`lower(${user.email}) = lower(${email})`, eq(user.status, ACTIVE_ACCOUNT_STATUS)))
-  )[0];
-}
-
-async function grantShare(db: AppDb, artifactId: string, recipientId: string, ownerId: string, role: ShareRole) {
-  return (
-    await db
-      .insert(artifactShares)
-      .values({ artifactId, sharedWithUserId: recipientId, grantedByUserId: ownerId, role })
-      .onConflictDoNothing({ target: [artifactShares.artifactId, artifactShares.sharedWithUserId] })
-      .returning({ id: artifactShares.id, createdAt: artifactShares.createdAt, role: artifactShares.role })
-  )[0];
-}
-
-async function updateShareRole(db: AppDb, shareId: string, artifactId: string, role: ShareRole) {
-  return (
-    await db
-      .update(artifactShares)
-      .set({ role })
-      .where(and(eq(artifactShares.id, shareId), eq(artifactShares.artifactId, artifactId)))
-      .returning({
-        id: artifactShares.id,
-        role: artifactShares.role,
-        sharedWithUserId: artifactShares.sharedWithUserId,
-      })
-  )[0];
-}
-
-async function revokeShare(db: AppDb, shareId: string, artifactId: string) {
-  return db
-    .delete(artifactShares)
-    .where(and(eq(artifactShares.id, shareId), eq(artifactShares.artifactId, artifactId)))
-    .returning({ id: artifactShares.id, sharedWithUserId: artifactShares.sharedWithUserId });
-}
-
-async function listLinks(db: AppDb, artifactId: string) {
-  return db
-    .select({
-      id: artifactPublicLinks.id,
-      name: artifactPublicLinks.name,
-      createdAt: artifactPublicLinks.createdAt,
-      revokedAt: artifactPublicLinks.revokedAt,
-      showComments: artifactPublicLinks.showComments,
-      pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-      pinnedRevisions: artifactPublicLinks.pinnedRevisions,
-      pinnedTitle: artifactPublicLinks.pinnedTitle,
-      tabs: artifactPublicLinks.tabs,
-      downloads: artifactPublicLinks.downloads,
-      showGeneration: artifactPublicLinks.showGeneration,
-      pinnedRevisionNumber: artifactRevisions.revision,
-      pinnedPublishedAt: artifactRevisions.createdAt,
-    })
-    .from(artifactPublicLinks)
-    .leftJoin(artifactRevisions, eq(artifactRevisions.id, artifactPublicLinks.pinnedRevisionId))
-    .where(eq(artifactPublicLinks.artifactId, artifactId))
-    .orderBy(asc(artifactPublicLinks.createdAt), asc(artifactPublicLinks.id))
-    .limit(200);
-}
-
-type LinkWriteFields = {
-  name?: string | null;
-  showComments?: boolean;
-  pinnedRevisionId?: string | null;
-  pinnedRevisions?: Record<string, string> | null;
-  pinnedTitle?: string | null;
-  tabs?: string[] | null;
-  downloads?: boolean;
-  showGeneration?: boolean;
-};
 const LINK_NAME_MAX = 80;
 const normalizeLinkName = (value: unknown): string | null | undefined => {
   if (value === null) return null;
@@ -196,143 +105,6 @@ const normalizeLinkName = (value: unknown): string | null | undefined => {
   if (trimmed.length === 0) return null;
   return trimmed.length <= LINK_NAME_MAX ? trimmed : undefined;
 };
-const currentRevisionIdOfTab = async (
-  db: AppDb,
-  artifactId: string,
-  tabId: string,
-  mainRevisionId: string | null,
-): Promise<string | null> => {
-  if (tabId === MAIN_TAB_ID) {
-    if (mainRevisionId !== null && mainRevisionId.length > 0) return mainRevisionId;
-    const rows = await db
-      .select({ id: artifacts.currentRevisionId })
-      .from(artifacts)
-      .where(eq(artifacts.id, artifactId))
-      .limit(1);
-    const id = Array.isArray(rows) ? (rows[0] as { id?: string | null } | undefined)?.id : undefined;
-    return typeof id === "string" && id.length > 0 ? id : null;
-  }
-  const rows = await db
-    .select({ currentRevisionId: documentTabs.currentRevisionId })
-    .from(documentTabs)
-    .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
-    .limit(1);
-  const id = Array.isArray(rows)
-    ? (rows[0] as { currentRevisionId?: string | null } | undefined)?.currentRevisionId
-    : undefined;
-  return typeof id === "string" && id.length > 0 ? id : null;
-};
-
-async function insertLink(
-  db: AppDb | AppTx,
-  artifactId: string,
-  tokenHash: string,
-  rotatedFromId: string | null,
-  fields: LinkWriteFields = {},
-) {
-  return (
-    await db
-      .insert(artifactPublicLinks)
-      .values({
-        artifactId,
-        tokenHash,
-        rotatedFromId,
-        name: fields.name ?? null,
-        showComments: fields.showComments ?? false,
-        pinnedRevisionId: fields.pinnedRevisionId ?? null,
-        tabs: fields.tabs ?? null,
-        pinnedRevisions: fields.pinnedRevisions ?? null,
-        pinnedTitle: fields.pinnedTitle ?? null,
-        downloads: fields.downloads ?? false,
-        showGeneration: fields.showGeneration ?? true,
-      })
-      .returning({
-        id: artifactPublicLinks.id,
-        name: artifactPublicLinks.name,
-        createdAt: artifactPublicLinks.createdAt,
-        showComments: artifactPublicLinks.showComments,
-        pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-        pinnedRevisions: artifactPublicLinks.pinnedRevisions,
-        tabs: artifactPublicLinks.tabs,
-        downloads: artifactPublicLinks.downloads,
-        showGeneration: artifactPublicLinks.showGeneration,
-      })
-  )[0];
-}
-
-async function linkState(db: AppDb | AppTx, linkId: string, artifactId: string) {
-  return (
-    await db
-      .select({
-        id: artifactPublicLinks.id,
-        name: artifactPublicLinks.name,
-        revokedAt: artifactPublicLinks.revokedAt,
-        showComments: artifactPublicLinks.showComments,
-        pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-        pinnedRevisions: artifactPublicLinks.pinnedRevisions,
-        pinnedTitle: artifactPublicLinks.pinnedTitle,
-        tabs: artifactPublicLinks.tabs,
-        downloads: artifactPublicLinks.downloads,
-        showGeneration: artifactPublicLinks.showGeneration,
-      })
-      .from(artifactPublicLinks)
-      .where(and(eq(artifactPublicLinks.id, linkId), eq(artifactPublicLinks.artifactId, artifactId)))
-  )[0];
-}
-
-async function revokeLink(db: AppDb | AppTx, linkId: string, artifactId: string) {
-  return db
-    .update(artifactPublicLinks)
-    .set({ revokedAt: sql`now()` })
-    .where(
-      and(
-        eq(artifactPublicLinks.id, linkId),
-        eq(artifactPublicLinks.artifactId, artifactId),
-        isNull(artifactPublicLinks.revokedAt),
-      ),
-    )
-    .returning({ id: artifactPublicLinks.id });
-}
-
-type LinkRefusal = "not_found" | "already_revoked";
-class RollbackLink extends Rollback<LinkRefusal> {}
-
-async function rotateLink(db: AppDb, linkId: string, artifactId: string) {
-  try {
-    return await db.transaction(async (tx) => {
-      const current = await linkState(tx, linkId, artifactId);
-      if (!current) throw new RollbackLink("not_found");
-      if (current.revokedAt !== null) throw new RollbackLink("already_revoked");
-      const { token, tokenHash } = generateLinkToken();
-      const inserted = await insertLink(tx, artifactId, tokenHash, current.id, {
-        name: current.name,
-        showComments: current.showComments,
-        pinnedRevisionId: current.pinnedRevisionId,
-        pinnedRevisions: current.pinnedRevisions as Record<string, string> | null,
-        pinnedTitle: current.pinnedTitle,
-        tabs: current.tabs as string[] | null,
-        downloads: current.downloads ?? false,
-        showGeneration: current.showGeneration ?? true,
-      });
-      await revokeLink(tx, current.id, artifactId);
-      return {
-        ok: true as const,
-        id: inserted?.id,
-        token,
-        name: inserted?.name ?? null,
-        showComments: inserted?.showComments ?? false,
-        pinnedRevisionId: inserted?.pinnedRevisionId ?? null,
-        pinnedRevisions: inserted?.pinnedRevisions ?? null,
-        tabs: inserted?.tabs ?? null,
-        downloads: inserted?.downloads ?? false,
-        showGeneration: inserted?.showGeneration !== false,
-      };
-    });
-  } catch (error) {
-    if (error instanceof RollbackLink) return { ok: false as const, error: error.carried };
-    throw error;
-  }
-}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const PUBLIC_DOWNLOAD_LABELS: Record<DocumentExportFormat, string> = {
@@ -357,36 +129,6 @@ export type ShareViewerOptions = {
   auth?: SharingAuth;
   previewSecret?: string;
 };
-
-async function ownedArtifactOf(
-  db: AppDb,
-  artifactId: string,
-  ownerId: string,
-): Promise<{ id: string; title: string | null; kind: string } | undefined> {
-  return (
-    await db
-      .select({ id: artifacts.id, ownerId: artifacts.ownerId, title: artifacts.title, kind: artifacts.kind })
-      .from(artifacts)
-      .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId), isNull(artifacts.deletedAt)))
-  )[0];
-}
-
-async function ownedArtifactId(db: AppDb, artifactId: string, ownerId: string): Promise<string | undefined> {
-  return (await ownedArtifactOf(db, artifactId, ownerId))?.id;
-}
-
-export async function canReadArtifact(db: AppDb, userId: string, artifactId: string): Promise<boolean> {
-  return (
-    (
-      await db
-        .select({ id: artifacts.id })
-        .from(artifacts)
-        .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
-    ).length > 0
-  );
-}
-
-export { hashLinkToken, generateLinkToken, LINK_TOKEN_RE };
 
 function normalizeEmail(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -670,26 +412,7 @@ export function createSharingApp(options: SharingOptions): Hono {
       }
     }
     if (Object.keys(updates).length === 0) return c.json({ error: "invalid_request" }, 400);
-    const updated = await db
-      .update(artifactPublicLinks)
-      .set(updates)
-      .where(
-        and(
-          eq(artifactPublicLinks.id, linkId),
-          eq(artifactPublicLinks.artifactId, artifactId),
-          isNull(artifactPublicLinks.revokedAt),
-        ),
-      )
-      .returning({
-        id: artifactPublicLinks.id,
-        name: artifactPublicLinks.name,
-        showComments: artifactPublicLinks.showComments,
-        tabs: artifactPublicLinks.tabs,
-        downloads: artifactPublicLinks.downloads,
-        showGeneration: artifactPublicLinks.showGeneration,
-        pinnedRevisionId: artifactPublicLinks.pinnedRevisionId,
-        pinnedRevisions: artifactPublicLinks.pinnedRevisions,
-      });
+    const updated = await updateLiveLink(db, linkId, artifactId, updates);
     if (updated.length === 0) {
       const state = await linkState(db, linkId, artifactId);
       return !state ? c.json({ error: "not_found" }, 404) : c.json({ error: "already_revoked" }, 409);
@@ -1396,16 +1119,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       return { tabs, label: "current content", createdAt: new Date() };
     }
     if (!UUID_RE.test(requested)) return null;
-    const rows = await db
-      .select({
-        tabId: documentVersions.tabId,
-        state: documentVersions.state,
-        name: documentVersions.name,
-        createdAt: documentVersions.createdAt,
-      })
-      .from(documentVersions)
-      .where(and(eq(documentVersions.artifactId, artifactId), eq(documentVersions.versionId, requested)))
-      .orderBy(asc(documentVersions.tabId));
+    const rows = await documentVersionTabs(db, artifactId, requested);
     if (rows.length === 0) return null;
     const byTab = new Map(rows.map((row) => [row.tabId, row] as const));
     const tabs: Record<string, DocState> = {};
@@ -1445,18 +1159,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       link = resolved;
     } else {
       if (!(await ownedArtifactOf(db, artifactId, ownerId))) return missing();
-      const artifactRows = await db
-        .select({
-          id: artifacts.id,
-          ownerId: artifacts.ownerId,
-          title: artifacts.title,
-          kind: artifacts.kind,
-          currentRevisionId: artifacts.currentRevisionId,
-        })
-        .from(artifacts)
-        .where(eq(artifacts.id, artifactId))
-        .limit(1);
-      const artifact = Array.isArray(artifactRows) ? artifactRows[0] : undefined;
+      const artifact = await previewArtifact(db, artifactId);
       if (artifact === undefined) return missing();
       let tabRows: { tabId: string; name: string; currentRevisionId: string | null }[] = [];
       try {
@@ -1517,14 +1220,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       } catch {
         draft = null;
       }
-      const generationRows = await db
-        .select({ kind: generationSessions.kind })
-        .from(generationSessions)
-        .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, MAIN_TAB_ID)))
-        .limit(1);
-      const generationKind = Array.isArray(generationRows)
-        ? ((generationRows[0] as { kind?: string | null } | undefined)?.kind ?? null)
-        : null;
+      const generationKind = await generationKindOfTab(db, artifactId, MAIN_TAB_ID);
       const row: PublicLinkRow = {
         artifactId,
         linkId: null,

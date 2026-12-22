@@ -25,7 +25,8 @@ import {
 import type { createAuth } from "../auth.ts";
 import { MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "../adapters/postgres/db/artifact-schema.ts";
 import { artifactPermissions } from "@artiflow/domain/comment-permissions";
-import { cookieMutationGuard, isUuid, Rollback } from "../http/index.ts";
+import { Rollback } from "../application/rollback.ts";
+import { cookieMutationGuard, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import {
   commentAnchorSchema,

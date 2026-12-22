@@ -24,7 +24,7 @@ import { loadConfig } from "../apps/api/src/config.ts";
 import { accountIsActive } from "../apps/api/src/identity/accounts.ts";
 import { createMcpBearerVerifier, createMultiAudienceBearerVerifier } from "../apps/api/src/mcp/mount.ts";
 import { API_RESOURCE_SCOPES, publicApiResource, publicIssuer, publicResource } from "../apps/api/src/oauth.ts";
-import { hashLinkToken } from "../apps/api/src/routes/sharing.ts";
+import { hashLinkToken } from "../apps/api/src/application/public-links/link.ts";
 import { createPkce } from "./helpers/oauth.ts";
 import { trustedSession, type TrustedFixture, type TrustedSession } from "./helpers/trusted-accounts.ts";
 import {
