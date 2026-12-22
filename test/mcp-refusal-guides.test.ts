@@ -20,7 +20,12 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const ROOT = new URL("../", import.meta.url);
-const TOOL_SOURCES = ["packages/mcp-server/src", "apps/api/src/application/doc", "apps/api/src/application/scene"];
+const TOOL_SOURCES = [
+  "packages/mcp-server/src",
+  "apps/api/src/application/doc",
+  "apps/api/src/application/scene",
+  "apps/api/src/application/links",
+];
 const MAX_GUIDE_BODY_CHARS = 900;
 const REMAPPED_REASONS: Record<string, string> = { operation_rejected: "invalid_operation" };
 const REASON_CODES_CARRIED_IN_A_MESSAGE = [
@@ -55,6 +60,7 @@ const backendCodes = (): string[] =>
     ...scan(read("apps/api/src/application/documents/service.ts"), /fail\(\s*"([a-z_0-9]+)"/g),
     ...scan(read("apps/api/src/routes/assets.ts"), /code:\s*"([a-z_0-9]+)"/g),
     ...scan(read("apps/api/src/mcp/backend.ts"), /kind:\s*"([a-z_0-9]+)"/g),
+    ...scan(read("apps/api/src/application/generation/handlers.ts"), /kind:\s*"([a-z_0-9]+)"/g),
   ]);
 
 const CAPS = {

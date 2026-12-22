@@ -28,7 +28,6 @@ import {
   type McpCommentRow,
   type McpExecutor,
 } from "@artiflow/mcp-server/ports";
-import { resolveViewerLink } from "@artiflow/mcp-server/link-resolution";
 import { sceneApplyInput, sceneOutlineInput, sceneReadInput, sceneSystemInput } from "@artiflow/mcp-server/scene-tools";
 import type { LoadedScene, SceneOutcome, SceneRefusalBody } from "@artiflow/domain/scene-handlers";
 
@@ -250,9 +249,7 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
     setCommentResolved,
     commentTransaction,
     uploadAsset,
-    generationStart,
-    generationGet,
-    generationUpdate,
+    generation,
     editAnnounce,
     listNotifications,
   } = backend;
@@ -644,10 +641,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        const outcome = await resolveViewerLink(
-          { caps, selectReadRevision, getRevisionBytes },
-          { link: input.link, ownerId: access.userId, viewerUrl: options.viewerUrl },
-        );
+        const outcome = await backend.resolveLink({
+          link: input.link,
+          ownerId: access.userId,
+          viewerUrl: options.viewerUrl,
+        });
         if (!outcome.ok) {
           const { error, message, ...extra } = outcome.refusal;
           return refusal(error, message, extra, recoveryFor("artifact_resolve_link", { error }, { artifactId: "" }));
@@ -840,8 +838,8 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (generationStart === undefined) return refusal("unavailable", "generation_backend_unavailable");
-        const started = await generationStart({
+        if (generation === undefined) return refusal("unavailable", "generation_backend_unavailable");
+        const started = await generation.start({
           ownerId: access.userId,
           title: input.title,
           ...(input.kind === undefined ? {} : { kind: input.kind }),
@@ -864,10 +862,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        if (generationGet === undefined) return refusal("unavailable", "generation_backend_unavailable");
+        if (generation === undefined) return refusal("unavailable", "generation_backend_unavailable");
         const target = generationTargetOfInput(input);
         if (!target.ok) return target.reply;
-        const read = await generationGet({ ownerId: access.userId, ...target.fields });
+        const read = await generation.get({ ownerId: access.userId, ...target.fields });
         if (!read.ok) return generationRefusal(read);
         return reply({ ...read.value, ...viewerLink(read.value.artifactId) });
       },
@@ -888,10 +886,10 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        if (generationUpdate === undefined) return refusal("unavailable", "generation_backend_unavailable");
+        if (generation === undefined) return refusal("unavailable", "generation_backend_unavailable");
         const target = generationTargetOfInput(input);
         if (!target.ok) return target.reply;
-        const updated = await generationUpdate({
+        const updated = await generation.update({
           ownerId: access.userId,
           ...target.fields,
           idempotencyKey: input.idempotencyKey,

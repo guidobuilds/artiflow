@@ -5,14 +5,5 @@
       "imports": "apps/api/src/routes/v1/openapi.ts"
     }
   ],
-  "mcp-outside-mcp": [
-    {
-      "file": "apps/api/src/routes/v1/links.ts",
-      "imports": "packages/mcp-server"
-    },
-    {
-      "file": "apps/api/src/routes/v1/generation.ts",
-      "imports": "apps/api/src/mcp/backend.ts"
-    }
-  ]
+  "mcp-outside-mcp": []
 }

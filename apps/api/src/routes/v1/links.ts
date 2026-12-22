@@ -1,11 +1,9 @@
 import { Hono, type Context } from "hono";
 
-import { resolveViewerLink, type LinkResolutionPorts } from "@artiflow/mcp-server/link-resolution";
 import type { SceneRefusalBody } from "@artiflow/domain/scene-handlers";
 
 import { artifactCapsOf } from "../../adapters/postgres/artifact-caps.ts";
-import { revisionBytesOf } from "../../adapters/postgres/revision-bytes.ts";
-import { sceneUseCaseOf } from "../../adapters/postgres/scene-use-case.ts";
+import { createViewerLinkHandler } from "../../adapters/postgres/viewer-link.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
 import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
@@ -24,14 +22,11 @@ const refused = (c: Context, refusal: SceneRefusalBody): Response =>
   c.json(refusal, failureStatus[refusal.error] ?? 500);
 
 export function createLinksV1App({ database, store, publicOrigin }: Options): Hono {
-  const scene = sceneUseCaseOf(database, store);
-  const readRevisionBytes = revisionBytesOf(database, store);
-  const ports: LinkResolutionPorts = {
-    caps: artifactCapsOf(),
-    selectReadRevision: async (_executor, ownerId, artifactId, revisionId) =>
-      scene.selectReadRevision(ownerId, artifactId, revisionId),
-    getRevisionBytes: (input) => readRevisionBytes(input),
-  };
+  const resolveLink = createViewerLinkHandler({
+    database,
+    artifactStore: store,
+    maxArtifactBytes: artifactCapsOf().maxArtifactBytes,
+  });
   const viewerUrl =
     publicOrigin === undefined
       ? undefined
@@ -44,7 +39,7 @@ export function createLinksV1App({ database, store, publicOrigin }: Options): Ho
       return c.json({ error: "unauthorized" }, 401);
     }
     const link = c.req.query("link") ?? "";
-    const outcome = await resolveViewerLink(ports, { link, ownerId: principal.userId, viewerUrl });
+    const outcome = await resolveLink({ link, ownerId: principal.userId, viewerUrl });
     if (!outcome.ok) return refused(c, outcome.refusal);
     return c.json(outcome.value, 200);
   });

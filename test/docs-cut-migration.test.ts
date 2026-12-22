@@ -526,13 +526,12 @@ test(
             });
 
             const backend = createMcpBackend(surfaceDatabase, legacyStore);
-            assert.ok(backend.generationGet);
-            const mcpGeneration = await backend.generationGet({ ownerId: user, artifactId: oldV2 });
+            assert.ok(backend.generation);
+            const mcpGeneration = await backend.generation.get({ ownerId: user, artifactId: oldV2 });
             assert.equal(mcpGeneration.ok, false);
             if (!mcpGeneration.ok)
               assert.deepEqual([mcpGeneration.kind, mcpGeneration.reason], ["not_found", "generation_not_found"]);
-            assert.ok(backend.generationUpdate);
-            const mcpCancel = await backend.generationUpdate({
+            const mcpCancel = await backend.generation.update({
               ownerId: user,
               artifactId: oldV2,
               idempotencyKey: "legacy-cancel",

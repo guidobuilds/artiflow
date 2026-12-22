@@ -171,6 +171,13 @@ no AWS SDK and no application code.
 The boundary example is `packages/mcp-server/src/ports.ts`: `McpBackend` lists the operations the tools
 need, and `apps/api/src/mcp/backend.ts` supplies them with PostgreSQL and object storage.
 
+Reading and editing a Doc, reading and editing a scene, running a generation session and resolving a
+viewer link are the same operations over HTTP and MCP. Each has one implementation in
+`apps/api/src/application/` (`doc/`, `scene/`, `generation/` and `links/`). The routes in
+`apps/api/src/routes/v1/` call it directly, and the tools receive it as a handler. The handler types are in
+`packages/domain/src/` (`doc-handlers.ts`, `scene-handlers.ts`, `generation-handlers.ts` and
+`link-handlers.ts`), so neither transport depends on the other.
+
 ## packages/mcp-apps
 
 `packages/mcp-apps` builds the MCP Apps viewer document and the host-capability helpers. It imports
