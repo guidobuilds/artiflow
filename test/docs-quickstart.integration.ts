@@ -27,7 +27,9 @@ import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/s
 import { VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { startOAuthHarness, type OAuthHarness } from "./helpers/oauth.ts";
 
-const QUICKSTART = fileURLToPath(new URL("../apps/web/src/content/docs/docs/start/quickstart.md", import.meta.url));
+const QUICKSTART = fileURLToPath(
+  new URL("../apps/web/src/content/docs/docs/developers/mcp-quickstart.md", import.meta.url),
+);
 const s3StorageOf = (config: AppConfig): S3StorageConfig => {
   assert.equal(config.storage.driver, "s3", "the integration suite runs on the s3 driver");
   return config.storage as S3StorageConfig;

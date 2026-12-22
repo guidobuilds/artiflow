@@ -9,7 +9,7 @@ import { buildOpenApiDocument, openApiOperationPath } from "../apps/api/src/rout
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const committedPath = path.join(root, "apps/web/public/openapi.json");
-const docsPath = path.join(root, "apps/web/src/content/docs/docs/api/http-api.mdx");
+const docsPath = path.join(root, "apps/web/src/content/docs/docs/developers/http-api.mdx");
 
 type Operation = {
   operationId?: string;

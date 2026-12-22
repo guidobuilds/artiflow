@@ -23,7 +23,7 @@ What you walk away with:
 
 > **Alpha — not production-ready.** Artiflow is pre-1.0 and may include breaking changes or data
 > loss between releases. Keep backups, read the
-> [self-hosting guide](https://artiflow.dev/docs/self-hosting/installation/) before exposing an
+> [self-hosting guide](https://artiflow.dev/docs/admin/install/) before exposing an
 > instance, and report vulnerabilities through [SECURITY.md](SECURITY.md).
 
 [Documentation](https://artiflow.dev/docs/) · [Releases](https://github.com/guidobuilds/artiflow/releases) ·
@@ -42,9 +42,9 @@ What you walk away with:
 This repository is the application. You bring PostgreSQL; artifact bytes stay on disk by default, and
 a private S3-compatible bucket is the alternative. The disposable stack in `docker-compose.yml` is for
 tests and never touches real data. Versions, the first publish and day-to-day operation are in the
-[quickstart](https://artiflow.dev/docs/start/quickstart/), the
-[installation guide](https://artiflow.dev/docs/self-hosting/installation/) and the
-[operations guide](https://artiflow.dev/docs/self-hosting/health-and-logs/).
+[quickstart](https://artiflow.dev/docs/use/get-started/), the
+[installation guide](https://artiflow.dev/docs/admin/install/) and the
+[operations guide](https://artiflow.dev/docs/admin/server-health/).
 
 ```bash
 git clone https://github.com/guidobuilds/artiflow.git
@@ -67,7 +67,7 @@ unrelated IPv6 listener and shows a different application. Create a local accoun
 agent.
 
 Production — domain, TLS, the proxy and upgrades — is covered in the
-[self-hosting guide](https://artiflow.dev/docs/self-hosting/installation/). The operator CLI, `arti`, runs
+[self-hosting guide](https://artiflow.dev/docs/admin/install/). The operator CLI, `arti`, runs
 deploys, backups, restores, migrations and account administration: `bun run arti -- --help` from a
 checkout, or the `arti-linux-x64` binary attached to each release on a host with only Docker
 ([design and commands](apps/api/src/cli/README.md)). `bun run deploy:up` is `arti deploy up`: it pulls
@@ -79,17 +79,17 @@ stack and waits for the API health check. `deploy:build` builds the same stack f
 
 The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting Artiflow:
 
-- [Quickstart](https://artiflow.dev/docs/start/quickstart/) — connect an agent, publish, share.
-- [Connect an agent](https://artiflow.dev/docs/connect/mcp/) — how an agent signs in.
-- [How it works](https://artiflow.dev/docs/use/how-it-works/) — versions, kinds and access.
-- [Share](https://artiflow.dev/docs/guides/invite-people/) for invitations, public links and revocation.
-- [Install](https://artiflow.dev/docs/self-hosting/installation/) and
-  [operate](https://artiflow.dev/docs/self-hosting/health-and-logs/) for hosting, upgrades and backups.
+- [Quickstart](https://artiflow.dev/docs/use/get-started/) — connect an agent, publish, share.
+- [Connect an agent](https://artiflow.dev/docs/use/connect-your-agent/) — how an agent signs in.
+- [How it works](https://artiflow.dev/docs/use/share-with-someone/) — versions, kinds and access.
+- [Share](https://artiflow.dev/docs/use/share-with-someone/) for invitations, public links and revocation.
+- [Install](https://artiflow.dev/docs/admin/install/) and
+  [operate](https://artiflow.dev/docs/admin/server-health/) for hosting, upgrades and backups.
 
 The tool and kind contracts are the code:
 [`packages/domain/src/kinds.ts`](packages/domain/src/kinds.ts) and
 [`packages/mcp-server/src/server.ts`](packages/mcp-server/src/server.ts), with the narrative reference
-at [MCP tools](https://artiflow.dev/docs/api/mcp-tools/). Copy those, not a count from prose.
+at [MCP tools](https://artiflow.dev/docs/developers/mcp-tools-artifacts/). Copy those, not a count from prose.
 
 ## Contributing
 

@@ -23,7 +23,7 @@ Then configure your instance once, inside OpenCode:
 ```
 
 Restart/reload the server (OpenCode tells you the exact step) and open `/artiflow`.
-Full user guide: [`apps/web/src/content/docs/docs/connect/opencode.md`](../../apps/web/src/content/docs/docs/connect/opencode.md).
+Full user guide: [`apps/web/src/content/docs/docs/developers/opencode-plugin.md`](../../apps/web/src/content/docs/docs/developers/opencode-plugin.md).
 
 ## Configuration
 
