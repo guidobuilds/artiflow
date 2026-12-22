@@ -22,6 +22,7 @@ const SESSION_ROUTES = [
   "/admin/access",
   "/admin/sso",
   "/admin/password-policy",
+  "/admin/email",
   "/admin/invitations",
 ];
 

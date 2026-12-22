@@ -4,8 +4,8 @@ description: Connect your company's identity provider, test it, and know how to 
 quadrant: how-to
 reader: administrator
 next:
-  link: /docs/admin/allow-agents/
-  label: Allow agents to reach your server
+  link: /docs/admin/email/
+  label: Set up email delivery
 ---
 
 Browser only.

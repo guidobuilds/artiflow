@@ -12,7 +12,13 @@ export type AdminUserRow = {
   accessMethods: string[];
   lastActivityAt: string | null;
 };
-export type AdminUserPage = { users: AdminUserRow[]; total: number; page: number; pageSize: number };
+export type AdminUserPage = {
+  users: AdminUserRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  emailEnabled: boolean;
+};
 export type AdminUserFilter = {
   page: number;
   search: string;
@@ -197,7 +203,7 @@ export function parseAdminUserPage(body: unknown): AdminUserPage | null {
   }
   const { total, page, pageSize } = body;
   if (!isCount(total, 0) || !isCount(page, 1) || !isCount(pageSize, 1)) return null;
-  return { users, total, page, pageSize };
+  return { users, total, page, pageSize, emailEnabled: body.emailEnabled === true };
 }
 
 function parseAdminUser(body: unknown): AdminUserRow | null {

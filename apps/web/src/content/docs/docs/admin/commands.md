@@ -155,7 +155,8 @@ With `--json`, stdout carries exactly one JSON envelope, whatever happens:
 ```
 
 In JSON mode every audit line goes to stderr, so stdout stays parseable and the record is still
-written. Prompts and progress lines always go to stderr. A link command puts its link in `result.link`.
+written. Prompts and progress lines always go to stderr. A link command puts its link in `result.link`,
+and the result of the email, when one was attempted, goes to stderr.
 
 ## Command reference
 
@@ -324,7 +325,8 @@ arti user invite person@example.com
 
 **What it changes.** A pending registration invitation for that address, valid 24 hours, stored as a
 SHA-256 digest of the token. Registration is invitation-only, so this is the only command that creates
-an account by hand. It never sends an email.
+an account by hand. When [email delivery](/docs/admin/email/) is on, it
+also emails the link to that address.
 
 **What it writes.** Stdout carries the link alone. The `invitation.created` audit line goes to stderr,
 so a caller that redirects stdout keeps the link untouched:
@@ -332,6 +334,9 @@ so a caller that redirects stdout keeps the link untouched:
 ```text
 http://artifacts.example.com/register#token=<token>
 ```
+
+With email delivery on, stderr also says whether the email was sent. A failed email does not change
+the exit code: the invitation is valid and its link is on stdout.
 
 An address that already holds an account is refused; this command never resets a password.
 
@@ -351,6 +356,9 @@ link, valid 1 hour, again as a digest only. It never creates an account and neve
 ```text
 http://artifacts.example.com/reset-password#token=<token>
 ```
+
+With email delivery on, the link is also emailed and stderr reports the result, with the same rule: a
+failed email does not change the exit code.
 
 An unknown address is refused; a deactivated account is accepted, and the reset still grants no access
 until the account is active.

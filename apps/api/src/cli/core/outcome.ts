@@ -1,7 +1,7 @@
 import { EXIT, type NonZeroExit } from "./exit-codes.ts";
 import type { Io } from "./io.ts";
 
-export type Success = { kind: "ok"; result: Record<string, unknown>; lines: string[] };
+export type Success = { kind: "ok"; result: Record<string, unknown>; lines: string[]; notes?: string[] };
 
 export type Failure = {
   kind: "failed";
@@ -13,8 +13,8 @@ export type Failure = {
 
 export type Outcome = Success | Failure;
 
-export function ok(result: Record<string, unknown>, lines: string[]): Outcome {
-  return { kind: "ok", result, lines };
+export function ok(result: Record<string, unknown>, lines: string[], notes: string[] = []): Outcome {
+  return { kind: "ok", result, lines, ...(notes.length === 0 ? {} : { notes }) };
 }
 
 export function fail(exit: NonZeroExit, code: string, message: string, details?: Record<string, unknown>): Outcome {
@@ -24,6 +24,7 @@ export function fail(exit: NonZeroExit, code: string, message: string, details?:
 export type RenderContext = { json: boolean; command: string };
 
 export function render(outcome: Outcome, context: RenderContext, io: Io): number {
+  if (outcome.kind === "ok") for (const note of outcome.notes ?? []) io.stderr(note);
   if (context.json) {
     if (outcome.kind === "ok") {
       io.stdout(JSON.stringify({ ok: true, command: context.command, result: outcome.result }));

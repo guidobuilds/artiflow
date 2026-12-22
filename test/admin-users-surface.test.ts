@@ -148,8 +148,14 @@ test("the listing asks the server for one page filtered by search, role and page
   assert.equal(calls[0]?.init.body, undefined);
   assert.deepEqual(result.ok ? result.value.users.map((row) => row.id) : [], ["user-1", "user-2"]);
   assert.equal(result.ok ? result.value.total : 0, 41);
-  assert.equal(directorySummary({ users: [], total: 41, page: 2, pageSize: 20 }), "41 accounts · page 2 of 3");
-  assert.equal(directorySummary({ users: [], total: 1, page: 1, pageSize: 20 }), "1 account · page 1 of 1");
+  assert.equal(
+    directorySummary({ users: [], total: 41, page: 2, pageSize: 20, emailEnabled: false }),
+    "41 accounts · page 2 of 3",
+  );
+  assert.equal(
+    directorySummary({ users: [], total: 1, page: 1, pageSize: 20, emailEnabled: false }),
+    "1 account · page 1 of 1",
+  );
 
   const page = read(USERS_PAGE);
   assert.match(page, /readAdminUserPage\(/);
@@ -262,7 +268,7 @@ test("an empty directory says what to do next", () => {
   assert.match(read(USERS_PAGE), /directoryEmptyMessage\(/);
 });
 
-test("the administration shell carries the area, the five sections and the existing refusal", async () => {
+test("the administration shell carries the area, the six sections and the existing refusal", async () => {
   assert.deepEqual(
     ADMIN_SECTIONS.map((section) => [section.label, section.href]),
     [
@@ -271,6 +277,7 @@ test("the administration shell carries the area, the five sections and the exist
       ["Sign-in methods", "/admin/access"],
       ["Enterprise SSO", "/admin/sso"],
       ["Password policy", "/admin/password-policy"],
+      ["Email", "/admin/email"],
     ],
   );
 
@@ -280,7 +287,7 @@ test("the administration shell carries the area, the five sections and the exist
   assert.match(shell, /ADMIN_SECTION_GROUPS\.map/);
   assert.deepEqual(
     ADMIN_SECTIONS.map((section) => section.group),
-    ["People", "People", "Authentication", "Authentication", "Authentication"],
+    ["People", "People", "Authentication", "Authentication", "Authentication", "Delivery"],
   );
   assert.ok(ADMIN_SECTIONS.every((section) => section.description.length > 0));
   assert.match(shell, /aria-label="Administration"/);

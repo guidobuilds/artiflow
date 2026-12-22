@@ -197,6 +197,8 @@ No variable exists for the following, so do not expect to tune them from the env
   [Install Artiflow](/docs/admin/install/) for the current sign-in behavior.
 - The administrator role and the access configuration: no variable grants the role or enables a method.
   The console grants the role; `/admin/access` decides the methods.
+- Email delivery: the transport and its credentials are set at `/admin/email`, never from the
+  environment. See [Set up email delivery](/docs/admin/email/).
 - Session lifetime: seven days with a one-day activity refresh, fixed in code. There is no variable and
   no administration setting for it.
 - A purge, a password policy or a stored credential: none of them has a variable.

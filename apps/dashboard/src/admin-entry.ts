@@ -1,7 +1,7 @@
 import { getSession, type AuthUser } from "./auth-client.ts";
 
-export type AdminSection = "users" | "invitations" | "access" | "sso" | "password-policy";
-export type AdminSectionGroup = "People" | "Authentication";
+export type AdminSection = "users" | "invitations" | "access" | "sso" | "password-policy" | "email";
+export type AdminSectionGroup = "People" | "Authentication" | "Delivery";
 export type AdminSectionLink = {
   key: AdminSection;
   label: string;
@@ -40,9 +40,16 @@ export const ADMIN_SECTIONS: AdminSectionLink[] = [
     group: "Authentication",
     href: "/admin/password-policy",
   },
+  {
+    key: "email",
+    label: "Email",
+    description: "Invitations and reset links",
+    group: "Delivery",
+    href: "/admin/email",
+  },
 ];
 
-export const ADMIN_SECTION_GROUPS: AdminSectionGroup[] = ["People", "Authentication"];
+export const ADMIN_SECTION_GROUPS: AdminSectionGroup[] = ["People", "Authentication", "Delivery"];
 
 export type AdminGate =
   { kind: "loading" } | { kind: "refused"; message: string; signInRequired: boolean } | { kind: "ready" };

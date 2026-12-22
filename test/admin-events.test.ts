@@ -29,6 +29,11 @@ const NAMED_OPERATIONS = [
   "access.sso.updated",
   "password.policy.updated",
   "login.fallback.used",
+  "email.settings.updated",
+  "email.test.succeeded",
+  "email.test.failed",
+  "email.delivery.succeeded",
+  "email.delivery.failed",
 ];
 
 const samples: Record<AdminEventName, AdminEventInput> = {
@@ -151,6 +156,51 @@ const samples: Record<AdminEventName, AdminEventInput> = {
     actorId: "subject-1",
     actorRole: "member",
     subjectId: "subject-1",
+    outcome: "refused",
+  },
+  "email.settings.updated": {
+    event: "email.settings.updated",
+    actorId: "actor-1",
+    actorRole: "administrator",
+    settingKey: "email.delivery",
+    outcome: "applied",
+  },
+  "email.test.succeeded": {
+    event: "email.test.succeeded",
+    actorId: "actor-1",
+    actorRole: "administrator",
+    settingKey: "email.delivery",
+    transport: "smtp",
+    providerMessageId: "message-1",
+    outcome: "applied",
+  },
+  "email.test.failed": {
+    event: "email.test.failed",
+    actorId: "actor-1",
+    actorRole: "administrator",
+    settingKey: "email.delivery",
+    transport: "microsoft",
+    code: "missing_consent",
+    outcome: "refused",
+  },
+  "email.delivery.succeeded": {
+    event: "email.delivery.succeeded",
+    actorId: "actor-1",
+    actorRole: "administrator",
+    subjectId: "invitation-1",
+    template: "invitation",
+    transport: "google",
+    providerMessageId: "message-2",
+    outcome: "applied",
+  },
+  "email.delivery.failed": {
+    event: "email.delivery.failed",
+    actorId: "console",
+    actorRole: "console",
+    subjectId: "subject-1",
+    template: "password-reset",
+    transport: "smtp",
+    code: "connection_failed",
     outcome: "refused",
   },
 };
@@ -277,4 +327,20 @@ test("an unattributed fallback attempt keeps the same keys and names no account"
   assert.equal(line.actorId, "unattributed");
   assert.equal(line.actorRole, "anonymous");
   assert.deepEqual(Object.keys(line).sort(), ["actorId", "actorRole", "event", "level", "outcome", "subjectId", "ts"]);
+});
+
+test("a delivery event names the template, the transport and the cause, and nothing about the message", () => {
+  const line = JSON.parse(adminEventLine(samples["email.delivery.failed"], at)) as Record<string, unknown>;
+  assert.deepEqual(line, {
+    ts: "2026-11-20T10:00:00.000Z",
+    level: "info",
+    event: "email.delivery.failed",
+    actorId: "console",
+    actorRole: "console",
+    subjectId: "subject-1",
+    template: "password-reset",
+    transport: "smtp",
+    code: "connection_failed",
+    outcome: "refused",
+  });
 });

@@ -133,3 +133,7 @@ export async function secretConfigured(db: Query, name: string): Promise<boolean
   const rows = await db.select({ name: instanceSecret.name }).from(instanceSecret).where(eq(instanceSecret.name, name));
   return rows.length > 0;
 }
+
+export async function deleteSecret(db: Query, name: string): Promise<void> {
+  await db.delete(instanceSecret).where(eq(instanceSecret.name, name));
+}

@@ -11,6 +11,7 @@ import {
   reactivateAccount as reactivateLifecycle,
 } from "../../admin/lifecycle.ts";
 import { purgeAccount as purgeStoredAccount } from "../../admin/purge.ts";
+import { sendInvitationEmail, sendResetEmail, type EmailDeliveryDeps } from "../../email/delivery.ts";
 import { ADMINISTRATOR_ROLE, MEMBER_ROLE } from "../../identity/roles.ts";
 import { createInviteToken, inviteUrl } from "../../invites/token.ts";
 import { recordAdminEvent, recordConsoleAdminEvent } from "../../logging/admin-events.ts";
@@ -20,7 +21,16 @@ import type { AccountsStore } from "./types.ts";
 
 const CONSOLE_ACTOR_ID = "console";
 
-export function createAccountsStore(db: AppDb): AccountsStore {
+export type AccountsEmail = Pick<EmailDeliveryDeps, "key" | "createTransport">;
+
+export function createAccountsStore(db: AppDb, email: AccountsEmail): AccountsStore {
+  const emailDeps = (publicOrigin: string): EmailDeliveryDeps => ({
+    ...email,
+    db,
+    publicOrigin,
+    record: recordConsoleAdminEvent,
+  });
+
   return {
     async grantAdministrator(email) {
       return await db.transaction(async (tx) => {
@@ -87,11 +97,11 @@ export function createAccountsStore(db: AppDb): AccountsStore {
       return rows.map((row) => row.email);
     },
 
-    async invite(email, publicOrigin) {
+    async invite(address, publicOrigin) {
       const existing = await db
         .select({ id: user.id })
         .from(user)
-        .where(sql`lower(btrim(${user.email})) = ${email}`)
+        .where(sql`lower(btrim(${user.email})) = ${address}`)
         .limit(1);
       if (existing.length > 0) return { kind: "email-in-use" };
 
@@ -99,7 +109,7 @@ export function createAccountsStore(db: AppDb): AccountsStore {
       const invitationId = randomUUID();
       await db.insert(registrationInvite).values({
         id: invitationId,
-        email,
+        email: address,
         tokenHash: issued.tokenHash,
         expiresAt: issued.expiresAt,
       });
@@ -110,11 +120,19 @@ export function createAccountsStore(db: AppDb): AccountsStore {
         subjectId: invitationId,
         outcome: "applied",
       });
-      return { kind: "created", link: inviteUrl(publicOrigin, issued.token) };
+      const link = inviteUrl(publicOrigin, issued.token);
+      const delivery = await sendInvitationEmail(emailDeps(publicOrigin), {
+        to: address,
+        link,
+        subjectId: invitationId,
+        actorId: CONSOLE_ACTOR_ID,
+        actorRole: "console",
+      });
+      return { kind: "created", link, delivery };
     },
 
-    async issueResetLink(email, publicOrigin) {
-      const issued = await issuePasswordReset(db, email);
+    async issueResetLink(address, publicOrigin) {
+      const issued = await issuePasswordReset(db, address);
       if (issued.kind === "no-account") return { kind: "no-account" };
       recordConsoleAdminEvent({
         event: "password.reset.issued",
@@ -123,7 +141,15 @@ export function createAccountsStore(db: AppDb): AccountsStore {
         subjectId: issued.userId,
         outcome: "applied",
       });
-      return { kind: "issued", link: resetPasswordUrl(publicOrigin, issued.token) };
+      const link = resetPasswordUrl(publicOrigin, issued.token);
+      const delivery = await sendResetEmail(emailDeps(publicOrigin), {
+        to: address,
+        link,
+        subjectId: issued.userId,
+        actorId: CONSOLE_ACTOR_ID,
+        actorRole: "console",
+      });
+      return { kind: "issued", link, delivery };
     },
 
     async findAccount(email) {

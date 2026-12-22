@@ -118,3 +118,68 @@ export const ssoConnectionDocumentReadSchema = z.object({
   provenance: accessProvenanceReadSchema,
 });
 export type SsoConnectionDocument = z.infer<typeof ssoConnectionDocumentSchema>;
+
+export const emailTransportNameSchema = z.enum(["microsoft", "google", "smtp"]);
+export type EmailTransportName = z.infer<typeof emailTransportNameSchema>;
+
+export const emailTlsModeSchema = z.enum(["starttls", "implicit", "none"]);
+export type EmailTlsMode = z.infer<typeof emailTlsModeSchema>;
+
+export const DEFAULT_EMAIL_DISPLAY_NAME = "Artiflow";
+export const DEFAULT_SMTP_PORT = 587;
+
+export const emailMessageFields = {
+  displayName: z.string(),
+  replyTo: z.string(),
+  subjectPrefix: z.string(),
+} as const;
+
+export const emailMicrosoftFields = {
+  tenantId: z.string(),
+  clientId: z.string(),
+  sender: z.string(),
+} as const;
+
+export const emailGoogleFields = {
+  clientEmail: z.string(),
+  clientId: z.string(),
+  privateKeyId: z.string(),
+  sender: z.string(),
+} as const;
+
+export const emailSmtpFields = {
+  host: z.string(),
+  port: z.number().int().min(1).max(65535),
+  tls: emailTlsModeSchema,
+  username: z.string().min(1).nullable(),
+  sender: z.string(),
+} as const;
+
+const emailSecretField = { secretName: z.string() } as const;
+
+export const emailDeliveryFields = {
+  enabled: z.boolean(),
+  transport: emailTransportNameSchema,
+  ...emailMessageFields,
+  verifiedAt: z.iso.datetime(),
+} as const;
+
+export const emailDeliveryDocumentSchema = z.strictObject({
+  ...emailDeliveryFields,
+  transports: z.strictObject({
+    microsoft: z.strictObject({ ...emailMicrosoftFields, ...emailSecretField }),
+    google: z.strictObject({ ...emailGoogleFields, ...emailSecretField }),
+    smtp: z.strictObject({ ...emailSmtpFields, ...emailSecretField }),
+  }),
+  provenance: accessProvenanceSchema,
+});
+export const emailDeliveryDocumentReadSchema = z.object({
+  ...emailDeliveryFields,
+  transports: z.object({
+    microsoft: z.object({ ...emailMicrosoftFields, ...emailSecretField }),
+    google: z.object({ ...emailGoogleFields, ...emailSecretField }),
+    smtp: z.object({ ...emailSmtpFields, ...emailSecretField }),
+  }),
+  provenance: accessProvenanceReadSchema,
+});
+export type EmailDeliveryDocument = z.infer<typeof emailDeliveryDocumentSchema>;

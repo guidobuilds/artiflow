@@ -77,6 +77,8 @@ every claimed route must exist in the router, and every feature file must be lin
 - [Share](./share.md) covers inviting an email, the access list and the public link lifecycle.
 - [Canvas editor](./canvas.md) covers the Design stage, zoom, moving an artboard, undo and the
   artboard preview.
+- [Email delivery](./admin-email.md) covers configuring a transport, the test email, disabling delivery
+  and the delivery result beside an invitation or reset link.
 - [MCP server](./mcp.md) covers the agent surface: OAuth tokens, the tool list, `howto`, reads,
   renames and refusals over `POST /mcp`.
 - [OpenCode plugin](./opencode-plugin.md) covers the plugin surfaces: bundles, generated skill copies,

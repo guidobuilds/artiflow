@@ -81,6 +81,7 @@ export const queryKeys = {
     access: [...admin, "access"] as const,
     sso: [...admin, "sso"] as const,
     passwordPolicy: [...admin, "password-policy"] as const,
+    email: [...admin, "email"] as const,
     sessions: (userId: string) => [...admin, "sessions", userId] as const,
   },
 };

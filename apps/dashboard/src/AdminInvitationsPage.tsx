@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { AdminShell } from "@/components/app/admin-shell.tsx";
 import { PageHeader } from "@/components/app/app-shell.tsx";
+import { DeliveryMessage } from "@/components/app/delivery-message.tsx";
 import { OneTimeLink } from "@/components/app/one-time-link.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Field, Input } from "@/components/ui/input.tsx";
@@ -27,10 +28,13 @@ import {
   type LinkReveal,
 } from "./admin-invitations-client.ts";
 import type { AdminGate } from "./admin-entry.ts";
+import { NOT_ATTEMPTED, deliveryNotice, sendingInvitationNotice, type Delivery } from "./email-delivery.ts";
 import { useHeldQuery } from "./query/held.ts";
 import { queryKeys } from "./query/keys.ts";
 
-const LEDE =
+const LEDE_EMAILED =
+  "One single-use link per person, emailed as soon as it is issued. The link also appears here once, on the call that creates it, and a reload loses it.";
+const LEDE_SHARED =
   "One single-use link per person, shared outside Artiflow because this instance sends no email. A link appears once, on the call that creates it, and a reload loses it.";
 
 function gateOf(read: InvitationListRead): AdminGate {
@@ -53,35 +57,42 @@ export default function AdminInvitationsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sent, setSent] = useState<{ email: string; delivery: Delivery }>(NOT_ATTEMPTED);
 
   const rows = read.invitations;
   const gate = gateOf(read);
 
-  const issue = async () => {
-    if (busy) return;
+  const begin = (message = "") => {
     setBusy(true);
     setError("");
-    setNotice("");
+    setNotice(message);
+    setSent(NOT_ATTEMPTED);
+  };
+
+  const issue = async () => {
+    if (busy) return;
+    begin(read.emailEnabled ? sendingInvitationNotice(email) : "");
     const result = await issueInvitation(email);
     setBusy(false);
     if (!result.ok) {
+      setNotice("");
       setError(result.error);
       return;
     }
     setEmail("");
-    setReveal(revealInvitationLink(result.value.link));
+    setReveal(revealInvitationLink(result.value));
     setNotice(issuedNotice(result.value));
+    setSent({ email: result.value.invitation.email, delivery: result.value.delivery });
     void client.invalidateQueries({ queryKey: queryKeys.admin.invitations });
   };
 
   const revoke = async (row: AdminInvitation) => {
     if (busy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
+    begin();
     const result = await revokeInvitation(row.id);
     setBusy(false);
     if (!result.ok) {
+      setNotice("");
       setError(result.error);
       return;
     }
@@ -91,24 +102,24 @@ export default function AdminInvitationsPage() {
 
   const regenerate = async (row: AdminInvitation) => {
     if (busy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
+    begin(read.emailEnabled ? sendingInvitationNotice(row.email) : "");
     const result = await regenerateInvitation(row.id);
     setBusy(false);
     if (!result.ok) {
+      setNotice("");
       setError(result.error);
       return;
     }
-    setReveal(revealInvitationLink(result.value.link));
+    setReveal(revealInvitationLink(result.value));
     setNotice(regeneratedNotice(result.value.invitation));
+    setSent({ email: result.value.invitation.email, delivery: result.value.delivery });
     void client.invalidateQueries({ queryKey: queryKeys.admin.invitations });
   };
 
   return (
     <AdminShell section="invitations" gate={gate}>
       <section className="grid w-full max-w-[980px] gap-[18px] px-7 pt-[30px] pb-10 max-[760px]:px-4 max-[760px]:pt-[22px]">
-        <PageHeader title="Invitations" lede={LEDE} />
+        <PageHeader title="Invitations" lede={read.emailEnabled ? LEDE_EMAILED : LEDE_SHARED} />
         <section className="grid gap-4 rounded-lg border border-line bg-bg-raised p-5" aria-label="Invite someone">
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Email" htmlFor="admin-invitation-email" className="min-w-[240px] flex-1">
@@ -140,6 +151,7 @@ export default function AdminInvitationsPage() {
               {notice}
             </p>
           ) : null}
+          <DeliveryMessage notice={deliveryNotice("invitation", sent.email, sent.delivery)} />
           <OneTimeLink state={reveal} onDismiss={() => setReveal(dismissLink())} />
         </section>
         {rows !== null && read.failure !== "" ? (

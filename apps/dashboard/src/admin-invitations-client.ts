@@ -1,4 +1,5 @@
 import { manageRequest } from "./auth-client.ts";
+import { parseDelivery, type Delivery } from "./email-delivery.ts";
 
 export type InvitationIssuer = { id: string; name: string; email: string };
 export type AdminInvitation = {
@@ -8,13 +9,14 @@ export type AdminInvitation = {
   createdAt: string;
   issuedBy: InvitationIssuer | null;
 };
-export type IssuedInvitation = { invitation: AdminInvitation; link: string; reactivated: boolean };
-export type RegeneratedInvitation = { invitation: AdminInvitation; link: string };
+export type IssuedInvitation = { invitation: AdminInvitation; link: string; reactivated: boolean; delivery: Delivery };
+export type RegeneratedInvitation = { invitation: AdminInvitation; link: string; delivery: Delivery };
 export type RevokedInvitation = { id: string; revokedAt: string };
-export type ResetLink = { link: string; expiresAt: string };
+export type ResetLink = { link: string; expiresAt: string; delivery: Delivery };
+export type InvitationPage = { invitations: AdminInvitation[]; emailEnabled: boolean };
 
 export type InvitationFailure = { ok: false; code: string; error: string; signInRequired: boolean };
-export type InvitationListResult = { ok: true; value: AdminInvitation[] } | InvitationFailure;
+export type InvitationListResult = { ok: true; value: InvitationPage } | InvitationFailure;
 export type InvitationIssueResult = { ok: true; value: IssuedInvitation } | InvitationFailure;
 export type InvitationRegenerateResult = { ok: true; value: RegeneratedInvitation } | InvitationFailure;
 export type InvitationRevokeResult = { ok: true; value: RevokedInvitation } | InvitationFailure;
@@ -22,17 +24,25 @@ export type ResetLinkResult = { ok: true; value: ResetLink } | InvitationFailure
 
 export type InvitationListRead = {
   invitations: AdminInvitation[] | null;
+  emailEnabled: boolean;
   failure: string;
   signInRequired: boolean;
 };
 
-export const EMPTY_INVITATION_READ: InvitationListRead = { invitations: null, failure: "", signInRequired: false };
+export const EMPTY_INVITATION_READ: InvitationListRead = {
+  invitations: null,
+  emailEnabled: false,
+  failure: "",
+  signInRequired: false,
+};
 
 export const ADMIN_INVITATIONS_PATH = "/api/admin/invitations";
 export const ADMIN_RESET_LINKS_PATH = "/api/admin/reset-links";
 
 const SIGN_IN_REQUIRED = "This browser has no signed-in account, so invitations cannot be shown. Sign in first.";
-const UNRECOGNIZED = "The server refused that without a reason this page recognizes. Nothing was issued.";
+const UNRECOGNIZED =
+  "The server refused that without a reason this page recognizes. Reload the list to see what is pending.";
+const ANSWER_LOST = "so this page cannot tell whether anything changed. Reload it to see what is pending.";
 
 const REFUSALS: Record<string, string> = {
   administrator_required: "Only an administrator can manage invitations. This page is not available to your account.",
@@ -47,8 +57,10 @@ const REFUSALS: Record<string, string> = {
   user_not_found: "No account uses that email address, so no reset link was issued.",
   account_deactivated: "That account is deactivated, so no reset link was issued. Reactivate the account first.",
   invalid_body: "The server refused the request as incomplete. Nothing was issued.",
-  network: "The server could not be reached, so nothing was issued.",
-  unreadable_answer: "The server answered unexpectedly, so nothing was shown as issued.",
+  network: `The server could not be reached, ${ANSWER_LOST}`,
+  unreadable_answer: `The server answered unexpectedly, ${ANSWER_LOST}`,
+  http_502: `The server's answer never arrived, ${ANSWER_LOST}`,
+  http_504: `The server's answer never arrived, ${ANSWER_LOST}`,
 };
 
 export function invitationRefusalMessage(code: string): string {
@@ -56,10 +68,13 @@ export function invitationRefusalMessage(code: string): string {
 }
 
 export const INVITATION_LINK_WARNING =
-  "This link is shown once and cannot be seen again. It is not stored anywhere: copy it now and share it outside Artiflow, because a reload loses it.";
+  "It is shown once and cannot be seen again. It is not stored anywhere: copy it now and share it outside Artiflow, because a reload loses it.";
 
 export const RESET_LINK_WARNING =
-  "This link is shown once and cannot be seen again. It is not stored anywhere: copy it now and send it to the person outside Artiflow, because a reload loses it.";
+  "It is shown once and cannot be seen again. It is not stored anywhere: copy it now and send it to the person outside Artiflow, because a reload loses it.";
+
+export const EMAILED_LINK_WARNING =
+  "It is shown once and cannot be seen again. The email carries the same link, so copy it only if the message does not arrive.";
 
 export const RESET_LINK_ACTIVE_ACCOUNT =
   "Only an active account can receive a reset link. A deactivated account refuses one, so reactivate it first.";
@@ -71,12 +86,17 @@ export type LinkReveal = { kind: "hidden" } | { kind: "revealed"; url: string; w
 
 export const HIDDEN_LINK: LinkReveal = { kind: "hidden" };
 
-export function revealInvitationLink(link: string): LinkReveal {
-  return { kind: "revealed", url: link, warning: INVITATION_LINK_WARNING };
+function revealLink(link: string, recipient: string, delivery: Delivery, unsentWarning: string): LinkReveal {
+  const warning = delivery.status === "sent" ? EMAILED_LINK_WARNING : unsentWarning;
+  return { kind: "revealed", url: link, warning: `This link is for ${recipient}. ${warning}` };
 }
 
-export function revealResetLink(link: string): LinkReveal {
-  return { kind: "revealed", url: link, warning: RESET_LINK_WARNING };
+export function revealInvitationLink(issued: RegeneratedInvitation): LinkReveal {
+  return revealLink(issued.link, issued.invitation.email, issued.delivery, INVITATION_LINK_WARNING);
+}
+
+export function revealResetLink(email: string, issued: ResetLink): LinkReveal {
+  return revealLink(issued.link, email, issued.delivery, RESET_LINK_WARNING);
 }
 
 export function dismissLink(): LinkReveal {
@@ -149,7 +169,7 @@ function toLink(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-export function parseInvitationList(body: unknown): AdminInvitation[] | null {
+export function parseInvitationList(body: unknown): InvitationPage | null {
   if (!isRecord(body) || !Array.isArray(body.invitations)) return null;
   const invitations: AdminInvitation[] = [];
   for (const entry of body.invitations) {
@@ -157,7 +177,7 @@ export function parseInvitationList(body: unknown): AdminInvitation[] | null {
     if (invitation === null) return null;
     invitations.push(invitation);
   }
-  return invitations;
+  return { invitations, emailEnabled: body.emailEnabled === true };
 }
 
 export function parseIssuedInvitation(body: unknown): IssuedInvitation | null {
@@ -165,14 +185,14 @@ export function parseIssuedInvitation(body: unknown): IssuedInvitation | null {
   const invitation = toInvitation(body.invitation);
   const link = toLink(body.link);
   if (invitation === null || link === null || typeof body.reactivated !== "boolean") return null;
-  return { invitation, link, reactivated: body.reactivated };
+  return { invitation, link, reactivated: body.reactivated, delivery: parseDelivery(body.delivery) };
 }
 
 export function parseRegeneratedInvitation(body: unknown): RegeneratedInvitation | null {
   if (!isRecord(body)) return null;
   const invitation = toInvitation(body.invitation);
   const link = toLink(body.link);
-  return invitation === null || link === null ? null : { invitation, link };
+  return invitation === null || link === null ? null : { invitation, link, delivery: parseDelivery(body.delivery) };
 }
 
 export function parseRevokedInvitation(body: unknown): RevokedInvitation | null {
@@ -188,12 +208,12 @@ export function parseResetLink(body: unknown): ResetLink | null {
   const link = toLink(body.link);
   const { expiresAt } = body;
   if (link === null || typeof expiresAt !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(expiresAt)) return null;
-  return { link, expiresAt };
+  return { link, expiresAt, delivery: parseDelivery(body.delivery) };
 }
 
 export function applyInvitationRead(current: InvitationListRead, result: InvitationListResult): InvitationListRead {
-  if (result.ok) return { invitations: result.value, failure: "", signInRequired: false };
-  return { invitations: current.invitations, failure: result.error, signInRequired: result.signInRequired };
+  if (result.ok) return { ...result.value, failure: "", signInRequired: false };
+  return { ...current, failure: result.error, signInRequired: result.signInRequired };
 }
 
 function refused(result: { code: string; signInRequired: boolean }): InvitationFailure {

@@ -28,7 +28,7 @@ Under **Role**, choose **Member** or **Administrator**. The change applies to th
 
 1. Choose **Issue reset link**.
 2. Copy the link right away. It is shown only once.
-3. Send it to the person yourself. Artiflow sends no email.
+3. Send it to the person yourself, unless [email delivery](/docs/admin/email/) is on: then the reset link is also emailed to the account address.
 
 The link works once and expires after 1 hour. A new link replaces the previous one. When the person sets a new password, all their sessions end and they sign in again. Deactivated accounts cannot get a link from this page.
 
