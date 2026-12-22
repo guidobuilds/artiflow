@@ -7,6 +7,17 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const DIALOG = "../apps/dashboard/src/components/chrome/artifact-rename-dialog.tsx";
 const HTML_VIEW = "../apps/dashboard/src/html/HtmlViewPage.tsx";
+const HTML_VIEW_FILES = [
+  "HtmlViewPage.tsx",
+  "html-notice.tsx",
+  "html-refresh.ts",
+  "use-page-conflict.ts",
+  "use-page-document.ts",
+  "use-page-draft.ts",
+  "use-page-keys.ts",
+  "use-page-shortcuts.ts",
+  "use-page-zoom.ts",
+].map((name) => `../apps/dashboard/src/html/${name}`);
 const EDITOR = "../apps/dashboard/src/doc/EditorPage.tsx";
 const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";
 const CANVAS_WORKSPACE = "../apps/dashboard/src/canvas/canvas-workspace.tsx";
@@ -51,7 +62,7 @@ test("ArtifactTopBar owns the shared rename dialog and the views keep none", () 
   const usage = block(bar, "<ArtifactRenameDialog", "/>");
   assert.match(usage, /id=\{artifactId\}/);
   assert.match(usage, /title=\{title\}/);
-  for (const page of [HTML_VIEW, EDITOR, TOP_BAR, CANVAS_WORKSPACE]) {
+  for (const page of [...HTML_VIEW_FILES, EDITOR, TOP_BAR, CANVAS_WORKSPACE]) {
     assert.equal(read(page).includes("<ArtifactRenameDialog"), false, `${page} keeps no dialog of its own`);
   }
 });
@@ -61,7 +72,9 @@ test("the HTML viewer delegates rename to the shared menu and keeps its title ov
   assert.match(source, /const \[titleOverride, setTitleOverride\] = useState<string \| null>\(null\);/);
   assert.match(source, /const title = titleOverride \?\? detailValue\.title \?\? "Untitled page";/);
   assert.match(source, /onRenamed=\{setTitleOverride\}/);
-  assert.equal(source.includes('panel === "rename"'), false, "the local rename panel is gone");
+  for (const file of HTML_VIEW_FILES) {
+    assert.equal(read(file).includes('panel === "rename"'), false, "the local rename panel is gone");
+  }
 });
 
 test("the document editor offers Rename through the shared menu and tracks the renamed title", () => {

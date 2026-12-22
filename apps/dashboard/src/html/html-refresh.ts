@@ -32,3 +32,13 @@ export function htmlFollowStamp(input: {
   if (htmlRefreshDecision(input) !== "reload" || input.next === null) return input.followed;
   return `${input.next.revisionNumber}:${input.next.sha256}`;
 }
+
+export function identityOf(
+  revision: { revisionNumber: number; sha256: string } | null | undefined,
+): HtmlRevisionIdentity | null {
+  if (revision === undefined || revision === null) return null;
+  return { revisionNumber: revision.revisionNumber, sha256: revision.sha256 };
+}
+
+export const sameIdentity = (a: HtmlRevisionIdentity, b: HtmlRevisionIdentity): boolean =>
+  a.revisionNumber === b.revisionNumber && a.sha256 === b.sha256;
