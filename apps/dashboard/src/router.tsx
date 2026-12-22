@@ -23,7 +23,7 @@ import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./auth/ConsentPage.tsx";
 import EditorPage from "./EditorPage.tsx";
 import LibraryPage from "./library/LibraryPage.tsx";
-import HtmlViewPage from "./view/HtmlViewPage.tsx";
+import HtmlViewPage from "./html/HtmlViewPage.tsx";
 import LoginPage from "./auth/LoginPage.tsx";
 import NotFoundPage from "./NotFoundPage.tsx";
 import RegisterPage from "./auth/RegisterPage.tsx";

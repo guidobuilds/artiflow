@@ -14,7 +14,7 @@ import {
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 import { wrapperPage } from "../apps/api/src/viewer/html.ts";
 import { shellScript } from "../apps/api/src/viewer/shell-script.ts";
-import { viewportAnchor } from "../apps/dashboard/src/viewer-thread-sync.ts";
+import { viewportAnchor } from "../apps/dashboard/src/html/viewer-thread-sync.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -410,7 +410,7 @@ test("the share dialog offers the show-comments option and persists it with the 
 
 test("the shared page anchors marks with the framed viewer's one coordinate system and reveals the opened thread", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
-  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const frame = read("../apps/dashboard/src/html/html-frame-comments.tsx");
   const both = viewer + frame;
   assert.equal(both.includes("shell.scrollTop"), false, "the markdown viewer never adds the scroll offset");
   assert.match(viewer, /anchorOffsets\(entries, origin\)/);
@@ -468,7 +468,7 @@ test("hiding the comments panel never leaves the restoring control inside the ho
 test("the island follows the shell's comments class and no longer draws a toggle of its own", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
-  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const frame = read("../apps/dashboard/src/html/html-frame-comments.tsx");
   assert.match(viewer, /classList\.contains\("comments-visible"\)/, "the shell class is the visibility");
   assert.equal(viewer.includes("CommentTopbarControl"), false, "the toggle moved into the server bar");
   assert.equal(viewer.includes("viewerToggleHost"), false, "no floating toggle of our own");

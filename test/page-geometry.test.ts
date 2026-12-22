@@ -10,7 +10,7 @@ import {
   NEW_COMMENT_BOTTOM,
   placeNewCommentBox,
   STAGE_EDGE,
-} from "../apps/dashboard/src/view/page-geometry.ts";
+} from "../apps/dashboard/src/html/page-geometry.ts";
 
 test("frame positions are converted to the stage by the zoom", () => {
   const input = { x: 100, y: 200, scrollX: 10, scrollY: 20, zoom: 1.5, frameLeft: 4, frameTop: 52 };

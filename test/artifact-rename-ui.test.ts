@@ -5,7 +5,7 @@ import { test } from "node:test";
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const DIALOG = "../apps/dashboard/src/components/artifact-rename-dialog.tsx";
-const HTML_VIEW = "../apps/dashboard/src/view/HtmlViewPage.tsx";
+const HTML_VIEW = "../apps/dashboard/src/html/HtmlViewPage.tsx";
 const EDITOR = "../apps/dashboard/src/EditorPage.tsx";
 const DOC_EDITOR = "../apps/dashboard/src/document/doc-editor-page.tsx";
 const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";

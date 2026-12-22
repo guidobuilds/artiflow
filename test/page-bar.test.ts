@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { artifactControlsOf, type ArtifactControlsInput } from "@artiflow/domain/artifact-controls";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
-import { pageBarItems } from "../apps/dashboard/src/view/page-bar-items.ts";
+import { pageBarItems } from "../apps/dashboard/src/html/page-bar-items.ts";
 
 const phases = ["ready", "old-version", "empty", "loading"] as const;
 

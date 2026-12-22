@@ -36,14 +36,14 @@ import {
 } from "@/document-page.ts";
 import { artifactShortcuts } from "@/artifact-shortcuts.ts";
 import { artifactRoleOf, getArtifactDetail } from "@/editor-api.ts";
-import { pageIsEmpty } from "@/html-empty-page.ts";
+import { pageIsEmpty } from "@/html/html-empty-page.ts";
 import { viewStatus } from "@/artifact-status.ts";
-import { DRAFT_PIN_ID } from "@/html-frame-pins.ts";
-import { useHtmlFrameComments } from "@/html-frame-comments.tsx";
-import { getHtmlDocument, htmlFrameProps, type HtmlDocument } from "@/html-document-api.ts";
+import { DRAFT_PIN_ID } from "@/html/html-frame-pins.ts";
+import { useHtmlFrameComments } from "@/html/html-frame-comments.tsx";
+import { getHtmlDocument, htmlFrameProps, type HtmlDocument } from "@/html/html-document-api.ts";
 import { useOnline } from "@/lib/use-online.ts";
-import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html-refresh.ts";
-import { viewHandoffOf, viewsHtmlInApp } from "@/html-surface.ts";
+import { HTML_REFRESH_MS, htmlRefreshDecision, type HtmlRevisionIdentity } from "@/html/html-refresh.ts";
+import { viewHandoffOf, viewsHtmlInApp } from "@/html/html-surface.ts";
 import { commentPanelStatus } from "@/query/comments.ts";
 import { queryKeys } from "@/query/keys.ts";
 import { useSessionUser } from "@/query/session.ts";
@@ -51,13 +51,13 @@ import { useLastGood } from "@/query/use-last-good.ts";
 import { viewSearch } from "@/route-search.ts";
 import { VersionHistoryPanel } from "@/revisions/version-history-panel.tsx";
 import { useVersionHistory } from "@/revisions/use-version-history.ts";
-import { frameThread, htmlViewTransport } from "@/view/html-view-transport.ts";
-import { PageBar } from "@/view/page-bar.tsx";
-import { pageEmptyText, PAGE_EMPTY_TITLE } from "@/view/page-empty.ts";
-import { effectiveCommentControl } from "@/view/page-comment-control.ts";
-import { frameGeometryTop } from "@/view/page-geometry.ts";
-import { pageKeyAction } from "@/view/page-keys.ts";
-import { PageDraftBox } from "@/view/page-draft-box.tsx";
+import { frameThread, htmlViewTransport } from "@/html/html-view-transport.ts";
+import { PageBar } from "@/html/page-bar.tsx";
+import { pageEmptyText, PAGE_EMPTY_TITLE } from "@/html/page-empty.ts";
+import { effectiveCommentControl } from "@/html/page-comment-control.ts";
+import { frameGeometryTop } from "@/html/page-geometry.ts";
+import { pageKeyAction } from "@/html/page-keys.ts";
+import { PageDraftBox } from "@/html/page-draft-box.tsx";
 import {
   CONFLICT_EMPTY_REASON,
   CONFLICT_OLD_VERSION_REASON,
@@ -65,7 +65,7 @@ import {
   CONFLICT_READONLY_REASON,
   conflictBoxMessage,
   type PageConflict,
-} from "@/view/page-conflict.ts";
+} from "@/html/page-conflict.ts";
 
 const LOADING_DOCUMENT = {
   revisionId: "",
