@@ -21,11 +21,12 @@ rehearsed from start to end on a fresh machine. Try it first with a disposable d
 ## Install with your agent
 
 ```text title="Prompt for your agent"
-Install Artiflow release v0.10.0 on this server in /opt/artiflow for <artifacts.example.com>, using
+Install Artiflow release v0.11.0 on this server in /opt/artiflow for <artifacts.example.com>, using
 the release files from https://github.com/guidobuilds/artiflow. First inspect: if an installation,
-containers or volumes already exist, stop and tell me. Download docker-compose.prod.yml and
-env.prod.example from that release (save the second as .env.prod, mode 600), then check whether the
-compose file needs other local files and get them from the same release. Generate
+containers or volumes already exist, stop and tell me. Download docker-compose.prod.yml,
+env.prod.example and print-seccomp.json from that release (save the second as .env.prod, mode 600,
+and the third as docker/print-seccomp.json), then check whether the compose file needs other local
+files and get them from the same release. Generate
 ARTIFLOW_AUTH_SECRET (openssl rand -hex 32) and ARTIFLOW_SECRET_ENCRYPTION_KEY
 (openssl rand -base64 32) straight into the file without showing them. Let me type the database
 address and storage keys into the file myself. Never print .env.prod, run "docker compose config"
@@ -43,15 +44,19 @@ It worked when the health check reports `ok` and the sign-in page opens over HTT
 
 ### 1. Download the release files
 
-The tag keeps the leading `v`. The image version, `0.10.0`, does not.
+The tag keeps the leading `v`. The image version, `0.11.0`, does not.
 
 ```sh
 sudo mkdir -p /opt/artiflow
 sudo chown "$USER" /opt/artiflow
 cd /opt/artiflow
-TAG=v0.10.0
+TAG=v0.11.0
 curl -fsSLO "https://github.com/guidobuilds/artiflow/releases/download/$TAG/docker-compose.prod.yml"
 curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/$TAG/env.prod.example" -o .env.prod
+mkdir -p docker
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/$TAG/print-seccomp.json" -o docker/print-seccomp.json
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/$TAG/print-seccomp.LICENSE" -o docker/print-seccomp.LICENSE
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/$TAG/print-seccomp.NOTICE" -o docker/print-seccomp.NOTICE
 chmod 600 .env.prod
 ```
 
@@ -73,7 +78,7 @@ dashboard. Without it, saving such a secret is refused. Keep a copy of both some
 With a bucket, the file reads like this:
 
 ```text
-ARTIFLOW_VERSION=0.10.0
+ARTIFLOW_VERSION=0.11.0
 ARTIFLOW_SITE_ADDRESS=artifacts.example.com
 ARTIFLOW_PUBLIC_ORIGIN=https://artifacts.example.com
 ARTIFLOW_AUTH_SECRET=<first secret>
@@ -118,7 +123,7 @@ If you put another proxy in front, it must keep the original `Host` header, or a
 curl -sS https://artifacts.example.com/api/health
 # {"status":"ok","checks":{"database":"ok","storage":"ok"}}
 curl -sS https://artifacts.example.com/api/version
-# {"version":"0.10.0","revision":"<git sha>"}
+# {"version":"0.11.0","revision":"<git sha>"}
 ```
 
 Also open your address in a browser. You should see the sign-in page with no certificate warning.

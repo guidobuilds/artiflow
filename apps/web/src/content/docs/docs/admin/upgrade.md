@@ -24,15 +24,26 @@ You still approve the plan and confirm that the stored files are backed up.
 - Read the release notes, and choose an exact version. Do not use `latest`.
 - If you can, try the upgrade on a copy of your server first.
 
+:::caution
+Release 0.11.0 replaces Markdown documents with structured Docs. Existing Markdown documents are
+not converted: the library shows them as unsupported and their public links stop serving content.
+Export any Markdown document you want to keep before upgrading. Importing it afterwards creates a
+new Doc with a new address and does not carry over history, comments, suggestions or share links.
+:::
+
 ## Upgrade
 
-The examples use `0.10.0` and `https://artifacts.example.com`. Replace them with your version and address. The download address has a `v` before the version. `ARTIFLOW_VERSION` does not.
+The examples use `0.11.0` and `https://artifacts.example.com`. Replace them with your version and address. The download address has a `v` before the version. `ARTIFLOW_VERSION` does not.
 
 ```sh
 cd /opt/artiflow
 cp docker-compose.prod.yml docker-compose.prod.yml.previous
-curl -fsSLO "https://github.com/guidobuilds/artiflow/releases/download/v0.10.0/docker-compose.prod.yml"
-# set ARTIFLOW_VERSION=0.10.0 in .env.prod
+curl -fsSLO "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/docker-compose.prod.yml"
+mkdir -p docker
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/print-seccomp.json" -o docker/print-seccomp.json
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/print-seccomp.LICENSE" -o docker/print-seccomp.LICENSE
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/print-seccomp.NOTICE" -o docker/print-seccomp.NOTICE
+# set ARTIFLOW_VERSION=0.11.0 in .env.prod
 docker compose --env-file .env.prod -f docker-compose.prod.yml pull
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
 docker compose --env-file .env.prod -f docker-compose.prod.yml ps
@@ -41,7 +52,7 @@ curl -sS https://artifacts.example.com/api/version
 
 The last command reports the running version. Then open an older artifact to check that it loads.
 
-If you have the [`arti` command](/docs/admin/commands/) on the server, `arti deploy up --version 0.10.0 --backup` asks you to confirm, backs up, pulls, starts and waits for the health check. Its backup covers the database only, so copy the stored files yourself. It does not download a new Compose file unless your install is a Git checkout, so do that step first.
+If you have the [`arti` command](/docs/admin/commands/) on the server, `arti deploy up --version 0.11.0 --backup` asks you to confirm, backs up, pulls, starts and waits for the health check. Its backup covers the database only, so copy the stored files yourself. It does not download a new Compose file unless your install is a Git checkout, so do that step first.
 
 ## Roll back
 
@@ -54,8 +65,8 @@ Use the version you ran before.
 ```sh
 cd /opt/artiflow
 cp docker-compose.prod.yml.previous docker-compose.prod.yml
-ARTIFLOW_VERSION=0.9.0 docker compose --env-file .env.prod -f docker-compose.prod.yml pull
-ARTIFLOW_VERSION=0.9.0 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+ARTIFLOW_VERSION=0.10.0 docker compose --env-file .env.prod -f docker-compose.prod.yml pull
+ARTIFLOW_VERSION=0.10.0 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
 curl -sS https://artifacts.example.com/api/version
 ```
 
