@@ -1,6 +1,5 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 
-import { isActiveAccount } from "../../identity/account-status.ts";
 import { artifactRevisions, artifactShares, artifacts } from "./db/artifact-schema.ts";
 import type { AppDb } from "./db/client.ts";
 import { user } from "./db/schema.ts";
@@ -71,14 +70,12 @@ export async function canReadArtifact(db: AppDb, userId: string, artifactId: str
   );
 }
 
-export async function activeArtifactAccess(
-  db: AppDb,
-  artifactId: string,
-  userId: string,
-): Promise<{ ownerId: string; canEdit: boolean } | null> {
-  const viewer = (await db.select({ status: user.status }).from(user).where(eq(user.id, userId)).limit(1))[0];
-  if (!viewer || !isActiveAccount(viewer.status)) return null;
-  const row = (
+export async function accountStatusOf(db: AppDb, userId: string): Promise<string | undefined> {
+  return (await db.select({ status: user.status }).from(user).where(eq(user.id, userId)).limit(1))[0]?.status;
+}
+
+export async function artifactAccessRow(db: AppDb, artifactId: string, userId: string) {
+  return (
     await db
       .select({ ownerId: artifacts.ownerId, ownerStatus: user.status, role: artifactShares.role })
       .from(artifacts)
@@ -90,9 +87,6 @@ export async function activeArtifactAccess(
       .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
       .limit(1)
   )[0];
-  if (!row || !isActiveAccount(row.ownerStatus)) return null;
-  const canEdit = row.ownerId === userId || row.role === "editor" || row.role === "owner";
-  return { ownerId: row.ownerId, canEdit };
 }
 
 export async function publishedAfter(db: AppDb, artifactId: string, since: string): Promise<boolean> {

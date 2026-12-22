@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import { activeArtifactAccess } from "../adapters/postgres/artifact-access.ts";
+import { activeArtifactAccess } from "../application/access/active-access.ts";
 import type { createAuth } from "../auth.ts";
 import { isActiveAccount } from "../identity/account-status.ts";
 import { cookieMutationGuard, isUuid, sessionUserId } from "../http/index.ts";
