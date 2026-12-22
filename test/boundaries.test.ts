@@ -259,12 +259,30 @@ test("check-boundaries rejects SQL in a route and allows the schema constants", 
     "apps/api/src/routes/constants.ts":
       'import {\n  MAX_BYTES,\n  MAX_BYTES as LIMIT,\n} from "../adapters/postgres/db/artifact-schema.ts";\n',
     "apps/api/src/routes/database.ts": 'import type { Database } from "../adapters/postgres/db/client.ts";\n',
-    "apps/api/src/application/query.ts": 'import { eq } from "drizzle-orm";\n',
+    "apps/api/src/routes/many-constants.ts":
+      'import { MAX_ARTIFACT_BYTES, MAX_CHUNK_BYTES, MAX_ASSET_BYTES, MAX_BYTES, artifacts } from "../adapters/postgres/db/artifact-schema.ts";\n',
+    "apps/api/src/routes/builder.ts": "export const read = (database) => database.db.select();\n",
+    "apps/api/src/routes/relational.ts": "export const read = ({ db }) => db.query.artifacts.findMany();\n",
+    "apps/api/src/routes/raw.ts": 'export const read = (database) => database.pool.query("select 1");\n',
+    "apps/api/src/routes/composes.ts":
+      "export const run = (db, change) => db.transaction((tx) => change(tx));\nexport const id = (c) => c.req.query('id');\n",
+    "apps/api/src/application/query.ts":
+      'import { eq } from "drizzle-orm";\nexport const read = (db) => db.select();\n',
   });
   assert.equal(status, 1, output);
-  for (const file of ["operators", "driver", "v1/table", "reexported-table", "connection"])
+  for (const file of [
+    "operators",
+    "driver",
+    "v1/table",
+    "reexported-table",
+    "connection",
+    "many-constants",
+    "builder",
+    "relational",
+    "raw",
+  ])
     assert.match(output, new RegExp(`routes/${file}\\.ts:1: .*routes hold no SQL`));
-  assert.match(output, /5 forbidden import\(s\)/);
+  assert.match(output, /9 forbidden import\(s\)/);
 });
 
 const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {

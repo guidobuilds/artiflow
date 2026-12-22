@@ -11,7 +11,10 @@ const EXCEPTIONS_FILE = "scripts/boundary-exceptions.json";
 const ROUTES_DIR = "apps/api/src/routes";
 const ROUTES_COMPOSITION = "apps/api/src/app.ts";
 const TABLES_DIR = "apps/api/src/adapters/postgres/db";
-const CONSTANTS_ONLY = /^import\s*\{(?:\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?\s*,?)+\s*\}/;
+const CONSTANTS_ONLY =
+  /^import\s*\{\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?(?:\s*,\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?)*\s*,?\s*\}/;
+const QUERY_CALL =
+  /\b(?:db|tx)\s*\.\s*(?:select|selectDistinct|insert|update|delete|execute|query)\b|\bpool\s*\.\s*(?:query|connect)\b/g;
 const DATABASE_TYPES = /^import\s+type\b[^]*\/client\.[jt]s["']$/;
 
 const IMPORT_PATTERNS = [
@@ -214,6 +217,18 @@ for (const file of files) {
       const line = text.slice(0, match.index).split("\n").length;
       for (const reason of reasons) if (reason) violations.push(`${file}:${line}: import "${match[1]}" — ${reason}`);
     }
+  }
+}
+
+for (const file of files) {
+  if (!within(file, ROUTES_DIR)) continue;
+  const text = readFileSync(path.join(root, file), "utf8");
+  for (const match of text.matchAll(QUERY_CALL)) {
+    if (excused(exceptions, "sql-in-routes", file, "sql")) continue;
+    const line = text.slice(0, match.index).split("\n").length;
+    violations.push(
+      `${file}:${line}: ${match[0]} — routes hold no SQL: move the query to apps/api/src/adapters/postgres`,
+    );
   }
 }
 
