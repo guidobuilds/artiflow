@@ -74,6 +74,7 @@ object storage access, the Better Auth routes and the OAuth provider.
 | PostgreSQL adapters | `apps/api/src/adapters/postgres/`                    | `createDatabase`, `drizzleDocumentStore`, access predicates, comment and revision queries, artifact caps and scene/artboard sources.                                                       |
 | Storage adapters    | `apps/api/src/adapters/storage/`                     | The `StorageDriver` port, `LocalDriver`, `S3Driver` and `createStorageBackend`.                                                                                                            |
 | Artifact store      | `apps/api/src/application/storage/artifact-store.ts` | `ArtifactStore`: object keys, hashes and limits for stored bytes, on top of a `StorageDriver`.                                                                                             |
+| HTTP helpers        | `apps/api/src/http/`                                 | Bearer and session principals, body limits, and `document-gate.ts`, the access check of the routes that open or edit a document.                                                           |
 | Collaboration       | `apps/api/src/collab/`                               | The Yjs socket, the rooms that serialize writers of a Doc, and the messages that tell open readers about a change.                                                                         |
 | MCP                 | `apps/api/src/mcp/`                                  | `createMcpApp` in `mount.ts`, `createArtifactTools` in `artifact-tools.ts`, and `createMcpBackend` in `backend.ts`.                                                                        |
 | Viewer              | `apps/api/src/viewer/`                               | `prepareViewer`, `artifactView`, the HTML wrapper, `htmlView`, `markdownView`, `sceneView` and the scene renderer.                                                                         |
@@ -235,6 +236,7 @@ packages must not import app code: <target>
 api must not import dashboard, plugin or legacy web code: <target>
 plugin must not import app internals: <target>
 routes is not a library: only apps/api/src/app.ts and other routes may import <target>
+routes hold no SQL: move the query to apps/api/src/adapters/postgres
 ```
 
 The packages rule covers every folder under `packages/`, including one you add tomorrow.
@@ -243,7 +245,8 @@ A route module translates HTTP, so nothing else may import it to reuse the logic
 that still do are listed in `scripts/boundary-exceptions.json`, and that list only shrinks: the check
 fails when an entry is no longer needed, and `test/boundaries.test.ts` fails when one is added. The
 OpenAPI generator is on the list because it reads the document that `apps/api/src/routes/v1/openapi.ts`
-builds. Files under `test/` may import routes.
+builds. Files under `test/` may import routes. The routes that still query the database are in the same file, under
+`sql-in-routes`; a route may import the limits a schema module exports, but not its tables.
 
 An import in `apps/`, `packages/` or `plugins/opencode/src` must also be declared in the `package.json` of
 the workspace that contains the file, even when another workspace already installs the package. `apps/api` has no manifest of its own, so the root

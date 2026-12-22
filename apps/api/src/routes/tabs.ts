@@ -20,7 +20,8 @@ import {
   type TabTrashRecord,
 } from "../application/documents/service.ts";
 import type { createAuth } from "../auth.ts";
-import { docGateFor, editingSession, requireEditor, type DocRow } from "./editing.ts";
+import type { DocRow } from "../adapters/postgres/document-access.ts";
+import { docGateFor, editingSession, requireEditor } from "../http/document-gate.ts";
 
 export type TabsOptions = {
   database: Database;

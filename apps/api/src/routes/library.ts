@@ -41,7 +41,8 @@ import { prepareViewer } from "../viewer/prepare.ts";
 import { htmlView } from "../viewer/views/html.ts";
 import { markdownView } from "../viewer/views/markdown.ts";
 import { renderViewOf, sceneView, type SceneImages } from "../viewer/views/scene.ts";
-import { canEdit, documentFor } from "./editing.ts";
+import { documentFor } from "../adapters/postgres/document-access.ts";
+import { canEdit } from "../application/access/document-access.ts";
 
 import { resolveSceneArtboards } from "../viewer/artboards.ts";
 import { artboardDepsOf } from "../adapters/postgres/artboard-sources.ts";
