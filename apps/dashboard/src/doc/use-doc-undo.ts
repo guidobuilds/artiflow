@@ -22,9 +22,7 @@ export type DocUndoInput = {
   queryClient: QueryClient;
   displayTitleRef: RefObject<string>;
   setDocTitle: (next: string) => void;
-  titleRenameTimerRef: RefObject<number | null>;
-  titleRenamePendingRef: RefObject<string | null>;
-  titleRenameSeqRef: RefObject<number>;
+  cancelTitleRename: () => void;
   editorRef: RefObject<Editor | null>;
   localStateRef: RefObject<DocState>;
   historyRef: RefObject<DocLocalHistory>;
@@ -61,9 +59,7 @@ export function useDocUndo({
   queryClient,
   displayTitleRef,
   setDocTitle,
-  titleRenameTimerRef,
-  titleRenamePendingRef,
-  titleRenameSeqRef,
+  cancelTitleRename,
   editorRef,
   localStateRef,
   historyRef,
@@ -132,12 +128,7 @@ export function useDocUndo({
           setHistoryTick((tick) => tick + 1);
           return;
         }
-        if (titleRenameTimerRef.current !== null) {
-          window.clearTimeout(titleRenameTimerRef.current);
-          titleRenameTimerRef.current = null;
-        }
-        titleRenamePendingRef.current = null;
-        titleRenameSeqRef.current += 1;
+        cancelTitleRename();
         if (desiredTo !== "" && desiredTo.length <= ARTIFACT_TITLE_LIMIT && displayed !== desiredTo) {
           titleToCommit = desiredTo;
           titleRollback = displayTitleRef.current;
@@ -192,7 +183,7 @@ export function useDocUndo({
         void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
       });
     },
-    [artifactId, commitLocalState, queryClient, role, setDocTitle, tabId],
+    [artifactId, cancelTitleRename, commitLocalState, queryClient, role, setDocTitle, tabId],
   );
 
   const undoTarget = useCallback((): void => {

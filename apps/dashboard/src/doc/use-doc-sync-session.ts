@@ -19,7 +19,7 @@ import type { SavedSelection } from "./doc-selection.ts";
 import { createDocSyncClient, type DocSyncClient } from "./doc-sync-client.ts";
 import { DocSyncCoordinator } from "./doc-sync-coordinator.ts";
 
-export const openDocSyncClient = (input: Parameters<typeof createDocSyncClient>[0]): DocSyncClient =>
+const openDocSyncClient = (input: Parameters<typeof createDocSyncClient>[0]): DocSyncClient =>
   createDocSyncClient(input);
 
 export type DocFlushOnLeaveInput = {

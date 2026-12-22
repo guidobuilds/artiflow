@@ -13,8 +13,6 @@ import { applyDocNodeIds } from "./doc-editor-identities.ts";
 import { changeBetween } from "./doc-history.ts";
 import { type DocReservationInfo, docStateBlockHoldsPlaceholder } from "./doc-reservations.ts";
 import { captureSelection, type SavedSelection } from "./doc-selection.ts";
-import type { DocSuggestionCoalescer } from "./doc-suggest-coalescer.ts";
-import { groupSuggestedOperations, suggestionKeyOf, suggestOperationsBetween } from "./doc-suggest-edits.ts";
 import type { DocSyncCoordinator } from "./doc-sync-coordinator.ts";
 import { clearEditorTitleLink, clearHeadingTitleLink, firstHeadingTitle } from "./doc-title-link.ts";
 import type { EditorCallbacks } from "./use-doc-editor-instance.ts";
@@ -40,10 +38,7 @@ export type DocEditorChangesInput = {
   setNotice: Dispatch<SetStateAction<string>>;
   tabsWithStateRef: RefObject<(current: DocState) => { tabId: string; state: DocState }[]>;
   suggesting: boolean;
-  suggestionCoalescerRef: RefObject<DocSuggestionCoalescer | null>;
-  suggestBaseStateRef: RefObject<DocState | null>;
-  suggestDraftStatesRef: RefObject<DocState[]>;
-  suggestDraftKeyRef: RefObject<string | null>;
+  recordSuggestionEdit: (updated: Editor, previous: DocState, edited: DocState) => void;
   editableNow: boolean;
   suggestEditableNow: boolean;
   patchEditorToState: (
@@ -67,8 +62,6 @@ export type DocEditorChangesInput = {
   scheduleTitleRename: (nextTitle: string, nodeId: string) => void;
   syncActiveBlockFromEditor: (updated: Editor, options?: { followHover?: boolean }) => void;
   syncLocalPresence: (currentEditor: Editor) => void;
-  withdrawActiveSuggestion: (key: string) => Promise<void>;
-  getSuggestionCoalescer: () => DocSuggestionCoalescer;
 };
 
 export function useDocEditorChanges({
@@ -87,10 +80,7 @@ export function useDocEditorChanges({
   setNotice,
   tabsWithStateRef,
   suggesting,
-  suggestionCoalescerRef,
-  suggestBaseStateRef,
-  suggestDraftStatesRef,
-  suggestDraftKeyRef,
+  recordSuggestionEdit,
   editableNow,
   suggestEditableNow,
   patchEditorToState,
@@ -98,8 +88,6 @@ export function useDocEditorChanges({
   scheduleTitleRename,
   syncActiveBlockFromEditor,
   syncLocalPresence,
-  withdrawActiveSuggestion,
-  getSuggestionCoalescer,
 }: DocEditorChangesInput) {
   const selectionBeforeEditRef = useRef<SavedSelection | null>(null);
 
@@ -124,55 +112,7 @@ export function useDocEditorChanges({
         return;
       }
       if (suggesting) {
-        const coalescer = getSuggestionCoalescer();
-        let base = suggestBaseStateRef.current ?? previous;
-        if (
-          suggestBaseStateRef.current !== null &&
-          !docStatesSemanticallyEqual(suggestBaseStateRef.current, previous)
-        ) {
-          base = previous;
-        }
-        if (suggestBaseStateRef.current === null || suggestBaseStateRef.current !== base) {
-          suggestBaseStateRef.current = base;
-          suggestDraftStatesRef.current = [base];
-          suggestDraftKeyRef.current = null;
-        }
-        const selectionAfterEdit = captureSelection(updated);
-        const anchorKey =
-          selectionAfterEdit?.anchorNodeId === null || selectionAfterEdit?.anchorNodeId === undefined
-            ? null
-            : `block:${selectionAfterEdit.anchorNodeId}`;
-        const ops = suggestOperationsBetween(base, converted.value);
-        if (docStatesSemanticallyEqual(base, converted.value)) {
-          const key =
-            suggestDraftKeyRef.current ?? anchorKey ?? suggestionKeyOf(ops) ?? activeBlockIdRef.current ?? "document";
-          suggestBaseStateRef.current = null;
-          suggestDraftStatesRef.current = [];
-          suggestDraftKeyRef.current = null;
-          suggestionCoalescerRef.current?.cancel();
-          void withdrawActiveSuggestion(key);
-          setNotice("");
-          return;
-        }
-        if (ops === null) {
-          setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
-          return;
-        }
-        const groups = groupSuggestedOperations(ops);
-        const editKey =
-          groups.find((group) => group.key === anchorKey)?.key ??
-          groups[0]?.key ??
-          suggestionKeyOf(ops) ??
-          anchorKey ??
-          activeBlockIdRef.current ??
-          "document";
-        if (suggestDraftKeyRef.current !== editKey) {
-          suggestDraftStatesRef.current = [base];
-          suggestDraftKeyRef.current = editKey;
-        }
-        suggestDraftStatesRef.current.push(converted.value);
-        for (const group of groups) coalescer.push(group.key, group.ops);
-        setNotice("Suggestion pending; it will be sent when you pause.");
+        recordSuggestionEdit(updated, previous, converted.value);
         return;
       }
       const previousHeading = firstHeadingTitle(previous);
@@ -275,7 +215,7 @@ export function useDocEditorChanges({
       commitLocalState,
       editableNow,
       patchEditorToState,
-      getSuggestionCoalescer,
+      recordSuggestionEdit,
       queryClient,
       role,
       scheduleTitleRename,

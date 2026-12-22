@@ -3,10 +3,11 @@ import type { Editor } from "@tiptap/react";
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
 import type { DocState } from "@artiflow/domain/doc";
+import { docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
 
 import { captureSelection, type SavedSelection } from "./doc-selection.ts";
 import { DocSuggestionCoalescer, type DocSuggestionDraft } from "./doc-suggest-coalescer.ts";
-import { groupSuggestedOperations, suggestOperationsBetween } from "./doc-suggest-edits.ts";
+import { groupSuggestedOperations, suggestionKeyOf, suggestOperationsBetween } from "./doc-suggest-edits.ts";
 import {
   createDocSuggestionMarksPlugin,
   DOC_SUGGESTION_MARKS_KEY,
@@ -47,6 +48,7 @@ export type DocSuggestingInput = {
   tabId: string;
   queryClient: QueryClient;
   editorRef: RefObject<Editor | null>;
+  activeBlockIdRef: RefObject<string | null>;
   coordinatorRef: RefObject<DocSyncCoordinator | null>;
   callbacksRef: RefObject<EditorCallbacks>;
   setNotice: Dispatch<SetStateAction<string>>;
@@ -63,6 +65,7 @@ export type DocSuggestingInput = {
 };
 
 export function useDocSuggesting({
+  activeBlockIdRef,
   artifactId,
   tabId,
   queryClient,
@@ -205,6 +208,59 @@ export function useDocSuggesting({
     },
     [artifactId, tabId],
   );
+
+  const recordSuggestionEdit = useCallback(
+    (updated: Editor, previous: DocState, edited: DocState): void => {
+      const coalescer = getSuggestionCoalescer();
+      let base = suggestBaseStateRef.current ?? previous;
+      if (suggestBaseStateRef.current !== null && !docStatesSemanticallyEqual(suggestBaseStateRef.current, previous)) {
+        base = previous;
+      }
+      if (suggestBaseStateRef.current === null || suggestBaseStateRef.current !== base) {
+        suggestBaseStateRef.current = base;
+        suggestDraftStatesRef.current = [base];
+        suggestDraftKeyRef.current = null;
+      }
+      const selectionAfterEdit = captureSelection(updated);
+      const anchorKey =
+        selectionAfterEdit?.anchorNodeId === null || selectionAfterEdit?.anchorNodeId === undefined
+          ? null
+          : `block:${selectionAfterEdit.anchorNodeId}`;
+      const ops = suggestOperationsBetween(base, edited);
+      if (docStatesSemanticallyEqual(base, edited)) {
+        const key =
+          suggestDraftKeyRef.current ?? anchorKey ?? suggestionKeyOf(ops) ?? activeBlockIdRef.current ?? "document";
+        suggestBaseStateRef.current = null;
+        suggestDraftStatesRef.current = [];
+        suggestDraftKeyRef.current = null;
+        suggestionCoalescerRef.current?.cancel();
+        void withdrawActiveSuggestion(key);
+        setNotice("");
+        return;
+      }
+      if (ops === null) {
+        setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
+        return;
+      }
+      const groups = groupSuggestedOperations(ops);
+      const editKey =
+        groups.find((group) => group.key === anchorKey)?.key ??
+        groups[0]?.key ??
+        suggestionKeyOf(ops) ??
+        anchorKey ??
+        activeBlockIdRef.current ??
+        "document";
+      if (suggestDraftKeyRef.current !== editKey) {
+        suggestDraftStatesRef.current = [base];
+        suggestDraftKeyRef.current = editKey;
+      }
+      suggestDraftStatesRef.current.push(edited);
+      for (const group of groups) coalescer.push(group.key, group.ops);
+      setNotice("Suggestion pending; it will be sent when you pause.");
+    },
+    [getSuggestionCoalescer, withdrawActiveSuggestion],
+  );
+
   callbacksRef.current.suggestUndo = (): boolean => {
     if (!suggesting) return false;
     const states = suggestDraftStatesRef.current;
@@ -241,12 +297,5 @@ export function useDocSuggesting({
     return true;
   };
 
-  return {
-    suggestionCoalescerRef,
-    suggestBaseStateRef,
-    suggestDraftStatesRef,
-    suggestDraftKeyRef,
-    withdrawActiveSuggestion,
-    getSuggestionCoalescer,
-  };
+  return { recordSuggestionEdit };
 }

@@ -206,16 +206,8 @@ export function DocEditorPage({
   const [announcement, setAnnouncement] = useState("");
   const [notice, setNotice] = useState("");
 
-  const {
-    displayTitle,
-    displayTitleRef,
-    setDocTitle,
-    titleRenameTimerRef,
-    titleRenamePendingRef,
-    titleRenameSeqRef,
-    scheduleTitleRename,
-    focusEditorFromTitle,
-  } = useDocTitle({ title, role, artifactId, queryClient, editorRef, localStateRef, setNotice });
+  const { displayTitle, displayTitleRef, setDocTitle, scheduleTitleRename, cancelTitleRename, focusEditorFromTitle } =
+    useDocTitle({ title, role, artifactId, queryClient, editorRef, localStateRef, setNotice });
 
   const { protectedNodesRef, protectedNodes, toggleProtectionForTarget } = useDocProtection({
     canEdit,
@@ -593,9 +585,7 @@ export function DocEditorPage({
     queryClient,
     displayTitleRef,
     setDocTitle,
-    titleRenameTimerRef,
-    titleRenamePendingRef,
-    titleRenameSeqRef,
+    cancelTitleRename,
     editorRef,
     localStateRef,
     historyRef,
@@ -616,14 +606,8 @@ export function DocEditorPage({
     syncLocalPresence(editor);
   }, [editor, localState, syncLocalPresence]);
 
-  const {
-    suggestionCoalescerRef,
-    suggestBaseStateRef,
-    suggestDraftStatesRef,
-    suggestDraftKeyRef,
-    withdrawActiveSuggestion,
-    getSuggestionCoalescer,
-  } = useDocSuggesting({
+  const { recordSuggestionEdit } = useDocSuggesting({
+    activeBlockIdRef,
     artifactId,
     tabId,
     queryClient,
@@ -652,10 +636,7 @@ export function DocEditorPage({
     setNotice,
     tabsWithStateRef,
     suggesting,
-    suggestionCoalescerRef,
-    suggestBaseStateRef,
-    suggestDraftStatesRef,
-    suggestDraftKeyRef,
+    recordSuggestionEdit,
     editableNow,
     suggestEditableNow,
     patchEditorToState,
@@ -663,8 +644,6 @@ export function DocEditorPage({
     scheduleTitleRename,
     syncActiveBlockFromEditor,
     syncLocalPresence,
-    withdrawActiveSuggestion,
-    getSuggestionCoalescer,
   });
 
   const { insertSlashItem, filteredPeople, insertMentionPerson, slashItems, slashActiveIndex } = useDocInsertMenus({

@@ -49,6 +49,15 @@ export function useDocTitle({
     [],
   );
 
+  const cancelTitleRename = useCallback((): void => {
+    if (titleRenameTimerRef.current !== null) {
+      window.clearTimeout(titleRenameTimerRef.current);
+      titleRenameTimerRef.current = null;
+    }
+    titleRenamePendingRef.current = null;
+    titleRenameSeqRef.current += 1;
+  }, []);
+
   const scheduleTitleRename = useCallback(
     (nextTitle: string, nodeId: string): void => {
       if (role !== "owner") return;
@@ -109,10 +118,8 @@ export function useDocTitle({
     displayTitle,
     displayTitleRef,
     setDocTitle,
-    titleRenameTimerRef,
-    titleRenamePendingRef,
-    titleRenameSeqRef,
     scheduleTitleRename,
+    cancelTitleRename,
     focusEditorFromTitle,
   };
 }
