@@ -68,7 +68,7 @@ test("the migration keeps old rows inert and enforces the cut only on new writes
 });
 
 test("the editor rejects unsupported artifact types with a generic error and keeps DocEditorPage for Docs", () => {
-  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const page = read("apps/dashboard/src/doc/EditorPage.tsx");
   assert.match(page, /This document type is not supported by the document editor\./);
   assert.match(page, /This document uses a format the editor does not support\./);
   assert.match(page, /<DocEditorPage/);

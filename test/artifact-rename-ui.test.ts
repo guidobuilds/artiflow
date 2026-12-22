@@ -6,8 +6,8 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const DIALOG = "../apps/dashboard/src/components/artifact-rename-dialog.tsx";
 const HTML_VIEW = "../apps/dashboard/src/html/HtmlViewPage.tsx";
-const EDITOR = "../apps/dashboard/src/EditorPage.tsx";
-const DOC_EDITOR = "../apps/dashboard/src/document/doc-editor-page.tsx";
+const EDITOR = "../apps/dashboard/src/doc/EditorPage.tsx";
+const DOC_EDITOR = "../apps/dashboard/src/doc/doc-editor-page.tsx";
 const TOP_BAR = "../apps/dashboard/src/canvas/chrome/TopBar.tsx";
 const CANVAS_WORKSPACE = "../apps/dashboard/src/canvas/canvas-workspace.tsx";
 const SHARED_BAR = "../apps/dashboard/src/components/chrome/artifact-top-bar.tsx";

@@ -143,7 +143,7 @@ test("screen behavior keeps focus, title, sign out and online retry wired", () =
   assert.doesNotMatch(gate, /return <AccessScreen reason="login"/);
   assert.equal((gate.match(/\n  return \(/g) ?? []).length, 1, "the gate has one return after its hooks");
 
-  const pages = ["EditorPage.tsx", "html/HtmlViewPage.tsx", "deck/DeckPage.tsx", "canvas/CanvasEditorPage.tsx"];
+  const pages = ["doc/EditorPage.tsx", "html/HtmlViewPage.tsx", "deck/DeckPage.tsx", "canvas/CanvasEditorPage.tsx"];
   for (const page of pages) {
     const text = source(`../apps/dashboard/src/${page}`);
     assert.match(text, /useLastGood\(/, `${page} uses one last-good hook`);

@@ -28,7 +28,7 @@ import {
   createDocSyncClient,
   type DocSyncClient,
   type DocSyncOutboxStorage,
-} from "../apps/dashboard/src/doc-sync-client.ts";
+} from "../apps/dashboard/src/doc/doc-sync-client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const MIGRATIONS = new URL("../drizzle", import.meta.url).pathname;

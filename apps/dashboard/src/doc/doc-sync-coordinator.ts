@@ -13,7 +13,7 @@ import {
 } from "@artiflow/domain/doc-collab";
 import { diffDocStates, docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
 import type { DocYStateRead } from "@artiflow/domain/doc-sync";
-import type { DocSyncConflictResolution } from "../doc-sync-client.ts";
+import type { DocSyncConflictResolution } from "./doc-sync-client.ts";
 import type { DocServerConnection } from "./doc-sync-state.ts";
 
 export type DocCoordinatorTransport = {

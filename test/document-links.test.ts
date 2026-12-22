@@ -7,8 +7,8 @@ import {
   isAllowedDocumentHref,
   normalizePastedHref,
 } from "@artiflow/domain/document-links";
-import { codeSpansOf, parseMarkdownClipboardLine } from "../apps/dashboard/src/components/editor/markdown-clipboard.ts";
-import { linkClickDestination, linkKeyDestination } from "../apps/dashboard/src/components/editor/link-navigation.ts";
+import { codeSpansOf, parseMarkdownClipboardLine } from "../apps/dashboard/src/doc/markdown-clipboard.ts";
+import { linkClickDestination, linkKeyDestination } from "../apps/dashboard/src/doc/link-navigation.ts";
 
 test("document link policy keeps safe schemes, fragments and relative targets while rejecting unsafe URLs", () => {
   for (const href of [

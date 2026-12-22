@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../apps/dashboard/src/document/doc-pin-options.ts";
+import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../apps/dashboard/src/doc/doc-pin-options.ts";
 import {
   forgetRevealedLinkUrl,
   rememberRevealedLinkUrl,
@@ -120,8 +120,8 @@ test("a recipient page renders the Download menu only when the delivery allows d
 });
 
 test("the Docs editor offers Publish and the share dialog wires named versions and snapshots", () => {
-  const header = source("../apps/dashboard/src/document/doc-editor-ui.tsx");
-  const page = source("../apps/dashboard/src/document/doc-editor-page.tsx");
+  const header = source("../apps/dashboard/src/doc/doc-editor-ui.tsx");
+  const page = source("../apps/dashboard/src/doc/doc-editor-page.tsx");
   const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(header, /label="Publish"/);
   assert.match(page, /publishDocTab\(artifactId, tabId\)/);

@@ -352,7 +352,7 @@ test("the four surfaces render viewer chrome under embed and normal routes keep 
   assert.match(html, /embed=\{embed\}/);
   assert.match(html, /viewSearch\(\{ revision: next, embed: embed \? "1" : null \}\)/);
 
-  const editor = read("../apps/dashboard/src/EditorPage.tsx");
+  const editor = read("../apps/dashboard/src/doc/EditorPage.tsx");
   assert.match(editor, /const canEdit = embed \? false : detail\?\.canEdit === true;/);
   assert.match(
     editor,

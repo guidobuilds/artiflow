@@ -16,7 +16,7 @@ import {
   type GenerationPhase,
 } from "../generation-presence.ts";
 import type { GenerationLiveSnapshot } from "../generation-live.ts";
-import type { DocSyncClient } from "../doc-sync-client.ts";
+import type { DocSyncClient } from "./doc-sync-client.ts";
 import {
   docMcpSessionPresenceOf,
   docPeoplePresenceOf,

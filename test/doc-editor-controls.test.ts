@@ -12,15 +12,15 @@ import {
   moveSlashIndex,
   normalizeLinkHref,
   STYLE_ITEMS,
-} from "../apps/dashboard/src/document/doc-controls.ts";
-import { insertBlockAfter, insertImageBlockAfter, setBlocksType } from "../apps/dashboard/src/document/doc-actions.ts";
+} from "../apps/dashboard/src/doc/doc-controls.ts";
+import { insertBlockAfter, insertImageBlockAfter, setBlocksType } from "../apps/dashboard/src/doc/doc-actions.ts";
 import {
   DocLocalHistory,
   changeBetween,
   linkedHeadingTitle,
   titleRenameBetween,
-} from "../apps/dashboard/src/document/doc-history.ts";
-import { applyDocNodeIds } from "../apps/dashboard/src/document/doc-editor-identities.ts";
+} from "../apps/dashboard/src/doc/doc-history.ts";
+import { applyDocNodeIds } from "../apps/dashboard/src/doc/doc-editor-identities.ts";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 

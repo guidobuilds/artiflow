@@ -175,7 +175,7 @@ test("the editor tab is validated route search and the main tab stays off the UR
   );
   assert.match(router, /path: "\/edit\/\$artifactId",[\s\S]*?validateSearch: validateEditorSearch,/);
 
-  const page = read(`${SRC}/EditorPage.tsx`);
+  const page = read(`${SRC}/doc/EditorPage.tsx`);
   assert.doesNotMatch(page, /tabFromSearch|window\.location\.search/, "the editor no longer reads the ambient URL");
   assert.match(page, /const \{ tab, revision \} = useSearch\(\{ from: "\/edit\/\$artifactId" \}\);/);
   assert.match(page, /const tabId = tab \?\? DEFAULT_TAB_ID;/);
@@ -194,7 +194,7 @@ test("the editor revision is route search, so a pinned version survives a reload
   assert.deepEqual(editorSearch({}), {});
   assert.deepEqual(parseEditorSearch(editorSearch({ tab: "notes", revision: id })), { tab: "notes", revision: id });
 
-  const page = read(`${SRC}/EditorPage.tsx`);
+  const page = read(`${SRC}/doc/EditorPage.tsx`);
   assert.match(page, /const pinnedRevision = revision \?\? null;/, "the pinned revision is read from route search");
   assert.match(
     page,
@@ -300,7 +300,7 @@ test("the embed param parses into all four surface searches and rides their navi
   assert.deepEqual(viewSearch({ revision: id, embed: "1" }), { revision: id, embed: "1" });
   assert.deepEqual(viewSearch({ embed: null }), {}, "an absent embed writes nothing");
 
-  const editor = read(`${SRC}/EditorPage.tsx`);
+  const editor = read(`${SRC}/doc/EditorPage.tsx`);
   assert.match(
     editor,
     /const embed = useSearch\(\{ from: "\/edit\/\$artifactId", select: \(search\) => search\.embed === "1" \}\);/,

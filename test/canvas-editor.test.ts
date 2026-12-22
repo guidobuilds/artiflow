@@ -1262,7 +1262,7 @@ test("a conflict keeps the local scene, stops writing and surfaces the conflict"
 
 test("the canvas screen wires every required gesture to the scene writer", () => {
   const page = canvasEditorSource();
-  const markdown = source("../apps/dashboard/src/EditorPage.tsx");
+  const markdown = source("../apps/dashboard/src/doc/EditorPage.tsx");
   assert.match(page, /new SceneAutosave\(/);
   assert.match(page, /saveScene\(/);
   assert.match(page, /moveNode\(/);

@@ -24,8 +24,8 @@ import {
 } from "../auth-client.ts";
 import { listRevisions } from "../revisions/revisions-api.ts";
 import { getDocument, isDocDocument } from "../editor-api.ts";
-import { listDocHistory, snapshotDocPinnedVersion } from "../document/doc-api.ts";
-import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../document/doc-pin-options.ts";
+import { listDocHistory, snapshotDocPinnedVersion } from "../doc/doc-api.ts";
+import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../doc/doc-pin-options.ts";
 import { forgetRevealedLinkUrl, rememberRevealedLinkUrl, revealedLinkUrlOf } from "./share-link-memory.ts";
 import { listTabs } from "../tabs-api.ts";
 import { tabFromSearch } from "../viewer-tabs.ts";

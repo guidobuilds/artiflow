@@ -1,5 +1,5 @@
 import { parseDocSyncOutbox } from "@artiflow/domain/doc-sync";
-import type { DocSyncOutboxStorage } from "../doc-sync-client.ts";
+import type { DocSyncOutboxStorage } from "./doc-sync-client.ts";
 
 export const DOC_OUTBOX_MAX_CHARS = 200_000;
 

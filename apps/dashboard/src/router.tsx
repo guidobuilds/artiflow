@@ -21,7 +21,7 @@ import AdminUsersPage from "./admin/AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
 import DeckPage from "./deck/DeckPage.tsx";
 import ConsentPage from "./auth/ConsentPage.tsx";
-import EditorPage from "./EditorPage.tsx";
+import EditorPage from "./doc/EditorPage.tsx";
 import LibraryPage from "./library/LibraryPage.tsx";
 import HtmlViewPage from "./html/HtmlViewPage.tsx";
 import LoginPage from "./auth/LoginPage.tsx";
