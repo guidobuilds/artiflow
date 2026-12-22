@@ -9,7 +9,8 @@ import type {
   FrameHtmlChange,
   PublishState,
 } from "../documents/service.ts";
-import type { GenerationDeliveryBlock, GenerationDeliveryGeneration } from "../generation/delivery.ts";
+import type { GenerationDeliveryBlock } from "../generation/batch-protocol.ts";
+import type { GenerationDeliveryGeneration } from "../generation/scene-delivery.ts";
 import type { EditAnnouncementStore, GenerationStore } from "../generation/store.ts";
 import type { ArtifactStore } from "../storage/artifact-store.ts";
 

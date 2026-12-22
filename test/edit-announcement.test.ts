@@ -15,7 +15,7 @@ import {
   clearEditAnnouncement,
   EDIT_UNANNOUNCED_NOTICE,
   readActiveEditAnnouncement,
-} from "../apps/api/src/application/generation/announcement.ts";
+} from "../apps/api/src/application/generation/announcements.ts";
 import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
 import { EDIT_ANNOUNCEMENT_TTL_MS } from "../apps/api/src/application/generation/model.ts";
 import { startGeneration } from "../apps/api/src/application/generation/service.ts";

@@ -4,7 +4,7 @@ import type { SceneAnyDocument } from "@artiflow/domain/scene";
 import { validateDocState, type DocDocument } from "@artiflow/domain/doc";
 import { pruneShareableDocState } from "./doc.ts";
 
-import { readActiveEditAnnouncement } from "./announcement.ts";
+import { readActiveEditAnnouncement } from "./announcements.ts";
 import {
   generationFailure,
   generationOk,

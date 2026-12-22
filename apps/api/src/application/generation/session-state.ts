@@ -46,6 +46,9 @@ const activeGuard = (current: GenerationSessionRecord): GenerationSessionTransit
 export const hasPendingReservations = (session: GenerationSessionRecord): boolean =>
   session.reservations.some((reservation) => reservation.state === "pending");
 
+export const pendingReservationIds = (session: GenerationSessionRecord): string[] =>
+  session.reservations.filter((reservation) => reservation.state === "pending").map((reservation) => reservation.id);
+
 export const snapshotOf = (session: GenerationSessionRecord): GenerationSnapshot => ({
   sessionId: session.id,
   artifactId: session.artifactId,

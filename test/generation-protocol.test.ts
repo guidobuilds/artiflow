@@ -10,7 +10,7 @@ import {
   type GenerationDeliveryFailure,
   type GenerationDeliveryResult,
   type GenerationDeliveryValue,
-} from "../apps/api/src/application/generation/delivery.ts";
+} from "../apps/api/src/application/generation/scene-delivery.ts";
 import {
   startGeneration,
   updateGeneration,

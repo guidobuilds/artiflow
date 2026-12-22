@@ -1,6 +1,6 @@
 import { applyOperationsAndFreeze, MAIN_TAB_ID, type DocumentNotice } from "../documents/service.ts";
-import { EDIT_UNANNOUNCED_NOTICE, readActiveEditAnnouncement } from "../generation/announcement.ts";
-import { deliverGenerationScene, type GenerationDeliveryFailure } from "../generation/delivery.ts";
+import { EDIT_UNANNOUNCED_NOTICE, readActiveEditAnnouncement } from "../generation/announcements.ts";
+import { deliverGenerationScene, type GenerationDeliveryFailure } from "../generation/scene-delivery.ts";
 import { ownedCanvasOf } from "./ownership.ts";
 import type { SceneApplied, SceneApplyInput, SceneFailure, ScenePorts, SceneResult } from "./port.ts";
 
