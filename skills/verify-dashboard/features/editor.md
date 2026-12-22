@@ -108,7 +108,9 @@ Preconditions:
   headings as `button "Go to section: <title>"` with `aria-current="location"` on the active one; click
   `button "Collapse outline"` and the outline disappears while the stage keeps its position
   (`eval --expr "document.querySelector('.doc-stage').getBoundingClientRect().left"` stays the same).
-  Use `button "Show outline"` to reopen it. At a 1024 px viewport the outline starts folded and opening it
+  Use `button "Show outline"` to reopen it: it sits in the same corner as the panel, left above 960 px and
+  right from 681 to 960 px. A heading too long for the panel ends in `…`, the panel never scrolls
+  sideways, and hovering that entry shows the full title in a `tooltip`. At a 1024 px viewport the outline starts folded and opening it
   keeps the stage left edge unchanged; resizing 1280 → 1024 → 1280 folds and restores it automatically,
   while an explicit collapse or open keeps its state across the same resize. Choose `button "Insert"` and click `Table of contents`: a
   nested list of references appears in `.doc-editor-shell` with every level and the whole document,

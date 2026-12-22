@@ -66,7 +66,8 @@ the historical revision.
 ## What a person sees
 
 A Doc placeholder is an editable planned block with a `[!pending] <label>` marker, and its node id is
-the reservation id. A placeholder is filled once or not at all: if a person deletes or edits it, the
+the reservation id. The editor draws it as a card with a `Planned: <label>` badge, which reads
+`Agent is writing: <label>` on the one being written. A placeholder is filled once or not at all: if a person deletes or edits it, the
 reservation is withdrawn and never overwritten. Pending reservations never reach public links, the
 public API, events or downloads. Closing the generation removes the remaining placeholders.
 

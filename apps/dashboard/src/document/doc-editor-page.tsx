@@ -201,6 +201,7 @@ import {
 } from "./doc-announcement.ts";
 import {
   DOC_RESERVATION_REFRESH_META,
+  docOutlineWithReservationLabels,
   docReservationExtension,
   docSanitizeReservationUndoTarget,
   docStateBlockHoldsPlaceholder,
@@ -900,7 +901,10 @@ export function DocEditorPage({
   );
   const tabsWithStateRef = useRef(tabsWithState);
   tabsWithStateRef.current = tabsWithState;
-  const currentOutline = useMemo(() => docOutline(localState), [localState]);
+  const currentOutline = useMemo(
+    () => docOutlineWithReservationLabels(docOutline(localState), pendingReservations),
+    [localState, pendingReservations],
+  );
   const outlineTabs: DocOutlineTab[] = useMemo(() => {
     if (listedTabs.length <= 1) {
       return [{ tabId, label: tabId === DEFAULT_TAB_ID ? "Main" : "Tab", active: true, entries: currentOutline }];

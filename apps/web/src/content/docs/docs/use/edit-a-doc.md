@@ -26,7 +26,7 @@ You can see who else is in the Doc at the top. If two of you change the same blo
 
 ## Find your way around
 
-- The outline on the left lists your headings. Choose one to jump to it.
+- The outline on the left lists your headings. Choose one to jump to it. If a heading is cut short, hover over it to read it in full. To make room, choose **Collapse outline**; **Show outline** brings it back.
 - Press Ctrl+F, or Cmd+F on a Mac, to find and replace words.
 - Use the tabs button at the bottom left to keep separate parts in one Doc, such as an appendix. Each tab is published on its own. You can recover a deleted tab under **Deleted tabs**.
 

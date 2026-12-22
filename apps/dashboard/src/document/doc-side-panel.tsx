@@ -22,6 +22,7 @@ import {
 import { Icon } from "@/components/ui/icon.tsx";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { floatingSurfaceClass } from "@/components/ui/popover.tsx";
 
 export type DocReplaceOutcome = { replacements: number; skippedLocked: number } | { error: string };
@@ -45,6 +46,25 @@ export type DocOutlinePanelProps = {
   onSelectInTab: (tabId: string, nodeId: string) => void;
   onCollapse: () => void;
 };
+
+function OutlineTitleTooltip({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const truncated = (): boolean => {
+    const text = triggerRef.current?.querySelector(".doc-outline-text");
+    return text != null && text.scrollWidth > text.clientWidth;
+  };
+  return (
+    <Tooltip disableHoverableContent open={open} onOpenChange={(next) => setOpen(next && truncated())}>
+      <TooltipTrigger ref={triggerRef} asChild>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="right" align="center" className="text-left break-words">
+        {title}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function DocOutlinePanel({
   entries,
@@ -75,22 +95,24 @@ export function DocOutlinePanel({
     const title = entry.title === "" ? "Untitled section" : entry.title;
     return (
       <li key={entry.nodeId}>
-        <button
-          type="button"
-          className={`doc-outline-entry${active ? " is-active" : ""}`}
-          style={{ paddingLeft: `${22 + Math.min(5, Math.max(0, entry.level - 1)) * 10}px` } as CSSProperties}
-          aria-label={`Go to section: ${title}`}
-          aria-current={active ? "location" : undefined}
-          onClick={() => {
-            if (tab.active) onSelect(entry.nodeId);
-            else onSelectInTab(tab.tabId, entry.nodeId);
-          }}
-        >
-          <span className="doc-outline-tag" aria-hidden="true">
-            H{entry.level}
-          </span>
-          <span className="doc-outline-text">{title}</span>
-        </button>
+        <OutlineTitleTooltip title={title}>
+          <button
+            type="button"
+            className={`doc-outline-entry${active ? " is-active" : ""}`}
+            style={{ paddingLeft: `${22 + Math.min(5, Math.max(0, entry.level - 1)) * 10}px` } as CSSProperties}
+            aria-label={`Go to section: ${title}`}
+            aria-current={active ? "location" : undefined}
+            onClick={() => {
+              if (tab.active) onSelect(entry.nodeId);
+              else onSelectInTab(tab.tabId, entry.nodeId);
+            }}
+          >
+            <span className="doc-outline-tag" aria-hidden="true">
+              H{entry.level}
+            </span>
+            <span className="doc-outline-text">{title}</span>
+          </button>
+        </OutlineTitleTooltip>
       </li>
     );
   };

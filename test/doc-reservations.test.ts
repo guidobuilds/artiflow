@@ -16,6 +16,7 @@ import {
   docSanitizeReservationUndoTarget,
   docStateBlockHoldsPlaceholder,
   type DocReservationInfo,
+  docOutlineWithReservationLabels,
 } from "../apps/dashboard/src/document/doc-reservations.ts";
 
 const nodeIdAttribute = { default: null };
@@ -322,4 +323,20 @@ test("undo target sanitization canonicalizes restored placeholders and keeps con
     lockedCompletedId: "n_res",
   });
   assert.deepEqual(legitimateRedo.doc.content[1], paragraph("n_res", "Humano"));
+});
+
+test("the outline names a pending heading by its label and leaves literal marker text alone", () => {
+  const entries = [
+    { nodeId: "n_reserved", title: "[!pending] Alcance" },
+    { nodeId: "n_edited", title: "Mi alcance" },
+    { nodeId: "n_literal", title: "[!pending] Alcance" },
+  ];
+  const pending: DocReservationInfo[] = [
+    { id: "n_reserved", label: "Alcance", state: "pending" },
+    { id: "n_edited", label: "Otro", state: "pending" },
+  ];
+  assert.deepEqual(
+    docOutlineWithReservationLabels(entries, pending).map((entry) => entry.title),
+    ["Alcance", "Mi alcance", "[!pending] Alcance"],
+  );
 });

@@ -23,7 +23,8 @@ Replace the words in angle brackets. You can ask for a Page, Design or Deck in t
 
 1. If your browser asks you to approve your agent's access, check the request and choose **Approve**.
 2. Open the link your agent gives you. A Doc or a Design fills in piece by piece while you watch, and
-   shows where your agent is writing or working. A Page or a Deck arrives whole.
+   shows where your agent is writing or working. In a Doc, a section that is still to come shows as a
+   card marked **Planned**. A Page or a Deck arrives whole.
 3. Read the result. Check names, dates and figures before you share it.
 
 It also appears in your library under **Owned by me**. It is private to you until you

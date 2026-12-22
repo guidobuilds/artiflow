@@ -115,6 +115,12 @@ test("the outline floats left, collapses without moving the page and holds only 
     assert.equal(outline.includes(forbidden), false, `outline must not offer ${forbidden}`);
   }
   assert.match(CSS, /\.doc-outline \{[\s\S]*position: absolute;[\s\S]*left: 16px;/);
+  assert.match(CSS, /\.doc-outline-list \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(CSS, /\.doc-outline-open \{[^}]*left: 16px;\s*top: 12px;/);
+  assert.match(
+    CSS,
+    /@media \(min-width: 681px\) and \(max-width: 960px\) \{\s*\.doc-outline,\s*\.doc-outline-open \{\s*left: auto;\s*right: 16px;/,
+  );
   assert.match(PAGE, /activeHeadingId/);
   assert.match(PAGE, /querySelectorAll<HTMLElement>\("h1,h2,h3,h4,h5,h6"\)/);
   assert.match(PAGE, /<DocOutlinePanel/);
