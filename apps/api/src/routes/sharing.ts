@@ -59,7 +59,6 @@ import {
   type PreviewDocOverride,
   type PublicDocRenderOptions,
   type PublicLinkRow,
-  type PublicLinkState,
   type PublicTabResult,
 } from "./public-access.ts";
 import { accessPage, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
@@ -389,16 +388,6 @@ export async function canReadArtifact(db: AppDb, userId: string, artifactId: str
 }
 
 export { hashLinkToken, generateLinkToken, LINK_TOKEN_RE };
-export type { PublicLinkState };
-
-export function publicLinkState(
-  row: { revokedAt?: Date | null; renewed?: boolean | null; deletedAt?: Date | null } | undefined,
-): PublicLinkState {
-  if (row === undefined) return "missing";
-  if ((row.revokedAt !== null && row.revokedAt !== undefined) || row.renewed === true) return "link";
-  if (row.deletedAt !== null && row.deletedAt !== undefined) return "missing";
-  return "live";
-}
 
 function normalizeEmail(value: unknown): string | null {
   if (typeof value !== "string") return null;

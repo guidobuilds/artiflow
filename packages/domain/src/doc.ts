@@ -330,7 +330,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return prototype === Object.prototype || prototype === null;
 };
 
-const resolveLimits = (overrides?: Partial<DocLimits>): DocLimits => {
+export const resolveDocLimits = (overrides?: Partial<DocLimits>): DocLimits => {
   const resolved: DocLimits = { ...DOC_LIMITS };
   if (overrides === undefined) return resolved;
   for (const key of Object.keys(DOC_LIMITS) as (keyof DocLimits)[]) {
@@ -1913,7 +1913,7 @@ const validateEnvelope = (context: ValidationContext, input: unknown): DocState 
 
 export function validateDocState(input: unknown, options: DocValidationOptions = {}): DocValidation {
   const context: ValidationContext = {
-    limits: resolveLimits(options.limits),
+    limits: resolveDocLimits(options.limits),
     ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
     nodeIds: new Map(),
     nodes: 0,
