@@ -327,3 +327,27 @@ export async function publishedRevisionBytesRow(
     ? (rows[0] as { formatVersion?: number | null; storageKey?: string | null; sha256?: string | null } | undefined)
     : undefined;
 }
+
+export type GenerationShareableRow = {
+  kind?: unknown;
+  shareable?: unknown;
+  plan?: unknown;
+};
+
+export async function readGenerationShareable(
+  db: AppDb,
+  artifactId: string,
+  tabId: string,
+): Promise<GenerationShareableRow | undefined> {
+  const rows = await db
+    .select({
+      kind: generationSessions.kind,
+      shareable: generationSessions.shareable,
+      plan: generationSessions.plan,
+    })
+    .from(generationSessions)
+    .where(and(eq(generationSessions.artifactId, artifactId), eq(generationSessions.tabId, tabId)))
+    .limit(1)
+    .catch(() => [] as GenerationShareableRow[]);
+  return Array.isArray(rows) ? (rows[0] as GenerationShareableRow | undefined) : undefined;
+}

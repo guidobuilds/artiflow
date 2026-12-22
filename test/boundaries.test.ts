@@ -286,18 +286,13 @@ test("check-boundaries rejects SQL in a route and allows the schema constants", 
 });
 
 const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {
-  "routes-as-library": [
-    "apps/api/src/mcp/artifact-tools.ts -> apps/api/src/routes/assets.ts",
-    "scripts/generate-openapi.ts -> apps/api/src/routes/v1/openapi.ts",
-  ],
+  "routes-as-library": ["scripts/generate-openapi.ts -> apps/api/src/routes/v1/openapi.ts"],
   "sql-in-routes": [
     "apps/api/src/routes/admin.ts -> sql",
-    "apps/api/src/routes/assets.ts -> sql",
     "apps/api/src/routes/generation-live.ts -> sql",
     "apps/api/src/routes/generation-reader-scene.ts -> sql",
     "apps/api/src/routes/library.ts -> sql",
     "apps/api/src/routes/sharing.ts -> sql",
-    "apps/api/src/routes/v1/bytes.ts -> sql",
   ],
 };
 
