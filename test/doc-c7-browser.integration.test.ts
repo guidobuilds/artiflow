@@ -200,7 +200,7 @@ const startHarness = async (): Promise<Harness> => {
       reauthorizeMs: 60_000,
     });
     vite = spawn(
-      process.execPath,
+      "node",
       [
         `${ROOT}node_modules/vite/bin/vite.js`,
         "--bypass-lock",

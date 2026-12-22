@@ -135,7 +135,7 @@ async function earnToken(cookie: string, scope: string, resource: string): Promi
     code_challenge_method: "S256",
   });
   const authorized = await adminRequest(target(), `/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie },
+    headers: { "sec-fetch-mode": "cors", cookie },
     redirect: "manual",
   });
   if (authorized.status !== 200)

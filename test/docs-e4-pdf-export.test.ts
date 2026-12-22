@@ -199,7 +199,7 @@ const startPrintService = async (): Promise<PrintService> => {
     LANG: process.env.LANG,
     ARTIFLOW_PRINT_SOCKET: socketPath,
   };
-  const child: ChildProcess = spawn(process.execPath, ["apps/api/src/adapters/print/service.ts"], {
+  const child: ChildProcess = spawn("node", ["apps/api/src/adapters/print/service.ts"], {
     cwd: process.cwd(),
     env,
     stdio: ["ignore", "pipe", "pipe"],

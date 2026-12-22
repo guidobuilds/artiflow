@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { stripTypeScriptTypes } from "node:module";
+import { stripTypes } from "./helpers/strip-types.ts";
 import { afterEach, test } from "node:test";
 
 import {
@@ -88,7 +88,7 @@ const historyModule = async () => {
   const at = page.indexOf("export const HISTORY_LIMIT");
   const to = page.indexOf("\ntype TextEdit", at);
   assert.ok(at >= 0 && to > at, "the canvas screen still carries its history region");
-  const code = stripTypeScriptTypes(page.slice(at, to), { mode: "strip" });
+  const code = stripTypes(page.slice(at, to));
   const url = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
   return (await import(url)) as {
     commitHistory: (undo: Scene[], redo: Scene[], before: Scene) => { undo: Scene[]; redo: Scene[] };

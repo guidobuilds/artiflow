@@ -153,7 +153,7 @@ const earnToken = async (input: {
     code_challenge_method: "S256",
   });
   const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie: input.cookie },
+    headers: { "sec-fetch-mode": "cors", cookie: input.cookie },
     redirect: "manual",
   });
   if (authorized.status !== 200) throw new Error(`authorize failed: HTTP ${authorized.status}`);
@@ -453,7 +453,7 @@ const startHarness = async (): Promise<Harness> => {
     });
     const viteBin = `${ROOT}node_modules/vite/bin/vite.js`;
     vite = spawn(
-      process.execPath,
+      "node",
       [
         viteBin,
         "--config",

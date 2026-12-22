@@ -147,7 +147,10 @@ async function earnToken(cookie: string, scope = "artifacts:read", audience = re
     code_challenge: pkce.challenge,
     code_challenge_method: "S256",
   });
-  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, { headers: { cookie }, redirect: "manual" });
+  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
+    headers: { "sec-fetch-mode": "cors", cookie },
+    redirect: "manual",
+  });
   assert.equal(authorized.status, 200);
   const { url } = (await authorized.json()) as { url: string };
   assert.ok(url.startsWith("/consent?"));

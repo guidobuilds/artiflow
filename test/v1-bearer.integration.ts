@@ -128,7 +128,10 @@ async function earnToken(cookie: string, scope: string, withResource: string): P
     code_challenge: pkce.challenge,
     code_challenge_method: "S256",
   });
-  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, { headers: { cookie }, redirect: "manual" });
+  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
+    headers: { "sec-fetch-mode": "cors", cookie },
+    redirect: "manual",
+  });
   if (authorized.status !== 200)
     throw new Error(`authorize failed: HTTP ${authorized.status} — ${await authorized.text()}`);
   const { url } = (await authorized.json()) as { url: string };
@@ -858,7 +861,7 @@ test("an MCP-only client registration stays unlinked from the API resource (opt-
     code_challenge_method: "S256",
   });
   const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie: owner.cookie },
+    headers: { "sec-fetch-mode": "cors", cookie: owner.cookie },
     redirect: "manual",
   });
   const location = authorized.headers.get("location") ?? (await authorized.text());

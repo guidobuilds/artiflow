@@ -74,11 +74,12 @@
     "prebuild": "node scripts/preflight.mjs",
     "typecheck": "tsc -p tsconfig.api.json --noEmit && tsc -p tsconfig.dom-tests.json --noEmit && bun run --filter '@artiflow/dashboard' typecheck && bun run --filter 'artiflow-opencode-plugin' typecheck",
     "pretypecheck": "node scripts/preflight.mjs",
-    "test": "node --test test/*.test.ts",
-    "pretest": "node scripts/preflight.mjs",
+    "test": "bun test --parallel --timeout 60000 ./test/*.test.ts",
+    "pretest": "node scripts/preflight.mjs --bun-tests",
+    "pretest:integration": "node scripts/preflight.mjs --bun-tests",
     "test:integration": "node --env-file=test/integration-config.example scripts/run-integration.mjs",
-    "test:auth": "node --env-file=.env.local --test test/auth-http.integration.ts",
-    "test:oauth": "node --env-file=.env.local --test test/oauth-http.integration.ts"
+    "test:auth": "NODE_ENV=development bun --env-file=.env.local test --timeout 60000 ./test/auth-http.integration.ts",
+    "test:oauth": "NODE_ENV=development bun --env-file=.env.local test --timeout 60000 ./test/oauth-http.integration.ts"
   },
   "dependencies": {
     "@artiflow/contracts": "*",
