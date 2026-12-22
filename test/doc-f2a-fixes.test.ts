@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { getSchema } from "@tiptap/core";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
-import { docEditorExtensions } from "../apps/dashboard/src/document/doc-extensions.ts";
-import { insertIndexAfter, stateNodeIds } from "../apps/dashboard/src/document/doc-actions.ts";
+import { docEditorExtensions } from "../apps/dashboard/src/doc/doc-extensions.ts";
+import { insertIndexAfter, stateNodeIds } from "../apps/dashboard/src/doc/doc-actions.ts";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -87,9 +87,9 @@ test("inserting an index adds an editable paragraph below and focuses it", () =>
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("editor locks index blocks, keeps the mobile panel closed and warns when leaving unsaved preparation errors", () => {
-  const extensions = read("../apps/dashboard/src/document/doc-extensions.ts");
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const ui = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
+  const extensions = read("../apps/dashboard/src/doc/doc-extensions.ts");
+  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const ui = read("../apps/dashboard/src/doc/doc-editor-ui.tsx");
   const css = read("../apps/dashboard/src/styles/globals.css");
   assert.match(extensions, /filterTransaction/);
   assert.match(extensions, /selectionTouchesIndex/);
@@ -97,7 +97,7 @@ test("editor locks index blocks, keeps the mobile panel closed and warns when le
   assert.match(page, /onBeforeUnload/);
   assert.match(page, /event\.preventDefault\(\)/);
   assert.match(page, /outlineOpenByDefault\(typeof window === "undefined" \? 1440 : window\.innerWidth\)/);
-  assert.match(read("../apps/dashboard/src/document/doc-side-panel.tsx"), /viewportWidth >= 1280/);
+  assert.match(read("../apps/dashboard/src/doc/doc-side-panel.tsx"), /viewportWidth >= 1280/);
   assert.match(ui, /max-width: 900px/);
   assert.match(ui, /label={`Menu: \$\{title\}`}/);
   assert.match(ui, /narrow && compactMenu !== undefined/);

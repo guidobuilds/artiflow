@@ -1,4 +1,4 @@
-import { presenceColor } from "../collab.ts";
+import { presenceColor } from "./collab.ts";
 import {
   agentTargetOf,
   generationPhaseLabel,

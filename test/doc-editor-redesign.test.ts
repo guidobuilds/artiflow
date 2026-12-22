@@ -4,16 +4,16 @@ import { test } from "node:test";
 
 import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc/doc-navigation.ts";
 import { validateDocState, type DocState } from "../packages/domain/src/doc/doc.ts";
-import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/document/doc-actions.ts";
+import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/doc/doc-actions.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const UI = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
-const PAGE = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-const CHROME = read("../apps/dashboard/src/document/doc-side-panel.tsx");
+const UI = read("../apps/dashboard/src/doc/doc-editor-ui.tsx");
+const PAGE = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+const CHROME = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
 const CSS = read("../apps/dashboard/src/styles/globals.css");
-const EXT = read("../apps/dashboard/src/document/doc-extensions.ts");
-const SUGGESTIONS = read("../apps/dashboard/src/document/doc-suggestions.tsx");
-const EDITOR_PAGE = read("../apps/dashboard/src/EditorPage.tsx");
+const EXT = read("../apps/dashboard/src/doc/doc-extensions.ts");
+const SUGGESTIONS = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
+const EDITOR_PAGE = read("../apps/dashboard/src/doc/EditorPage.tsx");
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -225,14 +225,14 @@ test("the insert menu groups blocks with search and offers the table of contents
   assert.match(UI, /INSERT_GROUPS/);
   assert.match(UI, /aria-label=\{group\.label\}/);
   assert.match(UI, /label="Insert"/);
-  const controls = read("../apps/dashboard/src/document/doc-controls.ts");
+  const controls = read("../apps/dashboard/src/doc/doc-controls.ts");
   assert.match(controls, /label: "Table of contents", icon: "list", hint: "Every heading in the document"/);
   assert.match(controls, /id: "reference", label: "Reference to section"/);
   assert.match(controls, /label: "Basic"/);
   assert.match(controls, /label: "Document"/);
   assert.match(controls, /label: "Media and data"/);
   assert.match(controls, /label: "Inline"/);
-  const actions = read("../apps/dashboard/src/document/doc-actions.ts");
+  const actions = read("../apps/dashboard/src/doc/doc-actions.ts");
   assert.match(
     actions,
     /DOC_INDEX_DEFAULT_CONFIG: DocIndexConfig = \{\s*levels: \[1, 2, 3, 4, 5, 6\],\s*scope: "document",\s*\}/,
@@ -393,8 +393,8 @@ test("header orders people, comments, suggestions, history, publish and share li
 });
 
 test("comments and suggestions use icon buttons with counters and keep their accessible names", () => {
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
-  const suggestions = read("../apps/dashboard/src/document/doc-suggestions.tsx");
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
+  const suggestions = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
   assert.match(comments, /label=\{visible \? "Hide comments" : "Show comments"\}/);
   assert.match(comments, /icon="chat"/);
   assert.match(comments, /text=\{openCount > 0 \? String\(openCount\) : undefined\}/);
@@ -407,7 +407,7 @@ test("comments and suggestions use icon buttons with counters and keep their acc
 });
 
 test("presence renders as header avatars plus a floating agent pill without pushing content", () => {
-  const presence = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
+  const presence = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
   assert.equal(presence.includes('className="doc-presence-bar"'), false);
   assert.match(presence, /className="doc-presence-layer"/);
   assert.match(
@@ -460,7 +460,7 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
   assert.match(PAGE, /renderDocPlainText\(localStateRef\.current, \{ tabId \}\)/);
   assert.match(PAGE, /Your edit permission changed\. What you had not saved is kept on this device\./);
   assert.match(PAGE, /Copy my changes/);
-  const image = read("../apps/dashboard/src/document/doc-image-ui.tsx");
+  const image = read("../apps/dashboard/src/doc/doc-image-ui.tsx");
   assert.match(image, /className="doc-image-bar"/);
   assert.match(image, /aria-label="Image alignment"/);
   assert.match(image, /aria-label=\{`Align image \$\{alignment\}`\}/);
@@ -471,7 +471,7 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
   assert.match(PAGE, /onAlign=\{\(alignment\) => applyAlignment\(alignment\)\}/);
   assert.match(PAGE, /placeholder="Paste or type a URL"/);
   assert.match(PAGE, /Enter a full URL, such as https:\/\/example\.com\./);
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   assert.match(comments, /placeholder="Reply or @mention"/);
   assert.match(comments, /Select text and choose Comment to start a thread\./);
   assert.match(comments, /Select something to comment on\./);
@@ -509,7 +509,7 @@ test("the mobile title menu does not repeat comments and suggestions controls", 
   assert.equal(PAGE.includes("compactMenu={"), false);
   assert.match(UI, /narrow && compactMenu !== undefined/);
   assert.match(PAGE, /<DocComments[\s\S]*<DocSuggestions/);
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   assert.match(comments, /label=\{visible \? "Hide comments" : "Show comments"\}/);
 });
 
@@ -527,7 +527,7 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
     /Add tabs to this link\? Adding \{widenConfirm\.added\.map\(tabNameOf\)\.join\(", "\)\} grants access to/,
   );
   assert.match(share, /Sharing could not be loaded\. \{shares\.detail\}/);
-  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.match(history, /Use at most 120 characters\./);
   assert.match(UI, /The PDF could not be created\. Retry/);
 });
@@ -571,7 +571,7 @@ test("the outline follows the live width threshold unless the reader chose expli
 });
 
 test("the mobile agent pill reserves its own strip instead of covering the document", () => {
-  const presence = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
+  const presence = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
   assert.match(presence, /onVisibleChange\?\.\(pillVisible\)/);
   assert.match(presence, /onVisibleChange\?\.\(false\)/);
   assert.match(PAGE, /const \[agentPillVisible, setAgentPillVisible\] = useState\(false\)/);
@@ -597,16 +597,16 @@ test("notices and block errors stay friendly and the remaining inventory copy is
   assert.match(PAGE, /unknown_column: "The formula references an unknown column\."/);
   assert.match(PAGE, /selection_missing: "Select another cell first\."/);
   assert.match(PAGE, /return messages\[reason\] \?\? "The change could not be applied\.";/);
-  const image = read("../apps/dashboard/src/document/doc-image-ui.tsx");
+  const image = read("../apps/dashboard/src/doc/doc-image-ui.tsx");
   assert.equal(image.includes("Image upload failed (${"), false);
   assert.equal(image.includes("could not be saved (${"), false);
   assert.match(image, /That image could not be used\. Try PNG, JPEG, WebP or GIF\./);
-  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.equal(history.includes("Could not restore that version (${code})"), false);
   assert.match(history, /return "Could not restore that version\.";/);
   const share = read("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /Only people you invite can open it\./);
-  const specialized = read("../apps/dashboard/src/document/doc-specialized-ui.ts");
+  const specialized = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
   assert.equal(specialized.includes("Math error (${"), false);
   assert.match(specialized, /This formula is not complete\./);
   assert.match(specialized, /This diagram has an error on line \$\{rendered\.error\.line\}\./);

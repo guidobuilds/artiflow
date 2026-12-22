@@ -94,7 +94,7 @@ admin screens. It talks to the API over `fetch` and keeps server state in TanSta
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shells      | `apps/dashboard/src/components/app/app-shell.tsx`                                                                           | The library navigation, account menu and responsive frame used by the signed-in screens.                                                    |
 | Router      | `apps/dashboard/src/router.tsx`                                                                                             | Routes `/`, `/library`, `/edit/$artifactId`, `/canvas/$artifactId`, `/deck/$artifactId`, `/view/$artifactId` and the account/admin screens. |
-| Editor      | `apps/dashboard/src/EditorPage.tsx`, `apps/dashboard/src/document/`                                                         | Docs editor: structured blocks, tables, review modes, floating outline and docks, table of contents settings, history and comments.         |
+| Editor      | `apps/dashboard/src/doc/EditorPage.tsx`, `apps/dashboard/src/doc/`                                                          | Docs editor: structured blocks, tables, review modes, floating outline and docks, table of contents settings, history and comments.         |
 | Canvas      | `apps/dashboard/src/canvas/`                                                                                                | Scene canvas, artboard previews, interior edits, autosave, reconnect handling and design system panel.                                      |
 | Deck        | `apps/dashboard/src/deck/DeckPage.tsx`                                                                                      | Read-only slide presentation from the published scene.                                                                                      |
 | HTML view   | `apps/dashboard/src/html/HtmlViewPage.tsx`                                                                                  | Sandboxed `srcdoc` frame, comments bridge, Play mode and revision chrome.                                                                   |
@@ -259,7 +259,7 @@ skills:build` writes the OpenCode copies under `plugins/opencode/skills/`; `bun 
 Put a new file in the folder of the concept it belongs to, not next to the file that happens to call it.
 
 - **Dashboard:** the folder of its surface, such as `apps/dashboard/src/canvas/`,
-  `apps/dashboard/src/document/` or `apps/dashboard/src/html/`. Do not add files to the root of
+  `apps/dashboard/src/doc/` or `apps/dashboard/src/html/`. Do not add files to the root of
   `apps/dashboard/src/`.
 - **API:** HTTP translation in `apps/api/src/routes/`, the operation in `apps/api/src/application/`, and
   queries or drivers in `apps/api/src/adapters/`.

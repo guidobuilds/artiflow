@@ -1,6 +1,6 @@
 import type { ArtifactPhase } from "@artiflow/domain/artifact-controls";
 
-import { editorSearch, type EditorSearchParams } from "../../route-search.ts";
+import { editorSearch, type EditorSearchParams } from "../route-search.ts";
 
 export const documentEditorPhase = (input: { loading: boolean; pinned: boolean; empty: boolean }): ArtifactPhase =>
   input.loading ? "loading" : input.pinned ? "old-version" : input.empty ? "empty" : "ready";

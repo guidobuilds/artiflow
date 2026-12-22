@@ -24,7 +24,7 @@ import {
   safeImageSourceUrl,
   setTextAlignment,
   updateImageBlock,
-} from "../apps/dashboard/src/document/doc-image-actions.ts";
+} from "../apps/dashboard/src/doc/doc-image-actions.ts";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const SHA_A = "a".repeat(64);

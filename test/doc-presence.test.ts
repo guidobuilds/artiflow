@@ -7,7 +7,7 @@ import {
   docPeoplePresenceOf,
   docPresenceScrollTopOf,
   docPresenceTargetId,
-} from "../apps/dashboard/src/document/doc-presence.ts";
+} from "../apps/dashboard/src/doc/doc-presence.ts";
 
 const snapshotOf = (
   input: {

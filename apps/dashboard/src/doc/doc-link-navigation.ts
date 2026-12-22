@@ -1,4 +1,4 @@
-import { documentLinkNavigation } from "../components/editor/document-link-navigation.ts";
+import { documentLinkNavigation } from "./document-link-navigation.ts";
 import { classifyDocumentHref, normalizePastedHref } from "@artiflow/domain/document-links";
 
 export const DOC_LINK_TARGET = "_blank";

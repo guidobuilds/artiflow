@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const PANEL = "../apps/dashboard/src/document/doc-suggestions.tsx";
-const PAGE = "../apps/dashboard/src/document/doc-editor-page.tsx";
+const PANEL = "../apps/dashboard/src/doc/doc-suggestions.tsx";
+const PAGE = "../apps/dashboard/src/doc/doc-editor-page.tsx";
 
 test("Docs editor mounts the isolated suggestions panel with minimal editor-page wiring", () => {
   const page = read(PAGE);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { validateDocState } from "@artiflow/domain/doc";
 import { displayName } from "@artiflow/plugin-core/associations";
-import { tableCopyText } from "../apps/dashboard/src/document/doc-table-actions.ts";
+import { tableCopyText } from "../apps/dashboard/src/doc/doc-table-actions.ts";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 

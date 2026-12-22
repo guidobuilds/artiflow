@@ -35,7 +35,7 @@ type FallbackProps = {
 
 let fallback: ComponentType<FallbackProps>;
 try {
-  const module = await server.ssrLoadModule("/src/EditorPage.tsx");
+  const module = await server.ssrLoadModule("/src/doc/EditorPage.tsx");
   fallback = module.EditorFallback as ComponentType<FallbackProps>;
 } catch (error) {
   await server.close();

@@ -7,16 +7,16 @@ import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
 import { ArtifactTopBar } from "@/components/chrome/artifact-top-bar.tsx";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { TextLink } from "@/components/ui/text-link.tsx";
-import { DocumentLoadingColumn } from "@/components/editor/document-states.tsx";
+import { DocumentLoadingColumn } from "@/doc/document-states.tsx";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
-import { artifactRoleOf, getArtifactDetail, getDocument, getDocumentAtRevision, isDocDocument } from "./editor-api.ts";
-import { DocEditorPage } from "./document/doc-editor-page.tsx";
-import { editorSearch } from "./route-search.ts";
-import { documentStatus } from "./artifact-status.ts";
-import { readingNavigation } from "./components/editor/document-reading.ts";
-import { queryKeys } from "./query/keys.ts";
-import { useLastGood } from "./query/use-last-good.ts";
-import { DEFAULT_TAB_ID } from "./viewer-tabs.ts";
+import { artifactRoleOf, getArtifactDetail, getDocument, getDocumentAtRevision, isDocDocument } from "../editor-api.ts";
+import { DocEditorPage } from "./doc-editor-page.tsx";
+import { editorSearch } from "../route-search.ts";
+import { documentStatus } from "../artifact-status.ts";
+import { readingNavigation } from "./document-reading.ts";
+import { queryKeys } from "../query/keys.ts";
+import { useLastGood } from "../query/use-last-good.ts";
+import { DEFAULT_TAB_ID } from "../viewer-tabs.ts";
 
 const REVISION_NOT_FOUND_CODE = "revision_not_found";
 

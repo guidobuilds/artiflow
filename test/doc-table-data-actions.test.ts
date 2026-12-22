@@ -18,7 +18,7 @@ import {
   applyTablePaste,
   findDocTable,
   tablePasteNotice,
-} from "../apps/dashboard/src/document/doc-table-data-actions.ts";
+} from "../apps/dashboard/src/doc/doc-table-data-actions.ts";
 
 let counter = 0;
 const id = (): string => `n_${(++counter).toString(16).padStart(32, "0")}`;

@@ -46,7 +46,7 @@ import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact } from "../artifact-api.ts";
 import { queryKeys } from "@/query/keys.ts";
-import { createDocSyncClient, type DocSyncClient } from "../doc-sync-client.ts";
+import { createDocSyncClient, type DocSyncClient } from "./doc-sync-client.ts";
 import { getArtifactDetail, getDocument, isDocDocument, type Document } from "../editor-api.ts";
 import { listTabs } from "../tabs-api.ts";
 import { editorTabSearch } from "../route-search.ts";
@@ -104,7 +104,7 @@ import {
   DOC_SUGGESTION_MARKS_KEY,
   type DocSuggestionMarkEntry,
 } from "./doc-suggestion-marks.ts";
-import { followDocumentLink } from "../components/editor/link-navigation.ts";
+import { followDocumentLink } from "./link-navigation.ts";
 import {
   blockPlainText,
   createDocNodeMint,

@@ -20,7 +20,7 @@ import {
   docAnnouncementView,
   type DocAnnouncementTarget,
   type DocEditAnnouncement,
-} from "../apps/dashboard/src/document/doc-announcement.ts";
+} from "../apps/dashboard/src/doc/doc-announcement.ts";
 
 const nodeIdAttribute = { default: null };
 const Doc = Node.create({
@@ -216,12 +216,9 @@ test("reduced motion disables the announcement cursor and blink animations", () 
 });
 
 test("the structured editor wires announcements to tab-scoped presence, permissions and the structured block id", () => {
-  const page = readFileSync(new URL("../apps/dashboard/src/document/doc-editor-page.tsx", import.meta.url), "utf8");
-  const presence = readFileSync(new URL("../apps/dashboard/src/document/doc-presence-ui.tsx", import.meta.url), "utf8");
-  const announcement = readFileSync(
-    new URL("../apps/dashboard/src/document/doc-announcement.ts", import.meta.url),
-    "utf8",
-  );
+  const page = readFileSync(new URL("../apps/dashboard/src/doc/doc-editor-page.tsx", import.meta.url), "utf8");
+  const presence = readFileSync(new URL("../apps/dashboard/src/doc/doc-presence-ui.tsx", import.meta.url), "utf8");
+  const announcement = readFileSync(new URL("../apps/dashboard/src/doc/doc-announcement.ts", import.meta.url), "utf8");
   assert.match(page, /useActiveAnnouncement\(liveSnapshot, "doc", tabId\)/);
   assert.match(
     page,

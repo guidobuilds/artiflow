@@ -150,7 +150,7 @@ test("the shell and the screens no longer redirect on their own", () => {
   const library = read(`${SRC}/library/LibraryPage.tsx`);
   assert.doesNotMatch(library, /window\.location\.replace/);
   assert.doesNotMatch(library, /redirecting/);
-  for (const page of ["EditorPage.tsx", "canvas/CanvasEditorPage.tsx"]) {
+  for (const page of ["doc/EditorPage.tsx", "canvas/CanvasEditorPage.tsx"]) {
     assert.doesNotMatch(read(`${SRC}/${page}`), /window\.location\.replace/, page);
   }
 });

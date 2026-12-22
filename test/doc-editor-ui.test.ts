@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const PAGE = "../apps/dashboard/src/document/doc-editor-page.tsx";
-const UI = "../apps/dashboard/src/document/doc-editor-ui.tsx";
+const PAGE = "../apps/dashboard/src/doc/doc-editor-page.tsx";
+const UI = "../apps/dashboard/src/doc/doc-editor-ui.tsx";
 const CSS = "../apps/dashboard/src/styles/globals.css";
 
 test("Doc header edits the artifact title, shares and focuses new documents", () => {
