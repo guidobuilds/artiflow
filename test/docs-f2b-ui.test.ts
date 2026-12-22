@@ -120,7 +120,7 @@ test("a recipient page renders the Download menu only when the delivery allows d
 });
 
 test("the Docs editor offers Publish and the share dialog wires named versions and snapshots", () => {
-  const header = source("../apps/dashboard/src/doc/doc-editor-ui.tsx");
+  const header = source("../apps/dashboard/src/doc/doc-header.tsx");
   const page = source("../apps/dashboard/src/doc/doc-editor-page.tsx");
   const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(header, /label="Publish"/);

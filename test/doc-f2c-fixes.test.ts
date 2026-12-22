@@ -314,7 +314,7 @@ test("Escape closes the floating outline, find box and history, returning focus 
 
 test("mentions open a people search and slash works mid-sentence", () => {
   const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
-  const ui = read("../apps/dashboard/src/doc/doc-editor-ui.tsx");
+  const mention = read("../apps/dashboard/src/doc/doc-mention-menu.tsx");
   assert.match(page, /listCommentParticipants\(artifactId\)/);
   assert.match(page, /aria-label="Mention people"|DocMentionMenu/);
   assert.match(page, /callbacksRef\.current\.openMention/);
@@ -325,8 +325,8 @@ test("mentions open a people search and slash works mid-sentence", () => {
     false,
   );
   assert.match(page, /!\/\\s\$\/\.test\(textBefore\)/);
-  assert.match(ui, /aria-label="Mention people"/);
-  assert.match(ui, /No people match/);
+  assert.match(mention, /aria-label="Mention people"/);
+  assert.match(mention, /No people match/);
   assert.match(page, /insertMentionPerson/);
 });
 
@@ -373,11 +373,11 @@ test("suggesting mode proposes text and paragraph edits instead of changing the 
   );
 
   const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
-  const ui = read("../apps/dashboard/src/doc/doc-editor-ui.tsx");
+  const mode = read("../apps/dashboard/src/doc/doc-mode-selector.tsx");
   const panel = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
-  assert.match(ui, /Edits become suggestions/);
-  assert.match(ui, /Edit document directly/);
-  assert.match(ui, /Read or print final document/);
+  assert.match(mode, /Edits become suggestions/);
+  assert.match(mode, /Edit document directly/);
+  assert.match(mode, /Read or print final document/);
   assert.match(page, /<DocModeSelector/);
   assert.match(page, /const canSuggest =/);
   assert.match(page, /const suggestEditableNow =/);
