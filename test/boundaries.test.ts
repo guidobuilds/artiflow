@@ -287,7 +287,7 @@ test("check-boundaries rejects SQL in a route and allows the schema constants", 
 
 const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {
   "routes-as-library": ["scripts/generate-openapi.ts -> apps/api/src/routes/v1/openapi.ts"],
-  "sql-in-routes": ["apps/api/src/routes/admin.ts -> sql", "apps/api/src/routes/library.ts -> sql"],
+  "sql-in-routes": [],
 };
 
 test("the boundary exception list only shrinks", async () => {
