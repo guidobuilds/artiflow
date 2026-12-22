@@ -17,6 +17,7 @@ import {
   docImageAssetOf,
   docImageRegionAnchor,
 } from "../apps/dashboard/src/doc/doc-comment-anchors.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -294,7 +295,7 @@ test("comment client parses doc anchors, thread metadata and sends extended muta
 });
 
 test("the doc editor mounts the isolated comments module with the expected user controls", () => {
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   const component = read("../apps/dashboard/src/doc/doc-comments.tsx");
   const anchors = read("../apps/dashboard/src/doc/doc-comment-anchors.ts");
   const picker = read("../apps/dashboard/src/doc/doc-image-region.tsx");

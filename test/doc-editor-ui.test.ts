@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const PAGE = "../apps/dashboard/src/doc/doc-editor-page.tsx";
 const HEADER = "../apps/dashboard/src/doc/doc-header.tsx";
 const VIEWPORT = "../apps/dashboard/src/doc/doc-viewport-hooks.ts";
 const CSS = "../apps/dashboard/src/styles/globals.css";
 
 test("Doc header edits the artifact title, shares and focuses new documents", () => {
   const header = read(HEADER);
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(header, /aria-label="Document title"/);
   assert.match(header, /renameArtifact\(artifactId, next\)/);
   assert.match(header, /<ShareWindow/);
@@ -38,7 +38,7 @@ test("Doc header edits the artifact title, shares and focuses new documents", ()
 });
 
 test("reading mode hides editing chrome and exposes a readonly document", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(page, /\{readOnlyView \? null : \(/);
   assert.match(page, /\{!readOnlyView && gutterTop !== null && gutterBlockId !== null \? \(/);
   assert.match(page, /editorAriaAttributes\(readOnlyView\)/);
@@ -46,7 +46,7 @@ test("reading mode hides editing chrome and exposes a readonly document", () => 
 });
 
 test("cursor and hover are separate and multiselect stays visible and dismissible", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(
     page,
     /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,
@@ -59,7 +59,7 @@ test("cursor and hover are separate and multiselect stays visible and dismissibl
 });
 
 test("slash menu filters and navigates with the keyboard, replacing the empty paragraph", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(page, /filterSlashItems\(current\.query\)/);
   assert.match(page, /event\.key === "ArrowDown" \|\| event\.key === "ArrowUp"/);
   assert.match(page, /event\.key === "Enter"/);
@@ -70,7 +70,7 @@ test("slash menu filters and navigates with the keyboard, replacing the empty pa
 });
 
 test("gutter drags move blocks with a drop indicator and opens actions on release", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(page, /applyDocNodeIds\(updated, next\)/);
   assert.match(page, /onHandlePointerDown/);
   assert.match(page, /onHandlePointerMove/);
@@ -82,7 +82,7 @@ test("gutter drags move blocks with a drop indicator and opens actions on releas
 });
 
 test("local undo history survives remote state and groups edits", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   const eventStart = page.indexOf('if (event.type === "state")');
   assert.ok(eventStart >= 0);
   const eventEnd = page.indexOf('if (event.type === "ack")', eventStart);
@@ -122,7 +122,7 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   assert.match(header, /doc-title-menu/);
   assert.match(header, /compactMenu/);
   assert.match(viewport, /useTouchInput/);
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(
     page,
     /const gutterBlockId = hoverBlockId \?\? activeBlockId \?\? \(touchInput \? firstBlockId : null\);/,

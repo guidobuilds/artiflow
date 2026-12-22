@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { groupSuggestedOperations, suggestOperationsBetween } from "../apps/dashboard/src/doc/doc-suggest-edits.ts";
-
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 test("suggesting keeps the proposal visible across pauses and groups the full text per block", () => {
   const base = {
@@ -61,7 +59,7 @@ test("suggesting keeps the proposal visible across pauses and groups the full te
     "the proposal keeps the whole sentence instead of splitting after the pause",
   );
 
-  const page = read("../apps/dashboard/src/doc/doc-editor-page.tsx");
+  const page = docEditorSource();
   assert.match(page, /activeSuggestionsRef/);
   assert.match(page, /withdrawActiveSuggestion/);
   assert.match(page, /groupSuggestedOperations\(ops\)/);
