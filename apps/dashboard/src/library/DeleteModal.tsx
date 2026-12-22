@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { DELETE_LABEL, deleteArtifact, pressDelete, type DeleteConfirm } from "./auth-client.ts";
+import { DELETE_LABEL, deleteArtifact, pressDelete, type DeleteConfirm } from "../auth-client.ts";
 import { labelFor } from "@artiflow/domain/kinds";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";

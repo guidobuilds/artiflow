@@ -33,7 +33,7 @@ test("the type filter is part of the library route, so a filtered view survives 
 });
 
 test("the library reads its type from the route and keeps each type's registry label", () => {
-  const page = source(`${SRC}/LibraryPage.tsx`);
+  const page = source(`${SRC}/library/LibraryPage.tsx`);
   assert.match(page, /kind = "all",/);
   assert.match(page, /type LibraryKindFilter/);
   assert.match(page, /LIBRARY_KINDS\.map\(/);
@@ -103,7 +103,7 @@ test("a row shared with the reader offers no owner action and no editor", () => 
 });
 
 test("the library menu decides share, delete and the owner note from that access, not from a raw owner check", () => {
-  const page = source(`${SRC}/LibraryPage.tsx`);
+  const page = source(`${SRC}/library/LibraryPage.tsx`);
   assert.match(page, /const access = libraryRowAccess\(\{ kind: artifact\.kind, owner \}\);/);
   assert.match(page, /!access\.canShare \|\| !access\.canDelete \?/);
   assert.match(page, /Shared by \{access\.ownerLabel\}/);
@@ -135,11 +135,14 @@ test("creating from an example opens the canvas for a Design and the viewer for 
   assert.equal(ownArtifactOpenHref("canvas", DESIGN), `/canvas/${DESIGN}`);
   assert.equal(ownArtifactOpenHref("html", PAGE), `/view/${PAGE}`);
   assert.equal(ownArtifactOpenHref("doc", PAGE), `/edit/${PAGE}`);
-  const dialog = source(`${SRC}/ExampleDialog.tsx`);
+  const dialog = source(`${SRC}/library/ExampleDialog.tsx`);
   assert.match(dialog, /exampleCatalog\(\)/);
   assert.match(dialog, /createExampleArtifact\(chosen\)/);
   assert.match(dialog, /ownArtifactOpenHref\(result\.value\.kind, result\.value\.id\)/);
   assert.match(dialog, /role="radio"/);
   assert.match(dialog, /labelFor\(entry\.kind\)/);
-  assert.match(source(`${SRC}/LibraryPage.tsx`), /<ExampleDialog onClose=\{\(\) => setExampleOpen\(false\)\} \/>/);
+  assert.match(
+    source(`${SRC}/library/LibraryPage.tsx`),
+    /<ExampleDialog onClose=\{\(\) => setExampleOpen\(false\)\} \/>/,
+  );
 });

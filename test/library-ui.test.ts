@@ -72,7 +72,7 @@ test("authorization states remain perceivable without decorative status tags", (
 });
 
 test("ordinary authorization links use neutral underlined styling", () => {
-  for (const path of ["LibraryPage.tsx", "auth/LoginPage.tsx", "auth/ConsentPage.tsx"]) {
+  for (const path of ["library/LibraryPage.tsx", "auth/LoginPage.tsx", "auth/ConsentPage.tsx"]) {
     const links = source(`../apps/dashboard/src/${path}`).match(/<a\s[^>]*>/g) ?? [];
     for (const link of links) {
       assert.doesNotMatch(link, /accent/);
@@ -106,7 +106,7 @@ test("the public link copies when known and offers a selectable address when the
 });
 
 test("library and sign-in omit development copy while polling remains wired", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.doesNotMatch(library, /VIEWER_NOTE|REFRESH_NOTE|Refreshing…|>Refresh</);
   assert.match(library, /useQuery\(libraryOwnedQuery\)/);
   assert.match(library, /useQuery\(librarySharedQuery\)/);
@@ -126,7 +126,7 @@ test("authorization section labels use sentence case and preserve technical acro
   assert.match(source("../apps/dashboard/src/auth/LoginPage.tsx"), />\s*Sign in to continue\s*</);
   assert.match(source("../apps/dashboard/src/auth/ConsentPage.tsx"), />\s*It will be able to\s*</);
   assert.match(
-    source("../apps/dashboard/src/LibraryPage.tsx"),
+    source("../apps/dashboard/src/library/LibraryPage.tsx"),
     /label: labelFor\(/,
     "the page takes its kind labels from the registry instead of naming them itself",
   );
@@ -134,8 +134,8 @@ test("authorization section labels use sentence case and preserve technical acro
 });
 
 test("the delete dialog takes exactly the three fields it shows, and the library hands it those", () => {
-  const modal = source("../apps/dashboard/src/DeleteModal.tsx");
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const modal = source("../apps/dashboard/src/library/DeleteModal.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(modal, /artifact: \{ id: string; title: string; kind: string \}/, "three fields, no more");
   assert.equal(/sizeLabel|versionsLabel/.test(modal), false, "no count or size reaches the dialog");
   assert.match(modal, /labelFor\(artifact\.kind\)/, "the kind it is handed is the kind it shows");
@@ -273,7 +273,7 @@ test("return paths allow only internal paths without whitespace or backslashes",
 });
 
 test("only the consent screen still replaces the route when the request needs a session", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   const consent = source("../apps/dashboard/src/auth/ConsentPage.tsx");
   assert.match(
     consent,
@@ -385,8 +385,8 @@ test("the connect dialog offers every product in the canonical order with plugin
 });
 
 test("the library offers manual doc and design creation in the header and in the empty state", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
-  const menu = source("../apps/dashboard/src/components/new-artifact-menu.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
+  const menu = source("../apps/dashboard/src/library/new-artifact-menu.tsx");
   assert.equal(
     (library.match(/<NewArtifactMenu \/>/g) ?? []).length,
     2,
@@ -415,7 +415,7 @@ test("the library offers manual doc and design creation in the header and in the
 });
 
 test("the empty state leads with creation and no longer claims agents are the only source", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   const empty = library.slice(library.indexOf("empty-heading"));
   assert.match(empty, />\s*Nothing here yet\s*</);
   assert.match(
@@ -497,7 +497,7 @@ test("sidebar recent titles truncate inside the fixed column and keep the full t
 });
 
 test("closing the library share window returns focus to the row's More actions button", () => {
-  const page = source("../apps/dashboard/src/LibraryPage.tsx");
+  const page = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(page, /const actionButtons = useRef\(new Map<string, HTMLButtonElement>\(\)\);/);
   assert.match(page, /const shareReturnFocus = useRef<HTMLButtonElement>\(null\);/);
   assert.match(page, /shareReturnFocus\.current = actionButtons\.current\.get\(artifact\.id\) \?\? null;/);
@@ -509,7 +509,7 @@ test("closing the library share window returns focus to the row's More actions b
 });
 
 test("the sort control uses the shared Select in the quiet filter-bar style", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(library, /label="Sort artifacts"/);
   assert.match(library, /align="end"/);
   assert.match(library, /icon="sort"/);
@@ -526,7 +526,7 @@ test("the sort control uses the shared Select in the quiet filter-bar style", ()
 });
 
 test("the library clears its selection on any view change, including back and forward", () => {
-  const page = source("../apps/dashboard/src/LibraryPage.tsx");
+  const page = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(page, /const viewKey = `\$\{filter\}\|\$\{kind\}\|\$\{sort\}\|\$\{layout\}`;/);
   assert.match(page, /const \[previousViewKey, setPreviousViewKey\] = useState\(viewKey\);/);
   assert.match(
