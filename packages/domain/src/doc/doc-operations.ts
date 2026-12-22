@@ -32,6 +32,7 @@ import {
   applySplitTableCell,
 } from "./doc-operations-table.ts";
 import { formatInlineRange, rewriteInlineRange, splitInlineBlock } from "./doc-operations-text.ts";
+import { contentOf, isPlainObject, nodeIdOf } from "./doc-nodes.ts";
 import {
   OperationFailure,
   arePathsEqual,
@@ -39,14 +40,11 @@ import {
   cloneInsertableNode,
   cloneJson,
   collectSubtreeNodeIds,
-  contentOf,
   fail,
   indexStateNodes,
   isPathPrefix,
-  isPlainObject,
   isTextBlockNode,
   locateNode,
-  nodeIdOf,
   parentReferenceOf,
   pointerForNodeId,
   pointerOf,

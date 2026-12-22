@@ -1,13 +1,7 @@
 import { DOC_MARK_TYPES, type DocInlineNode, type DocMark, type DocTextNode } from "./doc.ts";
 import type { DocTextBlockNode } from "./doc-operations-types.ts";
-import {
-  cloneJson,
-  fail,
-  isPlainObject,
-  isTextBoundary,
-  isTextBlockNode,
-  textOfInlineContent,
-} from "./doc-operations-tree.ts";
+import { isPlainObject } from "./doc-nodes.ts";
+import { cloneJson, fail, isTextBoundary, isTextBlockNode, textOfInlineContent } from "./doc-operations-tree.ts";
 
 const projectionLengthOfChild = (child: DocInlineNode): number => {
   if (child.type === "text") return child.text.length;

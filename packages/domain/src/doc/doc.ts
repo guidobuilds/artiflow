@@ -18,6 +18,7 @@ import {
   parseDocFormula,
   type DocFormulaAst,
 } from "./doc-formula.ts";
+import { findNodeById } from "./doc-nodes.ts";
 
 export const DOC_FORMAT_VERSION = 2;
 export const DOC_KIND = "doc";
@@ -2030,30 +2031,6 @@ export function isDocNodeId(value: unknown): value is string {
   return typeof value === "string" && DOC_NODE_ID_PATTERN.test(value);
 }
 
-type AnyDocNode =
-  | DocDocument
-  | DocBlockNode
-  | DocInlineNode
-  | DocListItemNode
-  | DocTaskItemNode
-  | DocTableRowNode
-  | DocTableCellNode
-  | DocTableHeaderNode
-  | { type: "text"; text: string };
-
-const findNodeById = (node: AnyDocNode, nodeId: string): AnyDocNode | null => {
-  const attrs = (node as { attrs?: { nodeId?: unknown } }).attrs;
-  if (attrs !== undefined && attrs.nodeId === nodeId) return node;
-  const content = (node as { content?: unknown }).content;
-  if (Array.isArray(content)) {
-    for (const child of content) {
-      const found = findNodeById(child as AnyDocNode, nodeId);
-      if (found !== null) return found;
-    }
-  }
-  return null;
-};
-
 const guardError = (
   reason: DocErrorReason,
   pointer: string,
@@ -2074,7 +2051,7 @@ export function createDocSubtreeGuard(state: DocState, nodeId: string): DocGuard
   if (!assertNodeIdFormat(nodeId)) {
     return guardError("invalid_node_id", "/nodeId", { nodeId, expected: "n_ followed by 32 lowercase hex characters" });
   }
-  const found = findNodeById(state.doc, nodeId);
+  const found = findNodeById(state, nodeId)?.node ?? null;
   if (found === null) return guardError("node_not_found", "/doc", { nodeId });
   const digest = sha256Hex(canonicalJsonValue(found));
   return {

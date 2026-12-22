@@ -1,12 +1,7 @@
 import { DOC_NODE_ID_PATTERN, type DocState } from "../doc/doc.ts";
 import type { DocAnchor, DocAnchorTarget } from "../doc/doc-operations-types.ts";
-import {
-  isTextBoundary,
-  isTextBlockNode,
-  locateNode,
-  textOfNode,
-  type LocatedNode,
-} from "../doc/doc-operations-tree.ts";
+import { type LocatedNode } from "../doc/doc-nodes.ts";
+import { isTextBoundary, isTextBlockNode, locateNode, textOfNode } from "../doc/doc-operations-tree.ts";
 
 export const DOC_COMMENT_ANCHOR_KIND = "doc";
 export const DOC_COMMENT_QUOTE_LIMIT = 2000;

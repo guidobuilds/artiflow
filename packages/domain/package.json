@@ -77,7 +77,6 @@
     "./scene-delivery": "./src/scene/scene-delivery.ts",
     "./scene-handlers": "./src/scene/scene-handlers.ts",
     "./scene-link": "./src/scene/scene-link.ts",
-    "./scene-migration": "./src/scene-migration.ts",
     "./scene-operations": "./src/scene/scene-operations.ts",
     "./scene-overrides": "./src/scene/scene-overrides.ts",
     "./scene-pages": "./src/scene/scene-pages.ts",

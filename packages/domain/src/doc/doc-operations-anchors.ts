@@ -1,13 +1,7 @@
 import { canonicalJsonValue, DOC_NODE_ID_PATTERN, type DocState } from "./doc.ts";
 import type { DocAnchor, DocAnchorChange, DocAnchorMap, DocAnchorTarget } from "./doc-operations-types.ts";
-import {
-  fail,
-  findNodeById,
-  isPlainObject,
-  isTextBlockNode,
-  isTextBoundary,
-  textOfNode,
-} from "./doc-operations-tree.ts";
+import { findNodeById, isPlainObject } from "./doc-nodes.ts";
+import { fail, isTextBlockNode, isTextBoundary, textOfNode } from "./doc-operations-tree.ts";
 
 const cloneAnchor = (anchor: DocAnchor): DocAnchor => JSON.parse(JSON.stringify(anchor)) as DocAnchor;
 

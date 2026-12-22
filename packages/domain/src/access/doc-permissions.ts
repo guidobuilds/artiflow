@@ -1,16 +1,7 @@
 import { canonicalJsonValue, type DocState } from "../doc/doc.ts";
 import { applyDocDocumentBatch, applyDocOperations } from "../doc/doc-operations.ts";
-import {
-  collectSubtreeNodeIds,
-  contentOf,
-  findNodeByPath,
-  findNodeById,
-  indexStateNodes,
-  isPlainObject,
-  locateNode,
-  nodeIdOf,
-  type LocatedNode,
-} from "../doc/doc-operations-tree.ts";
+import { contentOf, findNodeById, isPlainObject, nodeIdOf, type LocatedNode } from "../doc/doc-nodes.ts";
+import { collectSubtreeNodeIds, findNodeByPath, indexStateNodes, locateNode } from "../doc/doc-operations-tree.ts";
 import type {
   DocDestination,
   DocDocumentOperation,

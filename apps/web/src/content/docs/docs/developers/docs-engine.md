@@ -24,7 +24,8 @@ in two browser tabs.
 
 ## The tree
 
-The tree code is in `packages/domain/src/`:
+The tree code is in `packages/domain/src/doc/`. The reading view and the exports, `doc-render.ts`,
+`doc-export.ts` and `doc-specialized.ts`, are in `packages/domain/src/render/`:
 
 | File                                                                                                                           | Owns                                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |

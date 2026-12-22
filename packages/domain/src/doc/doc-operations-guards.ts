@@ -1,6 +1,7 @@
 import { verifyDocSubtreeGuard, type DocState } from "./doc.ts";
 import type { DocGuard, DocOperationErrorReason } from "./doc-operations-types.ts";
-import { assertNodeId, fail, findNodeByPath, isPlainObject, nodeIdOf } from "./doc-operations-tree.ts";
+import { isPlainObject, nodeIdOf } from "./doc-nodes.ts";
+import { assertNodeId, fail, findNodeByPath } from "./doc-operations-tree.ts";
 
 const verifyGuardObject = (state: DocState, guard: unknown, pointer: string, guardIndex: number): void => {
   const verified = verifyDocSubtreeGuard(state, guard);

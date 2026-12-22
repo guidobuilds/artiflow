@@ -23,7 +23,8 @@ import type {
   DocMoveTableRowOperation,
   DocSplitTableCellOperation,
 } from "./doc-operations-types.ts";
-import { cloneJson, collectSubtreeNodeIds, fail, locateNode, nodeIdOf } from "./doc-operations-tree.ts";
+import { nodeIdOf } from "./doc-nodes.ts";
+import { cloneJson, collectSubtreeNodeIds, fail, locateNode } from "./doc-operations-tree.ts";
 
 export type TableOperationOutcome = {
   affectedNodeIds: string[];

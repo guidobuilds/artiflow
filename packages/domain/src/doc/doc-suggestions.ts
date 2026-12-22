@@ -1,6 +1,7 @@
 import { canonicalJsonValue, createDocSubtreeGuard, type DocState } from "./doc.ts";
 import { applyDocOperations, type DocOperationError, type DocTabOperation } from "./doc-operations.ts";
-import { findNodeById, isPlainObject, locateNode, type LocatedNode } from "./doc-operations-tree.ts";
+import { findNodeById, isPlainObject, type LocatedNode } from "./doc-nodes.ts";
+import { locateNode } from "./doc-operations-tree.ts";
 import { sha256HexOfUtf8 } from "../sha256.ts";
 
 export const DOC_SUGGESTION_ID_PATTERN = /^sgv_[0-9a-z]{12}$/;

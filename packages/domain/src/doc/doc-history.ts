@@ -1,14 +1,7 @@
 import { validateDocState, type DocState } from "./doc.ts";
 import { buildDocTableGrid, docTableGridCellByNodeId, docTableGridCellAt } from "./doc-table-grid.ts";
-import {
-  cloneJson,
-  collectSubtreeNodeIds,
-  findNodeById,
-  findNodeByPath,
-  indexStateNodes,
-  isPlainObject,
-  nodeIdOf,
-} from "./doc-operations-tree.ts";
+import { findNodeById, isPlainObject, nodeIdOf } from "./doc-nodes.ts";
+import { cloneJson, collectSubtreeNodeIds, findNodeByPath, indexStateNodes } from "./doc-operations-tree.ts";
 
 export const DOC_RESTORE_SCOPES = ["document", "tab", "section", "block", "cell"] as const;
 export type DocRestoreScope = (typeof DOC_RESTORE_SCOPES)[number];

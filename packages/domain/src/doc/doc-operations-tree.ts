@@ -6,6 +6,7 @@ import {
   type DocState,
   type DocValidationError,
 } from "./doc.ts";
+import { contentOf, findNodeById, isPlainObject, nodeIdOf, type LocatedNode } from "./doc-nodes.ts";
 import type {
   DocAnyNode,
   DocDestination,
@@ -45,14 +46,6 @@ export function fail(init: OperationFailureInit): never {
 
 export type AnyNodeWithContent = DocAnyNode & { content: unknown[] };
 
-export type LocatedNode = {
-  node: DocAnyNode;
-  parent: DocAnyNode | null;
-  index: number;
-  path: number[];
-  nodeId?: string;
-};
-
 export type ResolvedDestination = {
   container: DocAnyNode;
   containerPath: number[];
@@ -64,12 +57,6 @@ export type StateNodeLocation = {
   nodeId: string;
   path: number[];
   pointer: string;
-};
-
-export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 };
 
 export const cloneJson = <T>(value: T): T => {
@@ -89,12 +76,6 @@ export const pointerOfNodePath = (path: readonly number[], suffix = ""): string 
   return `${pointer}${suffix}`;
 };
 
-export const nodeIdOf = (node: DocAnyNode): string | undefined => {
-  const attrs = (node as { attrs?: unknown }).attrs;
-  if (!isPlainObject(attrs)) return undefined;
-  return typeof attrs.nodeId === "string" ? attrs.nodeId : undefined;
-};
-
 export const assertNodeId = (value: unknown, pointer: string, nodeId?: string): string => {
   if (typeof value !== "string" || !DOC_NODE_ID_PATTERN.test(value)) {
     fail({
@@ -105,11 +86,6 @@ export const assertNodeId = (value: unknown, pointer: string, nodeId?: string): 
     });
   }
   return value as string;
-};
-
-export const contentOf = (node: DocAnyNode): unknown[] | null => {
-  const content = (node as { content?: unknown }).content;
-  return Array.isArray(content) ? (content as unknown[]) : null;
 };
 
 export const arePathsEqual = (left: readonly number[], right: readonly number[]): boolean =>
@@ -149,34 +125,13 @@ const nodeAtPath = (state: DocState, path: readonly number[]): LocatedNode | nul
   };
 };
 
-const nodeById = (
-  node: DocAnyNode,
-  nodeId: string,
-  parent: DocAnyNode | null,
-  index: number,
-  path: number[],
-): LocatedNode | null => {
-  if (nodeIdOf(node) === nodeId) {
-    return { node, parent, index, path, nodeId };
-  }
-  const content = contentOf(node);
-  if (content === null) return null;
-  for (let childIndex = 0; childIndex < content.length; childIndex += 1) {
-    const child = content[childIndex];
-    if (typeof child !== "object" || child === null) continue;
-    const found = nodeById(child as DocAnyNode, nodeId, node, childIndex, [...path, childIndex]);
-    if (found !== null) return found;
-  }
-  return null;
-};
-
 export const locateNode = (state: DocState, ref: DocNodeRef): LocatedNode => {
   if (!isPlainObject(ref)) {
     fail({ reason: "invalid_arguments", pointer: "/ref", expected: "node reference" });
   }
   if ("nodeId" in ref) {
     const nodeId = assertNodeId((ref as { nodeId: unknown }).nodeId, "/nodeId");
-    const found = nodeById(state.doc, nodeId, null, -1, []);
+    const found = findNodeById(state, nodeId);
     if (found === null) return fail({ reason: "node_not_found", pointer: "/nodeId", nodeId });
     return found;
   }
@@ -196,9 +151,6 @@ export const locateNode = (state: DocState, ref: DocNodeRef): LocatedNode => {
 };
 
 export const findNodeByPath = (state: DocState, path: readonly number[]): LocatedNode | null => nodeAtPath(state, path);
-
-export const findNodeById = (state: DocState, nodeId: string): LocatedNode | null =>
-  nodeById(state.doc, nodeId, null, -1, []);
 
 export const resolveContainer = (state: DocState, parent: DocParentRef): LocatedNode => {
   if (parent === "doc") {
