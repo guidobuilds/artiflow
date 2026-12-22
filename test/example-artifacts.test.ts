@@ -58,7 +58,7 @@ test("the report example is one self-contained Page with its own title", () => {
   const [page] = plan.artifacts;
   assert.equal(page?.kind, "html");
   assert.match(page?.text ?? "", /<title>Sharing a Design: option comparison<\/title>/);
-  assert.match(page?.text ?? "", /<script>/);
+  assert.ok((page?.text ?? "").includes("<script>"));
   assert.doesNotMatch(page?.text ?? "", /src="http|<link /);
 });
 

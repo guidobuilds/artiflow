@@ -168,7 +168,7 @@ export const interiorStyleDeclarationsOf = (raw: string): string[] => {
   return parts;
 };
 
-const DECLARATION = /^(\s*)([-\w]+)(\s*:\s*)([\s\S]*?)(\s*)$/;
+const DECLARATION_HEAD = /^\s*([-\w]+)\s*:\s*/;
 
 export const interiorInlineStyleOf = (raw: string, ops: readonly InteriorPatchOp[]): string => {
   const pending = new Map<string, string | null>();
@@ -187,8 +187,8 @@ export const interiorInlineStyleOf = (raw: string, ops: readonly InteriorPatchOp
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     if (part === null || part === undefined) continue;
-    const match = DECLARATION.exec(part);
-    const name = match?.[2]?.toLowerCase();
+    const match = DECLARATION_HEAD.exec(part);
+    const name = match?.[1]?.toLowerCase();
     if (match === null || name === undefined || !pending.has(name)) continue;
     const value = pending.get(name) ?? null;
     pending.delete(name);
@@ -197,8 +197,10 @@ export const interiorInlineStyleOf = (raw: string, ops: readonly InteriorPatchOp
       continue;
     }
     const trimmed = value.trim();
-    if (trimmed === (match[4] ?? "").trim()) continue;
-    parts[index] = `${match[1] ?? ""}${match[2] ?? ""}${match[3] ?? ""}${trimmed}${match[5] ?? ""}`;
+    const written = part.slice(match[0].length);
+    const current = written.trimEnd();
+    if (trimmed === current) continue;
+    parts[index] = `${match[0]}${trimmed}${written.slice(current.length)}`;
   }
   const added = [...pending.entries()]
     .filter(([, value]) => value !== null)

@@ -13,6 +13,7 @@ function runChecker(root: string) {
   return spawnSync(process.execPath, [checker, "--root", root], {
     cwd: repoRoot,
     encoding: "utf8",
+    timeout: 20_000,
   });
 }
 
@@ -171,6 +172,21 @@ test("check-boundaries accepts packages that import each other in every form", a
     ].join("\n"),
   });
   assert.equal(status, 0, output);
+});
+
+test("check-boundaries reads imports around block comments, however many stars and slashes they hold", async () => {
+  const app = '"../../../apps/api/src/app.ts"';
+  const { status, output } = await checkFixture({
+    ...API_APP,
+    "packages/domain/src/unclosed.ts": "import /*" + "*//*".repeat(2_000) + "\nimport { app } from " + app + ";\n",
+    "packages/domain/src/starred.ts": "import { /*** a * b / c ***/ app /**/ } from " + app + ";\n",
+    "packages/domain/src/multiline.ts": "import {\n  /*\n   * the app\n   */\n  app,\n} from " + app + ";\n",
+    "packages/domain/src/quoted.ts": 'import { /* it\'s "the" app */ app } from ' + app + ";\n",
+  });
+  assert.equal(status, 1, output);
+  for (const place of ["unclosed.ts:2", "starred.ts:1", "multiline.ts:1", "quoted.ts:1"])
+    assert.ok(output.includes(`packages/domain/src/${place}: `), `missing ${place} in:\n${output}`);
+  assert.match(output, /4 forbidden import\(s\)/);
 });
 
 const ROUTE = { "apps/api/src/routes/assets.ts": "export const asset = 1;\n" };

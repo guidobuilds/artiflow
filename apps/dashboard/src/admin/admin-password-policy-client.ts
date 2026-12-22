@@ -101,7 +101,7 @@ export function parsePasswordPolicyConfiguration(body: unknown): PasswordPolicyC
 export type PublicPasswordPolicy = PasswordPolicy & { requirements: { requirement: string; message: string }[] };
 
 export function parsePublicPasswordPolicy(body: unknown): PublicPasswordPolicy | null {
-  const policy = parsePasswordPolicyConfiguration({ revision: null, policy: body });
+  const policy = toPolicy(body);
   if (policy === null || !isRecord(body)) return null;
   const requirements = body.requirements;
   if (!Array.isArray(requirements)) return null;
@@ -113,7 +113,7 @@ export function parsePublicPasswordPolicy(body: unknown): PublicPasswordPolicy |
     if (typeof message !== "string" || message === "") return null;
     parsed.push({ requirement, message });
   }
-  return { ...policy.policy, requirements: parsed };
+  return { ...policy, requirements: parsed };
 }
 
 export function draftFromPolicy(policy: PasswordPolicy): PasswordPolicyDraft {

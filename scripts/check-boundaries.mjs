@@ -21,7 +21,7 @@ const QUERY_CALL =
 const DATABASE_TYPES = /^import\s+type\b[^]*\/client\.[jt]s["']$/;
 
 const IMPORT_PATTERNS = [
-  /\bimport(?:\s+|(?=[{*]))(?:type\s+)?(?:(?:[\w*{}\s,$]|\/\*[^]*?\*\/|\/\/[^\n]*\n)*?\bfrom\s*)?["']([^"'\n]+)["']/g,
+  /\bimport(?:\s+|(?=[{*]))(?:type\s+)?(?:(?:[\w*{}\s,$]|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\n]*\n)*?\bfrom\s*)?["']([^"'\n]+)["']/g,
   /\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*["']([^"'\n]+)["']/g,
   /\b(?:import|require)\s*\(\s*["'`]([^"'`$\n]+)["'`]\s*\)/g,
 ];

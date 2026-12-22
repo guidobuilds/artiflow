@@ -147,6 +147,25 @@ test("a declaration inside a quoted or parenthesised value is never split", () =
   assert.equal(next, "background-image: url(\"a;b.png\"); font-family: 'x;y'; gap: 4px");
 });
 
+test("a replaced declaration keeps the spacing its author wrote around it", () => {
+  const color: InteriorPatchOp[] = [{ kind: "inline-style", name: "color", value: " blue " }];
+  const cases: [string, string][] = [
+    ["\n  color :\t red \n; gap: 8px", "\n  color :\t blue \n; gap: 8px"],
+    ["COLOR:red", "COLOR:blue"],
+    ["color:   ; gap: 8px", "color:   blue; gap: 8px"],
+    ["color: blue  ; gap: 8px", "color: blue  ; gap: 8px"],
+    ["color red; gap: 8px", "color red; gap: 8px; color: blue"],
+  ];
+  for (const [raw, expected] of cases) assert.equal(interiorInlineStyleOf(raw, color), expected);
+});
+
+test("a long run of spaces inside a value does not slow the style merge down", () => {
+  const raw = "color: a" + " ".repeat(200_000) + "b";
+  const startedAt = performance.now();
+  assert.equal(interiorInlineStyleOf(raw, [{ kind: "inline-style", name: "color", value: "red" }]), "color: red");
+  assert.ok(performance.now() - startedAt < 1_000);
+});
+
 test("a text operation never touches the inline style", () => {
   const ops: InteriorPatchOp[] = [{ kind: "text", value: "Hola" }];
   assert.equal(interiorInlineStyleOf("gap: 8px", ops), "gap: 8px");
