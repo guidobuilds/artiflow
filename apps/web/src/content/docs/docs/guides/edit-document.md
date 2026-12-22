@@ -39,7 +39,9 @@ states, collaboration and conflict rules below apply to all of them.
 4. The floating **Outline** at the left lists every heading (H1–H6) with the active section marked;
    choose a heading to jump to it, and collapse the outline without moving the page. When there are
    fewer than 200 px free on the left (for example on a tablet) the outline starts folded and
-   **Show outline** opens it over the page without moving the text. Resizing the window across that
+   **Show outline** opens it over the page without moving the text. The folded button stays in the
+   corner of the panel: the left one, or the right one in narrow windows where the block actions
+   reach the left edge. A long heading is cut with "…" and shows in full on hover. Resizing the window across that
    width folds or restores it on its own, while collapsing or opening it by hand keeps your choice.
    When the Doc has more than one tab the outline groups headings by tab. On a phone the text keeps
    a 20 px margin, the formatting bar scrolls with **Show more formatting**, and the **Tabs** button,

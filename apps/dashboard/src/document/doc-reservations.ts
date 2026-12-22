@@ -38,6 +38,17 @@ export type DocPendingReservationBlock = {
 
 const placeholderTextOf = (label: string): string => `${PENDING_MARKER} ${label}`;
 
+export const docOutlineWithReservationLabels = <Entry extends { nodeId: string; title: string }>(
+  entries: readonly Entry[],
+  pending: readonly DocReservationInfo[],
+): Entry[] =>
+  entries.map((entry) => {
+    const reservation = pending.find((candidate) => candidate.id === entry.nodeId);
+    return reservation !== undefined && entry.title === placeholderTextOf(reservation.label)
+      ? { ...entry, title: reservation.label }
+      : entry;
+  });
+
 const topLevelNodeById = (doc: ProseMirrorNode, nodeId: string): { node: ProseMirrorNode; pos: number } | null => {
   let found: { node: ProseMirrorNode; pos: number } | null = null;
   doc.forEach((node, offset) => {
@@ -283,7 +294,7 @@ const createBadgeDom = (id: string, label: string, active: boolean): HTMLElement
   badge.setAttribute("data-reservation-id", id);
   badge.setAttribute("data-reservation-label", label);
   if (active) badge.setAttribute("data-reservation-active", "true");
-  badge.textContent = `${active ? "Agent is writing" : "Agent is working"}: ${label}`;
+  badge.textContent = `${active ? "Agent is writing" : "Planned"}: ${label}`;
   return badge;
 };
 

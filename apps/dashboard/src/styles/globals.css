@@ -3544,40 +3544,99 @@ mark.viewer-comment-mark-resolved {
   outline-offset: 6px;
   border-radius: 4px;
 }
-.doc-reservation-pending {
+.doc-editor-content .doc-reservation.doc-reservation-pending {
   position: relative;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+  display: block;
+  overflow: visible;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: transparent;
+  padding: 12px 14px 14px;
+  font-size: 12px;
+  line-height: 1;
+  list-style: none;
+}
+.doc-editor-content .doc-reservation-pending :is(p, pre, code, li, tbody, tr, th, td, .doc-task-content) {
+  display: block;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.doc-reservation-pending
+  :is(
+    .doc-code-toolbar,
+    .doc-task-item > label,
+    .doc-specialized-toolbar,
+    .doc-source-editor,
+    .doc-specialized-preview,
+    .doc-source-text
+  ) {
+  display: none;
+}
+.doc-reservation-pending::after {
+  content: "";
+  display: block;
+  width: 60%;
+  height: 11px;
+  margin-top: 10px;
+  border-radius: 5px;
+  background: var(--surface-3);
 }
 .doc-reservation-placeholder {
   display: none;
 }
 .doc-reservation-badge {
-  display: inline-flex;
-  align-items: center;
-  margin-right: 8px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: color-mix(in srgb, var(--accent) 82%, var(--fg));
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.6;
-  vertical-align: baseline;
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  vertical-align: top;
   user-select: none;
 }
-.doc-reservation-active {
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 48%, transparent);
+.doc-editor-content > .doc-reservation-badge {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: fit-content;
+  max-width: calc(100% - 30px);
+  margin: 25px 0 -35px 15px;
 }
-.doc-reservation-active .doc-reservation-badge,
+.doc-editor-content .doc-reservation.doc-reservation-source {
+  margin-top: 0;
+  padding-top: 34px;
+}
+.doc-editor-content .doc-reservation.doc-reservation-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.doc-reservation-active::after {
+  width: 92%;
+  margin-bottom: 20px;
+}
+.doc-reservation-active::before {
+  content: "";
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  width: 40%;
+  height: 11px;
+  border-radius: 5px;
+  background: var(--surface-3);
+}
 .doc-reservation-badge[data-reservation-active="true"] {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-.doc-reservation-source .doc-source-label,
-.doc-reservation-source .doc-source-text {
-  display: none;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-text);
 }
 .doc-block-selected {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -4694,6 +4753,7 @@ mark.viewer-comment-mark-resolved {
 }
 .doc-outline-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -4764,8 +4824,8 @@ mark.viewer-comment-mark-resolved {
   top: 12px;
   z-index: 14;
   display: inline-flex;
-  height: 34px;
-  width: 34px;
+  height: 36px;
+  width: 36px;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--line-strong);
@@ -5699,8 +5759,11 @@ mark.viewer-comment-mark-resolved {
   }
 }
 
-/* Keep the reopen-outline control off the left gutter column at every width. */
-.doc-outline-open {
-  left: auto;
-  right: 16px;
+/* Below this width the block gutter reaches the left edge, so the outline and its reopen control share the right corner. */
+@media (min-width: 681px) and (max-width: 960px) {
+  .doc-outline,
+  .doc-outline-open {
+    left: auto;
+    right: 16px;
+  }
 }

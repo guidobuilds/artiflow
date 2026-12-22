@@ -1247,7 +1247,7 @@ test(
           const node = document.querySelector(`.doc-editor-content [data-node-id="${reservationId}"]`);
           return (
             node?.getAttribute("data-reservation-state") === "pending" &&
-            (node.textContent ?? "").includes("Agent is working: Reserva humana")
+            (node.textContent ?? "").includes("Planned: Reserva humana")
           );
         },
         d2Reservations[0]!.id,
@@ -3576,7 +3576,7 @@ async function waitReservationPendingBadge(
           inner.includes("[!pending]") === false
         );
       },
-      { id: reservationId, text: `Agent is working: ${label}` },
+      { id: reservationId, text: `Planned: ${label}` },
       { timeout },
     );
   } catch (error) {
