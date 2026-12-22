@@ -22,7 +22,7 @@ const TOOLS = `server.registerTool("artifact_get", { title: "Read" }, async () =
 async function writeFixture(root: string, files: Record<string, string>) {
   const all = {
     "packages/domain/src/kinds.ts": KINDS,
-    "packages/mcp-server/src/server.ts": TOOLS,
+    "packages/mcp-server/src/tools/artifacts.ts": TOOLS,
     ...files,
   };
   for (const [file, content] of Object.entries(all)) {
@@ -51,7 +51,7 @@ test("check-docs reports kind and tool contradictions and exits 1", async () => 
     for (const snippet of [
       "README.md:1:",
       "states 13 MCP tools",
-      "packages/mcp-server/src/server.ts",
+      "packages/mcp-server/src/tools",
       "README.md:2:",
       "states 2 artifact kinds",
       "packages/domain/src/kinds.ts",
@@ -208,6 +208,18 @@ test("check-docs accepts real files, globs, placeholders, generated output and d
   });
   assert.equal(status, 0, output);
   assert.match(output, /cited paths and commands/);
+});
+
+test("check-docs exits 2 when it finds no tool names", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "artiflow-docs-"));
+  try {
+    await writeFixture(fixture, { "packages/mcp-server/src/tools/artifacts.ts": "export const none = 0;\n" });
+    const result = runChecker(fixture, ["--root", fixture]);
+    assert.equal(result.status, 2, `${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /could not read registerTool names from packages\/mcp-server\/src\/tools/);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
 });
 
 test("check-docs rejects a missing --root directory and exits 2", () => {

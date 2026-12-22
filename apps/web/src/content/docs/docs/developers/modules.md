@@ -164,9 +164,11 @@ have a guide; the guide texts stay in `packages/mcp-server/src/refusal-guides.ts
 ## packages/mcp-server
 
 `packages/mcp-server` is the transport-agnostic MCP tool layer. `packages/mcp-server/src/server.ts`
-registers the tools and owns the reply, refusal and recovery conventions. The package receives
-persistence through the `McpBackend` port in `packages/mcp-server/src/ports.ts`; it imports no `pg`,
-no AWS SDK and no application code.
+creates the server with its instructions and calls the register functions of each surface in order.
+The tools and their input schemas are in `packages/mcp-server/src/tools/`, split by surface. Reply and refusal
+conventions are in `packages/mcp-server/src/constants.ts`, and recovery hints in
+`packages/mcp-server/src/recovery.ts`. The package receives persistence through the `McpBackend` port
+in `packages/mcp-server/src/ports.ts`; it imports no `pg`, no AWS SDK and no application code.
 
 The boundary example is `packages/mcp-server/src/ports.ts`: `McpBackend` lists the operations the tools
 need, and `apps/api/src/mcp/backend.ts` supplies them with PostgreSQL and object storage.

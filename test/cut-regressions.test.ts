@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { generationStartInputSchema } from "@artiflow/mcp-server/generation-tools";
@@ -28,6 +28,9 @@ test("the cut leaves no legacy wire codes, collab v2 origins or markdown kind wr
     "apps/api/src/routes/editing.ts",
     "apps/api/src/routes/v1/doc.ts",
     "packages/mcp-server/src/server.ts",
+    ...readdirSync(new URL("../packages/mcp-server/src/tools", import.meta.url)).map(
+      (name) => `packages/mcp-server/src/tools/${name}`,
+    ),
     "packages/contracts/src/comments.ts",
     "packages/plugin-core/src/api.ts",
     "plugins/opencode/src/tool-definitions.ts",

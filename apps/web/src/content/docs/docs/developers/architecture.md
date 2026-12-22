@@ -50,7 +50,7 @@ An agent publishing a Page through MCP is the shortest complete path. The same s
 Design or a Deck, with the kind changing which validation and viewer run. Docs do not use this path:
 `writeArtifact` and `commitUpload` refuse kind `doc` with `document_kind_requires_document_tools`.
 
-1. **The tool accepts the call.** `packages/mcp-server/src/server.ts` registers `artifact_write` with
+1. **The tool accepts the call.** `packages/mcp-server/src/tools/uploads.ts` registers `artifact_write` with
    `registerTool`. It takes `text`, an optional `kind`, `title`, `artifactId` and `expectedRevisionId`,
    and enforces the `artifacts:write` scope. The inline text path is capped at `MAX_CHUNK_BYTES`, which
    is 1 MiB; larger payloads go through the staged upload tools.

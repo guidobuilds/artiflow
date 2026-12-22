@@ -23,6 +23,7 @@ const ROOT = new URL("../", import.meta.url);
 const DASHBOARD_ONLY = ["/scene/edit-scene.ts", "/scene/edit-frame-html.ts", "/scene/edit-refusals.ts"];
 const TOOL_SOURCES = [
   "packages/mcp-server/src",
+  "packages/mcp-server/src/tools",
   "apps/api/src/application/doc",
   "apps/api/src/application/scene",
   "apps/api/src/application/links",

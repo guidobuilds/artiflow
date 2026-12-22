@@ -10,15 +10,15 @@
   "exports": {
     "./claims": "./src/claims.ts",
     "./ports": "./src/ports.ts",
-    "./scene-tools": "./src/scene-tools.ts",
+    "./scene-tools": "./src/tools/scene-inputs.ts",
     "./server": "./src/server.ts",
     "./constants": "./src/constants.ts",
     "./recovery": "./src/recovery.ts",
     "./refusal-guides": "./src/refusal-guides.ts",
-    "./comment-tools": "./src/comment-tools.ts",
+    "./comment-tools": "./src/tools/comment-inputs.ts",
     "./howto-topics": "./src/howto-topics.ts",
-    "./generation-tools": "./src/generation-tools.ts",
-    "./doc-tools": "./src/doc-tools.ts"
+    "./generation-tools": "./src/tools/generation-inputs.ts",
+    "./doc-tools": "./src/tools/doc-inputs.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"
