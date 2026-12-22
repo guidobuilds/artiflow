@@ -21,7 +21,7 @@ let shareModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 let toastModule: Record<string, unknown>;
 try {
-  shareModule = await server.ssrLoadModule("/src/ShareModal.tsx");
+  shareModule = await server.ssrLoadModule("/src/share/ShareModal.tsx");
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");
   toastModule = await server.ssrLoadModule("/src/components/ui/toast.tsx");
 } catch (error) {
@@ -40,7 +40,7 @@ const ShareContent = shareModule.ShareContent as ComponentType<{
 }>;
 const TooltipProvider = tooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 const ToastProvider = toastModule.ToastProvider as ComponentType<{ children?: ReactNode }>;
-const source = readFileSync(new URL("../apps/dashboard/src/ShareModal.tsx", import.meta.url), "utf8");
+const source = readFileSync(new URL("../apps/dashboard/src/share/ShareModal.tsx", import.meta.url), "utf8");
 
 const share = (id: string, email: string, role: string) => ({
   id,

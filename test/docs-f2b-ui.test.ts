@@ -7,7 +7,7 @@ import {
   forgetRevealedLinkUrl,
   rememberRevealedLinkUrl,
   revealedLinkUrlOf,
-} from "../apps/dashboard/src/share-link-memory.ts";
+} from "../apps/dashboard/src/share/share-link-memory.ts";
 import { markdownViewerPage } from "../apps/api/src/viewer/views/markdown.ts";
 
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -122,7 +122,7 @@ test("a recipient page renders the Download menu only when the delivery allows d
 test("the Docs editor offers Publish and the share dialog wires named versions and snapshots", () => {
   const header = source("../apps/dashboard/src/document/doc-editor-ui.tsx");
   const page = source("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(header, /label="Publish"/);
   assert.match(page, /publishDocTab\(artifactId, tabId\)/);
   assert.match(page, /Published version \$\{result\.revisionNumber\}\./);

@@ -391,7 +391,7 @@ test("the public viewer only reads comments while the link option is on", () => 
 });
 
 test("the share dialog offers the show-comments option and persists it with the link patch", () => {
-  const modal = read("../apps/dashboard/src/ShareModal.tsx");
+  const modal = read("../apps/dashboard/src/share/ShareModal.tsx");
   const client = read("../apps/dashboard/src/auth-client.ts");
   assert.match(modal, /Show comments/);
   assert.match(modal, /checked=\{activeLink\.showComments\}/);

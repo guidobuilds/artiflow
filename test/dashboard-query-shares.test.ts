@@ -124,7 +124,7 @@ test("an unstarted comment query reads as empty instead of a permanent skeleton"
 });
 
 test("the share dialog and the comment column query by artifact and invalidate after a write", () => {
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /queryKey: queryKeys\.artifact\.shares\(artifactId\)/);
   assert.match(share, /queryKey: queryKeys\.artifact\.links\(artifactId\)/);
   assert.match(share, /invalidateShareList\(client, artifactId\)/);

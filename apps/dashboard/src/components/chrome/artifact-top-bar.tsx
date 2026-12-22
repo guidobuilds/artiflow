@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ToolbarButton, toolbarButtonClass } from "@/components/ui/toolbar.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
 import { queryKeys } from "@/query/keys.ts";
-import { ShareWindow } from "@/ShareModal.tsx";
+import { ShareWindow } from "@/share/ShareModal.tsx";
 import { exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
 
 import { cn } from "@/lib/utils.ts";
