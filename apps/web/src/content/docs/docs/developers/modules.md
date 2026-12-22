@@ -245,8 +245,8 @@ A route module translates HTTP, so nothing else may import it to reuse the logic
 that still do are listed in `scripts/boundary-exceptions.json`, and that list only shrinks: the check
 fails when an entry is no longer needed, and `test/boundaries.test.ts` fails when one is added. The
 OpenAPI generator is on the list because it reads the document that `apps/api/src/routes/v1/openapi.ts`
-builds. Files under `test/` may import routes. The routes that still query the database are in the same file, under
-`sql-in-routes`; a route may import the limits a schema module exports, but not its tables.
+builds. Files under `test/` may import routes. No route queries the database: a route may import the
+limits a schema module exports, but not its tables.
 
 An import in `apps/`, `packages/` or `plugins/opencode/src` must also be declared in the `package.json` of
 the workspace that contains the file, even when another workspace already installs the package. `apps/api` has no manifest of its own, so the root

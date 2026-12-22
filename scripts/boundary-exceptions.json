@@ -4,15 +4,5 @@
       "file": "scripts/generate-openapi.ts",
       "imports": "apps/api/src/routes/v1/openapi.ts"
     }
-  ],
-  "sql-in-routes": [
-    {
-      "file": "apps/api/src/routes/admin.ts",
-      "imports": "sql"
-    },
-    {
-      "file": "apps/api/src/routes/library.ts",
-      "imports": "sql"
-    }
   ]
 }

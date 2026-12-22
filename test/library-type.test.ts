@@ -115,17 +115,20 @@ test("the library menu decides share, delete and the owner note from that access
 });
 
 test("the library lists the caller's own rows and only shared rows someone granted, never another account's", () => {
-  const route = readFileSync(new URL("../apps/api/src/routes/library.ts", import.meta.url), "utf8");
+  const queries = readFileSync(
+    new URL("../apps/api/src/adapters/postgres/artifact-library.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(
-    route,
+    queries,
     /const ownedPredicate = \(ownerId: string\) => and\(eq\(artifacts\.ownerId, ownerId\), isNull\(artifacts\.deletedAt\)\);/,
   );
   assert.match(
-    route,
+    queries,
     /\.from\(artifacts\)\s*\.innerJoin\(artifactShares, eq\(artifactShares\.artifactId, artifacts\.id\)\)/,
   );
-  assert.match(route, /eq\(artifactShares\.sharedWithUserId, userId\)/);
-  assert.match(route, /and\(eq\(artifacts\.id, artifactId\), readableArtifactPredicate\(userId\)\)/);
+  assert.match(queries, /eq\(artifactShares\.sharedWithUserId, userId\)/);
+  assert.match(queries, /and\(eq\(artifacts\.id, artifactId\), readableArtifactPredicate\(userId\)\)/);
 });
 
 test("creating from an example opens the canvas for a Design and the viewer for a Page", () => {
