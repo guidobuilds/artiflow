@@ -1,0 +1,117 @@
+---
+title: Docs content format
+description: The format 2 tree behind a Doc, its block and inline types, limits, and how Markdown and other formats move content in and out.
+quadrant: reference
+reader: developer
+next:
+  link: /docs/developers/scene-format/
+  label: Design and Deck scene format
+---
+
+A Doc (kind `doc`) stores its draft as a format 2 tree of tabs, typed blocks, attributes and marks.
+`packages/domain/src/doc.ts` owns the schema. Markdown is the interchange format, not the stored form.
+
+## Content model
+
+A Doc draft is a tabbed tree of typed blocks with a stable `nodeId` on every node (`n_` plus 32
+hex digits): paragraphs, headings 1 to 6, blockquotes, callouts (`info`, `warning`, `error`, `success`,
+`note`, `custom`), toggles, bullet and ordered lists, task lists, code blocks, Mermaid diagram blocks,
+math blocks, tables with typed columns (`text`, `number`, `checkbox`, `date`, `select`, `formula` and
+formula aggregates `sum`, `count`, `avg`, `min`, `max`), image nodes that name an authorized asset by
+SHA-256, dividers and inserted indexes. Inline nodes are text with marks (`bold`, `italic`, `underline`,
+`strike`, `highlight`, `subscript`, `superscript`, `code`, `link`), `mathInline`, `internalRef`, `date`,
+`mention`, `localSelect` and `hardBreak`. Table formulas support `[key]` references, unary `+` and
+`-`, binary `+`, `-`, `*`, `/`, parentheses, and `SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `ROUND` and
+`ABS`; Mermaid supports flowchart and sequence diagrams; math accepts the bounded LaTeX subset the
+renderer supports. Limits live in `DOC_V2_LIMITS` .
+
+## Limits
+
+| Limit                  | Value                                                                |
+| ---------------------- | -------------------------------------------------------------------- |
+| Document               | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes        |
+| Tables                 | 64 per document, 500 rows, 32 columns                                |
+| Formula                | 512 characters, 128 tokens, 32 nested levels                         |
+| Code or Mermaid source | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8 |
+| Math source            | 8,192 bytes, 32 nested levels, 512 nodes                             |
+| Images                 | 256 per document, 2,097,152 bytes each, width 1 to 8,192 pixels      |
+
+## Markdown projection
+
+Export, `document_read` with `mode: "markdown"`, and `insert_markdown` and `replace_markdown` use the
+same Markdown projection. It keeps headings, lists, quotes, links, code, Mermaid and math fences,
+inline math, callout and toggle markers, task lists and
+`![alt](artiflow-asset://<sha256> "caption")` image references. It reports in `losses` what it cannot
+carry: typed or formula columns, column widths, merged cells, image width, alignment and link, dates,
+mentions and local selects.
+
+## Export and import
+
+Export renders Markdown, plain text, standalone HTML, Word (`docx`) and PDF for one tab. Pending
+placeholders, comments and suggestions are never included.
+
+Import accepts Markdown (`.md`, `.markdown`), plain text (`.txt`), HTML (`.html`, `.htm`, sanitized on
+the server) and CSV (`.csv`). A file is at most 1 MiB; a CSV table is at most 500 rows, 32 columns and
+4,000 characters per cell, and ragged rows are refused. Markdown with raw HTML is refused, and remote
+images are refused with `unresolved_image` unless they use an `artiflow-asset://<sha256>` locator.
+DOCX, DOC, PDF, RTF and ODT are refused with `import_format_unsupported` (`deferred: true` on the HTTP
+route).
+
+## Exchange examples
+
+The examples below are valid import payloads. The Markdown sample converts to headings, a callout, a
+toggle, a table, a task list, a Mermaid diagram and a math block:
+
+````markdown title="exchange-markdown"
+# Propuesta de servicios
+
+Resumen con **negrita**, _cursiva_, `codigo` y un [enlace](https://example.com/propuesta).
+
+> [!INFO] Vigencia
+>
+> La oferta vence el 31 de marzo.
+
+> [!TOGGLE+] Alcance
+>
+> Incluye soporte y actualizaciones.
+
+## Presupuesto
+
+| Concepto  | Cantidad | Precio |
+| --------- | -------: | -----: |
+| Licencias |        5 |    100 |
+| Soporte   |        2 |    250 |
+
+- [x] Enviado al cliente
+
+```mermaid
+flowchart LR
+  Cliente-->Portal
+```
+
+```math
+Total = \sum_{i=1}^{n} cantidad_i \times precio_i
+```
+````
+
+The CSV sample becomes a two-row table with the header `Concepto`, `Cantidad` and `Precio`:
+
+```csv title="exchange-csv"
+Concepto,Cantidad,Precio
+Licencias,5,100
+Soporte,2,250
+```
+
+The HTML sample keeps its heading, paragraph, emphasis and safe link; the script, the event handler
+and the remote image are dropped during sanitization, and the image's alt text remains as literal
+text:
+
+```html title="exchange-html"
+<h1>Resumen</h1>
+<p>Oferta con <strong>condiciones</strong> y un <a href="https://example.com/propuesta">enlace</a>.</p>
+<script>
+  alert(1);
+</script>
+<img src="https://remote.example/logo.png" alt="Logo" />
+<p onclick="alert(2)">El script, el manejador y la imagen remota se descartan.</p>
+```

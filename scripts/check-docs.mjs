@@ -11,6 +11,20 @@ const SITE_PAGES = "apps/web/src/content/docs/docs";
 const PAGE_META_FILE = "apps/web/src/page-meta.mjs";
 const SITE_CONFIG_FILE = "apps/web/src/redirects.mjs";
 
+const TECHNICAL_USER_PAGES = new Set(["use/connect-your-agent.md"]);
+const BANNED_CHARACTERS =
+  /[\u2010-\u2015\u2018-\u201f\u2022\u2026\u00b7\u203a\u2190-\u21ff\u22ef\u2500-\u257f\u2713\u2714\u2705]|\p{Emoji_Presentation}/gu;
+const USER_JARGON = [
+  [/\bn_[0-9a-f]*(?![a-z])/g, "a node id"],
+  [/\bformat \d\b/gi, "a format version"],
+  [/\b(?:artifact|revision|node|session)Ids?\b|\bsha-?256\b/gi, "an internal id or hash"],
+  [/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g, "an environment variable"],
+  [/`kind`|\bartifact kinds?\b/gi, "the word kind; say type"],
+  [/\/api\/|\b(?:apps|packages)\/|\.tsx?\b/g, "a route or source path"],
+  [/\b(?:PostgreSQL|JSON|payload|schema)\b/gi, "a storage or payload term"],
+  [/^```json/gm, "a JSON block"],
+];
+
 const NUMBER_WORDS = {
   one: 1,
   two: 2,
@@ -297,7 +311,7 @@ function nextLinkOf(frontmatter) {
   return undefined;
 }
 
-async function sitePageViolations(root) {
+async function sitePageViolations(root, tools) {
   const metaFile = path.join(root, PAGE_META_FILE);
   if (!fs.existsSync(metaFile)) return [];
   const { QUADRANTS, READERS } = await import(pathToFileURL(metaFile).href);
@@ -341,12 +355,24 @@ async function sitePageViolations(root) {
         line: 1,
         message: "declares no next step; add next.link and next.label to the frontmatter.",
       });
-    for (const match of text.matchAll(/—/g)) {
+    for (const match of maskFences(text).matchAll(BANNED_CHARACTERS)) {
       violations.push({
         file,
         line: lineOf(text, match.index),
-        message: "uses an em dash; rewrite the sentence with a colon, a comma, parentheses or a full stop.",
+        message: `uses ${match[0] === "\u2014" ? "an em dash" : JSON.stringify(match[0])}; use standard keyboard punctuation.`,
       });
+    }
+    if (reader === "user" && !TECHNICAL_USER_PAGES.has(page)) {
+      const toolNames = new RegExp(`\\b(?:artiflow_)?(?:${tools.join("|")})\\b`, "g");
+      for (const [pattern, label] of [...USER_JARGON, [toolNames, "a tool name"]]) {
+        for (const match of text.matchAll(pattern)) {
+          violations.push({
+            file,
+            line: lineOf(text, match.index),
+            message: `User page contains ${label} ("${match[0]}"); move it to a Developer or Administrator page.`,
+          });
+        }
+      }
     }
     for (const { index, target } of siteLinks(text)) {
       if (!target.startsWith("/docs/")) continue;
@@ -376,7 +402,7 @@ for (const relative of files) {
 
 const links = linkViolations(root, files);
 violations.push(...links.violations);
-violations.push(...(await sitePageViolations(root)).map((violation) => ({ ...violation, site: true })));
+violations.push(...(await sitePageViolations(root, tools)).map((violation) => ({ ...violation, site: true })));
 
 if (violations.length > 0) {
   const seen = new Set();

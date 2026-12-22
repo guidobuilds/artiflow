@@ -42,7 +42,7 @@ const INTEGRATION_SUITES = [
 ];
 const INTEGRATION_EXTRA_FILES = [
   "apps/dashboard/src/auth-client.ts",
-  "apps/web/src/content/docs/docs/start/quickstart.md",
+  "apps/web/src/content/docs/docs/developers/mcp-quickstart.md",
 ];
 const TOOLING = [
   { host: "docker/security-sandbox/bootstrap.mjs", mount: "/sandbox/bootstrap.mjs" },
@@ -1218,11 +1218,9 @@ async function runSandbox(options) {
     outcome = await Promise.race([body, wallClock]);
     exitCode = outcome.code;
     log(`verdict: ${outcome.detail}`);
-    if (outcome.results.length > 0) {
-      for (const result of outcome.results) {
-        const label = result.directive === "SKIP" ? "SKIP" : result.ok ? "PASS" : "FAIL";
-        log(`test ${label} (must pass): ${result.name}`);
-      }
+    for (const result of outcome.results) {
+      const label = result.directive === "SKIP" ? "SKIP" : result.ok ? "PASS" : "FAIL";
+      log(`test ${label} (must pass): ${result.name}`);
     }
     if (exitCode === EXIT.passed) {
       log(

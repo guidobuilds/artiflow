@@ -132,7 +132,7 @@ test("starlight sidebar, css and content collection resolve to files that exist"
 
 type SidebarEntry = { label?: string; link?: string; autogenerate?: { directory: string }; items?: SidebarEntry[] };
 
-const sidebarLabels = ["Overview", "Quickstart", "Use Artiflow", "Developers", "Self-hosting"];
+const sidebarLabels = ["Home", "Use Artiflow", "Administer Artiflow", "Developers"];
 
 test("the sidebar follows the reader-first structure and reaches every docs page", async () => {
   const config = (await import(pathToFileURL(path.join(webRoot, "astro.config.mjs")).href)) as {
