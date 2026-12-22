@@ -166,7 +166,8 @@ test("screen behavior keeps focus, title, sign out and online retry wired", () =
   assert.doesNotMatch(guards, /\/login\?return=/);
   assert.doesNotMatch(screen, /safeInternalPath|loginHrefFor/);
   const sharing = source("../apps/api/src/routes/sharing.ts");
-  assert.match(sharing, /export function publicLinkState\(/);
+  assert.doesNotMatch(sharing, /function publicLinkState\(/);
+  assert.match(source("../apps/api/src/routes/public-access.ts"), /export function publicLinkState\(/);
   assert.doesNotMatch(sharing, /async function sharePageRow/);
 });
 

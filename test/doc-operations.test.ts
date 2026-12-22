@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
   createDocSubtreeGuard,
+  DOC_LIMITS,
   docDigest,
+  resolveDocLimits,
   validateDocState,
   type DocHeadingNode,
   type DocInternalRefNode,
@@ -1463,4 +1466,19 @@ test("multi-tab tab_batch logs, map results and tab-scoped errors are determinis
     })),
   });
   assert.equal(tooManyDocumentOps.reason, "limit_exceeded");
+});
+
+test("validating and applying a Doc resolve limits through the same function", () => {
+  assert.deepEqual(resolveDocLimits(), DOC_LIMITS);
+  assert.deepEqual(resolveDocLimits({ maxDepth: 5 }), { ...DOC_LIMITS, maxDepth: 5 });
+  assert.deepEqual(resolveDocLimits({ maxDepth: undefined }), DOC_LIMITS);
+  for (const maxDepth of [0, -1, 1.5, Number.NaN]) {
+    const expected = new RangeError("invalid doc limit: maxDepth");
+    assert.throws(() => resolveDocLimits({ maxDepth }), expected);
+    assert.throws(() => validateDocState({}, { limits: { maxDepth } }), expected);
+  }
+  const sources = ["doc.ts", "doc-operations.ts"].map((file) =>
+    readFileSync(new URL(`../packages/domain/src/${file}`, import.meta.url), "utf8"),
+  );
+  assert.equal(sources.join("\n").match(/invalid doc limit/g)?.length, 1);
 });

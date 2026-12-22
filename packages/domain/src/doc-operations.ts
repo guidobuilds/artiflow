@@ -1,7 +1,7 @@
 import {
-  DOC_LIMITS,
   DOC_NODE_ID_PATTERN,
   docDigest,
+  resolveDocLimits,
   validateDocState,
   type DocLimits,
   type DocState,
@@ -169,18 +169,6 @@ export {
 export { docNodeText } from "./doc-operations-tree.ts";
 
 export const DOC_OPERATION_TAB_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
-
-const resolveLimits = (overrides?: Partial<DocLimits>): DocLimits => {
-  const resolved: DocLimits = { ...DOC_LIMITS };
-  if (overrides === undefined) return resolved;
-  for (const key of Object.keys(DOC_LIMITS) as (keyof DocLimits)[]) {
-    const value = overrides[key];
-    if (value === undefined) continue;
-    if (!Number.isSafeInteger(value) || value < 1) throw new RangeError(`invalid doc limit: ${key}`);
-    resolved[key] = value;
-  }
-  return resolved;
-};
 
 const pointerForOperationFailure = (pointer: string, opIndex: number): string => {
   if (pointer === "") return `/operations/${opIndex}`;
@@ -914,7 +902,7 @@ export function applyDocOperations(
 ): DocTabApplyResult {
   try {
     const validatedOptions = validateApplyOptions(options);
-    const limits = resolveLimits(options.limits);
+    const limits = resolveDocLimits(options.limits);
     if (
       validatedOptions.baseSeq !== undefined &&
       validatedOptions.currentSeq !== undefined &&
@@ -1075,7 +1063,7 @@ export function applyDocDocumentBatch(input: DocDocumentBatchInput): DocDocument
     if (typeof artifactId !== "string" || artifactId.length === 0) {
       return errorResult("invalid_arguments", "/artifactId", { opIndex: 0 });
     }
-    const limits = resolveLimits(input.limits);
+    const limits = resolveDocLimits(input.limits);
     if (!Array.isArray(input.tabs) || input.tabs.length === 0) {
       return errorResult("invalid_arguments", "/tabs", { opIndex: 0 });
     }
