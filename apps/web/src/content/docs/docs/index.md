@@ -1,39 +1,43 @@
 ---
-title: Artiflow
-description: Documentation for Artiflow, the self-hosted artifact platform where agents publish Pages, Docs, Designs and Decks that people open, edit, share and control access to.
+title: Artiflow documentation
+description: Learn how to use Artiflow, run it for your team, or build with it.
 template: splash
 hero:
-  tagline: Your agents publish Pages, Docs, Designs and Decks to your own server. People open them, edit them, share them, and keep control of who can read them.
+  tagline: Your agent makes pages, documents, designs and slide decks. You edit, review and share them from one library.
   actions:
-    - text: Start the quickstart
-      link: /docs/start/quickstart/
+    - text: Get started
+      link: /docs/use/get-started/
       icon: right-arrow
       variant: primary
-    - text: Connect an agent
-      link: /docs/connect/mcp/
+    - text: Connect your agent
+      link: /docs/use/connect-your-agent/
       variant: secondary
 quadrant: explanation
-reader: newcomer
+reader: user
 next:
-  link: /docs/start/quickstart/
-  label: Quickstart
+  link: /docs/use/get-started/
+  label: Get started
 ---
 
-Artiflow is a self-hosted library for artifacts that agents write over MCP: a **Page** is a
-self-contained HTML file, a **Doc** is a structured document you can also edit in the browser, and a
-**Design** or a **Deck** is a canvas scene. PostgreSQL holds the metadata, private storage (an
-S3-compatible bucket or a local directory) holds the bytes, and the dashboard decides who can read
-each artifact. Nothing is published to a third-party service.
+Artiflow is a library for the things you make with your AI agent. Ask for a page, a document, a design
+or a slide deck, then open it in your browser to review it, change it and share it. It runs on your own
+organization's server.
 
-These docs are split by who is reading. Pick the row that describes you.
+Choose the door that fits what you want to do.
 
-| You want to                                | Start with                                         | Then                                                                                                     |
-| ------------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Publish your first artifact                | [Quickstart](/docs/start/quickstart/)              | [Connect an agent](/docs/connect/mcp/)                                                                   |
-| Read, edit, comment on and share artifacts | [Use Artiflow](/docs/use/)                         | [How it works](/docs/use/how-it-works/), [Choose an artifact type](/docs/artifacts/)                     |
-| Call the HTTP API from a script or CI job  | [Get an API token](/docs/api/authentication/)      | [HTTP API reference](/docs/api/http-api/), [MCP tool reference](/docs/api/mcp-tools/)                    |
-| Change Artiflow's code                     | [Development setup](/docs/internals/development/)  | The rest of **Developers, How it works** in the sidebar                                                  |
-| Run an instance for your team              | [Prerequisites](/docs/self-hosting/prerequisites/) | [Install Artiflow](/docs/self-hosting/installation/), [Configuration](/docs/self-hosting/configuration/) |
+## Use Artiflow
 
-Every page names its type (tutorial, how-to guide, reference or explanation) and its reader under the
-title, and ends with the page to read next.
+For everyone who creates, reviews or shares. [Get started](/docs/use/get-started/), or go straight to
+[choosing what to make](/docs/use/choose-what-to-make/) or
+[sharing with someone](/docs/use/share-with-someone/). If you received an invitation,
+[join and sign in](/docs/use/join-and-sign-in/) first.
+
+## Administer Artiflow
+
+For the people who invite others, manage sign-in or run the server. Start with the
+[administrator overview](/docs/admin/) or [install Artiflow](/docs/admin/install/).
+
+## Developers
+
+For connecting software to Artiflow or contributing to its code. Start with the
+[developer overview](/docs/developers/).

@@ -55,7 +55,7 @@ const jsonBlock = (blocks: Map<string, string>, title: string): Record<string, u
 };
 
 test("the Docs MCP examples parse against the declared tool schemas", () => {
-  const blocks = fencedBlocks(read("../apps/web/src/content/docs/docs/api/mcp-tools.md"));
+  const blocks = fencedBlocks(read("../apps/web/src/content/docs/docs/developers/mcp-tools-docs.md"));
   const readExample = jsonBlock(blocks, "document_read");
   assert.equal(docReadInput.safeParse(readExample).success, true);
   assert.equal(readExample.mode, "nodes");
@@ -107,7 +107,7 @@ test("the Docs MCP examples parse against the declared tool schemas", () => {
 });
 
 test("the exchange examples in the export guide import into real drafts", () => {
-  const guide = read("../apps/web/src/content/docs/docs/guides/export.md");
+  const guide = read("../apps/web/src/content/docs/docs/developers/docs-format.md");
   const blocks = fencedBlocks(guide);
   const markdown = blocks.get("exchange-markdown");
   const csv = blocks.get("exchange-csv");
@@ -179,13 +179,15 @@ test("the exchange examples in the export guide import into real drafts", () => 
 });
 
 test("the Docs page and guides match the domain constants they describe", () => {
-  const docs = read("../apps/web/src/content/docs/docs/artifacts/markdown.md");
+  const docs = read("../apps/web/src/content/docs/docs/developers/docs-format.md");
   const markdown = docs;
-  const mcp = read("../apps/web/src/content/docs/docs/api/mcp-tools.md");
-  const http = read("../apps/web/src/content/docs/docs/api/http-api.mdx");
-  const connectMcp = read("../apps/web/src/content/docs/docs/connect/mcp.md");
-  const connectOpencode = read("../apps/web/src/content/docs/docs/connect/opencode.md");
-  const suggestions = read("../apps/web/src/content/docs/docs/guides/suggestions.md");
+  const mcp = ["artifacts", "docs", "designs", "comments"]
+    .map((page) => read(`../apps/web/src/content/docs/docs/developers/mcp-tools-${page}.md`))
+    .join("\n");
+  const http = read("../apps/web/src/content/docs/docs/developers/http-api.mdx");
+  const connectMcp = read("../apps/web/src/content/docs/docs/use/connect-your-agent.md");
+  const connectOpencode = read("../apps/web/src/content/docs/docs/developers/opencode-plugin.md");
+  const suggestions = read("../apps/web/src/content/docs/docs/use/suggest-changes.md");
 
   assert.match(markdown, /format 2/);
   assert.match(docs, /Markdown/);
@@ -216,7 +218,7 @@ test("the Docs page and guides match the domain constants they describe", () => 
   assert.equal(/(?<!doc_)quote_required/.test(mcp), false, "mcp-tools names only the real quote refusal");
   assert.ok(mcp.includes("doc_quote_required"));
   assert.equal(connectMcp.includes("It has **no** tool to list, search, share, publish or delete"), false);
-  assert.ok(connectMcp.includes("`doc`"));
+  assert.ok(mcp.includes("`doc`") || mcp.includes('`"doc"`'), "MCP reference names the doc kind");
   assert.ok(connectOpencode.includes("artiflow_document_read"));
   assert.ok(connectOpencode.includes("artiflow_document_apply"));
   for (const definition of toolDefinitions)

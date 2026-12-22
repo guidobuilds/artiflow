@@ -1,337 +1,260 @@
 ---
 name: writing-product-docs
-description: Write, edit or review Artiflow's product documentation on the website docs at artiflow.dev/docs. Use when a product change needs documentation, when adding or restructuring a docs page, when deciding which section or page type a topic belongs to, or when checking that a page is accurate, scannable and consistent with the rest of the site.
+description: Write, edit or review Artiflow's product documentation on the website docs at artiflow.dev/docs. Use when a product change needs documentation, when adding or restructuring a docs page, when deciding whether a topic is for users, administrators or developers, when writing a prompt that readers give to their agent, or when checking that a page is accurate, plain and written for its reader.
 ---
 
 # Writing Artiflow product documentation
 
-**Product documentation lives on the website, and only there.** Every product page is a Markdown
-file under `apps/web/src/content/docs/docs/`, rendered by Astro + Starlight at `/docs`. Do not write
-product documentation in `README.md` (install steps and pointers), in a new wiki, or in an unrelated
-repository document. Those pages may summarize behavior for a different audience; the website page
-is the one that must stay true.
+Product documentation lives on the website, and only there. Every page is a file under
+`apps/web/src/content/docs/docs/`, rendered by Astro and Starlight at `/docs`. READMEs may summarize
+and point to it, but the website page is the one that must stay true.
 
-This skill follows the Diátaxis split (tutorials, how-to guides, reference and explanation) and
-the habits that keep docs accurate: classify the page, verify facts at their source, use a template,
-write plainly, then run the checks.
+Write for the person reading, not for the person who built the feature. Decide who that is first,
+because it determines what the page may say.
 
-## 1. Name the reader and the question
+## 1. Choose one role
 
-"Users" is not an audience. Every page declares one reader in its frontmatter, from the list in
-`apps/web/src/page-meta.mjs`, and answers the single question that reader arrives with.
+Every page serves one of three roles.
 
-| `reader`      | Who it is                                                 | Arrives asking                                                 | Starts at                          |
-| ------------- | --------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------- |
-| `newcomer`    | Has an instance and an agent, first time with Artiflow    | How do I get from nothing to a shared artifact?                | `/docs/start/quickstart/`          |
-| `user`        | Publishes, reads and shares artifacts; not technical      | Who can see this, which kind do I need, how do I do X?         | `/docs/use/`                       |
-| `contributor` | Reads and changes the code                                | Which module owns this, and how does a write reach the viewer? | `/docs/internals/`                 |
-| `integrator`  | Calls Artiflow over HTTP or MCP from a script or a client | Which route or tool, which scope, which payload?               | `/docs/api/`                       |
-| `operator`    | Runs the instance                                         | How do I install, upgrade, back up, recover or administer it?  | `/docs/self-hosting/installation/` |
+| Role          | Who they are                                                                                       | What they want                                            |
+| ------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| User          | Creates artifacts with an agent, then reads, edits, comments and shares. Not technical.            | Get something done in the browser or by asking the agent. |
+| Administrator | Manages people and sign-in in the dashboard, or installs and runs the server.                      | Set it up safely, keep it running, fix it when it breaks. |
+| Developer     | Connects software to Artiflow through the HTTP API or MCP, or changes the code of Artiflow itself. | Exact contracts, working examples and how the parts fit.  |
 
-If a sentence serves none of these readers, it belongs on a different page or nowhere.
+The `reader` field in the frontmatter names the role: `user`, `administrator` or `developer`. The allowed
+values are in `apps/web/src/page-meta.mjs`.
 
-## 2. Classify the page before writing a word
+When a topic matters to two roles, write a page for each and link them. Do not add a technical
+section to the end of a User page. For Administrators, keep work done in the dashboard apart from work
+that needs access to the server, because different people often do each one.
 
-Every page declares one Diátaxis quadrant in its `quadrant` frontmatter field.
+## 2. Keep each role's page at the right level
 
-| `quadrant`    | Reader is…                     | Page job                                              |
-| ------------- | ------------------------------ | ----------------------------------------------------- |
-| `tutorial`    | Learning, first contact        | One path to a working result, no branches             |
-| `how-to`      | Competent, has a specific goal | Recipe that solves one task and stops                 |
-| `reference`   | Consulting                     | Exact, complete facts: routes, tools, limits, options |
-| `explanation` | Wants understanding            | Why it works this way, how the pieces relate          |
+### User pages
 
-One page, one type. A page that teaches, instructs and specifies at once does all three badly; split
-it and link the parts. This classification is also a maintenance decision: reference facts are
-derived from code and checked in CI, while tutorials, guides and explanations need a human author.
+Assume the reader has a browser, an account and an agent. They have never seen the repository, the
+server or a tool call. Describe what they can do and what they will see.
 
-## 3. Put the page in the right place
+Never put these on a User page, including inside code blocks:
 
-The sidebar in `apps/web/astro.config.mjs` follows the reader, not the format. Add no top-level group
-that is not listed here.
+- Tool names, JSON payloads, API routes or scopes.
+- `kind` values, node ids, artifact ids, revision ids or hashes.
+- Format versions, drafts as a storage concept, migrations or legacy behavior.
+- Databases, storage, environment variables, server commands or source file names.
+- Internal error codes. Quote the message the person sees on screen instead.
 
-| Sidebar                               | Directory             | Reader        | Holds                                                                                        |
-| ------------------------------------- | --------------------- | ------------- | -------------------------------------------------------------------------------------------- |
-| Quickstart                            | `start/`              | `newcomer`    | The one tutorial: connect, publish, open, share                                              |
-| Use Artiflow › Overview, How it works | `use/`                | `user`        | The section entry and the mental model: library, owner, guest, link, revisions               |
-| Use Artiflow › Artifact types         | `artifacts/`          | `user`        | What each kind is for and what its viewer can do                                             |
-| Use Artiflow › Guides                 | `guides/`, `connect/` | `user`        | One task per page: create with an agent, edit, comment, share, revoke, restore               |
-| Developers › How it works             | `internals/`          | `contributor` | Modules, boundaries, and the technical flow of each kind                                     |
-| Developers › Public API               | `api/`                | `integrator`  | Authentication, the HTTP API, MCP tools, transfers, limits                                   |
-| Self-hosting                          | `self-hosting/`       | `operator`    | Install, operate, upgrade, back up, recover, administer, configuration and console reference |
+Two exceptions. The page about connecting an agent may show the instance address and the one command
+or setting the person has to copy. A limit may appear when a person can run into it, in everyday terms.
 
-A new file inside an existing directory appears in the sidebar automatically. Give it a
-`sidebar.order` that matches the reading order, and renumber neighbors only when the page genuinely
-belongs between them. When a page moves or is renamed, add its old URL to `redirects` in
-`apps/web/src/redirects.mjs`: published links must keep working.
+Use the names in the dashboard: Page, Doc, Design, Deck, version. Explain a new idea by what it lets
+the reader do.
 
-## 4. Collect facts before prose
+Before:
 
-- Read the code that owns the behavior. For limits, errors, configuration and tool surfaces, name the
-  source file in the page so the next editor knows where the truth lives.
-- Open every page you plan to link. Do not link a page that does not exist.
-- Copy literal UI labels, error messages, route paths, tool names and environment variables exactly,
-  including capitalization and the ellipsis in menu items.
-- Quantify with units and exact values (`16 MiB`, `900 seconds`, `1–200 characters`). Do not round a
-  cap or a lifetime.
-- Decide what the page will not cover. Link to the page that does.
-- If behavior is planned or partial, do not present it as shipped. State what exists now, plainly.
+> A Doc is the document artifact. Its draft is a format 2 tree of typed blocks with `n_` node ids.
 
-The repository rule is absolute: never document functionality the code does not support, and never
-describe a roadmap item as current behavior. Write the honest state of the product instead.
+After:
 
-## 5. Shape the page
+> A Doc is a document you and your agent can write together. Edit it in the browser, leave comments,
+> suggest changes, and export it when you need a file.
+
+The first version is not wrong. It belongs on a Developer page.
+
+### Administrator pages
+
+Start with the outcome and what the reader must have or decide before starting. Commands, environment
+variables and file paths are welcome when the reader has to use them. Source code and internal design
+are not. Put a warning before any step that can lose data, lock people out or expose something to the
+internet, and say how to recover.
+
+### Developer pages
+
+Be exact and complete: names, types, limits, errors and examples that run. Get an integrator to a
+first successful call before the full reference. This is the only role whose pages may name source
+files. Technical facts removed from a User page go here, not in the bin.
+
+## 3. Give the page one job
+
+Declare one Diataxis type in the `quadrant` field.
+
+| `quadrant`    | The page                                                      |
+| ------------- | ------------------------------------------------------------- |
+| `tutorial`    | Takes a beginner along one path to a working result.          |
+| `how-to`      | Solves one task and stops.                                    |
+| `reference`   | Lists exact facts for someone looking one up.                 |
+| `explanation` | Explains why something works as it does and how parts relate. |
+
+Most User pages are how-to guides. Name them after the task in the reader's words, such as "Share with
+someone", not after the feature or the component. If a page needs two types, split it.
+
+## 4. Offer a prompt when an agent can do the work
+
+Our readers already have an agent. When it can do a task, or a good part of it, give the reader a
+prompt to copy, especially for connecting, installing, configuring, upgrading and troubleshooting.
+
+Put the prompt near the top, before the manual steps, in a `text` block so it has a copy button:
+
+````markdown
+```text title="Prompt for your agent"
+Create a one-page comparison of our three pricing plans and publish it to Artiflow.
+Give me the link when it is ready.
+```
+````
+
+Around the prompt, say what the agent will do, what the person still has to do (for example, approve
+access in the browser) and how they will know it worked. Always keep the manual steps for people who
+prefer them or whose agent gets stuck.
+
+Rules for the prompt itself:
+
+- A User prompt is short and sounds like something a person would type. It has no tool names or ids.
+- An Administrator prompt tells the agent to inspect the current state first, to keep secrets out of
+  its output, to ask before anything destructive or public, and to finish with checks the person can see.
+- Mark values to replace with `<angle-brackets>` and explain each one next to the prompt.
+- Do not ask for something the agent cannot do. Check the tools and permissions it really has.
+- Do not ask the reader to paste a password, token or key into the chat.
+- Run the prompt from a clean start before publishing it. If you have not run it, do not publish it.
+
+## 5. Write like a person
+
+Write the way you would explain it to a colleague sitting next to you: direct, calm and specific.
+
+- Start with what the reader gets. Skip openings such as "This page describes".
+- Talk to the reader as "you", in the present tense. Use the imperative for steps.
+- Prefer full sentences and short paragraphs. Do not chop an explanation into bullets.
+- Use the everyday word when there is one. Define a necessary term once, then keep using it.
+- Say what happens after a step, so the reader knows it worked.
+- Be definite when you have checked. "The link stops working" is better than "the link should stop
+  working".
+- Cut "simply", "just", "easily", "powerful" and "seamless". No jokes, marketing or exclamation marks.
+- Avoid "we" and "our". Describe the product, not the team.
+- Read it aloud. Rewrite anything you would not say to someone.
+
+### Punctuation and characters
+
+Use standard keyboard punctuation: hyphens, commas, periods, colons, parentheses and straight quotation
+marks. Do not use em dashes, en dashes, typographic quotation marks, Unicode ellipses, decorative
+bullets, middle dots, arrows, checkmarks, emojis or decorative separators.
+
+- Write ranges with a hyphen or a word: `1-200 characters`, "from 1 to 200 characters".
+- Write menu paths with a greater-than sign: **Settings > Members**.
+- When a label in the dashboard ends in an ellipsis, leave it out: write **Share**.
+- When a button only shows an icon, name it by its accessible label or describe where it is.
+
+Keep a special character only when code, a command or mathematical notation needs it to be correct.
+
+### Formatting
+
+- Use bold for interface labels the reader has to find, and almost nowhere else.
+- Add a heading when it helps someone find a section. A short page may need only one or two.
+- Use numbered lists for steps in order, bullets for items that are parallel, and tables to compare or
+  look things up. Everything else is prose.
+- Use `backticks` for text the reader types or reads literally.
+- Use `:::note` for something the reader can skip and `:::caution` for a risk. Do not hide a step in one.
+- Write headings in sentence case, with no final punctuation.
+- Add a screenshot when it helps the reader find something. Show the real product, remove personal
+  data and write alt text that says what it shows.
+
+## 6. Check the facts first
+
+- Read the code that owns the behavior, or try it in the running product. For dashboard behavior, use
+  `skills/verify-dashboard/SKILL.md`.
+- Copy names, commands and messages exactly, apart from the ellipsis rule above.
+- Do not document planned or partial behavior as if it were available.
+- When you find a fact in the code, put the file name in the pull request. Put it on the page only
+  if the page is for Developers.
+- State a fact on one page and link to it from the others. Duplicated numbers go out of date.
+
+## 7. Put the page together
+
+### Location
+
+| Directory     | Role          | Holds                                                             |
+| ------------- | ------------- | ----------------------------------------------------------------- |
+| `use/`        | User          | Everything a person does in the browser or asks their agent to do |
+| `admin/`      | Administrator | Managing people and sign-in, and running the server               |
+| `developers/` | Developer     | The HTTP API, MCP, formats, limits, and how to contribute         |
+
+The sidebar is in `apps/web/astro.config.mjs` and lists every page by name. Add each new page to its group. When you move or rename a page, add the old address to `apps/web/src/redirects.mjs` and
+update every link to it.
 
 ### Frontmatter
 
 ```yaml
 ---
-title: Share and publish
-description: Invite an existing account, publish a public link, and revoke either one from the Artiflow dashboard.
+title: Share with someone
+description: Invite a person to view, comment on or edit an artifact, and remove their access later.
 quadrant: how-to
 reader: user
-sidebar:
-  order: 2
 next:
-  link: /docs/guides/public-link/
+  link: /docs/use/public-link/
   label: Publish a public link
 ---
 ```
 
-- `title`: sentence case, 2–6 words, names the task or the object. Unique across the site.
-- `description`: one sentence that states the outcome, ends with a period, and reads well in search
-  results. Do not start it with "This page…".
-- `quadrant` and `reader`: required, values from `apps/web/src/page-meta.mjs`. The page title shows
-  both, so the reader knows at once whether the page is for them.
-- `next`: required. The one page the reader should open after this one, as `link` and `label`. It
-  replaces the automatic "Next" link in the footer.
-- `sidebar.order`: only when position matters. Keep the section's existing numbering meaningful.
+`title`, `description`, `quadrant`, `reader` and `next` are required. The title is short, unique and in
+sentence case. The description is one sentence about the outcome.
 
-### Templates
+### Shape
 
-Use the template that matches the page type. Borrow headings, not filler: a short page with two
-sections is better than a full skeleton with empty boxes.
+These are starting points. Leave out any part that has nothing useful to say.
 
-**Tutorial:** the reader finishes with a working result.
+- Tutorial: what you will have at the end, what you need, the steps with their results, what to do next.
+- How-to: what this lets you do, the prompt if there is one, the steps, how to tell it worked, common
+  problems.
+- Reference: what it covers, the facts grouped for lookup, errors, and source files for Developers.
+- Explanation: the idea in plain words, how it affects the reader, its limits.
 
-```markdown
-<One paragraph: what the reader will have at the end, and what they need before starting.>
+### Links and examples
 
-:::note
-<Placeholder origin, account, or version assumption.>
-:::
+- Site links are absolute and end with a slash: `/docs/use/share-with-someone/`.
+- Link text names the destination. Never use "click here".
+- End with one to three useful links, not a list of everything related.
+- Give every code block a language. Commands and tool calls must work as written.
+- Use `https://artifacts.example.com` for the reader's instance and say once that it is a placeholder.
+- Never include real secrets, tokens or personal data.
 
-## 1. <Verb-led step>
+## 8. Keep words consistent
 
-<What to do, then what the reader should see.>
+| Say this on User pages | Meaning                                                 | Developer term    |
+| ---------------------- | ------------------------------------------------------- | ----------------- |
+| Artifact               | Anything published to Artiflow                          | Artifact          |
+| Type                   | Page, Doc, Design or Deck                               | Kind              |
+| Version                | A saved state you can return to                         | Revision          |
+| Owner                  | The person whose artifact it is                         | Owner             |
+| Access                 | Can view, Can comment or Can edit                       | Grant with a role |
+| Public link            | A link anyone can open without an account               | Public link       |
+| Library                | The list of artifacts you own or that others shared     | Library           |
+| Your agent             | Claude Code, OpenCode or another connected AI assistant | MCP client        |
+| Your Artiflow address  | The address where you open Artiflow                     | Instance origin   |
 
-## Check your work
+Write `Artiflow`, `MCP`, `OAuth` and `PostgreSQL` with that casing. Say "the dashboard", not "the UI".
 
-- [ ] <Observable result>
-- [ ] <Observable result>
+## 9. Review before you finish
 
-## Next
+- [ ] The page serves one role and answers one question.
+- [ ] A User page contains nothing from the list in section 2. Look inside code blocks too.
+- [ ] A person in that role could finish the task without asking what a word means.
+- [ ] Every claim was checked in the code or the running product.
+- [ ] Every published prompt was run, and the page says what the person still has to do.
+- [ ] The text follows the punctuation rules and sounds natural when read aloud.
+- [ ] Technical facts removed from a User or Administrator page have a home on a Developer page.
+- [ ] Links work and moved pages have redirects.
+- [ ] `bun run check:docs` and `bun run web:verify` pass.
 
-- [<The guide that continues from here>](/docs/...)
-```
+`check:docs` finds banned characters, common technical terms on User pages, broken links and missing
+frontmatter. It cannot judge tone or catch every technical word, so read the page yourself too.
 
-**How-to guide:** the reader already knows the system and has one task.
+Some tests also require exact wording on docs pages, for example in `test/docs-contracts.test.ts`. If a
+test requires technical wording on a User page, move the fact and its assertion to the Developer page
+in the same change. Do not keep the wording to satisfy the test, and do not drop the coverage.
 
-```markdown
-<One paragraph: the task and where it happens.>
+To preview the site, run `bun run web:dev` and open `http://127.0.0.1:4321/docs/`. Follow the page once
+as its reader would.
 
-## Prerequisites
+## 10. Keep it true
 
-- <Account, role, setting or prior state the task needs>
-
-## Steps
-
-1. <Action>. <Where it happens.>
-2. <Action>. <The expected result.>
-
-## Verify it worked
-
-<The observable signal that confirms success.>
-
-## Troubleshooting
-
-| Symptom | Likely cause | Fix |
-| ------- | ------------ | --- |
-
-## Related
-
-- [<Page that owns a fact used above>](/docs/...)
-```
-
-**Explanation:** the reader wants the model, not a procedure.
-
-```markdown
-<One paragraph: what this is and why it matters.>
-
-## How it works
-
-## What it guarantees
-
-## What it does not do
-
-## Tradeoffs
-
-## Related
-```
-
-**Reference:** consulted, not read.
-
-```markdown
-<One paragraph: which surface this page covers and the file that owns it.>
-
-## <Surface or group>
-
-| Name | Type | Default | Notes |
-| ---- | ---- | ------- | ----- |
-
-## Errors
-
-| Error | When it appears | What to do |
-| ----- | --------------- | ---------- |
-
-## Source of truth
-
-- `<path/to/source.ts>`: <what this file owns>
-```
-
-## 6. Write sentences that survive skimming
-
-- **Lead with the outcome.** The first sentence says what the reader gets, not what the page is about.
-- **Second person, present tense, active voice.** "Artiflow stores the bytes in S3", not "the bytes
-  will be stored".
-- **Imperative for steps.** "Choose **Share…**", not "the user can choose Share".
-- **One instruction per numbered step.** Put the expected result in the same step or the next line.
-- **Short paragraphs.** One to four sentences; one idea each.
-- **Define a term once, then reuse it.** Do not rotate between "workspace", "organization" and
-  "tenant" for the same object.
-- **Name the concrete thing.** "The `expectedRevisionId` field", not "the appropriate parameter".
-- **State constraints where they apply.** Put a cap on the route, tool or field that enforces it, and
-  link the limits page rather than repeating the number everywhere.
-- **Say what success looks like.** A step is incomplete until the reader can tell it worked.
-- **Name the refusal.** Quote the literal error or response and explain what triggers it.
-- **Cut intensifiers.** Delete "simply", "just", "easy", "obviously", "powerful", "seamless".
-- **No exclamation marks, jokes or marketing.** The product docs are quiet and factual.
-- **Avoid "we" and "our".** Describe the product, not the team.
-- **Do not hedge.** "The link stops resolving" is better than "the link should stop working".
-- **Avoid "currently"** unless the page also states what changed or what is planned.
-- **Spell out an acronym on first use** unless the audience uses it as the primary name (`MCP`,
-  `OAuth`).
-
-Wrap prose at about 100 characters, matching the existing pages. Do not hard-wrap inside tables.
-
-## 7. Format for scanning
-
-- One `#` heading comes from `title`. Use `##` for sections and `###` only for real subsections; do
-  not skip levels.
-- Headings are sentence case, have no terminal punctuation, and are not numbered unless the order is
-  the instruction (tutorial steps).
-- **Bold** UI labels, buttons, menu paths and the one fact that matters. Keep emphasized text under
-  roughly 10% of the page; never bold a whole sentence.
-- `Backticks` for code, commands, paths, routes, environment variables, tool names and literal values.
-- Use tables for enumerable facts: caps, options, roles, errors, response fields. Write complete
-  phrases in cells, not fragments.
-- Use a list for parallel items, not for prose chopped into lines. Introduce every list or table with
-  a sentence that says what it is.
-- Use `:::note` for context the reader can skip and `:::caution` for data loss or security
-  consequences. Do not put ordinary steps in an aside.
-- Prefer exact labels and paths over screenshots. If a screenshot is necessary, show the real product,
-  write alt text that states what it proves, and remove personal data.
-
-## 8. Make examples executable
-
-- Declare the language on every fenced block: `sh`, `json`, `text`, `html`, `yaml`.
-- Commands must run as written. Put placeholders in `<angle-brackets>` and explain them immediately
-  before or after the block.
-- Show the response or the visible result, not only the request. A reader should know how success
-  looks without guessing.
-- Tool-call examples must be accepted by the tool, including required fields. Use a block title such
-  as `json title="artifact_write"` when the payload is the point.
-- One complete example beats three fragments. Keep samples free of secrets, tokens and personal data.
-- Use `https://artifacts.example.com` for the reader's instance origin, and say once that it is a
-  placeholder.
-
-## 9. Link like the site depends on it
-
-- Site links are absolute and end with a slash: `/docs/guides/invite-people/`. Link to a heading with
-  `/docs/api/limits/#size-caps`.
-- Link to the page that owns a fact instead of copying the fact. Duplicated numbers drift.
-- Do not link unpublished pages or pages you have not created yet. The built-site check fails on dead
-  routes.
-- Link text names the destination: "[Share with a person](/docs/guides/invite-people/)", never "click here".
-- End guides and reference pages with 2–4 **Related** or **Next** links, not a link dump.
-- External links go to the official source and keep their own titles. Do not cite a blog post when
-  the code or an RFC is the authority.
-
-## 10. Keep terms stable
-
-| Term        | Meaning on this site                                                           |
-| ----------- | ------------------------------------------------------------------------------ |
-| Artifact    | The logical object a user owns, whatever its kind                              |
-| Revision    | One immutable version of an artifact's bytes                                   |
-| Kind        | The artifact format chosen at creation; the dashboard's type filter maps to it |
-| Upload      | A bounded staging session that ends in a commit                                |
-| Owner       | The account whose `ownerId` matches the artifact                               |
-| Grant       | Access given to a registered account, carrying a role                          |
-| Role        | `reader`, `editor` or `commenter`                                              |
-| Public link | An unguessable URL that serves an artifact read-only                           |
-| Library     | The signed-in dashboard listing at `/library`                                  |
-| Viewer      | The page that renders an artifact at `/artifact/<artifactId>`                  |
-
-Use `Artiflow`, `MCP`, `OAuth`, `PostgreSQL` and tool names with their exact casing. Prefer "the
-dashboard" over "the UI", and "the docs" only for this site.
-
-## 11. Verify before calling it done
-
-- [ ] Every claim was read from code or observed on a running instance; no route, option, tool or
-      limit was invented.
-- [ ] The page is one type, sits in the right section, and its `sidebar.order` fits the neighbors.
-- [ ] `title`, `description`, `quadrant`, `reader` and `next` exist and follow the rules above.
-- [ ] No em dash (`—`) anywhere on the page. Use a comma, a colon or parentheses.
-- [ ] Every step has an observable result; destructive actions state what cannot be undone.
-- [ ] Links resolve, and no existing page already owns the same fact.
-- [ ] No hardcoded count of artifact kinds or MCP tools. Refer to the source file and the current
-      checker output instead.
-- [ ] `bun run check:docs` passes.
-- [ ] `bun run web:verify` passes: Astro check, build, built links and configuration parity.
-
-Preview the rendered page before review:
-
-```sh
-bun run web:dev   # http://127.0.0.1:4321/docs/
-```
-
-Read it in the sidebar, open the table of contents, and follow the task once as the named reader. If
-a step assumes knowledge the page did not provide, add the prerequisite or link to it.
-
-## 12. Keep the page true
-
-- **Docs are part of the change, not a follow-up.** A behavior, limit, tool or configuration change
-  updates its page in the same pull request.
-- **Reference pages stay derived.** The configuration reference must match
-  `apps/api/src/config.ts`; `check-reference.mjs` enforces both directions. Limits and tool surfaces
-  name the file that owns them so the next change has an obvious destination.
-- **No stale copies.** When two pages state the same fact, keep it on the canonical page and link the
-  other one.
-- **Split before it sprawls.** When a page stops fitting one type or one task, split it and link the
-  parts rather than adding another section.
-- **Capture the support question.** Every question a page is likely to generate becomes a
-  troubleshooting row, a prerequisite or a note, whichever prevents the question.
-- **When code and docs disagree, code wins.** Fix the page in the same change that moves the code, or
-  open an issue that names both files.
-
-## Sources
-
-The rules above adapt three guides:
-
-- [Documentation done right: A developer's guide](https://github.blog/developer-skills/documentation-done-right-a-developers-guide/)
-  covers clarity, concision, structure, the Diátaxis split, and the 10% emphasis budget.
-- [How to write technical documentation](https://buildwithfern.com/post/how-to-write-technical-documentation)
-  covers audience mapping, templates, imperative steps, runnable examples, local constraints, CI gates.
-- [Writing Better Documentation](https://www.aleksandrhovhannisyan.com/blog/writing-better-documentation/)
-  says to document why over what, keep a glossary, answer the recurring questions, and document how to
-  document.
+Update the page in the same pull request as the behavior it describes. When code and docs disagree,
+the code wins and the page gets fixed. When people keep asking the same question, answer it on the page
+where they got stuck.
