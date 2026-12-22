@@ -39,8 +39,10 @@ HTTP client -- /api/v1 with a token -+             |
 
 The HTTP API under `/api/v1` is not a second implementation. `serveV1` in `apps/api/src/app.ts`
 rewrites `/api/v1/...` to the internal `/api/...` path, verifies the bearer token, checks the scope in
-`apps/api/src/routes/v1/scopes.ts`, and forwards the request with an internal principal header. The
-route handler then runs the same function the dashboard and MCP tools use.
+`apps/api/src/routes/v1/scopes.ts`, and forwards the request with an internal principal header. From
+there the v1 routes and the MCP tools call the same operations. The dashboard's canvas save is the
+exception: `apps/api/src/routes/scene.ts` compares the whole scene with the draft first, and joins the
+others at `applyOperations` in `apps/api/src/domain/documents/service.ts`.
 
 ## Follow one write: artifact_write
 
