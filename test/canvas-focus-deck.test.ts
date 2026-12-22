@@ -212,7 +212,8 @@ test("Play renders inside the canvas shell, and the deck reuses the canvas rende
   const vite = source("../apps/dashboard/vite.config.ts");
   assert.match(workspace, /<CanvasStage/);
   assert.match(workspace, /<PlayMode/);
-  assert.match(workspace, /replace: true/);
+  const playMode = source("../apps/dashboard/src/canvas/hooks/usePlayMode.ts");
+  assert.match(playMode, /replace: true/);
   assert.match(play, /<ArtboardCard/);
   assert.match(play, /\binteractive\b/);
   assert.match(play, /textEditing=\{false\}/);

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 
 import { canvasBarItems } from "../apps/dashboard/src/canvas/canvas-tools.ts";
-import { sceneCommentSource } from "./helpers/canvas-source.ts";
+import { sceneCommentSource, canvasWorkspaceSource } from "./helpers/canvas-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(`../apps/dashboard/src/${path}`, import.meta.url), "utf8");
 
@@ -110,7 +110,7 @@ test("a reader who may comment gets the same Add comment action and a viewer non
   const workspace = read("canvas/canvas-workspace.tsx");
   const scene = sceneCommentSource();
   assert.equal(scene.includes("SceneCommentReadingBar"), false, "the reading bar is gone");
-  assert.equal(workspace.includes("SceneCommentReadingBar"), false, "the workspace renders one bar");
+  assert.equal(canvasWorkspaceSource().includes("SceneCommentReadingBar"), false, "the workspace renders one bar");
   assert.match(workspace, /<CanvasBar\b/, "the one tools bar serves both containers");
 });
 
