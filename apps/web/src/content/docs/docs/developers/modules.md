@@ -65,6 +65,9 @@ tool layer.
 run one application operation and return a response or a rendered viewer page. It owns PostgreSQL access,
 object storage access, the Better Auth routes and the OAuth provider.
 
+`apps/api/package.json` declares every library the server runs with, and the production images install
+from it. The `package.json` at the root holds only the tools and what the tests and scripts import.
+
 | Part                | Path                                                 | Responsibility                                                                                                                                                                             |
 | ------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Application         | `apps/api/src/app.ts`                                | Creates the Hono app with `createApiApp`, mounts every route, the MCP endpoint and the `/api/v1` bridge.                                                                                   |
@@ -306,8 +309,9 @@ and `apps/api/src/mcp/` may import `@artiflow/mcp-server` or the `mcp` folder, t
 no exceptions.
 
 An import in `apps/`, `packages/` or `plugins/opencode/src` must also be declared in the `package.json` of
-the workspace that contains the file, even when another workspace already installs the package. `apps/api` has no manifest of its own, so the root
-one counts for it:
+the workspace that contains the file, even when another workspace already installs the package. In
+`apps/api` it must be one of the `dependencies`, because the production images do not install the
+`devDependencies`:
 
 ```text
 <package> is not declared in <manifest>, the package that imports it

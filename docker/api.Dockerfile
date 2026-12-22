@@ -2,6 +2,7 @@
 FROM oven/bun:1.4.5 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
+COPY apps/api/package.json ./apps/api/
 COPY apps/dashboard/package.json ./apps/dashboard/
 COPY apps/web/package.json ./apps/web/
 COPY plugins/opencode/package.json ./plugins/opencode/
@@ -11,6 +12,7 @@ RUN bun install --frozen-lockfile --production
 FROM oven/bun:1.4.5 AS dashboard
 WORKDIR /app
 COPY package.json bun.lock ./
+COPY apps/api/package.json ./apps/api/
 COPY apps/dashboard/package.json ./apps/dashboard/
 COPY apps/web/package.json ./apps/web/
 COPY plugins/opencode/package.json ./plugins/opencode/
@@ -38,6 +40,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY packages ./packages
+COPY --from=deps /app/apps/api ./apps/api
 COPY apps/api ./apps/api
 COPY brand ./brand
 COPY drizzle ./drizzle

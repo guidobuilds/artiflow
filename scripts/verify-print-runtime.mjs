@@ -220,9 +220,18 @@ const main = () => {
   const failName = `artiflow-print-check-fail-${suffix}`;
   const volume = `artiflow-print-check-sock-${suffix}`;
   const failVolume = `artiflow-print-check-fail-${suffix}`;
+  const bundled = spawnSync("bun", ["build", probePath, "--target=bun"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (bundled.status !== 0) {
+    fail("could not bundle the probe; run bun install first", bundled.error?.message ?? bundled.stderr);
+    return 1;
+  }
+  const probeSource = bundled.stdout;
   const restrictedDir = mkdtempSync(path.join(os.tmpdir(), "artiflow-print-seccomp-"));
   const restrictedProfile = path.join(restrictedDir, "seccomp.json");
-  const probeSource = readFileSync(probePath, "utf8");
 
   try {
     if (builtPrint) {
