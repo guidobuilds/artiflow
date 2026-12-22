@@ -63,9 +63,9 @@ Design or a Deck, with the kind changing which validation and viewer run. Docs d
    to `apps/api/src/domain/commit-flow.ts`.
 4. **The domain validates.** `writeArtifact` in `apps/api/src/domain/commit-flow.ts` rejects an unknown
    kind, an empty payload and a payload over `MAX_ARTIFACT_BYTES` (16 MiB). A Design or Deck scene must parse with `readScene`, which runs before anything is stored.
-5. **The bytes reach the store first.** `ArtifactStore.putRevisionAtKey` in
-   `apps/api/src/domain/storage/artifact-store.ts` builds a key with `newRevisionStorageKey`, recomputes
-   the SHA-256, and calls the storage driver's `put`. Revision objects use `artifacts/<uuid>` keys and
+5. **The bytes reach the store first.** The commit flow makes a key with `newRevisionStorageKey` and the
+   SHA-256 of the bytes. `ArtifactStore.putRevisionAtKey` in
+   `apps/api/src/domain/storage/artifact-store.ts` checks both and calls the storage driver's `put`. Revision objects use `artifacts/<uuid>` keys and
    the driver receives `text/html; charset=utf-8` as the content type for every revision.
 6. **The rows commit in one transaction.** `persistRevision` calls `createArtifactWithRevision` in
    `apps/api/src/domain/commits.ts`. The transaction inserts the `artifacts` row and the
@@ -78,8 +78,8 @@ Design or a Deck, with the kind changing which validation and viewer run. Docs d
    session or bearer token, checks the access predicate, and sends a signed-in browser to the right
    dashboard surface: `/view/<id>`, `/edit/<id>`, `/canvas/<id>` or `/deck/<id>`. Without a session, a
    browser accepting HTML receives the sign-in screen with `401`; a signed-in refusal receives the
-   denied, missing, version or server screen. A bearer request, or a request with `?embed=1`, gets the
-   server-rendered page instead. That page reads the bytes with `store.getRevision` and renders
+   denied, missing, version or server screen. With `?embed=1` the redirect keeps that
+   flag. A bearer request gets the server-rendered page instead. That page reads the bytes with `store.getRevision` and renders
    through `htmlView`, `markdownView` or `sceneView`.
 
 ## The Doc write path

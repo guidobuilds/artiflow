@@ -51,7 +51,8 @@ apps/api --> packages/mcp-server --> packages/domain --> packages/contracts
        `--> packages/domain
 
 plugins/opencode --> packages/plugin-core --> packages/sdk, packages/mcp-server, packages/domain,
-                                             packages/contracts
+       |                                     packages/contracts
+       `--> packages/sdk, packages/domain, packages/contracts
 ```
 
 The arrow means "imports". A package never imports an application, and the dashboard never imports the
@@ -150,7 +151,8 @@ the API, the dashboard and the MCP tools which viewer, write mode and comment an
 scene payloads. It imports only `zod`; it imports no other package and no application code.
 
 The boundary example is `createArtifactRequestSchema` in `packages/contracts/src/artifacts.ts`, used by
-`apps/api/src/routes/v1/create.ts` and by the SDK to parse the same create request.
+`apps/api/src/routes/v1/create.ts` to parse the create request. The SDK takes its request type from the same
+schema and parses the reply with `createArtifactResponseSchema`.
 
 ## packages/mcp-server
 
@@ -176,8 +178,8 @@ host frame from `KIND_CAPABILITIES` without knowing where the artifact is stored
 `packages/sdk` is a typed `fetch` client for the public HTTP surface. `createSdkClient` in
 `packages/sdk/src/client.ts` takes an injectable `fetch`, so the same client runs against a network URL
 or against an in-process Hono app. `packages/sdk/src/auth.ts` holds the OAuth client flow, and
-`packages/sdk/src/poll.ts` holds the polling primitives. The package imports only
-`@artiflow/contracts`.
+`packages/sdk/src/poll.ts` holds the polling primitives. At run time the package
+imports only `@artiflow/contracts`.
 
 The boundary example is `createSdkClient`: it parses every response with the contract schema instead
 of importing an API type.
@@ -197,8 +199,8 @@ The boundary example is `instanceUrl` in `packages/plugin-core/src/core.ts`: it 
 
 `plugins/opencode` is the OpenCode plugin. `plugins/opencode/src/index.ts` defines the plugin, registers
 the `howto` tool, maps the artifact tools through `@artiflow/plugin-core/tools`, and loads the generated
-skills. It imports `@artiflow/plugin-core` and its own files; it imports no app internals and no API
-code.
+skills. It imports `@artiflow/plugin-core`, `@artiflow/sdk`, `@artiflow/domain` and
+`@artiflow/contracts`; it imports no app internals and no API code.
 
 `skills/` holds the canonical agent skills, plus three that only serve this repository:
 `skills/developing-artiflow/SKILL.md`, `skills/verify-dashboard/SKILL.md` and
