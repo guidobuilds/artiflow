@@ -12,6 +12,31 @@ Artiflow is a Bun workspace with three applications, six shared packages, one ha
 agent skills. The import boundaries are enforced by `scripts/check-boundaries.mjs`, so a change that
 reaches across a boundary fails `bun run check:boundaries` before it reaches review.
 
+Read [Architecture](/docs/developers/architecture/) first if you want to follow one write from end to
+end. This page answers the other question: which folder owns the thing you are about to change.
+
+## Words the code uses
+
+The kinds of artifact are declared once, in `packages/domain/src/kinds.ts`. Some of them have a
+different name on screen.
+
+| Word                 | What it means in the code                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `html`               | The HTML artifact kind. The dashboard calls it a Page.                                                        |
+| `doc`                | The structured document kind and its tree. The dashboard calls it a Doc. New names say `doc`, not `document`. |
+| `canvas`, `deck`     | The two kinds drawn from frames. The dashboard calls them Design and Deck.                                    |
+| `scene`              | The data format and operations that `canvas` and `deck` share.                                                |
+| `page`               | A page inside a `scene`, or the on-screen label of an `html` artifact. It does not name a folder.             |
+| viewer               | The public HTML the API serves for pages and shares.                                                          |
+| draft                | The editable state of an artifact: operations and a sequence number, visible only to people who can edit.     |
+| revision             | A published version. It never changes.                                                                        |
+| shareable projection | What readers see while a generation is running. It can change without publishing a revision.                  |
+| actor                | Whoever writes: the owner, an editor, an MCP agent or an `/api/v1` client.                                    |
+| transport            | HTTP, MCP or a plugin. It translates shape and errors, and does not decide the rule.                          |
+
+Stored values, URLs, tool names and package export paths keep the names they already have, even where
+this table would choose another word.
+
 ## Dependency direction
 
 ```text
@@ -46,7 +71,9 @@ object storage access, the Better Auth routes and the OAuth provider.
 | Authentication      | `apps/api/src/auth.ts`, `apps/api/src/oauth.ts` | Better Auth setup (`createAuth`, `createAuthApp`) and the OAuth resource/scope configuration (`oauthPlugins`, `API_RESOURCE_SCOPES`).                 |
 | Domain              | `apps/api/src/domain/`                          | Commit and CAS operations, document drafts and operations, scene use case, staging, deletion, garbage collection and revision lookup.                 |
 | PostgreSQL adapters | `apps/api/src/adapters/postgres/`               | `createDatabase`, `drizzleDocumentStore`, access predicates, comment and revision queries, artifact caps and scene/artboard sources.                  |
-| Storage adapters    | `apps/api/src/adapters/storage/`                | The `StorageDriver` port, `LocalDriver`, `S3Driver`, `createStorageBackend` and the `ArtifactStore` facade.                                           |
+| Storage adapters    | `apps/api/src/adapters/storage/`                | The `StorageDriver` port, `LocalDriver`, `S3Driver` and `createStorageBackend`.                                                                       |
+| Artifact store      | `apps/api/src/domain/storage/artifact-store.ts` | `ArtifactStore`: object keys, hashes and limits for stored bytes, on top of a `StorageDriver`.                                                        |
+| Collaboration       | `apps/api/src/collab/`                          | The Yjs socket, the rooms that serialize writers of a Doc, and the messages that tell open readers about a change.                                    |
 | MCP                 | `apps/api/src/mcp/`                             | `createMcpApp` in `mount.ts`, `createArtifactTools` in `artifact-tools.ts`, and `createMcpBackend` in `backend.ts`.                                   |
 | Viewer              | `apps/api/src/viewer/`                          | `prepareViewer`, `artifactView`, the HTML wrapper, `htmlView`, `markdownView`, `sceneView` and the scene renderer.                                    |
 
@@ -93,13 +120,25 @@ URL is recorded, and `sidebar` is the only place the docs groups are declared.
 
 ## packages/domain
 
-`packages/domain` is the pure model shared by the API, the dashboard and MCP. It owns artifact kind
-capabilities (`packages/domain/src/kinds.ts`, `KIND_CAPABILITIES`), the scene format and scene
-operations (`scene.ts`, `scene-operations.ts`), Markdown lines and blocks
-(`markdown.ts`, `document-operations.ts`, `document-blocks.ts`), the Docs tree, operations,
-Markdown adapter, renderers, export and history (`doc*.ts`), comment anchors, comment tabs, the
-design system, interior edits and the document export renderers. It has no HTTP, database, filesystem,
-child-process or AWS SDK import.
+`packages/domain` holds the rules that the API, the dashboard and MCP must agree on. It has three kinds
+of code:
+
+- **The model.** Artifact kinds (`packages/domain/src/kinds.ts`, `KIND_CAPABILITIES`), the scene format
+  and its operations (`scene.ts`, `scene-operations.ts`), the Docs tree with its operations, history and
+  suggestions (`doc.ts`, `doc-operations.ts`, `doc-history.ts`, `doc-suggestions.ts`), comment anchors
+  and permissions.
+- **Renderers.** Pure functions from the model to text: `doc-render.ts` for the reading view,
+  `doc-export.ts` for Markdown, HTML, DOCX and plain text, and `doc-markdown.ts` for the Markdown
+  adapter in both directions.
+- **Code that runs inside a sandboxed frame.** `interior-bridge.ts` builds a script, and
+  `html-locator.ts` holds functions whose source text the viewer copies into one. `html-bridge.ts` and
+  `design-bridge.ts` define and check the messages those scripts exchange with the page around them.
+
+Two helpers have names that hide what they do. `markdown.ts` only splits, joins and decodes lines of
+text; the Markdown engine is `doc-markdown.ts`. `document-operations.ts` only exports `contentHash`, a
+short non-cryptographic fingerprint; stored bytes are identified with `sha256.ts`.
+
+The package has no HTTP, database, filesystem, child-process or AWS SDK import.
 
 The boundary example is `packages/domain/src/kinds.ts`: `KIND_CAPABILITIES` is the single row that tells
 the API, the dashboard and the MCP tools which viewer, write mode and comment anchors a kind uses.
@@ -161,11 +200,24 @@ the `howto` tool, maps the artifact tools through `@artiflow/plugin-core/tools`,
 skills. It imports `@artiflow/plugin-core` and its own files; it imports no app internals and no API
 code.
 
-`skills/` holds the canonical agent skills. `skills/creating-artifacts/SKILL.md`,
+`skills/` holds the canonical agent skills, plus three that only serve this repository:
+`skills/developing-artiflow/SKILL.md`, `skills/verify-dashboard/SKILL.md` and
+`skills/writing-product-docs/SKILL.md`. `skills/creating-artifacts/SKILL.md`,
 `skills/designing-artifacts/SKILL.md` and `skills/using-artiflow/SKILL.md` teach the flow, while the
 MCP `howto` topics in `packages/mcp-server/src/howto-topics.ts` own the tool contract. `bun run
 skills:build` writes the OpenCode copies under `plugins/opencode/skills/`; `bun run skills:build
 --check` fails when a copy drifts.
+
+## Where a new file goes
+
+Put a new file in the folder of the concept it belongs to, not next to the file that happens to call it.
+
+- **Dashboard:** the folder of its surface, such as `apps/dashboard/src/canvas/`,
+  `apps/dashboard/src/document/` or `apps/dashboard/src/view/`. Do not add files to the root of
+  `apps/dashboard/src/`.
+- **API:** HTTP translation in `apps/api/src/routes/`, the operation in `apps/api/src/domain/`, and
+  queries or drivers in `apps/api/src/adapters/`.
+- **Domain:** when `packages/domain/src/` has a folder for the concept, use it.
 
 ## Boundary rules
 
@@ -180,7 +232,16 @@ sdk may only depend on contracts, not <target>
 packages must not import app code: <target>
 api must not import dashboard, plugin or legacy web code: <target>
 plugin must not import app internals: <target>
+routes is not a library: only apps/api/src/app.ts and other routes may import <target>
 ```
+
+The packages rule covers every folder under `packages/`, including one you add tomorrow.
+
+A route module translates HTTP, so nothing else may import it to reuse the logic inside. The imports
+that still do are listed in `scripts/boundary-exceptions.json`, and that list only shrinks: the check
+fails when an entry is no longer needed, and `test/boundaries.test.ts` fails when one is added. The
+OpenAPI generator is on the list because it reads the document that `apps/api/src/routes/v1/openapi.ts`
+builds. Files under `test/` may import routes.
 
 Some modules are server-only even inside an allowed area. This table lists the prefixes the script
 rejects:
