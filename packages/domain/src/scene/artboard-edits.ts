@@ -1,13 +1,13 @@
 import { ARTBOARD_OP_CONTENT_MAX_BYTES, ARTBOARD_OP_MAX_OPS } from "@artiflow/contracts/scene-vocabulary";
-import { interiorEditNodeIdIsValid, interiorPatchFailureOf, type InteriorPatchOp } from "./interior-edit.ts";
+import { interiorEditNodeIdIsValid, interiorPatchFailureOf, type InteriorPatchOp } from "../html/interior-edit.ts";
 import {
   interiorInsertKindIsValid,
   interiorInsertPositionIsValid,
   type InteriorInsertKind,
   type InteriorInsertPosition,
-} from "./interior-insert.ts";
-import { INTERIOR_GUARDED_PARENT_TAGS, interiorMoveIndexIsValid } from "./interior-move.ts";
-import { INTERIOR_TEXT_EDITABLE_TAGS } from "./interior-text.ts";
+} from "../bridge/interior-insert.ts";
+import { INTERIOR_GUARDED_PARENT_TAGS, interiorMoveIndexIsValid } from "../html/interior-move.ts";
+import { INTERIOR_TEXT_EDITABLE_TAGS } from "../html/interior-text.ts";
 
 export { ARTBOARD_OP_CONTENT_MAX_BYTES, ARTBOARD_OP_MAX_OPS };
 

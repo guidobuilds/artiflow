@@ -1,4 +1,4 @@
-import { INTERIOR_CHANNEL, INTERIOR_VERSION, interiorPathOf } from "./interior-protocol.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION, interiorPathOf } from "../html/interior-protocol.ts";
 
 export const INTERIOR_APPEARANCE_RULE_KINDS = [
   "color",

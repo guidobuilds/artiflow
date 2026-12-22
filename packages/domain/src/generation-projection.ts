@@ -1,6 +1,6 @@
-import { applySceneOperations, type SceneOperation } from "./scene-operations.ts";
-import { frameHtmlOf, type SceneAnyDocument, type SceneAnyFrame } from "./scene.ts";
-import { sceneArtboardDigest } from "./scene-artboard.ts";
+import { applySceneOperations, type SceneOperation } from "./scene/scene-operations.ts";
+import { frameHtmlOf, type SceneAnyDocument, type SceneAnyFrame } from "./scene/scene.ts";
+import { sceneArtboardDigest } from "./scene/scene-artboard.ts";
 
 export type GenerationBlockOrigin = "shared" | "generation";
 

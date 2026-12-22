@@ -5,7 +5,7 @@ import {
   type BoardPointAnchor,
   type SlidePointAnchor,
 } from "./comment-anchors.ts";
-import { frameNodesOf, sceneSubtree, type Scene, type SceneFrames, type SceneV2 } from "./scene.ts";
+import { frameNodesOf, sceneSubtree, type Scene, type SceneFrames, type SceneV2 } from "../scene/scene.ts";
 
 export type SceneThreadPin = {
   id: string;

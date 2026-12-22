@@ -1,5 +1,5 @@
-import { canonicalJsonValue, type DocState } from "./doc.ts";
-import { applyDocDocumentBatch, applyDocOperations } from "./doc-operations.ts";
+import { canonicalJsonValue, type DocState } from "../doc/doc.ts";
+import { applyDocDocumentBatch, applyDocOperations } from "../doc/doc-operations.ts";
 import {
   collectSubtreeNodeIds,
   contentOf,
@@ -10,14 +10,14 @@ import {
   locateNode,
   nodeIdOf,
   type LocatedNode,
-} from "./doc-operations-tree.ts";
+} from "../doc/doc-operations-tree.ts";
 import type {
   DocDestination,
   DocDocumentOperation,
   DocNodeRef,
   DocParentRef,
   DocTabOperation,
-} from "./doc-operations-types.ts";
+} from "../doc/doc-operations-types.ts";
 
 export const DOC_PERMISSION_SURFACES = ["web", "mcp", "plugin", "api"] as const;
 export type DocPermissionSurface = (typeof DOC_PERMISSION_SURFACES)[number];

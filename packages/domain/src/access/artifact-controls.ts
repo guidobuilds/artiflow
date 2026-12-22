@@ -1,5 +1,5 @@
 import { artifactPermissions, type ArtifactAccess } from "./comment-permissions.ts";
-import type { ArtifactKind } from "./kinds.ts";
+import type { ArtifactKind } from "../kinds.ts";
 
 export type ArtifactEntry = "app" | "link" | "opencode" | "mcp";
 export type ArtifactPhase = "ready" | "loading" | "empty" | "old-version" | "compare";

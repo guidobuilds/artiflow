@@ -7,7 +7,7 @@ import {
   INTERIOR_EDIT_MAX_TEXT_BYTES,
   INTERIOR_EDIT_PATH_SOURCE,
   INTERIOR_EDIT_STYLE_PROPERTIES,
-} from "./interior-edit.ts";
+} from "../html/interior-edit.ts";
 import {
   INTERIOR_BUTTON_ROLES,
   INTERIOR_CHANNEL,
@@ -16,7 +16,7 @@ import {
   INTERIOR_MAX_REQUEST_ID,
   INTERIOR_STYLE_PROPERTIES,
   INTERIOR_VERSION,
-} from "./interior-protocol.ts";
+} from "../html/interior-protocol.ts";
 import {
   INTERIOR_TEXT_ALIGNS,
   INTERIOR_TEXT_BLOCKS,
@@ -30,9 +30,9 @@ import {
   INTERIOR_TEXT_MAX_TAG,
   INTERIOR_TEXT_MAX_HTML,
   INTERIOR_TEXT_MAX_TEXT,
-} from "./interior-text.ts";
+} from "../html/interior-text.ts";
 
-import { INTERIOR_GUARDED_PARENT_TAGS, INTERIOR_MOVE_MAX_INDEX } from "./interior-move.ts";
+import { INTERIOR_GUARDED_PARENT_TAGS, INTERIOR_MOVE_MAX_INDEX } from "../html/interior-move.ts";
 
 export type InteriorBridgeOptions = { nonce: string };
 

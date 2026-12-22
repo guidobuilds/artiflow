@@ -13,8 +13,8 @@ import {
   type ParagraphChild,
 } from "docx";
 
-import { validateDocState, type DocLimits, type DocState } from "./doc.ts";
-import { projectMarkdown } from "./doc-markdown.ts";
+import { validateDocState, type DocLimits, type DocState } from "../doc/doc.ts";
+import { projectMarkdown } from "../doc/doc-markdown.ts";
 import {
   buildDocReadingModel,
   renderDocHtmlDocument,
@@ -26,9 +26,9 @@ import {
   type DocReadingRenderOptions,
   type DocReadingTableRow,
 } from "./doc-render.ts";
-import { docScopedState } from "./doc-navigation.ts";
+import { docScopedState } from "../doc/doc-navigation.ts";
 import { docSpecializedRenderOptions } from "./doc-specialized.ts";
-import { docDateLabel } from "./doc-rich.ts";
+import { docDateLabel } from "../doc/doc-rich.ts";
 
 export type DocExportOptions = {
   limits?: Partial<DocLimits>;

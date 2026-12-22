@@ -1477,7 +1477,7 @@ test("validating and applying a Doc resolve limits through the same function", (
     assert.throws(() => resolveDocLimits({ maxDepth }), expected);
     assert.throws(() => validateDocState({}, { limits: { maxDepth } }), expected);
   }
-  const sources = ["doc.ts", "doc-operations.ts"].map((file) =>
+  const sources = ["doc/doc.ts", "doc/doc-operations.ts"].map((file) =>
     readFileSync(new URL(`../packages/domain/src/${file}`, import.meta.url), "utf8"),
   );
   assert.equal(sources.join("\n").match(/invalid doc limit/g)?.length, 1);

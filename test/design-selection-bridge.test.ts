@@ -6,7 +6,7 @@ import {
   BRIDGE_VERSION,
   createMessageBudget,
   parseBridgeMessage,
-} from "../packages/domain/src/html-bridge.ts";
+} from "../packages/domain/src/bridge/html-bridge.ts";
 
 const nonce = "nonce-design";
 const frame = { id: "artboard-frame" };

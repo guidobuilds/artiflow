@@ -1,4 +1,4 @@
-import { sha256HexOfUtf8 } from "./sha256.ts";
+import { sha256HexOfUtf8 } from "../sha256.ts";
 
 export const DOC_NOTIFICATION_KINDS = [
   "invitation",

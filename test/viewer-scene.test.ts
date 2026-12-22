@@ -23,7 +23,7 @@ import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { DOCUMENT_CSP, NOT_FOUND_PAGE, SANDBOX, sceneHeaders, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 import { canonicalDocBytes, validateDocState } from "@artiflow/domain/doc";
-import { SCENE_LINK_FRAME_MAX_LENGTH } from "../packages/domain/src/scene-link.ts";
+import { SCENE_LINK_FRAME_MAX_LENGTH } from "../packages/domain/src/scene/scene-link.ts";
 
 const ARTIFACT_ID = "artifact-one";
 const VIEWER_ID = "user-one";

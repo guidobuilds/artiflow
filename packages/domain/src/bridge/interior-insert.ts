@@ -1,6 +1,6 @@
 import { INTERIOR_INSERT_KINDS, INTERIOR_INSERT_POSITIONS } from "@artiflow/contracts/scene-vocabulary";
-import { INTERIOR_EDIT_DIGEST_SOURCE, INTERIOR_EDIT_PATH_SOURCE } from "./interior-edit.ts";
-import { INTERIOR_CHANNEL, INTERIOR_VERSION, interiorPathOf, type InteriorRole } from "./interior-protocol.ts";
+import { INTERIOR_EDIT_DIGEST_SOURCE, INTERIOR_EDIT_PATH_SOURCE } from "../html/interior-edit.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION, interiorPathOf, type InteriorRole } from "../html/interior-protocol.ts";
 
 export { INTERIOR_INSERT_KINDS, INTERIOR_INSERT_POSITIONS };
 

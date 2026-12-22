@@ -10,7 +10,7 @@ import {
   type ManualArtifactWriteResult,
   type ManualArtifactsOptions,
 } from "../apps/api/src/routes/manual-artifacts.ts";
-import { BLANK_ARTBOARD_HTML, readScene } from "../packages/domain/src/scene.ts";
+import { BLANK_ARTBOARD_HTML, readScene } from "../packages/domain/src/scene/scene.ts";
 
 const ORIGIN = "http://localhost";
 const JSON_TYPE = { "content-type": "application/json" };

@@ -8,7 +8,7 @@ import {
   interiorReplyIsValid,
   interiorTextStateIsValid,
   parseInteriorMessage,
-} from "../packages/domain/src/interior-protocol.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
 import {
   INTERIOR_TEXT_BLOCKS,
   INTERIOR_TEXT_COMMANDS,
@@ -31,7 +31,7 @@ import {
   type InteriorTextControlId,
   type InteriorTextState,
   type InteriorTextState as TextState,
-} from "../packages/domain/src/interior-text.ts";
+} from "../packages/domain/src/html/interior-text.ts";
 
 const nonce = "nonce-text-dsl";
 

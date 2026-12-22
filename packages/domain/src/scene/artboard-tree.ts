@@ -10,7 +10,7 @@ import {
   interiorPathOf,
   interiorTextOf,
   type InteriorLimits,
-} from "./interior-protocol.ts";
+} from "../html/interior-protocol.ts";
 
 export type ArtboardTreeNode = {
   readonly id: string;

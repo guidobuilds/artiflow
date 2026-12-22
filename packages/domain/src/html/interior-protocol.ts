@@ -1,4 +1,4 @@
-import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "./html-bridge.ts";
+import { BRIDGE_CHANNEL, BRIDGE_VERSION, type BridgeNonce } from "../bridge/html-bridge.ts";
 import { interiorMoveFailureOf, interiorMoveIndexIsValid } from "./interior-move.ts";
 import {
   interiorEditDigestIsValid,

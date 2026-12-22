@@ -18,7 +18,7 @@ applies to the shared format and to the Design canvas.
 
 ## The scene format
 
-`packages/domain/src/scene.ts` owns the format. `SCENE_FORMAT_VERSION` is 2, and the current shape is:
+`packages/domain/src/scene/scene.ts` owns the format. `SCENE_FORMAT_VERSION` is 2, and the current shape is:
 
 | Field           | Meaning                                                                                                                    |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -153,7 +153,7 @@ conflict. A different `requestId` against an older sequence is still a real conf
 ## How an interior edit is saved
 
 An interior edit changes one artboard, not the whole scene. It is a batch of typed operations from
-`packages/domain/src/artboard-edits.ts`: patch a style, replace text or markup, change a tag, insert a
+`packages/domain/src/scene/artboard-edits.ts`: patch a style, replace text or markup, change a tag, insert a
 piece, duplicate, remove or move an element. Each operation names an element by the path identity the
 editor reports.
 
@@ -170,7 +170,7 @@ revision, and rejects a batch that is not a valid artboard operation list or is 
 
 1. Opens the draft and refuses a frame that holds no HTML.
 2. Answers a repeated `opId` with the stored result, and refuses a sequence that is not the current one.
-3. Calls `editArtboardHtml` in `packages/domain/src/artboard-frame-edit.ts`, which applies the batch to
+3. Calls `editArtboardHtml` in `packages/domain/src/scene/artboard-frame-edit.ts`, which applies the batch to
    the stored HTML only when `htmlDigest` still matches.
 4. Applies the result as one `update_frame` operation through `applyOperationsAndFreeze`, with the
    `opId` as the idempotency key.

@@ -1,5 +1,5 @@
 import { canonicalJsonValue } from "./doc.ts";
-import { sha256HexOfUtf8 } from "./sha256.ts";
+import { sha256HexOfUtf8 } from "../sha256.ts";
 import type { DocLogEntry, DocLogEntryRole, DocOperationLogPayload, DocTabOperation } from "./doc-operations-types.ts";
 
 export const DOC_OPERATION_FORMAT = "doc";

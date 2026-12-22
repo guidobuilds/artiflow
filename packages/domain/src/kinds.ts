@@ -1,4 +1,4 @@
-import type { CommentAnchorKind } from "./comment-anchors.ts";
+import type { CommentAnchorKind } from "./comments/comment-anchors.ts";
 
 export type KindViewer = "sandboxed-html" | "doc" | "scene";
 export type AgentWriteMode = "replace-document" | "text-operations";

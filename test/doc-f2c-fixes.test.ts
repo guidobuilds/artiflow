@@ -119,7 +119,7 @@ test("image dialog moves focus inside, traps Tab and closes on Escape", () => {
 });
 
 test("suggestion groups use readable text labels instead of internal node ids", async () => {
-  const { groupDocSuggestions } = await import("../packages/domain/src/doc-suggestions.ts");
+  const { groupDocSuggestions } = await import("../packages/domain/src/doc/doc-suggestions.ts");
   const groups = groupDocSuggestions(
     [
       {

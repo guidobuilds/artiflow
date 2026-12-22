@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc-navigation.ts";
-import { validateDocState, type DocState } from "../packages/domain/src/doc.ts";
+import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc/doc-navigation.ts";
+import { validateDocState, type DocState } from "../packages/domain/src/doc/doc.ts";
 import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/document/doc-actions.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");

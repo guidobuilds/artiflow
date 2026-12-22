@@ -4,8 +4,8 @@ import {
   type ArtboardIdentity,
   type InteriorPointAnchor,
 } from "./comment-anchors.ts";
-import { interiorDigestOf } from "./interior-edit.ts";
-import type { InteriorNode, InteriorSnapshot } from "./interior-protocol.ts";
+import { interiorDigestOf } from "../html/interior-edit.ts";
+import type { InteriorNode, InteriorSnapshot } from "../html/interior-protocol.ts";
 
 export const INTERIOR_ANCHOR_GEOMETRY_STYLE =
   /^(?:width|height|min-width|max-width|min-height|max-height|margin|margin-top|margin-right|margin-bottom|margin-left)$/i;

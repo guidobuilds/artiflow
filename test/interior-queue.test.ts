@@ -7,7 +7,7 @@ import {
   interiorPinnedOf,
   interiorSuppressedOf,
 } from "../apps/dashboard/src/canvas/interior-queue.ts";
-import type { ArtboardOp } from "../packages/domain/src/artboard-edits.ts";
+import type { ArtboardOp } from "../packages/domain/src/scene/artboard-edits.ts";
 
 const patch = (nodeId: string): ArtboardOp => ({
   kind: "patch",

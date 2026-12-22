@@ -62,13 +62,13 @@ HTTP and MCP read and edit a Doc through the same two handlers, which `apps/api/
 `prepare.ts` turns the granular and Markdown operations into a batch, `apply.ts` applies it, and
 `transport.ts` hands it to the shared room. The handler sends the batch to
 `apps/api/src/application/generation/doc-delivery.ts` first, which decides whether a generation session
-takes it. The handler types are in `packages/domain/src/doc-handlers.ts`. When a deployment omits the transport, `document_apply` and `document_restore` refuse with
+takes it. The handler types are in `packages/domain/src/doc/doc-handlers.ts`. When a deployment omits the transport, `document_apply` and `document_restore` refuse with
 `unavailable` / `doc_write_transport_required` and write nothing. Publication and pinning use
 `doc-publish.ts`; public live readers get a projection built by `apps/api/src/application/generation/doc.ts`.
 
 ## Identity, permissions, suggestions and history
 
-`packages/domain/src/doc-permissions.ts` defines the roles `owner`, `editor`, `commenter`, `reader`
+`packages/domain/src/access/doc-permissions.ts` defines the roles `owner`, `editor`, `commenter`, `reader`
 and `none`, and the surfaces `web`, `mcp`, `plugin` and `api`. The identity helpers in
 `apps/api/src/identity/doc-actor.ts` derive the actor from the authenticated session or token:
 client authorship is never trusted, and MCP, plugin and API callers need `artifacts:read` for reads and
@@ -78,7 +78,7 @@ role. Only a `web` actor can change block protection (`authorizeDocProtectionCha
 edit touching a protected node refuses with `invalid_operation` / `block_protected`. Protection changes
 append an event to `documentProtectionEvents` and a history entry.
 
-Docs suggestions are defined in `packages/domain/src/doc-suggestions.ts` and wired through
+Docs suggestions are defined in `packages/domain/src/doc/doc-suggestions.ts` and wired through
 `apps/api/src/application/documents/doc-suggestions.ts`. A proposal stores guarded operations with
 previews of the original, proposed and current nodes, a category (`text`, `attributes`, `structure`,
 `table` or `mixed`), member node ids and an optional intervention label. Statuses are `open`,
@@ -89,7 +89,7 @@ replays an idempotency key without applying twice. The HTTP surface is
 `apps/api/src/routes/doc-suggestions.ts`; the web editor shares the same handlers.
 
 Docs history lives in `apps/api/src/application/documents/doc-history.ts` and
-`packages/domain/src/doc-history.ts`. It records automatic versions, named versions, published
+`packages/domain/src/doc/doc-history.ts`. It records automatic versions, named versions, published
 revisions and protection changes with actor, surface and timestamps; filters narrow by kind, tab,
 surface, author, date range and search. `document_version_create` captures every format 2 tab as a
 named version; `document_restore` plans a restore at document, tab, section, block or cell scope,
@@ -98,7 +98,7 @@ old permissions or expired protections, and appends a new automatic version. Aut
 defaults to 100 versions per document (`ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT`, 1 to 5000); named
 versions and versions referenced by `restoredFromVersionId` are kept. There is no visual comparison.
 
-Comments on a Doc use the `doc` anchor in `packages/domain/src/doc-comments.ts`: a tab id, node id
+Comments on a Doc use the `doc` anchor in `packages/domain/src/comments/doc-comments.ts`: a tab id, node id
 and target kind `text`, `line`, `cell`, `image` or `block`, with offsets for text and source lines, an
 optional image region, and a quote. `apps/api/src/application/comments/doc-comment-support.ts` retargets and
 resolves anchors against the live tree; `relink` moves an orphaned root to a new anchor.

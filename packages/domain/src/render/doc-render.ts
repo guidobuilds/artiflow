@@ -10,11 +10,11 @@ import {
   type DocMark,
   type DocState,
   type DocValidationError,
-} from "./doc.ts";
-import { docDateLabel } from "./doc-rich.ts";
-import { buildDocTableGrid } from "./doc-table-grid.ts";
-import { docIndexEntries, indexConfigOf } from "./doc-navigation.ts";
-import { computeDocTableData } from "./doc-table-data.ts";
+} from "../doc/doc.ts";
+import { docDateLabel } from "../doc/doc-rich.ts";
+import { buildDocTableGrid } from "../doc/doc-table-grid.ts";
+import { docIndexEntries, indexConfigOf } from "../doc/doc-navigation.ts";
+import { computeDocTableData } from "../doc/doc-table-data.ts";
 
 export const DOC_READING_KIND = "doc-reading";
 export const DOC_READING_CLASS = "doc";

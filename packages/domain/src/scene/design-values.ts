@@ -1,5 +1,5 @@
 import { DESIGN_TOKEN_KINDS } from "@artiflow/contracts/scene-vocabulary";
-import { MAX_SELECTION_HINT, MAX_SELECTION_SELECTOR } from "./html-bridge.ts";
+import { MAX_SELECTION_HINT, MAX_SELECTION_SELECTOR } from "../bridge/html-bridge.ts";
 import type { TextAlign } from "./scene.ts";
 
 export { DESIGN_TOKEN_KINDS };

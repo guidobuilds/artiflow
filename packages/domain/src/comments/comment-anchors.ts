@@ -1,8 +1,8 @@
 import MarkdownIt from "markdown-it";
 
-import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "./kinds.ts";
-import { frameNodesOf, type Scene, type SceneFrames } from "./scene.ts";
-import { SCENE_HTML_DIGEST_PATTERN } from "./scene-overrides.ts";
+import { KIND_CAPABILITIES, anchorKindsFor, type ArtifactKind } from "../kinds.ts";
+import { frameNodesOf, type Scene, type SceneFrames } from "../scene/scene.ts";
+import { SCENE_HTML_DIGEST_PATTERN } from "../scene/scene-overrides.ts";
 import {
   DOC_COMMENT_ANCHOR_KIND,
   DOC_COMMENT_QUOTE_LIMIT,

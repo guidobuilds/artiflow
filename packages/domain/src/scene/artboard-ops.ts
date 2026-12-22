@@ -22,9 +22,9 @@ import {
   type ArtboardOpRejection,
   type ArtboardOpsWrite,
 } from "./artboard-edits.ts";
-import type { InteriorPatchOp } from "./interior-edit.ts";
-import { interiorInsertMarkupOf, interiorInsertWraps, type InteriorInsertKind } from "./interior-insert.ts";
-import { INTERIOR_MAX_DEPTH, interiorPathOf } from "./interior-protocol.ts";
+import type { InteriorPatchOp } from "../html/interior-edit.ts";
+import { interiorInsertMarkupOf, interiorInsertWraps, type InteriorInsertKind } from "../bridge/interior-insert.ts";
+import { INTERIOR_MAX_DEPTH, interiorPathOf } from "../html/interior-protocol.ts";
 
 export * from "./artboard-edits.ts";
 

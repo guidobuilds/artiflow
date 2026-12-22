@@ -12,7 +12,7 @@ import {
   textHintOf,
   textOffsetsOf,
   uniqueSelectorOf,
-} from "../packages/domain/src/html-locator.ts";
+} from "../packages/domain/src/html/html-locator.ts";
 
 type FakeElement = {
   nodeType: 1;
