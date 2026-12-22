@@ -16,24 +16,20 @@ import {
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { fetchRemoteRaster, safeImageImportUrl } from "./asset-import.ts";
-import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
+import { PUBLIC_DOC_HEADERS, isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { isRasterType, storeArtifactAsset } from "../adapters/postgres/asset-store.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { readPublicLinkRow, readPublicLinkRowById } from "../adapters/postgres/public-links.ts";
+import { assetIdsInPublicText, decodeSceneBytes, docAssetDigests } from "../application/public-links/assets.ts";
 import {
   LINK_TOKEN_RE,
-  PUBLIC_DOC_HEADERS,
-  assetIdsInPublicText,
-  decodeSceneBytes,
-  docAssetDigests,
   hashLinkToken,
   normalizedLinkOf,
-  publicDocumentOf,
-  readPublicLinkRow,
-  readPublicLinkRowById,
-  resolvePublicLinkTab,
   type NormalizedLink,
-} from "./public-access.ts";
+} from "../application/public-links/link.ts";
+import { publicDocumentOf } from "../application/public-links/projection.ts";
+import { resolvePublicLinkTab } from "../application/public-links/resolve-tab.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { verifyPreviewAssetToken } from "./preview-token.ts";
 

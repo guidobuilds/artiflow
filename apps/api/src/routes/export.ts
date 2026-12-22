@@ -30,7 +30,8 @@ import type { DocRow } from "../adapters/postgres/document-access.ts";
 import { docGateFor, editingSession, maxBytes } from "../http/document-gate.ts";
 import type { EditingOptions } from "./editing.ts";
 import { deliverableAsset } from "./assets.ts";
-import { publicDocumentOf, readGenerationPlanForTab } from "./public-access.ts";
+import { readGenerationPlanForTab } from "../adapters/postgres/public-links.ts";
+import { publicDocumentOf } from "../application/public-links/projection.ts";
 
 const READ_ACCESS = new Set(["owner", "editor", "reader"]);
 

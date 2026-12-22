@@ -31,10 +31,6 @@
       "imports": "sql"
     },
     {
-      "file": "apps/api/src/routes/public-access.ts",
-      "imports": "sql"
-    },
-    {
       "file": "apps/api/src/routes/sharing.ts",
       "imports": "sql"
     },
