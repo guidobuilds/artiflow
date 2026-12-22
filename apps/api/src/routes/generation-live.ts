@@ -26,26 +26,23 @@ import { readVersionedDocument } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
 import type { ArtifactStore } from "../application/storage/artifact-store.ts";
+import { readPublicLinkRow } from "../adapters/postgres/public-links.ts";
 import {
+  LINK_TOKEN_RE,
   hashLinkToken,
   normalizedLinkOf,
-  publicContentDigestOf,
-  publicDocumentOf,
-  publicRenderOptionsOf,
-  readPublicLinkRow,
-  resolvePublicLinkTab,
   selectPublicTab,
   type NormalizedLink,
-  type PublicTabResult,
-} from "./public-access.ts";
+} from "../application/public-links/link.ts";
+import { publicContentDigestOf, publicDocumentOf } from "../application/public-links/projection.ts";
+import { publicRenderOptionsOf } from "../application/public-links/render-options.ts";
+import { resolvePublicLinkTab, type PublicTabResult } from "../application/public-links/resolve-tab.ts";
 import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
 import { docScopedState } from "@artiflow/domain/doc-navigation";
-
-const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export const announcementVisibleTo = (viewerId: string | null, ownerId: string | null): boolean =>
   viewerId !== null && ownerId !== null && viewerId === ownerId;

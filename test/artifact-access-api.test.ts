@@ -12,7 +12,7 @@ import {
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
-import { publicLinkState } from "../apps/api/src/routes/public-access.ts";
+import { publicLinkState } from "../apps/api/src/application/public-links/link.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { NOT_FOUND_CSP, NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
 

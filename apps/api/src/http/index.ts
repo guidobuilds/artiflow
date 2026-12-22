@@ -66,3 +66,9 @@ export class Rollback<T> extends Error {
     }
   }
 }
+
+export const PUBLIC_DOC_HEADERS = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex",
+} as const;

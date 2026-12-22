@@ -42,25 +42,23 @@ import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/do
 import { artifactAsset, collectPublicAssetDigests } from "./assets.ts";
 import { editsDocumentInApp, isArtifactKind, rendersDoc, rendersScene } from "@artiflow/domain/kinds";
 import {
-  LINK_TOKEN_RE,
-  assetIdsInPublicText,
-  decodeSceneBytes,
-  generateLinkToken,
-  hashLinkToken,
-  docAssetDigests,
-  normalizedLinkOf,
-  publicRenderOptionsOf,
   readPublicLinkRow,
   readPublicLinkRowById,
-  resolvePublicLinkTab,
   revisionRowForTab,
+  type PublicLinkRow,
+} from "../adapters/postgres/public-links.ts";
+import { assetIdsInPublicText, decodeSceneBytes, docAssetDigests } from "../application/public-links/assets.ts";
+import {
+  LINK_TOKEN_RE,
+  generateLinkToken,
+  hashLinkToken,
+  normalizedLinkOf,
   selectPublicTab,
   type NormalizedLink,
   type PreviewDocOverride,
-  type PublicDocRenderOptions,
-  type PublicLinkRow,
-  type PublicTabResult,
-} from "./public-access.ts";
+} from "../application/public-links/link.ts";
+import { publicRenderOptionsOf, type PublicDocRenderOptions } from "../application/public-links/render-options.ts";
+import { resolvePublicLinkTab, type PublicTabResult } from "../application/public-links/resolve-tab.ts";
 import { accessPage, missingTargetPage, NOT_FOUND_HEADERS, NOT_FOUND_PAGE } from "../viewer/chrome/theme.ts";
 import { commentThreads } from "../viewer/model.ts";
 import { liveLinkBanner, pinnedLinkBanner } from "../viewer/revisions.ts";
