@@ -8,6 +8,7 @@ import type { McpBackend } from "@artiflow/mcp-server/ports";
 import { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
+import { resolveViewerLink } from "../apps/api/src/application/links/resolve-viewer-link.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 
@@ -64,19 +65,23 @@ const backendOf = (
 ) =>
   ({
     caps: { maxArtifactBytes: 1024, maxChunkBytes: 512, maxCommentBody: 100, maxCommentQuote: 100 },
-    selectReadRevision: async (_executor: unknown, ownerId: string, artifactId: string, revisionId?: string) => {
-      if (ownerId !== OWNER) return null;
-      seen.revisionId = revisionId;
-      if (revisionId !== undefined && revisionId !== REVISION) return null;
-      if (artifactId === DESIGN) return rows.canvas ?? null;
-      if (artifactId === PAGE) return rows.page ?? null;
-      return null;
-    },
-    getRevisionBytes: async () => ({
-      ok: true,
-      value: { bytes: new TextEncoder().encode(text), sizeBytes: text.length },
-    }),
-  }) as unknown as McpBackend;
+    resolveLink: (request) =>
+      resolveViewerLink(
+        {
+          maxArtifactBytes: 1024,
+          selectReadRevision: async (ownerId, artifactId, revisionId) => {
+            if (ownerId !== OWNER) return null;
+            seen.revisionId = revisionId;
+            if (revisionId !== undefined && revisionId !== REVISION) return null;
+            if (artifactId === DESIGN) return rows.canvas ?? null;
+            if (artifactId === PAGE) return rows.page ?? null;
+            return null;
+          },
+          readRevisionBytes: async () => ({ ok: true, value: { bytes: new TextEncoder().encode(text) } }),
+        },
+        request,
+      ),
+  }) satisfies Pick<McpBackend, "caps" | "resolveLink"> as unknown as McpBackend;
 
 type ToolResult = { isError?: boolean; content?: { text?: string }[] };
 const payload = (result: ToolResult): Record<string, unknown> => jsonPayloadOf(result);

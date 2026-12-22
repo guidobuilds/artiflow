@@ -56,23 +56,12 @@ import { renderDocMarkdown } from "@artiflow/domain/doc-export";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { readRevisionBytes as decodeDocRevisionBytes } from "@artiflow/domain/doc-readers";
 import { createUpload, getUpload, listChunks, putChunk } from "../application/staging.ts";
-import {
-  generationSessionView,
-  type GenerationDocSupport,
-  type GenerationSessionView,
-  readGeneration,
-  startGeneration,
-  updateGeneration,
-  type GenerationPorts,
-} from "../application/generation/service.ts";
-import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
-import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
+import type { GenerationDocSupport } from "../application/generation/service.ts";
+import { createGenerationHandlers, generationRefusalOf } from "../application/generation/handlers.ts";
+import { generationPortsOf } from "../adapters/postgres/generation-ports.ts";
+import { createViewerLinkHandler } from "../adapters/postgres/viewer-link.ts";
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
-import {
-  commentNotificationDrafts,
-  createDocGenerationNotifier,
-  recordDocNotifications,
-} from "../application/notifications/notifications.ts";
+import { commentNotificationDrafts, recordDocNotifications } from "../application/notifications/notifications.ts";
 import { announceArtifactEdit, announcementViewOf } from "../application/generation/announcement.ts";
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
@@ -93,17 +82,8 @@ export function createMcpBackend(
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
-  const generationStore = drizzleGenerationStore(database);
   const announcementStore = drizzleEditAnnouncementStore(database);
-  const generationPorts: GenerationPorts = {
-    store: generationStore,
-    documents,
-    artifactStore,
-    artifacts: drizzleGenerationArtifacts(database, artifactStore),
-    announcements: announcementStore,
-    notifyInterruption: createDocGenerationNotifier(db),
-    ...(options.docGeneration === undefined ? {} : { doc: options.docGeneration }),
-  };
+  const generationPorts = generationPortsOf(database, artifactStore, options.docGeneration);
   const scene = sceneUseCaseOf(database, artifactStore);
   const readRevisionBytes = revisionBytesOf(database, artifactStore);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
@@ -150,97 +130,6 @@ export function createMcpBackend(
         artifactKind: state.value.kind,
       };
     return { ok: true, value: { kind: state.value.kind } };
-  };
-  const generationFailureResult = <T>(failure: {
-    kind: string;
-    reason: string;
-    retryable?: boolean;
-    currentSeq?: number;
-    currentProgressSeq?: number;
-    reservationId?: string;
-    unavailable?: readonly { reservationId: string; reason: string }[];
-    status?: string;
-    opIndex?: number;
-    projection?: unknown;
-    generation?: unknown;
-    remaining?: readonly string[];
-    replayed?: boolean;
-  }): McpResult<T> => ({
-    ok: false,
-    kind: failure.kind,
-    reason: failure.reason,
-    ...(failure.retryable === undefined ? {} : { retryable: failure.retryable }),
-    ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
-    ...(failure.currentProgressSeq === undefined ? {} : { currentProgressSeq: failure.currentProgressSeq }),
-    ...(failure.reservationId === undefined ? {} : { reservationId: failure.reservationId }),
-    ...(failure.unavailable === undefined ? {} : { unavailable: failure.unavailable }),
-    ...(failure.status === undefined ? {} : { status: failure.status }),
-    ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
-    ...(failure.projection === undefined ? {} : { projection: failure.projection }),
-    ...(failure.generation === undefined ? {} : { generation: failure.generation }),
-    ...(failure.remaining === undefined ? {} : { remaining: failure.remaining }),
-    ...(failure.replayed === undefined ? {} : { replayed: failure.replayed }),
-  });
-  const mcpReservation = (reservation: {
-    id: string;
-    label: string;
-    state: "pending" | "completed" | "withdrawn";
-    placement?: { pageId?: string; x: number; y: number; w: number; h: number };
-    type?: string;
-    level?: number;
-    guard?: string;
-  }) => ({
-    id: reservation.id,
-    label: reservation.label,
-    state: reservation.state,
-    ...(reservation.placement === undefined ? {} : { placement: { ...reservation.placement } }),
-    ...(reservation.type === undefined ? {} : { type: reservation.type }),
-    ...(reservation.level === undefined ? {} : { level: reservation.level }),
-    ...(reservation.guard === undefined ? {} : { guard: reservation.guard }),
-  });
-  const mcpGenerationView = (view: GenerationSessionView) => ({
-    ...view,
-    currentIntent:
-      view.currentIntent === null
-        ? null
-        : {
-            label: view.currentIntent.label,
-            ...(view.currentIntent.reservationId === undefined
-              ? {}
-              : { reservationId: view.currentIntent.reservationId }),
-          },
-    reservations: view.reservations.map(mcpReservation),
-  });
-  const generationTargetOf = (input: {
-    sessionId?: string;
-    artifactId?: string;
-    tabId?: string;
-  }):
-    | { ok: true; target: { sessionId: string } | { artifactId: string; tabId?: string } }
-    | { ok: false; failure: McpResult<never> } => {
-    const hasSession = input.sessionId !== undefined && input.sessionId.length > 0;
-    const hasArtifact = input.artifactId !== undefined && input.artifactId.length > 0;
-    if (hasSession && hasArtifact)
-      return {
-        ok: false,
-        failure: generationFailureResult({
-          kind: "validation",
-          reason: "generation_target_ambiguous",
-        }),
-      };
-    if (hasSession) return { ok: true, target: { sessionId: input.sessionId as string } };
-    if (hasArtifact)
-      return {
-        ok: true,
-        target: {
-          artifactId: input.artifactId as string,
-          ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
-        },
-      };
-    return {
-      ok: false,
-      failure: generationFailureResult({ kind: "validation", reason: "generation_target_required" }),
-    };
   };
   const tabValue = (tab: TabRecord): McpDocumentTab => ({
     tabId: tab.tabId,
@@ -588,53 +477,7 @@ export function createMcpBackend(
       if (!deleted.ok) return { ok: false, kind: deleted.kind, reason: deleted.reason };
       return { ok: true, value: { artifactId: deleted.value.artifactId, tabId: deleted.value.tabId } };
     },
-    generationStart: async (input) => {
-      const started = await startGeneration(generationPorts, {
-        ownerId: input.ownerId,
-        idempotencyKey: input.idempotencyKey,
-        kind: input.kind ?? "doc",
-        title: input.title,
-        ...(input.outline === undefined ? {} : { outline: [...input.outline] }),
-      });
-      if (!started.ok) return generationFailureResult(started);
-      const view = await generationSessionView(documents, started.value);
-      return { ok: true, value: mcpGenerationView(view) };
-    },
-    generationGet: async (input) => {
-      const target = generationTargetOf(input);
-      if (!target.ok) return target.failure;
-      const read = await readGeneration(generationPorts, {
-        ownerId: input.ownerId,
-        target: target.target,
-      });
-      if (!read.ok) return generationFailureResult(read);
-      const view = await generationSessionView(documents, read.value);
-      return { ok: true, value: mcpGenerationView(view) };
-    },
-    generationUpdate: async (input) => {
-      const target = generationTargetOf(input);
-      if (!target.ok) return target.failure;
-      const updated = await updateGeneration(generationPorts, {
-        ownerId: input.ownerId,
-        target: target.target,
-        idempotencyKey: input.idempotencyKey,
-        ...(input.scopes === undefined ? {} : { callerScopes: input.scopes }),
-        ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
-        ...(input.channel === undefined ? {} : { surface: input.channel }),
-        mutation: input.mutation,
-      });
-      if (!updated.ok) return generationFailureResult(updated);
-      const view = await generationSessionView(documents, updated.value.snapshot);
-      return {
-        ok: true,
-        value: {
-          ...mcpGenerationView(view),
-          replayed: updated.value.replayed,
-          reservationsAdded: updated.value.reservationsAdded.map(mcpReservation),
-          reservationsWithdrawn: [...updated.value.reservationsWithdrawn],
-        },
-      };
-    },
+    generation: createGenerationHandlers(generationPorts),
     editAnnounce: async (input) => {
       const state = await ownedState(input.ownerId, input.artifactId);
       if (!state.ok) return { ok: false, kind: state.kind, reason: state.reason };
@@ -648,7 +491,7 @@ export function createMcpBackend(
           target: input.target,
         },
       );
-      if (!announced.ok) return generationFailureResult(announced);
+      if (!announced.ok) return generationRefusalOf(announced);
       return { ok: true, value: announcementViewOf(announced.value) };
     },
     listNotifications: async (input) => {
@@ -656,6 +499,7 @@ export function createMcpBackend(
       return listDocNotifications(db, input.userId, input.limit === undefined ? {} : { limit: input.limit });
     },
     scene: createSceneHandlers(scene),
+    resolveLink: createViewerLinkHandler({ database, artifactStore, maxArtifactBytes: resolvedCaps.maxArtifactBytes }),
     uploadAsset: (input) => scene.uploadAsset(input),
   };
 }

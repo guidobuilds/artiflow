@@ -1,39 +1,19 @@
 import { artifactLinkHref, parseArtifactLink } from "@artiflow/domain/artifact-link";
 import { rendersScene } from "@artiflow/domain/kinds";
+import type { ViewerLinkRequest, ViewerLinkValue } from "@artiflow/domain/link-handlers";
 import { readScene } from "@artiflow/domain/scene";
+import type { SceneOutcome, SceneRefusalBody } from "@artiflow/domain/scene-handlers";
 import { sceneLinkGap } from "@artiflow/domain/scene-link";
 
-import type { McpBackend } from "./ports.ts";
-import type { SceneOutcome, SceneRefusalBody } from "@artiflow/domain/scene-handlers";
+import type { SceneUseCase } from "../scene/port.ts";
 
-export type LinkResolutionPorts = Pick<McpBackend, "caps" | "selectReadRevision" | "getRevisionBytes">;
-
-export type LinkResolutionRequest = {
-  link: string;
-  ownerId: string;
-  viewerUrl?: (artifactId: string) => string;
-};
-
-export type LinkResolutionTarget = {
-  view: string | null;
-  width: number | null;
-  frame: { id: string; name: string } | null;
-  page: { id: string; name: string } | null;
-};
-
-export type LinkResolutionMissing = "artboard" | "page" | null;
-
-export type LinkResolutionValue = {
-  artifactId: string;
-  title: string | null;
-  kind: string;
-  revisionId: string;
-  revisionNumber: number;
-  pinnedRevision: boolean;
-  url?: string;
-  link: string;
-  target: LinkResolutionTarget | null;
-  missing: LinkResolutionMissing;
+export type ViewerLinkPorts = {
+  maxArtifactBytes: number;
+  selectReadRevision: SceneUseCase["selectReadRevision"];
+  readRevisionBytes: (query: {
+    storageKey: string;
+    maxBytes?: number;
+  }) => Promise<{ ok: true; value: { bytes: Uint8Array } } | { ok: false; kind: string; reason: string }>;
 };
 
 const refused = (error: string, message: string, extra: Record<string, unknown> = {}): SceneRefusalBody => ({
@@ -43,13 +23,13 @@ const refused = (error: string, message: string, extra: Record<string, unknown> 
 });
 
 export async function resolveViewerLink(
-  ports: LinkResolutionPorts,
-  request: LinkResolutionRequest,
-): Promise<SceneOutcome<LinkResolutionValue>> {
+  ports: ViewerLinkPorts,
+  request: ViewerLinkRequest,
+): Promise<SceneOutcome<ViewerLinkValue>> {
   const parsed = parseArtifactLink(request.link);
   if (!parsed.ok) return { ok: false, refusal: refused("invalid_link", parsed.reason) };
   const { artifactId, revisionId } = parsed.link;
-  const row = await ports.selectReadRevision(undefined, request.ownerId, artifactId, revisionId ?? undefined);
+  const row = await ports.selectReadRevision(request.ownerId, artifactId, revisionId ?? undefined);
   if (!row) return { ok: false, refusal: refused("not_found", "link_target_not_visible", { artifactId, revisionId }) };
   if (row.deletedAt) return { ok: false, refusal: refused("gone", "artifact_deleted", { artifactId }) };
   if (!row.id || !row.sha256 || !row.storageKey || row.revisionNumber === null || row.sizeBytes === null)
@@ -75,9 +55,9 @@ export async function resolveViewerLink(
         missing: parsed.link.scene.frameId !== null || parsed.link.scene.malformed?.frame === true ? "artboard" : null,
       },
     };
-  const read = await ports.getRevisionBytes({
+  const read = await ports.readRevisionBytes({
     storageKey: row.storageKey,
-    maxBytes: ports.caps.maxArtifactBytes,
+    maxBytes: ports.maxArtifactBytes,
   });
   if (!read.ok) return { ok: false, refusal: refused(read.kind, read.reason) };
   const document = readScene(new TextDecoder().decode(read.value.bytes));

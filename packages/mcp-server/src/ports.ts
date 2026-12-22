@@ -3,6 +3,8 @@ import type { DocAnchorWire } from "@artiflow/contracts/comments";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import type { DocState } from "@artiflow/domain/doc";
 import type { DocNotificationListWire } from "@artiflow/domain/doc-notifications";
+import type { GenerationHandlers, GenerationPlacementView } from "@artiflow/domain/generation-handlers";
+import type { ViewerLinkHandler } from "@artiflow/domain/link-handlers";
 import type { SceneHandlers } from "@artiflow/domain/scene-handlers";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
@@ -76,75 +78,10 @@ export type McpResult<T> =
       currentTargetSeq?: number;
     };
 
-export type McpGenerationPlacement = {
-  pageId?: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-};
-
-export type McpGenerationReservation = {
-  id: string;
-  label: string;
-  state: "pending" | "completed" | "withdrawn";
-  placement?: McpGenerationPlacement;
-  type?: string;
-  level?: number;
-  guard?: string;
-};
-
-export type McpGenerationIntent = { label: string; reservationId?: string } | null;
-
-export type McpGenerationBlock = {
-  sessionId: string;
-  nextIntent?: { label: string; reservationId?: string } | null;
-  close?: boolean;
-};
-
-export type McpGenerationMutation =
-  | { kind: "activity"; activity: string }
-  | { kind: "intent"; intent: { label: string; reservationId?: string } | null }
-  | {
-      kind: "append";
-      reservations: readonly {
-        label: string;
-        placement?: McpGenerationPlacement;
-        type?: string;
-        level?: number;
-      }[];
-    }
-  | { kind: "withdraw"; reservationIds: readonly string[] }
-  | { kind: "cancel" }
-  | { kind: "fail" }
-  | { kind: "complete" }
-  | { kind: "resume" };
-
-export type McpGenerationSnapshot = {
-  sessionId: string;
-  artifactId: string;
-  tabId: string;
-  kind: "doc" | "canvas";
-  formatVersion?: 2;
-  title: string | null;
-  status: "active" | "completed" | "cancelled" | "failed";
-  activity: "working" | "idle";
-  currentIntent: McpGenerationIntent;
-  progressSeq: number;
-  shareableSeq: number;
-  reservations: readonly McpGenerationReservation[];
-  createdAt: string;
-  updatedAt: string;
-  lastActivityAt: string;
-  closedAt: string | null;
-  draftSeq: number;
-  publishedSeq: number;
-};
-
 export type McpEditAnnouncementTarget =
   | { kind: "insert-block"; afterBlockId?: string }
   | { kind: "replace-block"; blockId: string }
-  | { kind: "add-frame"; pageId?: string; placement?: McpGenerationPlacement }
+  | { kind: "add-frame"; pageId?: string; placement?: GenerationPlacementView }
   | { kind: "edit-frame"; frameId: string }
   | { kind: "move-frame"; frameId: string };
 
@@ -163,37 +100,6 @@ export type McpEditAnnouncement = {
   target: McpEditAnnouncementTarget;
   createdAt: string;
   expiresAt: string;
-};
-
-export type McpGenerationUpdateResult = McpGenerationSnapshot & {
-  replayed: boolean;
-  reservationsAdded: readonly McpGenerationReservation[];
-  reservationsWithdrawn: readonly string[];
-};
-export type McpGenerationStartInput = {
-  ownerId: string;
-  title: string;
-  kind?: "doc" | "canvas";
-  outline?: readonly {
-    label: string;
-    placement?: { pageId?: string; x: number; y: number; w: number; h: number };
-    type?: string;
-    level?: number;
-  }[];
-  idempotencyKey: string;
-};
-export type McpGenerationGetInput = {
-  ownerId: string;
-  sessionId?: string;
-  artifactId?: string;
-  tabId?: string;
-};
-export type McpGenerationUpdateCommand = McpGenerationGetInput & {
-  idempotencyKey: string;
-  expectedProgressSeq?: number;
-  mutation: McpGenerationMutation;
-  scopes?: readonly string[];
-  channel?: "mcp" | "plugin";
 };
 
 export type McpUploadRow = {
@@ -442,12 +348,11 @@ export type McpBackend = {
   documentTabReorder(input: McpDocumentTabReorderInput): Promise<McpResult<McpDocumentTab[]>>;
   documentTabDelete(input: McpDocumentTabDeleteInput): Promise<McpResult<McpDocumentTabsDeleted>>;
   documentPublish(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentPublished>>;
-  generationStart?(input: McpGenerationStartInput): Promise<McpResult<McpGenerationSnapshot>>;
-  generationGet?(input: McpGenerationGetInput): Promise<McpResult<McpGenerationSnapshot>>;
-  generationUpdate?(input: McpGenerationUpdateCommand): Promise<McpResult<McpGenerationUpdateResult>>;
+  generation?: GenerationHandlers;
   editAnnounce?(input: McpEditAnnounceInput): Promise<McpResult<McpEditAnnouncement>>;
   listNotifications?(input: McpNotificationsInput): Promise<DocNotificationListWire>;
   scene: SceneHandlers;
+  resolveLink: ViewerLinkHandler;
   uploadAsset(input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>>;
 };
 

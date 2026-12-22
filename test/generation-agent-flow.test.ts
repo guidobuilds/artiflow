@@ -4,15 +4,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-import type {
-  McpBackend,
-  McpGenerationGetInput,
-  McpGenerationMutation,
-  McpGenerationSnapshot,
-  McpGenerationStartInput,
-  McpGenerationUpdateCommand,
-  McpResult,
-} from "@artiflow/mcp-server/ports";
+import type { McpBackend, McpResult } from "@artiflow/mcp-server/ports";
 import { Associations, type AssociationEvent } from "@artiflow/plugin-core/associations";
 import { createArtifactApi, type ArtifactApi } from "@artiflow/plugin-core/core";
 import { executeArtifactTool } from "@artiflow/plugin-core/tools";
@@ -25,18 +17,13 @@ import {
   deliverGenerationScene,
   type GenerationDeliveryFailure,
 } from "../apps/api/src/application/generation/delivery.ts";
-import {
-  generationSessionView,
-  readGeneration,
-  startGeneration,
-  updateGeneration,
-  type GenerationPorts,
-  type GenerationSessionView,
-} from "../apps/api/src/application/generation/service.ts";
+import { type GenerationPorts } from "../apps/api/src/application/generation/service.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import { NOW, OWNER, createWorld, type World } from "./generation-fakes.ts";
 import type { SceneApplyCommand } from "@artiflow/domain/scene-handlers";
 import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
+import type { GenerationUpdateCommand } from "@artiflow/domain/generation-handlers";
+import { createGenerationHandlers } from "../apps/api/src/application/generation/handlers.ts";
 
 const CAPS = {
   maxArtifactBytes: 16_777_216,
@@ -83,79 +70,11 @@ const failureResult = <T>(failure: FailureLike): McpResult<T> => ({
 const generationFailureOf = (failure: GenerationDeliveryFailure): McpResult<never> =>
   failureResult(failure as FailureLike);
 
-const mcpGenerationView = (view: GenerationSessionView): McpGenerationSnapshot => ({
-  ...view,
-  currentIntent:
-    view.currentIntent === null
-      ? null
-      : {
-          label: view.currentIntent.label,
-          ...(view.currentIntent.reservationId === undefined
-            ? {}
-            : { reservationId: view.currentIntent.reservationId }),
-        },
-  reservations: view.reservations.map((reservation) => ({
-    id: reservation.id,
-    label: reservation.label,
-    state: reservation.state,
-    ...(reservation.placement === undefined ? {} : { placement: { ...reservation.placement } }),
-  })),
-});
-
 const flowBackend = (world: World): McpBackend => {
   const ports = world.ports as GenerationPorts;
   return {
     ...createMcpBackend(noopDatabase, {} as never, CAPS),
-    generationStart: async (input: McpGenerationStartInput) => {
-      const started = await startGeneration(ports, {
-        ownerId: input.ownerId,
-        idempotencyKey: input.idempotencyKey,
-        kind: input.kind ?? "markdown",
-        title: input.title,
-        ...(input.outline === undefined ? {} : { outline: [...input.outline] }),
-      });
-      if (!started.ok) return failureResult(started);
-      return { ok: true, value: mcpGenerationView(await generationSessionView(ports.documents, started.value)) };
-    },
-    generationGet: async (input: McpGenerationGetInput) => {
-      const read = await readGeneration(ports, {
-        ownerId: input.ownerId,
-        target:
-          input.sessionId !== undefined
-            ? { sessionId: input.sessionId }
-            : { artifactId: input.artifactId as string, ...(input.tabId === undefined ? {} : { tabId: input.tabId }) },
-      });
-      if (!read.ok) return failureResult(read);
-      return { ok: true, value: mcpGenerationView(await generationSessionView(ports.documents, read.value)) };
-    },
-    generationUpdate: async (input: McpGenerationUpdateCommand) => {
-      const updated = await updateGeneration(ports, {
-        ownerId: input.ownerId,
-        target:
-          input.sessionId !== undefined
-            ? { sessionId: input.sessionId }
-            : { artifactId: input.artifactId as string, ...(input.tabId === undefined ? {} : { tabId: input.tabId }) },
-        idempotencyKey: input.idempotencyKey,
-        ...(input.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: input.expectedProgressSeq }),
-        mutation: input.mutation as McpGenerationMutation,
-      });
-      if (!updated.ok) return failureResult(updated);
-      const view = await generationSessionView(ports.documents, updated.value.snapshot);
-      return {
-        ok: true,
-        value: {
-          ...mcpGenerationView(view),
-          replayed: updated.value.replayed,
-          reservationsAdded: updated.value.reservationsAdded.map((reservation) => ({
-            id: reservation.id,
-            label: reservation.label,
-            state: reservation.state,
-            ...(reservation.placement === undefined ? {} : { placement: { ...reservation.placement } }),
-          })),
-          reservationsWithdrawn: [...updated.value.reservationsWithdrawn],
-        },
-      };
-    },
+    generation: createGenerationHandlers(ports),
     scene: sceneHandlersOf({
       selectReadRevision: async () => null,
       readDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
@@ -303,7 +222,7 @@ const createOpencode = (world: World): AgentAdapter => {
 
     if (method === "POST" && rewritePath === "/api/artifacts/generation") {
       assert.ok(body);
-      const started = await backend.generationStart!({
+      const started = await backend.generation!.start({
         ownerId: OWNER,
         title: String(body.title),
         ...(body.kind === undefined ? {} : { kind: body.kind as "doc" | "canvas" }),
@@ -325,7 +244,7 @@ const createOpencode = (world: World): AgentAdapter => {
     }
     if (method === "GET" && artifactMatch !== null && rewritePath.endsWith("/generation")) {
       const tab = url.searchParams.get("tab") ?? undefined;
-      const read = await backend.generationGet!({
+      const read = await backend.generation!.get({
         ownerId: OWNER,
         artifactId: artifactMatch[1] as string,
         ...(tab === undefined ? {} : { tabId: tab }),
@@ -344,12 +263,12 @@ const createOpencode = (world: World): AgentAdapter => {
         return Response.json({ error: "not_found", message: "generation_not_found" }, { status: 404 });
       if (typeof body.sessionId === "string" && body.sessionId !== session.id)
         return Response.json({ error: "validation", message: "generation_session_id_mismatch" }, { status: 400 });
-      const updated = await backend.generationUpdate!({
+      const updated = await backend.generation!.update({
         ownerId: OWNER,
         sessionId: session.id,
         idempotencyKey: String(body.idempotencyKey),
         ...(body.expectedProgressSeq === undefined ? {} : { expectedProgressSeq: body.expectedProgressSeq as number }),
-        mutation: body.mutation as McpGenerationMutation,
+        mutation: body.mutation as GenerationUpdateCommand["mutation"],
       });
       if (!updated.ok) return failure(updated as FailureLike);
       return Response.json({ ...updated.value, url: `${PUBLIC_ORIGIN}/artifact/${updated.value.artifactId}` });
