@@ -23,7 +23,7 @@ import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/document
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createRooms, type Rooms } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, createSessionAuthorizer, type CollabServer } from "../apps/api/src/collab/socket.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { publicApiResource } from "../apps/api/src/oauth.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createPkce } from "./helpers/oauth.ts";

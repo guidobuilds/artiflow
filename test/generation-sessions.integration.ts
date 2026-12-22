@@ -18,17 +18,17 @@ import {
 import { drizzleGenerationStore } from "../apps/api/src/adapters/postgres/generation-store.ts";
 import { createStorageBackend, type StorageBackend } from "../apps/api/src/adapters/storage/select.ts";
 import type { S3StorageConfig } from "../apps/api/src/config.ts";
-import { MAIN_TAB_ID } from "../apps/api/src/domain/documents/service.ts";
+import { MAIN_TAB_ID } from "../apps/api/src/application/documents/service.ts";
 import {
   type GenerationPorts,
   type GenerationUpdateValue,
   type UpdateGenerationInput,
-} from "../apps/api/src/domain/generation/service.ts";
+} from "../apps/api/src/application/generation/service.ts";
 import type {
   GenerationFailure,
   GenerationResult,
   GenerationSnapshot,
-} from "../apps/api/src/domain/generation/model.ts";
+} from "../apps/api/src/application/generation/model.ts";
 import { seedTrustedAccount } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));

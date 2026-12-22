@@ -90,9 +90,9 @@ test("sha256 helpers match node:crypto and keep the Doc digest unchanged", () =>
 });
 
 test("the Doc browser path imports no node builtin", () => {
-  assert.equal(importGraphOf("doc.ts").has("sha256.ts"), true, "doc reaches the shared sha256 helper");
-  const sources = [...importGraphOf("doc.ts")];
-  assert.equal(sources.includes("doc-readers.ts"), false, "the schema stays below the reader layer");
+  assert.equal(importGraphOf("doc/doc.ts").has("sha256.ts"), true, "doc reaches the shared sha256 helper");
+  const sources = [...importGraphOf("doc/doc.ts")];
+  assert.equal(sources.includes("doc/doc-readers.ts"), false, "the schema stays below the reader layer");
   for (const file of sources) {
     const source = readFileSync(new URL(file, domainSourceDir), "utf8");
     assert.equal(

@@ -18,7 +18,7 @@ applies to the shared format and to the Design canvas.
 
 ## The scene format
 
-`packages/domain/src/scene.ts` owns the format. `SCENE_FORMAT_VERSION` is 2, and the current shape is:
+`packages/domain/src/scene/scene.ts` owns the format. `SCENE_FORMAT_VERSION` is 2, and the current shape is:
 
 | Field           | Meaning                                                                                                                    |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -57,7 +57,8 @@ uses `artifact_write` with `kind: "canvas"` or `kind: "deck"`. The validation in
 stores the scene JSON the writer sent; a later freeze writes the canonical scene JSON through
 `sceneBytes`.
 
-After creation the agent works with three tools in `packages/mcp-server/src/scene-tools.ts`:
+After creation the agent works with three tools. `apps/api/src/application/scene/read.ts` answers the two
+reads and `apps/api/src/application/scene/deliver.ts` applies a batch:
 
 - **`scene_outline`** returns the frame index for the current draft: id, name, node count, bounding
   box, delivery mark, pages, guides, scene version, loose node count and the handoff once delivery is
@@ -69,16 +70,16 @@ After creation the agent works with three tools in `packages/mcp-server/src/scen
   `idempotencyKey`; the operations include frame and node changes, page changes, `edit_artboard`,
   `set_scene_delivery`, `set_system`, `apply_component`, `remove_component` and `replace_scene`.
 
-`scene_apply` publishes as it applies. The tool calls `sceneApply` in
-`apps/api/src/domain/scene/use-case.ts`, which passes `publishNow: true` to
+`scene_apply` publishes as it applies. The tool calls `deliverScene` in
+`apps/api/src/application/scene/deliver.ts`, which passes `publishNow: true` to
 `applyOperationsAndFreeze`. The reply reports the new `seq`, `applied`, `published`, `revisionId`,
 `publishedSeq`, `publish`, the computed `boxes`, the `violations` and, when the batch changed frame
 HTML, the `frames` list with each new `htmlSha256`.
 
 The HTTP surface is `apps/api/src/routes/v1/scene.ts`: `GET /api/v1/artifacts/:id/scene/outline`,
 `GET .../scene/read`, `GET .../scene/system` and `POST .../scene/apply`. Each route parses the same
-Zod input from `scene-tools.ts` and calls the same `sceneUseCaseOf` adapter, so an HTTP client and an
-MCP client cannot drift.
+Zod input from `packages/contracts/src/scene-operations.ts` and calls the same handlers from
+`apps/api/src/application/scene/handlers.ts`, so an HTTP client and an MCP client cannot drift.
 
 ## How the dashboard opens a Design
 
@@ -118,10 +119,12 @@ PUT /api/artifacts/<artifactId>/scene
 { "scene": { ... }, "expectedSeq": 12, "requestId": "<uuid>" }
 ```
 
-The route in `apps/api/src/routes/scene.ts` validates the scene with `validateScene`, diffs it against
+The route in `apps/api/src/routes/scene.ts` checks access and the request, and calls `editScene` in
+`apps/api/src/application/scene/edit-scene.ts`. It validates the scene with `validateScene`, diffs it against
 the open draft with `diffSceneOperations`, and calls `applyOperationsAndFreeze` with
 `authorKind: "person"`. A sequence that no longer matches answers `409 concurrent_edit` with the
-current sequence; nothing is overwritten.
+current sequence; nothing is overwritten. A person's save never needs a generation session and never
+changes one.
 
 ## How a save is confirmed
 
@@ -150,7 +153,7 @@ conflict. A different `requestId` against an older sequence is still a real conf
 ## How an interior edit is saved
 
 An interior edit changes one artboard, not the whole scene. It is a batch of typed operations from
-`packages/domain/src/artboard-edits.ts`: patch a style, replace text or markup, change a tag, insert a
+`packages/domain/src/scene/artboard-edits.ts`: patch a style, replace text or markup, change a tag, insert a
 piece, duplicate, remove or move an element. Each operation names an element by the path identity the
 editor reports.
 
@@ -161,11 +164,13 @@ PUT /api/artifacts/<artifactId>/frames/<frameId>/html
 { "ops": [...], "htmlDigest": "<sha256>", "expectedSeq": 12, "opId": "<uuid>" }
 ```
 
-The route in `apps/api/src/routes/scene.ts`:
+The route in `apps/api/src/routes/scene.ts` checks the scene kind, the editor permission and the current
+revision, and rejects a batch that is not a valid artboard operation list or is over the artifact cap. Then
+`editFrameHtml` in `apps/api/src/application/scene/edit-frame-html.ts`:
 
-1. Checks the scene kind, the editor permission, the current revision and the sequence.
-2. Rejects a batch that is not a valid artboard operation list, or one over the artifact cap.
-3. Calls `editArtboardHtml` in `packages/domain/src/artboard-frame-edit.ts`, which applies the batch to
+1. Opens the draft and refuses a frame that holds no HTML.
+2. Answers a repeated `opId` with the stored result, and refuses a sequence that is not the current one.
+3. Calls `editArtboardHtml` in `packages/domain/src/scene/artboard-frame-edit.ts`, which applies the batch to
    the stored HTML only when `htmlDigest` still matches.
 4. Applies the result as one `update_frame` operation through `applyOperationsAndFreeze`, with the
    `opId` as the idempotency key.
@@ -278,13 +283,12 @@ An agent changes a deck with the same scene tools:
 - `scene_read` reads one slide, or the canvas-level nodes when no frame is named.
 - `scene_apply` applies frame and node operations and publishes the batch as it applies.
 
-The implementation is `packages/mcp-server/src/scene-tools.ts`, backed by
-`apps/api/src/domain/scene/use-case.ts`. `sceneApply` passes `publishNow: true` to
+The implementation is `apps/api/src/application/scene/`. `deliverScene` passes `publishNow: true` to
 `applyOperationsAndFreeze`, so an applied slide operation is visible in the viewer without a separate
 publish call.
 
 The HTTP surface is `POST /api/v1/artifacts/:id/scene/apply` in `apps/api/src/routes/v1/scene.ts`. It
-parses the same `sceneApplyInput` schema as the tool and calls `sceneApplyOf` with
+parses the same `sceneApplyInput` schema as the tool and calls the same `deliver` handler with
 `authorKind: "agent"`. The outline and read routes are `GET .../scene/outline` and `GET .../scene/read`.
 
 A deck has no `document_apply` path. There is no Markdown draft for slides and no tag or block model.

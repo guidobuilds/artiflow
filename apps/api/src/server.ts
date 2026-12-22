@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 
-import { startAssetGcLoop, startRevisionGcLoop, startStagingGcLoop } from "./domain/gc.ts";
+import { startAssetGcLoop, startRevisionGcLoop, startStagingGcLoop } from "./application/gc.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { emailPasswordEnabled } from "./auth.ts";
 import { createAuthHolder } from "./auth-holder.ts";
@@ -17,7 +17,7 @@ import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "./adapters/postgres/doc-store.ts";
-import { wrapDocPersistenceMetadata } from "./domain/documents/doc-tool-transport.ts";
+import { wrapDocPersistenceMetadata } from "./application/doc/transport.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
 

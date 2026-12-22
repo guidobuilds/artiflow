@@ -15,9 +15,9 @@ import { createDatabase, type Database } from "../../apps/api/src/adapters/postg
 import { artifactRevisions } from "../../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createStorageBackend } from "../../apps/api/src/adapters/storage/select.ts";
 import { loadConfig } from "../../apps/api/src/config.ts";
-import { writeArtifact } from "../../apps/api/src/domain/commit-flow.ts";
-import type { DeleteRevisionFn } from "../../apps/api/src/domain/deletion.ts";
-import type { ArtifactStore } from "../../apps/api/src/domain/storage/artifact-store.ts";
+import { writeArtifact } from "../../apps/api/src/application/commit-flow.ts";
+import type { DeleteRevisionFn } from "../../apps/api/src/application/deletion.ts";
+import type { ArtifactStore } from "../../apps/api/src/application/storage/artifact-store.ts";
 import { createLibraryApp } from "../../apps/api/src/routes/library.ts";
 import { NOT_FOUND_PAGE } from "../../apps/api/src/viewer/html.ts";
 import { trustedSession } from "../../test/helpers/trusted-accounts.ts";

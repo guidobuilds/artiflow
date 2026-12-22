@@ -1,45 +1,16 @@
 import { Hono, type Context } from "hono";
-import { and, eq, sql } from "drizzle-orm";
 
-import type { AppDb, Database } from "../../adapters/postgres/db/client.ts";
+import type { Database } from "../../adapters/postgres/db/client.ts";
 
-import { artifacts, artifactRevisions, MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
-import { readableArtifactPredicate } from "../../adapters/postgres/artifact-access.ts";
+import { MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
+import { readableRevision } from "../../adapters/postgres/artifact-access.ts";
 import { isUuid } from "../../http/index.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { v1ArtifactBytesResponseSchema, type V1ArtifactBytesResponse } from "@artiflow/contracts/artifacts";
 import { wireNameFor } from "@artiflow/domain/kinds";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = { database: Database; store: ArtifactStore };
-
-async function readableRevision(
-  db: AppDb,
-  input: { artifactId: string; userId: string; revisionId?: string | undefined },
-) {
-  const { artifactId, userId, revisionId } = input;
-  return (
-    await db
-      .select({
-        id: artifacts.id,
-        kind: artifacts.kind,
-        revisionId: artifactRevisions.id,
-        revisionNumber: artifactRevisions.revision,
-        sha256: artifactRevisions.sha256,
-        sizeBytes: artifactRevisions.sizeBytes,
-        storageKey: artifactRevisions.storageKey,
-      })
-      .from(artifacts)
-      .leftJoin(
-        artifactRevisions,
-        and(
-          eq(artifactRevisions.artifactId, artifacts.id),
-          eq(artifactRevisions.id, sql`coalesce(${revisionId ?? null}::text, ${artifacts.currentRevisionId})`),
-        ),
-      )
-      .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
-  )[0];
-}
 
 export function createArtifactBytesV1App({ database, store }: Options): Hono {
   const db = database.db;

@@ -11,7 +11,7 @@ import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { artifactRevisions, artifacts } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createLinksV1App } from "../apps/api/src/routes/v1/links.ts";
-import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const CANVAS = "11111111-1111-4111-8111-111111111111";

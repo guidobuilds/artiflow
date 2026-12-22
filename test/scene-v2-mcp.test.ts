@@ -3,14 +3,10 @@ import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import {
-  loadScene,
-  sceneApplyInput,
-  sceneApplyOf,
-  sceneOutlineOf,
-  sceneReadOf,
-  type SceneToolPorts,
-} from "../packages/mcp-server/src/scene-tools.ts";
+import { sceneApplyInput } from "@artiflow/contracts/scene-operations";
+import { createSceneHandlers } from "../apps/api/src/application/scene/handlers.ts";
+import { loadScene, sceneOutlineOf, sceneReadOf } from "../apps/api/src/application/scene/read.ts";
+import type { ScenePortFakes } from "./helpers/scene-handlers.ts";
 
 const ARTIFACT = "6f1c3f2e-8f4a-4a1d-9d0e-6b0f3a2c9d11";
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -61,7 +57,7 @@ const retiredScene = (): Scene =>
 
 type PortsOptions = { states?: number; scene?: Scene | SceneV2 };
 
-const portsOf = (options: PortsOptions = {}): SceneToolPorts => {
+const portsOf = (options: PortsOptions = {}): ScenePortFakes => {
   const scene = options.scene ?? v2Scene();
   let stateCalls = 0;
   return {
@@ -75,11 +71,11 @@ const portsOf = (options: PortsOptions = {}): SceneToolPorts => {
       kind: "canvas",
       title: "Design",
     }),
-    documentDraft: async () => ({
+    readDraft: async () => ({
       ok: true,
-      value: { artifactId: ARTIFACT, kind: "canvas", seq: 4, text: canonicalScene(scene) },
+      value: { artifactId: ARTIFACT, kind: "canvas", seq: 4, publishedSeq: 4, text: canonicalScene(scene) },
     }),
-    sceneApply: async () => ({
+    deliverScene: async () => ({
       ok: true,
       value: {
         artifactId: ARTIFACT,
@@ -93,6 +89,7 @@ const portsOf = (options: PortsOptions = {}): SceneToolPorts => {
         revisionId: null,
         boxes: [],
         violations: [],
+        frames: [],
       },
     }),
     artboardStates: async () => {
@@ -107,7 +104,7 @@ const portsOf = (options: PortsOptions = {}): SceneToolPorts => {
   };
 };
 
-const stateCallsOf = (ports: SceneToolPorts): (() => number) => {
+const stateCallsOf = (ports: ScenePortFakes): (() => number) => {
   const original = ports.artboardStates;
   let calls = 0;
   ports.artboardStates = async (...args) => {
@@ -353,7 +350,7 @@ test("scene_read refuses an element tree on a frame that holds no inline artboar
 
 test("scene_apply refuses an element edit with its own reason, index and node", async () => {
   const ports = portsOf();
-  ports.sceneApply = async () => ({
+  ports.deliverScene = async () => ({
     ok: false,
     kind: "operation_rejected",
     reason: "invalid_artboard_operation",
@@ -361,8 +358,7 @@ test("scene_apply refuses an element edit with its own reason, index and node", 
     opIndex: 0,
     artboard: { reason: "guarded", index: 0, kind: "remove", nodeId: "0" },
   });
-  const outcome = await sceneApplyOf(
-    ports,
+  const outcome = await createSceneHandlers(ports).deliver(
     { ownerId: OWNER, authorKind: "agent", authorId: OWNER },
     {
       artifactId: ARTIFACT,
@@ -392,7 +388,7 @@ test("scene_apply refuses an element edit with its own reason, index and node", 
 
 test("scene_apply refuses a stale artboard digest with the digest to reconcile against", async () => {
   const ports = portsOf();
-  ports.sceneApply = async () => ({
+  ports.deliverScene = async () => ({
     ok: false,
     kind: "operation_rejected",
     reason: "stale_artboard",
@@ -400,8 +396,7 @@ test("scene_apply refuses a stale artboard digest with the digest to reconcile a
     opIndex: 0,
     currentHtmlDigest: sceneArtboardDigest(HTML),
   });
-  const outcome = await sceneApplyOf(
-    ports,
+  const outcome = await createSceneHandlers(ports).deliver(
     { ownerId: OWNER, authorKind: "agent", authorId: OWNER },
     {
       artifactId: ARTIFACT,

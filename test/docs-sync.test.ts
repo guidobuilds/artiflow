@@ -13,7 +13,7 @@ import type {
   DocPersistenceStore,
   DocRequestRecord,
   DocStoredDraft,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
 
 const ARTIFACT = "artifact-1";
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;

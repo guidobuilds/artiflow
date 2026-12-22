@@ -14,7 +14,7 @@ import {
   type InteriorWriteState,
   type InteriorWriteTransport,
 } from "../apps/dashboard/src/canvas/interior-write.ts";
-import type { ArtboardOp } from "../packages/domain/src/artboard-edits.ts";
+import type { ArtboardOp } from "../packages/domain/src/scene/artboard-edits.ts";
 
 const DIGEST = "a".repeat(64);
 const MOVED = "b".repeat(64);

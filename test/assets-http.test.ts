@@ -22,10 +22,10 @@ import {
   assetStorageKey,
   newRevisionStorageKey,
   type ArtifactStore,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
-import { hashLinkToken } from "../apps/api/src/routes/sharing.ts";
+import { hashLinkToken } from "../apps/api/src/application/public-links/link.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";
 const OWNER_ID = "user-owner";

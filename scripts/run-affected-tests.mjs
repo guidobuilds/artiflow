@@ -72,6 +72,7 @@ function packageIdForImport(importerRelativeFile, specifier) {
 const SCRIPT_PACKAGE_CONSUMERS = new Map([
   ["scripts/api-token.mjs", "root"],
   ["scripts/audit.mjs", "root"],
+  ["scripts/boundary-exceptions.json", "root"],
   ["scripts/build-server.mjs", "opencode"],
   ["scripts/check-boundaries.mjs", "root"],
   ["scripts/check-built.mjs", "web"],
@@ -139,7 +140,7 @@ function classifyPackage(file) {
 }
 
 function packageOfChangedFile(file) {
-  const scriptsMatch = file.match(/^scripts\/([a-z0-9-]+)\.(mjs|ts)$/);
+  const scriptsMatch = file.match(/^scripts\/([a-z0-9-]+)\.(mjs|ts|json)$/);
   if (scriptsMatch) {
     const consumers = SCRIPT_PACKAGE_CONSUMERS.get(`scripts/${scriptsMatch[1]}.${scriptsMatch[2]}`);
     if (consumers) return consumers;

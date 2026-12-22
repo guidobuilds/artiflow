@@ -9,7 +9,7 @@ import {
 } from "@artiflow/domain/artifact-access";
 import { Icon } from "@/components/ui/icon.tsx";
 import { useOnline } from "@/lib/use-online.ts";
-import { signOut } from "../auth-client.ts";
+import { signOut } from "../lib/auth-client.ts";
 
 export type AccessScreenProps = {
   reason: AccessReason;

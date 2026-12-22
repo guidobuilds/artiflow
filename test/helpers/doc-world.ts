@@ -4,19 +4,16 @@ import { randomUUID } from "node:crypto";
 import { buildAnchorMap } from "@artiflow/domain/doc-operations";
 import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { createDocSyncAuthority } from "../../apps/api/src/collab/doc-sync.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../../apps/api/src/application/doc/transport.ts";
 import type {
   DocCommitInput,
   DocCommitOutcome,
   DocPersistenceStore,
   DocRequestRecord,
   DocStoredDraft,
-} from "../../apps/api/src/domain/documents/doc-persistence.ts";
-import type { DocumentStore, TabRecord } from "../../apps/api/src/domain/documents/service.ts";
-import type { GenerationDocSupport } from "../../apps/api/src/domain/generation/service.ts";
+} from "../../apps/api/src/application/documents/doc-persistence.ts";
+import type { DocumentStore, TabRecord } from "../../apps/api/src/application/documents/service.ts";
+import type { GenerationDocSupport } from "../../apps/api/src/application/generation/service.ts";
 import { MemoryGenerationStore, NOW } from "../generation-fakes.ts";
 import { memoryStore } from "./storage-fakes.ts";
 

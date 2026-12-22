@@ -23,10 +23,11 @@ import {
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
+import { documentFor } from "../adapters/postgres/document-access.ts";
 import type { AuthInstance } from "../auth.ts";
-import { isTabId, MAIN_TAB_ID } from "../domain/documents/service.ts";
+import { canEdit } from "../application/access/document-access.ts";
+import { isTabId, MAIN_TAB_ID } from "../application/documents/service.ts";
 import { isUuid } from "../http/index.ts";
-import { canEdit, documentFor } from "../routes/editing.ts";
 import type { Room, RoomConnection, Rooms } from "./rooms.ts";
 import { onShareAccessChanged } from "./share-changes.ts";
 

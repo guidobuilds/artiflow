@@ -16,11 +16,11 @@ import { createStorage, type Storage } from "../apps/api/src/adapters/storage/cl
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
-import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+import { writeArtifact } from "../apps/api/src/application/commit-flow.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { applyOperationsAndFreeze } from "../apps/api/src/domain/documents/service.ts";
-import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { applyOperationsAndFreeze } from "../apps/api/src/application/documents/service.ts";
+import { markArtifactDeleted } from "../apps/api/src/application/commits.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { accessPage, NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";

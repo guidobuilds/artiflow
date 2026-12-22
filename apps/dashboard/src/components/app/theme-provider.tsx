@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-import { applyTheme, hasStoredTheme, persistTheme, resolveInitialTheme, type ThemeChoice } from "@/theme.ts";
+import { applyTheme, hasStoredTheme, persistTheme, resolveInitialTheme, type ThemeChoice } from "@/lib/theme.ts";
 
 type ThemeContextValue = {
   theme: ThemeChoice;

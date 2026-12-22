@@ -11,25 +11,25 @@ import {
 } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button.tsx";
-import AccountPage from "./AccountPage.tsx";
-import AdminAccessPage from "./AdminAccessPage.tsx";
-import AdminEmailPage from "./AdminEmailPage.tsx";
-import AdminInvitationsPage from "./AdminInvitationsPage.tsx";
-import AdminPasswordPolicyPage from "./AdminPasswordPolicyPage.tsx";
-import AdminSsoPage from "./AdminSsoPage.tsx";
-import AdminUsersPage from "./AdminUsersPage.tsx";
+import AccountPage from "./account/AccountPage.tsx";
+import AdminAccessPage from "./admin/AdminAccessPage.tsx";
+import AdminEmailPage from "./admin/AdminEmailPage.tsx";
+import AdminInvitationsPage from "./admin/AdminInvitationsPage.tsx";
+import AdminPasswordPolicyPage from "./admin/AdminPasswordPolicyPage.tsx";
+import AdminSsoPage from "./admin/AdminSsoPage.tsx";
+import AdminUsersPage from "./admin/AdminUsersPage.tsx";
 import CanvasEditorPage from "./canvas/CanvasEditorPage.tsx";
 import DeckPage from "./deck/DeckPage.tsx";
-import ConsentPage from "./ConsentPage.tsx";
-import EditorPage from "./EditorPage.tsx";
-import LibraryPage from "./LibraryPage.tsx";
-import HtmlViewPage from "./view/HtmlViewPage.tsx";
-import LoginPage from "./LoginPage.tsx";
-import NotFoundPage from "./NotFoundPage.tsx";
-import RegisterPage from "./RegisterPage.tsx";
-import ResetPage from "./ResetPage.tsx";
+import ConsentPage from "./auth/ConsentPage.tsx";
+import EditorPage from "./doc/EditorPage.tsx";
+import LibraryPage from "./library/LibraryPage.tsx";
+import HtmlViewPage from "./html/HtmlViewPage.tsx";
+import LoginPage from "./auth/LoginPage.tsx";
+import NotFoundPage from "./components/app/NotFoundPage.tsx";
+import RegisterPage from "./auth/RegisterPage.tsx";
+import ResetPage from "./auth/ResetPage.tsx";
 import { queryClient } from "./query/client.ts";
-import { signedOutRedirect } from "./route-guards.ts";
+import { signedOutRedirect } from "./auth/route-guards.ts";
 import {
   canvasRouteOf,
   parseAdminUsersSearch,
@@ -44,7 +44,7 @@ import {
   type EditorSearchParams,
   type LibrarySearchParams,
   type ViewSearchParams,
-} from "./route-search.ts";
+} from "./lib/route-search.ts";
 import { ArtifactAccessGate } from "./access/access-gate.tsx";
 import { prefetchDeck, prefetchDocument, prefetchScene } from "./access/artifact-loaders.ts";
 

@@ -12,23 +12,21 @@ import {
   type DocState,
 } from "@artiflow/domain/doc";
 import { buildAnchorMap, type DocAnchor } from "@artiflow/domain/doc-operations";
-import type { McpBackend, McpDocDraft, McpResult } from "@artiflow/mcp-server/ports";
+import type { McpBackend } from "@artiflow/mcp-server/ports";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
-import {
-  createDocReadPort,
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { createDocReadHandler } from "../apps/api/src/application/doc/handlers.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import type {
   DocCommitInput,
   DocCommitOutcome,
   DocPersistenceStore,
   DocRequestRecord,
   DocStoredDraft,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
-import type { TabRecord } from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
+import type { TabRecord } from "../apps/api/src/application/documents/service.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { plainDocApply } from "./helpers/doc-handlers.ts";
 
 const OWNER = "user-owner-1";
 const recordOf = (value: unknown): Record<string, unknown> =>
@@ -286,11 +284,6 @@ const connect = async (input: {
   withWrite?: boolean;
   serializer?: ReturnType<typeof roomSerializer>;
 }) => {
-  const readPort = createDocReadPort({
-    store: input.fake.store,
-    documents: input.fake.documents,
-    surface: "mcp",
-  });
   const authority = createDocSyncAuthority({ store: wrapDocPersistenceMetadata(input.fake.store) });
   const transport =
     input.withWrite === true
@@ -303,13 +296,13 @@ const connect = async (input: {
       : undefined;
   const backend = {
     caps: CAPS,
-    docRead: (call: Parameters<typeof readPort>[0]): Promise<McpResult<McpDocDraft>> => readPort(call),
   } as unknown as McpBackend;
   const server = createArtifactTools({
     backend,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
-    ...(transport === undefined ? {} : { docWrite: transport }),
+    docRead: createDocReadHandler({ store: input.fake.store, documents: input.fake.documents, surface: "mcp" }),
+    docApply: plainDocApply(transport),
   })({ userId: OWNER, scopes: input.scopes ?? ["artifacts:read", "artifacts:write"] });
   const client = new Client({ name: "doc-tools-test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -328,7 +321,7 @@ const connect = async (input: {
     assert.equal(result.isError, true, `expected refusal, got ${JSON.stringify(payload)}`);
     return payload;
   };
-  return { call, ok, refused, readPort, transport };
+  return { call, ok, refused, transport };
 };
 
 test("document_read answers compact outline, selective nodes, sections, ranges, pagination and guards", async () => {

@@ -26,13 +26,13 @@ import {
   createSessionAuthorizer,
   type CollabServer,
 } from "../apps/api/src/collab/socket.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { publicApiResource, publicResource } from "../apps/api/src/oauth.ts";
 import {
   createDocSyncClient,
   type DocSyncClient,
   type DocSyncOutboxStorage,
-} from "../apps/dashboard/src/doc-sync-client.ts";
+} from "../apps/dashboard/src/doc/doc-sync-client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { signInTrustedAccount, seedTrustedAccount } from "./helpers/trusted-accounts.ts";
 import { createPkce } from "./helpers/oauth.ts";

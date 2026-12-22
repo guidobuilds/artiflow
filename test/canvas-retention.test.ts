@@ -15,7 +15,7 @@ import {
   type UnloadGuardHost,
 } from "../apps/dashboard/src/canvas/canvas-retention.ts";
 import { sendInteriorWrite, type InteriorWriteTransport } from "../apps/dashboard/src/canvas/interior-write.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import {
   DIGEST,
   TAB,

@@ -25,7 +25,7 @@ import {
   artifactShares,
   documentTabs,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import {
   applyOperations,
@@ -35,11 +35,12 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 import { CANVAS_RENDER_VIEW, renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const CANVAS_ID = "11111111-1111-4111-8111-111111111111";
 const HTML_ID = "22222222-2222-4222-8222-222222222222";
@@ -535,24 +536,33 @@ const mcpComments = (
         throw error;
       }
     },
-    selectReadRevision: async () => ({
-      id: world.revision.id,
-      revisionNumber: 1,
-      storageKey: world.revision.storageKey,
-      sha256: world.revision.sha256,
-      sizeBytes: world.revision.sizeBytes,
-      deletedAt: null,
-      kind: "canvas",
-      title: null,
+    scene: sceneHandlersOf({
+      selectReadRevision: async () => ({
+        id: world.revision.id,
+        revisionNumber: 1,
+        storageKey: world.revision.storageKey,
+        sha256: world.revision.sha256,
+        sizeBytes: world.revision.sizeBytes,
+        deletedAt: null,
+        kind: "canvas",
+        title: null,
+      }),
+      readDraft: async () => {
+        const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
+        if (!opened.ok) return { ok: false as const, kind: opened.kind, reason: opened.reason };
+        if ("doc" in opened.value) throw new Error("a scene draft was expected");
+        return {
+          ok: true as const,
+          value: {
+            artifactId,
+            kind,
+            seq: opened.value.seq,
+            publishedSeq: opened.value.publishedSeq,
+            text: opened.value.text,
+          },
+        };
+      },
     }),
-    documentDraft: async () => {
-      const opened = await openDraft({ store: world.store, artifactStore: world.artifactStore, artifactId });
-      if (!opened.ok) return { ok: false as const, kind: opened.kind, reason: opened.reason };
-      return {
-        ok: true as const,
-        value: { artifactId, kind, seq: opened.value.seq, text: opened.value.text },
-      };
-    },
   } as unknown as McpBackend;
   return { backend, comments };
 };
@@ -611,21 +621,23 @@ test("the agent surface reloads an artboard anchor when the scene revision chang
   const { backend, comments } = mcpComments(world, deckId, "deck");
   let switched = false;
   const record = backend as unknown as Record<string, unknown>;
-  record.selectReadRevision = async () => ({
-    id: switched ? "revision-2" : "revision-1",
-    revisionNumber: switched ? 2 : 1,
-    storageKey: "key",
-    sha256: "a".repeat(64),
-    sizeBytes: 10,
-    deletedAt: null,
-    kind: "deck",
-    title: null,
+  record.scene = sceneHandlersOf({
+    selectReadRevision: async () => ({
+      id: switched ? "revision-2" : "revision-1",
+      revisionNumber: switched ? 2 : 1,
+      storageKey: "key",
+      sha256: "a".repeat(64),
+      sizeBytes: 10,
+      deletedAt: null,
+      kind: "deck",
+      title: null,
+    }),
+    readDraft: async () => {
+      const text = canonicalScene(deckScene(switched ? newHtml : oldHtml) as unknown as Scene);
+      switched = true;
+      return { ok: true, value: { artifactId: deckId, kind: "deck", seq: 1, publishedSeq: 1, text } };
+    },
   });
-  record.documentDraft = async () => {
-    const text = canonicalScene(deckScene(switched ? newHtml : oldHtml) as unknown as Scene);
-    switched = true;
-    return { ok: true, value: { artifactId: deckId, kind: "deck", seq: 1, text } };
-  };
   record.currentRevision = async () => ({
     id: switched ? "revision-2" : "revision-1",
     storageKey: "key",

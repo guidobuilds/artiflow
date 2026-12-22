@@ -7,15 +7,16 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import {
   type ArtifactDocumentState,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
-import { createSceneUseCase, type ScenePorts, type SceneRevision } from "../apps/api/src/domain/scene/use-case.ts";
+} from "../apps/api/src/application/documents/service.ts";
+import { createSceneUseCase } from "../apps/api/src/application/scene/use-case.ts";
+import { type ScenePorts, type SceneRevision } from "../apps/api/src/application/scene/port.ts";
 import { v2Scene } from "./scene-fixtures.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
@@ -280,7 +281,7 @@ function portsOf(
 test("a canvas apply commits the batch through the injected document store and publishes it", async () => {
   const fake = fakeDocuments({ kind: "canvas" });
   const ports = portsOf(fake);
-  const applied = await createSceneUseCase(ports).sceneApply({
+  const applied = await createSceneUseCase(ports).deliverScene({
     artifactId: CANVAS,
     ownerId: OWNER,
     authorKind: "agent",
@@ -317,7 +318,7 @@ test("a canvas apply commits the batch through the injected document store and p
 test("a canvas apply reports the frames whose html it changed and none for a move", async () => {
   const fake = fakeDocuments({ kind: "canvas" });
   const useCase = createSceneUseCase(portsOf(fake));
-  const edited = await useCase.sceneApply({
+  const edited = await useCase.deliverScene({
     artifactId: CANVAS,
     ownerId: OWNER,
     authorKind: "agent",
@@ -336,7 +337,7 @@ test("a canvas apply reports the frames whose html it changed and none for a mov
     sceneArtboardDigest(NEXT_ARTBOARD_HTML),
     "the report carries the digest of the html the draft holds",
   );
-  const moved = await useCase.sceneApply({
+  const moved = await useCase.deliverScene({
     artifactId: CANVAS,
     ownerId: OWNER,
     authorKind: "agent",
@@ -351,7 +352,7 @@ test("a canvas apply reports the frames whose html it changed and none for a mov
 
 test("an artifact that is not a canvas is refused before any operation is committed", async () => {
   const fake = fakeDocuments({ kind: "doc" });
-  const applied = await createSceneUseCase(portsOf(fake)).sceneApply({
+  const applied = await createSceneUseCase(portsOf(fake)).deliverScene({
     artifactId: CANVAS,
     ownerId: OWNER,
     authorKind: "agent",
@@ -371,7 +372,7 @@ test("an artifact that is not a canvas is refused before any operation is commit
 
 test("a deleted canvas is gone before any operation is committed", async () => {
   const fake = fakeDocuments({ kind: "canvas", deletedAt: NOW });
-  const applied = await createSceneUseCase(portsOf(fake)).sceneApply({
+  const applied = await createSceneUseCase(portsOf(fake)).deliverScene({
     artifactId: CANVAS,
     ownerId: OWNER,
     authorKind: "agent",

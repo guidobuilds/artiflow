@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { generationStartInputSchema } from "@artiflow/mcp-server/generation-tools";
-import { startGeneration } from "../apps/api/src/domain/generation/service.ts";
+import { startGeneration } from "../apps/api/src/application/generation/service.ts";
 import { createDocWorld } from "./helpers/doc-world.ts";
 
 const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -28,6 +28,9 @@ test("the cut leaves no legacy wire codes, collab v2 origins or markdown kind wr
     "apps/api/src/routes/editing.ts",
     "apps/api/src/routes/v1/doc.ts",
     "packages/mcp-server/src/server.ts",
+    ...readdirSync(new URL("../packages/mcp-server/src/tools", import.meta.url)).map(
+      (name) => `packages/mcp-server/src/tools/${name}`,
+    ),
     "packages/contracts/src/comments.ts",
     "packages/plugin-core/src/api.ts",
     "plugins/opencode/src/tool-definitions.ts",
@@ -65,7 +68,7 @@ test("the migration keeps old rows inert and enforces the cut only on new writes
 });
 
 test("the editor rejects unsupported artifact types with a generic error and keeps DocEditorPage for Docs", () => {
-  const page = read("apps/dashboard/src/EditorPage.tsx");
+  const page = read("apps/dashboard/src/doc/EditorPage.tsx");
   assert.match(page, /This document type is not supported by the document editor\./);
   assert.match(page, /This document uses a format the editor does not support\./);
   assert.match(page, /<DocEditorPage/);
@@ -73,8 +76,8 @@ test("the editor rejects unsupported artifact types with a generic error and kee
 });
 
 test("obsolete kinds stay out of HTML rendering and cannot be overwritten through commit paths", async () => {
-  const { writeArtifact } = await import("../apps/api/src/domain/commit-flow.ts");
-  const { setRevisionCas } = await import("../apps/api/src/domain/commits.ts");
+  const { writeArtifact } = await import("../apps/api/src/application/commit-flow.ts");
+  const { setRevisionCas } = await import("../apps/api/src/application/commits.ts");
   const { wireNameFor } = await import("@artiflow/domain/kinds");
   assert.equal(wireNameFor("markdown"), "unknown");
   assert.equal(wireNameFor("pptx"), "unknown");

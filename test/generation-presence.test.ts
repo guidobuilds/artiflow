@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
+import type { GenerationLiveSnapshot } from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   GenerationLiveConnection,
   IDLE_POLL_MS,
@@ -10,7 +10,7 @@ import {
   type LiveConnectionState,
   type SnapshotRead,
   type StreamHandlers,
-} from "../apps/dashboard/src/generation-connection.ts";
+} from "../apps/dashboard/src/lib/generation-connection.ts";
 import {
   activeAnnouncementOf,
   agentTargetOf,
@@ -35,7 +35,8 @@ import {
   topLevelGroupsOf,
   REVEAL_MAX_MS,
   REVEAL_MIN_MS,
-} from "../apps/dashboard/src/generation-presence.ts";
+} from "../apps/dashboard/src/lib/generation-presence.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 type Overrides = {
   progressSeq?: number;
@@ -482,7 +483,7 @@ test("while following, new content above the target brings it back into view, an
 });
 
 test("the progressive intent and announcement cursor wrappers never intercept pointers", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   for (const selector of [".markdown-editor .af-agent-announcement", ".markdown-editor .af-agent-presence-cursor"]) {
     const start = css.indexOf(`${selector} {`);
     assert.ok(start >= 0, `${selector} is styled`);
@@ -492,12 +493,12 @@ test("the progressive intent and announcement cursor wrappers never intercept po
 });
 
 test("the old presence pill rules and component are gone in favour of the status window", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const presence = readFileSync(
-    new URL("../apps/dashboard/src/components/editor/agent-presence.tsx", import.meta.url),
+    new URL("../apps/dashboard/src/components/chrome/agent-presence.tsx", import.meta.url),
     "utf8",
   );
-  const status = readFileSync(new URL("../apps/dashboard/src/artifact-status.ts", import.meta.url), "utf8");
+  const status = readFileSync(new URL("../apps/dashboard/src/lib/artifact-status.ts", import.meta.url), "utf8");
   assert.equal(css.includes(".agent-status-row"), false);
   assert.equal(css.includes(".agent-status {"), false);
   assert.equal(presence.includes("function AgentStatus"), false);

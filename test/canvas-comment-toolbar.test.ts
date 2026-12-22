@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 
 import { canvasBarItems } from "../apps/dashboard/src/canvas/canvas-tools.ts";
+import { sceneCommentSource, canvasWorkspaceSource } from "./helpers/canvas-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(`../apps/dashboard/src/${path}`, import.meta.url), "utf8");
 
@@ -58,20 +60,17 @@ test("the tools bar carries the one Add comment toggle after the edit tools", ()
 
 test("one helper toggles the mode for the toolbar, the reading bar and the deck", () => {
   const scene = read("canvas/scene-comments.tsx");
+  const all = sceneCommentSource();
   const helper = between(scene, "export const toggleSceneCommenting", "\n};");
   assert.match(helper, /pins\.cancelDraft\(\);/, "toggling drops a pending draft");
   assert.match(helper, /pins\.closeThread\(\);/, "and closes the open thread");
   assert.match(helper, /pins\.setSelecting\(!pins\.selecting\);/);
   assert.equal(
-    (scene.match(/pins\.setSelecting\(!pins\.selecting\)/g) ?? []).length,
+    (all.match(/pins\.setSelecting\(!pins\.selecting\)/g) ?? []).length,
     1,
     "every surface toggles through the same helper",
   );
-  assert.equal(
-    (scene.match(/cancelDraft\(\);/g) ?? []).length,
-    1,
-    "the helper owns the one draft cancel of the toggle",
-  );
+  assert.equal((all.match(/cancelDraft\(\);/g) ?? []).length, 1, "the helper owns the one draft cancel of the toggle");
 });
 
 test("a reader who may comment gets the same Add comment action and a viewer none of it", () => {
@@ -110,14 +109,14 @@ test("a reader who may comment gets the same Add comment action and a viewer non
     "no permission, no entry",
   );
   const workspace = read("canvas/canvas-workspace.tsx");
-  const scene = read("canvas/scene-comments.tsx");
+  const scene = sceneCommentSource();
   assert.equal(scene.includes("SceneCommentReadingBar"), false, "the reading bar is gone");
-  assert.equal(workspace.includes("SceneCommentReadingBar"), false, "the workspace renders one bar");
+  assert.equal(canvasWorkspaceSource().includes("SceneCommentReadingBar"), false, "the workspace renders one bar");
   assert.match(workspace, /<CanvasBar\b/, "the one tools bar serves both containers");
 });
 
 test("the shared comment chrome draws no toggle and the deck bar owns the only one", () => {
-  const scene = read("canvas/scene-comments.tsx");
+  const scene = read("canvas/scene-comment-chrome.tsx");
   const chrome = between(scene, "export function SceneCommentChrome", "\n}\n");
   assert.equal(chrome.includes("data-scene-comment-toggle"), false, "the chrome draws no toggle for any kind");
   assert.equal(chrome.includes("scene-comment-tools"), false, "the floating deck tools wrapper is gone");
@@ -126,7 +125,7 @@ test("the shared comment chrome draws no toggle and the deck bar owns the only o
   const bar = read("deck/deck-bar.tsx");
   assert.match(bar, /data-scene-comment-toggle/, "the deck bar carries the one toggle attribute");
   assert.match(bar, /toggleSceneCommenting\(pins\)/, "and uses the shared toggle helper");
-  const css = read("styles/globals.css");
+  const css = dashboardCss();
   assert.equal(css.includes(".scene-comment-tools"), false, "the old floating tools rule is deleted");
   assert.equal(css.includes(".scene-comment-toggle"), false, "the old floating toggle rule is deleted");
 });
@@ -139,7 +138,7 @@ test("leaving the comment mode drops the interior draft and ends there", () => {
     /const failure = await pins\.createThread\(draft, text\);\s*if \(failure === null\) \{\s*setDraft\(null\);\s*onDone\(\);\s*\}/,
     "one created comment ends the mode, as the toolbar always did",
   );
-  const scene = read("canvas/scene-comments.tsx");
+  const scene = read("canvas/scene-comment-chrome.tsx");
   const chrome = between(scene, "export function SceneCommentChrome", "\n}\n");
   assert.match(
     chrome,

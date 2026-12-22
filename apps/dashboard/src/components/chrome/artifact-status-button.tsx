@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 
-import type { ArtifactStatus, ArtifactStatusAction } from "@/artifact-status.ts";
+import type { ArtifactStatus, ArtifactStatusAction } from "@/lib/artifact-status.ts";
 import { ArtifactPopover, ArtifactWindowActions, ArtifactWindowButton } from "@/components/chrome/artifact-popover.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 

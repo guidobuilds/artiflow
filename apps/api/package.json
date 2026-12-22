@@ -1,0 +1,41 @@
+{
+  "name": "@artiflow/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Artiflow API: HTTP routes, MCP endpoint, collaboration socket, print client and the arti command line.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@artiflow/contracts": "*",
+    "@artiflow/domain": "*",
+    "@artiflow/mcp-apps": "*",
+    "@artiflow/mcp-server": "*",
+    "@aws-sdk/client-s3": "3.1185.0",
+    "@better-auth/core": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/sso": "1.7.29",
+    "@hono/node-server": "2.1.11",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "better-auth": "1.7.29",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "lib0": "^0.2.120",
+    "markdown-it": "^15.0.3",
+    "nodemailer": "10.6.7",
+    "pg": "8.23.1",
+    "playwright-core": "1.66.0",
+    "ws": "8.23.1",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "@types/ws": "^8.18.2",
+    "typescript": "6.0.3"
+  }
+}

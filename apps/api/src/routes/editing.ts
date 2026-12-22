@@ -1,51 +1,45 @@
 import { randomUUID } from "node:crypto";
 
 import { Hono, type Context } from "hono";
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
-import type { AppDb, Database } from "../adapters/postgres/db/client.ts";
+import type { Database } from "../adapters/postgres/db/client.ts";
 
-import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../domain/revisions.ts";
+import { revisionHistory, revisionRow, tabHeadRevisionOf } from "../application/revisions.ts";
 import { editsDocumentInApp, rendersSandboxedHtml, rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/doc-readers";
 
-import { isJsonContentType, isUuid } from "../http/index.ts";
+import { isUuid } from "../http/index.ts";
+import {
+  docGateFor,
+  editingSession,
+  maxBytes,
+  requireCurrent,
+  requireEditor,
+  serveReadable,
+  tabIdFromBody,
+  tabIdFromQuery,
+  type DocGate,
+} from "../http/document-gate.ts";
+import { canEdit } from "../application/access/document-access.ts";
+import { documentFor, hasGenerationSession, type DocRow } from "../adapters/postgres/document-access.ts";
 import { readPrincipal } from "../http/principal.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import {
-  isTabId,
-  MAIN_TAB_ID,
-  restoreDocument,
-  type DocumentStore,
-  type TabRecord,
-} from "../domain/documents/service.ts";
-import { updateDocProtectedNodes, type DocPersistenceStore } from "../domain/documents/doc-persistence.ts";
-import { publishDocDrafts, snapshotDocForLink, type DocPublishFailure } from "../domain/documents/doc-publish.ts";
+import { MAIN_TAB_ID, restoreDocument, type DocumentStore, type TabRecord } from "../application/documents/service.ts";
+import { updateDocProtectedNodes, type DocPersistenceStore } from "../application/documents/doc-persistence.ts";
+import { publishDocDrafts, snapshotDocForLink, type DocPublishFailure } from "../application/documents/doc-publish.ts";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
 import { deriveApiDocActor, deriveWebDocActor } from "../identity/doc-actor.ts";
-import {
-  docHistoryInput,
-  docRestoreInput,
-  docVersionCreateInput,
-  type DocHistoryHandlers,
-  type DocRefusalBody,
-} from "@artiflow/mcp-server/doc-tools";
+import { docHistoryInput, docRestoreInput, docVersionCreateInput } from "@artiflow/contracts/doc-operations";
+import { type DocHistoryHandlers, type DocRefusalBody } from "@artiflow/domain/doc-handlers";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import { htmlDocumentResponse } from "./html-document.ts";
-import {
-  artifacts,
-  artifactRevisions,
-  artifactShares,
-  generationSessions,
-  MAX_ARTIFACT_BYTES,
-} from "../adapters/postgres/db/artifact-schema.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
-import { readGenerationLiveSnapshot } from "../domain/generation/live.ts";
-import { projectDocShareable } from "../domain/generation/doc.ts";
+import { readGenerationLiveSnapshot } from "../application/generation/live.ts";
+import { projectDocShareable } from "../application/generation/doc.ts";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 
 type EditingAuth = ReturnType<typeof createAuth>;
@@ -60,137 +54,6 @@ export type EditingOptions = {
   docStore?: DocPersistenceStore;
   docHistory?: DocHistoryHandlers;
   bearerVerifier?: McpBearerVerifier;
-};
-
-export const maxBytes = (cap?: number): number => Math.min(cap ?? MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES);
-
-export type DocRow = {
-  id: string;
-  ownerId: string;
-  kind: string;
-  title: string | null;
-  revisionId: string | null;
-  revisionNumber: number | null;
-  storageKey: string | null;
-  sha256: string | null;
-  formatVersion?: number | null;
-  publishedSeq: number;
-  access: string;
-};
-
-export async function documentFor(db: AppDb, userId: string, artifactId: string): Promise<DocRow | undefined> {
-  return (
-    await db
-      .select({
-        id: artifacts.id,
-        ownerId: artifacts.ownerId,
-        kind: artifacts.kind,
-        title: artifacts.title,
-        revisionId: artifactRevisions.id,
-        revisionNumber: artifactRevisions.revision,
-        storageKey: artifactRevisions.storageKey,
-        sha256: artifactRevisions.sha256,
-        formatVersion: artifactRevisions.formatVersion,
-        publishedSeq: artifacts.publishedSeq,
-        access: sql<string>`case when ${artifacts.ownerId} = ${userId} then 'owner' else coalesce(${artifactShares.role}, 'none') end`,
-      })
-      .from(artifacts)
-      .leftJoin(artifactRevisions, eq(artifactRevisions.id, artifacts.currentRevisionId))
-      .leftJoin(
-        artifactShares,
-        and(eq(artifactShares.artifactId, artifacts.id), eq(artifactShares.sharedWithUserId, userId)),
-      )
-      .where(
-        and(
-          eq(artifacts.id, artifactId),
-          isNull(artifacts.deletedAt),
-          or(eq(artifacts.ownerId, userId), isNotNull(artifactShares.sharedWithUserId)),
-        ),
-      )
-  )[0];
-}
-
-export type DocGate = { userId: string; row: DocRow };
-
-export type EditingSession = {
-  sessionUserId: (c: Context) => Promise<string | null>;
-  guard: (c: Context) => Response | null;
-};
-
-export function editingSession(options: Pick<EditingOptions, "auth" | "publicOrigin" | "principal">): EditingSession {
-  const { auth, publicOrigin } = options;
-  return {
-    sessionUserId: async (c: Context): Promise<string | null> => {
-      const bearerUserId = options.principal ? readPrincipal(c.req.raw.headers)?.userId : undefined;
-      if (bearerUserId) return bearerUserId;
-      const session = await auth.api.getSession({ headers: c.req.raw.headers });
-      const id = session?.user?.id;
-      return typeof id === "string" && id.length > 0 ? id : null;
-    },
-    guard: (c: Context): Response | null => {
-      if (options.principal) return null;
-      if (c.req.header("origin") !== publicOrigin) return c.json({ error: "origin_not_allowed" }, 403);
-      if (!isJsonContentType(c.req.header("content-type"))) return c.json({ error: "json_content_type_required" }, 415);
-      return null;
-    },
-  };
-}
-
-export async function docGateFor(
-  c: Context,
-  db: AppDb,
-  sessionUserId: EditingSession["sessionUserId"],
-): Promise<DocGate | Response> {
-  const artifactId = c.req.param("id") ?? "";
-  if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-  const userId = await sessionUserId(c);
-  if (!userId) return c.json({ error: "unauthorized" }, 401);
-  const row = await documentFor(db, userId, artifactId);
-  if (!row) return c.json({ error: "not_found" }, 404);
-  return { userId, row };
-}
-
-export function serveReadable(
-  c: Context,
-  sessionUserId: (c: Context) => Promise<string | null>,
-  bearerVerifier: McpBearerVerifier | undefined,
-  respond: (userId: string) => Promise<Response>,
-): Promise<Response> {
-  if (c.req.raw.headers.has("authorization")) {
-    if (bearerVerifier === undefined) return Promise.resolve(c.json({ error: "unauthorized" }, 401));
-    return bearerVerifier(c.req.raw, (_request, claims) => {
-      if (!claims.userId) {
-        c.header("www-authenticate", 'Bearer error="invalid_token"');
-        return c.json({ error: "unauthorized" }, 401);
-      }
-      if (!claims.scopes.includes("artifacts:read")) {
-        c.header("www-authenticate", 'Bearer error="insufficient_scope", scope="artifacts:read"');
-        return c.json({ error: "insufficient_scope" }, 401);
-      }
-      return respond(claims.userId);
-    });
-  }
-  return sessionUserId(c).then((userId) => (userId ? respond(userId) : c.json({ error: "unauthorized" }, 401)));
-}
-
-export const canEdit = (row: { access: string }): boolean => row.access === "owner" || row.access === "editor";
-
-export const requireEditor = (c: Context, row: DocRow): Response | null =>
-  canEdit(row) ? null : c.json({ error: "forbidden" }, 403);
-
-export const requireCurrent = (c: Context, row: DocRow): Response | null =>
-  row.revisionId && row.storageKey && row.sha256 ? null : c.json({ error: "no_current_revision" }, 409);
-
-export const tabIdFromQuery = (c: Context): string | null => {
-  const raw = c.req.query("tabId");
-  if (raw === undefined || raw.length === 0) return MAIN_TAB_ID;
-  return isTabId(raw) ? raw : null;
-};
-
-export const tabIdFromBody = (body: { tabId?: unknown } | null): string | null => {
-  const raw = body?.tabId;
-  if (raw === undefined) return MAIN_TAB_ID;
-  return typeof raw === "string" && isTabId(raw) ? raw : null;
 };
 
 export function createEditingApp(options: EditingOptions) {
@@ -337,13 +200,8 @@ export function createEditingApp(options: EditingOptions) {
       const validated = validateDocState(draft.state, { tabId });
       if (!validated.ok) return c.json({ error: "artifact_unavailable" }, 500);
       if (!canEdit(row)) {
-        const sessionRows = await db
-          .select({ id: generationSessions.id })
-          .from(generationSessions)
-          .where(and(eq(generationSessions.artifactId, row.id), eq(generationSessions.tabId, tabId)))
-          .limit(1);
         let state = validated.value;
-        if (sessionRows[0] !== undefined) {
+        if (await hasGenerationSession(db, row.id, tabId)) {
           const live = await readGenerationLiveSnapshot(generationPorts, {
             artifactOwnerId: row.ownerId,
             artifactId: row.id,

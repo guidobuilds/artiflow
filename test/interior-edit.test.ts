@@ -14,8 +14,8 @@ import {
   interiorStyleValueIsAllowed,
   interiorTextValueIsAllowed,
   type InteriorPatchOp,
-} from "../packages/domain/src/interior-edit.ts";
-import { applyStyleDeclarations } from "../packages/domain/src/artboard-serialize.ts";
+} from "../packages/domain/src/html/interior-edit.ts";
+import { applyStyleDeclarations } from "../packages/domain/src/scene/artboard-serialize.ts";
 
 const digest = interiorDigestOf("artboard");
 
@@ -145,6 +145,25 @@ test("a declaration inside a quoted or parenthesised value is never split", () =
   const raw = "background-image: url(\"a;b.png\"); font-family: 'x;y'";
   const next = interiorInlineStyleOf(raw, [{ kind: "inline-style", name: "gap", value: "4px" }]);
   assert.equal(next, "background-image: url(\"a;b.png\"); font-family: 'x;y'; gap: 4px");
+});
+
+test("a replaced declaration keeps the spacing its author wrote around it", () => {
+  const color: InteriorPatchOp[] = [{ kind: "inline-style", name: "color", value: " blue " }];
+  const cases: [string, string][] = [
+    ["\n  color :\t red \n; gap: 8px", "\n  color :\t blue \n; gap: 8px"],
+    ["COLOR:red", "COLOR:blue"],
+    ["color:   ; gap: 8px", "color:   blue; gap: 8px"],
+    ["color: blue  ; gap: 8px", "color: blue  ; gap: 8px"],
+    ["color red; gap: 8px", "color red; gap: 8px; color: blue"],
+  ];
+  for (const [raw, expected] of cases) assert.equal(interiorInlineStyleOf(raw, color), expected);
+});
+
+test("a long run of spaces inside a value does not slow the style merge down", () => {
+  const raw = "color: a" + " ".repeat(200_000) + "b";
+  const startedAt = performance.now();
+  assert.equal(interiorInlineStyleOf(raw, [{ kind: "inline-style", name: "color", value: "red" }]), "color: red");
+  assert.ok(performance.now() - startedAt < 1_000);
 });
 
 test("a text operation never touches the inline style", () => {

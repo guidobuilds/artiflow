@@ -8,6 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
+import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -22,7 +24,7 @@ type Rendered = ComponentType<Record<string, unknown>>;
 let suggestionsModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 try {
-  suggestionsModule = await suggestionsServer.ssrLoadModule("/src/document/doc-suggestions.tsx");
+  suggestionsModule = await suggestionsServer.ssrLoadModule("/src/doc/doc-suggestions.tsx");
   tooltipModule = await suggestionsServer.ssrLoadModule("/src/components/ui/tooltip.tsx");
 } catch (error) {
   await suggestionsServer.close();
@@ -94,9 +96,9 @@ const pollingIntervalWhen = (
 };
 
 test("mermaid and math blocks open their source with the cursor on insert and hide the empty error", () => {
-  const ui = read("../apps/dashboard/src/document/doc-specialized-ui.ts");
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const focus = read("../apps/dashboard/src/document/doc-source-focus.ts");
+  const ui = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
+  const page = docEditorSource();
+  const focus = read("../apps/dashboard/src/doc/doc-source-focus.ts");
   assert.match(ui, /docFocusSource = openSource/);
   assert.match(ui, /doc-source-hint/);
   assert.match(ui, /Write Mermaid source to see the diagram\./);
@@ -109,7 +111,7 @@ test("mermaid and math blocks open their source with the cursor on insert and hi
 });
 
 test("image dialog moves focus inside, traps Tab and closes on Escape", () => {
-  const ui = read("../apps/dashboard/src/document/doc-image-ui.tsx");
+  const ui = read("../apps/dashboard/src/doc/doc-image-ui.tsx");
   assert.match(ui, /dialogRef/);
   assert.match(ui, /event\.key === "Escape"/);
   assert.match(ui, /event\.key !== "Tab"/);
@@ -119,7 +121,7 @@ test("image dialog moves focus inside, traps Tab and closes on Escape", () => {
 });
 
 test("suggestion groups use readable text labels instead of internal node ids", async () => {
-  const { groupDocSuggestions } = await import("../packages/domain/src/doc-suggestions.ts");
+  const { groupDocSuggestions } = await import("../packages/domain/src/doc/doc-suggestions.ts");
   const groups = groupDocSuggestions(
     [
       {
@@ -153,10 +155,10 @@ test("suggestion groups use readable text labels instead of internal node ids", 
 });
 
 test("suggestions refresh live, mark blocks, hide Accept when diverged and close with Escape returning focus", () => {
-  const panel = read("../apps/dashboard/src/document/doc-suggestions.tsx");
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const marks = read("../apps/dashboard/src/document/doc-suggestion-marks.ts");
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const panel = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
+  const page = docEditorSource();
+  const marks = read("../apps/dashboard/src/doc/doc-suggestion-marks.ts");
+  const css = dashboardCss();
   for (const role of ["owner", "editor", "commenter"] as const) {
     const query = suggestionsQuery(role, false);
     const options = observerOptionsOf(query);
@@ -193,7 +195,7 @@ test("suggestions refresh live, mark blocks, hide Accept when diverged and close
 
 test("formulas accept column names and bracketed labels, explain references and show totals in the table", async () => {
   const { normalizeDocFormulaInput, docFormulaReferenceLines } =
-    await import("../apps/dashboard/src/document/doc-formula-ui.ts");
+    await import("../apps/dashboard/src/doc/doc-formula-ui.ts");
   const columns = [
     { key: "col_2", label: "Cantidad", headerText: "Cantidad" },
     { key: "col_3", label: "Precio", headerText: "Precio unitario" },
@@ -205,8 +207,8 @@ test("formulas accept column names and bracketed labels, explain references and 
   const lines = docFormulaReferenceLines(columns);
   assert.deepEqual(lines, ["[col_2] = Cantidad", "[col_3] = Precio (header “Precio unitario”)"]);
 
-  const panel = read("../apps/dashboard/src/document/doc-table-data-panel.tsx");
-  const decorations = read("../apps/dashboard/src/document/doc-table-decorations.ts");
+  const panel = read("../apps/dashboard/src/doc/doc-table-data-panel.tsx");
+  const decorations = read("../apps/dashboard/src/doc/doc-table-decorations.ts");
   assert.match(panel, /normalizeDocFormulaInput\(formulaDraft, formulaColumns\)/);
   assert.match(panel, /aria-label="Formula references"/);
   assert.match(panel, /Available functions: SUM, COUNT, AVG, MIN, MAX, ROUND, ABS\./);
@@ -216,9 +218,9 @@ test("formulas accept column names and bracketed labels, explain references and 
 });
 
 test("comments offer commenting from the selection bar, mark commented text and stop calling own threads unread", () => {
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
-  const marks = read("../apps/dashboard/src/document/doc-comment-marks.ts");
+  const page = docEditorSource();
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
+  const marks = read("../apps/dashboard/src/doc/doc-comment-marks.ts");
   assert.match(page, /label="Comment"[\s\S]*commentsRef\.current\?\.startDraft\(\)/);
   assert.match(comments, /editor\.registerPlugin\(createDocCommentMarksPlugin/);
   assert.match(comments, /writeCommentsVisible\(storage, true\)/);
@@ -230,7 +232,7 @@ test("comments offer commenting from the selection bar, mark commented text and 
 });
 
 test("presence carries remote cursors and selections and renders them in the document", async () => {
-  const { docPeoplePresenceOf } = await import("../apps/dashboard/src/document/doc-presence.ts");
+  const { docPeoplePresenceOf } = await import("../apps/dashboard/src/doc/doc-presence.ts");
   const people = docPeoplePresenceOf(
     new Map<number, unknown>([
       [
@@ -262,10 +264,10 @@ test("presence carries remote cursors and selections and renders them in the doc
     headOffset: 3,
   });
 
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const client = read("../apps/dashboard/src/doc-sync-client.ts");
-  const marks = read("../apps/dashboard/src/document/doc-presence-marks.ts");
-  const ui = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
+  const page = docEditorSource();
+  const client = read("../apps/dashboard/src/doc/doc-sync-client.ts");
+  const marks = read("../apps/dashboard/src/doc/doc-presence-marks.ts");
+  const ui = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
   assert.match(client, /setLocalPresence\(/);
   assert.match(page, /createDocPresenceMarksPlugin/);
   assert.match(page, /client\.setLocalPresence\(localPresenceAtSelection\(currentEditor\)\)/);
@@ -275,18 +277,18 @@ test("presence carries remote cursors and selections and renders them in the doc
 });
 
 test("header presence hides the duplicate save label and the empty MCP session status", () => {
-  const ui = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const ui = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
+  const css = dashboardCss();
   assert.match(ui, /data-testid="doc-presence-save"[\s\S]*hidden/);
   assert.match(ui, /data-testid="doc-presence-mcp"[\s\S]*hidden=\{mcp === null\}/);
   assert.match(css, /\.doc-presence-group\[hidden\] \{\s*display: none;/);
 });
 
 test("search highlights matches, traverses them and opens with Cmd+F", () => {
-  const marks = read("../apps/dashboard/src/document/doc-search-marks.ts");
-  const panel = read("../apps/dashboard/src/document/doc-side-panel.tsx");
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const css = read("../apps/dashboard/src/styles/globals.css");
+  const marks = read("../apps/dashboard/src/doc/doc-search-marks.ts");
+  const panel = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
+  const page = docEditorSource();
+  const css = dashboardCss();
   assert.match(marks, /doc-search-match/);
   assert.match(marks, /is-active/);
   assert.match(panel, /aria-label="Previous match"/);
@@ -301,9 +303,9 @@ test("search highlights matches, traverses them and opens with Cmd+F", () => {
 });
 
 test("Escape closes the floating outline, find box and history, returning focus to their toggles", () => {
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
-  const find = read("../apps/dashboard/src/document/doc-side-panel.tsx");
+  const page = docEditorSource();
+  const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
+  const find = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
   assert.match(history, /event\.key !== "Escape"[\s\S]*onClose\(\)/);
   assert.match(history, /panelRef\.current\?\.focus\(\)/);
   assert.match(page, /focusVisibleToggle\("Show outline"\)/);
@@ -313,8 +315,8 @@ test("Escape closes the floating outline, find box and history, returning focus 
 });
 
 test("mentions open a people search and slash works mid-sentence", () => {
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const ui = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
+  const page = docEditorSource();
+  const mention = read("../apps/dashboard/src/doc/doc-mention-menu.tsx");
   assert.match(page, /listCommentParticipants\(artifactId\)/);
   assert.match(page, /aria-label="Mention people"|DocMentionMenu/);
   assert.match(page, /callbacksRef\.current\.openMention/);
@@ -325,13 +327,13 @@ test("mentions open a people search and slash works mid-sentence", () => {
     false,
   );
   assert.match(page, /!\/\\s\$\/\.test\(textBefore\)/);
-  assert.match(ui, /aria-label="Mention people"/);
-  assert.match(ui, /No people match/);
+  assert.match(mention, /aria-label="Mention people"/);
+  assert.match(mention, /No people match/);
   assert.match(page, /insertMentionPerson/);
 });
 
 test("suggesting mode proposes text and paragraph edits instead of changing the document", async () => {
-  const { suggestOperationsBetween } = await import("../apps/dashboard/src/document/doc-suggest-edits.ts");
+  const { suggestOperationsBetween } = await import("../apps/dashboard/src/doc/doc-suggest-edits.ts");
   const previous = {
     doc: {
       content: [
@@ -372,17 +374,18 @@ test("suggesting mode proposes text and paragraph edits instead of changing the 
     "delete_node",
   );
 
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const ui = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
-  const panel = read("../apps/dashboard/src/document/doc-suggestions.tsx");
-  assert.match(ui, /Edits become suggestions/);
-  assert.match(ui, /Edit document directly/);
-  assert.match(ui, /Read or print final document/);
+  const page = docEditorSource();
+  const mode = read("../apps/dashboard/src/doc/doc-mode-selector.tsx");
+  const panel = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
+  assert.match(mode, /Edits become suggestions/);
+  assert.match(mode, /Edit document directly/);
+  assert.match(mode, /Read or print final document/);
   assert.match(page, /<DocModeSelector/);
   assert.match(page, /const canSuggest =/);
   assert.match(page, /const suggestEditableNow =/);
   assert.match(page, /editor\.setEditable\(editorEditableNow\)/);
-  assert.match(page, /suggestOperationsBetween\(base, converted\.value\)/);
+  assert.match(page, /recordSuggestionEdit\(updated, previous, converted\.value\)/);
+  assert.match(page, /suggestOperationsBetween\(base, edited\)/);
   assert.match(page, /createDocSuggestion\(artifactId, \{ tabId, ops: draft\.ops \}\)/);
   assert.match(panel, /export async function createDocSuggestion/);
   assert.match(panel, /\/document\/suggestions`/);

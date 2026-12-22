@@ -1,15 +1,15 @@
 import { Hono, type Context } from "hono";
 
-import { generationStartInputSchema, generationUpdateInputSchema } from "@artiflow/mcp-server/generation-tools";
+import { generationStartInputSchema, generationUpdateInputSchema } from "@artiflow/contracts/generation";
 
-import { createMcpBackend } from "../../mcp/backend.ts";
-import { drizzleGenerationStore } from "../../adapters/postgres/generation-store.ts";
-import { isGenerationKind } from "../../domain/generation/model.ts";
-import type { GenerationDocSupport } from "../../domain/generation/service.ts";
+import { generationPortsOf } from "../../adapters/postgres/generation-ports.ts";
+import { createGenerationHandlers } from "../../application/generation/handlers.ts";
+import { isGenerationKind } from "../../application/generation/model.ts";
+import type { GenerationDocSupport } from "../../application/generation/service.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = {
   database: Database;
@@ -92,19 +92,9 @@ const generationFailureResponse = (
   return c.json(body, STATUS_BY_ERROR[failure.kind] ?? 500);
 };
 
-const generationUnavailable = (c: Context, artifactId?: string): Response =>
-  c.json(
-    {
-      error: "unavailable",
-      message: "generation_backend_unavailable",
-      ...(artifactId === undefined ? {} : { artifactId }),
-    },
-    500,
-  );
-
 export function createGenerationV1App({ database, store, publicOrigin, docGeneration }: Options): Hono {
-  const backend = createMcpBackend(database, store, undefined, docGeneration === undefined ? {} : { docGeneration });
-  const generationStore = drizzleGenerationStore(database);
+  const ports = generationPortsOf(database, store, docGeneration);
+  const generation = createGenerationHandlers(ports);
   const viewerUrl =
     publicOrigin === undefined
       ? undefined
@@ -123,8 +113,7 @@ export function createGenerationV1App({ database, store, publicOrigin, docGenera
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const parsed = generationStartInputSchema.safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
-    if (backend.generationStart === undefined) return generationUnavailable(c);
-    const started = await backend.generationStart({
+    const started = await generation.start({
       ownerId: principal.userId,
       title: parsed.data.title,
       ...(parsed.data.kind === undefined ? {} : { kind: parsed.data.kind }),
@@ -142,9 +131,8 @@ export function createGenerationV1App({ database, store, publicOrigin, docGenera
     }
     const artifactId = c.req.param("id") ?? "";
     if (!isUuid(artifactId)) return c.json({ error: "not_found" }, 404);
-    if (backend.generationGet === undefined) return generationUnavailable(c, artifactId);
     const tab = c.req.query("tab") ?? c.req.query("tabId");
-    const read = await backend.generationGet({
+    const read = await generation.get({
       ownerId: principal.userId,
       artifactId,
       ...(tab === undefined || tab.length === 0 ? {} : { tabId: tab }),
@@ -165,8 +153,7 @@ export function createGenerationV1App({ database, store, publicOrigin, docGenera
     if (!parsed.success) return c.json({ error: "invalid_request" }, 400);
     if (parsed.data.artifactId !== undefined && parsed.data.artifactId !== artifactId)
       return c.json({ error: "validation", message: "generation_artifact_mismatch" }, 400);
-    if (backend.generationUpdate === undefined) return generationUnavailable(c, artifactId);
-    const session = await generationStore.readSession({
+    const session = await ports.store.readSession({
       lookup: { artifactId, tabId: parsed.data.tabId ?? "main" },
       ownerId: principal.userId,
     });
@@ -174,7 +161,7 @@ export function createGenerationV1App({ database, store, publicOrigin, docGenera
       return c.json({ error: "not_found", message: "generation_not_found" }, 404);
     if (parsed.data.sessionId !== undefined && parsed.data.sessionId !== session.id)
       return c.json({ error: "validation", message: "generation_session_id_mismatch" }, 400);
-    const updated = await backend.generationUpdate({
+    const updated = await generation.update({
       ownerId: principal.userId,
       sessionId: session.id,
       idempotencyKey: parsed.data.idempotencyKey,

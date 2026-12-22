@@ -14,7 +14,7 @@ import {
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 import { wrapperPage } from "../apps/api/src/viewer/html.ts";
 import { shellScript } from "../apps/api/src/viewer/shell-script.ts";
-import { viewportAnchor } from "../apps/dashboard/src/viewer-thread-sync.ts";
+import { viewportAnchor } from "../apps/dashboard/src/html/viewer-thread-sync.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -37,9 +37,9 @@ const exportedPolicy = (
 };
 
 test("a comment delete sends the JSON content type its route demands", () => {
-  const api = read("../apps/dashboard/src/comments-api.ts");
+  const api = read("../apps/dashboard/src/lib/comments-api.ts");
   assert.match(api, /manageRequest\(`\$\{path\(id\)\}\/\$\{encodeURIComponent\(commentId\)\}`, "DELETE", confirmed\)/);
-  const client = read("../apps/dashboard/src/auth-client.ts");
+  const client = read("../apps/dashboard/src/lib/auth-client.ts");
   assert.match(
     client,
     /headers: \{ "content-type": "application\/json"/,
@@ -391,11 +391,12 @@ test("the public viewer only reads comments while the link option is on", () => 
 });
 
 test("the share dialog offers the show-comments option and persists it with the link patch", () => {
-  const modal = read("../apps/dashboard/src/ShareModal.tsx");
-  const client = read("../apps/dashboard/src/auth-client.ts");
+  const modal = read("../apps/dashboard/src/share/share-content.tsx");
+  const publicLink = read("../apps/dashboard/src/share/public-link.ts");
+  const client = read("../apps/dashboard/src/lib/auth-client.ts");
   assert.match(modal, /Show comments/);
   assert.match(modal, /checked=\{activeLink\.showComments\}/);
-  assert.match(modal, /setLinkShowComments\(artifactId, activeLink\.id, showComments\)/);
+  assert.match(publicLink, /setLinkShowComments\(artifactId, activeLink\.id, showComments\)/);
   assert.match(client, /export const setLinkShowComments/);
   assert.match(client, /"PATCH"/);
   assert.match(client, /showComments: value\.showComments === true/, "the row defaults to off");
@@ -410,7 +411,7 @@ test("the share dialog offers the show-comments option and persists it with the 
 
 test("the shared page anchors marks with the framed viewer's one coordinate system and reveals the opened thread", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
-  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const frame = read("../apps/dashboard/src/html/html-frame-comments.tsx");
   const both = viewer + frame;
   assert.equal(both.includes("shell.scrollTop"), false, "the markdown viewer never adds the scroll offset");
   assert.match(viewer, /anchorOffsets\(entries, origin\)/);
@@ -468,7 +469,7 @@ test("hiding the comments panel never leaves the restoring control inside the ho
 test("the island follows the shell's comments class and no longer draws a toggle of its own", () => {
   const viewer = read("../apps/dashboard/src/viewer-comments.tsx");
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
-  const frame = read("../apps/dashboard/src/html-frame-comments.tsx");
+  const frame = read("../apps/dashboard/src/html/html-frame-comments.tsx");
   assert.match(viewer, /classList\.contains\("comments-visible"\)/, "the shell class is the visibility");
   assert.equal(viewer.includes("CommentTopbarControl"), false, "the toggle moved into the server bar");
   assert.equal(viewer.includes("viewerToggleHost"), false, "no floating toggle of our own");

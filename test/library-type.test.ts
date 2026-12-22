@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { ARTIFACT_KINDS, editsDocumentInApp, editsSceneInApp, labelFor } from "../packages/domain/src/kinds.ts";
-import { LIBRARY_KINDS, librarySearch, parseLibrarySearch } from "../apps/dashboard/src/route-search.ts";
+import { LIBRARY_KINDS, librarySearch, parseLibrarySearch } from "../apps/dashboard/src/lib/route-search.ts";
 import {
   libraryRowAccess,
   openSurfaceHref,
   openSurfaceOf,
   ownArtifactOpenHref,
-} from "../apps/dashboard/src/library-access.ts";
-import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
+} from "../apps/dashboard/src/lib/library-access.ts";
+import { openArtifact } from "../apps/dashboard/src/lib/editor-api.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const SRC = "../apps/dashboard/src";
@@ -33,7 +33,7 @@ test("the type filter is part of the library route, so a filtered view survives 
 });
 
 test("the library reads its type from the route and keeps each type's registry label", () => {
-  const page = source(`${SRC}/LibraryPage.tsx`);
+  const page = source(`${SRC}/library/LibraryPage.tsx`);
   assert.match(page, /kind = "all",/);
   assert.match(page, /type LibraryKindFilter/);
   assert.match(page, /LIBRARY_KINDS\.map\(/);
@@ -103,7 +103,7 @@ test("a row shared with the reader offers no owner action and no editor", () => 
 });
 
 test("the library menu decides share, delete and the owner note from that access, not from a raw owner check", () => {
-  const page = source(`${SRC}/LibraryPage.tsx`);
+  const page = source(`${SRC}/library/LibraryPage.tsx`);
   assert.match(page, /const access = libraryRowAccess\(\{ kind: artifact\.kind, owner \}\);/);
   assert.match(page, /!access\.canShare \|\| !access\.canDelete \?/);
   assert.match(page, /Shared by \{access\.ownerLabel\}/);
@@ -115,28 +115,34 @@ test("the library menu decides share, delete and the owner note from that access
 });
 
 test("the library lists the caller's own rows and only shared rows someone granted, never another account's", () => {
-  const route = readFileSync(new URL("../apps/api/src/routes/library.ts", import.meta.url), "utf8");
+  const queries = readFileSync(
+    new URL("../apps/api/src/adapters/postgres/artifact-library.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(
-    route,
+    queries,
     /const ownedPredicate = \(ownerId: string\) => and\(eq\(artifacts\.ownerId, ownerId\), isNull\(artifacts\.deletedAt\)\);/,
   );
   assert.match(
-    route,
+    queries,
     /\.from\(artifacts\)\s*\.innerJoin\(artifactShares, eq\(artifactShares\.artifactId, artifacts\.id\)\)/,
   );
-  assert.match(route, /eq\(artifactShares\.sharedWithUserId, userId\)/);
-  assert.match(route, /and\(eq\(artifacts\.id, artifactId\), readableArtifactPredicate\(userId\)\)/);
+  assert.match(queries, /eq\(artifactShares\.sharedWithUserId, userId\)/);
+  assert.match(queries, /and\(eq\(artifacts\.id, artifactId\), readableArtifactPredicate\(userId\)\)/);
 });
 
 test("creating from an example opens the canvas for a Design and the viewer for a Page", () => {
   assert.equal(ownArtifactOpenHref("canvas", DESIGN), `/canvas/${DESIGN}`);
   assert.equal(ownArtifactOpenHref("html", PAGE), `/view/${PAGE}`);
   assert.equal(ownArtifactOpenHref("doc", PAGE), `/edit/${PAGE}`);
-  const dialog = source(`${SRC}/ExampleDialog.tsx`);
+  const dialog = source(`${SRC}/library/ExampleDialog.tsx`);
   assert.match(dialog, /exampleCatalog\(\)/);
   assert.match(dialog, /createExampleArtifact\(chosen\)/);
   assert.match(dialog, /ownArtifactOpenHref\(result\.value\.kind, result\.value\.id\)/);
   assert.match(dialog, /role="radio"/);
   assert.match(dialog, /labelFor\(entry\.kind\)/);
-  assert.match(source(`${SRC}/LibraryPage.tsx`), /<ExampleDialog onClose=\{\(\) => setExampleOpen\(false\)\} \/>/);
+  assert.match(
+    source(`${SRC}/library/LibraryPage.tsx`),
+    /<ExampleDialog onClose=\{\(\) => setExampleOpen\(false\)\} \/>/,
+  );
 });

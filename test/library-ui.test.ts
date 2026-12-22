@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { fetchArtifacts, formatBytes, getPublicClient, parseArtifactList } from "../apps/dashboard/src/auth-client.ts";
-import { createManualArtifact, parseManualArtifact } from "../apps/dashboard/src/artifact-api.ts";
+import {
+  fetchArtifacts,
+  formatBytes,
+  getPublicClient,
+  parseArtifactList,
+} from "../apps/dashboard/src/lib/auth-client.ts";
+import { createManualArtifact, parseManualArtifact } from "../apps/dashboard/src/lib/artifact-api.ts";
 import { labelFor, editsDocumentInApp, editsSceneInApp } from "@artiflow/domain/kinds";
 import { safeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
@@ -43,23 +49,23 @@ afterEach(() => {
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("SPA 404 shows the safely rendered requested path in a terminal sample", () => {
-  const page = source("../apps/dashboard/src/NotFoundPage.tsx");
+  const page = source("../apps/dashboard/src/components/app/NotFoundPage.tsx");
   assert.match(page, /const requestedPath = window\.location\.pathname/);
   assert.match(page, /<Terminal\b[\s\S]*GET \{requestedPath\}[\s\S]*<\/Terminal>/);
   assert.match(page, /className="caret"/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.match(page, /<a\s+href="\/"[^>]*>\s*Back to your library\s*<\/a>/);
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(css, /\.caret\s*\{/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
-  const guards = source("../apps/dashboard/src/route-guards.ts");
+  const guards = source("../apps/dashboard/src/auth/route-guards.ts");
   assert.match(guards, /export function loginTarget\(/);
   assert.match(source("../apps/dashboard/src/router.tsx"), /beforeLoad: requireSession/);
 });
 
 test("authorization states remain perceivable without decorative status tags", () => {
-  const login = source("../apps/dashboard/src/LoginPage.tsx");
-  const consent = source("../apps/dashboard/src/ConsentPage.tsx");
+  const login = source("../apps/dashboard/src/auth/LoginPage.tsx");
+  const consent = source("../apps/dashboard/src/auth/ConsentPage.tsx");
   for (const page of [login, consent]) {
     assert.doesNotMatch(page, /<Tag\b/);
     assert.match(page, /aria-busy=/);
@@ -72,7 +78,7 @@ test("authorization states remain perceivable without decorative status tags", (
 });
 
 test("ordinary authorization links use neutral underlined styling", () => {
-  for (const path of ["LibraryPage.tsx", "LoginPage.tsx", "ConsentPage.tsx"]) {
+  for (const path of ["library/LibraryPage.tsx", "auth/LoginPage.tsx", "auth/ConsentPage.tsx"]) {
     const links = source(`../apps/dashboard/src/${path}`).match(/<a\s[^>]*>/g) ?? [];
     for (const link of links) {
       assert.doesNotMatch(link, /accent/);
@@ -83,11 +89,12 @@ test("ordinary authorization links use neutral underlined styling", () => {
 });
 
 test("the public link copies when known and offers a selectable address when the clipboard refuses", () => {
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
-  assert.match(share, /copyAddress/);
-  assert.match(share, /toast\.toast\("Link copied"\)/);
+  const share = source("../apps/dashboard/src/share/share-content.tsx");
+  const publicLink = source("../apps/dashboard/src/share/public-link.ts");
+  assert.match(publicLink, /copyAddress/);
+  assert.match(publicLink, /toast\.toast\("Link copied"\)/);
   assert.match(
-    share,
+    publicLink,
     /Renew the link to copy it: the address is only shown once/,
     "an unknown address cannot be copied and says why",
   );
@@ -106,24 +113,27 @@ test("the public link copies when known and offers a selectable address when the
 });
 
 test("library and sign-in omit development copy while polling remains wired", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.doesNotMatch(library, /VIEWER_NOTE|REFRESH_NOTE|Refreshing…|>Refresh</);
   assert.match(library, /useQuery\(libraryOwnedQuery\)/);
   assert.match(library, /useQuery\(librarySharedQuery\)/);
   assert.match(library, /invalidateLibrary\(/);
   assert.match(source("../apps/dashboard/src/query/library.ts"), /refetchInterval: LIBRARY_POLL_MS/);
   assert.match(source("../apps/dashboard/src/query/library.ts"), /refetchIntervalInBackground: true/);
-  assert.doesNotMatch(source("../apps/dashboard/src/LoginPage.tsx"), /local account|127\.0\.0\.1|No email is sent/);
+  assert.doesNotMatch(
+    source("../apps/dashboard/src/auth/LoginPage.tsx"),
+    /local account|127\.0\.0\.1|No email is sent/,
+  );
   const html = source("../apps/dashboard/index.html");
   assert.match(html, /<title>Artiflow<\/title>/);
   assert.doesNotMatch(html, /name="description"/);
 });
 
 test("authorization section labels use sentence case and preserve technical acronyms", () => {
-  assert.match(source("../apps/dashboard/src/LoginPage.tsx"), />\s*Sign in to continue\s*</);
-  assert.match(source("../apps/dashboard/src/ConsentPage.tsx"), />\s*It will be able to\s*</);
+  assert.match(source("../apps/dashboard/src/auth/LoginPage.tsx"), />\s*Sign in to continue\s*</);
+  assert.match(source("../apps/dashboard/src/auth/ConsentPage.tsx"), />\s*It will be able to\s*</);
   assert.match(
-    source("../apps/dashboard/src/LibraryPage.tsx"),
+    source("../apps/dashboard/src/library/LibraryPage.tsx"),
     /label: labelFor\(/,
     "the page takes its kind labels from the registry instead of naming them itself",
   );
@@ -131,8 +141,8 @@ test("authorization section labels use sentence case and preserve technical acro
 });
 
 test("the delete dialog takes exactly the three fields it shows, and the library hands it those", () => {
-  const modal = source("../apps/dashboard/src/DeleteModal.tsx");
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const modal = source("../apps/dashboard/src/library/DeleteModal.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(modal, /artifact: \{ id: string; title: string; kind: string \}/, "three fields, no more");
   assert.equal(/sizeLabel|versionsLabel/.test(modal), false, "no count or size reaches the dialog");
   assert.match(modal, /labelFor\(artifact\.kind\)/, "the kind it is handed is the kind it shows");
@@ -270,8 +280,8 @@ test("return paths allow only internal paths without whitespace or backslashes",
 });
 
 test("only the consent screen still replaces the route when the request needs a session", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
-  const consent = source("../apps/dashboard/src/ConsentPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
+  const consent = source("../apps/dashboard/src/auth/ConsentPage.tsx");
   assert.match(
     consent,
     /window\.location\.replace\(loginHref\(window\.location\.pathname, window\.location\.search\)\)/,
@@ -281,7 +291,7 @@ test("only the consent screen still replaces the route when the request needs a 
   assert.doesNotMatch(library, /window\.location\.replace/);
   assert.doesNotMatch(library, /redirecting/);
   assert.match(library, /if \(view\.kind === "loading"\) return null;/);
-  const auth = source("../apps/dashboard/src/AuthScreen.tsx");
+  const auth = source("../apps/dashboard/src/auth/AuthScreen.tsx");
   assert.match(auth, /safeInternalPath\(new URLSearchParams\(search\)\.get\("return"\) \?\? ""\) \?\? "\/"/);
   assert.match(auth, /window\.location\.assign\(returnPath\)/);
 });
@@ -334,7 +344,7 @@ test("refresh refetches the list instead of reusing the previous answer", async 
 });
 
 test("the connect overlay is a labelled dialog with product tabs and per-method steps", () => {
-  const dialog = source("../apps/dashboard/src/ConnectDialog.tsx");
+  const dialog = source("../apps/dashboard/src/components/app/ConnectDialog.tsx");
   assert.match(dialog, /<DialogTitle\b[^>]*>Connect an agent<\/DialogTitle>/);
   assert.match(dialog, /role="tablist"[\s\S]*?aria-label="Agent"/);
   assert.match(dialog, /role="tabpanel"[\s\S]*?aria-labelledby=\{`\$\{id\}-tab-\$\{clientIndex\}`\}/);
@@ -354,7 +364,7 @@ test("the connect overlay is a labelled dialog with product tabs and per-method 
 });
 
 test("the connect dialog offers every product in the canonical order with plugin defaults", () => {
-  const dialog = source("../apps/dashboard/src/ConnectDialog.tsx");
+  const dialog = source("../apps/dashboard/src/components/app/ConnectDialog.tsx");
   const products = dialog.slice(dialog.indexOf("const PRODUCTS"), dialog.indexOf("const PLUGIN_STEPS"));
   assert.deepEqual(
     [...products.matchAll(/^    name: "([^"]+)",$/gm)].map((match) => match[1]),
@@ -382,8 +392,8 @@ test("the connect dialog offers every product in the canonical order with plugin
 });
 
 test("the library offers manual doc and design creation in the header and in the empty state", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
-  const menu = source("../apps/dashboard/src/components/new-artifact-menu.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
+  const menu = source("../apps/dashboard/src/library/new-artifact-menu.tsx");
   assert.equal(
     (library.match(/<NewArtifactMenu \/>/g) ?? []).length,
     2,
@@ -412,7 +422,7 @@ test("the library offers manual doc and design creation in the header and in the
 });
 
 test("the empty state leads with creation and no longer claims agents are the only source", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   const empty = library.slice(library.indexOf("empty-heading"));
   assert.match(empty, />\s*Nothing here yet\s*</);
   assert.match(
@@ -494,19 +504,19 @@ test("sidebar recent titles truncate inside the fixed column and keep the full t
 });
 
 test("closing the library share window returns focus to the row's More actions button", () => {
-  const page = source("../apps/dashboard/src/LibraryPage.tsx");
+  const page = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(page, /const actionButtons = useRef\(new Map<string, HTMLButtonElement>\(\)\);/);
   assert.match(page, /const shareReturnFocus = useRef<HTMLButtonElement>\(null\);/);
   assert.match(page, /shareReturnFocus\.current = actionButtons\.current\.get\(artifact\.id\) \?\? null;/);
   assert.match(page, /<ShareModal[\s\S]*?returnFocus=\{shareReturnFocus\}/);
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  const share = source("../apps/dashboard/src/share/ShareModal.tsx");
   assert.match(share, /onCloseAutoFocus=\{\(event\) => \{/);
   assert.match(share, /event\.preventDefault\(\);/);
   assert.match(share, /target\.focus\(\{ preventScroll: true \}\);/);
 });
 
 test("the sort control uses the shared Select in the quiet filter-bar style", () => {
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(library, /label="Sort artifacts"/);
   assert.match(library, /align="end"/);
   assert.match(library, /icon="sort"/);
@@ -523,7 +533,7 @@ test("the sort control uses the shared Select in the quiet filter-bar style", ()
 });
 
 test("the library clears its selection on any view change, including back and forward", () => {
-  const page = source("../apps/dashboard/src/LibraryPage.tsx");
+  const page = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(page, /const viewKey = `\$\{filter\}\|\$\{kind\}\|\$\{sort\}\|\$\{layout\}`;/);
   assert.match(page, /const \[previousViewKey, setPreviousViewKey\] = useState\(viewKey\);/);
   assert.match(

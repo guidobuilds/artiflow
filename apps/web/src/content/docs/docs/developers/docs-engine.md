@@ -24,7 +24,8 @@ in two browser tabs.
 
 ## The tree
 
-The tree code is in `packages/domain/src/`:
+The tree code is in `packages/domain/src/doc/`. The reading view and the exports, `doc-render.ts`,
+`doc-export.ts` and `doc-specialized.ts`, are in `packages/domain/src/render/`:
 
 | File                                                                                                                           | Owns                                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
@@ -51,18 +52,24 @@ Docs tables are `documentVersions`, `documentProtectionEvents`, `documentReviewS
 `documentReviewSuggestionRequests`, `documentTabs`, `documentTabTrash`, `documentOperations` and
 `documentNotifications`.
 
-`apps/api/src/domain/documents/doc-persistence.ts` and
+`apps/api/src/application/documents/doc-persistence.ts` and
 `apps/api/src/adapters/postgres/doc-store.ts` own the transactional writes. A batch runs through the
 shared room authority (`apps/api/src/collab/doc-sync.ts` and `apps/api/src/collab/rooms.ts`), which
 serializes writers per artifact, persists once and broadcasts the new draft to open authenticated web
-clients. `apps/api/src/domain/documents/doc-tool-transport.ts` adapts the MCP and API tools to that
-transport. When a deployment omits the transport, `document_apply` and `document_restore` refuse with
+clients.
+
+HTTP and MCP read and edit a Doc through the same two handlers, which `apps/api/src/app.ts` builds with
+`apps/api/src/application/doc/handlers.ts` and passes to both. `read.ts` in that folder answers a read,
+`prepare.ts` turns the granular and Markdown operations into a batch, `apply.ts` applies it, and
+`transport.ts` hands it to the shared room. The handler sends the batch to
+`apps/api/src/application/generation/doc-delivery.ts` first, which decides whether a generation session
+takes it. The handler types are in `packages/domain/src/doc/doc-handlers.ts`. When a deployment omits the transport, `document_apply` and `document_restore` refuse with
 `unavailable` / `doc_write_transport_required` and write nothing. Publication and pinning use
-`doc-publish.ts`; public live readers get a projection built by `apps/api/src/domain/generation/doc.ts`.
+`doc-publish.ts`; public live readers get a projection built by `apps/api/src/application/generation/doc.ts`.
 
 ## Identity, permissions, suggestions and history
 
-`packages/domain/src/doc-permissions.ts` defines the roles `owner`, `editor`, `commenter`, `reader`
+`packages/domain/src/access/doc-permissions.ts` defines the roles `owner`, `editor`, `commenter`, `reader`
 and `none`, and the surfaces `web`, `mcp`, `plugin` and `api`. The identity helpers in
 `apps/api/src/identity/doc-actor.ts` derive the actor from the authenticated session or token:
 client authorship is never trusted, and MCP, plugin and API callers need `artifacts:read` for reads and
@@ -72,8 +79,8 @@ role. Only a `web` actor can change block protection (`authorizeDocProtectionCha
 edit touching a protected node refuses with `invalid_operation` / `block_protected`. Protection changes
 append an event to `documentProtectionEvents` and a history entry.
 
-Docs suggestions are defined in `packages/domain/src/doc-suggestions.ts` and wired through
-`apps/api/src/domain/documents/doc-suggestions.ts`. A proposal stores guarded operations with
+Docs suggestions are defined in `packages/domain/src/doc/doc-suggestions.ts` and wired through
+`apps/api/src/application/documents/doc-suggestions.ts`. A proposal stores guarded operations with
 previews of the original, proposed and current nodes, a category (`text`, `attributes`, `structure`,
 `table` or `mixed`), member node ids and an optional intervention label. Statuses are `open`,
 `accepted`, `rejected` and `withdrawn`; groups can group by block, section, category, author or
@@ -82,8 +89,8 @@ one transaction, refuses divergent content with `suggestion_diverged` and the th
 replays an idempotency key without applying twice. The HTTP surface is
 `apps/api/src/routes/doc-suggestions.ts`; the web editor shares the same handlers.
 
-Docs history lives in `apps/api/src/domain/documents/doc-history.ts` and
-`packages/domain/src/doc-history.ts`. It records automatic versions, named versions, published
+Docs history lives in `apps/api/src/application/documents/doc-history.ts` and
+`packages/domain/src/doc/doc-history.ts`. It records automatic versions, named versions, published
 revisions and protection changes with actor, surface and timestamps; filters narrow by kind, tab,
 surface, author, date range and search. `document_version_create` captures every format 2 tab as a
 named version; `document_restore` plans a restore at document, tab, section, block or cell scope,
@@ -92,9 +99,9 @@ old permissions or expired protections, and appends a new automatic version. Aut
 defaults to 100 versions per document (`ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT`, 1 to 5000); named
 versions and versions referenced by `restoredFromVersionId` are kept. There is no visual comparison.
 
-Comments on a Doc use the `doc` anchor in `packages/domain/src/doc-comments.ts`: a tab id, node id
+Comments on a Doc use the `doc` anchor in `packages/domain/src/comments/doc-comments.ts`: a tab id, node id
 and target kind `text`, `line`, `cell`, `image` or `block`, with offsets for text and source lines, an
-optional image region, and a quote. `apps/api/src/domain/comments/doc-comment-support.ts` retargets and
+optional image region, and a quote. `apps/api/src/application/comments/doc-comment-support.ts` retargets and
 resolves anchors against the live tree; `relink` moves an orphaned root to a new anchor.
 
 ## Formats, routes and exchange
@@ -104,7 +111,8 @@ degrades to Markdown. The REST routes for Docs are under `/api/v1/artifacts/{id}
 `apply`, `history`, `versions`, `restore`, `publish`, `export` and the suggestion routes); the
 dashboard session routes add tabs, protection and snapshots. Imports accept Markdown, TXT, sanitized
 HTML and CSV through `document-import.ts` and convert them to a format 2 tree; exports render
-Markdown, HTML, DOCX, TXT and PDF through `document-export.ts` and `doc-export.ts`.
+Markdown, HTML, DOCX and TXT through `doc-export.ts`, and PDF through
+`apps/api/src/adapters/print/document-pdf.ts`, which prints the reading view from `doc-render.ts`.
 
 ## Editing from the dashboard
 

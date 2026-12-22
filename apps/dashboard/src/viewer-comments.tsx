@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { HtmlFrameComments, type HtmlFrameThread } from "@/html-frame-comments.tsx";
+import { HtmlFrameComments, type HtmlFrameThread } from "@/html/html-frame-comments.tsx";
 
 import "@/styles/globals.css";
 
 import CommentThreadMargin, { type CommentThread } from "@/components/comments/comment-thread-margin.tsx";
-import { anchorOffsets } from "@/comment-thread-layout.ts";
+import { anchorOffsets } from "@/components/comments/comment-thread-layout.ts";
 import { Switch } from "@/components/ui/switch.tsx";
 
 type ViewerThread = CommentThread & { occurrence: number; anchor?: unknown };

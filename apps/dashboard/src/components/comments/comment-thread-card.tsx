@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { IconAction } from "@/components/ui/icon.tsx";
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
-import { nextResolvedState } from "@/comment-visibility.ts";
+import { nextResolvedState } from "@/components/comments/comment-visibility.ts";
 import type { CommentAuthor, CommentThread, ThreadReply } from "./comment-types.ts";
 
 const when = (iso: string): string => {

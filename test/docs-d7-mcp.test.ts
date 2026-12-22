@@ -16,14 +16,15 @@ import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
-import { createDocHistoryHandlers } from "../apps/api/src/domain/documents/doc-history.ts";
-import { updateDocProtectedNodes, type DocActor } from "../apps/api/src/domain/documents/doc-persistence.ts";
-import { createDocWriteTransport } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { createDocHistoryHandlers } from "../apps/api/src/application/documents/doc-history.ts";
+import { updateDocProtectedNodes, type DocActor } from "../apps/api/src/application/documents/doc-persistence.ts";
+import { createDocWriteTransport } from "../apps/api/src/application/doc/transport.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { stageHistoryMigrations, removeStagedHistoryMigrations } from "./helpers/docs-history-migrations.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { docReadHandler, plainDocApply } from "./helpers/doc-handlers.ts";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -147,7 +148,8 @@ const connectMcp = async (input: {
     store: {} as never,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
-    docWrite: input.writeTransport,
+    docRead: docReadHandler(input.database, "mcp"),
+    docApply: plainDocApply(input.writeTransport),
     docHistory: input.history,
   })({ userId: input.userId, scopes: input.scopes });
   const client = new Client({ name: "d7-mcp-test", version: "0.0.0" });

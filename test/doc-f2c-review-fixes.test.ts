@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { getSchema } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { docEditorExtensions } from "../apps/dashboard/src/document/doc-extensions.ts";
-import { buildDocSuggestionDecorations } from "../apps/dashboard/src/document/doc-suggestion-marks.ts";
-import { localPresenceAtSelection } from "../apps/dashboard/src/document/doc-presence-marks.ts";
-import { createDocSyncClient } from "../apps/dashboard/src/doc-sync-client.ts";
+import { docEditorExtensions } from "../apps/dashboard/src/doc/doc-extensions.ts";
+import { buildDocSuggestionDecorations } from "../apps/dashboard/src/doc/doc-suggestion-marks.ts";
+import { localPresenceAtSelection } from "../apps/dashboard/src/doc/doc-presence-marks.ts";
+import { createDocSyncClient } from "../apps/dashboard/src/doc/doc-sync-client.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
-const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const schema = getSchema(docEditorExtensions({ undo: () => {}, redo: () => {}, link: () => {} }));
 const paragraphDoc = (text: string) =>
   schema.node("doc", null, [schema.node("paragraph", { nodeId: "n04" }, [schema.text(text)])]);
@@ -135,7 +134,7 @@ test("suggestion text marks highlight the existing original range even when the 
 });
 
 test("rapid Suggesting keystrokes coalesce per block, undo steps back and rejection keeps order", async () => {
-  const { DocSuggestionCoalescer } = await import("../apps/dashboard/src/document/doc-suggest-coalescer.ts");
+  const { DocSuggestionCoalescer } = await import("../apps/dashboard/src/doc/doc-suggest-coalescer.ts");
   const scheduled: { fn: () => void; id: number; cancelled: boolean }[] = [];
   let nextId = 1;
   const submits: { key: string; ops: unknown[] }[] = [];
@@ -193,7 +192,7 @@ test("rapid Suggesting keystrokes coalesce per block, undo steps back and reject
 });
 
 test("Escape closes an overlay table panel first and the page wires focus restoration", async () => {
-  const { docEscapeIntent } = await import("../apps/dashboard/src/document/doc-escape.ts");
+  const { docEscapeIntent } = await import("../apps/dashboard/src/doc/doc-escape.ts");
   assert.equal(
     docEscapeIntent({
       tablePanelOpen: true,
@@ -233,7 +232,7 @@ test("Escape closes an overlay table panel first and the page wires focus restor
     }),
     "sidePanel",
   );
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
+  const page = docEditorSource();
   assert.match(page, /const closeTablePanel = useCallback/);
   assert.match(page, /const closeLinkEditor = useCallback/);
   assert.match(page, /docEscapeIntent\(/);

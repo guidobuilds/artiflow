@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const UI = "../apps/dashboard/src/document/doc-presence-ui.tsx";
-const PAGE = "../apps/dashboard/src/document/doc-editor-page.tsx";
-const CLIENT = "../apps/dashboard/src/doc-sync-client.ts";
-const RESERVATIONS = "../apps/dashboard/src/document/doc-reservations.ts";
+const UI = "../apps/dashboard/src/doc/doc-presence-ui.tsx";
+const CLIENT = "../apps/dashboard/src/doc/doc-sync-client.ts";
+const RESERVATIONS = "../apps/dashboard/src/doc/doc-reservations.ts";
 
 test("Docs presence UI is isolated, names people, saving and the MCP session separately, and never focuses a target", () => {
   const ui = read(UI);
@@ -27,7 +27,7 @@ test("Docs presence UI is isolated, names people, saving and the MCP session sep
 });
 
 test("Docs page mounts the presence bar minimally, guards permissions and keeps mapped selection on remote edits", () => {
-  const page = read(PAGE);
+  const page = docEditorSource();
   assert.match(page, /<DocPresenceBar/);
   assert.match(page, /useDocPeoplePresence\(/);
   assert.match(page, /people=\{canEdit && !embed && !localPermissionLost \? headerPeople : undefined\}/);

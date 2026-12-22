@@ -20,10 +20,10 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
-import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
-import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
+import { writeArtifact } from "../apps/api/src/application/commit-flow.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { createTab } from "../apps/api/src/domain/documents/service.ts";
+import { createTab } from "../apps/api/src/application/documents/service.ts";
 import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
 import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";

@@ -2,18 +2,37 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc-navigation.ts";
-import { validateDocState, type DocState } from "../packages/domain/src/doc.ts";
-import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/document/doc-actions.ts";
+import { replaceDocMatch, setDocIndexConfig } from "../packages/domain/src/doc/doc-navigation.ts";
+import { validateDocState, type DocState } from "../packages/domain/src/doc/doc.ts";
+import { DOC_INDEX_DEFAULT_CONFIG } from "../apps/dashboard/src/doc/doc-actions.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
-const UI = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
-const PAGE = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-const CHROME = read("../apps/dashboard/src/document/doc-side-panel.tsx");
-const CSS = read("../apps/dashboard/src/styles/globals.css");
-const EXT = read("../apps/dashboard/src/document/doc-extensions.ts");
-const SUGGESTIONS = read("../apps/dashboard/src/document/doc-suggestions.tsx");
-const EDITOR_PAGE = read("../apps/dashboard/src/EditorPage.tsx");
+const docFile = (name: string): string => read(`../apps/dashboard/src/doc/${name}`);
+const HEADER = docFile("doc-header.tsx");
+const MODE = docFile("doc-mode-selector.tsx");
+const INSERT_MENU = docFile("doc-insert-menu.tsx");
+const DIALOGS = docFile("doc-insert-dialogs.tsx");
+const TOOLBAR = docFile("doc-toolbar.tsx");
+const UI_PARTS = [
+  HEADER,
+  MODE,
+  INSERT_MENU,
+  DIALOGS,
+  TOOLBAR,
+  docFile("doc-selection-bar.tsx"),
+  docFile("doc-slash-menu.tsx"),
+  docFile("doc-mention-menu.tsx"),
+  docFile("doc-table-menu.tsx"),
+  docFile("doc-viewport-hooks.ts"),
+];
+const PAGE = docEditorSource();
+const CHROME = read("../apps/dashboard/src/doc/doc-side-panel.tsx");
+const CSS = dashboardCss();
+const EXT = read("../apps/dashboard/src/doc/doc-extensions.ts");
+const SUGGESTIONS = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
+const EDITOR_PAGE = read("../apps/dashboard/src/doc/EditorPage.tsx");
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -41,21 +60,21 @@ const paragraph = (nodeId: string, text: string) => ({
 });
 
 test("the title auto-sizes to its text with no fixed minimum and keeps Enter and Escape", () => {
-  assert.match(UI, /doc-title-measure/);
-  assert.match(UI, /Math\.max\(24, Math\.ceil\(titleWidth\) \+ 22\)/);
-  assert.match(UI, /Math\.ceil\(titleWidth\) \+ 22/);
-  assert.match(UI, /getBoundingClientRect\(\)\.width/);
+  assert.match(HEADER, /doc-title-measure/);
+  assert.match(HEADER, /Math\.max\(24, Math\.ceil\(titleWidth\) \+ 22\)/);
+  assert.match(HEADER, /Math\.ceil\(titleWidth\) \+ 22/);
+  assert.match(HEADER, /getBoundingClientRect\(\)\.width/);
   assert.equal(/min-width:\s*80px/.test(CSS), false);
   assert.match(CSS, /\.doc-title-input \{[\s\S]*max-width: min\(480px, 40vw\);/);
   assert.match(CSS, /@media \(max-width: 900px\) \{[\s\S]*\.doc-title-input \{[\s\S]*width: 100% !important;/);
-  assert.match(UI, /event\.key === "Enter"[\s\S]*onTitleEnter\?\.\(\)/);
-  assert.match(UI, /event\.key === "Escape"[\s\S]*cancelRename\.current = true/);
-  assert.match(UI, /The name could not be saved\. Press Enter to try again\./);
+  assert.match(HEADER, /event\.key === "Enter"[\s\S]*onTitleEnter\?\.\(\)/);
+  assert.match(HEADER, /event\.key === "Escape"[\s\S]*cancelRename\.current = true/);
+  assert.match(HEADER, /The name could not be saved\. Press Enter to try again\./);
 });
 
 test("the document menu sits beside the title with the full action set", () => {
-  assert.match(UI, /className="doc-title-menu"/);
-  assert.match(UI, /label=\{`Menu: \$\{title\}`\}/);
+  assert.match(HEADER, /className="doc-title-menu"/);
+  assert.match(HEADER, /label=\{`Menu: \$\{title\}`\}/);
   for (const label of [
     "Rename",
     "Copy link",
@@ -66,25 +85,25 @@ test("the document menu sits beside the title with the full action set", () => {
     "Reload",
     "Delete",
   ]) {
-    assert.ok(UI.includes(label), `document menu offers ${label}`);
+    assert.ok(HEADER.includes(label), `document menu offers ${label}`);
   }
-  assert.match(UI, /ArtifactDeleteWindow/);
-  assert.match(UI, /copyPageLink\(onNotice\)/);
-  assert.match(UI, /exportUrl\(artifactId, format, currentTabId \?\? undefined\)/);
-  assert.match(UI, /The PDF could not be created\. Retry/);
+  assert.match(HEADER, /ArtifactDeleteWindow/);
+  assert.match(HEADER, /copyPageLink\(onNotice\)/);
+  assert.match(HEADER, /exportUrl\(artifactId, format, currentTabId \?\? undefined\)/);
+  assert.match(HEADER, /The PDF could not be created\. Retry/);
 });
 
 test("the mode selector is one control with descriptions and a check mark", () => {
-  assert.match(UI, /export function DocModeSelector/);
-  assert.match(UI, /aria-label=\{`Mode: \$\{MODE_LABEL\[mode\]\}`\}/);
-  assert.match(UI, /Edit document directly/);
-  assert.match(UI, /Edits become suggestions/);
-  assert.match(UI, /Read or print final document/);
-  assert.match(UI, /DropdownMenuRadioGroup value=\{mode\}/);
-  assert.match(UI, /DropdownMenuRadioItem[\s\S]*value="editing"/);
-  assert.match(UI, /canSuggest[\s\S]*value="suggesting"/);
-  assert.match(UI, /value="viewing"/);
-  assert.match(UI, /description=\{MODE_DESCRIPTION\.editing\}/);
+  assert.match(MODE, /export function DocModeSelector/);
+  assert.match(MODE, /aria-label=\{`Mode: \$\{MODE_LABEL\[mode\]\}`\}/);
+  assert.match(MODE, /Edit document directly/);
+  assert.match(MODE, /Edits become suggestions/);
+  assert.match(MODE, /Read or print final document/);
+  assert.match(MODE, /DropdownMenuRadioGroup value=\{mode\}/);
+  assert.match(MODE, /DropdownMenuRadioItem[\s\S]*value="editing"/);
+  assert.match(MODE, /canSuggest[\s\S]*value="suggesting"/);
+  assert.match(MODE, /value="viewing"/);
+  assert.match(MODE, /description=\{MODE_DESCRIPTION\.editing\}/);
   const menu = read("../apps/dashboard/src/components/ui/dropdown-menu.tsx");
   assert.match(menu, /MenuPrimitive\.ItemIndicator/);
   assert.match(PAGE, /<DocModeSelector/);
@@ -220,19 +239,19 @@ test("find and replace floats, opens with Cmd/Ctrl+F, replaces once or all and c
 });
 
 test("the insert menu groups blocks with search and offers the table of contents and section references", () => {
-  assert.match(UI, /export function DocInsertMenu/);
-  assert.match(UI, /aria-label="Find a block"/);
-  assert.match(UI, /INSERT_GROUPS/);
-  assert.match(UI, /aria-label=\{group\.label\}/);
-  assert.match(UI, /label="Insert"/);
-  const controls = read("../apps/dashboard/src/document/doc-controls.ts");
+  assert.match(INSERT_MENU, /export function DocInsertMenu/);
+  assert.match(INSERT_MENU, /aria-label="Find a block"/);
+  assert.match(INSERT_MENU, /INSERT_GROUPS/);
+  assert.match(INSERT_MENU, /aria-label=\{group\.label\}/);
+  assert.match(INSERT_MENU, /label="Insert"/);
+  const controls = read("../apps/dashboard/src/doc/doc-controls.ts");
   assert.match(controls, /label: "Table of contents", icon: "list", hint: "Every heading in the document"/);
   assert.match(controls, /id: "reference", label: "Reference to section"/);
   assert.match(controls, /label: "Basic"/);
   assert.match(controls, /label: "Document"/);
   assert.match(controls, /label: "Media and data"/);
   assert.match(controls, /label: "Inline"/);
-  const actions = read("../apps/dashboard/src/document/doc-actions.ts");
+  const actions = read("../apps/dashboard/src/doc/doc-actions.ts");
   assert.match(
     actions,
     /DOC_INDEX_DEFAULT_CONFIG: DocIndexConfig = \{\s*levels: \[1, 2, 3, 4, 5, 6\],\s*scope: "document",\s*\}/,
@@ -279,7 +298,7 @@ test("the legacy markdown fallback is gone and unsupported kinds get one generic
 });
 
 test("the product does not embed the prototype HTML or mocks", () => {
-  for (const source of [UI, PAGE, CHROME]) {
+  for (const source of [...UI_PARTS, PAGE, CHROME]) {
     assert.equal(source.includes("Simulate offline"), false);
     assert.equal(source.includes("prototipo.html"), false);
     assert.equal(source.includes("docs-editor.scene.json"), false);
@@ -365,8 +384,11 @@ test("section references keep their target and resolve, and TOC settings rebuild
 });
 
 test("header orders people, comments, suggestions, history, publish and share like Canvas", () => {
-  assert.match(UI, /data-testid="doc-header-people"/);
-  const header = UI.slice(UI.indexOf('<div className="doc-header-actions'), UI.indexOf("{!embed && canShare ? ("));
+  assert.match(HEADER, /data-testid="doc-header-people"/);
+  const header = HEADER.slice(
+    HEADER.indexOf('<div className="doc-header-actions'),
+    HEADER.indexOf("{!embed && canShare ? ("),
+  );
   const order = [
     '<span className="doc-header-people"',
     "{commentsControl ?? null}",
@@ -380,7 +402,7 @@ test("header orders people, comments, suggestions, history, publish and share li
     [...positions].sort((a, b) => a - b),
     positions,
   );
-  const full = UI.slice(UI.indexOf("export function DocHeader({"), UI.indexOf("export type DocInsertMenuProps"));
+  const full = HEADER.slice(HEADER.indexOf("export function DocHeader({"));
   assert.match(full, /const canShare = canEdit && !embed && \(role === "owner" \|\| role === "editor"\)/);
   assert.match(
     full,
@@ -393,8 +415,8 @@ test("header orders people, comments, suggestions, history, publish and share li
 });
 
 test("comments and suggestions use icon buttons with counters and keep their accessible names", () => {
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
-  const suggestions = read("../apps/dashboard/src/document/doc-suggestions.tsx");
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
+  const suggestions = read("../apps/dashboard/src/doc/doc-suggestions.tsx");
   assert.match(comments, /label=\{visible \? "Hide comments" : "Show comments"\}/);
   assert.match(comments, /icon="chat"/);
   assert.match(comments, /text=\{openCount > 0 \? String\(openCount\) : undefined\}/);
@@ -407,7 +429,7 @@ test("comments and suggestions use icon buttons with counters and keep their acc
 });
 
 test("presence renders as header avatars plus a floating agent pill without pushing content", () => {
-  const presence = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
+  const presence = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
   assert.equal(presence.includes('className="doc-presence-bar"'), false);
   assert.match(presence, /className="doc-presence-layer"/);
   assert.match(
@@ -419,7 +441,7 @@ test("presence renders as header avatars plus a floating agent pill without push
   assert.match(presence, /"Stop following" : "Follow"/);
   assert.match(PAGE, /useDocPeoplePresence\(/);
   assert.match(PAGE, /people=\{canEdit && !embed && !localPermissionLost \? headerPeople : undefined\}/);
-  assert.match(UI, /<ArtifactPeople people=\{people\} \/>/);
+  assert.match(HEADER, /<ArtifactPeople people=\{people\} \/>/);
   assert.match(CSS, /\.doc-presence-layer \{\s*position: static;/);
   assert.match(
     CSS,
@@ -429,12 +451,15 @@ test("presence renders as header avatars plus a floating agent pill without push
 });
 
 test("mobile keeps the mode selector beside the toolbar and the menu beside the auto-sized title", () => {
-  assert.match(UI, /compact = false/);
-  assert.match(UI, /doc-mode-selector is-compact/);
-  assert.match(UI, /\{compact \? null : <span>\{MODE_LABEL\[mode\]\}<\/span>\}/);
+  assert.match(MODE, /compact = false/);
+  assert.match(MODE, /doc-mode-selector is-compact/);
+  assert.match(MODE, /\{compact \? null : <span>\{MODE_LABEL\[mode\]\}<\/span>\}/);
   assert.match(PAGE, /\{compact \? \([\s\S]*<DocModeSelector[\s\S]*compact/);
-  assert.equal(UI.includes('label="Document menu"'), false);
-  const titleRow = UI.slice(UI.indexOf('<div className="doc-title-row'), UI.indexOf("</DropdownMenu>\n      </div>"));
+  for (const source of UI_PARTS) assert.equal(source.includes('label="Document menu"'), false);
+  const titleRow = HEADER.slice(
+    HEADER.indexOf('<div className="doc-title-row'),
+    HEADER.indexOf("</DropdownMenu>\n      </div>"),
+  );
   assert.match(titleRow, /label=\{`Menu: \$\{title\}`\}/);
   assert.match(titleRow, /narrow && compactMenu !== undefined/);
   assert.match(CSS, /\.doc-mode-selector\.is-compact \{[\s\S]*flex: none;/);
@@ -448,19 +473,19 @@ test("mobile keeps the mode selector beside the toolbar and the menu beside the 
 test("the resting page has no pink tint and keeps the document centred", () => {
   assert.match(CSS, /\.doc-editor-scroller \{\s*background-image: none;\s*\}/);
   assert.match(PAGE, /className="doc-stage relative mx-auto my-8 w-full max-w-\[840px\] px-4 sm:px-\[72px\]"/);
-  assert.match(UI, /doc-shell-header relative z-20 flex h-\[52px\][^"]*border-b border-line bg-bg/);
+  assert.match(HEADER, /doc-shell-header relative z-20 flex h-\[52px\][^"]*border-b border-line bg-bg/);
 });
 
 test("the table grid, 400px panel, permission copy, image bar and new copy are wired", () => {
-  assert.match(UI, /aria-label="Table size grid"/);
-  assert.match(UI, /aria-label=\{`\$\{rowNumber\} rows, \$\{columnNumber\} columns`\}/);
-  assert.match(UI, /doc-table-grid-status/);
+  assert.match(DIALOGS, /aria-label="Table size grid"/);
+  assert.match(DIALOGS, /aria-label=\{`\$\{rowNumber\} rows, \$\{columnNumber\} columns`\}/);
+  assert.match(DIALOGS, /doc-table-grid-status/);
   assert.match(CSS, /\.doc-table-panel \{[\s\S]*top: 104px;[\s\S]*width: min\(400px, calc\(100vw - 32px\)\);/);
   assert.match(PAGE, /const copyLocalChanges = \(\): void =>/);
   assert.match(PAGE, /renderDocPlainText\(localStateRef\.current, \{ tabId \}\)/);
   assert.match(PAGE, /Your edit permission changed\. What you had not saved is kept on this device\./);
   assert.match(PAGE, /Copy my changes/);
-  const image = read("../apps/dashboard/src/document/doc-image-ui.tsx");
+  const image = read("../apps/dashboard/src/doc/doc-image-ui.tsx");
   assert.match(image, /className="doc-image-bar"/);
   assert.match(image, /aria-label="Image alignment"/);
   assert.match(image, /aria-label=\{`Align image \$\{alignment\}`\}/);
@@ -471,7 +496,7 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
   assert.match(PAGE, /onAlign=\{\(alignment\) => applyAlignment\(alignment\)\}/);
   assert.match(PAGE, /placeholder="Paste or type a URL"/);
   assert.match(PAGE, /Enter a full URL, such as https:\/\/example\.com\./);
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   assert.match(comments, /placeholder="Reply or @mention"/);
   assert.match(comments, /Select text and choose Comment to start a thread\./);
   assert.match(comments, /Select something to comment on\./);
@@ -507,9 +532,9 @@ test("tablet folds the outline by default when fewer than 200px stay free on the
 
 test("the mobile title menu does not repeat comments and suggestions controls", () => {
   assert.equal(PAGE.includes("compactMenu={"), false);
-  assert.match(UI, /narrow && compactMenu !== undefined/);
+  assert.match(HEADER, /narrow && compactMenu !== undefined/);
   assert.match(PAGE, /<DocComments[\s\S]*<DocSuggestions/);
-  const comments = read("../apps/dashboard/src/document/doc-comments.tsx");
+  const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   assert.match(comments, /label=\{visible \? "Hide comments" : "Show comments"\}/);
 });
 
@@ -519,7 +544,7 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
     CSS,
     /\[data-doc-suggestions\],\s*\[data-doc-history\] \{[\s\S]*top: 104px;[\s\S]*width: min\(380px, 100vw\);/,
   );
-  const share = read("../apps/dashboard/src/ShareModal.tsx");
+  const share = read("../apps/dashboard/src/share/share-content.tsx");
   assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
   assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
   assert.match(
@@ -527,21 +552,21 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
     /Add tabs to this link\? Adding \{widenConfirm\.added\.map\(tabNameOf\)\.join\(", "\)\} grants access to/,
   );
   assert.match(share, /Sharing could not be loaded\. \{shares\.detail\}/);
-  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.match(history, /Use at most 120 characters\./);
-  assert.match(UI, /The PDF could not be created\. Retry/);
+  assert.match(HEADER, /The PDF could not be created\. Retry/);
 });
 
 test("the mobile toolbar scrolls with accessible controls and keeps every action", () => {
-  assert.match(UI, /className="doc-toolbar doc-toolbar-pill"/);
-  assert.match(UI, /className="doc-toolbar-scroll"/);
-  assert.match(UI, /aria-label="Show earlier formatting"/);
-  assert.match(UI, /aria-label="Show more formatting"/);
-  assert.match(UI, /scrollBy\(\{ left: direction \* amount, behavior: reduced \? "auto" : "smooth" \}\)/);
-  assert.match(UI, /keepToolbarControlVisible/);
-  assert.match(UI, /onFocus=\{keepToolbarControlVisible\}/);
-  assert.match(UI, /new ResizeObserver\(onChange\)/);
-  assert.match(UI, /new MutationObserver\(onChange\)/);
+  assert.match(TOOLBAR, /className="doc-toolbar doc-toolbar-pill"/);
+  assert.match(TOOLBAR, /className="doc-toolbar-scroll"/);
+  assert.match(TOOLBAR, /aria-label="Show earlier formatting"/);
+  assert.match(TOOLBAR, /aria-label="Show more formatting"/);
+  assert.match(TOOLBAR, /scrollBy\(\{ left: direction \* amount, behavior: reduced \? "auto" : "smooth" \}\)/);
+  assert.match(TOOLBAR, /keepToolbarControlVisible/);
+  assert.match(TOOLBAR, /onFocus=\{keepToolbarControlVisible\}/);
+  assert.match(TOOLBAR, /new ResizeObserver\(onChange\)/);
+  assert.match(TOOLBAR, /new MutationObserver\(onChange\)/);
   assert.match(CSS, /\.doc-toolbar\.doc-toolbar-pill \{[\s\S]*overflow: visible;/);
   assert.match(CSS, /\.doc-toolbar-scroll \{[\s\S]*overflow-x: auto;[\s\S]*scrollbar-width: none;/);
   assert.match(CSS, /\.doc-toolbar-pill \.doc-toolbar-nav \{[\s\S]*cursor: pointer;/);
@@ -557,7 +582,7 @@ test("the mobile toolbar scrolls with accessible controls and keeps every action
     'label="Lists and indentation"',
     "<DocInsertMenu",
   ]) {
-    assert.ok(UI.includes(label), `toolbar keeps ${label}`);
+    assert.ok(TOOLBAR.includes(label), `toolbar keeps ${label}`);
   }
 });
 
@@ -571,7 +596,7 @@ test("the outline follows the live width threshold unless the reader chose expli
 });
 
 test("the mobile agent pill reserves its own strip instead of covering the document", () => {
-  const presence = read("../apps/dashboard/src/document/doc-presence-ui.tsx");
+  const presence = read("../apps/dashboard/src/doc/doc-presence-ui.tsx");
   assert.match(presence, /onVisibleChange\?\.\(pillVisible\)/);
   assert.match(presence, /onVisibleChange\?\.\(false\)/);
   assert.match(PAGE, /const \[agentPillVisible, setAgentPillVisible\] = useState\(false\)/);
@@ -597,16 +622,16 @@ test("notices and block errors stay friendly and the remaining inventory copy is
   assert.match(PAGE, /unknown_column: "The formula references an unknown column\."/);
   assert.match(PAGE, /selection_missing: "Select another cell first\."/);
   assert.match(PAGE, /return messages\[reason\] \?\? "The change could not be applied\.";/);
-  const image = read("../apps/dashboard/src/document/doc-image-ui.tsx");
+  const image = read("../apps/dashboard/src/doc/doc-image-ui.tsx");
   assert.equal(image.includes("Image upload failed (${"), false);
   assert.equal(image.includes("could not be saved (${"), false);
   assert.match(image, /That image could not be used\. Try PNG, JPEG, WebP or GIF\./);
-  const history = read("../apps/dashboard/src/document/doc-history-panel.tsx");
+  const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.equal(history.includes("Could not restore that version (${code})"), false);
   assert.match(history, /return "Could not restore that version\.";/);
-  const share = read("../apps/dashboard/src/ShareModal.tsx");
+  const share = read("../apps/dashboard/src/share/share-content.tsx");
   assert.match(share, /Only people you invite can open it\./);
-  const specialized = read("../apps/dashboard/src/document/doc-specialized-ui.ts");
+  const specialized = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
   assert.equal(specialized.includes("Math error (${"), false);
   assert.match(specialized, /This formula is not complete\./);
   assert.match(specialized, /This diagram has an error on line \$\{rendered\.error\.line\}\./);

@@ -1,51 +1,45 @@
 import { Hono, type Context } from "hono";
-import { and, eq } from "drizzle-orm";
 
-import { artifactShares, artifacts } from "../adapters/postgres/db/artifact-schema.ts";
-import { user } from "../adapters/postgres/db/schema.ts";
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
+import { activeArtifactAccess } from "../application/access/active-access.ts";
 import type { createAuth } from "../auth.ts";
 import { isActiveAccount } from "../identity/account-status.ts";
 import { cookieMutationGuard, isUuid, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
-import { MAIN_TAB_ID, isTabId } from "../domain/documents/service.ts";
+import { MAIN_TAB_ID, isTabId } from "../application/documents/service.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";
-import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../domain/generation/live.ts";
+import { readGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../application/generation/live.ts";
 import type { SceneV2 } from "@artiflow/domain/scene";
-import { updateGeneration } from "../domain/generation/service.ts";
+import { updateGeneration } from "../application/generation/service.ts";
 import {
   generationFailure,
   generationOk,
   type GenerationReservation,
   type GenerationResult,
-} from "../domain/generation/model.ts";
+} from "../application/generation/model.ts";
 import { readVersionedDocument } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
 import { projectMarkdown } from "@artiflow/domain/doc-markdown";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
+import { readPublicLinkRow } from "../adapters/postgres/public-links.ts";
 import {
+  LINK_TOKEN_RE,
   hashLinkToken,
   normalizedLinkOf,
-  publicContentDigestOf,
-  publicDocumentOf,
-  publicRenderOptionsOf,
-  readPublicLinkRow,
-  resolvePublicLinkTab,
   selectPublicTab,
   type NormalizedLink,
-  type PublicTabResult,
-} from "./public-access.ts";
-import { liveReservationsOf, shareableIsCurrent } from "./generation-reader-scene.ts";
+} from "../application/public-links/link.ts";
+import { publicContentDigestOf, publicDocumentOf } from "../application/public-links/projection.ts";
+import { publicRenderOptionsOf } from "../application/public-links/render-options.ts";
+import { resolvePublicLinkTab, type PublicTabResult } from "../application/public-links/resolve-tab.ts";
+import { liveReservationsOf, shareableIsCurrent } from "../application/generation/reader-scene.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
 import { originOf } from "../viewer/artifact.ts";
 import { renderSceneDocumentAndFrames } from "../viewer/views/scene.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
 import { docScopedState } from "@artiflow/domain/doc-navigation";
-
-const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export const announcementVisibleTo = (viewerId: string | null, ownerId: string | null): boolean =>
   viewerId !== null && ownerId !== null && viewerId === ownerId;
@@ -340,31 +334,8 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   const heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
   const app = new Hono();
 
-  const authenticatedAccess = async (
-    artifactId: string,
-    userId: string,
-  ): Promise<{ ownerId: string; canEdit: boolean } | null> => {
-    const viewer = (await db.select({ status: user.status }).from(user).where(eq(user.id, userId)).limit(1))[0];
-    if (!viewer || !isActiveAccount(viewer.status)) return null;
-    const row = (
-      await db
-        .select({ ownerId: artifacts.ownerId, ownerStatus: user.status, role: artifactShares.role })
-        .from(artifacts)
-        .innerJoin(user, eq(user.id, artifacts.ownerId))
-        .leftJoin(
-          artifactShares,
-          and(eq(artifactShares.artifactId, artifacts.id), eq(artifactShares.sharedWithUserId, userId)),
-        )
-        .where(and(eq(artifacts.id, artifactId), readableArtifactPredicate(userId)))
-        .limit(1)
-    )[0];
-    if (!row || !isActiveAccount(row.ownerStatus)) return null;
-    const canEdit = row.ownerId === userId || row.role === "editor" || row.role === "owner";
-    return { ownerId: row.ownerId, canEdit };
-  };
-
   const authenticatedOwner = async (artifactId: string, userId: string): Promise<string | null> =>
-    (await authenticatedAccess(artifactId, userId))?.ownerId ?? null;
+    (await activeArtifactAccess(db, artifactId, userId))?.ownerId ?? null;
 
   const publicOwner = async (
     token: string,
@@ -394,7 +365,7 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
     tabId: string,
     userId: string,
   ): Promise<GenerationLiveResult> => {
-    const access = await authenticatedAccess(artifactId, userId);
+    const access = await activeArtifactAccess(db, artifactId, userId);
     if (access === null) return generationFailure("not_found", "generation_not_found");
     const read = await readGenerationLiveSnapshot(ports, {
       artifactOwnerId: access.ownerId,
@@ -582,11 +553,11 @@ export function createGenerationLiveApp(options: GenerationLiveOptions): Hono {
   });
 
   registerAuthenticated("/api/artifacts/:id/generation/events", async (c, userId, artifactId, tabId) => {
-    const access = await authenticatedAccess(artifactId, userId);
+    const access = await activeArtifactAccess(db, artifactId, userId);
     if (access === null) return c.json({ error: "not_found" }, 404, liveJsonHeaders);
     return openAuthorizedStream(c, {
       read: () => readAuthenticatedSnapshot(artifactId, tabId, userId),
-      authorize: async () => (await authenticatedAccess(artifactId, userId)) !== null,
+      authorize: async () => (await activeArtifactAccess(db, artifactId, userId)) !== null,
     });
   });
 

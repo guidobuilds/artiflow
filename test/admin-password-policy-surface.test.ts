@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { ADMIN_SECTIONS, adminSectionPath } from "../apps/dashboard/src/admin-entry.ts";
+import { ADMIN_SECTIONS, adminSectionPath } from "../apps/dashboard/src/admin/admin-entry.ts";
 import {
   MINIMUM_LENGTH_CEILING,
   MINIMUM_LENGTH_FLOOR,
@@ -18,15 +18,15 @@ import {
   type PasswordPolicy,
   type PasswordPolicyConfiguration,
   type PasswordPolicyDraft,
-} from "../apps/dashboard/src/admin-password-policy-client.ts";
+} from "../apps/dashboard/src/admin/admin-password-policy-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
-const PAGE = "../apps/dashboard/src/AdminPasswordPolicyPage.tsx";
-const CLIENT = "../apps/dashboard/src/admin-password-policy-client.ts";
+const PAGE = "../apps/dashboard/src/admin/AdminPasswordPolicyPage.tsx";
+const CLIENT = "../apps/dashboard/src/admin/admin-password-policy-client.ts";
 const ROUTER = "../apps/dashboard/src/router.tsx";
 const SHELL = "../apps/dashboard/src/components/app/app-shell.tsx";
-const ADMIN_SHELL = "../apps/dashboard/src/components/app/admin-shell.tsx";
+const ADMIN_SHELL = "../apps/dashboard/src/admin/admin-shell.tsx";
 
 const read = (path: string): string => {
   const file = new URL(path, import.meta.url);
@@ -74,7 +74,7 @@ afterEach(() => {
 
 test("the policy page has its own route before the 404, its own navigation entry and the administration shell", () => {
   const router = read(ROUTER);
-  assert.match(router, /from "\.\/AdminPasswordPolicyPage\.tsx"/);
+  assert.match(router, /from "\.\/admin\/AdminPasswordPolicyPage\.tsx"/);
   assert.match(router, /path: "\/admin\/password-policy"/);
   assert.match(
     router,

@@ -12,7 +12,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import type { ArtifactControls, ControlState } from "@artiflow/domain/artifact-controls";
 
-import type { ArtifactStatus, ArtifactStatusAction } from "../artifact-status.ts";
+import type { ArtifactStatus, ArtifactStatusAction } from "../lib/artifact-status.ts";
 import { ActionBar } from "@/components/chrome/action-bar.tsx";
 import { StagePill } from "@/components/chrome/stage-pill.tsx";
 import { ArtifactFrame } from "@/components/chrome/artifact-frame.tsx";
@@ -22,7 +22,7 @@ import { narrowPanelViewport, type ArtifactPanelController } from "@/components/
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
 
-import { canvasSearch, type CanvasRoute } from "../route-search.ts";
+import { canvasSearch, type CanvasRoute } from "../lib/route-search.ts";
 import { canvasAddressOf } from "./canvas-address.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import { VersionCompare } from "../revisions/version-compare.tsx";
@@ -38,7 +38,7 @@ import {
   type SceneFrame,
 } from "@artiflow/domain/scene";
 import { DEFAULT_ARTBOARD_VIEWPORT } from "@artiflow/domain/scene-link";
-import { interactionHeldOn, interactionToggle } from "./artboard-interaction.ts";
+import { interactionHeldOn } from "./artboard-interaction.ts";
 import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
 import { layerRows, locateNode } from "./scene-api.ts";
 import { unionArea, type SurfaceArea } from "./canvas-zoom.ts";
@@ -60,23 +60,25 @@ import { PagesPanel } from "./chrome/PagesPanel.tsx";
 import { CanvasBar } from "./chrome/CanvasBar.tsx";
 import { TopBar } from "./chrome/TopBar.tsx";
 import { ZoomControl } from "./chrome/ZoomControl.tsx";
-import {
-  SceneCommentDock,
-  SceneComments,
-  SceneCommentsPanel,
-  toggleSceneCommenting,
-  useSceneComments,
-} from "./scene-comments.tsx";
+import { SceneCommentDock } from "./scene-comment-dock.tsx";
+import { SceneComments, toggleSceneCommenting } from "./scene-comments.tsx";
+import { SceneCommentsPanel } from "./scene-comments-panel.tsx";
+import { useSceneComments } from "./hooks/useSceneComments.ts";
 import { CanvasInspector } from "./inspector/CanvasInspector.tsx";
 import { SelectionInspector } from "./inspector/SelectionInspector.tsx";
 import { canvasPlayBarItems } from "./canvas-play-tools.ts";
 import { CanvasStage } from "./stage/CanvasStage.tsx";
 import type { CanvasAgentView } from "./stage/AgentReservations.tsx";
 import { PlayMode } from "./stage/PlayMode.tsx";
-import { presentFrameOf, presentPageFramesOf, presentStepOf } from "./canvas-present.ts";
 import { useNodeRenderers } from "./stage/useNodeRenderers.tsx";
 import { useCanvasToolShortcuts } from "./hooks/useCanvasShortcuts.ts";
 import { useCanvasPlayShortcuts } from "./hooks/useCanvasNavigationShortcuts.ts";
+import { useAddressCentering } from "./hooks/useAddressCentering.ts";
+import { useCompareEntry } from "./hooks/useCompareEntry.ts";
+import { useInspectorFocus } from "./hooks/useInspectorFocus.ts";
+import { useInteractionFocus } from "./hooks/useInteractionFocus.ts";
+import { usePickingEntry } from "./hooks/usePickingEntry.ts";
+import { usePlayMode } from "./hooks/usePlayMode.ts";
 import { canvasSceneViewOf, type CanvasView } from "./hooks/useCanvasView.ts";
 import type { InteriorEdits } from "./hooks/useInteriorEdits.ts";
 import type { InteriorSession } from "./hooks/useInteriorSession.ts";
@@ -207,7 +209,6 @@ export function CanvasWorkspace({
   const [dismissRequest, setDismissRequest] = useState(0);
   const playing = route.view === "play";
   const playStage = useRef<HTMLDivElement | null>(null);
-  const playOpenerFrame = useRef<string | null>(null);
   const fullscreen = usePlayFullscreen({ active: playing });
   const idleBars = useIdleBars({ active: playing });
   const { tool, setTool, claimPage } = gestures;
@@ -348,16 +349,6 @@ export function CanvasWorkspace({
     (scene.nodes ?? []).filter((entry) => (entry.page ?? pageHome) === id).length;
   const viewerHref = `/artifact/${encodeURIComponent(artifactId)}`;
   const navigate = useNavigate();
-  const playId = playing ? route.frame : null;
-  const presentFrame = presentFrameOf(scene.frames, playId);
-  const playable = presentFrame !== null && frameArtboardModeOf(presentFrame) !== null;
-  const homePageId = pages[0]?.id ?? null;
-  const presentFrames = useMemo(
-    () => presentPageFramesOf(scene.frames, playId, homePageId),
-    [scene.frames, playId, homePageId],
-  );
-  const presentIndex = presentFrame === null ? -1 : presentFrames.findIndex((entry) => entry.id === presentFrame.id);
-  const onLastPresent = presentIndex >= 0 && presentIndex === presentFrames.length - 1;
   const keptSearch = useCallback(
     (patch: {
       view?: "canvas" | "play" | null;
@@ -379,58 +370,6 @@ export function CanvasWorkspace({
       }),
     [route.compare, route.embed, route.frame, route.page, route.revision, route.view, route.width],
   );
-  const openPresent = useCallback(
-    (frameId: string) => {
-      void navigate({
-        to: "/canvas/$artifactId",
-        params: { artifactId },
-        search: keptSearch({ view: "play", frame: frameId, width: route.width }),
-        resetScroll: false,
-      });
-    },
-    [artifactId, keptSearch, navigate, route.width],
-  );
-  const closePresent = useCallback(() => {
-    void navigate({
-      to: "/canvas/$artifactId",
-      params: { artifactId },
-      search: keptSearch({ view: "canvas", frame: route.frame }),
-      resetScroll: false,
-    });
-  }, [artifactId, keptSearch, navigate, route.frame]);
-  const enterPlay = useCallback(
-    (frameId: string) => {
-      const active = typeof document === "undefined" ? null : document.activeElement;
-      playOpenerFrame.current =
-        active instanceof HTMLElement && active.closest(".canvas-artboard-header") !== null ? frameId : null;
-      openPresent(frameId);
-    },
-    [openPresent],
-  );
-  const setPlayWidth = useCallback(
-    (width: ArtboardViewportWidth) => {
-      if (!playing || route.frame === null) return;
-      void navigate({
-        to: "/canvas/$artifactId",
-        params: { artifactId },
-        search: keptSearch({ view: "play", frame: route.frame, width }),
-        replace: true,
-        resetScroll: false,
-      });
-    },
-    [artifactId, keptSearch, navigate, playing, route.frame],
-  );
-  const stepPresent = useCallback(
-    (delta: 1 | -1) => {
-      const next = presentStepOf(presentFrames, playId, delta);
-      if (next !== null) openPresent(next);
-    },
-    [openPresent, playId, presentFrames],
-  );
-  const restartPlay = useCallback(() => {
-    const first = presentFrames[0];
-    if (first !== undefined && first.id !== playId) openPresent(first.id);
-  }, [openPresent, playId, presentFrames]);
   const openRevision = useCallback(
     (revisionId: string | null) => {
       void navigate({
@@ -497,43 +436,28 @@ export function CanvasWorkspace({
     frame: route.view === "canvas" && !comparing ? route.frame : null,
     page: route.page,
   });
-  const centeredFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (address.pageId !== null) setActivePage(address.pageId);
-    if (!comparing && address.frameId !== null) {
-      setActiveFrame(address.frameId);
-      setArtboardSelected(address.frameId);
-    }
-  }, [address.frameId, address.pageId, comparing, setActiveFrame, setActivePage, setArtboardSelected]);
-  const centerOnFrame = viewport.centerOn;
-  useEffect(() => {
-    if (route.view !== "canvas" || comparing || address.frameId === null) {
-      centeredFor.current = null;
-      return;
-    }
-    if (centeredFor.current === address.frameId) return;
-    if (viewportBox.w === 0 || frame?.id !== address.frameId) return;
-    centerOnFrame(address.frameId);
-    centeredFor.current = address.frameId;
-  }, [address.frameId, centerOnFrame, comparing, frame?.id, route.view, viewportBox.w, viewportBox.h]);
-  useEffect(() => {
-    if (playId !== null && !playable) closePresent();
-  }, [playId, playable, closePresent]);
-  useEffect(() => {
-    if (playing) return;
-    const openerFrame = playOpenerFrame.current;
-    if (openerFrame === null) return;
-    playOpenerFrame.current = null;
-    const frameElement = [...document.querySelectorAll<HTMLElement>(".canvas-frame[data-frame-id]")].find(
-      (element) => element.dataset.frameId === openerFrame,
-    );
-    const button = frameElement?.querySelector<HTMLElement>(
-      '.canvas-artboard-header button[aria-label="Play from here"]',
-    );
-    if (button !== null && button !== undefined && button.isConnected && button.closest("[inert]") === null) {
-      button.focus({ preventScroll: true });
-    }
-  }, [playing]);
+  useAddressCentering({
+    route,
+    comparing,
+    address,
+    frame,
+    viewport,
+    viewportBox,
+    setActivePage,
+    setActiveFrame,
+    setArtboardSelected,
+  });
+  const {
+    presentFrame,
+    presentFrames,
+    presentIndex,
+    onLastPresent,
+    closePresent,
+    enterPlay,
+    setPlayWidth,
+    stepPresent,
+    restartPlay,
+  } = usePlayMode({ route, playing, scene, pages, artifactId, navigate, keptSearch });
   const { interiorSelectedBox = null, interiorAppearanceNode = null } = edits ?? {};
   const { interiorSelection, clearInteriorSelection } = interior;
   const multiSelected = selected.length > 1;
@@ -554,74 +478,19 @@ export function CanvasWorkspace({
               : null;
   if (inspectorClosedFor !== null && inspectorTarget !== inspectorClosedFor) setInspectorClosedFor(null);
   const inspectorShown = inspectorTarget !== null && inspectorTarget !== inspectorClosedFor;
-  const previousInspectorTarget = useRef<string | null>(null);
-  const inspectorOpener = useRef<HTMLElement | null>(null);
-  const interactionOpener = useRef<HTMLElement | null>(null);
-  const freezeViewRef = useRef(freezeView);
-  freezeViewRef.current = freezeView;
-  const inspectorOpen = panel.panel === "inspector" && inspectorShown;
-  const inspectorWasOpen = useRef(false);
-  useEffect(() => {
-    if (inspectorOpen && !inspectorWasOpen.current && typeof document !== "undefined") {
-      const active = document.activeElement;
-      inspectorOpener.current =
-        active instanceof HTMLElement && active !== document.body && active.closest("#canvas-inspector") === null
-          ? active
-          : null;
-    }
-    inspectorWasOpen.current = inspectorOpen;
-  }, [inspectorOpen]);
-  useEffect(() => {
-    if (comparing || route.view === "play" || interaction !== null) return;
-    const previous = previousInspectorTarget.current;
-    previousInspectorTarget.current = inspectorTarget;
-    if (inspectorTarget === null) {
-      if (panel.panel === "inspector") {
-        freezeViewRef.current();
-        panel.close();
-      }
-      return;
-    }
-    if (previous === inspectorTarget) return;
-    if (inspectorTarget !== inspectorClosedFor) {
-      freezeViewRef.current();
-      setInspectorClosedFor(null);
-      panel.open("inspector");
-    }
-  }, [comparing, inspectorClosedFor, inspectorTarget, interaction, panel, route.view]);
-  const closeInspector = () => {
-    const active = typeof document === "undefined" ? null : document.activeElement;
-    const inspectorPanel =
-      typeof document === "undefined" ? null : document.querySelector<HTMLElement>("#canvas-inspector");
-    const inside =
-      inspectorPanel !== null && active !== null && active instanceof Node && inspectorPanel.contains(active);
-    const unowned = active === null || active === document.body;
-    const restore = inside || unowned;
-    const opener = inspectorOpener.current;
-    inspectorOpener.current = null;
-    freezeView();
-    setInspectorClosedFor(inspectorTarget);
-    if (panel.panel === "inspector") panel.close();
-    if (!restore) return;
-    if (opener !== null && opener.isConnected && opener.closest("[inert]") === null) {
-      opener.focus({ preventScroll: true });
-      return;
-    }
-    stage.current?.focus({ preventScroll: true });
-  };
-  const selectArtboardFromHeader = useCallback(
-    (id: string) => {
-      if (typeof document !== "undefined") {
-        const active = document.activeElement;
-        inspectorOpener.current =
-          active instanceof HTMLElement && active !== document.body && active.closest("#canvas-inspector") === null
-            ? active
-            : null;
-      }
-      selectArtboard(id);
-    },
-    [selectArtboard],
-  );
+  const { forgetInspectorTarget, closeInspector, selectArtboardFromHeader } = useInspectorFocus({
+    route,
+    comparing,
+    interaction,
+    inspectorTarget,
+    inspectorShown,
+    inspectorClosedFor,
+    setInspectorClosedFor,
+    panel,
+    freezeView,
+    stage,
+    selectArtboard,
+  });
   const commentDraftOpen = sceneComments.draft !== null || sceneComments.interiorComposing;
   const shownTopControls = useMemo<ArtifactControls>(() => {
     if (!commentDraftOpen) return topControls;
@@ -633,37 +502,6 @@ export function CanvasWorkspace({
       interact: draftBlocked(topControls.interact),
     };
   }, [commentDraftOpen, topControls]);
-  const toggleInteraction = (frameId: string) => {
-    if (commentDraftOpen) return;
-    if (interaction !== null && interaction.frameId === frameId) {
-      setInteraction(null);
-      return;
-    }
-    if (sceneComments.selecting) sceneComments.setSelecting(false);
-    interactionOpener.current =
-      typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    freezeView();
-    clearInteriorSelection();
-    interior.stopInteriorText();
-    showFrame(frameId);
-    setArtboardSelected(null);
-    setInspectorClosedFor(null);
-    if (panel.panel !== null) panel.close();
-    const target = frames.find((entry) => entry.id === frameId) ?? null;
-    setInteraction((current) => interactionToggle(current, { frameId, pageId: target?.page ?? artboardView.pageId }));
-  };
-  const closeInteraction = useCallback(() => {
-    setInteraction(null);
-    const opener = interactionOpener.current;
-    interactionOpener.current = null;
-    if (typeof document === "undefined") return;
-    const fallback = stage.current;
-    if (opener !== null && opener.isConnected && opener.closest("[inert]") === null) {
-      opener.focus({ preventScroll: true });
-      return;
-    }
-    fallback?.focus({ preventScroll: true });
-  }, [stage]);
   const interiorLayersShown = interiorKey !== null && interior.interiorSnapshot !== null;
   const { marqueeStart, marqueeDragged } = gestures;
   const clearSelection = useCallback(() => {
@@ -674,26 +512,33 @@ export function CanvasWorkspace({
     setSelected([]);
     setArtboardSelected(null);
   }, [endTextEdit]);
-  useEffect(() => {
-    if (route.view === "canvas" || interaction === null) return;
-    setInteraction(null);
-  }, [interaction, route.view]);
-  const wasComparing = useRef(false);
-  useEffect(() => {
-    if (!comparing) {
-      wasComparing.current = false;
-      return;
-    }
-    if (wasComparing.current) return;
-    wasComparing.current = true;
-    setInteraction(null);
-    clearInteriorSelection();
-    setSelected([]);
-    setArtboardSelected(null);
-    setInspectorClosedFor(null);
-    previousInspectorTarget.current = null;
-    if (panel.panel === "inspector") panel.close();
-  }, [comparing, clearInteriorSelection, panel, setArtboardSelected, setInspectorClosedFor, setSelected]);
+  const { toggleInteraction, closeInteraction } = useInteractionFocus({
+    route,
+    interaction,
+    setInteraction,
+    commentDraftOpen,
+    sceneComments,
+    freezeView,
+    clearInteriorSelection,
+    interior,
+    showFrame,
+    setArtboardSelected,
+    setInspectorClosedFor,
+    panel,
+    frames,
+    artboardView,
+    stage,
+  });
+  useCompareEntry({
+    comparing,
+    setInteraction,
+    clearInteriorSelection,
+    setSelected,
+    setArtboardSelected,
+    setInspectorClosedFor,
+    forgetInspectorTarget,
+    panel,
+  });
   useDismissLayer(
     route.revision !== null,
     () => {
@@ -730,15 +575,7 @@ export function CanvasWorkspace({
   useEffect(() => {
     if (!sceneWrites && tool !== "select") setTool("select");
   }, [sceneWrites, tool, setTool]);
-  const wasPicking = useRef(false);
-  useEffect(() => {
-    const started = picking && !wasPicking.current;
-    wasPicking.current = picking;
-    if (!started) return;
-    if (interaction !== null) setInteraction(null);
-    if (tool !== "select") setTool("select");
-    if (panel.panel !== null) panel.close();
-  }, [picking]);
+  usePickingEntry({ picking, interaction, setInteraction, tool, setTool, panel });
   const onTool = useCallback(
     (next: CanvasTool) => {
       if (sceneComments.selecting) sceneComments.setSelecting(false);

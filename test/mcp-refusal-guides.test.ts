@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
+import { REFUSAL_CODES } from "@artiflow/contracts/refusals";
 import { refusal } from "@artiflow/mcp-server/constants";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 import {
@@ -16,9 +17,17 @@ import {
 } from "@artiflow/mcp-server/refusal-guides";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
+import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const ROOT = new URL("../", import.meta.url);
-const SERVER_SOURCE = "packages/mcp-server/src";
+const DASHBOARD_ONLY = ["/scene/edit-scene.ts", "/scene/edit-frame-html.ts", "/scene/edit-refusals.ts"];
+const TOOL_SOURCES = [
+  "packages/mcp-server/src",
+  "packages/mcp-server/src/tools",
+  "apps/api/src/application/doc",
+  "apps/api/src/application/scene",
+  "apps/api/src/application/links",
+];
 const MAX_GUIDE_BODY_CHARS = 900;
 const REMAPPED_REASONS: Record<string, string> = { operation_rejected: "invalid_operation" };
 const REASON_CODES_CARRIED_IN_A_MESSAGE = [
@@ -37,12 +46,15 @@ const scan = (text: string, pattern: RegExp): string[] => [...text.matchAll(patt
 const normalised = (codes: readonly string[]): string[] =>
   [...new Set(codes.map((code) => REMAPPED_REASONS[code] ?? code))].sort();
 
-const serverCodes = (): string[] => {
-  const files = readdirSync(new URL(SERVER_SOURCE, ROOT)).filter(
-    (name) => name.endsWith(".ts") && name !== "howto-topics.ts",
+const toolCodes = (): string[] => {
+  const files = TOOL_SOURCES.flatMap((folder) =>
+    readdirSync(new URL(folder, ROOT)).map((name) => `${folder}/${name}`),
+  ).filter(
+    (file) =>
+      file.endsWith(".ts") && !file.endsWith("/howto-topics.ts") && !DASHBOARD_ONLY.some((name) => file.endsWith(name)),
   );
-  const codes = files.flatMap((name) => {
-    const text = read(`${SERVER_SOURCE}/${name}`);
+  const codes = files.flatMap((file) => {
+    const text = read(file);
     return [...scan(text, /refusal\(\s*"([a-z_0-9]+)"/g), ...scan(text, /error:\s*"([a-z_0-9]+)"/g)];
   });
   return normalised(codes);
@@ -50,9 +62,10 @@ const serverCodes = (): string[] => {
 
 const backendCodes = (): string[] =>
   normalised([
-    ...scan(read("apps/api/src/domain/documents/service.ts"), /fail\(\s*"([a-z_0-9]+)"/g),
+    ...scan(read("apps/api/src/application/documents/service.ts"), /fail\(\s*"([a-z_0-9]+)"/g),
     ...scan(read("apps/api/src/routes/assets.ts"), /code:\s*"([a-z_0-9]+)"/g),
     ...scan(read("apps/api/src/mcp/backend.ts"), /kind:\s*"([a-z_0-9]+)"/g),
+    ...scan(read("apps/api/src/application/generation/handlers.ts"), /kind:\s*"([a-z_0-9]+)"/g),
   ]);
 
 const CAPS = {
@@ -66,6 +79,10 @@ const stubBackend = {
   caps: CAPS,
   documentApply: async () => ({ ok: false, kind: "invalid_operation", reason: "stale_block" }),
   selectReadRevision: async () => undefined,
+  scene: sceneHandlersOf({
+    selectReadRevision: async () => null,
+    readDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
+  }),
 } as unknown as McpBackend;
 
 const connect = async () => {
@@ -88,7 +105,7 @@ const payloadOf = (result: { content: { text?: string }[] }): Record<string, unk
   JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 
 test("every refusal code the tools can emit has a guide, collected from the source that emits it", () => {
-  const emitted = normalised([...serverCodes(), ...backendCodes()]);
+  const emitted = normalised([...toolCodes(), ...backendCodes()]);
   assert.ok(emitted.length >= 30, `the collection reaches the refusal codes, got ${emitted.length}`);
   const unguided = emitted.filter((code) => refusalGuide(code) === undefined);
   assert.deepEqual(unguided, [], "every emitted refusal code has a guide");
@@ -101,6 +118,7 @@ test("the codes a refusal carries only in its message are guided too", () => {
 
 test("the guide table names each code once, explains it in short prose and keeps the topic bounded", () => {
   const codes = REFUSAL_GUIDES.map((guide) => guide.code);
+  assert.deepEqual(codes, REFUSAL_CODES, "the wire list and the guides name the same codes");
   assert.equal(new Set(codes).size, codes.length, "each code appears in the table once");
   for (const guide of REFUSAL_GUIDES) {
     assert.equal(guide.code, guide.code.toLowerCase().trim(), `${guide.code} is a lowercase code`);

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { CommentList } from "@/comments-api.ts";
+import type { CommentList } from "@/lib/comments-api.ts";
 import { commentQueryStatus, commentsQuery, invalidateComments } from "@/query/comments.ts";
 import type { CommentThreadsStatus } from "./comment-types.ts";
 

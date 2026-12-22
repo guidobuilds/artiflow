@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { createFakeFrame, runBridge } from "./helpers/interior-dom.ts";
-import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/interior-protocol.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
 import {
   applyStyleDeclarations,
   artboardAttributeOf,
@@ -15,7 +15,7 @@ import {
   parseArtboardDocument,
   serializeArtboardLive,
   splitStyleDeclarations,
-} from "../packages/domain/src/artboard-serialize.ts";
+} from "../packages/domain/src/scene/artboard-serialize.ts";
 
 const FIXTURES = new URL("./fixtures/artboard/", import.meta.url);
 

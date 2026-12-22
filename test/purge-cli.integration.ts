@@ -26,7 +26,7 @@ import {
 import { account, session, user } from "../apps/api/src/adapters/postgres/db/schema.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { hashInviteToken } from "../apps/api/src/invites/token.ts";
-import { hashLinkToken } from "../apps/api/src/routes/sharing.ts";
+import { hashLinkToken } from "../apps/api/src/application/public-links/link.ts";
 import { seedTrustedAccount, trustedSession, type TrustedFixture } from "./helpers/trusted-accounts.ts";
 import { adminRequest, startAdminHarness, type AdminHarness, type CommandResult } from "./helpers/admin-harness.ts";
 

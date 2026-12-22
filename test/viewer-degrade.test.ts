@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { loadViewerComments } from "../apps/api/src/viewer/comments-degrade.ts";
-import { attemptMutation, DEFAULT_MUTATION_ERROR } from "../apps/dashboard/src/viewer-mutations.ts";
+import { attemptMutation, DEFAULT_MUTATION_ERROR } from "../apps/dashboard/src/html/viewer-mutations.ts";
 
 test("a comment-store failure costs the viewer its comments, not the document", async () => {
   const errors: unknown[] = [];
@@ -93,7 +93,7 @@ test("a failed mutation keeps a message the reader can act on", async () => {
 });
 
 test("the framed viewer refuses to report success on a rejected response and keeps the draft for a retry", () => {
-  const frame = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
+  const frame = readFileSync(new URL("../apps/dashboard/src/html/html-frame-comments.tsx", import.meta.url), "utf8");
   const island = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
   assert.match(frame, /setBusy\(false\);/);
   assert.match(frame, /setRetry\(\(\) => \(\) => \{\s*void mutate\(run, after(?:, stillCurrent)?\);\s*\}\);/);

@@ -22,7 +22,7 @@ import { buildInfoFromEnv, createVersionApp, type BuildInfo } from "./routes/ver
 import { createLibraryApp } from "./routes/library.ts";
 import { createExamplesApp, exampleWriteOf } from "./routes/examples.ts";
 import { createManualArtifactsApp, manualArtifactWriteOf } from "./routes/manual-artifacts.ts";
-import { createDocArtifact } from "./domain/documents/doc-create.ts";
+import { createDocArtifact } from "./application/documents/doc-create.ts";
 import { DOC_FORMAT_VERSION } from "@artiflow/domain/doc";
 import { createMcpApp, createMcpBearerVerifier, createMultiAudienceBearerVerifier } from "./mcp/mount.ts";
 import { API_RESOURCE_SCOPES, publicApiResource, publicIssuer, publicResource } from "./oauth.ts";
@@ -37,17 +37,17 @@ import { createGenerationV1App } from "./routes/v1/generation.ts";
 import { createDocV1App } from "./routes/v1/doc.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "./adapters/postgres/doc-store.ts";
-import { createDocWriteTransport } from "./domain/documents/doc-tool-transport.ts";
-import { createDocHistoryHandlers } from "./domain/documents/doc-history.ts";
-import { createDocSuggestionHandlers } from "./domain/documents/doc-suggestions.ts";
+import { createDocApplyHandler, createDocReadHandler } from "./application/doc/handlers.ts";
+import { createDocWriteTransport } from "./application/doc/transport.ts";
+import { createDocHistoryHandlers } from "./application/documents/doc-history.ts";
+import { createDocSuggestionHandlers } from "./application/documents/doc-suggestions.ts";
 import { createDocSuggestionsApp } from "./routes/doc-suggestions.ts";
 import { createNotificationsApp } from "./routes/notifications.ts";
-import { createDocSuggestionNotifier } from "./domain/notifications/notifications.ts";
+import { createDocSuggestionNotifier } from "./application/notifications/notifications.ts";
 import { drizzleDocGenerationCreate } from "./adapters/postgres/generation-service.ts";
 import { drizzleGenerationStore } from "./adapters/postgres/generation-store.ts";
 import { drizzleEditAnnouncementStore } from "./adapters/postgres/announcement-store.ts";
-import { applyDocWithGeneration } from "./domain/generation/doc-delivery.ts";
-import type { GenerationDocSupport } from "./domain/generation/service.ts";
+import type { GenerationDocSupport } from "./application/generation/service.ts";
 import type { Rooms } from "./collab/rooms.ts";
 import { createGenerationLiveApp } from "./routes/generation-live.ts";
 import { encodePrincipal, PRINCIPAL_HEADER, principalFromClaims } from "./http/principal.ts";
@@ -57,8 +57,8 @@ import { readPasswordPolicyView } from "./password-policy/policy.ts";
 import { jsonError } from "./http/index.ts";
 import { createShareViewerApp, createSharingApp } from "./routes/sharing.ts";
 import type { Database } from "./adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "./domain/storage/artifact-store.ts";
-import type { DocWriteTransport } from "@artiflow/mcp-server/doc-tools";
+import type { ArtifactStore } from "./application/storage/artifact-store.ts";
+import type { DocWriteTransport } from "./application/doc/port.ts";
 import { createPrintClient, type HtmlPdfPrinter } from "./adapters/print/client.ts";
 
 export type ApiAppDeps = {
@@ -353,29 +353,17 @@ export function createApiApp({
     createArtifact: drizzleDocGenerationCreate(databaseView, store),
     ...(transport === undefined ? {} : { writeTransport: transport }),
   });
-  const docApplyOfTransport = (
-    transport: typeof docWriteTransport,
-  ):
-    | ((
-        input: Parameters<typeof applyDocWithGeneration>[1],
-      ) => Promise<Awaited<ReturnType<typeof applyDocWithGeneration>>>)
-    | undefined =>
-    transport === undefined
-      ? undefined
-      : (input) =>
-          applyDocWithGeneration(
-            {
-              store: generationStore,
-              documents: generationDocuments,
-              transport,
-              announcements: docAnnouncements,
-            },
-            input,
-          );
+  const docHandlersOf = (surface: "mcp" | "api", transport: typeof docWriteTransport) => ({
+    docRead: createDocReadHandler({ store: docPersistenceStore, documents: docPersistenceDocuments, surface }),
+    docApply: createDocApplyHandler({
+      generation: generationStore,
+      documents: generationDocuments,
+      announcements: docAnnouncements,
+      transport,
+    }),
+  });
   const mcpDocGeneration = docGenerationOf(docWriteTransports.mcp);
   const apiDocGeneration = docGenerationOf(docWriteTransports.api);
-  const mcpDocApply = docApplyOfTransport(docWriteTransports.mcp);
-  const apiDocApply = docApplyOfTransport(docWriteTransports.api);
   const artifactTools = createArtifactTools({
     backend: createMcpBackend(databaseView, store, undefined, {
       ...(mcpDocGeneration === undefined ? {} : { docGeneration: mcpDocGeneration }),
@@ -386,8 +374,7 @@ export function createApiApp({
     publicOrigin: config.publicOrigin,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
-    ...(docWriteTransports.mcp === undefined ? {} : { docWrite: docWriteTransports.mcp }),
-    ...(mcpDocApply === undefined ? {} : { docApply: mcpDocApply }),
+    ...docHandlersOf("mcp", docWriteTransports.mcp),
     docHistory: mcpDocHistory,
     docSuggestions: mcpDocSuggestions,
     printClient,
@@ -420,10 +407,7 @@ export function createApiApp({
   v1Target.route(
     "/",
     createDocV1App({
-      database: databaseView,
-      store,
-      ...(docWriteTransports.api === undefined ? {} : { docWriteTransport: docWriteTransports.api }),
-      ...(apiDocApply === undefined ? {} : { docApply: apiDocApply }),
+      ...docHandlersOf("api", docWriteTransports.api),
       docHistory: apiDocHistory,
     }),
   );

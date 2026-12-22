@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import {
   INTERIOR_APPEARANCE_DEFAULT,
   encodeInteriorAppearanceCommand,
@@ -11,13 +11,13 @@ import {
   interiorAppearanceValueIsValid,
   type InteriorAppearance,
   type InteriorStylePatch,
-} from "../packages/domain/src/interior-appearance.ts";
+} from "../packages/domain/src/bridge/interior-appearance.ts";
 import {
   INTERIOR_CHANNEL,
   INTERIOR_VERSION,
   type InteriorNode,
   type InteriorSnapshot,
-} from "../packages/domain/src/interior-protocol.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
 import { interiorBridgeReplyOf, interiorDocumentOf } from "../apps/dashboard/src/canvas/interior-selection.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 

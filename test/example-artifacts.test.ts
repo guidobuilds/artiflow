@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import { exampleCatalog, examplePlan } from "../packages/domain/src/examples.ts";
-import { readScene } from "../packages/domain/src/scene.ts";
+import { readScene } from "../packages/domain/src/scene/scene.ts";
 import {
   createExamplesApp,
   createFromExample,
@@ -58,7 +58,7 @@ test("the report example is one self-contained Page with its own title", () => {
   const [page] = plan.artifacts;
   assert.equal(page?.kind, "html");
   assert.match(page?.text ?? "", /<title>Sharing a Design: option comparison<\/title>/);
-  assert.match(page?.text ?? "", /<script>/);
+  assert.ok((page?.text ?? "").includes("<script>"));
   assert.doesNotMatch(page?.text ?? "", /src="http|<link /);
 });
 

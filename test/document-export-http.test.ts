@@ -5,14 +5,14 @@ import test from "node:test";
 import { createDocumentExportApp } from "../apps/api/src/routes/export.ts";
 import { HtmlPdfError, type HtmlPdfErrorCode, type HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
-import type { DocumentStore, TabRecord } from "../apps/api/src/domain/documents/service.ts";
+import type { DocumentStore, TabRecord } from "../apps/api/src/application/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createDocIndexBlock } from "@artiflow/domain/doc-navigation";
 import {
   assetStorageKey,
   newRevisionStorageKey,
   type ArtifactStore,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { docxXml } from "./helpers/docx-inspect.ts";
 

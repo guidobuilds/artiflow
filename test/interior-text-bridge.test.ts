@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/interior-protocol.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
 import {
   INTERIOR_TEXT_COMMANDS,
   INTERIOR_TEXT_MAX_TEXT,
   interiorTextFormatOf,
   type InteriorTextFormat,
   type InteriorTextState,
-} from "../packages/domain/src/interior-text.ts";
-import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+} from "../packages/domain/src/html/interior-text.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-text";

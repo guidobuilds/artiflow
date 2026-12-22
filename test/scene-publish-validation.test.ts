@@ -8,8 +8,8 @@ import {
   artifactUploads,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { commitUpload, writeArtifact, type CommitFlowResult } from "../apps/api/src/domain/commit-flow.ts";
-import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { commitUpload, writeArtifact, type CommitFlowResult } from "../apps/api/src/application/commit-flow.ts";
+import type { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER = "3f1e4d5c-6b7a-4891-9a2c-4d5e6f7a8b9c";

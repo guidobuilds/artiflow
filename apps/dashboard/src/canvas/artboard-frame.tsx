@@ -27,7 +27,8 @@ import {
   type InteriorBridgeReply,
 } from "./interior-selection.ts";
 import { CANVAS_PREVIEW_FAILED_REASON } from "./canvas-access.ts";
-import { artboardDraftAnchor, useScenePins } from "./scene-comments.tsx";
+import { artboardDraftAnchor } from "./scene-pin-drafts.ts";
+import { useScenePins } from "./scene-comments.tsx";
 import {
   iframePointOf,
   SCENE_PIN_CHANNEL,

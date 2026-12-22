@@ -25,7 +25,7 @@ import {
   artifactShares,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { AppDb, Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { seededStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
@@ -697,6 +697,8 @@ test("the audience vocabulary is the audience the routes pass through", async ()
 const sourceOf = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const librarySource = sourceOf("../apps/api/src/routes/library.ts");
 const sharingSource = sourceOf("../apps/api/src/routes/sharing.ts");
+const libraryQueriesSource = sourceOf("../apps/api/src/adapters/postgres/artifact-library.ts");
+const publicLinksSource = sourceOf("../apps/api/src/adapters/postgres/public-links.ts");
 const prepareSource = sourceOf("../apps/api/src/viewer/prepare.ts");
 const modelSource = sourceOf("../apps/api/src/viewer/model.ts");
 const htmlSource = sourceOf("../apps/api/src/viewer/html.ts");
@@ -831,8 +833,8 @@ test("one authorized preparation: both routes call prepareViewer and decide none
 });
 
 test("ownership is projected, not inferred from the reader", () => {
-  assert.match(librarySource, /ownerId: artifacts\.ownerId,/, "the artifact projection carries its owner");
-  assert.match(sharingSource, /ownerId: artifacts\.ownerId,/, "so does the public one");
+  assert.match(libraryQueriesSource, /ownerId: artifacts\.ownerId,/, "the artifact projection carries its owner");
+  assert.match(publicLinksSource, /ownerId: artifacts\.ownerId,/, "so does the public one");
   const signature = /const viewerPage = async \(([^)]*)\)/.exec(librarySource)?.[1] ?? "";
   assert.match(signature, /viewerId: string/, "the page parameter that receives the reader is named for the reader");
   assert.equal(/ownerId/.test(signature), false, "no page parameter calls the reader an owner");

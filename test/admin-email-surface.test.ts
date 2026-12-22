@@ -20,8 +20,8 @@ import {
   switchingStatement,
   testFailureMessage,
   type EmailDraft,
-} from "../apps/dashboard/src/admin-email-client.ts";
-import { ADMIN_SECTION_GROUPS, adminSectionPath } from "../apps/dashboard/src/admin-entry.ts";
+} from "../apps/dashboard/src/admin/admin-email-client.ts";
+import { ADMIN_SECTION_GROUPS, adminSectionPath } from "../apps/dashboard/src/admin/admin-entry.ts";
 
 const SRC = "../apps/dashboard/src";
 const read = (path: string): string => readFileSync(new URL(`${SRC}/${path}`, import.meta.url), "utf8");
@@ -95,7 +95,7 @@ test("the page has its own route, navigation group and query key", () => {
   assert.equal(adminSectionPath("email"), "/admin/email");
   assert.deepEqual(ADMIN_SECTION_GROUPS, ["People", "Authentication", "Delivery"]);
   assert.match(read("router.tsx"), /path: "\/admin\/email",\s+beforeLoad: requireSession,\s+component: AdminEmailPage/);
-  assert.match(read("AdminEmailPage.tsx"), /useAdminConfiguration\(queryKeys\.admin\.email/);
+  assert.match(read("admin/AdminEmailPage.tsx"), /useAdminConfiguration\(queryKeys\.admin\.email/);
 });
 
 test("a stored secret reads as configured until Change is pressed", () => {
@@ -181,7 +181,7 @@ test("a field refused by the server lands on that field", async () => {
   const result = await saveEmailConfiguration(configuration(), draftOf());
   assert.ok(!result.ok);
   assert.deepEqual(result.fields, { email_tenant_id_invalid: emailFieldMessage("email_tenant_id_invalid") });
-  const forms = read("components/app/admin-email-forms.tsx");
+  const forms = read("admin/admin-email-forms.tsx");
   for (const code of EMAIL_FIELD_ERROR_CODES) {
     if (code !== "email_transport_required") assert.ok(forms.includes(`errors.${code}`), code);
   }
@@ -244,13 +244,13 @@ test("an answer without the expected shape is refused, and an extra field is not
 });
 
 test("no secret reaches storage, a URL or a log", () => {
-  for (const path of ["AdminEmailPage.tsx", "admin-email-client.ts", "components/app/admin-email-forms.tsx"]) {
+  for (const path of ["admin/AdminEmailPage.tsx", "admin/admin-email-client.ts", "admin/admin-email-forms.tsx"]) {
     assert.doesNotMatch(read(path), /localStorage|sessionStorage|indexedDB|document\.cookie|console\.\w+\(|sendBeacon/);
   }
 });
 
 test("the Microsoft checklist recommends RBAC for Applications and calls the policy legacy", () => {
-  const forms = read("components/app/admin-email-forms.tsx").replace(/\s+/g, " ");
+  const forms = read("admin/admin-email-forms.tsx").replace(/\s+/g, " ");
   assert.match(forms, /RBAC for Applications, which Microsoft recommends/);
   assert.match(forms, /New-ApplicationAccessPolicy is the legacy alternative/);
   assert.match(forms, /skip steps 2 and 3, and remove that consent if it was already granted/);
