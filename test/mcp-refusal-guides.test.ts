@@ -20,6 +20,7 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const ROOT = new URL("../", import.meta.url);
+const DASHBOARD_ONLY = ["/scene/edit-scene.ts", "/scene/edit-frame-html.ts", "/scene/edit-refusals.ts"];
 const TOOL_SOURCES = [
   "packages/mcp-server/src",
   "apps/api/src/application/doc",
@@ -47,7 +48,10 @@ const normalised = (codes: readonly string[]): string[] =>
 const toolCodes = (): string[] => {
   const files = TOOL_SOURCES.flatMap((folder) =>
     readdirSync(new URL(folder, ROOT)).map((name) => `${folder}/${name}`),
-  ).filter((file) => file.endsWith(".ts") && !file.endsWith("/howto-topics.ts") && !file.includes("/scene/edit-"));
+  ).filter(
+    (file) =>
+      file.endsWith(".ts") && !file.endsWith("/howto-topics.ts") && !DASHBOARD_ONLY.some((name) => file.endsWith(name)),
+  );
   const codes = files.flatMap((file) => {
     const text = read(file);
     return [...scan(text, /refusal\(\s*"([a-z_0-9]+)"/g), ...scan(text, /error:\s*"([a-z_0-9]+)"/g)];

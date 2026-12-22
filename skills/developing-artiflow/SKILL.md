@@ -42,8 +42,9 @@ Ask these in order and stop at the first yes.
    import a route or know about HTTP status codes.
 4. Is it a query, a driver or a file format on disk? `apps/api/src/adapters/`. It does not decide who may
    do what.
-5. Does it turn a request into that call and the result into a status? `apps/api/src/routes/`. A
-   route holds no rule and no second copy of an operation.
+5. Does it turn a request into that call and the result into a status? `apps/api/src/routes/`. It
+   checks who is asking with the gates in `apps/api/src/http/`, and the operation trusts that check unless it
+   takes an owner. A route holds no other rule and no second copy of an operation.
 6. Is it the name, the schema or the wording an agent sees? `packages/mcp-server`. It receives its
    operations through ports and never imports the API.
 7. Is it what a person sees or does on screen? Its surface folder in `apps/dashboard/src/`. It never

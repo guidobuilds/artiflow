@@ -168,8 +168,8 @@ The route in `apps/api/src/routes/scene.ts` checks the scene kind, the editor pe
 revision, and rejects a batch that is not a valid artboard operation list or is over the artifact cap. Then
 `editFrameHtml` in `apps/api/src/application/scene/edit-frame-html.ts`:
 
-1. Answers a repeated `opId` with the stored result.
-2. Refuses a sequence that is not the current one.
+1. Opens the draft and refuses a frame that holds no HTML.
+2. Answers a repeated `opId` with the stored result, and refuses a sequence that is not the current one.
 3. Calls `editArtboardHtml` in `packages/domain/src/artboard-frame-edit.ts`, which applies the batch to
    the stored HTML only when `htmlDigest` still matches.
 4. Applies the result as one `update_frame` operation through `applyOperationsAndFreeze`, with the
