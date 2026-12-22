@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { SessionRows } from "@/components/app/session-rows.tsx";
+import { SessionRows } from "@/account/session-rows.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFoot, DialogHead, DialogSection, DialogTitle } from "@/components/ui/dialog.tsx";
 import {
@@ -17,7 +17,7 @@ import {
   revokeAccountSession,
   revokeAccountSessions,
   type SessionRow,
-} from "../sessions-client.ts";
+} from "../account/sessions-client.ts";
 import { useHeldQuery } from "../query/held.ts";
 import { queryKeys } from "../query/keys.ts";
 

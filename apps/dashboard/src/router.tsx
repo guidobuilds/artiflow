@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button.tsx";
-import AccountPage from "./AccountPage.tsx";
+import AccountPage from "./account/AccountPage.tsx";
 import AdminAccessPage from "./admin/AdminAccessPage.tsx";
 import AdminEmailPage from "./admin/AdminEmailPage.tsx";
 import AdminInvitationsPage from "./admin/AdminInvitationsPage.tsx";

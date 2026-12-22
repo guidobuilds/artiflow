@@ -1,12 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Tag } from "@/components/ui/tag.tsx";
-import {
-  sessionAddressLabel,
-  sessionBrowserLabel,
-  sessionMomentLabel,
-  type SessionRow,
-} from "../../sessions-client.ts";
+import { sessionAddressLabel, sessionBrowserLabel, sessionMomentLabel, type SessionRow } from "./sessions-client.ts";
 
 export function SessionRows({
   sessions,

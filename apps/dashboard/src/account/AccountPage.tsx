@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { SessionRows } from "@/components/app/session-rows.tsx";
-import { signOut } from "./auth-client.ts";
-import { useHeldQuery } from "./query/held.ts";
-import { queryKeys } from "./query/keys.ts";
-import { useSession } from "./query/session.ts";
+import { SessionRows } from "@/account/session-rows.tsx";
+import { signOut } from "../auth-client.ts";
+import { useHeldQuery } from "../query/held.ts";
+import { queryKeys } from "../query/keys.ts";
+import { useSession } from "../query/session.ts";
 import { AppShell, PageHeader } from "@/components/app/app-shell.tsx";
 import { useTheme } from "@/components/app/theme-provider.tsx";
 import { Button, ButtonGroup } from "@/components/ui/button.tsx";
