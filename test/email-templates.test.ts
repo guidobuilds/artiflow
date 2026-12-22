@@ -50,7 +50,7 @@ test("administrator text is escaped in the HTML body", () => {
     link: inviteUrl(ORIGIN, TOKEN),
     branding: { ...branding, displayName: `<script>alert("x")</script> & 'Co'`, subjectPrefix: "<b>" },
   });
-  assert.doesNotMatch(email.html, /<script|<img|<b>/);
+  assert.doesNotMatch(email.html, /<(?:script|img|b)\b/i);
   assert.match(email.html, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt; &amp; &#39;Co&#39;/);
 });
 

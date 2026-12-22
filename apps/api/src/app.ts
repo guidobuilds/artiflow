@@ -169,7 +169,6 @@ export function createApiApp({
     isAccountActive: (userId: string) => accountIsActive(databaseView.db, userId),
   };
 
-
   const docPersistenceStore = postgresDocStore(databaseView, {
     automaticVersionLimit: config.docHistoryAutomaticLimit,
   });
