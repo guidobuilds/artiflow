@@ -228,16 +228,19 @@ test("check-boundaries rejects an import its own package does not declare", asyn
     "apps/dashboard/src/ok.ts": 'import * as Y from "yjs";\nimport { a } from "@/a.ts";\nimport { b } from "./b.ts";\n',
     "apps/dashboard/src/hoisted.ts": 'import { encoding } from "lib0/encoding";\n',
     "packages/domain/package.json": JSON.stringify({ name: "@artiflow/domain" }),
+    "apps/web/package.json": "{}",
+    "apps/web/src/hoisted.ts": 'import { z } from "zod";\n',
     "packages/domain/src/hoisted.ts": 'export const load = () => import("@artiflow/contracts/errors");\n',
   });
   assert.equal(status, 1, output);
   for (const line of [
     'apps/api/src/missing.ts:1: import "pg" — pg is not declared in package.json',
     'apps/dashboard/src/hoisted.ts:1: import "lib0/encoding" — lib0 is not declared in apps/dashboard/package.json',
+    'apps/web/src/hoisted.ts:1: import "zod" — zod is not declared in apps/web/package.json',
     'packages/domain/src/hoisted.ts:1: import "@artiflow/contracts/errors" — @artiflow/contracts is not declared in packages/domain/package.json',
   ])
     assert.ok(output.includes(line), `missing ${line} in:\n${output}`);
-  assert.match(output, /3 forbidden import\(s\)/);
+  assert.match(output, /4 forbidden import\(s\)/);
 });
 
 const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {

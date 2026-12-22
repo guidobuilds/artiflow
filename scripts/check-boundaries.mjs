@@ -69,6 +69,7 @@ function sourceFiles(root) {
 function areaOf(file) {
   if (file.startsWith("apps/dashboard/")) return "dashboard";
   if (file.startsWith("apps/api/")) return "api";
+  if (file.startsWith("apps/web/")) return "web";
   if (file.startsWith("packages/contracts/")) return "packages/contracts";
   if (file.startsWith("packages/sdk/")) return "packages/sdk";
   if (file.startsWith("packages/domain/")) return "packages/domain";
