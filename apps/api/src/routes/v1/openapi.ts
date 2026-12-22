@@ -1530,7 +1530,7 @@ export function buildOpenApiDocument(): JsonObject {
           scheme: "bearer",
           bearerFormat: "JWT",
           description:
-            "An OAuth 2.1 access token issued by the instance for the /api/v1 resource. See /docs/api/authentication/.",
+            "An OAuth 2.1 access token issued by the instance for the /api/v1 resource. See /docs/developers/authentication/.",
         },
       },
       schemas,

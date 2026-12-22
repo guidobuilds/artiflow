@@ -16,8 +16,8 @@ body:
     id: location
     attributes:
       label: Page or file
-      description: URL or repository path, for example `apps/web/src/content/docs/docs/guides/sharing.md`.
-      placeholder: apps/web/src/content/docs/docs/guides/sharing.md
+      description: URL or repository path, for example `apps/web/src/content/docs/docs/use/share-with-someone.md`.
+      placeholder: apps/web/src/content/docs/docs/use/share-with-someone.md
     validations:
       required: true
 

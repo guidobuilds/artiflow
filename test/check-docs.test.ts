@@ -123,6 +123,29 @@ test("check-docs requires every site page to declare its quadrant, reader and ne
   }
 });
 
+test("check-docs keeps technical terms and special punctuation off User pages", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "artiflow-docs-"));
+  try {
+    const page = (reader: string) =>
+      `---\ntitle: Page\nquadrant: tutorial\nreader: ${reader}\nnext:\n  link: /docs/user/\n  label: User\n---\n\nA format 2 draft with DATABASE_URL.\n`;
+    await writeFixture(fixture, {
+      "apps/web/src/page-meta.mjs":
+        'export const QUADRANTS = { tutorial: "Tutorial" };\nexport const READERS = { user: "People", developer: "Developers" };\n',
+      "apps/web/src/content/docs/docs/user.md": `${page("user")}\nChoose Share\u2026 now.\n`,
+      "apps/web/src/content/docs/docs/developer.md": page("developer"),
+    });
+    const result = runChecker(fixture, ["--root", fixture]);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.equal(result.status, 1, output);
+    for (const snippet of ["contains a format version", "contains an environment variable", 'uses "\u2026"']) {
+      assert.ok(output.includes(snippet), `missing ${snippet} in:\n${output}`);
+    }
+    assert.ok(!output.includes("developer.md"), output);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
 test("check-docs rejects a missing --root directory and exits 2", () => {
   const result = runChecker(repoRoot, ["--root"]);
   assert.equal(result.status, 2, `${result.stdout}${result.stderr}`);

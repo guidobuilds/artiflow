@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const dialog = read("../apps/dashboard/src/ConnectDialog.tsx");
-const mcpPage = read("../apps/web/src/content/docs/docs/connect/mcp.md");
-const opencodePage = read("../apps/web/src/content/docs/docs/connect/opencode.md");
+const mcpPage = read("../apps/web/src/content/docs/docs/use/connect-your-agent.md");
+const opencodePage = read("../apps/web/src/content/docs/docs/developers/opencode-plugin.md");
 const ORIGIN = "https://artifacts.example.com";
 const URL_ = `${ORIGIN}/mcp`;
 
