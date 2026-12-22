@@ -17,10 +17,7 @@ import { ARTIFACT_VIEWER_RESOURCE_URI, createArtifactTools } from "../apps/api/s
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { markArtifactDeleted } from "../apps/api/src/application/commits.ts";
 import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { drizzleDocGenerationCreate } from "../apps/api/src/adapters/postgres/generation-service.ts";
@@ -38,6 +35,7 @@ import { createMcpApp } from "../apps/api/src/mcp/mount.ts";
 import { publicIssuer, publicResource } from "../apps/api/src/oauth.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { countLeftoverTestDatabases, startOAuthHarness, type OAuthHarness } from "./helpers/oauth.ts";
+import { docReadHandler, plainDocApply } from "./helpers/doc-handlers.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -290,7 +288,8 @@ before(async () => {
     }),
     database,
     store,
-    docWrite: docWriteTransport,
+    docRead: docReadHandler(database, "mcp"),
+    docApply: plainDocApply(docWriteTransport),
     publicOrigin,
     readScope: "artifacts:read",
   });

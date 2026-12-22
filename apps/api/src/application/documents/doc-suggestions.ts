@@ -19,15 +19,17 @@ import {
   docSuggestInput,
   docSuggestionsInput,
   type DocDecideToolInput,
-  type DocRefusalBody,
   type DocSuggestionsToolInput,
+} from "@artiflow/contracts/doc-operations";
+import {
+  type DocRefusalBody,
   type DocSuggestionDecisionEntryWire,
   type DocSuggestionDecisionValue,
   type DocSuggestionEntryWire,
   type DocSuggestionHandlers,
   type DocSuggestionListValue,
   type DocToolCaller,
-} from "@artiflow/mcp-server/doc-tools";
+} from "@artiflow/domain/doc-handlers";
 
 import {
   deriveApiDocActor,

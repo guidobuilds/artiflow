@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createDocSubtreeGuard, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { indexStateNodes, type DocTabOperation } from "@artiflow/domain/doc-operations";
 import { sceneBytes, validateSceneV2 } from "@artiflow/domain/scene";
-import type { DocWriteTransport, DocWriteTransportInput } from "@artiflow/mcp-server/doc-tools";
+import type { DocWriteTransport, DocWriteTransportInput } from "../doc/port.ts";
 
 import { openDraft, type DocumentFailure, type DocumentStore } from "../documents/service.ts";
 import type { ArtifactStore } from "../storage/artifact-store.ts";

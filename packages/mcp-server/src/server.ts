@@ -91,21 +91,21 @@ import {
 import { recoveryFor, type RecoveryRequest } from "./recovery.ts";
 import {
   docApplyInput,
-  docApplyOf,
   docDecideInput,
   docHistoryInput,
   docReadInput,
-  docReadOf,
   docRestoreInput,
   docSuggestInput,
   docSuggestionsInput,
   docVersionCreateInput,
-  type DocApplyHandler,
-  type DocHistoryHandlers,
-  type DocRefusalBody,
-  type DocSuggestionHandlers,
-  type DocWriteTransport,
 } from "./doc-tools.ts";
+import type {
+  DocApplyHandler,
+  DocHistoryHandlers,
+  DocReadHandler,
+  DocRefusalBody,
+  DocSuggestionHandlers,
+} from "@artiflow/domain/doc-handlers";
 import {
   editAnnounceInputSchema,
   editAnnounceOutputSchema,
@@ -222,7 +222,7 @@ export type ArtifactToolOptions = {
   viewerUrl?: (artifactId: string) => string;
   requireScope?: string;
   readScope?: string;
-  docWrite?: DocWriteTransport;
+  docRead?: DocReadHandler;
   docApply?: DocApplyHandler;
   docHistory?: DocHistoryHandlers;
   docSuggestions?: DocSuggestionHandlers;
@@ -948,12 +948,12 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(readScope);
         if (!access.ok) return access.reply;
-        if (backend.docRead === undefined)
+        if (options.docRead === undefined)
           return refusal("unavailable", "doc_backend_unavailable", { artifactId: input.artifactId });
-        const outcome = await docReadOf(
-          { readDraft: (call) => backend.docRead!(call) },
-          { ...input, caller: { userId: access.userId, scopes: claims.scopes } },
-        );
+        const outcome = await options.docRead({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
         if (!outcome.ok) return docRefusalReply(outcome.refusal);
         return replyWith(outcome.value, {
           external: ["blocks[].textPreview", "entries[].text", "entries[].plainText", "markdown"],
@@ -970,11 +970,15 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
       async (input) => {
         const access = allow(scope);
         if (!access.ok) return access.reply;
-        const callInput = { ...input, caller: { userId: access.userId, scopes: claims.scopes } };
-        const outcome =
-          options.docApply !== undefined
-            ? await options.docApply(callInput)
-            : await docApplyOf(options.docWrite === undefined ? {} : { writeTransport: options.docWrite }, callInput);
+        if (options.docApply === undefined)
+          return refusal("unavailable", "doc_write_transport_required", {
+            artifactId: input.artifactId,
+            tabId: input.tabId ?? "main",
+          });
+        const outcome = await options.docApply({
+          ...input,
+          caller: { userId: access.userId, scopes: claims.scopes },
+        });
         if (!outcome.ok)
           return docRefusalReply(outcome.refusal, {
             tool: "document_apply",

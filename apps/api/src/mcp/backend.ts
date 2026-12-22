@@ -56,8 +56,6 @@ import { publishDocDrafts } from "../application/documents/doc-publish.ts";
 import { renderDocMarkdown } from "@artiflow/domain/doc-export";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { readRevisionBytes as decodeDocRevisionBytes } from "@artiflow/domain/doc-readers";
-import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
-import { createDocReadPort } from "../application/documents/doc-tool-transport.ts";
 import { createUpload, getUpload, listChunks, putChunk } from "../application/staging.ts";
 import {
   generationSessionView,
@@ -95,11 +93,6 @@ export function createMcpBackend(
   const resolvedCaps: McpCaps = artifactCapsOf(caps);
   const db = database.db;
   const documents = drizzleDocumentStore(database);
-  const docRead = createDocReadPort({
-    store: postgresDocStore(database),
-    documents,
-    surface: "mcp",
-  });
   const generationStore = drizzleGenerationStore(database);
   const announcementStore = drizzleEditAnnouncementStore(database);
   const generationPorts: GenerationPorts = {
@@ -420,7 +413,6 @@ export function createMcpBackend(
       if (!created.ok) return { ok: false, kind: created.kind, reason: created.reason };
       return { ok: true, value: created.value };
     },
-    docRead: (input) => docRead(input),
     documentDraft: async (
       ownerId: string,
       artifactId: string,

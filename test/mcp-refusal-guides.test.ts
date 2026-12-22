@@ -19,7 +19,7 @@ import {
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 
 const ROOT = new URL("../", import.meta.url);
-const SERVER_SOURCE = "packages/mcp-server/src";
+const TOOL_SOURCES = ["packages/mcp-server/src", "apps/api/src/application/doc"];
 const MAX_GUIDE_BODY_CHARS = 900;
 const REMAPPED_REASONS: Record<string, string> = { operation_rejected: "invalid_operation" };
 const REASON_CODES_CARRIED_IN_A_MESSAGE = [
@@ -38,12 +38,12 @@ const scan = (text: string, pattern: RegExp): string[] => [...text.matchAll(patt
 const normalised = (codes: readonly string[]): string[] =>
   [...new Set(codes.map((code) => REMAPPED_REASONS[code] ?? code))].sort();
 
-const serverCodes = (): string[] => {
-  const files = readdirSync(new URL(SERVER_SOURCE, ROOT)).filter(
-    (name) => name.endsWith(".ts") && name !== "howto-topics.ts",
-  );
-  const codes = files.flatMap((name) => {
-    const text = read(`${SERVER_SOURCE}/${name}`);
+const toolCodes = (): string[] => {
+  const files = TOOL_SOURCES.flatMap((folder) =>
+    readdirSync(new URL(folder, ROOT)).map((name) => `${folder}/${name}`),
+  ).filter((file) => file.endsWith(".ts") && !file.endsWith("/howto-topics.ts"));
+  const codes = files.flatMap((file) => {
+    const text = read(file);
     return [...scan(text, /refusal\(\s*"([a-z_0-9]+)"/g), ...scan(text, /error:\s*"([a-z_0-9]+)"/g)];
   });
   return normalised(codes);
@@ -89,7 +89,7 @@ const payloadOf = (result: { content: { text?: string }[] }): Record<string, unk
   JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 
 test("every refusal code the tools can emit has a guide, collected from the source that emits it", () => {
-  const emitted = normalised([...serverCodes(), ...backendCodes()]);
+  const emitted = normalised([...toolCodes(), ...backendCodes()]);
   assert.ok(emitted.length >= 30, `the collection reaches the refusal codes, got ${emitted.length}`);
   const unguided = emitted.filter((code) => refusalGuide(code) === undefined);
   assert.deepEqual(unguided, [], "every emitted refusal code has a guide");

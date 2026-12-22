@@ -17,10 +17,7 @@ import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts
 import { drizzleGenerationStore } from "../apps/api/src/adapters/postgres/generation-store.ts";
 import { drizzleDocGenerationCreate } from "../apps/api/src/adapters/postgres/generation-service.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";
-import {
-  createDocWriteTransport,
-  wrapDocPersistenceMetadata,
-} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocWriteTransport, wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
 import { applyDocWithGeneration } from "../apps/api/src/application/generation/doc-delivery.ts";
 import type { GenerationDocSupport } from "../apps/api/src/application/generation/service.ts";
@@ -36,6 +33,7 @@ import type { HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import type { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { docReadHandler } from "./helpers/doc-handlers.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -173,7 +171,7 @@ before(async () => {
       publicOrigin: ORIGIN,
       requireScope: "artifacts:write",
       readScope: "artifacts:read",
-      docWrite: mcpTransport,
+      docRead: docReadHandler(database, "mcp"),
       docApply: applyHandler,
     })({ userId: input.userId, scopes: input.scopes });
     const client = new Client({ name: "e2a-provenance-test", version: "0.0.0" });

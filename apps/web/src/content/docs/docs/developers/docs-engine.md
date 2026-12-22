@@ -55,8 +55,14 @@ Docs tables are `documentVersions`, `documentProtectionEvents`, `documentReviewS
 `apps/api/src/adapters/postgres/doc-store.ts` own the transactional writes. A batch runs through the
 shared room authority (`apps/api/src/collab/doc-sync.ts` and `apps/api/src/collab/rooms.ts`), which
 serializes writers per artifact, persists once and broadcasts the new draft to open authenticated web
-clients. `apps/api/src/application/documents/doc-tool-transport.ts` adapts the MCP and API tools to that
-transport. When a deployment omits the transport, `document_apply` and `document_restore` refuse with
+clients.
+
+HTTP and MCP read and edit a Doc through the same two handlers, which `apps/api/src/app.ts` builds with
+`apps/api/src/application/doc/handlers.ts` and passes to both. `read.ts` in that folder answers a read,
+`prepare.ts` turns the granular and Markdown operations into a batch, `apply.ts` applies it, and
+`transport.ts` hands it to the shared room. The handler sends the batch to
+`apps/api/src/application/generation/doc-delivery.ts` first, which decides whether a generation session
+takes it. The handler types are in `packages/domain/src/doc-handlers.ts`. When a deployment omits the transport, `document_apply` and `document_restore` refuse with
 `unavailable` / `doc_write_transport_required` and write nothing. Publication and pinning use
 `doc-publish.ts`; public live readers get a projection built by `apps/api/src/application/generation/doc.ts`.
 

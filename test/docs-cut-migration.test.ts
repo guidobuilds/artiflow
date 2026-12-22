@@ -23,6 +23,7 @@ import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";
 import { createDocV1App } from "../apps/api/src/routes/v1/doc.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
+import { docReadHandler, plainDocApply } from "./helpers/doc-handlers.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -542,7 +543,10 @@ test(
               assert.deepEqual([mcpCancel.kind, mcpCancel.reason], ["not_found", "generation_not_found"]);
 
             const docApp = new Hono();
-            docApp.route("/", createDocV1App({ database: surfaceDatabase, store: legacyStore }));
+            docApp.route(
+              "/",
+              createDocV1App({ docRead: docReadHandler(surfaceDatabase, "api"), docApply: plainDocApply() }),
+            );
             const docReadResponse = await docApp.request(`/api/artifacts/${oldV2}/document/read`, {
               headers: {
                 "x-artiflow-principal": JSON.stringify({ userId: user, scopes: ["artifacts:read"] }),

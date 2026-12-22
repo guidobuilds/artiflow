@@ -24,9 +24,10 @@ import {
   createDocReadPort,
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+} from "../apps/api/src/application/doc/transport.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { docReadHandler, plainDocApply } from "./helpers/doc-handlers.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -165,7 +166,8 @@ const connectMcp = async (input: {
     store: {} as never,
     requireScope: "artifacts:write",
     readScope: "artifacts:read",
-    ...(input.writeTransport === undefined ? {} : { docWrite: input.writeTransport }),
+    docRead: docReadHandler(input.database, "mcp"),
+    docApply: plainDocApply(input.writeTransport),
   })({ userId: input.userId, scopes: input.scopes });
   const client = new Client({ name: "d1-mcp-test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -447,9 +449,8 @@ test(
           "plugin REST route reads and writes with API provenance and fails closed without a transport",
           async () => {
             const routeWithWrite = createDocV1App({
-              database,
-              store: {} as never,
-              docWriteTransport: pluginWriteTransport,
+              docRead: docReadHandler(database, "api"),
+              docApply: plainDocApply(pluginWriteTransport),
             });
             const headers = (userId: string, scopes: string[]) => ({
               "x-artiflow-principal": JSON.stringify({ userId, scopes }),
@@ -499,7 +500,10 @@ test(
             assert.equal(pluginProvenance.rows[0]?.surface, "api");
             assert.equal(pluginProvenance.rows[0]?.seq, 3);
 
-            const noTransportRoute = createDocV1App({ database, store: {} as never });
+            const noTransportRoute = createDocV1App({
+              docRead: docReadHandler(database, "api"),
+              docApply: plainDocApply(),
+            });
             const refusedResponse = await noTransportRoute.request(`/api/artifacts/${artifactId}/document/apply`, {
               method: "POST",
               headers: {
@@ -555,9 +559,8 @@ test(
               writeTransport: sharedMcp,
             });
             const route = createDocV1App({
-              database,
-              store: {} as never,
-              docWriteTransport: sharedPlugin,
+              docRead: docReadHandler(database, "api"),
+              docApply: plainDocApply(sharedPlugin),
             });
             const headers = {
               "x-artiflow-principal": JSON.stringify({

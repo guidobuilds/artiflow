@@ -36,6 +36,7 @@
     "./doc-export": "./src/doc-export.ts",
     "./doc-history": "./src/doc-history.ts",
     "./doc-formula": "./src/doc-formula.ts",
+    "./doc-handlers": "./src/doc-handlers.ts",
     "./doc-markdown": "./src/doc-markdown.ts",
     "./doc-math": "./src/doc-math.ts",
     "./doc-mermaid": "./src/doc-mermaid.ts",
@@ -76,7 +77,8 @@
     "./scene-operations": "./src/scene-operations.ts",
     "./scene-overrides": "./src/scene-overrides.ts",
     "./scene-pages": "./src/scene-pages.ts",
-    "./scene-thread-placement": "./src/scene-thread-placement.ts"
+    "./scene-thread-placement": "./src/scene-thread-placement.ts",
+    "./version-state": "./src/version-state.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

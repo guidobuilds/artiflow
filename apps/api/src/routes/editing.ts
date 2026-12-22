@@ -30,13 +30,8 @@ import { updateDocProtectedNodes, type DocPersistenceStore } from "../applicatio
 import { publishDocDrafts, snapshotDocForLink, type DocPublishFailure } from "../application/documents/doc-publish.ts";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
 import { deriveApiDocActor, deriveWebDocActor } from "../identity/doc-actor.ts";
-import {
-  docHistoryInput,
-  docRestoreInput,
-  docVersionCreateInput,
-  type DocHistoryHandlers,
-  type DocRefusalBody,
-} from "@artiflow/mcp-server/doc-tools";
+import { docHistoryInput, docRestoreInput, docVersionCreateInput } from "@artiflow/contracts/doc-operations";
+import { type DocHistoryHandlers, type DocRefusalBody } from "@artiflow/domain/doc-handlers";
 import type { DocumentResponse, RevisionListResponse, SavedRevision } from "@artiflow/contracts/document";
 import type { createAuth } from "../auth.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";

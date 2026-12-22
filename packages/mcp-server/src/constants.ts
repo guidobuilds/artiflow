@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 
+import type { VersionState } from "@artiflow/domain/version-state";
 import { refusalTopicFor } from "@artiflow/contracts/refusals";
 
 import type { McpClaims } from "./claims.ts";
+
+export { versionStateOf, type DraftVersion, type VersionState } from "@artiflow/domain/version-state";
 
 export const WRITE_SCOPE = "artifacts:write";
 
@@ -61,30 +64,12 @@ export const REPLY_CONVENTIONS = [
 
 export type Provenance = { external: string[] };
 
-export type VersionState = {
-  content: "draft" | "published";
-  draftSeq: number;
-  publishedSeq: number;
-  revisionId: string | null;
-  unpublished: boolean;
-};
-
-export type DraftVersion = { draftSeq: number; publishedSeq: number; revisionId: string | null };
-
 export type Recovery = {
   tool: string;
   arguments: Record<string, unknown>;
   nextStep: string;
   resend: false;
 };
-
-export const versionStateOf = (version: DraftVersion & { content: "draft" | "published" }): VersionState => ({
-  content: version.content,
-  draftSeq: version.draftSeq,
-  publishedSeq: version.publishedSeq,
-  revisionId: version.revisionId,
-  unpublished: version.draftSeq > version.publishedSeq,
-});
 
 const pathPresent = (value: unknown, path: string): boolean => {
   if (path === "") return value !== undefined && value !== null;
