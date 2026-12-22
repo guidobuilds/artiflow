@@ -10,6 +10,8 @@ const DASHBOARD_ALIAS_ROOT = "apps/dashboard/src";
 const EXCEPTIONS_FILE = "scripts/boundary-exceptions.json";
 const ROUTES_DIR = "apps/api/src/routes";
 const ROUTES_COMPOSITION = "apps/api/src/app.ts";
+const API_DIR = "apps/api/src";
+const MCP_DIR = "apps/api/src/mcp";
 const TABLES_DIR = "apps/api/src/adapters/postgres/db";
 const CONSTANTS_ONLY =
   /^import\s*\{\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?(?:\s*,\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?)*\s*,?\s*\}/;
@@ -143,6 +145,11 @@ function sqlInRoute(file, specifier, target, statement) {
   return !CONSTANTS_ONLY.test(statement) && !DATABASE_TYPES.test(statement);
 }
 
+function mcpOutsideMcp(file, target) {
+  if (target === null || !within(file, API_DIR) || file === ROUTES_COMPOSITION || within(file, MCP_DIR)) return false;
+  return within(target, "packages/mcp-server") || within(target, MCP_DIR);
+}
+
 const manifests = new Map();
 
 function manifestFor(file, root) {
@@ -214,6 +221,8 @@ for (const file of files) {
         reasons.push(`routes is not a library: only ${ROUTES_COMPOSITION} and other routes may import ${target}`);
       if (sqlInRoute(file, match[1], target, match[0]) && !excused(exceptions, "sql-in-routes", file, "sql"))
         reasons.push("routes hold no SQL: move the query to apps/api/src/adapters/postgres");
+      if (mcpOutsideMcp(file, target) && !excused(exceptions, "mcp-outside-mcp", file, target))
+        reasons.push(`only ${ROUTES_COMPOSITION} and ${MCP_DIR} may import ${target}`);
       const line = text.slice(0, match.index).split("\n").length;
       for (const reason of reasons) if (reason) violations.push(`${file}:${line}: import "${match[1]}" — ${reason}`);
     }

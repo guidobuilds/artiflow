@@ -1,3 +1,4 @@
+import { ARTBOARD_OP_CONTENT_MAX_BYTES, ARTBOARD_OP_MAX_OPS } from "@artiflow/contracts/scene-vocabulary";
 import { interiorEditNodeIdIsValid, interiorPatchFailureOf, type InteriorPatchOp } from "./interior-edit.ts";
 import {
   interiorInsertKindIsValid,
@@ -8,9 +9,7 @@ import {
 import { INTERIOR_GUARDED_PARENT_TAGS, interiorMoveIndexIsValid } from "./interior-move.ts";
 import { INTERIOR_TEXT_EDITABLE_TAGS } from "./interior-text.ts";
 
-export const ARTBOARD_OP_CONTENT_MAX_BYTES = 16 * 1024;
-
-export const ARTBOARD_OP_MAX_OPS = 24;
+export { ARTBOARD_OP_CONTENT_MAX_BYTES, ARTBOARD_OP_MAX_OPS };
 
 export const ARTBOARD_CONTENT_FORBIDDEN_TAGS: readonly string[] = [
   "applet",

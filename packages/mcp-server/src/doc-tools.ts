@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import {
   DOC_FORMAT_VERSION,
   DOC_LIMITS,
@@ -23,157 +21,42 @@ import {
 import { markdownToDoc, projectMarkdown, type DocConversionLoss } from "@artiflow/domain/doc-markdown";
 import { buildStructuredDoc } from "@artiflow/domain/doc-readers";
 import { sha256HexOfUtf8 } from "@artiflow/domain/sha256";
+import {
+  MAX_DOC_READ_BYTES,
+  docReadInput,
+  docApplyInput,
+  docHistoryInput,
+  docVersionCreateInput,
+  docRestoreInput,
+  docSuggestInput,
+  docSuggestionsInput,
+  docDecideInput,
+  type DocReadToolInput,
+  type DocApplyToolInput,
+  type DocHistoryToolInput,
+  type DocVersionCreateToolInput,
+  type DocRestoreToolInput,
+  type DocSuggestToolInput,
+  type DocSuggestionsToolInput,
+  type DocDecideToolInput,
+} from "@artiflow/contracts/doc-operations";
 
 import { versionStateOf, type VersionState } from "./constants.ts";
-import { generationBlockSchema } from "./generation-tools.ts";
+import { inputFragmentOf } from "./input-fragment.ts";
 import type { McpDocDraft, McpDocReadCall, McpResult } from "./ports.ts";
 
-export const MAX_DOC_READ_ENTRIES = 50;
-export const MAX_DOC_READ_BYTES = 65_536;
-export const MAX_DOC_APPLY_OPS = 50;
-export const MAX_DOC_MARKDOWN_BYTES = 262_144;
+export * from "@artiflow/contracts/doc-operations";
 
-const TAB_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const REQUEST_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 const NODE_ID_PATTERN = /^n_[0-9a-f]{32}$/;
 
-const tabIdSchema = z
-  .string()
-  .regex(TAB_ID_PATTERN)
-  .describe(
-    "Optional tab of the document, defaulting to main; an id the document does not hold refuses with unknown_tab.",
-  );
-const nodeIdListSchema = z.array(z.string().min(1).max(100)).min(1).max(MAX_DOC_READ_ENTRIES);
-
-export const docReadInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  tabId: tabIdSchema.optional(),
-  mode: z.enum(["outline", "nodes", "markdown"]).optional(),
-  section: z.string().min(1).max(200).optional(),
-  nodeIds: nodeIdListSchema.optional(),
-  range: z
-    .object({ start: z.number().int().min(0), end: z.number().int().min(1) })
-    .optional()
-    .describe(
-      "Exclusive end: structural node ordinals in nodes mode, top-level block indices in outline and markdown modes.",
-    ),
-  offset: z.number().int().min(0).optional(),
-  limit: z.number().int().min(1).max(MAX_DOC_READ_ENTRIES).optional(),
-  includeGuards: z.boolean().optional(),
-  includeAttrs: z.boolean().optional(),
-});
-export type DocReadToolInput = z.infer<typeof docReadInput>;
-
-export const docApplyInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  tabId: tabIdSchema.optional(),
-  baseSeq: z.number().int().min(0),
-  idempotencyKey: z.string().min(1).max(100).regex(REQUEST_KEY_PATTERN),
-  ops: z
-    .array(z.record(z.string(), z.unknown()))
-    .min(1)
-    .max(MAX_DOC_APPLY_OPS)
-    .describe(
-      "Granular operations: doc B2 operations, insert_markdown and replace_markdown; set_attrs is partial and preserves omitted attributes.",
-    ),
-  generation: generationBlockSchema
-    .optional()
-    .describe(
-      "Progressive Docs generation delivery: { sessionId, nextIntent?, close? } on an artifact with an active generation session.",
-    ),
-});
-export type DocApplyToolInput = z.infer<typeof docApplyInput>;
-export const docHistoryInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  kind: z.enum(["named", "automatic", "protection"]).optional(),
-  tabId: tabIdSchema.optional(),
-  surface: z.enum(["web", "mcp", "plugin", "api"]).optional(),
-  authorKind: z.enum(["person", "agent"]).optional(),
-  authorId: z.string().min(1).max(200).optional(),
-  from: z.string().min(1).max(40).optional(),
-  to: z.string().min(1).max(40).optional(),
-  search: z.string().max(200).optional(),
-  limit: z.number().int().min(1).max(200).optional(),
-  versionId: z.string().min(1).max(128).optional(),
-});
-export type DocHistoryToolInput = z.infer<typeof docHistoryInput>;
-
-export const docVersionCreateInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  name: z.string().min(1).max(120),
-});
-export type DocVersionCreateToolInput = z.infer<typeof docVersionCreateInput>;
-
-export const docRestoreInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  versionId: z.string().min(1).max(128),
-  scope: z.enum(["document", "tab", "section", "block", "cell"]),
-  tabId: tabIdSchema.optional(),
-  nodeId: z.string().min(1).max(120).optional(),
-  expectedSeq: z.number().int().min(0).optional(),
-  idempotencyKey: z.string().min(1).max(100).regex(REQUEST_KEY_PATTERN).optional(),
-});
-export type DocRestoreToolInput = z.infer<typeof docRestoreInput>;
-
-export const docSuggestInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  tabId: tabIdSchema.optional(),
-  baseSeq: z.number().int().min(0).optional(),
-  ops: z
-    .array(z.record(z.string(), z.unknown()))
-    .min(1)
-    .max(MAX_DOC_APPLY_OPS)
-    .describe("Doc B2 operations, each stored with subtree guards against the current draft."),
-  intervention: z.string().min(1).max(200).optional(),
-});
-export type DocSuggestToolInput = z.infer<typeof docSuggestInput>;
-
-export const docSuggestionsInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  tabId: tabIdSchema.optional(),
-  status: z.enum(["open", "accepted", "rejected", "withdrawn"]).optional(),
-  groupBy: z.enum(["block", "section", "category", "author", "intervention"]).optional(),
-});
-export type DocSuggestionsToolInput = z.infer<typeof docSuggestionsInput>;
-
-export const docDecideInput = z.object({
-  artifactId: z.string().min(1).max(100),
-  tabId: tabIdSchema.optional(),
-  suggestionId: z.string().min(1).max(100).optional(),
-  groupBy: z.enum(["block", "section", "category", "author", "intervention"]).optional(),
-  groupKey: z.string().min(1).max(400).optional(),
-  verdict: z.enum(["accept", "reject", "withdraw"]),
-  idempotencyKey: z.string().min(1).max(160).regex(REQUEST_KEY_PATTERN).optional(),
-  expectedSeq: z.number().int().min(0).optional(),
-  asOf: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
-});
-export type DocDecideToolInput = z.infer<typeof docDecideInput>;
-
-export type DocJsonObject = {
-  type: "object";
-  properties: Record<string, unknown>;
-  required: string[];
-};
-
-const objectFragmentOf = (schema: z.ZodType): DocJsonObject => {
-  const generated = z.toJSONSchema(schema, { io: "input" }) as {
-    properties?: Record<string, unknown>;
-    required?: string[];
-  };
-  return { type: "object", properties: generated.properties ?? {}, required: generated.required ?? [] };
-};
-
-export const docReadInputSchema = objectFragmentOf(docReadInput);
-export const docApplyInputSchema = objectFragmentOf(docApplyInput);
-export const docHistoryInputSchema = objectFragmentOf(docHistoryInput);
-export const docVersionCreateInputSchema = objectFragmentOf(docVersionCreateInput);
-export const docRestoreInputSchema = objectFragmentOf(docRestoreInput);
-export const docSuggestInputSchema = objectFragmentOf(docSuggestInput);
-export const docSuggestionsInputSchema = objectFragmentOf(docSuggestionsInput);
-export const docDecideInputSchema = objectFragmentOf(docDecideInput);
+export const docReadInputSchema = inputFragmentOf(docReadInput);
+export const docApplyInputSchema = inputFragmentOf(docApplyInput);
+export const docHistoryInputSchema = inputFragmentOf(docHistoryInput);
+export const docVersionCreateInputSchema = inputFragmentOf(docVersionCreateInput);
+export const docRestoreInputSchema = inputFragmentOf(docRestoreInput);
+export const docSuggestInputSchema = inputFragmentOf(docSuggestInput);
+export const docSuggestionsInputSchema = inputFragmentOf(docSuggestionsInput);
+export const docDecideInputSchema = inputFragmentOf(docDecideInput);
 
 export type DocRefusalBody = { error: string; message: string } & Record<string, unknown>;
 

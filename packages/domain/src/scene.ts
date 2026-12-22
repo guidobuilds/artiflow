@@ -1,3 +1,15 @@
+import {
+  ARTBOARD_MODES,
+  DELIVERY_STATUSES,
+  NODE_TYPES,
+  SCENE_ANNOTATION_KINDS,
+  SCENE_GUIDE_KINDS,
+  SCENE_MAX_DELIVERY_NOTES,
+  SCENE_MAX_FRAMES,
+  SCENE_MAX_GUIDES,
+  SCENE_MAX_NODES,
+  SCENE_MAX_PAGES,
+} from "@artiflow/contracts/scene-vocabulary";
 import { designSystemRefusal, type DesignSystem } from "./design-system.ts";
 import type { ArtboardOpRejection } from "./artboard-edits.ts";
 import {
@@ -7,29 +19,33 @@ import {
   type SceneVariantId,
 } from "./scene-overrides.ts";
 
+export {
+  ARTBOARD_MODES,
+  DELIVERY_STATUSES,
+  NODE_TYPES,
+  SCENE_ANNOTATION_KINDS,
+  SCENE_GUIDE_KINDS,
+  SCENE_MAX_DELIVERY_NOTES,
+  SCENE_MAX_FRAMES,
+  SCENE_MAX_GUIDES,
+  SCENE_MAX_NODES,
+  SCENE_MAX_PAGES,
+};
+
 export const SCENE_FORMAT_VERSION = 2;
-export const SCENE_MAX_FRAMES = 200;
-export const SCENE_MAX_NODES = 2000;
 export const SCENE_MAX_DEPTH = 2;
-export const SCENE_MAX_PAGES = 40;
 export const SCENE_MAX_ARTBOARD_HTML_BYTES = 1024 * 1024;
 export const SCENE_MAX_TOTAL_HTML_BYTES = 8 * 1024 * 1024;
-export const SCENE_MAX_GUIDES = 24;
 export const SCENE_TITLE_MIN_FRAMES = 2;
 
-export const SCENE_ANNOTATION_KINDS = ["title", "note"] as const;
 export type SceneAnnotationKind = (typeof SCENE_ANNOTATION_KINDS)[number];
 
-export const DELIVERY_STATUSES = ["approved", "exploratory"] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 export const SCENE_DELIVERY_KEYS = ["startFrameId", "notes"] as const;
-export const SCENE_MAX_DELIVERY_NOTES = 2000;
 export type SceneDelivery = { startFrameId?: string; notes?: string };
 
-export const SCENE_GUIDE_KINDS = ["columns", "rows", "grid"] as const;
 export type SceneGuideKind = (typeof SCENE_GUIDE_KINDS)[number];
 
-export const ARTBOARD_MODES = ["fixed", "fluid"] as const;
 export type ArtboardMode = (typeof ARTBOARD_MODES)[number];
 
 export const ARTBOARD_VIEWPORT_WIDTHS = [390, 1280] as const;
@@ -59,7 +75,6 @@ export const artboardViewportWidth = (
   frameWidth: number,
 ): number => (source.mode === "fixed" ? frameWidth : viewport);
 
-export const NODE_TYPES = ["rect", "text", "image", "path"] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const TEXT_ALIGNS = ["left", "center", "right"] as const;

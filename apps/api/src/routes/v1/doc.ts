@@ -14,7 +14,7 @@ import {
   type DocRefusalBody,
   type DocWriteTransport,
 } from "@artiflow/mcp-server/doc-tools";
-import { refusalGuide, refusalTopicId } from "@artiflow/mcp-server/refusal-guides";
+import { refusalTopicFor } from "@artiflow/contracts/refusals";
 
 import { drizzleDocumentStore } from "../../adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../../adapters/postgres/doc-store.ts";
@@ -67,12 +67,12 @@ const statusOf = (refusal: DocRefusalBody): number => {
 };
 
 const refused = (c: Context, refusal: DocRefusalBody, artifactId: string): Response => {
-  const guide = refusalGuide(refusal.message) ?? refusalGuide(refusal.error);
+  const guide = refusalTopicFor(refusal);
   return c.json(
     {
       ...refusal,
       artifactId,
-      ...(guide === undefined ? {} : { guide: refusalTopicId(guide.code) }),
+      ...(guide === undefined ? {} : { guide }),
     },
     statusOf(refusal) as 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503,
   );

@@ -4,5 +4,51 @@
       "file": "scripts/generate-openapi.ts",
       "imports": "apps/api/src/routes/v1/openapi.ts"
     }
+  ],
+  "mcp-outside-mcp": [
+    {
+      "file": "apps/api/src/application/documents/doc-history.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/application/documents/doc-suggestions.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/application/documents/doc-tool-transport.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/application/generation/doc-delivery.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/application/generation/service.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/routes/doc-suggestions.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/routes/editing.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/routes/v1/doc.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/routes/v1/links.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/routes/v1/scene.ts",
+      "imports": "packages/mcp-server"
+    },
+    {
+      "file": "apps/api/src/routes/v1/generation.ts",
+      "imports": "apps/api/src/mcp/backend.ts"
+    }
   ]
 }

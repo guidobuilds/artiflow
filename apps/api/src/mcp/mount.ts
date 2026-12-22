@@ -9,9 +9,10 @@ import type { McpBearerVerifier } from "../http/bearer.ts";
 
 export type McpAuth = ReturnType<typeof createAuth>;
 
-import { MCP_SERVER_INFO, toMcpClaims, type McpClaims } from "@artiflow/mcp-server/claims";
+import { tokenClaimsOf } from "../identity/token-claims.ts";
+import { MCP_SERVER_INFO, type McpClaims } from "@artiflow/mcp-server/claims";
 
-export { MCP_SERVER_INFO, toMcpClaims };
+export { MCP_SERVER_INFO };
 export type { McpClaims, McpBearerVerifier };
 
 export type McpBearerOptions = Pick<
@@ -32,7 +33,7 @@ export function createMcpBearerVerifier(auth: McpAuth, options: McpBearerOptions
     requireMcpAuth(
       auth,
       async (verifiedRequest, claims) => {
-        const resolved = toMcpClaims(claims);
+        const resolved = tokenClaimsOf(claims);
         if (isAccountActive !== undefined && (resolved.userId === null || !(await isAccountActive(resolved.userId))))
           return invalidTokenResponse();
         return handler(verifiedRequest, resolved);

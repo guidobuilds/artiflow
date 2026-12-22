@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
+import { REFUSAL_CODES } from "@artiflow/contracts/refusals";
 import { refusal } from "@artiflow/mcp-server/constants";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 import {
@@ -101,6 +102,7 @@ test("the codes a refusal carries only in its message are guided too", () => {
 
 test("the guide table names each code once, explains it in short prose and keeps the topic bounded", () => {
   const codes = REFUSAL_GUIDES.map((guide) => guide.code);
+  assert.deepEqual(codes, REFUSAL_CODES, "the wire list and the guides name the same codes");
   assert.equal(new Set(codes).size, codes.length, "each code appears in the table once");
   for (const guide of REFUSAL_GUIDES) {
     assert.equal(guide.code, guide.code.toLowerCase().trim(), `${guide.code} is a lowercase code`);

@@ -1,8 +1,11 @@
+import { INTERIOR_EDIT_MAX_OPS } from "@artiflow/contracts/scene-vocabulary";
+
+export { INTERIOR_EDIT_MAX_OPS };
+
 const encoder = new TextEncoder();
 
 const byteLength = (text: string): number => encoder.encode(text).length;
 
-export const INTERIOR_EDIT_MAX_OPS = 24;
 export const INTERIOR_EDIT_MAX_STYLE_VALUE_BYTES = 120;
 export const INTERIOR_EDIT_MAX_TEXT_BYTES = 2000;
 export const INTERIOR_EDIT_MAX_PATCH_BYTES = 8192;

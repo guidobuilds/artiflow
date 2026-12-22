@@ -155,6 +155,12 @@ The boundary example is `createArtifactRequestSchema` in `packages/contracts/src
 `apps/api/src/routes/v1/create.ts` to parse the create request. The SDK takes its request type from the same
 schema and parses the reply with `createArtifactResponseSchema`.
 
+The inputs that HTTP, MCP and the plugin share are here too: `packages/contracts/src/doc-operations.ts`,
+`packages/contracts/src/scene-operations.ts` and `packages/contracts/src/generation.ts`. The scene kinds and
+limits those schemas check live in `packages/contracts/src/scene-vocabulary.ts`, and `packages/domain` exports
+them again next to the rules that use them. `packages/contracts/src/refusals.ts` lists the refusal codes that
+have a guide; the guide texts stay in `packages/mcp-server/src/refusal-guides.ts`.
+
 ## packages/mcp-server
 
 `packages/mcp-server` is the transport-agnostic MCP tool layer. `packages/mcp-server/src/server.ts`
@@ -237,6 +243,7 @@ api must not import dashboard, plugin or legacy web code: <target>
 plugin must not import app internals: <target>
 routes is not a library: only apps/api/src/app.ts and other routes may import <target>
 routes hold no SQL: move the query to apps/api/src/adapters/postgres
+only apps/api/src/app.ts and apps/api/src/mcp may import <target>
 ```
 
 The packages rule covers every folder under `packages/`, including one you add tomorrow.
@@ -247,6 +254,10 @@ fails when an entry is no longer needed, and `test/boundaries.test.ts` fails whe
 OpenAPI generator is on the list because it reads the document that `apps/api/src/routes/v1/openapi.ts`
 builds. Files under `test/` may import routes. No route queries the database: a route may import the
 limits a schema module exports, but not its tables.
+
+HTTP and MCP share operations through `apps/api/src/application/`, so inside the API only `apps/api/src/app.ts`
+and `apps/api/src/mcp/` may import `@artiflow/mcp-server` or the `mcp` folder, types included. The imports
+that still break this rule are listed under `mcp-outside-mcp` in the same exceptions file.
 
 An import in `apps/`, `packages/` or `plugins/opencode/src` must also be declared in the `package.json` of
 the workspace that contains the file, even when another workspace already installs the package. `apps/api` has no manifest of its own, so the root
