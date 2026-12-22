@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { BRIDGE_CHANNEL, BRIDGE_VERSION, createMessageBudget } from "../packages/domain/src/html-bridge.ts";
+import { BRIDGE_CHANNEL, BRIDGE_VERSION, createMessageBudget } from "../packages/domain/src/bridge/html-bridge.ts";
 import { htmlFrameProps, parseHtmlDocument } from "../apps/dashboard/src/html-document-api.ts";
 import { acceptFrameMessage } from "../apps/dashboard/src/html-frame-bridge.ts";
 import { htmlFollowStamp, htmlRefreshDecision } from "../apps/dashboard/src/html-refresh.ts";

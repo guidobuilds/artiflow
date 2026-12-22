@@ -14,7 +14,7 @@ import {
   interiorPathIdOf,
   type InteriorNode,
   type InteriorSnapshot,
-} from "../packages/domain/src/interior-protocol.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
 

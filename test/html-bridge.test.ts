@@ -17,7 +17,7 @@ import {
   type ElementLike,
   type ParentCommand,
   type Structure,
-} from "../packages/domain/src/html-bridge.ts";
+} from "../packages/domain/src/bridge/html-bridge.ts";
 import { htmlBridgeScript } from "../apps/api/src/viewer/html-bridge-script.ts";
 import * as commentsData from "../apps/api/src/viewer/comments-data.ts";
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
@@ -25,7 +25,7 @@ import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 const nonce = "nonce-1";
 const frame = { id: "frame" };
 const envelope = { channel: BRIDGE_CHANNEL, version: BRIDGE_VERSION, nonce };
-const protocolSource = readFileSync(new URL("../packages/domain/src/html-bridge.ts", import.meta.url), "utf8");
+const protocolSource = readFileSync(new URL("../packages/domain/src/bridge/html-bridge.ts", import.meta.url), "utf8");
 type DeclaredPin = Extract<ParentCommand, { type: "pins" }>["pins"][number];
 
 const validate = (raw: unknown, overrides: Partial<{ source: unknown; nonce: string }> = {}) =>
@@ -248,7 +248,7 @@ test("the pin command declares exactly the fields the projection emits", () => {
 
 test("one pin projection serves both sides of the bridge, and neither keeps a copy", () => {
   assert.equal(commentsData.bridgePins, bridgePins, "the api-side export is the protocol function itself, not a copy");
-  const protocol = readFileSync(new URL("../packages/domain/src/html-bridge.ts", import.meta.url), "utf8");
+  const protocol = readFileSync(new URL("../packages/domain/src/bridge/html-bridge.ts", import.meta.url), "utf8");
   assert.equal(
     [...protocol.matchAll(/export const bridgePins\b/g)].length,
     1,

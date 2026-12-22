@@ -11,7 +11,7 @@ import {
   loginReturnHref,
   safeInternalPath,
   type AccessReason,
-} from "../packages/domain/src/artifact-access.ts";
+} from "../packages/domain/src/access/artifact-access.ts";
 import { safeInternalPath as dashboardSafeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
 
 const EXPECTED: Record<AccessReason, { icon: string; title: string; text: string; actions: readonly string[] }> = {

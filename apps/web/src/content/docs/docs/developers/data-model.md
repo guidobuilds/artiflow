@@ -138,7 +138,7 @@ must have `revokedAt` null. Rotating a link inserts a new row, copies `showComme
 `GET /api/artifacts/:id/access`, authenticated by its session cookie only, to tell `denied` from
 `missing` before it opens a surface. That answer is never exposed to bearer tokens and the other
 artifact routes keep answering `404` for both cases. The HTML refusal screens are described by one
-pure definition in `packages/domain/src/artifact-access.ts`, carry `cache-control: no-store` and
+pure definition in `packages/domain/src/access/artifact-access.ts`, carry `cache-control: no-store` and
 `vary: accept`, ship no scripts, and keep the viewer security policy and tokens.
 
 ## Viewer freshness

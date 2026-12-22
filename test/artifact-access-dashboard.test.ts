@@ -7,7 +7,7 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-import { ACCESS_REASONS, accessScreenOf } from "../packages/domain/src/artifact-access.ts";
+import { ACCESS_REASONS, accessScreenOf } from "../packages/domain/src/access/artifact-access.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
 const server = await createServer({

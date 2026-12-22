@@ -1,4 +1,4 @@
-import { parseSceneLink, sceneViewHref, type SceneLink } from "./scene-link.ts";
+import { parseSceneLink, sceneViewHref, type SceneLink } from "./scene/scene-link.ts";
 
 export const ARTIFACT_LINK_MAX_LENGTH = 2000;
 

@@ -136,9 +136,25 @@ of code:
   `html-locator.ts` holds functions whose source text the viewer copies into one. `html-bridge.ts` and
   `design-bridge.ts` define and check the messages those scripts exchange with the page around them.
 
-Two helpers have names that hide what they do. `markdown.ts` only splits, joins and decodes lines of
-text; the Markdown engine is `doc-markdown.ts`. `document-operations.ts` only exports `contentHash`, a
-short non-cryptographic fingerprint; stored bytes are identified with `sha256.ts`.
+One helper has a name that hides what it does: `markdown.ts` only splits, joins and decodes lines of text,
+and the Markdown engine is `doc-markdown.ts`. `content-hash.ts` exports `contentHash`, a short
+non-cryptographic fingerprint; stored bytes are identified with `sha256.ts`.
+
+The files in `packages/domain/src/` are grouped by concept:
+
+- `doc/`: the Doc tree, its operations, history, suggestions, collaboration and Markdown.
+- `scene/`: the scene format, its operations, pages, the design system and artboards.
+- `html/`: locating and editing an element inside the HTML of an artifact, and the messages of an edit
+  inside a frame.
+- `bridge/`: the scripts that run inside a sandboxed frame, the markup they insert and the other messages
+  they exchange with the page around them.
+- `access/`: who may see, control or edit an artifact or a Doc.
+- `comments/`: comment anchors, tabs and the placement of threads.
+- `render/`: the reading view of a Doc, its exports, and `markdown.ts`.
+
+A file that belongs to no single folder stays in `packages/domain/src/`, such as `kinds.ts`, `sha256.ts`,
+`manual-artifacts.ts` and the generation files. The import paths, `@artiflow/domain/<name>`, do not include
+the folder.
 
 The package has no HTTP, database, filesystem, child-process or AWS SDK import.
 
@@ -177,7 +193,7 @@ Reading and editing a Doc, reading and editing a scene, running a generation ses
 viewer link are the same operations over HTTP and MCP. Each has one implementation in
 `apps/api/src/application/` (`doc/`, `scene/`, `generation/` and `links/`). The routes in
 `apps/api/src/routes/v1/` call it directly, and the tools receive it as a handler. The handler types are in
-`packages/domain/src/` (`doc-handlers.ts`, `scene-handlers.ts`, `generation-handlers.ts` and
+`packages/domain/src/` (`doc/doc-handlers.ts`, `scene/scene-handlers.ts`, `generation-handlers.ts` and
 `link-handlers.ts`), so neither transport depends on the other.
 
 A delivery inside a generation session is a batch with a key. The files in
@@ -247,7 +263,7 @@ Put a new file in the folder of the concept it belongs to, not next to the file 
   `apps/dashboard/src/`.
 - **API:** HTTP translation in `apps/api/src/routes/`, the operation in `apps/api/src/application/`, and
   queries or drivers in `apps/api/src/adapters/`.
-- **Domain:** when `packages/domain/src/` has a folder for the concept, use it.
+- **Domain:** the folder of the concept in `packages/domain/src/`, listed under "packages/domain" above.
 
 ## Boundary rules
 

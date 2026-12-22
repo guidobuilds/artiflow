@@ -1,4 +1,4 @@
-import type { SceneOutcome } from "./scene-handlers.ts";
+import type { SceneOutcome } from "./scene/scene-handlers.ts";
 
 export type ViewerLinkRequest = {
   link: string;

@@ -14,8 +14,8 @@ import {
   interiorStyleValueIsAllowed,
   interiorTextValueIsAllowed,
   type InteriorPatchOp,
-} from "../packages/domain/src/interior-edit.ts";
-import { applyStyleDeclarations } from "../packages/domain/src/artboard-serialize.ts";
+} from "../packages/domain/src/html/interior-edit.ts";
+import { applyStyleDeclarations } from "../packages/domain/src/scene/artboard-serialize.ts";
 
 const digest = interiorDigestOf("artboard");
 
