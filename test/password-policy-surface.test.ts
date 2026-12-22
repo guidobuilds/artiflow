@@ -45,9 +45,9 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-const REGISTER = "../apps/dashboard/src/RegisterPage.tsx";
-const RESET = "../apps/dashboard/src/ResetPage.tsx";
-const SCREEN = "../apps/dashboard/src/AuthScreen.tsx";
+const REGISTER = "../apps/dashboard/src/auth/RegisterPage.tsx";
+const RESET = "../apps/dashboard/src/auth/ResetPage.tsx";
+const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
 const NOTICE = "../apps/dashboard/src/components/ui/password-policy-notice.tsx";
 const POLICY_CLIENT = "../apps/dashboard/src/password-policy-client.ts";
 

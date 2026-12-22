@@ -161,7 +161,7 @@ test("screen behavior keeps focus, title, sign out and online retry wired", () =
   const utils = source("../apps/dashboard/src/lib/utils.ts");
   assert.match(utils, /export \{ safeInternalPath \} from "@artiflow\/domain\/artifact-access";/);
   assert.doesNotMatch(utils, /export function safeInternalPath/);
-  const guards = source("../apps/dashboard/src/route-guards.ts");
+  const guards = source("../apps/dashboard/src/auth/route-guards.ts");
   assert.match(guards, /import \{ loginReturnHref, safeInternalPath \} from "@artiflow\/domain\/artifact-access";/);
   assert.doesNotMatch(guards, /\/login\?return=/);
   assert.doesNotMatch(screen, /safeInternalPath|loginHrefFor/);

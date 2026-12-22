@@ -7,15 +7,15 @@ const read = (path: string): string => {
   assert.ok(existsSync(file), `missing ${path}: T3 has not created it yet`);
   return readFileSync(file, "utf8");
 };
-const REGISTER = "../apps/dashboard/src/RegisterPage.tsx";
-const SCREEN = "../apps/dashboard/src/AuthScreen.tsx";
+const REGISTER = "../apps/dashboard/src/auth/RegisterPage.tsx";
+const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
 const ROUTER = "../apps/dashboard/src/router.tsx";
 const bothWays = (left: string, right: string): RegExp =>
   new RegExp(`${left}\\s*&&\\s*${right}|${right}\\s*&&\\s*${left}`);
 
 test("the invitation page is routed from /register and its fragment, before the 404 fallback", () => {
   const router = read(ROUTER);
-  assert.match(router, /from "\.\/RegisterPage\.tsx"/);
+  assert.match(router, /from "\.\/auth\/RegisterPage\.tsx"/);
   assert.match(router, /path: "\/register"/);
   assert.match(router, /hash=\{fragmentOf\(location\.hash\)\}/);
   assert.match(router, /component: RegisterRoute/, "the registration page keeps its own route");

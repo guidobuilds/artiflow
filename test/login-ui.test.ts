@@ -107,7 +107,7 @@ test("rejected credentials and an outage stay honest static errors", async () =>
 });
 
 test("the sign-in panel shows a terminal sample with the real tool name and no client marks", () => {
-  const screen = readFileSync(new URL("../apps/dashboard/src/AuthScreen.tsx", import.meta.url), "utf8");
+  const screen = readFileSync(new URL("../apps/dashboard/src/auth/AuthScreen.tsx", import.meta.url), "utf8");
   assert.match(screen, /<Terminal>/);
   assert.match(screen, /artifact_commit/);
   assert.match(screen, /Make it with any agent\. Share it with anyone\./);
@@ -120,7 +120,7 @@ test("the sign-in panel shows a terminal sample with the real tool name and no c
 });
 
 test("the public account entry follows the registration flag while the sign-up form stays", () => {
-  const screen = readFileSync(new URL("../apps/dashboard/src/AuthScreen.tsx", import.meta.url), "utf8");
+  const screen = readFileSync(new URL("../apps/dashboard/src/auth/AuthScreen.tsx", import.meta.url), "utf8");
   assert.match(screen, /value\.registration === true/);
   assert.match(screen, /registrationAvailable && invitation === undefined \?/);
   assert.doesNotMatch(screen, /emailPassword/);

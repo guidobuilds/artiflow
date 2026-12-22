@@ -1,4 +1,4 @@
-import type { Capabilities } from "./auth-client.ts";
+import type { Capabilities } from "../auth-client.ts";
 
 export const FALLBACK_PARAMETER = "fallback";
 export const FALLBACK_PATH = "/login?fallback=1";
