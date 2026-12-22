@@ -6,12 +6,11 @@ import {
   type AddCommentInput,
   type ArtifactApi,
   type CommentReferenceInput,
-  type DocumentApplyInput,
-  type EditLinesInput,
+  type DocApplyInput,
+  type DocReadInput,
   type GenerationGetInput,
   type GenerationStartInput,
   type GenerationUpdateInput,
-  type MarkdownInput,
   type ReplyCommentInput,
   type ResolveLinkInput,
   type SceneApplyInput,
@@ -20,7 +19,6 @@ import {
   type WriteInput,
 } from "./api.ts";
 import {
-  documentApplyRequestFragment,
   generationStartInputFragment,
   generationUpdateInputFragment,
   type GenerationJsonObject,
@@ -40,6 +38,8 @@ const REQUIRED_SCOPE: Record<string, string> = {
   reply_comment: "comments:write",
   resolve_comment: "comments:write",
   unresolve_comment: "comments:write",
+  document_read: "artifacts:read",
+  document_apply: "artifacts:write",
 };
 
 export async function executeArtifactTool(
@@ -64,6 +64,14 @@ export async function executeArtifactTool(
     if (!Buffer.from(text, "utf8").equals(bytes))
       throw new Error(`Artiflow write_file: file is not valid UTF-8: ${absolute}`);
     const kind = args.kind ?? fileKind(absolute);
+    if (kind === "doc")
+      return {
+        content: JSON.stringify({
+          error: "wrong_kind",
+          message: "document_kind_requires_document_tools",
+          hint: "write_file does not write Docs; start a new Doc with generation_start (kind doc) and deliver its content with document_apply replace_markdown or insert_markdown. Markdown is only the exchange projection.",
+        }),
+      };
     input = { ...args, text, kind };
     name = "write";
   }
@@ -82,10 +90,6 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
   switch (name) {
     case "get":
       return api.get(input as { artifactId: string; revisionId?: string });
-    case "get_markdown":
-      return api.getMarkdown(input as MarkdownInput);
-    case "edit_lines":
-      return api.editLines(input as EditLinesInput);
     case "list_comments":
       return api.listComments(input as { artifactId: string });
     case "generation_start":
@@ -94,8 +98,10 @@ function dispatch(name: string, input: unknown, api: ArtifactApi): Promise<unkno
       return api.generationGet(input as GenerationGetInput);
     case "generation_update":
       return api.generationUpdate(input as GenerationUpdateInput);
+    case "document_read":
+      return api.docRead(input as DocReadInput);
     case "document_apply":
-      return api.documentApply(input as DocumentApplyInput);
+      return api.docApply(input as DocApplyInput);
     case "scene_outline":
       return api.sceneOutline(input as SceneOutlineInput);
     case "scene_read":
@@ -144,13 +150,8 @@ export const generationUpdateInputSchema: GenerationJsonObject = {
   required: ["artifactId", ...generationUpdateInputFragment.required.filter((name) => name !== "artifactId")],
 };
 
-export const documentApplyInputSchema: GenerationJsonObject = {
-  type: "object",
-  properties: { artifactId: artifactTargetProperties.artifactId, ...documentApplyRequestFragment.properties },
-  required: ["artifactId", ...documentApplyRequestFragment.required],
-};
-
 export { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
+export { docApplyInputSchema, docReadInputSchema } from "@artiflow/mcp-server/doc-tools";
 export { sceneApplyInputSchema, sceneOutlineInputSchema, sceneReadInputSchema } from "@artiflow/mcp-server/scene-tools";
 export { commentAnchorJsonSchema } from "@artiflow/mcp-server/comment-tools";
 export { COMMENT_ANCHOR_KINDS } from "@artiflow/contracts/comments";

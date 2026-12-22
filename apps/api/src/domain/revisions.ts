@@ -12,6 +12,7 @@ export type RevisionRow = {
   sizeBytes: number;
   storageKey: string;
   sha256: string;
+  formatVersion: number;
   createdAt: Date;
 };
 
@@ -31,6 +32,7 @@ export async function revisionRow(db: AppDb, artifactId: string, revisionId: str
         sizeBytes: artifactRevisions.sizeBytes,
         storageKey: artifactRevisions.storageKey,
         sha256: artifactRevisions.sha256,
+        formatVersion: artifactRevisions.formatVersion,
         createdAt: artifactRevisions.createdAt,
       })
       .from(artifactRevisions)

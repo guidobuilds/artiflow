@@ -19,7 +19,7 @@ const md = (revisionNumber: number, sha256: string, revisionId = `rev-${revision
   artifactId: "art-1",
   revisionId,
   revisionNumber,
-  kind: "markdown",
+  kind: "doc",
   sha256,
   sizeBytes: 12,
 });
@@ -98,7 +98,8 @@ function fakeVisibility(initiallyHidden: boolean) {
     port,
     set(next: boolean) {
       hidden = next;
-      for (const listener of [...listeners]) listener();
+      const snapshot = Array.from(listeners);
+      for (const listener of snapshot) listener();
     },
     listenerCount: () => listeners.size,
   };

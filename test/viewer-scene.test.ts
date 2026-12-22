@@ -21,8 +21,8 @@ import { seededStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp, type LibraryOptions } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";
 import { DOCUMENT_CSP, NOT_FOUND_PAGE, SANDBOX, sceneHeaders, VIEWER_CSP } from "../apps/api/src/viewer/html.ts";
-import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/markdown.ts";
 import { renderSceneDocument } from "../apps/api/src/viewer/scene.ts";
+import { canonicalDocBytes, validateDocState } from "@artiflow/domain/doc";
 import { SCENE_LINK_FRAME_MAX_LENGTH } from "../packages/domain/src/scene-link.ts";
 
 const ARTIFACT_ID = "artifact-one";
@@ -30,7 +30,32 @@ const VIEWER_ID = "user-one";
 const TITLE = "A canvas";
 const SHARE_TOKEN = "a".repeat(43);
 const HTML_SOURCE = `<!doctype html><html><body><h1>Pinned</h1><script>document.title = "pwn"</script></body></html>`;
-const MARKDOWN_SOURCE = "# Notas\n\nUn p\u00e1rrafo con **negrita**\n";
+const documentState = (node: (id: number) => string) => ({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      { type: "heading", attrs: { nodeId: node(1), level: 1 }, content: [{ type: "text", text: "Notas" }] },
+      {
+        type: "paragraph",
+        attrs: { nodeId: node(2) },
+        content: [
+          { type: "text", text: "Un párrafo con " },
+          { type: "text", text: "negrita", marks: [{ type: "bold" }] },
+        ],
+      },
+    ],
+  },
+});
+
+const MARKDOWN_SOURCE = (() => {
+  const node = (id: number) => `n_${String(id).padStart(32, "0")}`;
+  const checked = validateDocState(documentState(node));
+  if (!checked.ok) throw new Error(JSON.stringify(checked.error));
+  return new TextDecoder().decode(canonicalDocBytes(checked.value));
+})();
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
@@ -392,8 +417,8 @@ test("PRESERVE: an html link with the option on still lists its threads and repl
 });
 
 test("PRESERVE: the public comments endpoint still hides the threads of a link with the option off", async () => {
-  for (const kind of ["markdown", "html"]) {
-    const bytes = new TextEncoder().encode(kind === "markdown" ? MARKDOWN_SOURCE : HTML_SOURCE);
+  for (const kind of ["doc", "html"]) {
+    const bytes = new TextEncoder().encode(kind === "doc" ? MARKDOWN_SOURCE : HTML_SOURCE);
     const hidden = await shareCommentsReply({ bytes, kind, showComments: false, commentRows: [htmlThread] });
     const unknown = await shareCommentsReply({ bytes, kind, link: false });
     assert.equal(hidden.status, 404, `${kind} hides its threads while the link option is off`);
@@ -406,15 +431,15 @@ test("PRESERVE: the public comments endpoint still hides the threads of a link w
 test("a bearer read keeps its bare page without embed and carries the embed bar with it", async () => {
   const sources: Record<string, Uint8Array> = {
     html: new TextEncoder().encode(HTML_SOURCE),
-    markdown: new TextEncoder().encode(MARKDOWN_SOURCE),
+    doc: new TextEncoder().encode(MARKDOWN_SOURCE),
     canvas: SCENE_BYTES,
   };
   const surfaces: Record<string, string> = {
     html: `/view/${ARTIFACT_ID}?embed=1`,
-    markdown: `/edit/${ARTIFACT_ID}?view=read&embed=1`,
+    doc: `/edit/${ARTIFACT_ID}?view=read&embed=1`,
     canvas: `/canvas/${ARTIFACT_ID}?embed=1`,
   };
-  for (const kind of ["html", "markdown", "canvas"]) {
+  for (const kind of ["html", "doc", "canvas"]) {
     const bytes = sources[kind] as Uint8Array;
     const bare = await ownerView({ bytes, kind, bearer: true });
     assert.deepEqual([bare.status, bare.location], [200, null], `${kind} bearer read serves the document`);
@@ -442,7 +467,7 @@ test("a bearer read keeps its bare page without embed and carries the embed bar 
       'class="vbar-',
     ])
       assert.equal(embedded.body.includes(retired), false, `${kind} the embed page ships no ${retired}`);
-    if (kind === "markdown") {
+    if (kind === "doc") {
       assert.ok(embedded.body.includes('<main class="mdpage" id="document">'), "the document content stays");
     } else {
       assert.equal(srcdocOf(embedded.body), srcdocOf(bare.body), `${kind} the artifact content is not restyled`);
@@ -458,7 +483,7 @@ test("a bearer read keeps its bare page without embed and carries the embed bar 
       "viewer-actions",
     ])
       assert.equal(bare.body.includes(retired), false, `${kind} bare bearer page ships no ${retired}`);
-    if (kind === "markdown") assert.equal(/<iframe/.test(bare.body), false, "the document renders inline");
+    if (kind === "doc") assert.equal(/<iframe/.test(bare.body), false, "the document renders inline");
     else assert.equal((bare.body.match(/<iframe /g) ?? []).length, 1, `${kind} keeps its one sandboxed frame`);
   }
 });
@@ -470,7 +495,7 @@ test("a plain link to a design or a document is sent to the surface that edits i
     [302, `/canvas/${ARTIFACT_ID}`],
     "a design lands on its canvas rather than on the legacy page",
   );
-  const document = await ownerView({ bytes: SCENE_BYTES, kind: "markdown", query: "" });
+  const document = await ownerView({ bytes: SCENE_BYTES, kind: "doc", query: "" });
   assert.deepEqual(
     [document.status, document.location],
     [302, `/edit/${ARTIFACT_ID}`],
@@ -554,7 +579,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
   const embedRevision = "11111111-1111-4111-8111-111111111111";
   const embeddedDocument = await ownerView({
     bytes: new TextEncoder().encode("# Notes\n"),
-    kind: "markdown",
+    kind: "doc",
     query: `?embed=1&revision=${embedRevision}`,
   });
   assert.deepEqual(
@@ -565,7 +590,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
   const bearer = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", query: "?frame=home&view=play", bearer: true });
   assert.deepEqual([bearer.status, bearer.location], [200, null], "a bearer request keeps the old viewer");
   for (const query of ["", "?view=focus&frame=home", "?embed=0", "?width=390&page=p1"]) {
-    const markdown = await ownerView({ bytes: new TextEncoder().encode("# Notes\n"), kind: "markdown", query });
+    const markdown = await ownerView({ bytes: new TextEncoder().encode("# Notes\n"), kind: "doc", query });
     assert.deepEqual(
       [markdown.status, markdown.location],
       [302, `/edit/${ARTIFACT_ID}`],
@@ -575,7 +600,7 @@ test("an html page opens in the app, and a signed-in canvas or deck forwards its
   const revision = "11111111-1111-4111-8111-111111111111";
   const withRevision = await ownerView({
     bytes: new TextEncoder().encode("# Notes\n"),
-    kind: "markdown",
+    kind: "doc",
     query: `?revision=${revision}&view=focus`,
   });
   assert.deepEqual(
@@ -821,23 +846,15 @@ test("PRESERVE: an embedded html artifact keeps its stored bytes in the sandboxe
   assert.equal(srcdocOf(reply.body).includes("data-artiflow-bridge"), false, "embed ships no comment bridge");
 });
 
-test("PRESERVE: a markdown artifact keeps its exact page bytes", async () => {
+test("PRESERVE: a structured Doc artifact renders inline with its one policy", async () => {
   const bytes = new TextEncoder().encode(MARKDOWN_SOURCE);
-  const revision = revisionOf(bytes);
-  const reply = await ownerView({ bytes, kind: "markdown", bearer: true });
+  const reply = await ownerView({ bytes, kind: "doc", bearer: true });
   assert.equal(reply.status, 200);
-  assert.equal(/<iframe/.test(reply.body), false, "the markdown viewer keeps rendering inline");
-  assert.equal(
-    reply.body,
-    markdownViewerPage(renderMarkdownFragment(MARKDOWN_SOURCE), "none", {
-      plan: { kind: "reload", metaUrl: `/api/artifacts/${ARTIFACT_ID}` },
-      revisionNumber: revision.revisionNumber,
-      sha256: revision.sha256,
-    }).html,
-    "the markdown path is byte-identical to the composition of its own slots, and ships no comments",
-  );
+  assert.equal(/<iframe/.test(reply.body), false, "the Doc viewer keeps rendering inline");
+  assert.equal(reply.csp, DOCUMENT_CSP, "the Doc page serves its one policy in the response");
+  assert.ok(reply.body.includes("Notas"), "the structured heading reaches the page");
+  assert.ok(reply.body.includes("negrita"), "the structured paragraph reaches the page");
 });
-
 test("a canvas still renders when the comment store cannot be read", async () => {
   const reply = await ownerView({ bytes: SCENE_BYTES, kind: "canvas", bearer: true });
   assert.equal(reply.status, 200);
@@ -896,7 +913,7 @@ test("PRESERVE: html keeps its exact policy string and markdown keeps that list 
   assert.equal(html.csp, VIEWER_CSP, "the html page keeps the viewer policy");
   const markdown = await ownerView({
     bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
-    kind: "markdown",
+    kind: "doc",
     bearer: true,
   });
   assert.equal(markdown.csp, DOCUMENT_CSP, "the markdown page serves its one policy in the response");
@@ -1059,7 +1076,7 @@ test("the other wrappers keep their policy: html and markdown frame nothing new,
   assert.equal(html.csp, VIEWER_CSP, "a saved html artifact keeps the viewer policy");
   const markdown = await ownerView({
     bytes: new TextEncoder().encode(MARKDOWN_SOURCE),
-    kind: "markdown",
+    kind: "doc",
     bearer: true,
   });
   assert.equal(markdown.csp, DOCUMENT_CSP, "markdown still frames nothing at all");

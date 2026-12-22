@@ -212,6 +212,7 @@ export const SHARE_LIVE_SCRIPT = `(() => {
   let target = null;
   let scrolledTo = null;
   let fetching = false;
+  let paused = false;
   let wanted = 0;
   let revealTimer = null;
   let queued = 0;
@@ -315,7 +316,7 @@ ${SHARE_LIVE_PHASE}  const reservationNode = (id) =>
 ${SHARE_LIVE_RESYNC}  const stale = () => wanted > shareable;
 
   const loadFragment = async () => {
-    if (fetching || ended) return;
+    if (fetching || ended || paused) return;
     fetching = true;
     holdResync();
     let again = false;
@@ -337,7 +338,10 @@ ${SHARE_LIVE_RESYNC}  const stale = () => wanted > shareable;
         if (typeof body.shareableSeq !== "number" || typeof body.html !== "string") break;
         if (body.shareableSeq <= shareable) break;
         again = false;
-        if (body.current === false) break;
+        if (body.current === false) {
+          paused = true;
+          break;
+        }
         shareable = body.shareableSeq;
         swap(body.html);
         scrolledTo = null;
@@ -418,6 +422,10 @@ ${SHARE_LIVE_CONNECTION}  const watchManual = () => {
     }
     if (snapshot === null || !snapshot.generation) return;
     if (typeof snapshot.progressSeq !== "number" || typeof snapshot.shareableSeq !== "number") return;
+    if (snapshot.generation.status !== "active") {
+      joining = false;
+      return;
+    }
     wanted = snapshot.shareableSeq;
     await loadFragment();
     joining = false;

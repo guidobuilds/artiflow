@@ -127,7 +127,7 @@ for (const name of SKILLS) {
 
   test(`registered ${name} only names tools the plugin actually exposes`, () => {
     const content = readFileSync(pluginSkill(name), "utf8");
-    const named = [...content.matchAll(/artiflow_[a-z][a-z_]*/g)].map((match) => match[0]);
+    const named = [...content.matchAll(/artiflow_[a-z][a-z0-9_]*/g)].map((match) => match[0]);
     assert.ok(named.length > 0, `${name} names no native tool`);
     assert.deepEqual(
       [...new Set(named)].filter((tool) => !NATIVE_TOOLS.includes(tool)),
@@ -184,7 +184,7 @@ test("the generated plugin skills say the plugin opens created artifacts and nev
   assert.match(large, /never starts\s+with `artiflow_write` or `artiflow_write_file`/i);
   assert.match(large, /whatever its size/i);
   assert.match(large, /artiflow_generation_start/);
-  assert.match(large, /legacy or import/i);
+  assert.match(large, /Markdown is only the exchange projection/i);
 });
 
 test("the committed plugin copies match what the generator writes today", () => {
@@ -236,8 +236,8 @@ test("the canonical root skills keep their MCP-consumer content untouched", () =
     const canonical = readFileSync(rootSkill(name), "utf8");
     for (const marker of [
       "artifact_get",
-      "artifact_get_markdown",
-      "artifact_edit_lines",
+      "document_read",
+      "document_apply",
       "artifact_start_upload",
       "artifact_put_chunk",
       "artifact_commit",

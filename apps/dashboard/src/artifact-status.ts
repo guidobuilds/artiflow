@@ -9,7 +9,7 @@ export type AgentStatusInput = {
   readonly phase: GenerationPhase;
   readonly following: boolean;
   readonly canFollow: boolean;
-  readonly medium?: "markdown" | "canvas";
+  readonly medium?: "doc" | "canvas";
 };
 
 export type ArtifactStatus = {
@@ -264,7 +264,7 @@ const agentWorkingStatus = (agent: AgentStatusInput): ArtifactStatus => ({
   hot: true,
   title: "An agent is working",
   text: "You can keep reading. What it finishes shows up right away.",
-  detail: generationPhaseLabel(agent.phase, agent.medium ?? "markdown"),
+  detail: generationPhaseLabel(agent.phase, agent.medium ?? "doc"),
   actions: agent.canFollow && !agent.following ? [{ id: "follow", label: "Follow" }] : [],
   opensItself: false,
 });

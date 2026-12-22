@@ -15,6 +15,9 @@ GUI needs a real OpenCode session.
 - `plugin-skills` regenerates the harness copies of the canonical skills and refuses drift.
 - `plugin-parity` proves the plugin's tool surface matches the MCP tools it mirrors.
 - `plugin-rest` runs the plugin's own REST client against a live instance with an API token.
+- `plugin-doc` exposes `document_read` and `document_apply` over the same REST routes,
+  reads a synthetic format 2 draft, writes through the authorized room transport and replays the
+  same key without duplicating the draft.
 - `plugin-gui` is the in-OpenCode panel; covered by unit tests, not by this driver.
 
 ## How to get to it (user POV)
@@ -22,7 +25,7 @@ GUI needs a real OpenCode session.
 - Install the published plugin in OpenCode; the plugin contributes tools, the skills in
   `plugins/opencode/skills/` and the viewer link it opens itself.
 - From a checkout: `npm run build --prefix plugins/opencode`, `bun run skills:build --check` and
-  `node --test test/opencode-plugin-*.test.ts`.
+  `bun test --parallel --timeout 60000 ./test/opencode-plugin-*.test.ts`.
 - With a running instance, a token and one artifact: `scripts/smoke-plugin-parity.mjs`.
 
 ## Driving it with verify-dashboard
@@ -37,7 +40,7 @@ Preconditions:
 - **Skill copies.** Run `bun run skills:build --check`. It exits `0` while
   `plugins/opencode/skills/` matches `skills/`.
 - **Unit and parity tests.** Run
-  `node --test test/opencode-plugin-parity.test.ts test/opencode-plugin-skills.test.ts`. All tests
+  `bun test --parallel --timeout 60000 ./test/opencode-plugin-parity.test.ts ./test/opencode-plugin-skills.test.ts`. All tests
   pass; parity fails when a tool exists on only one surface.
 - **Live REST client.** Run:
 
@@ -51,6 +54,25 @@ Preconditions:
   The three read steps (`artifact is readable`, `design system reads tokens, css and components`,
   `viewer link resolves to artifact, revision, page and artboard`) pass and the script prints
   `smoke-plugin-parity: all steps passed`.
+
+- **Live Docs REST client.** Create the synthetic fixture with
+  `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, then run:
+
+  ```sh
+  source .runtime/verify/env.sh
+  ARTIFLOW_URL=$ARTIFLOW_API_ORIGIN ARTIFLOW_TOKEN=$(node scripts/verify-dashboard.mjs token) \
+    ARTIFLOW_ARTIFACT=$(node scripts/verify-dashboard.mjs id "Canvas boards") \
+    ARTIFLOW_DOC=$(node scripts/verify-dashboard.mjs id "Synthetic Docs") \
+    node scripts/smoke-plugin-parity.mjs
+  ```
+
+  The two extra steps (`docs read returns structured outline with version and digest`,
+  `docs write persists through the authorized room transport and replays once`) pass and the
+  script prints `smoke-plugin-parity: all steps passed`. The write mutates only the synthetic
+  fixture; re-run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` afterwards to restore
+  it. The plugin tool surface and schemas are also checked by
+  `bun test --parallel --timeout 60000 ./test/opencode-plugin-doc.test.ts ./test/opencode-plugin-parity.test.ts`; the
+  fail-closed deployment without a transport is covered by the MCP and disposable Postgres suites.
 
 - **Token for the plugin.** `node scripts/verify-dashboard.mjs token` prints an access token for the
   `/api/v1` resource the plugin uses. The same token is accepted by

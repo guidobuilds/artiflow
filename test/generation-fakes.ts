@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
-import { DOCUMENT_FORMAT_VERSION } from "@artiflow/domain/document-operations";
+import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/domain/documents/constants.ts";
 import { SCENE_FORMAT_VERSION } from "@artiflow/domain/scene";
+import { canonicalDocBytes } from "@artiflow/domain/doc";
 
 import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import {
   MAIN_TAB_ID,
   type ArtifactDocumentState,
-  type BlockRecord,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
@@ -20,6 +20,7 @@ import {
   type GenerationSessionRecord,
 } from "../apps/api/src/domain/generation/model.ts";
 import type {
+  EditAnnouncementClearInput,
   EditAnnouncementLookup,
   EditAnnouncementStore,
   EditAnnouncementWriteInput,
@@ -49,7 +50,7 @@ export type FakeArtifact = {
   id: string;
   ownerId: string;
   title: string;
-  kind: "markdown" | "canvas";
+  kind: "doc" | "canvas";
   publishedSeq: number;
   currentRevisionId: string | null;
   latestSnapshot: { storageKey: string; sha256: string; formatVersion: number; createdAt: Date } | null;
@@ -61,7 +62,6 @@ export class MemoryDocumentWorld {
   readonly artifacts = new Map<string, FakeArtifact>();
   readonly revisions: FakeRevision[] = [];
   readonly drafts = new Map<string, DraftRecord>();
-  readonly blockRows = new Map<string, BlockRecord>();
   readonly operations: OperationRecord[] = [];
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -84,16 +84,6 @@ export class MemoryDocumentWorld {
 
   draftKey(artifactId: string, tabId = MAIN_TAB_ID): string {
     return `${artifactId}\u0000${tabId}`;
-  }
-
-  blockKey(artifactId: string, tabId: string, blockId: string): string {
-    return `${artifactId}\u0000${tabId}\u0000${blockId}`;
-  }
-
-  liveBlocks(artifactId: string, tabId = MAIN_TAB_ID): BlockRecord[] {
-    return [...this.blockRows.values()]
-      .filter((row) => row.artifactId === artifactId && (row.tabId ?? MAIN_TAB_ID) === tabId && row.deletedAt === null)
-      .sort((left, right) => left.ordinal - right.ordinal);
   }
 
   draftText(artifactId: string, tabId = MAIN_TAB_ID): string {
@@ -131,22 +121,6 @@ export class MemoryDocumentWorld {
       async readOperation(id: string, idempotencyKey: string) {
         return world.operations.find((row) => row.artifactId === id && row.idempotencyKey === idempotencyKey) ?? null;
       },
-      async readBlocks(id: string, tabId = MAIN_TAB_ID) {
-        return [...world.blockRows.values()].filter(
-          (row) => row.artifactId === id && (row.tabId ?? MAIN_TAB_ID) === tabId,
-        );
-      },
-      insertBlocks(input) {
-        return world.serial(async () => {
-          const tabId = input.tabId ?? MAIN_TAB_ID;
-          const draft = world.drafts.get(world.draftKey(input.artifactId, tabId));
-          if ((draft?.seq ?? 0) !== input.expectedSeq) return { inserted: false };
-          if (world.liveBlocks(input.artifactId, tabId).length > 0) return { inserted: false };
-          for (const row of input.blocks)
-            world.blockRows.set(world.blockKey(input.artifactId, tabId, row.blockId), row);
-          return { inserted: true };
-        });
-      },
       async readSnapshotAtOrBefore(id: string, seq: number, tabId = MAIN_TAB_ID) {
         const row = world.revisions
           .filter((entry) => entry.artifactId === id && (entry.tabId ?? MAIN_TAB_ID) === tabId && entry.seqTo <= seq)
@@ -180,20 +154,6 @@ export class MemoryDocumentWorld {
           world.operations.push(input.operation);
           if (input.draft)
             world.drafts.set(world.draftKey(input.draft.artifactId, input.draft.tabId ?? MAIN_TAB_ID), input.draft);
-          if (input.blocks !== undefined && input.blocks.length > 0) {
-            const tabId = input.operation.tabId ?? MAIN_TAB_ID;
-            const touched = new Set(input.blocks.map((block) => block.blockId));
-            for (const [key, row] of world.blockRows.entries()) {
-              if (
-                row.artifactId === input.operation.artifactId &&
-                (row.tabId ?? MAIN_TAB_ID) === tabId &&
-                touched.has(row.blockId)
-              )
-                world.blockRows.delete(key);
-            }
-            for (const row of input.blocks)
-              world.blockRows.set(world.blockKey(row.artifactId, row.tabId ?? tabId, row.blockId), row);
-          }
           return { committed: true };
         });
       },
@@ -275,8 +235,6 @@ export class MemoryDocumentWorld {
         world.revisions.push(...revisions);
         for (const key of world.drafts.keys())
           if (key.startsWith(`${input.artifactId}\u0000`)) world.drafts.delete(key);
-        for (const [key, row] of world.blockRows.entries())
-          if (row.artifactId === input.artifactId) world.blockRows.delete(key);
         const operations = world.operations.filter((row) => row.artifactId !== input.artifactId);
         world.operations.length = 0;
         world.operations.push(...operations);
@@ -292,6 +250,7 @@ export class MemoryGenerationStore implements GenerationStore {
   readonly batches = new Map<string, GenerationBatchRecord>();
   failCreateSession: Error | null = null;
   failMutateSession: Error | null = null;
+  failRecordBatch: Error | null = null;
   mutateCalls = 0;
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -373,6 +332,13 @@ export class MemoryGenerationStore implements GenerationStore {
       keyRow.completedAt = input.request.now;
       return { outcome: "written", session: structuredClone(input.session) };
     });
+  }
+
+  async readSessionByArtifact(input: { artifactId: string; tabId: string }): Promise<GenerationSessionRecord | null> {
+    const row = [...this.sessions.values()].find(
+      (session) => session.artifactId === input.artifactId && session.tabId === input.tabId,
+    );
+    return row === undefined ? null : structuredClone(row);
   }
 
   async readSession(input: {
@@ -480,7 +446,7 @@ export class MemoryGenerationStore implements GenerationStore {
     sessionId: string;
     artifactId: string;
     tabId: string;
-    kind: "markdown" | "canvas";
+    kind: "doc" | "canvas";
     key: string;
     payloadDigest: string;
     result?: unknown;
@@ -531,6 +497,11 @@ export class MemoryGenerationStore implements GenerationStore {
     now: Date;
   }): Promise<boolean> {
     return this.serial(async () => {
+      if (this.failRecordBatch !== null) {
+        const failure = this.failRecordBatch;
+        this.failRecordBatch = null;
+        throw failure;
+      }
       const batchId = this.batchKey(input.sessionId, input.key);
       const row = this.batches.get(batchId);
       if (row === undefined || row.status !== "pending") return false;
@@ -570,10 +541,15 @@ export class MemoryAnnouncementStore implements EditAnnouncementStore {
     if (row === undefined || row.ownerId !== input.ownerId) return null;
     return structuredClone(row);
   }
-  async clear(input: EditAnnouncementLookup): Promise<void> {
+  async clear(input: EditAnnouncementClearInput): Promise<void> {
     const key = this.keyOf(input);
     const row = this.rows.get(key);
-    if (row !== undefined && row.ownerId === input.ownerId) this.rows.delete(key);
+    if (
+      row !== undefined &&
+      row.ownerId === input.ownerId &&
+      (input.announcementId === undefined || row.announcementId === input.announcementId)
+    )
+      this.rows.delete(key);
   }
 }
 
@@ -584,11 +560,65 @@ export const createWorld = () => {
   const documents = new MemoryDocumentWorld(artifactStore, () => clock);
   const store = new MemoryGenerationStore();
   const announcements = new MemoryAnnouncementStore();
+  const doc = {
+    createArtifact: async (input: {
+      ownerId: string;
+      artifactId: string;
+      title: string;
+      state: Parameters<typeof canonicalDocBytes>[0];
+      tabId: string;
+      now: Date;
+    }) => {
+      const bytes = canonicalDocBytes(input.state);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const storageKey = `artifacts/${randomUUID()}`;
+      const stored = await artifactStore.putRevisionAtKey(storageKey, bytes, sha256);
+      if (!stored.ok) return { ok: false as const, kind: stored.kind, reason: stored.reason };
+      const revisionId = randomUUID();
+      documents.artifacts.set(input.artifactId, {
+        id: input.artifactId,
+        ownerId: input.ownerId,
+        title: input.title,
+        kind: "doc",
+        publishedSeq: 0,
+        currentRevisionId: revisionId,
+        latestSnapshot: { storageKey, sha256, formatVersion: DOCUMENT_FORMAT_VERSION, createdAt: input.now },
+      });
+      documents.revisions.push({
+        id: revisionId,
+        revision: 1,
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        formatVersion: DOCUMENT_FORMAT_VERSION,
+        seqFrom: 0,
+        seqTo: 0,
+        sizeBytes: bytes.length,
+        sha256,
+        storageKey,
+        blockIndex: null,
+        createdAt: input.now,
+      });
+      documents.drafts.set(documents.draftKey(input.artifactId, input.tabId), {
+        artifactId: input.artifactId,
+        tabId: input.tabId,
+        seq: 0,
+        formatVersion: DOCUMENT_FORMAT_VERSION,
+        state: input.state,
+        updatedByUserId: null,
+        updatedAt: input.now,
+      });
+      return {
+        ok: true as const,
+        value: { revisionId, revisionNumber: 1, storageKey, sizeBytes: bytes.length },
+      };
+    },
+  };
   const ports: GenerationPorts = {
     store,
     documents: documents.documentStore(),
     artifactStore,
     artifacts: documents.artifactPort(),
+    doc,
     announcements,
     now: () => clock,
     newId: () => randomUUID(),

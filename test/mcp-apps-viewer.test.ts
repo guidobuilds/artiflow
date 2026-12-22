@@ -18,7 +18,6 @@ import {
   VIEWER_DOCUMENT_CSP,
   viewerImageOrigin,
 } from "@artiflow/mcp-apps/viewer";
-import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/views/markdown.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import { plainScriptBodies, scriptTags } from "./helpers/html-scan.ts";
 
@@ -102,7 +101,7 @@ test("resources/read serves the viewer as an mcp-app HTML document", async () =>
   assert.ok((meta?.csp?.frameDomains ?? []).length > 0, "nested artifact iframes need an explicit frame domain");
 });
 
-test("only the seventeen read tools declare readOnlyHint", async () => {
+test("only the fifteen read tools declare readOnlyHint", async () => {
   const { tools } = await connect();
   const readOnly = tools
     .filter((tool) => (tool as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true)
@@ -111,14 +110,12 @@ test("only the seventeen read tools declare readOnlyHint", async () => {
   assert.deepEqual(readOnly, [
     "artifact_generation_get",
     "artifact_get",
-    "artifact_get_markdown",
     "artifact_get_scene",
     "artifact_list_comments",
+    "artifact_list_notifications",
     "artifact_resolve_link",
-    "document_diff",
     "document_export",
-    "document_outline",
-    "document_query",
+    "document_history",
     "document_read",
     "document_suggestions",
     "document_tabs",
@@ -128,11 +125,19 @@ test("only the seventeen read tools declare readOnlyHint", async () => {
     "scene_system",
   ]);
   const others = tools.filter((tool) => !readOnly.includes(tool.name)).map((tool) => tool.name);
-  assert.equal(others.length, 24, "the registry holds forty-one tools: seventeen reads and twenty-four writers");
-  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-four");
-  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-four");
-  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-four");
-  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-four");
+  assert.equal(others.length, 25, "the registry holds forty tools: fifteen reads and twenty-five writers");
+  assert.ok(others.includes("asset_upload"), "the asset upload writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("scene_apply"), "scene_apply writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_suggest"), "a proposal writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_decide"), "a decision writes, so it is one of the twenty-seven");
+  assert.ok(others.includes("document_apply"), "the Docs apply writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_suggest"), "a Docs suggestion writes, so it is one of the twenty-nine");
+  assert.ok(others.includes("document_decide"), "a Docs decision writes, so it is one of the twenty-nine");
+  assert.ok(
+    others.includes("document_version_create"),
+    "saving a named Docs version writes, so it is one of the twenty-seven",
+  );
+  assert.ok(others.includes("document_restore"), "restoring a Docs version writes, so it is one of the twenty-seven");
   assert.ok(others.includes("document_tab_delete"), "deleting a tab writes, so it is one of the twenty-four");
   assert.ok(others.includes("artifact_generation_start"), "starting a session writes, so it is one of the twenty-four");
   assert.ok(
@@ -766,9 +771,27 @@ const base64 = (value: string): string => Buffer.from(value, "utf8").toString("b
 
 const digest = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
+const docBytes = (text: string): Uint8Array => {
+  const nodeId = (index: number): string => `n_${index.toString(16).padStart(32, "0")}`;
+  return new TextEncoder().encode(
+    JSON.stringify({
+      formatVersion: 2,
+      kind: "doc",
+      doc: {
+        type: "doc",
+        attrs: { schemaVersion: 1 },
+        content: [
+          { type: "heading", attrs: { nodeId: nodeId(1), level: 1 }, content: [{ type: "text", text }] },
+          { type: "paragraph", attrs: { nodeId: nodeId(2) }, content: [{ type: "text", text: "Body" }] },
+        ],
+      },
+    }),
+  );
+};
+
 test("artifact_get returns the artifact kind so the viewer routes instead of guessing", async () => {
-  for (const kind of ["markdown", "html"]) {
-    const bytes = new TextEncoder().encode(kind === "markdown" ? "# Notes\n" : "<p>page</p>");
+  for (const kind of ["doc", "html"]) {
+    const bytes = kind === "doc" ? docBytes("Notes") : new TextEncoder().encode("<p>page</p>");
     const called: string[] = [];
     const backend = {
       ...createMcpBackend(noopDatabase as never, noopStorage as never),
@@ -803,51 +826,31 @@ test("artifact_get returns the artifact kind so the viewer routes instead of gue
       kind,
       sha256: digest(bytes),
       sizeBytes: bytes.length,
-      contentBase64: base64(kind === "markdown" ? "# Notes\n" : "<p>page</p>"),
+      contentBase64: Buffer.from(bytes).toString("base64"),
     };
-    const documentHtml =
-      kind === "markdown"
-        ? markdownViewerPage(renderMarkdownFragment("# Notes\n"), "none", {
-            plan: { kind: "none" },
-            revisionNumber: 1,
-            sha256: digest(bytes),
-          }).html
-        : undefined;
-    assert.deepEqual(
-      payload,
-      kind === "markdown"
-        ? {
-            ...envelope,
-            title: "Notes artifact",
-            revisionNumber: 1,
-            documentHtml,
-            provenance: { external: ["contentBase64", "documentHtml"] },
-            versionState: {
-              content: "published",
-              draftSeq: 1,
-              publishedSeq: 1,
-              revisionId: "rev-1",
-              unpublished: false,
-            },
-          }
-        : envelope,
-      kind === "markdown"
-        ? "a kind with a draft reports which version the bytes come from and renders the document"
-        : "a kind with no draft keeps the legacy envelope byte for byte",
-    );
-    if (kind === "markdown") {
-      const rendered = String((payload as Record<string, unknown>).documentHtml);
-      assert.ok(rendered.includes("<h1>Notes</h1>"), "documentHtml renders the same bytes the envelope carries");
-      assert.equal(rendered.includes("<header"), false, "the formatted document carries no bar");
-      assert.equal(rendered.includes('id="viewer-comments"'), false, "and mounts no comments");
-      assert.equal(rendered.includes("const refresh = {"), false, "and no refresh script");
+    if (kind === "doc") {
+      assert.equal(payload.title, "Notes artifact");
+      assert.equal(payload.revisionNumber, 1);
+      assert.equal(typeof payload.documentHtml, "string", "a Doc gets the rendered reading document");
+      assert.ok(String(payload.documentHtml).includes("Notes"), "documentHtml renders the stored structured tree");
+      assert.deepEqual(payload.provenance, { external: ["contentBase64", "documentHtml"] });
+      assert.deepEqual(payload.versionState, {
+        content: "published",
+        draftSeq: 1,
+        publishedSeq: 1,
+        revisionId: "rev-1",
+        unpublished: false,
+      });
+      assert.equal(payload.contentBase64, envelope.contentBase64);
+    } else {
+      assert.deepEqual(payload, envelope, "a kind with no draft keeps the legacy envelope byte for byte");
+      assert.equal(result.structuredContent, undefined, "and no structured copy of the bytes");
     }
-    if (kind === "html") assert.equal(result.structuredContent, undefined, "and no structured copy of the bytes");
   }
 });
 
 test("artifact_get reports the published revision the viewer serves even when the draft moved on", async () => {
-  const bytes = new TextEncoder().encode("# Notes\n");
+  const bytes = docBytes("Notes");
   const backend = {
     ...createMcpBackend(noopDatabase as never, noopStorage as never),
     selectReadRevision: async () => ({
@@ -857,7 +860,7 @@ test("artifact_get reports the published revision the viewer serves even when th
       sha256: digest(bytes),
       sizeBytes: bytes.length,
       deletedAt: null,
-      kind: "markdown",
+      kind: "doc",
     }),
     getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
     documentVersion: async () => ({ ok: true, value: { draftSeq: 4, publishedSeq: 1, revisionId: "rev-1" } }),
@@ -871,7 +874,7 @@ test("artifact_get reports the published revision the viewer serves even when th
   );
 });
 
-test("a markdown artifact stays inert text when its body carries a script tag", async () => {
+test("a Doc payload without server-rendered HTML stays inert text when its body carries a script tag", async () => {
   const body = "# Notes\n\n<script>alert(1)</script>";
   const viewer = openViewer(await viewerHtml());
   await viewer.deliver({
@@ -880,7 +883,7 @@ test("a markdown artifact stays inert text when its body carries a script tag", 
     sha256: digest(new TextEncoder().encode(body)),
     sizeBytes: body.length,
     contentBase64: base64(body),
-    kind: "markdown",
+    kind: "doc",
   });
   assert.equal(viewer.text.hidden, false, "markdown bodies render as inert text");
   assert.equal(viewer.text.textContent, body, "the script tag is shown as characters, never parsed");
@@ -1173,7 +1176,7 @@ test("a markdown payload with documentHtml renders the formatted document in the
     sha256: digest(new TextEncoder().encode("# Notes\n")),
     sizeBytes: 8,
     contentBase64: base64("# Notes\n"),
-    kind: "markdown",
+    kind: "doc",
     documentHtml: document,
   });
   assert.equal(viewer.frame.hidden, false, "a formatted document reaches the frame");
@@ -1199,7 +1202,7 @@ test("a markdown payload without documentHtml stays inert text", async () => {
     sha256: digest(new TextEncoder().encode(body)),
     sizeBytes: body.length,
     contentBase64: base64(body),
-    kind: "markdown",
+    kind: "doc",
   });
   assert.equal(viewer.frame.hidden, true, "no document means no frame");
   assert.deepEqual(viewer.blobs, [], "no blob document is created");

@@ -1,3 +1,13 @@
-export const DOCUMENT_FORMAT_VERSION = 1;
+export const DOCUMENT_FORMAT_VERSION = 2;
 export const DOCUMENT_AUTHOR_KINDS = ["person", "agent"] as const;
 export const DOCUMENT_SUGGESTION_STATUSES = ["open", "accepted", "rejected", "withdrawn"] as const;
+export const DOCUMENT_SURFACES = ["web", "mcp", "plugin", "api"] as const;
+export const DOCUMENT_REQUEST_KEY_MAX_CHARS = 200;
+export const DOCUMENT_CONTEXT_MAX_CHARS = 200;
+export const DOCUMENT_VERSION_NAME_MAX_CHARS = 120;
+export const DOCUMENT_VERSION_KINDS = ["automatic", "named"] as const;
+export const DOCUMENT_VERSION_ACTIONS = ["edit", "restore", "named"] as const;
+export const DOCUMENT_PROTECTION_ACTIONS = ["protect", "unprotect"] as const;
+export const DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT = 100;
+export const DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN = 1;
+export const DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX = 5000;

@@ -1,0 +1,353 @@
+{
+  "schemaVersion": 1,
+  "artifactId": "7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c",
+  "tabs": {
+    "sharedBlockId": "b_5a412f0c",
+    "tabs": [
+      {
+        "tabId": "main",
+        "name": "Principal",
+        "markdown": "# Principal\n\nBloque compartido con el mismo identificador.\n",
+        "blocks": [
+          {
+            "blockId": "b_5a412f0c",
+            "line": 3,
+            "endLine": 3,
+            "hash": "60575702967db4de",
+            "content": "Bloque compartido con el mismo identificador."
+          }
+        ],
+        "anchors": [
+          {
+            "commentId": "c-main-1",
+            "tabId": null,
+            "anchor": {
+              "kind": "block",
+              "blockId": "b_5a412f0c",
+              "offset": 0,
+              "quotedText": "Bloque compartido"
+            }
+          }
+        ],
+        "comments": [
+          {
+            "id": "c-main-1",
+            "tabId": null,
+            "body": "Comentario sintético en la pestaña principal.",
+            "parentId": null
+          }
+        ]
+      },
+      {
+        "tabId": "notas",
+        "name": "Notas",
+        "markdown": "# Notas\n\nBloque compartido con el mismo identificador.\n",
+        "blocks": [
+          {
+            "blockId": "b_5a412f0c",
+            "line": 3,
+            "endLine": 3,
+            "hash": "60575702967db4de",
+            "content": "Bloque compartido con el mismo identificador."
+          }
+        ],
+        "anchors": [
+          {
+            "commentId": "c-notas-1",
+            "tabId": "notas",
+            "anchor": {
+              "kind": "block",
+              "blockId": "b_5a412f0c",
+              "offset": 0,
+              "quotedText": "Bloque compartido"
+            }
+          }
+        ],
+        "comments": [
+          {
+            "id": "c-notas-1",
+            "tabId": "notas",
+            "body": "Comentario sintético en la pestaña de notas.",
+            "parentId": null
+          }
+        ]
+      }
+    ]
+  },
+  "offlineIds": {
+    "valid": [
+      "n_0123456789abcdef0123456789abcdef",
+      "n_fedcba9876543210fedcba9876543210",
+      "n_00112233445566778899aabbccddeeff"
+    ],
+    "duplicate": "n_0123456789abcdef0123456789abcdef",
+    "malformed": [
+      "b_1a2b3c4d",
+      "n_short",
+      "N_0123456789abcdef0123456789abcdef",
+      "n_0123456789abcdef0123456789abcdeg"
+    ],
+    "expectedRefusal": {
+      "code": "doc_invalid",
+      "cause": "duplicate_node_id",
+      "nodeId": "n_0123456789abcdef0123456789abcdef",
+      "tabId": "notas",
+      "pointer": "/content/1/content/0/attrs/nodeId",
+      "atomic": true
+    }
+  },
+  "oppositeMoves": {
+    "sourceTabId": "main",
+    "targetTabId": "notas",
+    "sourceBaseSeq": 3,
+    "targetBaseSeq": 5,
+    "moves": [
+      {
+        "id": "move-main-to-notas",
+        "from": "main",
+        "to": "notas",
+        "nodeIds": [
+          "n_0123456789abcdef0123456789abcdef"
+        ],
+        "baseSeq": {
+          "main": 3,
+          "notas": 5
+        },
+        "idempotencyKey": "doc2:7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c:main:3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "id": "move-notas-to-main",
+        "from": "notas",
+        "to": "main",
+        "nodeIds": [
+          "n_fedcba9876543210fedcba9876543210"
+        ],
+        "baseSeq": {
+          "main": 3,
+          "notas": 5
+        },
+        "idempotencyKey": "doc2:7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c:notas:5:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "expected": {
+      "lockOrder": "deterministic-by-tabId",
+      "winner": 1,
+      "loser": {
+        "code": "concurrent_edit",
+        "hasCurrentSourceSeq": true,
+        "hasCurrentTargetSeq": true,
+        "writes": 0
+      },
+      "deadlock": false
+    }
+  },
+  "conversionBoundary": {
+    "tabId": "main",
+    "boundarySeq": 4,
+    "snapshots": [
+      {
+        "revisionId": "11111111-1111-4111-8111-111111111111",
+        "seqFrom": 1,
+        "seqTo": 3,
+        "formatVersion": 1,
+        "text": "# Documento v1\n\nTexto previo a la frontera.\n"
+      },
+      {
+        "revisionId": "22222222-2222-4222-8222-222222222222",
+        "seqFrom": 4,
+        "seqTo": 4,
+        "formatVersion": 2,
+        "schemaVersion": 1,
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 1,
+                "nodeId": "n_0123456789abcdef0123456789abcdef"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Documento v2"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "nodeId": "n_fedcba9876543210fedcba9876543210"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Frontera de versión."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "operations": [
+      {
+        "seq": 1,
+        "opFormat": "v1",
+        "ops": [
+          {
+            "op": "replace_document",
+            "text": "# Documento v1\n\nTexto previo a la frontera.\n"
+          }
+        ]
+      },
+      {
+        "seq": 5,
+        "opFormat": "doc-v2",
+        "schemaVersion": 1,
+        "ops": [
+          {
+            "op": "insert_blocks",
+            "afterNodeId": "n_fedcba9876543210fedcba9876543210",
+            "markdown": "Párrafo posterior a la conversión."
+          }
+        ]
+      }
+    ],
+    "expectedTextAt": {
+      "3": "# Documento v1\n\nTexto previo a la frontera.",
+      "4": "Documento v2\n\nFrontera de versión.",
+      "5": "Documento v2\n\nFrontera de versión.\n\nPárrafo posterior a la conversión."
+    },
+    "restoreChecks": [
+      {
+        "revisionId": "11111111-1111-4111-8111-111111111111",
+        "side": "before-boundary",
+        "formatVersion": 1,
+        "v1BytesUnchanged": true
+      },
+      {
+        "revisionId": "22222222-2222-4222-8222-222222222222",
+        "side": "after-boundary",
+        "formatVersion": 2,
+        "v1BytesUnchanged": true
+      }
+    ]
+  },
+  "docDraftExport": {
+    "tabId": "main",
+    "formatVersion": 2,
+    "schemaVersion": 1,
+    "sourceSeq": 4,
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 1,
+            "nodeId": "n_0123456789abcdef0123456789abcdef"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Documento v2"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "nodeId": "n_fedcba9876543210fedcba9876543210"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Frontera de versión."
+            }
+          ]
+        }
+      ]
+    },
+    "expectedMarkdown": "Documento v2\n\nFrontera de versión.\n",
+    "allowedFormats": [
+      "markdown",
+      "text",
+      "html",
+      "docx",
+      "pdf"
+    ],
+    "lossyFormats": [
+      "markdown",
+      "text"
+    ]
+  },
+  "unsupportedVersion": {
+    "tabId": "main",
+    "formatVersion": 3,
+    "schemaVersion": 1,
+    "expectedRefusal": {
+      "code": "unsupported_document_version",
+      "formatVersion": 3,
+      "atomic": true,
+      "writes": 0
+    }
+  },
+  "assetLeak": {
+    "publicToken": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+    "allowedTabs": [
+      "main"
+    ],
+    "leakedAsset": {
+      "sha256": "19276070b47833042dd53949c5f6dcdb847420532de07a65d93f758f8ea0382e",
+      "contentType": "image/png",
+      "referencedBy": {
+        "tabId": "notas",
+        "scope": "draft"
+      },
+      "expectedPublicStatus": 404
+    },
+    "allowedAsset": {
+      "sha256": "8f96188c823edbec77f0cc0be62aab4fc773132271c5a1dde5c9fcebfd3da874",
+      "contentType": "image/png",
+      "referencedBy": {
+        "tabId": "main",
+        "scope": "published"
+      },
+      "expectedPublicStatus": 200
+    }
+  },
+  "concurrency": {
+    "tabId": "main",
+    "baseSeq": 7,
+    "baseText": "# Base concurrente\n\nTexto inicial.\n",
+    "mcpWrite": {
+      "authorKind": "agent",
+      "authorId": "7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c",
+      "ops": [
+        {
+          "op": "append_blocks",
+          "text": "Escritura MCP"
+        }
+      ],
+      "idempotencyKey": "doc2:7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c:main:7:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "expectedSeq": 8
+    },
+    "yjsFlush": {
+      "authorKind": "person",
+      "authorId": "7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c",
+      "text": "# Base concurrente\n\nTexto inicial.\n\nEdición Yjs\n",
+      "idempotencyKey": "doc2-collab:7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c:main:7:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "expectedOutcome": "one-writer-wins-with-concurrent-edit-and-reconciliation"
+    },
+    "restartBetweenCommitAndAck": {
+      "idempotencyKey": "doc2-collab:7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c:main:7:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "expectedReplayed": true,
+      "duplicateSeq": false
+    },
+    "sameKeyDifferentPayload": {
+      "idempotencyKey": "doc2:7a3f5b90-1c2d-4e3f-8a9b-0d1e2f3a4b5c:main:7:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "expectedRefusal": "request_payload_mismatch"
+    }
+  }
+}

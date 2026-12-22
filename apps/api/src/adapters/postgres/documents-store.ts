@@ -1,79 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import { and, desc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
-import type { IndexedBlockKind } from "@artiflow/domain/document-blocks";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
+import { and, desc, eq, gt, lte, sql } from "drizzle-orm";
 
-import { blockAnchorUpgradesOf } from "../../domain/comments/block-anchors.ts";
 import {
   MAIN_TAB_ID,
-  type BlockMeta,
   type DocumentAuthorKind,
   type DocumentStore,
-  type ListedSuggestion,
-  type SuggestionOpRecord,
-  type SuggestionRecord,
-  type SuggestionStatus,
+  type OperationRecord,
 } from "../../domain/documents/service.ts";
-import { anchoredComments, setCommentAnchor } from "./comments-repo.ts";
 import {
   artifacts,
   artifactRevisions,
-  documentBlocks as documentBlockRows,
   documentDrafts,
   documentOperations,
-  documentSuggestionOps as documentSuggestionRows,
-  documentSuggestions,
+  documentTabTrash,
   documentTabs,
 } from "./db/artifact-schema.ts";
 import type { AppDb, Database } from "./db/client.ts";
 
 export function drizzleDocumentStore(database: Database): DocumentStore {
   const db: AppDb = database.db;
-  const withSuggestionOps = async (rows: readonly SuggestionRecord[]): Promise<ListedSuggestion[]> => {
-    if (rows.length === 0) return [];
-    const ops = await db
-      .select({
-        suggestionId: documentSuggestionRows.suggestionId,
-        opIndex: documentSuggestionRows.opIndex,
-        blockId: documentSuggestionRows.blockId,
-        ifHash: documentSuggestionRows.ifHash,
-        op: documentSuggestionRows.op,
-      })
-      .from(documentSuggestionRows)
-      .where(
-        inArray(
-          documentSuggestionRows.suggestionId,
-          rows.map((row) => row.id),
-        ),
-      )
-      .orderBy(documentSuggestionRows.suggestionId, documentSuggestionRows.opIndex);
-    const grouped = new Map<string, SuggestionOpRecord[]>();
-    for (const row of ops) {
-      const list = grouped.get(row.suggestionId) ?? [];
-      list.push({ ...row, op: row.op as DocumentOperation });
-      grouped.set(row.suggestionId, list);
-    }
-    return rows.map((row) => ({ ...row, ops: grouped.get(row.id) ?? [] }));
-  };
-  const suggestionRowOf = (row: {
-    id: string;
-    artifactId: string;
-    tabId?: string;
-    baseSeq: number;
-    baseRev: number;
-    authorKind: string;
-    authorId: string;
-    status: string;
-    asOf: string;
-    createdAt: Date;
-    decidedAt: Date | null;
-    decidedBy: string | null;
-  }): SuggestionRecord => ({
-    ...row,
-    authorKind: row.authorKind as DocumentAuthorKind,
-    status: row.status as SuggestionStatus,
-  });
   return {
     async readArtifact(artifactId) {
       const rows = await db
@@ -171,21 +117,59 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
     deleteTab: ({ artifactId, tabId }) =>
       db.transaction(async (tx) => {
         const tabRows = await tx
-          .select({ tabId: documentTabs.tabId })
+          .select({
+            tabId: documentTabs.tabId,
+            name: documentTabs.name,
+            position: documentTabs.position,
+          })
           .from(documentTabs)
           .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)))
           .for("update");
         if (tabRows.length === 0) return { deleted: false, storageKeys: [] };
+        const draftRows = await tx
+          .select({
+            seq: documentDrafts.seq,
+            formatVersion: documentDrafts.formatVersion,
+            state: documentDrafts.state,
+            anchors: documentDrafts.anchors,
+            anchorMap: documentDrafts.anchorMap,
+            protectedNodes: documentDrafts.protectedNodes,
+          })
+          .from(documentDrafts)
+          .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
+          .limit(1);
+        const tabRow = tabRows[0]!;
+        const draftRow = draftRows[0];
+        await tx.insert(documentTabTrash).values({
+          artifactId,
+          tabId: tabRow.tabId,
+          name: tabRow.name,
+          position: tabRow.position,
+          formatVersion: draftRow?.formatVersion ?? 2,
+          seq: draftRow?.seq ?? 0,
+          state: draftRow?.state ?? {
+            formatVersion: 2,
+            kind: "doc",
+            doc: {
+              type: "doc",
+              attrs: { schemaVersion: 1 },
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { nodeId: `n_${randomUUID().replaceAll("-", "")}` },
+                  content: [],
+                },
+              ],
+            },
+          },
+          anchors: draftRow?.anchors ?? [],
+          anchorMap: draftRow?.anchorMap ?? {},
+          protectedNodes: draftRow?.protectedNodes ?? [],
+        });
         const revisions = await tx
           .select({ storageKey: artifactRevisions.storageKey })
           .from(artifactRevisions)
           .where(and(eq(artifactRevisions.artifactId, artifactId), eq(artifactRevisions.tabId, tabId)));
-        await tx
-          .delete(documentSuggestions)
-          .where(and(eq(documentSuggestions.artifactId, artifactId), eq(documentSuggestions.tabId, tabId)));
-        await tx
-          .delete(documentBlockRows)
-          .where(and(eq(documentBlockRows.artifactId, artifactId), eq(documentBlockRows.tabId, tabId)));
         await tx
           .delete(documentOperations)
           .where(and(eq(documentOperations.artifactId, artifactId), eq(documentOperations.tabId, tabId)));
@@ -200,6 +184,114 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tabId)));
         return { deleted: true, storageKeys: revisions.map((row) => row.storageKey) };
       }),
+    insertTabWithDraft: async ({ tab, draft }) => {
+      try {
+        return await db.transaction(async (tx) => {
+          const insertedTab = await tx
+            .insert(documentTabs)
+            .values({
+              artifactId: tab.artifactId,
+              tabId: tab.tabId,
+              name: tab.name,
+              position: tab.position,
+              publishedSeq: tab.publishedSeq,
+              currentRevisionId: tab.currentRevisionId,
+            })
+            .onConflictDoNothing({ target: [documentTabs.artifactId, documentTabs.tabId] })
+            .returning({ tabId: documentTabs.tabId });
+          if (insertedTab.length === 0) return { inserted: false };
+          const insertedDraft = await tx
+            .insert(documentDrafts)
+            .values({
+              artifactId: tab.artifactId,
+              tabId: draft.tabId,
+              seq: draft.seq,
+              formatVersion: draft.formatVersion,
+              state: draft.state,
+              anchors: draft.anchors ?? [],
+              anchorMap: draft.anchorMap ?? {},
+              protectedNodes: draft.protectedNodes ?? [],
+              updatedByUserId: null,
+              updatedAt: new Date(),
+            })
+            .onConflictDoNothing({ target: [documentDrafts.artifactId, documentDrafts.tabId] })
+            .returning({ tabId: documentDrafts.tabId });
+          if (insertedDraft.length === 0) throw new Error("draft_conflict");
+          return { inserted: true };
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "draft_conflict") return { inserted: false };
+        throw error;
+      }
+    },
+    listTabTrash: async (artifactId) => {
+      const rows = await db
+        .select({
+          id: documentTabTrash.id,
+          artifactId: documentTabTrash.artifactId,
+          tabId: documentTabTrash.tabId,
+          name: documentTabTrash.name,
+          position: documentTabTrash.position,
+          formatVersion: documentTabTrash.formatVersion,
+          seq: documentTabTrash.seq,
+          deletedAt: documentTabTrash.deletedAt,
+        })
+        .from(documentTabTrash)
+        .where(eq(documentTabTrash.artifactId, artifactId))
+        .orderBy(desc(documentTabTrash.deletedAt), desc(documentTabTrash.id))
+        .limit(20);
+      return rows;
+    },
+    restoreTabFromTrash: async ({ artifactId, trashId, tab }) => {
+      try {
+        return await db.transaction(async (tx) => {
+          const rows = await tx
+            .select()
+            .from(documentTabTrash)
+            .where(and(eq(documentTabTrash.id, trashId), eq(documentTabTrash.artifactId, artifactId)))
+            .limit(1);
+          const trash = rows[0];
+          if (trash === undefined) return { restored: false, reason: "trash_missing" as const };
+          const existing = await tx
+            .select({ tabId: documentTabs.tabId })
+            .from(documentTabs)
+            .where(and(eq(documentTabs.artifactId, artifactId), eq(documentTabs.tabId, tab.tabId)))
+            .for("update");
+          if (existing.length > 0) return { restored: false, reason: "tab_exists" as const };
+          await tx.insert(documentTabs).values({
+            artifactId: tab.artifactId,
+            tabId: tab.tabId,
+            name: tab.name,
+            position: tab.position,
+            publishedSeq: 0,
+            currentRevisionId: null,
+          });
+          const insertedDraft = await tx
+            .insert(documentDrafts)
+            .values({
+              artifactId,
+              tabId: tab.tabId,
+              seq: 0,
+              formatVersion: trash.formatVersion,
+              state: trash.state,
+              anchors: trash.anchors,
+              anchorMap: trash.anchorMap,
+              protectedNodes: trash.protectedNodes,
+              updatedByUserId: null,
+              updatedAt: new Date(),
+            })
+            .onConflictDoNothing({ target: [documentDrafts.artifactId, documentDrafts.tabId] })
+            .returning({ tabId: documentDrafts.tabId });
+          if (insertedDraft.length === 0) throw new Error("draft_conflict");
+          await tx.delete(documentTabTrash).where(eq(documentTabTrash.id, trashId));
+          return { restored: true as const };
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message === "draft_conflict")
+          return { restored: false, reason: "tab_exists" as const };
+        throw error;
+      }
+    },
     async readDraft(artifactId, tabId) {
       const rows = await db
         .select({
@@ -208,13 +300,22 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
           seq: documentDrafts.seq,
           formatVersion: documentDrafts.formatVersion,
           state: documentDrafts.state,
+          protectedNodes: documentDrafts.protectedNodes,
           updatedByUserId: documentDrafts.updatedByUserId,
           updatedAt: documentDrafts.updatedAt,
         })
         .from(documentDrafts)
         .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId ?? MAIN_TAB_ID)))
         .limit(1);
-      return rows[0] ?? null;
+      const row = rows[0];
+      return row === undefined
+        ? null
+        : {
+            ...row,
+            protectedNodes: Array.isArray(row.protectedNodes)
+              ? row.protectedNodes.filter((value): value is string => typeof value === "string")
+              : [],
+          };
     },
     async insertDraftIfAbsent(record) {
       const tabId = record.tabId ?? MAIN_TAB_ID;
@@ -255,78 +356,6 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         .limit(1);
       return existing[0] ?? record;
     },
-    async readBlocks(artifactId, tabId) {
-      const rows = await db
-        .select({
-          tabId: documentBlockRows.tabId,
-          blockId: documentBlockRows.blockId,
-          kind: documentBlockRows.kind,
-          ordinal: documentBlockRows.ordinal,
-          line: documentBlockRows.line,
-          endLine: documentBlockRows.endLine,
-          hash: documentBlockRows.hash,
-          seq: documentBlockRows.seq,
-          rev: documentBlockRows.rev,
-          meta: documentBlockRows.meta,
-          deletedAt: documentBlockRows.deletedAt,
-        })
-        .from(documentBlockRows)
-        .where(and(eq(documentBlockRows.artifactId, artifactId), eq(documentBlockRows.tabId, tabId ?? MAIN_TAB_ID)))
-        .orderBy(documentBlockRows.ordinal, documentBlockRows.blockId);
-      return rows.map((row) => ({
-        artifactId,
-        ...row,
-        kind: row.kind as IndexedBlockKind,
-        meta: (row.meta ?? null) as BlockMeta | null,
-      }));
-    },
-    insertBlocks: ({ artifactId, tabId = MAIN_TAB_ID, blocks, expectedSeq }) =>
-      db.transaction(async (tx) => {
-        const locked = await tx
-          .select({ id: artifacts.id })
-          .from(artifacts)
-          .where(eq(artifacts.id, artifactId))
-          .for("update");
-        if (locked.length === 0) return { inserted: false };
-        const draftRows = await tx
-          .select({ seq: documentDrafts.seq })
-          .from(documentDrafts)
-          .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, tabId)))
-          .limit(1);
-        if (draftRows[0]?.seq !== expectedSeq) return { inserted: false };
-        const live = await tx
-          .select({ blockId: documentBlockRows.blockId })
-          .from(documentBlockRows)
-          .where(
-            and(
-              eq(documentBlockRows.artifactId, artifactId),
-              eq(documentBlockRows.tabId, tabId),
-              isNull(documentBlockRows.deletedAt),
-            ),
-          )
-          .limit(1);
-        if (live.length > 0) return { inserted: false };
-        await tx
-          .insert(documentBlockRows)
-          .values(
-            blocks.map((block) => ({
-              artifactId: block.artifactId,
-              tabId: block.tabId ?? tabId,
-              blockId: block.blockId,
-              kind: block.kind,
-              ordinal: block.ordinal,
-              line: block.line,
-              endLine: block.endLine,
-              hash: block.hash,
-              seq: block.seq,
-              rev: block.rev,
-              meta: block.meta ?? null,
-              deletedAt: block.deletedAt,
-            })),
-          )
-          .onConflictDoNothing();
-        return { inserted: true };
-      }),
     async readOperation(artifactId, idempotencyKey) {
       const rows = await db
         .select({
@@ -353,7 +382,7 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         ...row,
         authorKind: row.authorKind as DocumentAuthorKind,
         result: row.result as "applied" | "rejected",
-        ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
+        ops: row.ops as OperationRecord["ops"],
       };
     },
     async readSnapshotAtOrBefore(artifactId, seq, tabId) {
@@ -407,106 +436,10 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
         ...row,
         authorKind: row.authorKind as DocumentAuthorKind,
         result: row.result as "applied" | "rejected",
-        ops: Array.isArray(row.ops) ? (row.ops as DocumentOperation[]) : [],
+        ops: row.ops as OperationRecord["ops"],
       }));
     },
-    async reanchorComments({ artifactId, text, blocks }) {
-      const rows = await anchoredComments(db, artifactId);
-      for (const upgrade of blockAnchorUpgradesOf(text, blocks, rows))
-        await setCommentAnchor(db, upgrade.id, upgrade.anchor);
-    },
-    async readSuggestion(suggestionId) {
-      const rows = await db
-        .select({
-          id: documentSuggestions.id,
-          artifactId: documentSuggestions.artifactId,
-          tabId: documentSuggestions.tabId,
-          baseSeq: documentSuggestions.baseSeq,
-          baseRev: documentSuggestions.baseRev,
-          authorKind: documentSuggestions.authorKind,
-          authorId: documentSuggestions.authorId,
-          status: documentSuggestions.status,
-          asOf: documentSuggestions.asOf,
-          createdAt: documentSuggestions.createdAt,
-          decidedAt: documentSuggestions.decidedAt,
-          decidedBy: documentSuggestions.decidedBy,
-        })
-        .from(documentSuggestions)
-        .where(eq(documentSuggestions.id, suggestionId))
-        .limit(1);
-      const row = rows[0];
-      if (row === undefined) return null;
-      const listed = await withSuggestionOps([suggestionRowOf(row)]);
-      return listed[0] ?? null;
-    },
-    async readSuggestions(artifactId, status, tabId) {
-      const rows = await db
-        .select({
-          id: documentSuggestions.id,
-          artifactId: documentSuggestions.artifactId,
-          tabId: documentSuggestions.tabId,
-          baseSeq: documentSuggestions.baseSeq,
-          baseRev: documentSuggestions.baseRev,
-          authorKind: documentSuggestions.authorKind,
-          authorId: documentSuggestions.authorId,
-          status: documentSuggestions.status,
-          asOf: documentSuggestions.asOf,
-          createdAt: documentSuggestions.createdAt,
-          decidedAt: documentSuggestions.decidedAt,
-          decidedBy: documentSuggestions.decidedBy,
-        })
-        .from(documentSuggestions)
-        .where(
-          and(
-            eq(documentSuggestions.artifactId, artifactId),
-            eq(documentSuggestions.tabId, tabId ?? MAIN_TAB_ID),
-            status === undefined ? undefined : eq(documentSuggestions.status, status),
-          ),
-        )
-        .orderBy(documentSuggestions.createdAt, documentSuggestions.id);
-      return withSuggestionOps(rows.map(suggestionRowOf));
-    },
-    insertSuggestion: ({ suggestion, ops }) =>
-      db.transaction(async (tx) => {
-        const inserted = await tx
-          .insert(documentSuggestions)
-          .values({
-            id: suggestion.id,
-            artifactId: suggestion.artifactId,
-            tabId: suggestion.tabId ?? MAIN_TAB_ID,
-            baseSeq: suggestion.baseSeq,
-            baseRev: suggestion.baseRev,
-            authorKind: suggestion.authorKind,
-            authorId: suggestion.authorId,
-            status: suggestion.status,
-            asOf: suggestion.asOf,
-            createdAt: suggestion.createdAt,
-            decidedAt: suggestion.decidedAt,
-            decidedBy: suggestion.decidedBy,
-          })
-          .onConflictDoNothing()
-          .returning({ id: documentSuggestions.id });
-        if (inserted.length === 0) return { inserted: false };
-        await tx.insert(documentSuggestionRows).values(
-          ops.map((entry) => ({
-            suggestionId: entry.suggestionId,
-            opIndex: entry.opIndex,
-            blockId: entry.blockId,
-            ifHash: entry.ifHash,
-            op: entry.op,
-          })),
-        );
-        return { inserted: true };
-      }),
-    decideSuggestion: async ({ suggestionId, status, decidedBy, decidedAt }) => {
-      const updated = await db
-        .update(documentSuggestions)
-        .set({ status, decidedBy, decidedAt })
-        .where(and(eq(documentSuggestions.id, suggestionId), eq(documentSuggestions.status, "open")))
-        .returning({ id: documentSuggestions.id });
-      return updated.length > 0;
-    },
-    commitOperation: ({ operation, draft, blocks }) =>
+    commitOperation: ({ operation, draft }) =>
       db.transaction(async (tx) => {
         const tabId = operation.tabId ?? MAIN_TAB_ID;
         const inserted = await tx
@@ -538,34 +471,6 @@ export function drizzleDocumentStore(database: Database): DocumentStore {
               updatedAt: draft.updatedAt,
             })
             .where(and(eq(documentDrafts.artifactId, draft.artifactId), eq(documentDrafts.tabId, tabId)));
-        }
-        if (blocks !== undefined && blocks.length > 0) {
-          const touched = blocks.map((block) => block.blockId);
-          await tx
-            .delete(documentBlockRows)
-            .where(
-              and(
-                eq(documentBlockRows.artifactId, operation.artifactId),
-                eq(documentBlockRows.tabId, tabId),
-                inArray(documentBlockRows.blockId, touched),
-              ),
-            );
-          await tx.insert(documentBlockRows).values(
-            blocks.map((block) => ({
-              artifactId: block.artifactId,
-              tabId: block.tabId ?? tabId,
-              blockId: block.blockId,
-              kind: block.kind,
-              ordinal: block.ordinal,
-              line: block.line,
-              endLine: block.endLine,
-              hash: block.hash,
-              seq: block.seq,
-              rev: block.rev,
-              meta: block.meta ?? null,
-              deletedAt: block.deletedAt,
-            })),
-          );
         }
         return { committed: true };
       }),

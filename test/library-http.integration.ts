@@ -9,7 +9,10 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
+import { validateDocState } from "@artiflow/domain/doc";
+
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
 import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
@@ -50,6 +53,71 @@ let a: Owner, b: Owner, hostile: Artifact, doomed: Artifact;
 const usedKeys: string[] = [];
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+const cell = (id: number, text: string) => ({
+  type: "tableCell",
+  attrs: { nodeId: nodeIdOf(id) },
+  content: [{ type: "paragraph", attrs: { nodeId: nodeIdOf(id + 1) }, content: [{ type: "text", text }] }],
+});
+const headerCell = (id: number, text: string) => ({
+  type: "tableHeader",
+  attrs: { nodeId: nodeIdOf(id) },
+  content: [{ type: "paragraph", attrs: { nodeId: nodeIdOf(id + 1) }, content: [{ type: "text", text }] }],
+});
+const docStateValidation = validateDocState({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      { type: "heading", attrs: { nodeId: nodeIdOf(1), level: 1 }, content: [{ type: "text", text: "Notas" }] },
+      {
+        type: "table",
+        attrs: {
+          nodeId: nodeIdOf(2),
+          columns: [
+            { key: "a", label: "a", type: "text", formula: null },
+            { key: "b", label: "b", type: "text", formula: null },
+          ],
+        },
+        content: [
+          { type: "tableRow", attrs: { nodeId: nodeIdOf(3) }, content: [headerCell(4, "a"), headerCell(6, "b")] },
+          { type: "tableRow", attrs: { nodeId: nodeIdOf(8) }, content: [cell(9, "1"), cell(11, "2")] },
+        ],
+      },
+      {
+        type: "paragraph",
+        attrs: { nodeId: nodeIdOf(13) },
+        content: [{ type: "text", text: "<script>alert(1)</script>" }],
+      },
+    ],
+  },
+});
+assert.equal(docStateValidation.ok, true, docStateValidation.ok ? "" : docStateValidation.error.reason);
+if (!docStateValidation.ok) throw new Error("invalid Doc fixture");
+const LIBRARY_DOC_STATE = docStateValidation.value;
+const seedDoc = async (owner: Owner, title: string): Promise<Artifact> => {
+  const created = await createDocArtifact({
+    database,
+    artifactStore: store,
+    ownerId: owner.userId,
+    title,
+    state: LIBRARY_DOC_STATE,
+  });
+  if (!created.ok) throw new Error(`seed refused: ${created.reason}`);
+  const storageKey = await (async () => {
+    const row = await pool.query<{ storageKey: string }>(
+      `select "storageKey" from "artifactRevisions" where "id" = $1`,
+      [created.value.revisionId],
+    );
+    const key = row.rows[0]?.storageKey;
+    assert.ok(typeof key === "string", "the revision row names its own storage key");
+    return key;
+  })();
+  usedKeys.push(storageKey);
+  return { id: created.value.artifactId, revisionId: created.value.revisionId, sha256: created.value.sha256 };
+};
 type Reply = { status: number; text: string; json: Record<string, unknown> | null; headers: Headers };
 const read = async (path: string, init: RequestInit = {}, owner?: Owner): Promise<Reply> => {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -261,44 +329,42 @@ test(
   },
 );
 
-test("a markdown artifact renders formatted and escapes raw HTML", { skip: SKIP, timeout: 60_000 }, async () => {
-  const doc = await seed(
-    a,
-    "# Notas\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>",
-    "Markdown doc",
-    "markdown",
-  );
+test("a structured Doc renders formatted and escapes raw HTML", { skip: SKIP, timeout: 60_000 }, async () => {
+  const doc = await seedDoc(a, "Markdown doc");
   const opened = await read(`/artifact/${doc.id}`, { redirect: "manual" }, a);
   assert.deepEqual(
     [opened.status, opened.headers.get("location")],
     [302, `/edit/${doc.id}`],
-    "a signed-in reader of a markdown artifact lands in the app editor",
+    "a signed-in reader of a Doc lands in the app editor",
   );
   const stripped = await read(`/artifact/${doc.id}?view=page`, { redirect: "manual" }, a);
   assert.deepEqual(
     [stripped.status, stripped.headers.get("location")],
     [302, `/edit/${doc.id}`],
-    "a viewer parameter is no exemption: a signed-in markdown read always opens the editor",
+    "a viewer parameter is no exemption: a signed-in Doc read always opens the editor",
   );
   const embedded = await read(`/artifact/${doc.id}?embed=1`, { redirect: "manual" }, a);
   assert.deepEqual(
     [embedded.status, embedded.headers.get("location")],
     [302, `/edit/${doc.id}?view=read&embed=1`],
-    "a signed-in markdown embed lands in the app reading view",
+    "a signed-in Doc embed lands in the app reading view",
   );
   const token = await createLink(a, doc.id);
   const reply = await read(`/share/${token}`);
   assert.equal(reply.status, 200);
-  assert.equal(/allow-scripts/.test(reply.text), false, "rendered markdown needs no script sandbox");
+  assert.equal(/allow-scripts/.test(reply.text), false, "rendered Docs need no script sandbox");
   assert.equal(reply.text.includes("<iframe"), false, "the document is the page, not a nested frame");
   assert.equal(
     scriptTags(reply.text).some((script) => script.body.includes("alert(1)")),
     false,
     "the raw document script never becomes executable script of the page",
   );
-  assert.ok(reply.text.includes("<h1>Notas</h1>"), "markdown headings are rendered");
+  assert.match(reply.text, /<h1[^>]*>Notas<\/h1>/, "Doc headings are rendered");
+  assert.match(reply.text, /<table[^>]*class="doc-table"/, "Doc tables are rendered");
+  assert.match(reply.text, /<th[^>]*data-column-key="a"[^>]*><p[^>]*>a<\/p><\/th>/);
+  assert.match(reply.text, /<th[^>]*data-column-key="b"[^>]*><p[^>]*>b<\/p><\/th>/);
   assert.ok(reply.text.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "raw HTML in the document is escaped");
-  assert.ok(reply.text.includes("mdpage"), "the markdown viewer stylesheet");
+  assert.ok(reply.text.includes("mdpage"), "the document viewer stylesheet");
   assert.equal(reply.text.includes('href="/"'), false, "the document page carries no back link");
 });
 

@@ -6,7 +6,8 @@ const base = (process.env.ARTIFLOW_URL ?? "").replace(/\/+$/, "");
 const token = process.env.ARTIFLOW_TOKEN ?? "";
 const artifactId = process.env.ARTIFLOW_ARTIFACT ?? "";
 const link = process.env.ARTIFLOW_LINK ?? "";
-const document = process.env.ARTIFLOW_DOCUMENT ?? "";
+const doc = process.env.ARTIFLOW_DOC ?? "";
+const document = process.env.ARTIFLOW_DOCUMENT ?? doc;
 const write = process.env.ARTIFLOW_SMOKE_WRITE === "1";
 
 if (base === "" || token === "") {
@@ -50,21 +51,71 @@ await step("viewer link resolves to artifact, revision, page and artboard", asyn
   };
 });
 
+if (doc !== "") {
+  await step("docs read returns structured outline with version and digest", async () => {
+    const outline = await api.docRead({ artifactId: doc, mode: "outline", includeGuards: true });
+    if (outline.formatVersion !== 2 || typeof outline.digest !== "string")
+      throw new Error("unexpected docs read payload");
+    return { blockCount: outline.blockCount, seq: outline.seq, mode: outline.mode };
+  });
+  await step("docs write persists through the authorized room transport and replays once", async () => {
+    const outline = await api.docRead({ artifactId: doc, mode: "outline" });
+    const baseSeq = typeof outline.seq === "number" ? outline.seq : 0;
+    const blocks = Array.isArray(outline.blocks) ? outline.blocks : [];
+    const target =
+      blocks.find((entry) => typeof entry?.nodeId === "string" && entry.type === "heading") ??
+      blocks.find((entry) => typeof entry?.nodeId === "string");
+    if (!target) throw new Error("the smoke document has no heading or block to edit");
+    const input = {
+      artifactId: doc,
+      baseSeq,
+      idempotencyKey: `smoke-doc-${Date.now()}`,
+      ops: [
+        {
+          op: "set_attrs",
+          node: { nodeId: target.nodeId },
+          attrs: target.type === "heading" ? { level: 2 } : { textAlign: "center" },
+        },
+      ],
+    };
+    const written = await api.docApply(input);
+    if (written.replayed !== false || typeof written.documentDigest !== "string")
+      throw new Error("unexpected docs write payload");
+    const tabs = Array.isArray(written.tabs) ? written.tabs : [];
+    const mainTab = tabs.find((tab) => tab?.tabId === "main");
+    const nextSeq = mainTab?.seq;
+    const tabDigest = mainTab?.digest;
+    if (typeof nextSeq !== "number" || nextSeq <= baseSeq || typeof tabDigest !== "string")
+      throw new Error("docs write did not advance the draft sequence");
+    const reread = await api.docRead({ artifactId: doc, mode: "outline" });
+    if (reread.seq !== nextSeq || reread.digest !== tabDigest) throw new Error("docs write was not persisted");
+    const replayed = await api.docApply(input);
+    if (replayed.replayed !== true) throw new Error("docs replay was not recognised");
+    const afterReplay = await api.docRead({ artifactId: doc, mode: "outline" });
+    if (afterReplay.seq !== nextSeq || afterReplay.digest !== tabDigest)
+      throw new Error("docs replay changed the draft");
+    return { baseSeq, seq: nextSeq, replayed: replayed.replayed, digest: written.documentDigest };
+  });
+}
+
 if (write) {
   const quote = async () => {
     if (document === "") throw new Error("ARTIFLOW_DOCUMENT is required with ARTIFLOW_SMOKE_WRITE=1");
-    const { lines } = await api.getMarkdown({ artifactId: document, from: 1, to: 1 });
-    const first = lines[0] ?? "";
-    if (first.length === 0) throw new Error("the first line of the document is empty, so it cannot be quoted");
+    const outline = await api.docRead({ artifactId: document, mode: "outline" });
+    const blocks = Array.isArray(outline.blocks) ? outline.blocks : [];
+    const first = blocks.find(
+      (block) =>
+        typeof block?.nodeId === "string" && typeof block?.textPreview === "string" && block.textPreview.length > 0,
+    );
+    if (!first) throw new Error("the document has no block with text to quote");
     return {
       artifactId: document,
       anchor: {
-        kind: "text-range",
-        startLine: 1,
-        startCol: 1,
-        endLine: 1,
-        endCol: first.length + 1,
-        quotedText: first,
+        kind: "doc",
+        tabId: "main",
+        nodeId: first.nodeId,
+        targetKind: "block",
+        quotedText: first.textPreview,
       },
     };
   };

@@ -2,9 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq, sql } from "drizzle-orm";
 
+import { rendersScene } from "@artiflow/domain/kinds";
+import { parseDocumentFormatVersion } from "@artiflow/domain/doc-readers";
+
 import {
   artifacts,
   artifactRevisions,
+  documentDrafts,
   MAX_ARTIFACT_BYTES,
   ARTIFACT_KINDS,
   DEFAULT_ARTIFACT_KIND,
@@ -12,7 +16,17 @@ import {
 import type { AppDb, AppTx } from "../adapters/postgres/db/client.ts";
 
 export type CommitErrorKind = "not_found" | "conflict" | "concurrent_commit" | "gone" | "validation" | "error";
-export type CommitFailure = { ok: false; kind: CommitErrorKind; reason: string; currentRevisionId: string | null };
+export type VersionFailureDetail = {
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
+};
+export type CommitFailure = {
+  ok: false;
+  kind: CommitErrorKind;
+  reason: string;
+  currentRevisionId: string | null;
+} & VersionFailureDetail;
 export type CommitResult<T> = { ok: true; value: T } | CommitFailure;
 export type RevisionInput = {
   revision: number;
@@ -30,13 +44,46 @@ export type CurrentState = {
 };
 export type Committed = { revisionId: string; revisionNumber: number; observedSizeBytes: number };
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
+const MAIN_TAB_ID = "main";
 const ok = <T>(value: T): CommitResult<T> => ({ ok: true, value });
-const fail = (kind: CommitErrorKind, reason: string, currentRevisionId: string | null = null): CommitFailure => ({
+const fail = (
+  kind: CommitErrorKind,
+  reason: string,
+  currentRevisionId: string | null = null,
+  detail: VersionFailureDetail = {},
+): CommitFailure => ({
   ok: false,
   kind,
   reason,
   currentRevisionId,
+  ...detail,
 });
+const draftVersionFailure = (
+  draft: { formatVersion: unknown; state: unknown },
+  kind: string,
+  currentRevisionId: string | null,
+): CommitFailure | undefined => {
+  const parsed = parseDocumentFormatVersion(draft.formatVersion);
+  if (!parsed.ok) {
+    const detail: VersionFailureDetail = {};
+    if (parsed.error.formatVersion !== undefined) detail.formatVersion = parsed.error.formatVersion;
+    return fail("validation", "unsupported_document_version", currentRevisionId, detail);
+  }
+  const state = draft.state;
+  const isRecord = typeof state === "object" && state !== null && !Array.isArray(state);
+  if (rendersScene(kind)) {
+    if (isRecord && "scene" in state) return undefined;
+    return fail("validation", "version_mismatch", currentRevisionId, {
+      expectedFormatVersion: parsed.value,
+      actualFormatVersion: 1,
+    });
+  }
+  if (isRecord && (state as { kind?: unknown }).kind === "doc" && "doc" in state) return undefined;
+  return fail("validation", "version_mismatch", currentRevisionId, {
+    expectedFormatVersion: parsed.value,
+    actualFormatVersion: 1,
+  });
+};
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const isSize = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) > 0 && (value as number) <= MAX_ARTIFACT_BYTES;
@@ -174,13 +221,29 @@ export async function setRevisionCas(
   if (invalid) return invalid;
   return inTransaction(db, async (tx) => {
     const owned = await tx
-      .select({ currentRevisionId: artifacts.currentRevisionId, deletedAt: artifacts.deletedAt })
+      .select({
+        currentRevisionId: artifacts.currentRevisionId,
+        deletedAt: artifacts.deletedAt,
+        kind: artifacts.kind,
+      })
       .from(artifacts)
       .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
       .for("update");
     const artifact = owned[0];
     if (!artifact) return fail("not_found", "artifact_not_visible_to_owner");
     if (artifact.deletedAt) return fail("gone", "artifact_deleted");
+    if (!(ARTIFACT_KINDS as readonly string[]).includes(artifact.kind))
+      return fail("validation", "unknown_artifact_kind");
+    const drafts = await tx
+      .select({ formatVersion: documentDrafts.formatVersion, state: documentDrafts.state })
+      .from(documentDrafts)
+      .where(and(eq(documentDrafts.artifactId, artifactId), eq(documentDrafts.tabId, MAIN_TAB_ID)))
+      .for("update");
+    const draft = drafts[0];
+    if (draft !== undefined) {
+      const blocked = draftVersionFailure(draft, artifact.kind, artifact.currentRevisionId);
+      if (blocked !== undefined) return blocked;
+    }
     const revisionId = randomUUID();
     await insertRevision(tx, artifactId, revisionId, next);
     const cas = await tx
@@ -264,11 +327,17 @@ export async function markArtifactDeleted(
   ownerId: string,
 ): Promise<CommitResult<{ deletedAt: Date }>> {
   if (!isId(artifactId) || !isId(ownerId)) return fail("validation", "artifact_and_owner_id_required");
-  const rows = await db
-    .update(artifacts)
-    .set({ deletedAt: sql`coalesce(${artifacts.deletedAt}, now())`, updatedAt: sql`now()` })
-    .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
-    .returning({ deletedAt: artifacts.deletedAt });
-  const row = rows[0];
-  return row?.deletedAt ? ok({ deletedAt: row.deletedAt }) : fail("not_found", "artifact_not_visible_to_owner");
+  try {
+    const rows = await db
+      .update(artifacts)
+      .set({ deletedAt: sql`coalesce(${artifacts.deletedAt}, now())`, updatedAt: sql`now()` })
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.ownerId, ownerId)))
+      .returning({ deletedAt: artifacts.deletedAt });
+    const row = rows[0];
+    return row?.deletedAt ? ok({ deletedAt: row.deletedAt }) : fail("not_found", "artifact_not_visible_to_owner");
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "23514") return fail("validation", "artifact_not_deletable");
+    return fail("error", "artifact_delete_failed");
+  }
 }

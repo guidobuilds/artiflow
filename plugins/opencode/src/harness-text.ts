@@ -3,7 +3,14 @@ export const mcpOnlyClose = "<!-- /harness -->";
 
 const toolNameSource = "\\b(?:artifact|document|asset)_[a-z][a-z0-9_]*\\b";
 
-const bareToolNames = ["scene_outline", "scene_read", "scene_apply", "scene_system", "document_apply"] as const;
+const bareToolNames = [
+  "scene_outline",
+  "scene_read",
+  "scene_apply",
+  "scene_system",
+  "document_read",
+  "document_apply",
+] as const;
 
 export const harnessForbidden = [
   { pattern: /\bMCP\b/, label: "MCP" },

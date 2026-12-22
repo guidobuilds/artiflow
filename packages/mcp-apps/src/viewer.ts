@@ -344,7 +344,7 @@ function showPayload(payload) {
   var content = typeof payload.contentBase64 === "string" ? base64Decode(payload.contentBase64) : null;
   if (content === null) { setStatus("This artifact has no readable content." + canonicalHint(), true); return false; }
   if (viewerIsSandboxedDocument(payload.kind)) showHtml(content);
-  else if (payload.kind === "markdown" && typeof payload.documentHtml === "string" && payload.documentHtml !== "")
+  else if (payload.kind === "doc" && typeof payload.documentHtml === "string" && payload.documentHtml !== "")
     showDocument(payload.documentHtml, DOCUMENT_CSP);
   else showText(content);
   setStatus(VIEWER_STATUS, false);

@@ -2,6 +2,7 @@ import {
   GENERATION_PLAN_MAX_RESERVATIONS,
   generationFailure,
   generationIntentEquals,
+  isShareableDoc,
   type GenerationActivity,
   type GenerationCurrentIntent,
   type GenerationFailure,
@@ -50,6 +51,7 @@ export const snapshotOf = (session: GenerationSessionRecord): GenerationSnapshot
   artifactId: session.artifactId,
   tabId: session.tabId,
   kind: session.kind,
+  ...(isShareableDoc(session.shareable) ? { formatVersion: 2 as const } : {}),
   title: session.title,
   status: session.status,
   activity: session.activity,
@@ -134,7 +136,7 @@ export function nextGenerationAppend(
   }
   let shareable = current.shareable;
   let shareableChanged = false;
-  if (current.kind === "markdown") {
+  if (current.kind === "doc") {
     const placeholders = options.placeholders;
     if (placeholders === undefined || placeholders.length !== entries.length)
       return refuse(generationFailure("validation", "shareable_placeholders_required"));
@@ -191,7 +193,8 @@ export function nextGenerationWithdraw(
     pendingIds.size === 0
       ? current.reservations
       : current.reservations.map((reservation) => {
-          if (pendingIds.has(reservation.id)) return { ...copyPlacement(reservation), state: "withdrawn" as const };
+          if (pendingIds.has(reservation.id))
+            return { ...copyPlacement(reservation), state: "withdrawn" as const, withdrawnExplicitly: true };
           return copyPlacement(reservation);
         });
   let intent = current.currentIntent;
@@ -220,21 +223,35 @@ export function reconcileGenerationSession(
   current: GenerationSessionRecord,
   staleIds: readonly string[],
   now: Date,
+  revivedIds: readonly string[] = [],
 ): GenerationSessionTransition {
-  if (staleIds.length === 0) return noop();
   const stale = new Set(staleIds);
+  const revivedSet = new Set(revivedIds);
   const pendingStale = current.reservations
     .filter((reservation) => reservation.state === "pending" && stale.has(reservation.id))
     .map((reservation) => reservation.id);
-  if (pendingStale.length === 0) return noop();
-  const removed = withdrawShareableReservations(current.kind, current.shareable, pendingStale);
-  if (!removed.ok) return refuse(removed);
+  const withdrawnRevived = current.reservations
+    .filter(
+      (reservation) =>
+        reservation.state === "withdrawn" && reservation.withdrawnExplicitly !== true && revivedSet.has(reservation.id),
+    )
+    .map((reservation) => reservation.id);
+  if (pendingStale.length === 0 && withdrawnRevived.length === 0) return noop();
+  let shareable = current.shareable;
+  let shareableChanged = false;
+  if (pendingStale.length > 0) {
+    const removed = withdrawShareableReservations(current.kind, current.shareable, pendingStale);
+    if (!removed.ok) return refuse(removed);
+    shareable = removed.value.shareable;
+    shareableChanged = removed.value.changed;
+  }
   const staleSet = new Set(pendingStale);
-  const reservations = current.reservations.map((reservation) =>
-    staleSet.has(reservation.id)
-      ? { ...copyPlacement(reservation), state: "withdrawn" as const }
-      : copyPlacement(reservation),
-  );
+  const revivedOnly = new Set(withdrawnRevived);
+  const reservations = current.reservations.map((reservation) => {
+    if (staleSet.has(reservation.id)) return { ...copyPlacement(reservation), state: "withdrawn" as const };
+    if (revivedOnly.has(reservation.id)) return { ...copyPlacement(reservation), state: "pending" as const };
+    return copyPlacement(reservation);
+  });
   const intent =
     current.currentIntent?.reservationId !== undefined && staleSet.has(current.currentIntent.reservationId)
       ? null
@@ -243,8 +260,8 @@ export function reconcileGenerationSession(
     ...current,
     reservations,
     currentIntent: copyIntent(intent),
-    shareable: removed.value.shareable,
-    shareableSeq: current.shareableSeq + (removed.value.changed ? 1 : 0),
+    shareable,
+    shareableSeq: current.shareableSeq + (shareableChanged ? 1 : 0),
     lastActivityAt: now,
     updatedAt: now,
     progressSeq: current.progressSeq + 1,
@@ -275,6 +292,7 @@ export function nextGenerationLifecycle(
   current: GenerationSessionRecord,
   action: GenerationLifecycleAction,
   now: Date,
+  options: { withdrawPendingOnComplete?: boolean } = {},
 ): GenerationSessionTransition {
   if (action === "cancel") {
     if (current.status === "cancelled") return noop();
@@ -292,7 +310,16 @@ export function nextGenerationLifecycle(
     if (current.status === "completed") return noop();
     if (current.status === "cancelled") return stateConflict(current, "generation_cancelled");
     if (current.status === "failed") return stateConflict(current, "generation_failed");
-    return write(closedSession(current, "completed", now));
+    const closed = closedSession(current, "completed", now);
+    if (options.withdrawPendingOnComplete !== true) return write(closed);
+    return write({
+      ...closed,
+      reservations: closed.reservations.map((reservation) =>
+        reservation.state === "pending"
+          ? { ...copyPlacement(reservation), state: "withdrawn" as const, withdrawnExplicitly: true }
+          : copyPlacement(reservation),
+      ),
+    });
   }
   if (current.status === "cancelled") return stateConflict(current, "generation_cancelled");
   if (current.status === "completed") return stateConflict(current, "generation_already_completed");
@@ -322,6 +349,8 @@ export type GenerationDeliveryCompletion = {
   nextIntent: { present: boolean; value: GenerationCurrentIntent | null };
   close: boolean;
   shareable: GenerationShareable;
+  withdrawnReservationIds?: readonly string[];
+  withdrawRemainingOnClose?: boolean;
 };
 
 export function nextGenerationDelivery(
@@ -334,10 +363,14 @@ export function nextGenerationDelivery(
   if (delivery.close && delivery.nextIntent.present && delivery.nextIntent.value !== null)
     return refuse(generationFailure("validation", "close_conflicts_with_intent"));
   const completedSet = new Set(delivery.completedReservationIds);
+  const withdrawnSet = new Set(delivery.withdrawnReservationIds ?? []);
   const reservations = current.reservations.map((reservation) => {
     const copy = copyPlacement(reservation);
-    if (!completedSet.has(reservation.id)) return copy;
-    return { ...copy, state: "completed" as const };
+    if (completedSet.has(reservation.id)) return { ...copy, state: "completed" as const };
+    if (withdrawnSet.has(reservation.id)) return { ...copy, state: "withdrawn" as const };
+    if (delivery.withdrawRemainingOnClose === true && delivery.close && reservation.state === "pending")
+      return { ...copy, state: "withdrawn" as const };
+    return copy;
   });
   let intent: GenerationCurrentIntent | null = current.currentIntent;
   if (delivery.close) intent = null;

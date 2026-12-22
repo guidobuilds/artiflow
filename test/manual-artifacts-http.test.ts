@@ -32,18 +32,30 @@ const deterministicIds = (): (() => string) => {
 };
 
 type Wiring = { userId?: string | null; result?: ManualArtifactWriteResult };
+type DocWriteInput = { ownerId: string; title: string; state?: unknown };
 
 const harness = (wiring: Wiring = {}) => {
   const userId = wiring.userId === undefined ? "user-owner" : wiring.userId;
   const calls: ManualArtifactWriteInput[] = [];
+  const docCalls: DocWriteInput[] = [];
   const writer = async (input: ManualArtifactWriteInput): Promise<ManualArtifactWriteResult> => {
     calls.push(input);
+    return wiring.result ?? { ok: true, artifactId: "artifact-one", revisionId: "revision-one" };
+  };
+  const docWriter = async (input: DocWriteInput): Promise<ManualArtifactWriteResult> => {
+    docCalls.push(input);
     return wiring.result ?? { ok: true, artifactId: "artifact-one", revisionId: "revision-one" };
   };
   const app = new Hono();
   app.route(
     "/",
-    createManualArtifactsApp({ auth: auth(userId), publicOrigin: ORIGIN, writer, newId: deterministicIds() }),
+    createManualArtifactsApp({
+      auth: auth(userId),
+      publicOrigin: ORIGIN,
+      writer,
+      docWriter,
+      newId: deterministicIds(),
+    }),
   );
   const create = async (init: RequestInit = {}): Promise<{ status: number; body: unknown; text: string }> => {
     const response = await app.request("/api/artifacts/new", { method: "POST", ...init });
@@ -57,14 +69,14 @@ const harness = (wiring: Wiring = {}) => {
     })();
     return { status: response.status, body: parsed, text };
   };
-  return { create, calls };
+  return { create, calls, docCalls };
 };
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 test("creating an artifact without a session is refused before anything is written", async () => {
   const { create, calls } = harness({ userId: null });
-  const refusal = await create({ headers: SESSION, body: JSON.stringify({ kind: "markdown" }) });
+  const refusal = await create({ headers: SESSION, body: JSON.stringify({ kind: "doc" }) });
   assert.equal(refusal.status, 401);
   assert.deepEqual(refusal.body, { error: "unauthorized" });
   assert.equal(calls.length, 0);
@@ -74,7 +86,7 @@ test("creating an artifact from a foreign origin is refused", async () => {
   const { create, calls } = harness();
   const refusal = await create({
     headers: { ...JSON_TYPE, origin: "http://127.0.0.1:1" },
-    body: JSON.stringify({ kind: "markdown" }),
+    body: JSON.stringify({ kind: "doc" }),
   });
   assert.equal(refusal.status, 403);
   assert.deepEqual(refusal.body, { error: "origin_not_allowed" });
@@ -85,7 +97,7 @@ test("creating an artifact from a non-json request is refused", async () => {
   const { create, calls } = harness();
   const refusal = await create({
     headers: { origin: ORIGIN, "content-type": "text/plain" },
-    body: JSON.stringify({ kind: "markdown" }),
+    body: JSON.stringify({ kind: "doc" }),
   });
   assert.equal(refusal.status, 415);
   assert.deepEqual(refusal.body, { error: "json_content_type_required" });
@@ -104,21 +116,20 @@ test("an artifact kind the manual route does not create is refused as an invalid
 });
 
 test("a manual document is created with its untitled heading and answered with 201", async () => {
-  const { create, calls } = harness();
-  const created = await create({ headers: SESSION, body: JSON.stringify({ kind: "markdown" }) });
+  const { create, calls, docCalls } = harness();
+  const created = await create({ headers: SESSION, body: JSON.stringify({ kind: "doc" }) });
   assert.equal(created.status, 201);
   assert.deepEqual(created.body, {
     artifactId: "artifact-one",
-    kind: "markdown",
+    kind: "doc",
     title: "Untitled document",
     revisionId: "revision-one",
   });
-  assert.equal(calls.length, 1);
-  const written = calls[0];
+  assert.equal(calls.length, 0);
+  assert.equal(docCalls.length, 1);
+  const written = docCalls[0];
   assert.equal(written?.ownerId, "user-owner");
-  assert.equal(written?.kind, "markdown");
   assert.equal(written?.title, "Untitled document");
-  assert.equal(decoder.decode(written?.bytes), "# Untitled document\n");
 });
 
 test("a manual design is created as one blank fixed artboard and answered with 201", async () => {
@@ -167,11 +178,11 @@ test("a writer refusal is answered with its own status and never as a created ar
     { result: { ok: false, kind: "storage", reason: "put_failed" }, status: 500, error: "storage" },
   ];
   for (const seat of seats) {
-    const { create, calls } = harness({ result: seat.result });
-    const failed = await create({ headers: SESSION, body: JSON.stringify({ kind: "markdown" }) });
+    const { create, docCalls } = harness({ result: seat.result });
+    const failed = await create({ headers: SESSION, body: JSON.stringify({ kind: "doc" }) });
     assert.equal(failed.status, seat.status, `${seat.result.ok ? "" : seat.result.kind} maps to ${seat.status}`);
     assert.deepEqual(failed.body, { error: seat.error });
-    assert.equal(calls.length, 1);
+    assert.equal(docCalls.length, 1);
     assert.equal((failed.body as Record<string, unknown>).artifactId, undefined);
   }
 });
@@ -180,7 +191,7 @@ test("an oversized creation body is refused before any starter is built", async 
   const { create, calls } = harness();
   const refusal = await create({
     headers: SESSION,
-    body: JSON.stringify({ kind: "markdown", pad: "x".repeat(9 * 1024) }),
+    body: JSON.stringify({ kind: "doc", pad: "x".repeat(9 * 1024) }),
   });
   assert.equal(refusal.status, 413);
   assert.deepEqual(refusal.body, { error: "too_large" });

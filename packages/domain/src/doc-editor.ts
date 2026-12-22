@@ -1,0 +1,1383 @@
+import {
+  DOC_FORMAT_VERSION,
+  DOC_KIND,
+  DOC_NODE_ID_PATTERN,
+  DOC_SCHEMA_VERSION,
+  canonicalJsonValue,
+  generateUniqueDocNodeId,
+  validateDocState,
+  type DocInlineNode,
+  type DocMark,
+  type DocState,
+  type DocValidationError,
+} from "./doc.ts";
+import { cloneJson } from "./doc-operations-tree.ts";
+import { applyDocOperations, type DocTabOperation } from "./doc-operations.ts";
+
+type LooseNode = Record<string, unknown> & { type: string; attrs?: Record<string, unknown>; content?: unknown[] };
+type ConversionFailure = Extract<EditorToDocResult, { ok: false }>;
+const isConversionFailure = (value: unknown): value is ConversionFailure =>
+  isRecord(value) && value.ok === false && isRecord(value.error);
+
+export type DocEditorJson = {
+  type: "doc";
+  attrs: { schemaVersion: 1 };
+  content: EditorJsonNode[];
+};
+
+export type EditorJsonNode = {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: EditorJsonNode[];
+  text?: string;
+  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
+};
+
+const BLOCK_TYPES_WITH_CONTENT = new Set([
+  "blockquote",
+  "callout",
+  "toggle",
+  "bulletList",
+  "orderedList",
+  "listItem",
+  "taskList",
+  "taskItem",
+  "table",
+  "tableRow",
+  "tableCell",
+  "tableHeader",
+]);
+
+const TEXT_BLOCK_TYPES = new Set(["paragraph", "heading"]);
+const CONTAINER_SLOT_TYPES = new Set(["doc", "blockquote", "listItem", "taskItem", "tableCell", "tableHeader"]);
+const LIST_SLOT_TYPES = new Set(["bulletList", "orderedList"]);
+const TASK_LIST_SLOT_TYPES = new Set(["taskList"]);
+const TABLE_SLOT_TYPES = new Set(["table"]);
+const TABLE_ROW_SLOT_TYPES = new Set(["tableRow"]);
+
+const ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  paragraph: ["nodeId", "alignment"],
+  heading: ["nodeId", "level", "titleLink", "alignment"],
+  blockquote: ["nodeId"],
+  callout: ["nodeId", "kind", "title"],
+  toggle: ["nodeId", "open", "title"],
+  bulletList: ["nodeId", "index"],
+  orderedList: ["nodeId", "start"],
+  listItem: ["nodeId"],
+  taskList: ["nodeId"],
+  taskItem: ["nodeId", "checked"],
+  codeBlock: ["nodeId", "language"],
+  mermaidBlock: ["nodeId", "source"],
+  mathBlock: ["nodeId", "source"],
+  horizontalRule: ["nodeId"],
+  table: ["nodeId", "columns"],
+  tableRow: ["nodeId"],
+  tableCell: ["nodeId", "rowSpan", "colSpan"],
+  tableHeader: ["nodeId", "rowSpan", "colSpan"],
+  image: ["nodeId", "kind", "sha256", "alt", "caption", "width", "alignment", "link"],
+  mathInline: ["nodeId", "source"],
+  internalRef: ["nodeId", "targetNodeId", "label"],
+  date: ["nodeId", "start", "end"],
+  mention: ["nodeId", "label", "userId"],
+  localSelect: ["nodeId", "options", "values", "multiple"],
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const nodeIdOf = (node: unknown): string | undefined => {
+  if (!isRecord(node) || !isRecord(node.attrs)) return undefined;
+  return typeof node.attrs.nodeId === "string" ? node.attrs.nodeId : undefined;
+};
+
+const sortedMarks = (marks: readonly DocMark[] | undefined): DocMark[] | undefined => {
+  if (marks === undefined || marks.length === 0) return undefined;
+  const unique = new Map<string, DocMark>();
+  for (const mark of marks) {
+    if (mark.type === "link")
+      unique.set("link", { type: "link", attrs: { href: mark.attrs.href, title: mark.attrs.title } });
+    else unique.set(mark.type, { type: mark.type });
+  }
+  const order = [
+    "bold",
+    "italic",
+    "underline",
+    "strike",
+    "highlight",
+    "subscript",
+    "superscript",
+    "code",
+    "link",
+  ] as const;
+  return order.map((type) => unique.get(type)).filter((mark): mark is DocMark => mark !== undefined);
+};
+
+const marksSignature = (marks: readonly DocMark[] | undefined): string => canonicalJsonValue(sortedMarks(marks) ?? []);
+
+const mergeTextRuns = (content: readonly unknown[]): unknown[] => {
+  const out: unknown[] = [];
+  for (const entry of content) {
+    if (!isRecord(entry)) {
+      out.push(entry);
+      continue;
+    }
+    if (entry.type === "text") {
+      const marks = Array.isArray(entry.marks) ? (entry.marks as DocMark[]) : undefined;
+      const previous = out[out.length - 1];
+      if (
+        isRecord(previous) &&
+        previous.type === "text" &&
+        typeof previous.text === "string" &&
+        typeof entry.text === "string" &&
+        marksSignature(Array.isArray(previous.marks) ? (previous.marks as DocMark[]) : undefined) ===
+          marksSignature(marks)
+      ) {
+        previous.text = `${previous.text}${entry.text}`;
+        continue;
+      }
+      const next: Record<string, unknown> = { type: "text", text: entry.text };
+      const sorted = sortedMarks(marks);
+      if (sorted !== undefined && sorted.length > 0) next.marks = sorted;
+      out.push(next);
+      continue;
+    }
+    out.push(entry);
+  }
+  return out;
+};
+
+const normalizeNodeForCompare = (node: LooseNode): Record<string, unknown> => {
+  const record = node;
+  const copy: Record<string, unknown> = { ...record };
+  if (Array.isArray(record.content)) {
+    const children = record.content.map((child) =>
+      isRecord(child) && typeof child.type === "string" ? normalizeNodeForCompare(child as LooseNode) : child,
+    );
+    copy.content = record.type === "paragraph" || record.type === "heading" ? mergeTextRuns(children) : children;
+  }
+  if (record.type === "text") {
+    const marks = Array.isArray(record.marks) ? sortedMarks(record.marks as DocMark[]) : undefined;
+    if (marks === undefined || marks.length === 0) delete copy.marks;
+    else copy.marks = marks;
+  }
+  return copy;
+};
+
+export function normalizeDocForCompare(state: DocState): Record<string, unknown> {
+  const doc: LooseNode = {
+    type: state.doc.type,
+    attrs: { schemaVersion: state.doc.attrs.schemaVersion },
+    content: state.doc.content,
+  };
+  return { formatVersion: state.formatVersion, kind: state.kind, doc: normalizeNodeForCompare(doc) };
+}
+
+export function docStatesSemanticallyEqual(left: DocState, right: DocState): boolean {
+  return canonicalJsonValue(normalizeDocForCompare(left)) === canonicalJsonValue(normalizeDocForCompare(right));
+}
+
+const mintFallback = (taken: ReadonlySet<string>): string => {
+  const randomBytes = (length: number): Uint8Array => {
+    const bytes = new Uint8Array(length);
+    globalThis.crypto.getRandomValues(bytes);
+    return bytes;
+  };
+  return generateUniqueDocNodeId(taken, randomBytes);
+};
+
+export function createInitialDocState(
+  input: {
+    title?: string;
+    mintNodeId?: () => string;
+    includeEmptyParagraph?: boolean;
+  } = {},
+): DocState {
+  const title = (input.title ?? "Untitled document").trim() || "Untitled document";
+  const taken = new Set<string>();
+  const mint = (): string => {
+    const next = input.mintNodeId?.() ?? mintFallback(taken);
+    taken.add(next);
+    return next;
+  };
+  const headingId = mint();
+  const content: unknown[] = [
+    {
+      type: "heading",
+      attrs: { nodeId: headingId, level: 1, titleLink: true },
+      content: [{ type: "text", text: title }],
+    },
+  ];
+  if (input.includeEmptyParagraph === true) {
+    content.push({ type: "paragraph", attrs: { nodeId: mint() }, content: [] });
+  }
+  const validated = validateDocState({
+    formatVersion: DOC_FORMAT_VERSION,
+    kind: DOC_KIND,
+    doc: { type: "doc", attrs: { schemaVersion: DOC_SCHEMA_VERSION }, content },
+  });
+  if (!validated.ok) throw new Error(`initial doc state invalid: ${validated.error.reason}`);
+  return validated.value;
+}
+
+const mapMarksToEditor = (marks: readonly DocMark[] | undefined): EditorJsonNode["marks"] => {
+  const sorted = sortedMarks(marks);
+  if (sorted === undefined || sorted.length === 0) return undefined;
+  return sorted.map((mark) =>
+    mark.type === "link"
+      ? { type: "link", attrs: { href: mark.attrs.href, title: mark.attrs.title } }
+      : { type: mark.type },
+  );
+};
+
+const blockToEditorJson = (node: unknown): EditorJsonNode => {
+  const record = node as LooseNode;
+  const attrs = isRecord(record.attrs) ? { ...record.attrs } : {};
+  const type = record.type;
+  if (type === "text") {
+    const text = typeof record.text === "string" ? record.text : "";
+    const marks = Array.isArray(record.marks) ? mapMarksToEditor(record.marks as DocMark[]) : undefined;
+    return { type: "text", text, ...(marks === undefined ? {} : { marks }) };
+  }
+  if (TEXT_BLOCK_TYPES.has(type)) {
+    const content = Array.isArray(record.content) ? record.content.map((child) => blockToEditorJson(child)) : [];
+    return { type, attrs, content };
+  }
+  if (type === "codeBlock") {
+    const first = Array.isArray(record.content) ? record.content[0] : undefined;
+    const text = isRecord(first) && typeof first.text === "string" ? first.text : "";
+    return { type, attrs, content: text === "" ? [] : [{ type: "text", text }] };
+  }
+  if (type === "mermaidBlock" || type === "mathBlock" || type === "image" || type === "horizontalRule") {
+    return { type, attrs };
+  }
+  if (
+    type === "mathInline" ||
+    type === "internalRef" ||
+    type === "date" ||
+    type === "mention" ||
+    type === "localSelect"
+  ) {
+    return { type, attrs };
+  }
+  if (type === "hardBreak") return { type };
+  if (BLOCK_TYPES_WITH_CONTENT.has(type)) {
+    const content = Array.isArray(record.content) ? record.content.map((child) => blockToEditorJson(child)) : [];
+    return { type, attrs, content };
+  }
+  throw new Error(`unsupported doc node type: ${type}`);
+};
+
+export function docStateToEditorJson(state: DocState, options: { mintNodeId?: () => string } = {}): DocEditorJson {
+  const content = state.doc.content.map((node) => blockToEditorJson(node));
+  if (content.length === 0) {
+    const taken = new Set<string>();
+    const id = options.mintNodeId?.() ?? mintFallback(taken);
+    content.push({ type: "paragraph", attrs: { nodeId: id }, content: [] });
+  }
+  return { type: "doc", attrs: { schemaVersion: 1 }, content };
+}
+
+export type EditorToDocResult = { ok: true; value: DocState } | { ok: false; error: DocValidationError };
+
+const markFromEditor = (raw: unknown): DocMark | null => {
+  if (!isRecord(raw) || typeof raw.type !== "string") return null;
+  if (raw.type === "link") {
+    const attrs = isRecord(raw.attrs) ? raw.attrs : {};
+    const href = typeof attrs.href === "string" ? attrs.href : "";
+    const title = typeof attrs.title === "string" ? attrs.title : null;
+    return { type: "link", attrs: { href, title } };
+  }
+  if (
+    raw.type === "bold" ||
+    raw.type === "italic" ||
+    raw.type === "underline" ||
+    raw.type === "strike" ||
+    raw.type === "highlight" ||
+    raw.type === "subscript" ||
+    raw.type === "superscript" ||
+    raw.type === "code"
+  ) {
+    return { type: raw.type };
+  }
+  return null;
+};
+
+export function editorJsonToDocState(
+  input: unknown,
+  options: { mintNodeId?: () => string; tabId?: string } = {},
+): EditorToDocResult {
+  const taken = new Set<string>();
+  const collectExisting = (node: unknown): void => {
+    if (!isRecord(node)) return;
+    const id = nodeIdOf(node);
+    if (id !== undefined && DOC_NODE_ID_PATTERN.test(id)) taken.add(id);
+    if (Array.isArray(node.content)) for (const child of node.content) collectExisting(child);
+  };
+  collectExisting(input);
+  const used = new Set<string>();
+  const mint = (): string => {
+    const next = options.mintNodeId?.() ?? mintFallback(new Set([...taken, ...used]));
+    used.add(next);
+    return next;
+  };
+  const secureNodeId = (raw: unknown): string => {
+    if (typeof raw === "string" && DOC_NODE_ID_PATTERN.test(raw) && !used.has(raw)) {
+      used.add(raw);
+      return raw;
+    }
+    const next = mint();
+    used.add(next);
+    return next;
+  };
+  const invalid = (reason: DocValidationError["reason"], pointer: string): ConversionFailure => ({
+    ok: false,
+    error: {
+      code: "doc_invalid",
+      reason,
+      pointer,
+      ...(options.tabId === undefined ? {} : { tabId: options.tabId }),
+    },
+  });
+
+  const convertInline = (node: unknown, pointer: string): DocInlineNode | null | ConversionFailure => {
+    if (!isRecord(node) || typeof node.type !== "string") return invalid("invalid_node_type", pointer);
+    if (node.type === "text") {
+      const text = typeof node.text === "string" ? node.text : "";
+      if (text.length === 0) return null;
+      const rawMarks = Array.isArray(node.marks) ? node.marks : [];
+      const marks = rawMarks.map(markFromEditor).filter((mark): mark is DocMark => mark !== null);
+      const sorted = sortedMarks(marks);
+      return { type: "text", text, ...(sorted === undefined ? {} : { marks: sorted }) };
+    }
+    if (node.type === "hardBreak") return { type: "hardBreak" };
+    if (node.type === "mathInline") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "mathInline",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          source: typeof attrs.source === "string" ? attrs.source : "",
+        },
+      };
+    }
+    if (node.type === "internalRef") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "internalRef",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          targetNodeId: typeof attrs.targetNodeId === "string" ? attrs.targetNodeId : "",
+          label: typeof attrs.label === "string" ? attrs.label : "",
+        },
+      };
+    }
+    if (node.type === "date") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "date",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          start: typeof attrs.start === "string" ? attrs.start : "",
+          end: typeof attrs.end === "string" ? attrs.end : null,
+        },
+      };
+    }
+    if (node.type === "mention") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "mention",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          label: typeof attrs.label === "string" ? attrs.label : "",
+          userId: typeof attrs.userId === "string" ? attrs.userId : null,
+        },
+      };
+    }
+    if (node.type === "localSelect") {
+      const attrs = isRecord(node.attrs) ? node.attrs : {};
+      return {
+        type: "localSelect",
+        attrs: {
+          nodeId: secureNodeId(attrs.nodeId),
+          options: Array.isArray(attrs.options) ? cloneJson(attrs.options) : [],
+          values: Array.isArray(attrs.values) ? cloneJson(attrs.values) : [],
+          multiple: typeof attrs.multiple === "boolean" ? attrs.multiple : false,
+        },
+      };
+    }
+    return invalid("invalid_node_type", pointer);
+  };
+
+  const convertNode = (node: unknown, pointer: string): LooseNode | ConversionFailure => {
+    if (!isRecord(node) || typeof node.type !== "string") return invalid("invalid_node_type", pointer);
+    const type = node.type;
+    const rawAttrs = isRecord(node.attrs) ? node.attrs : {};
+    const convertBlocks = (childPointer: string): unknown[] | ConversionFailure => {
+      const rawContent = Array.isArray(node.content) ? node.content : [];
+      const out: unknown[] = [];
+      for (let index = 0; index < rawContent.length; index += 1) {
+        const converted = convertNode(rawContent[index], `${childPointer}/${index}`);
+        if (isConversionFailure(converted)) return converted;
+        out.push(converted);
+      }
+      return out;
+    };
+    const convertInlineContent = (childPointer: string): unknown[] | ConversionFailure => {
+      const rawContent = Array.isArray(node.content) ? node.content : [];
+      const out: unknown[] = [];
+      for (let index = 0; index < rawContent.length; index += 1) {
+        const converted = convertInline(rawContent[index], `${childPointer}/${index}`);
+        if (converted === null) continue;
+        if (isConversionFailure(converted)) return converted;
+        out.push(converted);
+      }
+      return mergeTextRuns(out);
+    };
+    const allowed = ATTRIBUTE_KEYS[type];
+    if (allowed !== undefined) {
+      const attrs: Record<string, unknown> = { nodeId: secureNodeId(rawAttrs.nodeId) };
+      for (const key of allowed) {
+        if (key === "nodeId") continue;
+        if (rawAttrs[key] !== undefined) attrs[key] = cloneJson(rawAttrs[key]);
+      }
+      if (type === "paragraph" || type === "heading") {
+        if (type === "heading") {
+          const level = rawAttrs.level;
+          if (typeof level !== "number" || !Number.isInteger(level) || level < 1 || level > 6)
+            return invalid("invalid_attribute", `${pointer}/attrs/level`);
+          attrs.level = level;
+          if (rawAttrs.titleLink === true) attrs.titleLink = true;
+          else delete attrs.titleLink;
+        }
+        const content = convertInlineContent(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        return { type, attrs, content };
+      }
+      if (type === "codeBlock") {
+        const text = Array.isArray(node.content)
+          ? node.content.map((child) => (isRecord(child) && typeof child.text === "string" ? child.text : "")).join("")
+          : "";
+        const language = typeof attrs.language === "string" && attrs.language !== "" ? attrs.language : null;
+        return {
+          type,
+          attrs: { nodeId: attrs.nodeId, language },
+          content: text === "" ? [] : [{ type: "text", text }],
+        };
+      }
+      if (type === "mermaidBlock" || type === "mathBlock") {
+        return { type, attrs: { nodeId: attrs.nodeId, source: typeof attrs.source === "string" ? attrs.source : "" } };
+      }
+      if (type === "horizontalRule") return { type, attrs: { nodeId: attrs.nodeId } };
+      if (type === "image") {
+        const imageAttrs: Record<string, unknown> = {
+          nodeId: attrs.nodeId,
+          kind: typeof attrs.kind === "string" ? attrs.kind : "asset",
+          sha256: typeof attrs.sha256 === "string" ? attrs.sha256 : "",
+          alt: typeof attrs.alt === "string" ? attrs.alt : "",
+          caption: typeof attrs.caption === "string" ? attrs.caption : null,
+          width: typeof attrs.width === "number" ? attrs.width : null,
+          alignment: typeof attrs.alignment === "string" ? attrs.alignment : null,
+          ...(typeof attrs.link === "string" && attrs.link !== "" ? { link: attrs.link } : {}),
+        };
+        return { type, attrs: imageAttrs };
+      }
+      if (type === "table") {
+        const columns = Array.isArray(rawAttrs.columns) ? cloneJson(rawAttrs.columns) : [];
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        return { type, attrs: { nodeId: attrs.nodeId, columns }, content };
+      }
+      if (type === "tableCell" || type === "tableHeader") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const cellAttrs: Record<string, unknown> = { nodeId: attrs.nodeId };
+        if (typeof rawAttrs.rowSpan === "number" && rawAttrs.rowSpan > 1) cellAttrs.rowSpan = rawAttrs.rowSpan;
+        if (typeof rawAttrs.colSpan === "number" && rawAttrs.colSpan > 1) cellAttrs.colSpan = rawAttrs.colSpan;
+        return { type, attrs: cellAttrs, content };
+      }
+      if (type === "orderedList" || type === "taskItem") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        if (type === "orderedList") {
+          const start = typeof rawAttrs.start === "number" ? rawAttrs.start : 1;
+          return { type, attrs: { nodeId: attrs.nodeId, start }, content };
+        }
+        const checked = typeof rawAttrs.checked === "boolean" ? rawAttrs.checked : false;
+        return { type, attrs: { nodeId: attrs.nodeId, checked }, content };
+      }
+      if (type === "callout") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const kind = typeof rawAttrs.kind === "string" ? rawAttrs.kind : "note";
+        const title = typeof rawAttrs.title === "string" && rawAttrs.title !== "" ? rawAttrs.title : null;
+        return { type, attrs: { nodeId: attrs.nodeId, kind, title }, content };
+      }
+      if (type === "toggle") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const open = typeof rawAttrs.open === "boolean" ? rawAttrs.open : true;
+        const title = typeof rawAttrs.title === "string" && rawAttrs.title !== "" ? rawAttrs.title : "Toggle";
+        return { type, attrs: { nodeId: attrs.nodeId, open, title }, content };
+      }
+      if (type === "bulletList") {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        const index = rawAttrs.index;
+        return {
+          type,
+          attrs: {
+            nodeId: attrs.nodeId,
+            ...(index === undefined || index === null ? {} : { index: cloneJson(index) }),
+          },
+          content,
+        };
+      }
+      if (BLOCK_TYPES_WITH_CONTENT.has(type)) {
+        const content = convertBlocks(`${pointer}/content`);
+        if (isConversionFailure(content)) return content;
+        return { type, attrs: { nodeId: attrs.nodeId }, content };
+      }
+      return { type, attrs };
+    }
+    if (type === "mathInline") {
+      return {
+        type,
+        attrs: {
+          nodeId: secureNodeId(rawAttrs.nodeId),
+          source: typeof rawAttrs.source === "string" ? rawAttrs.source : "",
+        },
+      };
+    }
+    if (type === "internalRef") {
+      return {
+        type,
+        attrs: {
+          nodeId: secureNodeId(rawAttrs.nodeId),
+          targetNodeId: typeof rawAttrs.targetNodeId === "string" ? rawAttrs.targetNodeId : "",
+          label: typeof rawAttrs.label === "string" ? rawAttrs.label : "",
+        },
+      };
+    }
+    return invalid("invalid_node_type", pointer);
+  };
+
+  if (!isRecord(input) || input.type !== "doc") return invalid("invalid_envelope", "/doc");
+  const rawContent = Array.isArray(input.content) ? input.content : [];
+  const content: unknown[] = [];
+  for (let index = 0; index < rawContent.length; index += 1) {
+    const converted = convertNode(rawContent[index], `/doc/content/${index}`);
+    if (isConversionFailure(converted)) return converted;
+    content.push(converted);
+  }
+  const validated = validateDocState(
+    {
+      formatVersion: DOC_FORMAT_VERSION,
+      kind: DOC_KIND,
+      doc: { type: "doc", attrs: { schemaVersion: DOC_SCHEMA_VERSION }, content },
+    },
+    options.tabId === undefined ? {} : { tabId: options.tabId },
+  );
+  if (!validated.ok) return { ok: false, error: validated.error };
+  return { ok: true, value: validated.value };
+}
+
+type Located = {
+  node: LooseNode;
+  parent: LooseNode | null;
+  index: number;
+  path: number[];
+};
+
+const findLocated = (root: LooseNode, nodeId: string): Located | null => {
+  const visit = (node: LooseNode, parent: LooseNode | null, index: number, path: number[]): Located | null => {
+    if (nodeIdOf(node) === nodeId) return { node, parent, index, path };
+    if (!Array.isArray(node.content)) return null;
+    for (let childIndex = 0; childIndex < node.content.length; childIndex += 1) {
+      const child = node.content[childIndex];
+      if (!isRecord(child) || typeof child.type !== "string") continue;
+      const found = visit(child as LooseNode, node, childIndex, [...path, childIndex]);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return visit(root, null, -1, []);
+};
+
+const collectNodeIds = (node: unknown): string[] => {
+  const found: string[] = [];
+  if (!isRecord(node)) return found;
+  const id = nodeIdOf(node);
+  if (id !== undefined) found.push(id);
+  if (Array.isArray(node.content)) {
+    for (const child of node.content) found.push(...collectNodeIds(child));
+  }
+  return found;
+};
+
+const nodeContent = (node: LooseNode): unknown[] => (Array.isArray(node.content) ? node.content : []);
+
+const attrsWithoutNodeId = (attrs: unknown): Record<string, unknown> => {
+  if (!isRecord(attrs)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "nodeId") continue;
+    out[key] = cloneJson(value);
+  }
+  return out;
+};
+
+const cellSpanSignature = (cell: unknown): string => {
+  if (!isRecord(cell)) return "1x1";
+  const attrs = isRecord(cell.attrs) ? cell.attrs : {};
+  const rowSpan = typeof attrs.rowSpan === "number" ? attrs.rowSpan : 1;
+  const colSpan = typeof attrs.colSpan === "number" ? attrs.colSpan : 1;
+  return `${rowSpan}x${colSpan}`;
+};
+
+const tableSpansChanged = (current: LooseNode, target: LooseNode): boolean => {
+  const targetRows = new Map<string, LooseNode>();
+  for (const row of nodeContent(target)) {
+    if (!isRecord(row)) continue;
+    const id = nodeIdOf(row);
+    if (id !== undefined) targetRows.set(id, row as LooseNode);
+  }
+  for (const row of nodeContent(current)) {
+    if (!isRecord(row)) continue;
+    const id = nodeIdOf(row);
+    if (id === undefined) continue;
+    const targetRow = targetRows.get(id);
+    if (targetRow === undefined) continue;
+    const currentCells = nodeContent(row as LooseNode);
+    const targetCells = nodeContent(targetRow);
+    if (currentCells.length !== targetCells.length) return true;
+    for (let index = 0; index < currentCells.length; index += 1) {
+      if (cellSpanSignature(currentCells[index]) !== cellSpanSignature(targetCells[index])) return true;
+    }
+  }
+  return false;
+};
+
+type DiffError = { ok: false; reason: string; detail?: string };
+
+class DiffFailure extends Error {
+  readonly failure: DiffError;
+  constructor(failure: DiffError) {
+    super(failure.reason);
+    this.failure = failure;
+  }
+}
+
+export type DocDiffResult = { ok: true; operations: DocTabOperation[]; state: DocState } | DiffError;
+
+const STRUCTURED_SPLIT_MERGE_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "blockquote",
+  "listItem",
+  "bulletList",
+  "orderedList",
+]);
+
+const isTextBlockType = (type: unknown): boolean => type === "paragraph" || type === "heading";
+
+const normalizedChildrenOf = (node: LooseNode): unknown[] =>
+  nodeContent(node).map((child) =>
+    isRecord(child) && typeof child.type === "string" ? normalizeNodeForCompare(child as LooseNode) : child,
+  );
+
+const sameNormalizedContent = (
+  left: LooseNode,
+  leftContent: unknown[],
+  right: LooseNode,
+  rightContent: unknown[],
+): boolean => {
+  const leftNormalized = normalizeNodeForCompare({
+    type: left.type,
+    attrs: {},
+    content: leftContent,
+  });
+  const rightNormalized = normalizeNodeForCompare({
+    type: right.type,
+    attrs: {},
+    content: rightContent,
+  });
+  return canonicalJsonValue(leftNormalized.content) === canonicalJsonValue(rightNormalized.content);
+};
+
+const splitAtInlineUnit = (
+  content: readonly unknown[],
+  unitCount: number,
+): { childIndex: number; offset?: number } | null => {
+  let remaining = unitCount;
+  for (let index = 0; index < content.length; index += 1) {
+    const child = content[index];
+    if (!isRecord(child)) return null;
+    const isText = child.type === "text" && typeof child.text === "string";
+    if (remaining === 0) return isText ? { childIndex: index, offset: 0 } : { childIndex: index };
+    if (isText) {
+      const graphemes = splitGraphemes(child.text as string);
+      if (remaining < graphemes.length) {
+        return { childIndex: index, offset: graphemes.slice(0, remaining).join("").length };
+      }
+      if (remaining === graphemes.length) return { childIndex: index, offset: (child.text as string).length };
+      remaining -= graphemes.length;
+      continue;
+    }
+    remaining -= 1;
+    if (remaining === 0) return { childIndex: Math.min(index + 1, content.length) };
+  }
+  return remaining === 0 ? { childIndex: content.length } : null;
+};
+
+const splitPositionFor = (
+  currentNode: LooseNode,
+  leftTarget: LooseNode,
+  rightTarget: LooseNode,
+): { childIndex: number; offset?: number } | null => {
+  const currentId = nodeIdOf(currentNode);
+  if (currentId === undefined || nodeIdOf(leftTarget) !== currentId || nodeIdOf(rightTarget) === undefined) return null;
+  if (currentNode.type !== leftTarget.type || leftTarget.type !== rightTarget.type) return null;
+  if (typeof currentNode.type !== "string" || !STRUCTURED_SPLIT_MERGE_TYPES.has(currentNode.type)) return null;
+  if (isTextBlockType(currentNode.type)) {
+    const currentUnits = inlineUnits(nodeContent(currentNode));
+    const leftUnits = inlineUnits(nodeContent(leftTarget));
+    const rightUnits = inlineUnits(nodeContent(rightTarget));
+    if (currentUnits.length !== leftUnits.length + rightUnits.length) return null;
+    const expected = [...leftUnits, ...rightUnits];
+    if (currentUnits.some((unit, index) => unit.key !== expected[index]?.key)) return null;
+    return splitAtInlineUnit(nodeContent(currentNode), leftUnits.length);
+  }
+  const currentContent = normalizedChildrenOf(currentNode);
+  const combined = [...normalizedChildrenOf(leftTarget), ...normalizedChildrenOf(rightTarget)];
+  if (canonicalJsonValue(currentContent) !== canonicalJsonValue(combined)) return null;
+  return { childIndex: nodeContent(leftTarget).length };
+};
+
+const mergeTargetMatches = (left: LooseNode, right: LooseNode, survivor: LooseNode): boolean => {
+  if (left.type !== right.type || left.type !== survivor.type) return false;
+  if (typeof left.type !== "string" || !STRUCTURED_SPLIT_MERGE_TYPES.has(left.type)) return false;
+  const combinedContent = [...nodeContent(left), ...nodeContent(right)];
+  if (isTextBlockType(left.type)) {
+    return sameNormalizedContent(survivor, nodeContent(survivor), survivor, combinedContent);
+  }
+  return (
+    canonicalJsonValue(normalizedChildrenOf(survivor)) ===
+    canonicalJsonValue(
+      combinedContent.map((child) =>
+        isRecord(child) && typeof child.type === "string" ? normalizeNodeForCompare(child as LooseNode) : child,
+      ),
+    )
+  );
+};
+
+const mergeOperationForPair = (
+  left: LooseNode,
+  right: LooseNode,
+  targetChildren: readonly unknown[],
+  targetIds: ReadonlySet<string>,
+): { target: { nodeId: string }; direction: "next" | "previous" } | null => {
+  const leftId = nodeIdOf(left);
+  const rightId = nodeIdOf(right);
+  if (leftId === undefined || rightId === undefined || leftId === rightId) return null;
+  const leftSurvives = targetIds.has(leftId);
+  const rightSurvives = targetIds.has(rightId);
+  if (leftSurvives === rightSurvives) return null;
+  const survivorId = leftSurvives ? leftId : rightId;
+  const survivorTarget = targetChildren.find((child) => isRecord(child) && nodeIdOf(child) === survivorId);
+  if (survivorTarget === undefined || !isRecord(survivorTarget)) return null;
+  if (!mergeTargetMatches(left, right, survivorTarget as LooseNode)) return null;
+  return leftSurvives
+    ? { target: { nodeId: leftId }, direction: "next" }
+    : { target: { nodeId: rightId }, direction: "previous" };
+};
+
+export function diffDocStates(
+  previous: DocState,
+  next: DocState,
+  options: { tabId?: string; maxOperations?: number } = {},
+): DocDiffResult {
+  const targetCheck = validateDocState(next);
+  if (!targetCheck.ok) return { ok: false, reason: targetCheck.error.reason, detail: targetCheck.error.pointer };
+  const target = targetCheck.value;
+  const targetIds = new Set(collectNodeIds(target.doc));
+  const work0 = cloneJson(previous);
+  let work: DocState = work0;
+  const operations: DocTabOperation[] = [];
+  const maxOperations = options.maxOperations ?? 20_000;
+  const minted = new Set<string>();
+  const mintPlaceholder = (): string => {
+    for (;;) {
+      const candidate = mintFallback(new Set([...targetIds, ...collectNodeIds(work.doc), ...minted]));
+      if (!minted.has(candidate)) {
+        minted.add(candidate);
+        return candidate;
+      }
+    }
+  };
+  const apply = (op: DocTabOperation): void => {
+    if (operations.length >= maxOperations) throw new DiffFailure({ ok: false, reason: "too_many_operations" });
+    const result = applyDocOperations(work, [op], options.tabId === undefined ? {} : { tabId: options.tabId });
+    if (!result.ok) {
+      throw new DiffFailure({
+        ok: false,
+        reason: `operation_failed:${op.op}:${result.error.reason}`,
+        detail: `${result.error.pointer}${result.error.nodeId === undefined ? "" : ` node=${result.error.nodeId}`}`,
+      });
+    }
+    work = result.value.state;
+    operations.push(op);
+  };
+  const locate = (nodeId: string): Located | null => findLocated(work.doc as LooseNode, nodeId);
+
+  const placeholderContentFor = (parentType: string): LooseNode[] => {
+    const paragraph = (): LooseNode => ({ type: "paragraph", attrs: { nodeId: mintPlaceholder() }, content: [] });
+    if (LIST_SLOT_TYPES.has(parentType))
+      return [{ type: "listItem", attrs: { nodeId: mintPlaceholder() }, content: [paragraph()] }];
+    if (TASK_LIST_SLOT_TYPES.has(parentType))
+      return [
+        {
+          type: "taskItem",
+          attrs: { nodeId: mintPlaceholder(), checked: false },
+          content: [paragraph()],
+        },
+      ];
+    if (TABLE_SLOT_TYPES.has(parentType))
+      return [
+        {
+          type: "tableRow",
+          attrs: { nodeId: mintPlaceholder() },
+          content: [{ type: "tableHeader", attrs: { nodeId: mintPlaceholder() }, content: [paragraph()] }],
+        },
+      ];
+    if (TABLE_ROW_SLOT_TYPES.has(parentType))
+      return [
+        {
+          type: "tableCell",
+          attrs: { nodeId: mintPlaceholder() },
+          content: [paragraph()],
+        },
+      ];
+    if (CONTAINER_SLOT_TYPES.has(parentType)) return [paragraph()];
+    return [paragraph()];
+  };
+
+  const placeholderForSlot = (parentType: string): LooseNode => {
+    const [first] = placeholderContentFor(parentType);
+    return first as LooseNode;
+  };
+
+  const stripExistingDescendants = (node: unknown, parentType: string): LooseNode => {
+    if (!isRecord(node) || typeof node.type !== "string")
+      throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
+    const record = node as LooseNode;
+    const id = nodeIdOf(record);
+    if (id !== undefined && locate(id) !== null) {
+      return placeholderForSlot(parentType);
+    }
+    const copy: LooseNode = { ...cloneJson(record), type: record.type };
+    if (Array.isArray(record.content)) {
+      copy.content = record.content.map((child) => stripExistingDescendants(child, record.type));
+    }
+    return copy;
+  };
+
+  const deleteObsoleteContainerSafely = (nodeId: string): void => {
+    const located = locate(nodeId);
+    if (located === null) return;
+    if (located.parent !== null) {
+      const parent = located.parent;
+      const parentId = nodeIdOf(parent);
+      const parentIsDoc = parent === (work.doc as LooseNode);
+      const parentNeeded = parentIsDoc || parentId === undefined || targetIds.has(parentId);
+      if (parentNeeded && !parentIsDoc && nodeContent(parent).length === 1) {
+        const placeholder = placeholderForSlot(parent.type);
+        apply({
+          op: "insert_nodes",
+          parent: { nodeId: parentId as string },
+          index: 0,
+          nodes: [placeholder] as never,
+        });
+      }
+    }
+    apply({ op: "delete_node", node: { nodeId } });
+  };
+
+  const syncInline = (targetNode: LooseNode): void => {
+    const targetId = nodeIdOf(targetNode) as string;
+    let current = locate(targetId);
+    if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+    const targetInline = nodeContent(targetNode);
+    for (const targetChild of targetInline) {
+      if (!isRecord(targetChild) || targetChild.type === "text") continue;
+      const child = targetChild as LooseNode;
+      const childId = nodeIdOf(child);
+      if (childId === undefined) continue;
+      const locatedChild = locate(childId);
+      if (locatedChild === null || locatedChild.node.type !== child.type) continue;
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(locatedChild.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(child.attrs))
+      ) {
+        apply({ op: "set_attrs", node: { nodeId: childId }, attrs: attrsWithoutNodeId(child.attrs) });
+      }
+    }
+    current = locate(targetId);
+    if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+    const workInline = nodeContent(current.node);
+    const workUnits = inlineUnits(workInline);
+    const targetUnits = inlineUnits(targetInline);
+    const maxPrefix = Math.min(workUnits.length, targetUnits.length);
+    let prefix = 0;
+    while (prefix < maxPrefix && workUnits[prefix]?.key === targetUnits[prefix]?.key) prefix += 1;
+    let suffix = 0;
+    const maxSuffix = Math.min(workUnits.length, targetUnits.length) - prefix;
+    while (
+      suffix < maxSuffix &&
+      workUnits[workUnits.length - 1 - suffix]?.key === targetUnits[targetUnits.length - 1 - suffix]?.key
+    )
+      suffix += 1;
+    const workStart = workUnits[prefix]?.start ?? projectionLength(workInline);
+    const workEnd = workUnits[workUnits.length - suffix]?.start ?? projectionLength(workInline);
+    const targetStart = targetUnits[prefix]?.start ?? projectionLength(targetInline);
+    const targetEnd = targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetInline);
+    if (workStart === workEnd && targetStart === targetEnd) return;
+    const content = sliceInlineProjection(targetInline, targetStart, targetEnd);
+    if (workStart === workEnd && content.length === 0) return;
+    const replacement = normalizeInlineReplacement(content);
+    apply({
+      op: "replace_range",
+      target: { nodeId: targetId },
+      start: workStart,
+      end: workEnd,
+      content: replacement,
+    });
+  };
+
+  const syncNode = (targetNode: LooseNode): void => {
+    const targetId = nodeIdOf(targetNode);
+    if (targetId === undefined) throw new DiffFailure({ ok: false, reason: "target_node_id_missing" });
+    const current = locate(targetId);
+    if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+    if (current.node.type !== targetNode.type) {
+      if (current.parent === null)
+        throw new DiffFailure({ ok: false, reason: "cannot_replace_root", detail: targetId });
+      apply({
+        op: "replace_node",
+        node: { nodeId: targetId },
+        replacement: cloneJson(targetNode) as never,
+      });
+      return;
+    }
+    const type = targetNode.type;
+    if (type === "paragraph" || type === "heading") {
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({
+          op: "set_attrs",
+          node: { nodeId: targetId },
+          attrs: attrsWithoutNodeId(targetNode.attrs),
+        });
+      }
+      syncInline(targetNode);
+      return;
+    }
+    if (type === "codeBlock") {
+      const currentText = codeText(current.node);
+      const targetText = codeText(targetNode);
+      const currentLanguage = current.node.attrs?.language ?? null;
+      const targetLanguage = targetNode.attrs?.language ?? null;
+      if (currentText !== targetText || currentLanguage !== targetLanguage) {
+        apply({ op: "replace_node", node: { nodeId: targetId }, replacement: cloneJson(targetNode) as never });
+      }
+      return;
+    }
+    if (type === "table") {
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({ op: "replace_node", node: { nodeId: targetId }, replacement: cloneJson(targetNode) as never });
+        return;
+      }
+      if (tableSpansChanged(current.node, targetNode)) {
+        apply({ op: "replace_node", node: { nodeId: targetId }, replacement: cloneJson(targetNode) as never });
+        return;
+      }
+      syncContainer({ nodeId: targetId }, nodeContent(targetNode));
+      return;
+    }
+    if (
+      type === "blockquote" ||
+      type === "callout" ||
+      type === "toggle" ||
+      type === "bulletList" ||
+      type === "orderedList" ||
+      type === "listItem" ||
+      type === "taskList" ||
+      type === "taskItem" ||
+      type === "tableRow" ||
+      type === "tableCell" ||
+      type === "tableHeader"
+    ) {
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({ op: "set_attrs", node: { nodeId: targetId }, attrs: attrsWithoutNodeId(targetNode.attrs) });
+      }
+      syncContainer({ nodeId: targetId }, nodeContent(targetNode));
+      return;
+    }
+    if (type === "mermaidBlock" || type === "mathBlock" || type === "image") {
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({ op: "set_attrs", node: { nodeId: targetId }, attrs: attrsWithoutNodeId(targetNode.attrs) });
+      }
+      return;
+    }
+    if (type === "mathInline" || type === "internalRef") {
+      if (
+        canonicalJsonValue(attrsWithoutNodeId(current.node.attrs)) !==
+        canonicalJsonValue(attrsWithoutNodeId(targetNode.attrs))
+      ) {
+        apply({ op: "set_attrs", node: { nodeId: targetId }, attrs: attrsWithoutNodeId(targetNode.attrs) });
+      }
+      return;
+    }
+    if (
+      type === "horizontalRule" ||
+      type === "date" ||
+      type === "mention" ||
+      type === "localSelect" ||
+      type === "hardBreak" ||
+      type === "text"
+    ) {
+      return;
+    }
+    throw new DiffFailure({ ok: false, reason: "unsupported_node_type", detail: type });
+  };
+
+  const syncContainer = (parentRef: "doc" | { nodeId: string }, targetChildren: unknown[]): void => {
+    const parentIdOf = parentRef === "doc" ? "doc" : parentRef.nodeId;
+    const currentContainer = (): LooseNode => {
+      if (parentRef === "doc") return work.doc as LooseNode;
+      const found = locate(parentRef.nodeId);
+      if (found === null) throw new DiffFailure({ ok: false, reason: "container_missing", detail: parentRef.nodeId });
+      return found.node;
+    };
+    const targetDirectIds = targetChildren.map((child) => {
+      const id = nodeIdOf(child);
+      if (id === undefined) throw new DiffFailure({ ok: false, reason: "target_child_id_missing" });
+      return id;
+    });
+    const targetDirectSet = new Set(targetDirectIds);
+    let guard = 0;
+    for (;;) {
+      if (guard++ > 20_000) throw new DiffFailure({ ok: false, reason: "alignment_did_not_converge" });
+      const children = nodeContent(currentContainer());
+      let fixed = false;
+      for (let pairIndex = 0; pairIndex + 1 < children.length; pairIndex += 1) {
+        const left = children[pairIndex];
+        const right = children[pairIndex + 1];
+        if (!isRecord(left) || !isRecord(right)) continue;
+        const mergePlan = mergeOperationForPair(left as LooseNode, right as LooseNode, targetChildren, targetDirectSet);
+        if (mergePlan === null) continue;
+        apply({
+          op: "merge_nodes",
+          target: mergePlan.target,
+          direction: mergePlan.direction,
+        });
+        fixed = true;
+        break;
+      }
+      if (fixed) continue;
+      for (let index = 0; index < targetChildren.length; index += 1) {
+        const child = targetChildren[index] as LooseNode;
+        const targetId = targetDirectIds[index] as string;
+        const currentChild = children[index];
+        if (isRecord(currentChild) && nodeIdOf(currentChild) === targetId) continue;
+        const located = locate(targetId);
+        if (located !== null) {
+          const locatedParent = located.parent;
+          const locatedParentId =
+            locatedParent === null ? null : locatedParent === (work.doc as LooseNode) ? "doc" : nodeIdOf(locatedParent);
+          const sourceParentIsObsolete =
+            locatedParentId !== null &&
+            locatedParentId !== undefined &&
+            locatedParentId !== "doc" &&
+            locatedParentId !== parentIdOf &&
+            !targetIds.has(locatedParentId);
+          if (sourceParentIsObsolete) {
+            let obsoleteId = locatedParentId as string;
+            for (;;) {
+              const obsolete = locate(obsoleteId);
+              const parent = obsolete?.parent ?? null;
+              if (parent === null || parent === (work.doc as LooseNode)) break;
+              const parentId = nodeIdOf(parent);
+              if (parentId === undefined || parentId === parentIdOf || targetIds.has(parentId)) break;
+              obsoleteId = parentId;
+            }
+            deleteObsoleteContainerSafely(obsoleteId);
+          } else {
+            let destinationIndex = index;
+            if (locatedParentId === parentIdOf && located.index < index) destinationIndex = index + 1;
+            apply({
+              op: "move_node",
+              node: { nodeId: targetId },
+              destination: { parent: parentRef, index: destinationIndex },
+            });
+          }
+          fixed = true;
+          break;
+        }
+        if (index > 0) {
+          const leftTarget = targetChildren[index - 1];
+          const leftTargetId = targetDirectIds[index - 1];
+          const currentLeft = children[index - 1];
+          if (
+            leftTargetId !== undefined &&
+            leftTarget !== undefined &&
+            isRecord(leftTarget) &&
+            isRecord(currentLeft) &&
+            nodeIdOf(currentLeft) === leftTargetId &&
+            !collectNodeIds(child).some((id) => locate(id) !== null)
+          ) {
+            const splitPosition = splitPositionFor(currentLeft as LooseNode, leftTarget as LooseNode, child);
+            if (splitPosition !== null) {
+              apply({
+                op: "split_node",
+                target: { nodeId: leftTargetId },
+                at: splitPosition,
+                newNodeId: targetId,
+              });
+              fixed = true;
+              break;
+            }
+          }
+        }
+        const existingDescendants = collectNodeIds(child).filter((id) => locate(id) !== null);
+        const toInsert = existingDescendants.length > 0 ? stripExistingDescendants(child, "doc") : cloneJson(child);
+        apply({
+          op: "insert_nodes",
+          parent: parentRef,
+          index,
+          nodes: [toInsert] as never,
+        });
+        fixed = true;
+        break;
+      }
+      if (!fixed) break;
+    }
+    for (const child of targetChildren) {
+      if (!isRecord(child)) throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
+      syncNode(child as LooseNode);
+    }
+    const leftovers = nodeContent(currentContainer())
+      .map((child, index) => ({ child, index, id: nodeIdOf(child) }))
+      .filter((entry) => entry.id === undefined || !targetDirectSet.has(entry.id));
+    for (const leftover of leftovers.reverse()) {
+      if (leftover.id === undefined) throw new DiffFailure({ ok: false, reason: "work_child_id_missing" });
+      if (targetIds.has(leftover.id)) {
+        throw new DiffFailure({
+          ok: false,
+          reason: "needed_node_not_moved",
+          detail: leftover.id,
+        });
+      }
+      apply({ op: "delete_node", node: { nodeId: leftover.id } });
+    }
+  };
+
+  try {
+    syncContainer("doc", nodeContent(target.doc as LooseNode));
+    if (!docStatesSemanticallyEqual(work, target)) {
+      return { ok: false, reason: "diff_incomplete" };
+    }
+    return { ok: true, operations, state: work };
+  } catch (caught) {
+    if (caught instanceof DiffFailure) return caught.failure;
+    throw caught;
+  }
+}
+
+const codeText = (node: LooseNode): string => {
+  const content = nodeContent(node);
+  const first = content[0];
+  return isRecord(first) && typeof first.text === "string" ? first.text : "";
+};
+
+const projectionLength = (content: readonly unknown[]): number => {
+  let total = 0;
+  for (const child of content) {
+    if (!isRecord(child)) continue;
+    total += child.type === "text" && typeof child.text === "string" ? child.text.length : 1;
+  }
+  return total;
+};
+
+type InlineUnit = { key: string; start: number; end: number };
+
+const graphemeSegmenter =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+const splitGraphemes = (text: string): string[] => {
+  if (graphemeSegmenter !== null) {
+    return [...graphemeSegmenter.segment(text)].map((entry) => entry.segment);
+  }
+  return [...text];
+};
+
+const inlineUnits = (content: readonly unknown[]): InlineUnit[] => {
+  const units: InlineUnit[] = [];
+  let offset = 0;
+  for (const child of content) {
+    if (!isRecord(child)) continue;
+    if (child.type === "text" && typeof child.text === "string") {
+      const marks = sortedMarks(Array.isArray(child.marks) ? (child.marks as DocMark[]) : undefined);
+      const marksKey = canonicalJsonValue(marks ?? []);
+      for (const grapheme of splitGraphemes(child.text)) {
+        units.push({
+          key: `t:${marksKey}:${grapheme}`,
+          start: offset,
+          end: offset + grapheme.length,
+        });
+        offset += grapheme.length;
+      }
+      continue;
+    }
+    units.push({
+      key: `o:${canonicalJsonValue(child)}`,
+      start: offset,
+      end: offset + 1,
+    });
+    offset += 1;
+  }
+  return units;
+};
+
+const sliceInlineProjection = (content: readonly unknown[], start: number, end: number): Record<string, unknown>[] => {
+  if (start >= end) return [];
+  const out: Record<string, unknown>[] = [];
+  let offset = 0;
+  for (const child of content) {
+    if (!isRecord(child)) continue;
+    if (child.type === "text" && typeof child.text === "string") {
+      const length = child.text.length;
+      const childStart = offset;
+      const childEnd = offset + length;
+      const from = Math.max(start, childStart);
+      const to = Math.min(end, childEnd);
+      if (from < to) {
+        const piece = child.text.slice(from - childStart, to - childStart);
+        if (piece.length > 0) {
+          const copy: Record<string, unknown> = { type: "text", text: piece };
+          if (Array.isArray(child.marks)) copy.marks = sortedMarks(child.marks as DocMark[]);
+          out.push(copy);
+        }
+      }
+      offset = childEnd;
+      continue;
+    }
+    if (offset >= start && offset < end) out.push(cloneJson(child) as Record<string, unknown>);
+    offset += 1;
+  }
+  return out;
+};
+
+const normalizeInlineReplacement = (content: readonly unknown[]): DocInlineNode[] => {
+  const merged = mergeTextRuns(content);
+  return merged as DocInlineNode[];
+};
+
+export type KeepBothOptions = {
+  base?: DocState | null;
+  mintNodeId?: () => string;
+};
+
+const remapSubtreeIds = (node: unknown, mint: () => string, map: Map<string, string>): LooseNode => {
+  if (!isRecord(node) || typeof node.type !== "string") throw new Error("invalid doc block in copy");
+  const copy: LooseNode = { ...cloneJson(node), type: node.type };
+  const attrs = isRecord(copy.attrs) ? { ...copy.attrs } : undefined;
+  const id = isRecord(attrs) && typeof attrs.nodeId === "string" ? attrs.nodeId : undefined;
+  if (attrs !== undefined && id !== undefined) {
+    const next = mint();
+    map.set(id, next);
+    attrs.nodeId = next;
+    copy.attrs = attrs;
+  }
+  if (Array.isArray(copy.content)) {
+    copy.content = copy.content.map((child) => remapSubtreeIds(child, mint, map));
+  }
+  return copy;
+};
+
+const rewriteRemappedRefs = (node: unknown, map: ReadonlyMap<string, string>): void => {
+  if (!isRecord(node)) return;
+  const attrs = isRecord(node.attrs) ? node.attrs : null;
+  if (node.type === "internalRef" && attrs !== null && typeof attrs.targetNodeId === "string") {
+    const next = map.get(attrs.targetNodeId);
+    if (next !== undefined) attrs.targetNodeId = next;
+  }
+  if (Array.isArray(node.content)) for (const child of node.content) rewriteRemappedRefs(child, map);
+};
+
+export function buildKeepBothDocState(local: DocState, remote: DocState, options: KeepBothOptions = {}): DocState {
+  const takeIds = new Set<string>([...collectNodeIds(local.doc), ...collectNodeIds(remote.doc)]);
+  const mint = (): string => {
+    const next = options.mintNodeId?.() ?? mintFallback(takeIds);
+    takeIds.add(next);
+    return next;
+  };
+  const baseById = new Map<string, Record<string, unknown>>();
+  if (options.base !== undefined && options.base !== null) {
+    for (const block of options.base.doc.content) {
+      const id = nodeIdOf(block);
+      if (id !== undefined) baseById.set(id, normalizeNodeForCompare(block as LooseNode));
+    }
+  }
+  const remoteById = new Map<string, Record<string, unknown>>();
+  for (const block of remote.doc.content) {
+    const id = nodeIdOf(block);
+    if (id !== undefined) remoteById.set(id, normalizeNodeForCompare(block as LooseNode));
+  }
+  const appended: LooseNode[] = [];
+  for (const block of local.doc.content) {
+    const id = nodeIdOf(block);
+    if (id === undefined) continue;
+    const normalized = normalizeNodeForCompare(block as LooseNode);
+    if (options.base !== undefined && options.base !== null) {
+      const baseBlock = baseById.get(id);
+      if (baseBlock !== undefined && canonicalJsonValue(baseBlock) === canonicalJsonValue(normalized)) continue;
+    } else {
+      const remoteBlock = remoteById.get(id);
+      if (remoteBlock !== undefined && canonicalJsonValue(remoteBlock) === canonicalJsonValue(normalized)) continue;
+    }
+    const idMap = new Map<string, string>();
+    const copy = remapSubtreeIds(block, mint, idMap);
+    rewriteRemappedRefs(copy, idMap);
+    appended.push(copy);
+  }
+  const validated = validateDocState({
+    formatVersion: DOC_FORMAT_VERSION,
+    kind: DOC_KIND,
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: DOC_SCHEMA_VERSION },
+      content: [...cloneJson(remote.doc.content), ...appended],
+    },
+  });
+  if (!validated.ok) {
+    throw new Error(`keep-both state invalid: ${validated.error.reason} at ${validated.error.pointer}`);
+  }
+  return validated.value;
+}
+
+export function docNodeIdIsValid(value: unknown): value is string {
+  return typeof value === "string" && DOC_NODE_ID_PATTERN.test(value);
+}

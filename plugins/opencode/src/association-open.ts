@@ -45,7 +45,7 @@ export interface AssociationOpener {
 }
 
 const shouldOpenInPlugin = (event: AssociationEvent, method?: string): boolean =>
-  method === "generation_start" && event.action === "created" && (event.kind === "markdown" || event.kind === "canvas");
+  method === "generation_start" && event.action === "created" && (event.kind === "doc" || event.kind === "canvas");
 
 const defaultSchedule = (callback: () => void, ms: number): (() => void) => {
   const timer = setTimeout(callback, ms);

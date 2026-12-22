@@ -29,28 +29,29 @@ supplies it, plus either a private bucket or the directory the local storage dri
 
 These are read by `apps/api/src` (`config.ts` and the scripts it shares).
 
-| Variable                                                                | Required   | Default                   | Rule                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`                                                              | no         | `development`             | `development`, `production` or `test`                                                                                                                                                                                                                                                |
-| `DATABASE_URL`                                                          | **yes**    | none                      | `postgres://` or `postgresql://` connection string; production requires `sslmode=require`, `verify-ca` or `verify-full`                                                                                                                                                              |
-| `ARTIFLOW_STORAGE_DRIVER`                                               | no         | inferred                  | `s3` or `local`; unset derives the driver from the storage variables below                                                                                                                                                                                                           |
-| `ARTIFLOW_STORAGE_LOCAL_ROOT`                                           | with local | none                      | Absolute path the local driver writes under; a relative path is rejected                                                                                                                                                                                                             |
-| `ARTIFLOW_AUTH_SECRET`                                                  | **yes**    | none                      | At least 32 characters, and a placeholder-looking value is rejected at startup; keep it stable across restarts or every session is invalidated                                                                                                                                       |
-| `ARTIFLOW_SECRET_ENCRYPTION_KEY`                                        | no         | none                      | 32 bytes as base64 (`openssl rand -base64 32`). Protects the credentials the administration surface stores; without it, saving a credential is refused instead of stored unprotected, and keep it stable because a stored credential encrypted under another key cannot be decrypted |
-| `ARTIFLOW_S3_ENDPOINT`                                                  | with s3    | none                      | Absolute `http(s)` URL of the S3-compatible endpoint; it must be `https` in production                                                                                                                                                                                               |
-| `ARTIFLOW_S3_BUCKET`                                                    | with s3    | none                      | Lowercase `[a-z0-9.-]`, 3–63 characters, starting and ending alphanumeric; must already exist and stay private                                                                                                                                                                       |
-| `ARTIFLOW_S3_ACCESS_KEY_ID`                                             | with s3    | none                      | Access key for the private bucket                                                                                                                                                                                                                                                    |
-| `ARTIFLOW_S3_SECRET_ACCESS_KEY`                                         | with s3    | none                      | Secret for the same key                                                                                                                                                                                                                                                              |
-| `ARTIFLOW_S3_REGION`                                                    | no         | `us-east-1`               | Any region string your provider expects (`auto` on R2)                                                                                                                                                                                                                               |
-| `ARTIFLOW_S3_FORCE_PATH_STYLE`                                          | no         | derived                   | `1` (path style), `0` (virtual-host) or unset: path style when the endpoint host is loopback, virtual-host otherwise                                                                                                                                                                 |
-| `ARTIFLOW_PUBLIC_ORIGIN`                                                | no         | `http://127.0.0.1:5173`   | Absolute `http(s)` origin with no path, query or fragment                                                                                                                                                                                                                            |
-| `ARTIFLOW_API_HOST`                                                     | no         | `127.0.0.1`               | `127.0.0.1` or `0.0.0.0` only                                                                                                                                                                                                                                                        |
-| `ARTIFLOW_API_PORT`                                                     | no         | `8787`                    | Integer 1–65535                                                                                                                                                                                                                                                                      |
-| `ARTIFLOW_INTERNAL_ORIGIN`                                              | no         | `http://127.0.0.1:<port>` | Bare `http(s)` origin the process uses to fetch its own JWKS; derived on loopback even when the API binds `0.0.0.0`, so set it behind a sidecar or remapped port                                                                                                                     |
-| `ARTIFLOW_ALLOWED_HOSTS`                                                | no         | empty                     | Comma-separated `host[:port]` authorities, no scheme, path or wildcard                                                                                                                                                                                                               |
-| `ARTIFLOW_DEMO_AUTH`                                                    | no         | off                       | `1` enables the local demo login; startup fails unless `NODE_ENV=development` **and** the public origin is loopback                                                                                                                                                                  |
-| `ARTIFLOW_AUTH_GITHUB_CLIENT_ID` / `ARTIFLOW_AUTH_GITHUB_CLIENT_SECRET` | no         | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                      |
-| `ARTIFLOW_AUTH_GOOGLE_CLIENT_ID` / `ARTIFLOW_AUTH_GOOGLE_CLIENT_SECRET` | no         | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                      |
+| Variable                                                                | Required   | Default                   | Rule                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------------- | ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`                                                              | no         | `development`             | `development`, `production` or `test`                                                                                                                                                                                                                                                                                                      |
+| `DATABASE_URL`                                                          | **yes**    | none                      | `postgres://` or `postgresql://` connection string; production requires `sslmode=require`, `verify-ca` or `verify-full`                                                                                                                                                                                                                    |
+| `ARTIFLOW_STORAGE_DRIVER`                                               | no         | inferred                  | `s3` or `local`; unset derives the driver from the storage variables below                                                                                                                                                                                                                                                                 |
+| `ARTIFLOW_STORAGE_LOCAL_ROOT`                                           | with local | none                      | Absolute path the local driver writes under; a relative path is rejected                                                                                                                                                                                                                                                                   |
+| `ARTIFLOW_AUTH_SECRET`                                                  | **yes**    | none                      | At least 32 characters, and a placeholder-looking value is rejected at startup; keep it stable across restarts or every session is invalidated                                                                                                                                                                                             |
+| `ARTIFLOW_SECRET_ENCRYPTION_KEY`                                        | no         | none                      | 32 bytes as base64 (`openssl rand -base64 32`). Protects the credentials the administration surface stores; without it, saving a credential is refused instead of stored unprotected, and keep it stable because a stored credential encrypted under another key cannot be decrypted                                                       |
+| `ARTIFLOW_S3_ENDPOINT`                                                  | with s3    | none                      | Absolute `http(s)` URL of the S3-compatible endpoint; it must be `https` in production                                                                                                                                                                                                                                                     |
+| `ARTIFLOW_S3_BUCKET`                                                    | with s3    | none                      | Lowercase `[a-z0-9.-]`, 3–63 characters, starting and ending alphanumeric; must already exist and stay private                                                                                                                                                                                                                             |
+| `ARTIFLOW_S3_ACCESS_KEY_ID`                                             | with s3    | none                      | Access key for the private bucket                                                                                                                                                                                                                                                                                                          |
+| `ARTIFLOW_S3_SECRET_ACCESS_KEY`                                         | with s3    | none                      | Secret for the same key                                                                                                                                                                                                                                                                                                                    |
+| `ARTIFLOW_S3_REGION`                                                    | no         | `us-east-1`               | Any region string your provider expects (`auto` on R2)                                                                                                                                                                                                                                                                                     |
+| `ARTIFLOW_S3_FORCE_PATH_STYLE`                                          | no         | derived                   | `1` (path style), `0` (virtual-host) or unset: path style when the endpoint host is loopback, virtual-host otherwise                                                                                                                                                                                                                       |
+| `ARTIFLOW_PUBLIC_ORIGIN`                                                | no         | `http://127.0.0.1:5173`   | Absolute `http(s)` origin with no path, query or fragment                                                                                                                                                                                                                                                                                  |
+| `ARTIFLOW_API_HOST`                                                     | no         | `127.0.0.1`               | `127.0.0.1` or `0.0.0.0` only                                                                                                                                                                                                                                                                                                              |
+| `ARTIFLOW_API_PORT`                                                     | no         | `8787`                    | Integer 1–65535                                                                                                                                                                                                                                                                                                                            |
+| `ARTIFLOW_INTERNAL_ORIGIN`                                              | no         | `http://127.0.0.1:<port>` | Bare `http(s)` origin the process uses to fetch its own JWKS; derived on loopback even when the API binds `0.0.0.0`, so set it behind a sidecar or remapped port                                                                                                                                                                           |
+| `ARTIFLOW_ALLOWED_HOSTS`                                                | no         | empty                     | Comma-separated `host[:port]` authorities, no scheme, path or wildcard                                                                                                                                                                                                                                                                     |
+| `ARTIFLOW_DEMO_AUTH`                                                    | no         | off                       | `1` enables the local demo login; startup fails unless `NODE_ENV=development` **and** the public origin is loopback                                                                                                                                                                                                                        |
+| `ARTIFLOW_DOC_HISTORY_AUTOMATIC_LIMIT`                                  | no         | `100`                     | Maximum automatic Docs versions kept per document, between `1` and `5000`. Named versions are never pruned; automatic versions referenced by `restoredFromVersionId` of a kept version are also kept. Pruning runs atomically with each write or named version and never touches content, permissions, protections or published revisions. |
+| `ARTIFLOW_AUTH_GITHUB_CLIENT_ID` / `ARTIFLOW_AUTH_GITHUB_CLIENT_SECRET` | no         | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                                                                            |
+| `ARTIFLOW_AUTH_GOOGLE_CLIENT_ID` / `ARTIFLOW_AUTH_GOOGLE_CLIENT_SECRET` | no         | not configured            | Both or neither: a half-set pair fails startup. Read once, on the first boot of an instance with no stored access configuration                                                                                                                                                                                                            |
 
 Required is `DATABASE_URL` plus the values of the selected driver. Missing values are reported
 together, so one run lists every gap. Errors mention names only: no password, bucket key or credential
@@ -151,19 +152,27 @@ and [Administer accounts and sign-in](/docs/self-hosting/administration/).
 These are read by repository scripts, the container definitions or the viewer itself, not by the API
 configuration:
 
-| Variable                         | Read by                               | Default                 | Purpose                                                                                  |
-| -------------------------------- | ------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| `ARTIFLOW_DEV_RUNTIME`           | `scripts/dev.mjs`                     | `bun`                   | Runtime for the API in development; `node` is the declared fallback                      |
-| `ARTIFLOW_API_PROXY_TARGET`      | `apps/dashboard/vite.config.ts`       | `http://127.0.0.1:8787` | API upstream for the Vite dev server proxy                                               |
-| `ARTIFLOW_ALLOW_REMOTE_MIGRATE`  | migration script                      | off                     | `1` is required to migrate a non-loopback database; a loopback target needs nothing      |
-| `ARTIFLOW_VERSION`               | `docker-compose.prod.yml` services    | none (**required**)     | Release tag without the leading `v`; pins both GHCR images                               |
-| `ARTIFLOW_PROD_ENV_FILE`         | `docker-compose.prod.yml`             | `.env.prod`             | Which env file the production stack loads                                                |
-| `ARTIFLOW_SITE_ADDRESS`          | `docker-compose.prod.yml` web service | none (**required**)     | Public DNS name Caddy serves with TLS; `:80` for a smoke test without DNS                |
-| `ARTIFLOW_DASHBOARD_DIST`        | `apps/api/src/viewer/assets.ts`       | `apps/dashboard/dist`   | Directory the API reads `.vite/manifest.json` from, to find the viewer's browser bundles |
-| `ARTIFLOW_VIEWER_COMMENTS_ASSET` | `apps/api/src/viewer/assets.ts`       | unset                   | Serve this one script URL as the comments bundle; the manifest is not read               |
-| `ARTIFLOW_VIEWER_ACTIONS_ASSET`  | `apps/api/src/viewer/assets.ts`       | unset                   | Serve this one script URL as the owner's management bundle; the manifest is not read     |
-| `ARTIFLOW_BUILD_VERSION`         | `apps/api/src/routes/version.ts`      | `dev`                   | Release the API image was built from; `/api/version` reports it                          |
-| `ARTIFLOW_BUILD_REVISION`        | `apps/api/src/routes/version.ts`      | `unknown`               | Git commit the API image was built from; `/api/version` reports it                       |
+| Variable                           | Read by                                   | Default                          | Purpose                                                                                  |
+| ---------------------------------- | ----------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------- |
+| `ARTIFLOW_DEV_RUNTIME`             | `scripts/dev.mjs`                         | `bun`                            | Runtime for the API in development; `node` is the declared fallback                      |
+| `ARTIFLOW_API_PROXY_TARGET`        | `apps/dashboard/vite.config.ts`           | `http://127.0.0.1:8787`          | API upstream for the Vite dev server proxy                                               |
+| `ARTIFLOW_ALLOW_REMOTE_MIGRATE`    | migration script                          | off                              | `1` is required to migrate a non-loopback database; a loopback target needs nothing      |
+| `ARTIFLOW_VERSION`                 | `docker-compose.prod.yml` services        | none (**required**)              | Release tag without the leading `v`; pins all three GHCR images                          |
+| `ARTIFLOW_PROD_ENV_FILE`           | `docker-compose.prod.yml`                 | `.env.prod`                      | Which env file the production stack loads                                                |
+| `ARTIFLOW_SITE_ADDRESS`            | `docker-compose.prod.yml` web service     | none (**required**)              | Public DNS name Caddy serves with TLS; `:80` for a smoke test without DNS                |
+| `ARTIFLOW_DASHBOARD_DIST`          | `apps/api/src/viewer/assets.ts`           | `apps/dashboard/dist`            | Directory the API reads `.vite/manifest.json` from, to find the viewer's browser bundles |
+| `ARTIFLOW_VIEWER_COMMENTS_ASSET`   | `apps/api/src/viewer/assets.ts`           | unset                            | Serve this one script URL as the comments bundle; the manifest is not read               |
+| `ARTIFLOW_VIEWER_ACTIONS_ASSET`    | `apps/api/src/viewer/assets.ts`           | unset                            | Serve this one script URL as the owner's management bundle; the manifest is not read     |
+| `ARTIFLOW_BUILD_VERSION`           | `apps/api/src/routes/version.ts`          | `dev`                            | Release the API image was built from; `/api/version` reports it                          |
+| `ARTIFLOW_BUILD_REVISION`          | `apps/api/src/routes/version.ts`          | `unknown`                        | Git commit the API image was built from; `/api/version` reports it                       |
+| `ARTIFLOW_PRINT_SOCKET`            | API print client and print service        | `/run/artiflow-print/print.sock` | Private Unix socket shared by the API and print containers                               |
+| `ARTIFLOW_PDF_CHROMIUM_EXECUTABLE` | `apps/api/src/adapters/print/chromium.ts` | unset                            | Absolute path to a Chromium binary for the print service                                 |
+| `PLAYWRIGHT_BROWSERS_PATH`         | `playwright-core` in the print image      | `/ms-playwright` in the image    | Directory where the print image provisions the pinned Chromium build                     |
+| `ARTIFLOW_PDF_MAX_HTML_BYTES`      | print service                             | `4194304` (4 MiB)                | Input HTML size limit; ceiling 16 MiB                                                    |
+| `ARTIFLOW_PDF_MAX_PDF_BYTES`       | print service                             | `33554432` (32 MiB)              | Rendered PDF size limit; ceiling 64 MiB                                                  |
+| `ARTIFLOW_PDF_TIMEOUT_MS`          | print service                             | `15000`                          | Per-print timeout, including queue wait; ceiling 120 s                                   |
+| `ARTIFLOW_PDF_MAX_CONCURRENT`      | print service                             | `1`                              | Simultaneous Chromium renders; ceiling 4                                                 |
+| `ARTIFLOW_PDF_MAX_QUEUE`           | print service                             | `4`                              | Waiting prints before `busy`; ceiling 16, `0` disables the queue                         |
 
 Nothing here fails a page. When the manifest names no comment bundle, the viewer logs `[viewer] no
 comment bundle in <path>; production serves the viewer without comments` and serves the page anyway:
@@ -174,15 +183,115 @@ development the miss falls back to the Vite dev entries (`/src/viewer-comments.t
 explicit comments or actions asset is used as-is, with no stylesheet and no manifest read.
 
 The production compose file also sets `SITE_ADDRESS` and `API_UPSTREAM` for its own web container, and
-sets `NODE_ENV=production`, `ARTIFLOW_API_HOST=0.0.0.0`, `ARTIFLOW_STORAGE_DRIVER` and
-`ARTIFLOW_STORAGE_LOCAL_ROOT` for the API container. The first four are compose-owned: do not duplicate
-them in your env file. The two storage values are passed through from the env file, so setting them
-there is the intended way to choose a driver.
+sets `NODE_ENV=production`, `ARTIFLOW_API_HOST=0.0.0.0`, `ARTIFLOW_PRINT_SOCKET`, `ARTIFLOW_STORAGE_DRIVER`
+and `ARTIFLOW_STORAGE_LOCAL_ROOT` for the API container. The first five are compose-owned: do not
+duplicate them in your env file. The two storage values are passed through from the env file, so setting
+them there is the intended way to choose a driver.
 
 The local integration stack (`docker-compose.yml`, PostgreSQL plus a Garage bucket) ships fixed
 credentials that are only ever valid on loopback. Garage is the `s3` driver for that stack: the
 integration suites read the bucket it creates. The credentials are for the repository's tests, not a
 starting point for a deployment.
+
+## HTML to PDF print runtime
+
+Chromium runs in its own minimal `print` service (`docker/print.Dockerfile`), separate from the API
+image. The API image ships no browser; the print image installs the `playwright-core`-pinned Chromium
+build and headless shell into `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`) under Node.js 22 plus the
+system libraries and fonts (`fontconfig`, `fonts-noto-core`, `fonts-noto-cjk`, `fonts-dejavu-core`, and the Playwright
+font packages such as Liberation, Noto Color Emoji and Unifont). The print image starts through `tini`
+so orphaned Chromium helpers are reaped and the service receives `SIGTERM`.
+
+In `docker-compose.prod.yml` the print service:
+
+- runs as uid/gid `1000:1000` with all capabilities dropped, a read-only root filesystem and a bounded
+  `noexec` `/tmp` tmpfs;
+- has no network (`network_mode: none`), no published ports, no `env_file` and no secrets;
+- mounts only the dedicated `print-socket` volume at `/run/artiflow-print`, never the storage data;
+- connects to the API over the private Unix socket `/run/artiflow-print/print.sock` (mode `0600`,
+  directory `0700`);
+- enforces `mem_limit` and `memswap_limit` of 512 MiB, `cpus: 1` and `pids_limit: 128`;
+- applies `docker/print-seccomp.json`, a default-deny allowlist derived from Docker Engine's default
+  profile (Apache-2.0; provenance and license in `docker/print-seccomp.NOTICE` and
+  `docker/print-seccomp.LICENSE`) with all capability-gated rules removed and only the unprivileged
+  syscalls needed by Node.js, Chromium and its user-namespace sandbox allowed (`clone`, `unshare`,
+  `chroot`); architectures are x86_64 and aarch64.
+
+The Chromium namespace sandbox is always on. Neither the image, the compose file nor an environment
+variable can disable it, and no launch argument contains `--no-sandbox`. At startup the service prints
+a probe document with the sandbox enforced; if the host or container policy does not permit it (for
+example a seccomp profile that blocks user namespaces), the service logs `print service: refusing to
+start without a working Chromium sandbox` and exits non-zero without creating a socket. There is no
+insecure fallback. The API does not depend on the print service at startup, so the rest of the stack
+keeps running and print calls report `unavailable` while the service is down.
+
+The engine still disables JavaScript, networking, downloads, service workers and file-system access,
+aborts every request outside `about:blank` and `data:`, filters the child environment and launches one
+browser per print, closed and force-killed on timeout. Playwright's own signal handlers are disabled so
+the service keeps its graceful shutdown and removes the socket on `SIGTERM`; stale sockets are removed
+on start.
+
+Defaults and ceilings enforced per print (service variables in parentheses):
+
+| Limit           | Default | Ceiling | Notes                                                                |
+| --------------- | ------- | ------- | -------------------------------------------------------------------- |
+| `maxHtmlBytes`  | 4 MiB   | 16 MiB  | `ARTIFLOW_PDF_MAX_HTML_BYTES`; checked before Chromium starts        |
+| `maxPdfBytes`   | 32 MiB  | 64 MiB  | `ARTIFLOW_PDF_MAX_PDF_BYTES`; larger output is discarded             |
+| `timeoutMs`     | 15 s    | 120 s   | `ARTIFLOW_PDF_TIMEOUT_MS`; covers queue wait, render and close       |
+| `maxConcurrent` | 1       | 4       | `ARTIFLOW_PDF_MAX_CONCURRENT`; one Chromium process per active print |
+| `maxQueue`      | 4       | 16      | `ARTIFLOW_PDF_MAX_QUEUE`; `0` rejects waiting prints with `busy`     |
+
+There is no separate per-process RSS cap in the adapter: memory is bounded by the input and output
+caps, the timeout, concurrency, and the container cgroups in compose. Cleanup after a timeout is a
+short graceful close followed by a forced kill, and the queue slot is released; `tini` reaps orphaned
+Chromium helpers. Text outside the installed fonts falls back or renders with missing glyphs; add
+font packages in a derived print image or point `ARTIFLOW_PDF_CHROMIUM_EXECUTABLE` at another binary.
+
+### Client adapter
+
+E4 calls the print service through `apps/api/src/adapters/print/client.ts`; it never starts Chromium:
+
+```ts
+import { createPrintClient, HTML_PDF_LIMITS, HtmlPdfError } from "apps/api/src/adapters/print/client.ts";
+
+const printer = createPrintClient();
+const { pdf, durationMs } = await printer.print(htmlAutocontenidoYAautorizado);
+await printer.close();
+```
+
+- `createPrintClient(options)` accepts `socketPath`, `timeoutMs` (default 15 s + 5 s, ceiling 125 s),
+  `maxHtmlBytes` (default 4 MiB, ceiling 16 MiB) and `maxResponseBytes` (default 64 MiB). With no
+  `socketPath` it reads `ARTIFLOW_PRINT_SOCKET`, then falls back to `/run/artiflow-print/print.sock`.
+- `pdf` is a `Uint8Array` starting with `%PDF`; authorization, version and tab checks remain on E4
+  before calling. The input is self-contained HTML; the service re-validates it.
+- Errors are `HtmlPdfError` with `code` (`invalid_options`, `invalid_input`, `input_too_large`,
+  `unsafe_content`, `busy`, `timeout`, `output_too_large`, `unavailable`, `closed`, `print_failed`)
+  and `detail`. A missing service or socket is `unavailable`.
+- The wire protocol is one request per Unix socket connection: a 5-byte header (`uint8` frame type,
+  `uint32BE` body length) followed by the HTML frame, then one PDF frame or one JSON error frame. The
+  service bounds request and response sizes, drains nothing beyond the frame, and closes the socket
+  after the response.
+- `stats()` reports the client's active requests, `queued: 0` (the queue lives in the service) and
+  `closed`; `close()` stops new prints and waits for active ones.
+
+No route calls the adapter yet; the current PDF export is unchanged. The print service is an
+additional compose service and published image, so an existing stack keeps working until export v2 is
+enabled.
+
+Verify images and compose policy without touching a deployment or mounting host paths:
+
+```sh
+bun run check:print-runtime
+```
+
+The script checks the compose policy and Dockerfile invariants, builds disposable print and API images,
+starts the print container with the real policy (uid 1000, no network, read-only, dropped capabilities,
+scoped seccomp, memory/CPU/pids limits), checks socket ownership and fonts, prints a Unicode multi-page
+table with a URI link from the API image through the client, checks input/output/queue/timeout handling,
+recovery, zero leftover Chromium processes or profiles, socket removal on shutdown and the `unavailable`
+mapping, then verifies that a policy without namespace syscalls makes the service fail closed. It
+removes its containers, volumes and images. Pass `--print-image <tag> --api-image <tag>` to check
+already-built images.
 
 ## Secret handling
 

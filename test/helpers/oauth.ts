@@ -249,7 +249,7 @@ export async function startOAuthHarness(config: AuthConfig, options: HarnessOpti
     const resource = authorization.resource === undefined ? RESOURCE : authorization.resource;
     if (resource !== null) params.set("resource", resource);
     return request(`/api/auth/oauth2/authorize?${params}`, {
-      headers: { cookie },
+      headers: { "sec-fetch-mode": "cors", cookie },
       redirect: "manual",
     });
   };

@@ -25,7 +25,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.10
+          bun-version: 1.4.5
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -34,6 +34,13 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+
+      - name: Configure Chromium sandbox
+        run: node scripts/ci-chromium-sandbox.mjs
 
       - name: Audit dependencies
         run: bun run audit
@@ -52,7 +59,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.10
+          bun-version: 1.4.5
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -61,6 +68,13 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+
+      - name: Install Playwright browsers
+        run: bunx playwright install --with-deps chromium
+        working-directory: apps/dashboard
+
+      - name: Configure Chromium sandbox
+        run: node scripts/ci-chromium-sandbox.mjs
 
       - name: Pull integration images
         run: |
@@ -103,7 +117,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.10
+          bun-version: 1.4.5
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -148,6 +162,16 @@ jobs:
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
+
+      - name: Build print image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/print.Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=print
+          cache-to: type=gha,mode=max,scope=print
 
       - name: Build web image
         uses: docker/build-push-action@v7

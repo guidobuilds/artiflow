@@ -16,13 +16,13 @@ and pull-request conventions.
 
 ## Requirements
 
-| Tool          | Version                                         | Used for                                                 |
-| ------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Bun           | `>=1.2` (verified on 1.3.10)                    | Package manager, repository scripts, the API runtime     |
-| Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, check scripts, the `node --test` runner |
-| PostgreSQL 16 | External                                        | Metadata and tests that need a database                  |
-| Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                           |
-| Docker        | Optional                                        | Disposable integration stack and production images       |
+| Tool          | Version                                         | Used for                                           |
+| ------------- | ----------------------------------------------- | -------------------------------------------------- |
+| Bun           | `>=1.4.5`                                       | Package manager, test runner, the API runtime      |
+| Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, repository scripts                |
+| PostgreSQL 16 | External                                        | Metadata and tests that need a database            |
+| Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                     |
+| Docker        | Optional                                        | Disposable integration stack and production images |
 
 `bun.lock` is the single lockfile; do not add a second package manager's lock file. The workspace
 covers `apps/*`, `packages/*` and `plugins/opencode`, and one root install feeds all of them.
@@ -67,33 +67,34 @@ either port is taken; `ARTIFLOW_DEV_RUNTIME=bun|node` picks the API runtime (def
 
 ## Tests and checks
 
-The root suite runs on Node, not Bun: on Bun 1.3.10 the `node:test` shim ignores `{ skip }`, so
-environment-gated suites execute instead of skipping, and `node:module` lacks
-`stripTypeScriptTypes`. Keep using `node --test`.
+The suites run on `bun test` and need Bun 1.4.5 or newer; `bun run test` and `bun run test:integration`
+check the version first. To run one file, pass a path that starts with `./` and raise Bun's 5-second
+limit: `bun test --timeout 60000 ./test/web-docs.test.ts`.
 
-| Command                    | What it runs                                                                                                                                                                                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run test`             | Every `test/*.test.ts` under `node --test`. Unit and UI tests; no services required, gated suites self-skip.                                                                                                                                  |
-| `bun run test:integration` | Every `test/*.integration.ts` and each `test/*.test.ts` that reads a variable from `test/integration-config.example`, serially. Requires the disposable PostgreSQL + Garage stack. Fails if a required variable is missing or any test skips. |
-| `bun run test:auth`        | `test/auth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                              |
-| `bun run test:oauth`       | `test/oauth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                             |
-| `bun run typecheck`        | The API TypeScript project, the dashboard workspace project and the OpenCode plugin project.                                                                                                                                                  |
-| `bun run build`            | Docs fact and link check, boundary check, comment check, dashboard effect-fetch check, dashboard production build and API type check.                                                                                                         |
-| `bun run check:boundaries` | Import boundaries between apps, packages and tests.                                                                                                                                                                                           |
-| `bun run check:hygiene`    | Fails when a tracked file matches `.gitignore`.                                                                                                                                                                                               |
-| `bun run check:changed`    | Prettier and oxlint on the files changed against `origin/main`. Pass a base ref to compare elsewhere.                                                                                                                                         |
-| `bun run check:docs`       | Relative links in the scanned docs resolve, and those docs do not state a tool count or a kind list that contradicts `packages/mcp-server/src/server.ts` and `packages/domain/src/kinds.ts`.                                                  |
-| `bun run check:comments`   | `scripts/check-comments.mjs` decides which source comments are allowed.                                                                                                                                                                       |
-| `bun run check:effects`    | `scripts/check-effect-fetches.mjs` fails when a dashboard effect reaches HTTP, directly or through an imported module.                                                                                                                        |
-| `bun run web:verify`       | `astro check`, the docs build, then the built-output verifier; the only docs check that reads `apps/web/dist`.                                                                                                                                |
+| Command                       | What it runs                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run test`                | Every `test/*.test.ts` under `bun test`. Unit and UI tests; no services required, gated suites self-skip.                                                                                                                                                                                                                           |
+| `bun run test:integration`    | Every `test/*.integration.ts` and each `test/*.test.ts` that reads a variable from `test/integration-config.example`, serially. Requires the disposable PostgreSQL + Garage stack. Fails if a required variable is missing or any test skips.                                                                                       |
+| `bun run test:auth`           | `test/auth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                                                                                                                    |
+| `bun run test:oauth`          | `test/oauth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                                                                                                                   |
+| `bun run typecheck`           | The API TypeScript project, the dashboard workspace project and the OpenCode plugin project.                                                                                                                                                                                                                                        |
+| `bun run build`               | Docs fact and link check, boundary check, comment check, dashboard effect-fetch check, dashboard production build and API type check.                                                                                                                                                                                               |
+| `bun run check:boundaries`    | Import boundaries between apps, packages and tests.                                                                                                                                                                                                                                                                                 |
+| `bun run check:hygiene`       | Fails when a tracked file matches `.gitignore`.                                                                                                                                                                                                                                                                                     |
+| `bun run check:changed`       | Prettier and oxlint on the files changed against `origin/main`. Pass a base ref to compare elsewhere.                                                                                                                                                                                                                               |
+| `bun run check:docs`          | Relative links in the scanned docs resolve, and those docs do not state a tool count or a kind list that contradicts `packages/mcp-server/src/server.ts` and `packages/domain/src/kinds.ts`.                                                                                                                                        |
+| `bun run check:comments`      | `scripts/check-comments.mjs` decides which source comments are allowed.                                                                                                                                                                                                                                                             |
+| `bun run check:print-runtime` | Checks the print compose policy, builds disposable print and API images, runs the sandboxed print service and client with the production limits, verifies printing, limits, cleanup, unavailability and sandbox fail-closed behavior, then removes its containers, volumes and images. Needs Docker; no host mounts or credentials. |
+| `bun run check:effects`       | `scripts/check-effect-fetches.mjs` fails when a dashboard effect reaches HTTP, directly or through an imported module.                                                                                                                                                                                                              |
+| `bun run web:verify`          | `astro check`, the docs build, then the built-output verifier; the only docs check that reads `apps/web/dist`.                                                                                                                                                                                                                      |
 
 The integration stack is defined by `docker-compose.yml` and `test/integration-config.example`; never
 point those commands at data you care about. The docs site has its own checks:
 
 ```sh
-node --test test/web-docs.test.ts         # workspace config, sidebar groups and every /docs/ link
-node --test test/web-validation.test.ts   # public CLI of the built-output link verifier
-node --test test/web-reference.test.ts    # public CLI of the configuration verifier
+bun test ./test/web-docs.test.ts         # workspace config, sidebar groups and every /docs/ link
+bun test ./test/web-validation.test.ts   # public CLI of the built-output link verifier
+bun test ./test/web-reference.test.ts    # public CLI of the configuration verifier
 bun run web:verify                        # astro check, the build, then both verifiers
 node scripts/check-docs.mjs               # links, plus tool and kind facts against server.ts and kinds.ts
 ```
@@ -117,7 +118,8 @@ hygiene, boundaries, docs, install, comments, effect fetches, the dependency aud
 typecheck, the plugin bundles, the root tests, the docs site and the build. Its `integration` job starts the
 disposable PostgreSQL and Garage stack, migrates, and runs `bun run test:integration`, which fails when
 configuration is missing or any test skips. The same workflow's `opencode-plugin` and `images` jobs typecheck
-and pack the plugin and build the two Docker images. The security-sandbox reproducer stays out of CI: its
+and pack the plugin, build the two Docker images and run the print runtime check inside the built API image.
+The security-sandbox reproducer stays out of CI: its
 control test still requires the viewer body to be the stored HTML, and the frame now also carries the
 comment bridge, so the run exits 3.
 
@@ -141,7 +143,7 @@ pinned to a patched version regardless.
    fails on a link that does not.
 4. Describe only what the code supports. If a behavior is partial, future or unverified, say so
    instead of promising it.
-5. Run `node --test test/web-docs.test.ts`, `node scripts/check-docs.mjs` and `bun run web:verify`.
+5. Run `bun test ./test/web-docs.test.ts`, `node scripts/check-docs.mjs` and `bun run web:verify`.
    Use `bun run web:dev` to read the page at <http://127.0.0.1:4321/docs/>.
 
 The site is English-only today: no locales are configured, so there are no translated routes to keep

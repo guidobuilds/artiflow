@@ -50,7 +50,7 @@ const STATUS = {
 };
 
 const ROLES: readonly ArtifactAccess[] = ["owner", "editor", "commenter", "reader"];
-const KINDS: readonly ArtifactKind[] = ["markdown", "canvas", "html", "deck"];
+const KINDS: readonly ArtifactKind[] = ["doc", "canvas", "html", "deck"];
 
 const controlsFor = (access: ArtifactAccess, kind: ArtifactKind) =>
   artifactControlsOf({
@@ -68,10 +68,10 @@ const renderBar = (patch: Record<string, unknown> = {}) => {
   const client = new QueryClient();
   const props = {
     artifactId: "artifact-1",
-    kind: "markdown" as ArtifactKind,
+    kind: "doc" as ArtifactKind,
     title: "Opening guide",
     titleId: "artifact-title",
-    controls: controlsFor("owner", "markdown"),
+    controls: controlsFor("owner", "doc"),
     canDelete: true,
     status: STATUS,
     version: { number: 2, old: false, open: false, onToggle: () => {}, onReturn: () => {} },
@@ -129,7 +129,7 @@ test("version labels cover current, old and never published", () => {
   const old = renderBar({
     controls: artifactControlsOf({
       access: "owner",
-      artifact: "markdown",
+      artifact: "doc",
       entry: "app",
       phase: "old-version",
       playing: false,
@@ -148,7 +148,7 @@ test("version labels cover current, old and never published", () => {
   const oldOpen = renderBar({
     controls: artifactControlsOf({
       access: "owner",
-      artifact: "markdown",
+      artifact: "doc",
       entry: "app",
       phase: "old-version",
       playing: false,
@@ -179,7 +179,7 @@ test("every role and kind follows the control table for the buttons it shows", (
         canDelete: role === "owner",
         comments: { open: false, count: 0, controls: "document-comments", onToggle: () => {} },
         onPlay: () => {},
-        people: kind === "markdown" ? [{ id: "u1", name: "Ada" }] : undefined,
+        people: kind === "doc" ? [{ id: "u1", name: "Ada" }] : undefined,
       });
       assert.match(html, /aria-label="Back to library"/, `${role}/${kind} keeps Back`);
       assert.match(html, new RegExp(`aria-label="Menu: Opening guide"`), `${role}/${kind} keeps the title menu`);
@@ -187,18 +187,18 @@ test("every role and kind follows the control table for the buttons it shows", (
       assert.match(html, /aria-label="Version history\. Current: v2"/, `${role}/${kind} keeps the version`);
       assert.equal(html.includes('aria-label="Share"'), controls.share.kind !== "absent", `${role}/${kind} Share`);
       assert.equal(html.includes('aria-label="Comments"'), true, `${role}/${kind} Comments`);
-      const playLabel = kind === "markdown" ? "Read full screen" : "Play";
+      const playLabel = kind === "doc" ? "Read full screen" : "Play";
       assert.equal(
         html.includes(`aria-label="${playLabel}"`),
         controls.play.kind !== "absent",
         `${role}/${kind} ${playLabel}`,
       );
-      if (kind === "markdown") {
+      if (kind === "doc") {
         assert.equal(html.includes('aria-label="Play"'), false, `${role}/${kind} no Play on a document`);
       } else {
         assert.equal(html.includes('aria-label="Read full screen"'), false, `${role}/${kind} no reading on ${kind}`);
       }
-      assert.equal(html.includes('aria-label="Ada is here"'), kind === "markdown", `${role}/${kind} people`);
+      assert.equal(html.includes('aria-label="Ada is here"'), kind === "doc", `${role}/${kind} people`);
       assert.equal(html.includes(">1<"), false, "a zero comment count renders no text");
     }
   }
@@ -251,7 +251,7 @@ test("the play action picks its label and icon by kind and turns into Exit while
   const blocked = renderBar({
     controls: artifactControlsOf({
       access: "owner",
-      artifact: "markdown",
+      artifact: "doc",
       entry: "app",
       phase: "loading",
       playing: false,
@@ -267,7 +267,7 @@ test("the play action picks its label and icon by kind and turns into Exit while
     onExit: () => {},
     controls: artifactControlsOf({
       access: "owner",
-      artifact: "markdown",
+      artifact: "doc",
       entry: "app",
       phase: "ready",
       playing: true,
@@ -379,5 +379,5 @@ test("the menu blocks Export for every kind that cannot export and opens a subme
       reason: "Not available for this type yet",
     });
   assert.deepEqual(controlsFor("owner", "canvas").export, { kind: "absent" });
-  assert.deepEqual(controlsFor("owner", "markdown").export, { kind: "enabled" });
+  assert.deepEqual(controlsFor("owner", "doc").export, { kind: "enabled" });
 });

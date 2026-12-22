@@ -19,7 +19,7 @@ guessing a shape, a cap or a refusal code.
   comment on element by element. The request usually says "options", "variants", "explore", "mockups".
 - **Deck** — the same scene, presented one slide at a time, when the person walks through it in order.
 
-`creating-artifacts` holds the whole choice, including the markdown document; load it when the kind is
+`creating-artifacts` holds the whole choice, including a Doc; load it when the kind is
 not yet decided. When two kinds both fit, open the closer one and name the other, so the person can ask
 for the change instead of starting over.
 

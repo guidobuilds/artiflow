@@ -8,8 +8,12 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
 
-import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
-import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
+import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
+import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
+import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
 import { createApiApp } from "../apps/api/src/app.ts";
@@ -18,6 +22,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { publicApiResource, publicIssuer } from "../apps/api/src/oauth.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { v1ArtifactBytesResponseSchema, createArtifactResponseSchema } from "@artiflow/contracts/artifacts";
+import { documentResponseSchema } from "@artiflow/contracts/document";
 import { createPkce } from "./helpers/oauth.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
@@ -28,8 +33,28 @@ const s3StorageOf = (config: AppConfig): S3StorageConfig => {
 const config = loadConfig(process.env);
 const apiResource = publicApiResource(config);
 const issuer = publicIssuer(config);
-const markdown = `# Bearer v1 ${randomUUID()}\n\nBody line.\n`;
-const digest = createHash("sha256").update(markdown).digest("hex");
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+const headingText = `Bearer v1 ${randomUUID()}`;
+const docStateInput = {
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      { type: "heading", attrs: { nodeId: nodeIdOf(1), level: 1 }, content: [{ type: "text", text: headingText }] },
+      { type: "paragraph", attrs: { nodeId: nodeIdOf(2) }, content: [{ type: "text", text: "Body line." }] },
+    ],
+  },
+};
+const DOC_STATE: DocState = (() => {
+  const validated = validateDocState(docStateInput);
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.error.reason} at ${validated.error.pointer}`);
+  if (!validated.ok) throw new Error("invalid Doc fixture");
+  return validated.value;
+})();
+const docBytes = Buffer.from(canonicalDocBytes(DOC_STATE));
+const digest = createHash("sha256").update(docBytes).digest("hex");
 
 type Session = { cookie: string; id: string };
 let admin: Pool, database: Database, storage: Storage, driver: S3Driver, store: ArtifactStore;
@@ -39,6 +64,7 @@ let owner: Session,
   ownerRead: string,
   ownerId = "",
   documentId = "",
+  documentRevisionId = "",
   databaseName = "";
 let baseUrl = "";
 const usedKeys: string[] = [];
@@ -102,7 +128,10 @@ async function earnToken(cookie: string, scope: string, withResource: string): P
     code_challenge: pkce.challenge,
     code_challenge_method: "S256",
   });
-  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, { headers: { cookie }, redirect: "manual" });
+  const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
+    headers: { "sec-fetch-mode": "cors", cookie },
+    redirect: "manual",
+  });
   if (authorized.status !== 200)
     throw new Error(`authorize failed: HTTP ${authorized.status} — ${await authorized.text()}`);
   const { url } = (await authorized.json()) as { url: string };
@@ -141,49 +170,19 @@ async function seedSession(): Promise<Session> {
   return { cookie: account.cookie, id: account.userId };
 }
 
-async function seedMarkdownOwnership(ownerIdText: string): Promise<string> {
-  const bytes = Buffer.from(markdown);
-  const uploadId = `upload-${randomUUID()}`;
-  assert.equal(
-    (
-      await createUpload(database.db, {
-        ownerId: ownerIdText,
-        uploadId,
-        declaredSizeBytes: bytes.length,
-        declaredSha256: digest,
-      })
-    ).ok,
-    true,
-  );
-  assert.equal(
-    (
-      await putChunk(database.db, {
-        ownerId: ownerIdText,
-        uploadId,
-        chunkIndex: 0,
-        sizeBytes: bytes.length,
-        sha256: digest,
-      })
-    ).ok,
-    true,
-  );
-  const result = await commitUpload({
+async function seedDocOwnership(ownerIdText: string): Promise<{ artifactId: string; revisionId: string }> {
+  const result = await createDocArtifact({
     database,
     artifactStore: store,
     ownerId: ownerIdText,
-    uploadId,
-    bytes,
     title: "Bearer v1",
-    kind: "markdown",
+    state: DOC_STATE,
   });
   if (!result.ok) throw new Error(`seed refused: ${result.reason}`);
-  assert.equal(
-    await revisionKeyOf(result.value.revisionId),
-    result.value.storageKey,
-    "the committed key is the one persisted on the revision row",
-  );
-  usedKeys.push(result.value.storageKey);
-  return result.value.artifactId;
+  assert.equal(result.value.sha256, digest, "the seeded Doc revision carries the canonical state digest");
+  assert.equal(result.value.sizeBytes, docBytes.length, "the seeded Doc revision carries the canonical state size");
+  usedKeys.push(await revisionKeyOf(result.value.revisionId));
+  return { artifactId: result.value.artifactId, revisionId: result.value.revisionId };
 }
 
 before(async () => {
@@ -210,7 +209,20 @@ before(async () => {
     probe.once("error", reject);
   });
   const internalOrigin = `http://127.0.0.1:${port}`;
-  const app = createApiApp({ config: { ...config, internalOrigin, apiPort: port }, database, store });
+  const docStore = postgresDocStore(database);
+  const documents = drizzleDocumentStore(database);
+  const rooms = createRooms({
+    store: documents,
+    artifactStore: store,
+    docPersistence: wrapDocPersistenceMetadata(docStore),
+    log: () => undefined,
+  });
+  const app = createApiApp({
+    config: { ...config, internalOrigin, apiPort: port },
+    database,
+    store,
+    docRooms: rooms,
+  });
   server = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
     const started = serve({ fetch: app.fetch, hostname: "127.0.0.1", port }, () => resolve(started));
     started.once("error", reject);
@@ -218,7 +230,9 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
   owner = await seedSession();
   ownerId = owner.id;
-  documentId = await seedMarkdownOwnership(ownerId);
+  const seededDoc = await seedDocOwnership(ownerId);
+  documentId = seededDoc.artifactId;
+  documentRevisionId = seededDoc.revisionId;
   ownerWide = await earnToken(owner.cookie, "artifacts:read artifacts:write comments:write shares:manage", apiResource);
   ownerRead = await earnToken(owner.cookie, "artifacts:read", apiResource);
 });
@@ -259,30 +273,85 @@ test("reads list, detail and document for the resource-bound token", async () =>
   assert.equal(detail.status, 200);
   const document = await request(`/api/v1/artifacts/${documentId}/document`, bearer(ownerRead));
   assert.equal(document.status, 200);
-  const body = (await document.json()) as { text: string; revisionId: string };
-  assert.equal(body.text, markdown);
-  assert.ok(body.revisionId.length > 0);
+  const body = documentResponseSchema.parse(await document.json());
+  assert.equal(body.artifactId, documentId);
+  assert.equal(body.kind, "doc");
+  assert.equal(body.formatVersion, 2);
+  assert.equal(body.schemaVersion, 1);
+  assert.equal(body.revisionId, documentRevisionId);
+  assert.equal(body.revisionNumber, 1);
+  assert.equal(body.seq, 0);
+  assert.deepEqual(body.doc, DOC_STATE.doc);
 });
 
-test("document save under artifacts:write advances the revision", async () => {
+test("document apply under artifacts:write advances the draft sequence and persists the Doc", async () => {
   const read = await request(`/api/v1/artifacts/${documentId}/document`, bearer(ownerWide));
-  const { revisionId } = (await read.json()) as { revisionId: string };
-  const next = `${markdown}\nExtra line.\n`;
-  const save = await request(`/api/v1/artifacts/${documentId}/document`, {
-    method: "PUT",
+  const before = documentResponseSchema.parse(await read.json());
+  assert.equal(before.seq, 0);
+  const save = await request(`/api/v1/artifacts/${documentId}/document/apply`, {
+    method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
-    body: JSON.stringify({ text: next, expectedRevisionId: revisionId }),
+    body: JSON.stringify({
+      baseSeq: 0,
+      idempotencyKey: `v1-doc-apply-${randomUUID()}`,
+      ops: [{ op: "insert_markdown", parent: "doc", index: 2, markdown: "Extra line.\n" }],
+    }),
   });
-  if (save.status !== 200) throw new Error(`save failed: HTTP ${save.status} — ${await save.text()}`);
-  const saved = (await save.json()) as { revisionNumber: number };
-  assert.equal(saved.revisionNumber, 2);
+  if (save.status !== 200) throw new Error(`document apply failed: HTTP ${save.status} — ${await save.text()}`);
+  const saved = (await save.json()) as {
+    artifactId: string;
+    tabId: string;
+    formatVersion: number;
+    schemaVersion: number;
+    baseSeq: number;
+    replayed: boolean;
+    appliedOps: number;
+    tabs: { tabId: string; seq: number; digest: string }[];
+    documentDigest: string;
+    losses: unknown[];
+  };
+  assert.equal(saved.artifactId, documentId);
+  assert.equal(saved.tabId, "main");
+  assert.equal(saved.formatVersion, 2);
+  assert.equal(saved.schemaVersion, 1);
+  assert.equal(saved.baseSeq, 0);
+  assert.equal(saved.replayed, false);
+  assert.equal(saved.appliedOps, 1);
+  assert.equal(saved.tabs.find((tab) => tab.tabId === "main")?.seq, 1);
+  assert.match(saved.documentDigest, /^[0-9a-f]{64}$/);
+  assert.equal(Array.isArray(saved.losses), true);
+  const after = documentResponseSchema.parse(
+    await (await request(`/api/v1/artifacts/${documentId}/document`, bearer(ownerWide))).json(),
+  );
+  assert.equal(after.revisionId, before.revisionId);
+  assert.equal(after.revisionNumber, before.revisionNumber);
+  assert.equal(after.seq, 1);
+  assert.equal(JSON.stringify(after.doc).includes("Extra line."), true);
+  const provenance = await database.pool.query<{
+    authorId: string;
+    authorKind: string;
+    surface: string;
+    ops: { opFormat?: string; ops?: unknown[] };
+  }>(
+    `select "authorId", "authorKind", "surface", "ops" from "documentOperations"
+     where "artifactId" = $1 and "tabId" = 'main' order by "seq" desc limit 1`,
+    [documentId],
+  );
+  assert.equal(provenance.rows[0]?.authorId, ownerId);
+  assert.equal(provenance.rows[0]?.authorKind, "agent");
+  assert.equal(provenance.rows[0]?.surface, "api");
+  assert.equal(provenance.rows[0]?.ops.opFormat, "doc");
 });
 
 test("a read-only token is refused the write with an insufficient-scope challenge", async () => {
-  const response = await request(`/api/v1/artifacts/${documentId}/document`, {
-    method: "PUT",
+  const response = await request(`/api/v1/artifacts/${documentId}/document/apply`, {
+    method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${ownerRead}` },
-    body: JSON.stringify({ text: "should not land", expectedRevisionId: "whatever" }),
+    body: JSON.stringify({
+      baseSeq: 1,
+      idempotencyKey: `v1-doc-denied-${randomUUID()}`,
+      ops: [{ op: "replace_markdown", node: { nodeId: nodeIdOf(2) }, markdown: "should not land\n" }],
+    }),
   });
   assert.equal(response.status, 403);
   const challenge = response.headers.get("www-authenticate") ?? "";
@@ -292,7 +361,9 @@ test("a read-only token is refused the write with an insufficient-scope challeng
     /resource_metadata="http:\/\/127\.0\.0\.1:5173\/\.well-known\/oauth-protected-resource\/api\/v1"/,
   );
   const current = await request(`/api/v1/artifacts/${documentId}/document`, bearer(ownerRead));
-  assert.equal(((await current.json()) as { text: string }).text.includes("should not land"), false);
+  const currentBody = documentResponseSchema.parse(await current.json());
+  assert.equal(JSON.stringify(currentBody.doc).includes("should not land"), false);
+  assert.equal(currentBody.seq, 1);
 });
 
 test("the MCP-audience token is invalid on the API resource and vice versa", async () => {
@@ -328,7 +399,15 @@ test("comments write under comments:write, resolve and delete included", async (
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
     body: JSON.stringify({
-      anchor: { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 9, quotedText: "# Bearer" },
+      anchor: {
+        kind: "doc",
+        tabId: "main",
+        nodeId: nodeIdOf(2),
+        targetKind: "text",
+        start: 0,
+        end: 10,
+        quotedText: "Body line.",
+      },
       body: "Looks good",
       expectedRevisionId: currentRevision,
     }),
@@ -466,7 +545,7 @@ test("an over-cap creation is refused before any storage write", async () => {
 });
 
 test("artifact delete under artifacts:write is the soft-delete the cookie surface serves", async () => {
-  const id = await seedMarkdownOwnership(ownerId);
+  const { artifactId: id } = await seedDocOwnership(ownerId);
   const removed = await request(`/api/v1/artifacts/${id}`, {
     method: "DELETE",
     headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
@@ -514,36 +593,48 @@ test("the bytes read returns the current revision, digest-verified and schema-pa
 });
 
 test("the pinned revisionId selector reads exactly that revision and never falls back to latest", async () => {
-  const id = await seedMarkdownOwnership(ownerId);
-  const read = await request(`/api/v1/artifacts/${id}/document`, bearer(ownerWide));
-  const first = (await read.json()) as { revisionId: string; revisionNumber: number };
-  const saved = await request(`/api/v1/artifacts/${id}/document`, {
-    method: "PUT",
-    headers: { "content-type": "application/json", authorization: `Bearer ${ownerWide}` },
-    body: JSON.stringify({ text: `${markdown}Pinned second revision.\n`, expectedRevisionId: first.revisionId }),
+  const docPinned = await request(bytesPath(documentId, documentRevisionId), bearer(ownerRead));
+  if (docPinned.status !== 200)
+    throw new Error(`Doc pinned read failed: HTTP ${docPinned.status} — ${await docPinned.text()}`);
+  const docPinnedBytes = v1ArtifactBytesResponseSchema.parse(await docPinned.json());
+  assert.deepEqual(
+    [docPinnedBytes.artifactId, docPinnedBytes.revisionId, docPinnedBytes.revisionNumber, docPinnedBytes.kind],
+    [documentId, documentRevisionId, 1, "doc"],
+  );
+  assert.deepEqual([docPinnedBytes.sha256, docPinnedBytes.sizeBytes], [digest, docBytes.length]);
+  assert.equal(Buffer.from(docPinnedBytes.contentBase64, "base64").toString("utf8"), docBytes.toString("utf8"));
+
+  const firstText = `<!doctype html><h1>Pinned first ${randomUUID()}</h1>`;
+  const first = await createHtml(firstText);
+  const firstSha = createHash("sha256").update(firstText).digest("hex");
+  const secondText = `<!doctype html><h1>Pinned second ${randomUUID()}</h1>`;
+  const saved = await putUpdate(first.artifactId, {
+    text: secondText,
+    kind: "html",
+    expectedRevisionId: first.revisionId,
   });
   if (saved.status !== 200) throw new Error(`save failed: HTTP ${saved.status} — ${await saved.text()}`);
-  const second = (await saved.json()) as { revisionId: string };
+  const second = createArtifactResponseSchema.parse(await saved.json());
   assert.notEqual(second.revisionId, first.revisionId);
 
-  const pinned = await request(bytesPath(id, first.revisionId), bearer(ownerRead));
+  const pinned = await request(bytesPath(first.artifactId, first.revisionId), bearer(ownerRead));
   if (pinned.status !== 200) throw new Error(`pinned read failed: HTTP ${pinned.status} — ${await pinned.text()}`);
   const pinnedBytes = v1ArtifactBytesResponseSchema.parse(await pinned.json());
   assert.deepEqual(
     [pinnedBytes.revisionId, pinnedBytes.revisionNumber, pinnedBytes.sha256, pinnedBytes.kind],
-    [first.revisionId, first.revisionNumber, digest, "markdown"],
+    [first.revisionId, 1, firstSha, "html"],
   );
-  assert.equal(Buffer.from(pinnedBytes.contentBase64, "base64").toString("utf8"), markdown);
+  assert.equal(Buffer.from(pinnedBytes.contentBase64, "base64").toString("utf8"), firstText);
 
-  const latest = await request(bytesPath(id), bearer(ownerRead));
+  const latest = await request(bytesPath(first.artifactId), bearer(ownerRead));
   assert.equal(((await latest.json()) as { revisionId: string }).revisionId, second.revisionId);
 
-  const unknown = await request(bytesPath(id, randomUUID()), bearer(ownerRead));
+  const unknown = await request(bytesPath(first.artifactId, randomUUID()), bearer(ownerRead));
   assert.deepEqual([unknown.status, await unknown.text()], [404, `{"error":"not_found"}`]);
   const other = await createHtml(`<!doctype html><p>Other ${randomUUID()}</p>`);
-  const foreignRevision = await request(bytesPath(id, other.revisionId), bearer(ownerRead));
+  const foreignRevision = await request(bytesPath(first.artifactId, other.revisionId), bearer(ownerRead));
   assert.deepEqual([foreignRevision.status, await foreignRevision.text()], [404, `{"error":"not_found"}`]);
-  const malformed = await request(bytesPath(id, "not-a-revision-id"), bearer(ownerRead));
+  const malformed = await request(bytesPath(first.artifactId, "not-a-revision-id"), bearer(ownerRead));
   assert.deepEqual([malformed.status, await malformed.text()], [404, `{"error":"not_found"}`]);
 });
 
@@ -590,7 +681,7 @@ test("the bytes read is one 404 for strangers and missing artifacts, and a curre
 });
 
 test("a soft-deleted artifact has no readable bytes", async () => {
-  const id = await seedMarkdownOwnership(ownerId);
+  const { artifactId: id } = await seedDocOwnership(ownerId);
   assert.equal((await request(bytesPath(id), bearer(ownerRead))).status, 200);
   const removed = await request(`/api/v1/artifacts/${id}`, {
     method: "DELETE",
@@ -680,22 +771,22 @@ test("a stale expectedRevisionId is a conflict that commits nothing", async () =
   assert.deepEqual([bytes.revisionId, bytes.revisionNumber], [created.revisionId, 1]);
 });
 
-test("an update of a markdown artifact is wrong_kind, never a converted document", async () => {
-  const id = await seedMarkdownOwnership(ownerId);
-  const read = (await (await request(`/api/v1/artifacts/${id}/document`, bearer(ownerWide))).json()) as {
-    revisionId: string;
-  };
+test("an update of a Doc artifact is wrong_kind, never a converted document", async () => {
+  const { artifactId: id } = await seedDocOwnership(ownerId);
+  const read = documentResponseSchema.parse(
+    await (await request(`/api/v1/artifacts/${id}/document`, bearer(ownerWide))).json(),
+  );
+  assert.ok(read.revisionId, "the seeded Doc names its revision");
   const response = await putUpdate(id, {
     text: "<!doctype html><p>Not a document</p>",
     kind: "html",
     expectedRevisionId: read.revisionId,
   });
   assert.deepEqual([response.status, await response.json()], [409, { error: "wrong_kind" }]);
-  const after = (await (await request(`/api/v1/artifacts/${id}/document`, bearer(ownerWide))).json()) as {
-    revisionId: string;
-    text: string;
-  };
-  assert.deepEqual([after.revisionId, after.text], [read.revisionId, markdown], "the document is untouched");
+  const after = documentResponseSchema.parse(
+    await (await request(`/api/v1/artifacts/${id}/document`, bearer(ownerWide))).json(),
+  );
+  assert.deepEqual([after.revisionId, after.doc], [read.revisionId, read.doc], "the document is untouched");
 });
 
 test("an update without expectedRevisionId is refused instead of overwriting", async () => {
@@ -704,7 +795,7 @@ test("an update without expectedRevisionId is refused instead of overwriting", a
   assert.deepEqual([missing.status, await missing.json()], [400, { error: "expected_revision_id_required" }]);
   const converted = await putUpdate(created.artifactId, {
     text: "<!doctype html><p>x</p>",
-    kind: "markdown",
+    kind: "doc",
     expectedRevisionId: created.revisionId,
   });
   assert.deepEqual([converted.status, await converted.json()], [400, { error: "invalid_request" }]);
@@ -770,7 +861,7 @@ test("an MCP-only client registration stays unlinked from the API resource (opt-
     code_challenge_method: "S256",
   });
   const authorized = await request(`/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie: owner.cookie },
+    headers: { "sec-fetch-mode": "cors", cookie: owner.cookie },
     redirect: "manual",
   });
   const location = authorized.headers.get("location") ?? (await authorized.text());

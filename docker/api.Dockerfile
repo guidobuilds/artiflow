@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1.3.10 AS deps
+FROM oven/bun:1.4.5 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/dashboard/package.json ./apps/dashboard/
@@ -8,7 +8,7 @@ COPY plugins/opencode/package.json ./plugins/opencode/
 COPY packages ./packages
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.3.10 AS dashboard
+FROM oven/bun:1.4.5 AS dashboard
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/dashboard/package.json ./apps/dashboard/
@@ -21,7 +21,7 @@ COPY brand ./brand
 COPY apps/dashboard ./apps/dashboard
 RUN bun run --filter '@artiflow/dashboard' build
 
-FROM oven/bun:1.3.10 AS runtime
+FROM oven/bun:1.4.5 AS runtime
 ARG ARTIFLOW_VERSION=dev
 ARG ARTIFLOW_GIT_SHA=unknown
 LABEL org.opencontainers.image.title="Artiflow API" \
@@ -44,7 +44,9 @@ COPY drizzle ./drizzle
 COPY --from=dashboard /app/apps/dashboard/dist/.vite/manifest.json ./apps/dashboard/dist/.vite/manifest.json
 # The local storage driver writes here; the prod compose file mounts a named
 # volume on this path, and Docker seeds a fresh volume with this owner.
-RUN mkdir -p /var/lib/artiflow/storage && chown -R bun:bun /var/lib/artiflow
+RUN mkdir -p /var/lib/artiflow/storage /run/artiflow-print \
+  && chown -R bun:bun /var/lib/artiflow /run/artiflow-print \
+  && chmod 700 /run/artiflow-print
 RUN printf '#!/bin/sh\nexec bun /app/apps/api/src/cli/main.ts "$@"\n' > /usr/local/bin/arti && chmod 755 /usr/local/bin/arti
 USER bun
 EXPOSE 8787

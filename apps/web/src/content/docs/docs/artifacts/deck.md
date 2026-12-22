@@ -4,7 +4,7 @@ description: What a deck artifact is, how to move through its slides and present
 quadrant: reference
 reader: user
 sidebar:
-  order: 5
+  order: 6
 next:
   link: /docs/guides/create-with-agent/
   label: Create an artifact with your agent

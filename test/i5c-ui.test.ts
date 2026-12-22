@@ -202,19 +202,31 @@ test("the link list shows live and revoked rows without any token", async () => 
   assert.deepEqual(rows, [
     {
       id: "link-1",
+      name: null,
       createdLabel: "2026-10-19",
       revokedLabel: null,
       showComments: false,
       pinnedRevisionId: null,
       pinnedRevisionNumber: null,
+      pinnedTitle: null,
+      pinnedRevisions: null,
+      tabs: null,
+      downloads: false,
+      showGeneration: true,
     },
     {
       id: "link-2",
+      name: null,
       createdLabel: "2026-10-19",
       revokedLabel: "2026-10-20",
       showComments: false,
       pinnedRevisionId: null,
       pinnedRevisionNumber: null,
+      pinnedTitle: null,
+      pinnedRevisions: null,
+      tabs: null,
+      downloads: false,
+      showGeneration: true,
     },
   ]);
   assert.equal(JSON.stringify(rows).includes("tok"), false);

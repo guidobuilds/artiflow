@@ -6,12 +6,12 @@ issue so the document can be fixed.
 
 ## Before you start
 
-- Bun `>=1.2` (verified on 1.3.10) — the only package manager and the API
+- Bun `>=1.4.5` — the only package manager, the test runner and the API
   runtime: `bun run dev` starts the API on Bun and the production API image runs
   `bun apps/api/src/server.ts`. `bun.lock` is the single lockfile; do not add
   `package-lock.json`.
-- Node.js `>=24.0.0` (verified on v24.17.0) — the runtime for the Vite dev server,
-  the repository scripts and the test runner.
+- Node.js `>=24.0.0` (verified on v24.17.0) — the runtime for the Vite dev server
+  and the repository scripts.
 - A reachable **PostgreSQL 16** database and role.
 - A private **S3-compatible bucket** and credentials.
 - Docker only for the integration test stack or the production images.
@@ -170,7 +170,7 @@ the ceiling stays visible before it becomes a failure. To measure it on your own
 machine, run the file alone several times, because one pass says little:
 
 ```sh
-node --test test/artboard-serialize.test.ts
+bun test --timeout 60000 ./test/artboard-serialize.test.ts
 ```
 
 Fourteen isolated runs on one developer machine measured 170–568 ms, and
@@ -183,18 +183,32 @@ the API runtime with `ARTIFLOW_DEV_RUNTIME=bun|node` (default `bun`); Node is th
 declared fallback when Bun is missing. The script logs the chosen runtime and
 `ps` shows it on the API pid.
 
-The test suite still runs on `node --test` (`bun run test`). `bun test` is not
-adopted: on Bun 1.3.10 the `node:test` shim ignores the `{ skip }` test option, so
-the environment-gated tests execute and fail, `t.mock.timers` raises
-`NotImplementedError`, and `node:module` does not export
-`stripTypeScriptTypes`. The suite is green on Node (1520 pass / 0 fail / 87 skip
-with no database or bucket configured), so the runner stays there; migrate it only
-when Bun closes those three gaps.
+The test suites run on `bun test`, on the same runtime as the production API, and
+need Bun 1.4.5 or newer: older versions ignore `--parallel` or fail tests that
+should skip. `bun run test` and `bun run test:integration` check the version first.
+Tests keep importing `node:test` and `node:assert/strict`. When you write or run one:
+
+- Unit files need `--parallel`, which isolates each file. Without it, module mocks
+  leak between files. `--timeout` is needed too, because Bun stops a test after 5
+  seconds by default.
+- `process.execPath` is Bun. Spawn `node` by name for anything that runs on Node
+  outside the tests: Vite, the print service and the `scripts/*.mjs` runners.
+- Bun's `fetch` does not send `sec-fetch-mode`. The OAuth provider answers
+  `/api/auth/oauth2/authorize` with JSON only when it is `cors`, so set the header.
+- Swap a module with `mock.module` from `bun:test`; Node's `module.register()` has
+  no effect.
+- Bun counts a subtest (`t.test`) as part of its parent, so a skipped subtest is not
+  reported. Skip only top-level tests, or the integration runner cannot see it.
+
+The security-sandbox reproducer still runs its suites on `node --test`.
 
 The workflow installs the workspace (including the plugin) once via
 `bun install --frozen-lockfile` before typechecking: the API project includes the
 plugin tests, and without the plugin's type dependencies a clean clone would
-fail there.
+fail there. The root `package.json` pins `trustedDependencies` to `esbuild` and
+`vue-demi`, the only two packages in the tree with lifecycle scripts; the field
+replaces Bun's default allowlist, so a future dependency with an install script
+needs explicit trust (`bun pm trust <pkg>`) before its script runs.
 
 Formatting and lint use a ratchet: CI checks only the files a pull request
 changes, so the existing codebase can be paid down gradually without a

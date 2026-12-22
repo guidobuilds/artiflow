@@ -300,10 +300,10 @@ export const wrapperHeaders = (
     ? { ...VIEWER_HEADERS, "content-security-policy": viewerPolicy(frames) }
     : { ...sceneHeaders(images, frames) };
 
-type ShellKind = "markdown" | "canvas" | "deck" | "html";
+type ShellKind = "doc" | "canvas" | "deck" | "html";
 
 const kindOf = (value: string): ShellKind =>
-  value === "markdown" || value === "canvas" || value === "deck" ? value : "html";
+  value === "doc" || value === "canvas" || value === "deck" ? value : "html";
 
 const factsOf = (
   model: ViewerModel,

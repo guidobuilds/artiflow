@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
+import { stripTypes } from "./helpers/strip-types.ts";
 import { afterEach, test } from "node:test";
 
 import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
@@ -41,7 +41,7 @@ import {
   type SurfaceLayout,
 } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/editor-autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
 import {
   SCENE_FORMAT_VERSION,
   surfaceLayout as domainSurfaceLayout,
@@ -87,7 +87,7 @@ type HistoryModule = {
   redoHistory: (undo: Scene[], redo: Scene[], current: Scene) => HistoryStep | null;
 };
 const historyModule = async (): Promise<HistoryModule> => {
-  const code = stripTypeScriptTypes(historyRegion(), { mode: "strip" });
+  const code = stripTypes(historyRegion());
   const url = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
   return (await import(url)) as HistoryModule;
 };
@@ -142,10 +142,22 @@ const failure = (code: string) => ({ ok: false as const, error: "refused", code,
 const markdown = {
   artifactId: "a",
   title: "Notes",
-  kind: "markdown",
+  kind: "doc",
   revisionId: "r1",
   revisionNumber: 1,
-  text: "old",
+  formatVersion: 2,
+  schemaVersion: 1,
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      {
+        type: "paragraph",
+        attrs: { nodeId: "n_00000000000000000000000000000001" },
+        content: [{ type: "text", text: "old" }],
+      },
+    ],
+  },
   seq: 4,
   publishedSeq: 2,
 };
@@ -214,7 +226,7 @@ test("the library sends a canvas to the canvas editor and every other kind keeps
 
   useFetch(() => json(markdown));
   href = "";
-  await openArtifact({ id: "a", viewerHref: "/artifact/a", kind: "markdown" }, { assign: (url) => (href = url) });
+  await openArtifact({ id: "a", viewerHref: "/artifact/a", kind: "doc" }, { assign: (url) => (href = url) });
   assert.equal(href, "/edit/a", "the markdown editor keeps its route and its read");
 
   useFetch(() => json({ error: "wrong_kind" }, 409));
@@ -232,7 +244,7 @@ test("the scene client refuses an answer it cannot verify instead of opening hal
   const malformed: [string, unknown][] = [
     ["a scene served without a sequence", { ...draft(), seq: undefined }],
     ["a sequence that is not a whole number", { ...draft(), seq: 1.5 }],
-    ["an answer for another kind", { ...draft(), kind: "markdown" }],
+    ["an answer for another kind", { ...draft(), kind: "doc" }],
     ["an answer with no revision", { ...draft(), revisionId: "" }],
     ["an answer with no artifact", { ...draft(), artifactId: "" }],
     ["a retired scene", { ...draft(), scene: { formatVersion: 1 } }],

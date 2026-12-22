@@ -29,7 +29,7 @@ import {
   kindForExtension,
   labelFor,
   pluralFor,
-  rendersInlineMarkdown,
+  rendersDoc,
   rendersSandboxedHtml,
   rendersScene,
   titleSourceFor,
@@ -70,12 +70,12 @@ const EXPECTED: Record<ArtifactKind, KindCapabilities> = {
     appEdit: false,
     extensions: [".html", ".htm"],
   },
-  markdown: {
+  doc: {
     label: "Doc",
     plural: "Docs",
     icon: "document",
-    viewer: "inline-markdown",
-    anchors: ["text-range", "block"],
+    viewer: "doc",
+    anchors: ["doc"],
     comments: true,
     agentWrite: "text-operations",
     titleSource: "first-heading",
@@ -229,7 +229,7 @@ test("every shipped kind declares exactly the capabilities the product promises"
 });
 
 test("an icon outside the registry vocabulary is a gap, not a wrong picture", () => {
-  const bogus = { ...KIND_CAPABILITIES, markdown: { ...KIND_CAPABILITIES.markdown, icon: "sparkle" as never } };
+  const bogus = { ...KIND_CAPABILITIES, markdown: { ...KIND_CAPABILITIES.doc, icon: "sparkle" as never } };
   const gaps = auditKindMatrix(bogus);
   assert.notEqual(gaps.length, 0);
   assert.ok(
@@ -237,7 +237,7 @@ test("an icon outside the registry vocabulary is a gap, not a wrong picture", ()
     "the gap names the icon that has no vocabulary entry",
   );
   for (const capability of ["icon", "titleSource"] as const) {
-    const registry = withoutCapability("markdown", capability);
+    const registry = withoutCapability("doc", capability);
     const found = matrixGaps(registry);
     assert.notEqual(found.length, 0, `markdown without ${capability} must be a gap`);
     assert.ok(
@@ -340,7 +340,7 @@ test("the whole matrix reports gaps instead of throwing when a row is missing", 
 
 test("a row missing one capability is a gap, not a silently degraded kind", () => {
   for (const capability of ["viewer", "anchors", "agentWrite", "label"] as const) {
-    const registry = withoutCapability("markdown", capability);
+    const registry = withoutCapability("doc", capability);
     const gaps = matrixGaps(registry);
     assert.notEqual(gaps.length, 0, `markdown without ${capability} must be a gap`);
     assert.ok(
@@ -359,7 +359,7 @@ test("the document-editing gate is the registry conjunct, not a kind name", () =
       `a kind may edit its document in the app only when both capabilities allow it: ${kind}`,
     );
   assert.equal(editsDocumentInApp("html"), false);
-  assert.equal(editsDocumentInApp("markdown"), true);
+  assert.equal(editsDocumentInApp("doc"), true);
   assert.equal(editsDocumentInApp("deck"), false);
   assert.equal(
     editsDocumentInApp("canvas"),
@@ -377,7 +377,7 @@ test("the scene-editing gate is the registry conjunct too, and only a scene view
     );
   assert.equal(canEditInApp("canvas"), true, "a canvas is edited in the app");
   assert.equal(editsSceneInApp("canvas"), true);
-  assert.equal(editsSceneInApp("markdown"), false, "the document editor is not reached through the scene gate");
+  assert.equal(editsSceneInApp("doc"), false, "the document editor is not reached through the scene gate");
   assert.equal(editsSceneInApp("html"), false);
   assert.equal(editsSceneInApp("deck"), false);
   assert.equal(editsSceneInApp(UNKNOWN_KIND), false);
@@ -385,13 +385,13 @@ test("the scene-editing gate is the registry conjunct too, and only a scene view
 
 test("the composed predicates answer for every kind and fail closed for unknown ones", () => {
   assert.equal(rendersSandboxedHtml("html"), true);
-  assert.equal(rendersSandboxedHtml("markdown"), false);
-  assert.equal(rendersInlineMarkdown("markdown"), true);
-  assert.equal(rendersInlineMarkdown("html"), false);
-  assert.equal(acceptsTextOperations("markdown"), true);
+  assert.equal(rendersSandboxedHtml("doc"), false);
+  assert.equal(rendersDoc("doc"), true);
+  assert.equal(rendersDoc("html"), false);
+  assert.equal(acceptsTextOperations("doc"), true);
   assert.equal(acceptsTextOperations("html"), false);
   for (const kind of ["", "deck", UNKNOWN_KIND])
-    for (const predicate of [rendersSandboxedHtml, rendersInlineMarkdown, acceptsTextOperations])
+    for (const predicate of [rendersSandboxedHtml, rendersDoc, acceptsTextOperations])
       assert.equal(predicate(kind), false, `${predicate.name} is false for ${JSON.stringify(kind)}`);
 });
 
@@ -410,7 +410,7 @@ test("the contracts kind enum stays pinned to the registry plus unknown", () => 
   assert.deepEqual([...artifactKindSchema.options].sort(), [...ARTIFACT_KINDS, UNKNOWN_KIND].sort());
   assert.deepEqual(
     [...artifactKindSchema.options],
-    ["html", "markdown", "canvas", "deck", "unknown"],
+    ["html", "doc", "canvas", "deck", "unknown"],
     "four kinds and the unknown fallback are pinned",
   );
 });
@@ -439,7 +439,7 @@ test("the registry survives a row that lost a capability without throwing", () =
   let gaps: string[] = [];
   for (const capability of ["viewer", "anchors", "agentWrite", "label"] as const)
     assert.doesNotThrow(() => {
-      gaps = auditKindMatrix(withoutCapability("markdown", capability));
+      gaps = auditKindMatrix(withoutCapability("doc", capability));
     }, `a row without ${capability} must not throw`);
   assert.notEqual(gaps.length, 0);
 });
@@ -460,7 +460,7 @@ test("the viewer generator emits one parseable script holding today's registry m
 test("file extensions map to a kind through the registry and fall back to the default kind", () => {
   for (const kind of ARTIFACT_KINDS)
     for (const extension of extensionsFor(kind)) assert.equal(kindForExtension(extension), kind);
-  assert.equal(kindForExtension(".MD"), "markdown");
+  assert.equal(kindForExtension(".MD"), "doc");
   assert.equal(kindForExtension(".txt"), null);
   assert.equal(kindForExtension(".canvas"), "canvas");
   assert.equal(kindForExtension(".SCENE.JSON"), "canvas");
@@ -472,7 +472,7 @@ test("a written file resolves to its kind by the longest declared suffix", () =>
     for (const extension of extensionsFor(kind)) assert.equal(fileKind(`design${extension}`), kind, extension);
   assert.deepEqual(
     ["page.html", "legacy.HTM", "notes.md", "notes.Markdown", "readme.txt", "noext", "a.b.html"].map(fileKind),
-    ["html", "html", "markdown", "markdown", "html", "html", "html"],
+    ["html", "html", "doc", "doc", "html", "html", "html"],
     "the kinds that shipped before the scene keep their mapping",
   );
   assert.equal(fileKind("board.scene.json"), "canvas", "the compound suffix beats the plain .json reading");
@@ -586,5 +586,5 @@ test("an extension lookup against a registry without the row resolves to null in
   }, "a missing row is no extension match, never a throw");
   assert.equal(mapped, null);
   assert.equal(kindForExtension(".htm", registry), null);
-  assert.equal(kindForExtension(".md", registry), "markdown");
+  assert.equal(kindForExtension(".md", registry), "doc");
 });

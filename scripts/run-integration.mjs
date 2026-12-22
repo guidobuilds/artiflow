@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,15 +8,16 @@ import { fileURLToPath } from "node:url";
 import { integrationTestFiles, missingIntegrationEnv, readIntegrationEnvNames } from "./integration-env.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const reporter = path.join(repoRoot, "scripts/integration-reporter.mjs");
+const TEST_TIMEOUT_MS = "300000";
 
 const usage = `usage: node --env-file=test/integration-config.example scripts/run-integration.mjs [--file <path>...]
 
 Runs test/*.integration.ts, plus every test/*.test.ts that reads a variable from
-test/integration-config.example, serially against the disposable stack. The other
-test/*.test.ts files need no services and run in \`bun run test\`.
+test/integration-config.example, against the disposable stack: one \`bun test\` process
+per file, serially. The other test/*.test.ts files need no services and run in
+\`bun run test\`.
 Exits 1 when any variable declared in test/integration-config.example is missing or
-blank, or when any test skips. A skip is not a pass.
+blank, when a file runs no test, or when any test skips. A skip is not a pass.
 --file replaces the default selection; repeat it for more than one file.`;
 
 class UsageError extends Error {}
@@ -35,19 +36,42 @@ function parseArgs(argv) {
   return { help: false, files: files.length > 0 ? files : null };
 }
 
-function displayFile(file) {
-  const marker = `${path.sep}test${path.sep}`;
-  const index = file.lastIndexOf(marker);
-  return index === -1 ? file : file.slice(index + 1);
+const XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function skippedTests(reportPath) {
+  const report = readFileSync(reportPath, "utf8");
+  const skipped = [];
+  for (const match of report.matchAll(/<testcase name="([^"]*)"[^>]*[^/]>\s*<skipped\b/g)) {
+    skipped.push(match[1].replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => XML_ENTITIES[entity]));
+  }
+  return skipped;
 }
 
-function readSkipReport(reportPath) {
-  try {
-    const parsed = JSON.parse(readFileSync(reportPath, "utf8"));
-    return Array.isArray(parsed?.skipped) ? parsed.skipped : null;
-  } catch {
-    return null;
+function runFile(file, reportPath) {
+  rmSync(reportPath, { force: true });
+  const child = spawnSync(
+    "bun",
+    [
+      "test",
+      "--timeout",
+      TEST_TIMEOUT_MS,
+      "--reporter=junit",
+      `--reporter-outfile=${reportPath}`,
+      path.resolve(repoRoot, file),
+    ],
+    {
+      cwd: repoRoot,
+      stdio: "inherit",
+      env: { ...process.env, BUN_OPTIONS: `${process.env.BUN_OPTIONS ?? ""} --no-env-file`.trim() },
+    },
+  );
+  if (child.error) return { file, problem: `failed to start bun: ${child.error.message}`, skipped: [] };
+  const reported = existsSync(reportPath);
+  const skipped = reported ? skippedTests(reportPath) : [];
+  if (child.status !== 0) {
+    return { file, problem: `test run failed with exit ${child.status ?? child.signal}`, skipped };
   }
+  return { file, problem: reported ? null : "no test ran", skipped };
 }
 
 function main(argv) {
@@ -83,64 +107,22 @@ function main(argv) {
   const files = options.files ?? integrationTestFiles(repoRoot, names);
 
   const dir = mkdtempSync(path.join(tmpdir(), "artiflow-integration-"));
-  const reportPath = path.join(dir, "skips.json");
-  const reporterOutput = path.join(dir, "reporter.txt");
-  let child;
-  let skipped = null;
+  let results;
   try {
-    child = spawnSync(
-      process.execPath,
-      [
-        "--test",
-        "--test-concurrency=1",
-        "--test-reporter=spec",
-        "--test-reporter-destination=stdout",
-        "--test-reporter",
-        reporter,
-        "--test-reporter-destination",
-        reporterOutput,
-        ...files,
-      ],
-      {
-        cwd: repoRoot,
-        stdio: "inherit",
-        env: { ...process.env, ARTIFLOW_INTEGRATION_SKIP_REPORT: reportPath },
-      },
-    );
-    skipped = readSkipReport(reportPath);
+    results = files.map((file) => runFile(file, path.join(dir, "report.xml")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 
-  if (child.error) {
-    console.error(`integration: failed to start the test runner: ${child.error.message}`);
-    return 1;
-  }
-
-  if (skipped === null) {
-    const status = child.status ?? "signal";
-    console.error(
-      child.status
-        ? `integration: test run failed with exit ${status} before a skip report was written`
-        : "integration: the skip report was not written; refusing to treat the run as complete",
-    );
-    return child.status && child.status !== 0 ? child.status : 1;
-  }
-
+  const skipped = results.flatMap((result) => result.skipped.map((name) => `${result.file} ${name}`));
   if (skipped.length > 0) {
     console.error(`integration: ${skipped.length} test(s) skipped; a skip does not prove the invariant`);
-    for (const item of skipped.slice(0, 30)) {
-      const where = item.file ? `${displayFile(item.file)} ` : "";
-      console.error(`  ${where}${item.name} (${item.reason})`);
-    }
+    for (const line of skipped.slice(0, 30)) console.error(`  ${line}`);
     if (skipped.length > 30) console.error(`  and ${skipped.length - 30} more`);
   }
-
-  if (child.status !== 0) {
-    console.error(`integration: test run failed with exit ${child.status ?? "signal"}`);
-    return child.status ?? 1;
-  }
-  if (skipped.length > 0) return 1;
+  const failed = results.filter((result) => result.problem !== null);
+  for (const result of failed) console.error(`integration: ${result.file}: ${result.problem}`);
+  if (failed.length > 0 || skipped.length > 0) return 1;
 
   console.log("integration: passed with no skipped tests");
   return 0;

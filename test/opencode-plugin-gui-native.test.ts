@@ -270,7 +270,7 @@ function host(
           sessionID: "s",
           artifactId,
           title: artifactId,
-          kind: "markdown",
+          kind: "doc",
           action: "created",
           requestId: `open-${artifactId}`,
           ...overrides,
@@ -567,7 +567,7 @@ test("a GUI claim survives a later emit rejection while the panel acknowledgemen
   deliver = h.deliver;
   await h.flush();
   const pending = opener(
-    { sessionID: "s", artifactId: "a", title: "A", kind: "markdown", action: "created" },
+    { sessionID: "s", artifactId: "a", title: "A", kind: "doc", action: "created" },
     "generation_start",
   );
   await panelStarted;
@@ -628,7 +628,7 @@ test("a panel acknowledgement after claim expiry is rejected without closing the
   deliver = h.deliver;
   await h.flush();
   const pending = opener(
-    { sessionID: "s", artifactId: "late", title: "Late", kind: "markdown", action: "created" },
+    { sessionID: "s", artifactId: "late", title: "Late", kind: "doc", action: "created" },
     "generation_start",
   );
   await panelStarted;

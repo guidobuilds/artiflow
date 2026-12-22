@@ -12,9 +12,12 @@ import {
   createSessionAuthorizer,
 } from "./collab/socket.ts";
 import { createDatabase } from "./adapters/postgres/db/client.ts";
+import { assertMigrationsReady } from "./adapters/postgres/db/migrations.ts";
 import { createApiApp } from "./app.ts";
 import { createStorageBackend } from "./adapters/storage/select.ts";
 import { drizzleDocumentStore } from "./adapters/postgres/documents-store.ts";
+import { postgresDocStore } from "./adapters/postgres/doc-store.ts";
+import { wrapDocPersistenceMetadata } from "./domain/documents/doc-tool-transport.ts";
 import { seedAccessMethods } from "./settings/seed.ts";
 import { seedPasswordPolicy } from "./password-policy/seed.ts";
 
@@ -37,6 +40,15 @@ for (const warning of backend.warnings) console.warn(`[api] ${warning}`);
 
 await database.check();
 try {
+  await assertMigrationsReady(database.pool);
+} catch (error) {
+  const reason = error instanceof Error ? error.message : "unexpected migration check failure";
+  console.error(`[api] migration check failed: ${reason}`);
+  await database.close().catch(() => undefined);
+  backend.close();
+  process.exit(1);
+}
+try {
   await seedAccessMethods({ db: database.db, config });
 } catch (error) {
   const reason = error instanceof Error ? error.message : "unexpected seed failure";
@@ -57,7 +69,16 @@ try {
 const holder = createAuthHolder({ config, database });
 const access = await holder.snapshot();
 
-const app = createApiApp({ config, database, store, auth: holder });
+const rooms = createRooms({
+  store: drizzleDocumentStore(database),
+  artifactStore: store,
+  docPersistence: wrapDocPersistenceMetadata(
+    postgresDocStore(database, {
+      automaticVersionLimit: config.docHistoryAutomaticLimit,
+    }),
+  ),
+});
+const app = createApiApp({ config, database, store, auth: holder, docRooms: rooms });
 
 const server = serve(
   {
@@ -81,7 +102,6 @@ const server = serve(
   },
 );
 
-const rooms = createRooms({ store: drizzleDocumentStore(database), artifactStore: store });
 const collab = attachCollabServer({
   server,
   rooms,

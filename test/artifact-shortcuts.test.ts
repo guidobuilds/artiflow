@@ -5,7 +5,7 @@ import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 
 import { artifactShortcuts } from "../apps/dashboard/src/artifact-shortcuts.ts";
 
-const labels = (kind: "markdown" | "canvas" | "html" | "deck", active: boolean) =>
+const labels = (kind: "doc" | "canvas" | "html" | "deck", active: boolean) =>
   artifactShortcuts(
     kind,
     artifactControlsOf({
@@ -21,7 +21,7 @@ const labels = (kind: "markdown" | "canvas" | "html" | "deck", active: boolean) 
   ).map((entry) => `${entry.label} ${entry.keys}`);
 
 test("document shortcuts start with the reference keys that work, then today's keys", () => {
-  const editable = labels("markdown", true);
+  const editable = labels("doc", true);
   assert.deepEqual(editable.slice(0, 2), ["Bold ⌘B", "Italic ⌘I"]);
   for (const expected of [
     "Strikethrough ⇧⌘S",
@@ -46,7 +46,7 @@ test("document shortcuts start with the reference keys that work, then today's k
     1,
     "Add comment is listed once, with C",
   );
-  const readOnly = labels("markdown", false);
+  const readOnly = labels("doc", false);
   assert.deepEqual(readOnly, [
     "Zoom out ⌘−",
     "Zoom in ⌘+",
@@ -227,7 +227,7 @@ test("deck shortcuts list only the keys that work for the role and phase", () =>
 });
 
 test("Add comment follows the control table and whether the key works for that role", () => {
-  const controls = (access: "owner" | "commenter" | "reader", kind: "html" | "markdown") =>
+  const controls = (access: "owner" | "commenter" | "reader", kind: "html" | "doc") =>
     artifactControlsOf({
       access,
       artifact: kind,
@@ -245,18 +245,18 @@ test("Add comment follows the control table and whether the key works for that r
     pageReader.some((entry) => entry.label === "Add comment"),
     false,
   );
-  const docCommenter = artifactShortcuts("markdown", controls("commenter", "markdown"));
+  const docCommenter = artifactShortcuts("doc", controls("commenter", "doc"));
   assert.ok(
     docCommenter.some((entry) => entry.label === "Add comment" && entry.keys === "C"),
     "a commenter comments the selection in a Doc without typing into it",
   );
-  const docReader = artifactShortcuts("markdown", controls("reader", "markdown"));
+  const docReader = artifactShortcuts("doc", controls("reader", "doc"));
   assert.equal(
     docReader.some((entry) => entry.label === "Add comment"),
     false,
     "a reader cannot comment",
   );
-  const docOwner = artifactShortcuts("markdown", controls("owner", "markdown"));
+  const docOwner = artifactShortcuts("doc", controls("owner", "doc"));
   assert.deepEqual(
     docOwner.filter((entry) => entry.label === "Add comment").map((entry) => entry.keys),
     ["C"],

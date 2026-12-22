@@ -35,12 +35,30 @@ is left.
 5. Repeat for each placeholder you want filled. Ask the agent which sections are still pending if you
    want a list.
 
+## Docs reservations
+
+A new Docs Doc receives the same plan as typed placeholder nodes. The placeholder keeps a
+`[!pending] <label>` marker, an editable paragraph or another planned block type, and its node id is
+the reservation id. The editor shows an `Agent is writing: <label>` or `Agent is working: <label>`
+badge on the reservation. Ask the agent to fill it: the agent calls `document_apply` with
+`replace_markdown` or `replace_node` on that node, alone or in a batch, and the reply reports
+`completedReservationIds` and `remaining`. Closing the generation removes the remaining pending
+placeholders and clears the private intent; a placeholder you edited or deleted is withdrawn and never
+overwritten. Pending reservations never reach the public link, public API, events or downloads.
+
 ## Why the placeholder is visible
 
 A placeholder is not an empty section. Its marker stays in the document text until the block is
-replaced, so every reader sees that the section is unfinished instead of finding a blank space. A
-public link renders the placeholder as a quote that starts with `[!pending]`. Exports leave a pending
-block out entirely, so a downloaded file never contains a half-written section.
+replaced, so editors working in the artifact see that the section is unfinished instead of finding a
+blank space. Public live links omit pending placeholders along with their labels and intents, and
+exports leave a pending block out entirely, so neither a visitor nor a downloaded file ever contains
+a half-written section. If a person edits a placeholder the agent never delivered, changing its author
+does not make it delivered or public: that human text stays out of the public generation view, API,
+fragments, events and downloads (the signed-in collaborator draft keeps it) both while the session is
+active and after it closes, until an authorized publication. A correction to a block that was already
+delivered does appear live, splitting a delivered paragraph keeps both halves public, and the deleted
+text never comes back. Splitting an undelivered placeholder or joining a delivered block with a private
+one never makes the private side public. A pinned link stays on its version.
 
 ## When a placeholder is withdrawn
 

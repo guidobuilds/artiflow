@@ -2,17 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Script } from "node:vm";
 
-import { pendingIntent } from "@artiflow/domain/document-blocks";
 import { SHARE_LIVE_SCRIPT } from "../apps/api/src/viewer/share-live-script.ts";
-import {
-  markdownViewerPage,
-  renderMarkdownFragment,
-  renderShareMarkdown,
-} from "../apps/api/src/viewer/views/markdown.ts";
+import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/views/markdown.ts";
 
 const CHROME = {
   title: "Plan",
-  kind: "markdown",
+  kind: "doc",
   version: null,
   links: [],
 } as unknown as Parameters<typeof markdownViewerPage>[1];
@@ -25,72 +20,13 @@ const LIVE = {
   metaUrl: "/share/T?meta=1",
 };
 
-test("a document without reservations renders exactly as before", () => {
-  const text = [
-    "# Plan",
-    "",
-    "Texto con **negrita** y `código`.",
-    "",
-    "- uno",
-    "- dos",
-    "",
-    "| A | B |",
-    "| - | - |",
-    "| 1 | 2 |",
-    "",
-    "```ts",
-    "const x = 1;",
-    "```",
-    "",
-    "> una cita humana",
-  ].join("\n");
-  assert.equal(renderShareMarkdown(text), renderMarkdownFragment(text));
-});
-
-test("pending reservations render as a quiet escaped line with their reservation id and never as a raw marker", () => {
-  const text = [
-    "# Plan",
-    "",
-    "> [!pending] Riesgos <img src=x onerror=alert(1)>",
-    "",
-    "> \\[!pending\\] cita literal de una persona",
-    "",
-    "Cierre.",
-  ].join("\n");
-  const html = renderShareMarkdown(text, [
-    { blockId: "b_h", line: 1, hash: "h", kind: "heading" },
-    { blockId: "b_r", line: 3, hash: "r", kind: "pending" },
-    { blockId: "b_q", line: 5, hash: "q", kind: "blockquote" },
-    { blockId: "b_c", line: 7, hash: "c", kind: "paragraph" },
-  ]);
-  assert.match(html, /<h1 data-block-id="b_h" data-block-hash="h">Plan<\/h1>/);
-  assert.match(
-    html,
-    /<p class="share-pending" data-block-id="b_r" data-block-hash="r" data-reservation-id="b_r"><span class="share-pending-intent">Riesgos &lt;img src=x onerror=alert\(1\)&gt;<\/span><\/p>/,
-  );
-  assert.doesNotMatch(html, /<img/);
-  assert.match(html, /<blockquote data-block-id="b_q"[^>]*>\s*<p>\[!pending\] cita literal/);
-  assert.match(html, /<p data-block-id="b_c" data-block-hash="c">Cierre.<\/p>/);
-  assert.equal(html.includes("> [!pending]"), false);
-  assert.equal(renderShareMarkdown("> [!pending] Sola").includes('class="share-pending"'), true);
-});
-
-test("a pending reservation spread over several quoted paragraphs keeps every part of its intent, as the domain reads it", () => {
-  const text = ["> [!pending] Uno", ">", "> segundo <b>párrafo</b>", ">", "> tercero", "", "Fin."].join("\n");
-  const html = renderShareMarkdown(text, [
-    { blockId: "b_m", line: 1, hash: "m", kind: "pending" },
-    { blockId: "b_f", line: 7, hash: "f", kind: "paragraph" },
-  ]);
-  assert.match(
-    html,
-    /<p class="share-pending" data-block-id="b_m" data-block-hash="m" data-reservation-id="b_m"><span class="share-pending-intent">Uno segundo &lt;b&gt;párrafo&lt;\/b&gt; tercero<\/span><\/p>/,
-  );
-  assert.doesNotMatch(html, /<b>/);
-  assert.match(html, /<p data-block-id="b_f" data-block-hash="f">Fin.<\/p>/);
-  assert.equal(
-    pendingIntent(["> [!pending] Uno", ">", "> segundo <b>párrafo</b>", ">", "> tercero"].join("\n")),
-    "Uno segundo <b>párrafo</b> tercero",
-  );
+test("the markdown viewer shell renders the fragment without any pending-reservation machinery", () => {
+  const html = markdownViewerPage(renderMarkdownFragment("# Plan\n\nTexto."), CHROME, NO_REFRESH).html;
+  assert.match(html, /<h1>Plan<\/h1>/);
+  assert.match(html, /<p>Texto\.<\/p>/);
+  assert.equal(html.includes("share-pending"), false);
+  assert.equal(html.includes("[!pending]"), false);
+  assert.equal(html.includes("EventSource"), false);
 });
 
 test("a live page carries the bar, its config and the script, a pinned page carries none of them", () => {
@@ -102,9 +38,6 @@ test("a live page carries the bar, its config and the script, a pinned page carr
   const pinned = markdownViewerPage("<p>x</p>", CHROME, NO_REFRESH).html;
   assert.equal(pinned.includes("share-live"), false);
   assert.equal(pinned.includes("EventSource"), false);
-  const pendingOnly = markdownViewerPage(renderShareMarkdown("> [!pending] A"), CHROME, NO_REFRESH).html;
-  assert.match(pendingOnly, /\.mdpage \.share-pending\{/);
-  assert.equal(pendingOnly.includes("EventSource"), false);
 });
 
 test("the live script parses, never reads a token from the query and stops on a gone link", () => {
@@ -132,8 +65,8 @@ test("the live script parses, never reads a token from the query and stops on a 
   assert.match(SHARE_LIVE_SCRIPT, /if \(at < ownScrollUntil\)/);
   assert.match(
     SHARE_LIVE_SCRIPT,
-    /if \(body\.current === false\) break;/,
-    "a revision published after the session wins over its shareable",
+    /if \(body\.current === false\) \{\s*paused = true;\s*break;/,
+    "a divergent or superseded shareable pauses instead of replacing the page",
   );
   assert.match(
     SHARE_LIVE_SCRIPT,

@@ -45,7 +45,7 @@ export function Card({
       role="row"
       aria-selected={selected}
       className={cn(
-        "group relative cursor-pointer rounded-lg border bg-bg-raised outline-none transition-[border-color,transform] duration-120 hover:-translate-y-0.5",
+        "group relative cursor-pointer rounded-lg border bg-bg-raised outline-none transition-[border-color,transform] duration-120 hover:-translate-y-0.5 focus-within:z-30 has-[[aria-expanded=true]]:z-30",
         selected ? "border-accent ring-[3px] ring-accent-wash" : "border-line hover:border-line-strong",
         className,
       )}

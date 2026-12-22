@@ -70,7 +70,11 @@ const stubBackend = {
 
 const connect = async () => {
   const claims = { userId: "user-1", scopes: ["artifacts:write", "artifacts:read"] };
-  const server = createArtifactTools({ backend: stubBackend, publicOrigin: "https://artifacts.example.com" })(claims);
+  const server = createArtifactTools({
+    backend: stubBackend,
+    publicOrigin: "https://artifacts.example.com",
+    docApply: async () => ({ ok: false, refusal: { error: "invalid_operation", message: "stale_block" } }),
+  })(claims);
   const client = new Client({ name: "mcp-refusal-guides-test", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(clientTransport), client.connect(serverTransport)]);

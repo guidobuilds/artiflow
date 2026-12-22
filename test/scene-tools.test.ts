@@ -22,7 +22,6 @@ import type {
 } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
-import { markdownViewerPage, renderMarkdownFragment } from "../apps/api/src/viewer/views/markdown.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
@@ -290,6 +289,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
       if (!described.ok) return described;
       const opened = await openDraft({ store, artifactStore, artifactId });
       if (!opened.ok) return { ok: false, kind: opened.kind, reason: opened.reason };
+      if ("doc" in opened.value) return { ok: false, kind: "validation", reason: "version_mismatch" };
       return {
         ok: true,
         value: {
@@ -2213,9 +2213,28 @@ test("MCP refuses a replace_scene that touches a locked artboard and accepts an 
   assert.equal(identical.applied, 1, "an identical copy leaves the locked artboard untouched");
 });
 
-test("artifact_get for markdown answers title, revisionNumber and documentHtml from the same bytes", async () => {
-  const text = "# Plan\n\n- one\n- two\n";
-  const bytes = new TextEncoder().encode(text);
+test("artifact_get for a Doc answers title, revisionNumber and documentHtml from the same declared tree", async () => {
+  const state = {
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: "n_00000000000000000000000000000001", level: 1 },
+          content: [{ type: "text", text: "Plan" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: "n_00000000000000000000000000000002" },
+          content: [{ type: "text", text: "one" }],
+        },
+      ],
+    },
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(state));
   const sha256 = digestOf(bytes);
   const backend = {
     ...createMcpBackend(noopDatabase, {} as never, CAPS),
@@ -2226,7 +2245,7 @@ test("artifact_get for markdown answers title, revisionNumber and documentHtml f
       sha256,
       sizeBytes: bytes.length,
       deletedAt: null,
-      kind: "markdown",
+      kind: "doc",
       title: "Plan doc",
     }),
     getRevisionBytes: async () => ({ ok: true, value: { bytes, sizeBytes: bytes.length } }),
@@ -2237,23 +2256,16 @@ test("artifact_get for markdown answers title, revisionNumber and documentHtml f
   assert.equal(payload.title, "Plan doc", "the reply names the artifact title");
   assert.equal(payload.revisionNumber, 3, "the reply names the published revision it read");
   assert.equal(payload.contentBase64, Buffer.from(bytes).toString("base64"), "the envelope keeps the stored bytes");
-  assert.equal(
-    payload.documentHtml,
-    markdownViewerPage(renderMarkdownFragment(text), "none", {
-      plan: { kind: "none" },
-      revisionNumber: 3,
-      sha256,
-    }).html,
-    "documentHtml renders the same bytes the envelope carries",
-  );
-  assert.deepEqual(
-    payload.provenance,
-    { external: ["contentBase64", "documentHtml"] },
-    "documentHtml is declared as external content beside contentBase64",
-  );
+  assert.deepEqual(payload.provenance, { external: ["contentBase64", "documentHtml"] });
+  assert.deepEqual(payload.versionState, {
+    content: "published",
+    draftSeq: 4,
+    publishedSeq: 3,
+    revisionId: "revision-1",
+    unpublished: true,
+  });
   const document = String(payload.documentHtml);
-  assert.ok(document.includes("<h1>Plan</h1>"), "the document renders the markdown heading");
+  assert.ok(document.includes("Plan"), "the document renders the stored Doc heading");
   assert.equal(document.includes("<header"), false, "the formatted document carries no bar");
   assert.equal(document.includes('id="viewer-comments"'), false, "and no comments host");
-  assert.equal(document.includes("const refresh = {"), false, "and no refresh script");
 });

@@ -1,5 +1,3 @@
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
-import { resolveReservations, type ReservationRequest } from "@artiflow/domain/document-blocks";
 import { frameHtmlOf, type SceneAnyDocument } from "@artiflow/domain/scene";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
@@ -7,12 +5,9 @@ import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/dom
 import {
   MAIN_TAB_ID,
   applyOperations,
-  ensureBlocks,
   openDraft,
   operationDigest,
   type AppliedOperations,
-  type BlockRecord,
-  type ChangedBlock,
   type DocumentAuthorKind,
   type DocumentFailure,
   type DocumentNotice,
@@ -87,8 +82,6 @@ export type GenerationDeliveryValue = {
   publishedSeq: number;
   publish: "pending";
   publishFailure: null;
-  blocks?: readonly ChangedBlock[];
-  deletedBlocks?: readonly string[];
   notices?: readonly DocumentNotice[];
   frames?: readonly FrameHtmlChange[];
   boxes?: readonly SceneNodeBox[];
@@ -116,24 +109,17 @@ type ParsedDeliveryBlock = {
 type StoredContent = {
   seq: number;
   applied: number;
-  blocks?: readonly ChangedBlock[];
-  deletedBlocks?: readonly string[];
   notices?: readonly DocumentNotice[];
   frames?: readonly FrameHtmlChange[];
   boxes?: readonly SceneNodeBox[];
   violations?: readonly SceneViolation[];
 };
 
-type DeliveryDraftSide =
-  | { blocks: readonly { blockId: string; hash: string; rev: number }[] }
-  | { frames: readonly { frameId: string; htmlDigest: string | null }[] };
-
 type DeliveryProjectionPlan = {
-  kind: GenerationKind;
+  kind: "canvas";
   reservationIds: readonly string[];
-  ops: readonly DocumentOperation[] | readonly SceneOperation[];
-  draft: DeliveryDraftSide;
-  realMintedIds?: readonly string[];
+  ops: readonly SceneOperation[];
+  draft: { frames: readonly { frameId: string; htmlDigest: string | null }[] };
 };
 
 type StoredResult = {
@@ -265,34 +251,6 @@ const unavailableReason = (unavailable: readonly GenerationUnavailable[]): strin
   return "reservation_unavailable";
 };
 
-const liveRowsOf = async (
-  ports: GenerationDeliveryPorts,
-  artifactId: string,
-  tabId: string,
-): Promise<GenerationResult<readonly BlockRecord[]>> => {
-  const ensured = await ensureBlocks({ store: ports.documents, artifactId, tabId });
-  if (!ensured.ok) return documentFailureToGenerationFailure(ensured);
-  return generationOk(
-    ensured.value.filter((row) => row.deletedAt === null).sort((left, right) => left.ordinal - right.ordinal),
-  );
-};
-
-const generationKindOfDocumentFailure = (failure: DocumentFailure): GenerationFailure["kind"] => {
-  if (failure.kind === "concurrent_edit") return "conflict";
-  if (failure.kind === "validation") return "validation";
-  if (failure.kind === "not_found") return "not_found";
-  if (failure.kind === "operation_rejected") return "operation_rejected";
-  return "error";
-};
-
-const documentFailureToGenerationFailure = (failure: DocumentFailure): GenerationFailure =>
-  generationFailure(generationKindOfDocumentFailure(failure), failure.reason, {
-    ...(failure.kind === "concurrent_edit" ? { retryable: true } : {}),
-    ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
-    ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
-    ...(failure.blockId === undefined ? {} : { reservationId: failure.blockId }),
-  });
-
 const documentFailureToDelivery = (
   failure: DocumentFailure,
   session: GenerationSessionRecord,
@@ -302,9 +260,6 @@ const documentFailureToDelivery = (
     ...(failure.kind === "concurrent_edit" ? { retryable: true } : {}),
     ...(failure.currentSeq === undefined ? {} : { currentSeq: failure.currentSeq }),
     ...(failure.opIndex === undefined ? {} : { opIndex: failure.opIndex }),
-    ...(failure.blockId === undefined ? {} : { reservationId: failure.blockId }),
-    ...(failure.currentHash === undefined ? {} : { currentHash: failure.currentHash }),
-    ...(failure.currentRev === undefined ? {} : { currentRev: failure.currentRev }),
     generation: snapshotOfSession(session),
     remaining,
   });
@@ -313,19 +268,10 @@ const usablePendingIds = (session: GenerationSessionRecord, livePendingIds?: Rea
   session.reservations
     .filter((reservation) => {
       if (reservation.state !== "pending") return false;
-      if (session.kind === "markdown" && livePendingIds !== undefined) return livePendingIds.has(reservation.id);
+      if (session.kind === "doc" && livePendingIds !== undefined) return livePendingIds.has(reservation.id);
       return true;
     })
     .map((reservation) => reservation.id);
-
-const usableRemaining = async (ports: GenerationDeliveryPorts, session: GenerationSessionRecord): Promise<string[]> => {
-  if (session.kind === "canvas" || !session.reservations.some((reservation) => reservation.state === "pending"))
-    return usablePendingIds(session);
-  const ledger = await liveRowsOf(ports, session.artifactId, session.tabId);
-  if (!ledger.ok) return usablePendingIds(session);
-  const livePending = new Set(ledger.value.filter((row) => row.kind === "pending").map((row) => row.blockId));
-  return usablePendingIds(session, livePending);
-};
 
 const currentDraftSeq = async (ports: GenerationDeliveryPorts, artifactId: string, tabId: string): Promise<number> => {
   const draft = await ports.documents.readDraft(artifactId, tabId);
@@ -337,11 +283,9 @@ const currentDraftSeq = async (ports: GenerationDeliveryPorts, artifactId: strin
 const readPlan = (value: unknown): DeliveryProjectionPlan | null => {
   if (!isRecord(value)) return null;
   const plan = value as Record<string, unknown>;
-  if (plan.kind !== "markdown" && plan.kind !== "canvas") return null;
+  if (plan.kind !== "canvas") return null;
   if (!Array.isArray(plan.reservationIds) || !Array.isArray(plan.ops) || !isRecord(plan.draft)) return null;
-  if (plan.kind === "markdown" && !Array.isArray((plan.draft as Record<string, unknown>).blocks)) return null;
-  if (plan.kind === "canvas" && !Array.isArray((plan.draft as Record<string, unknown>).frames)) return null;
-  if (plan.realMintedIds !== undefined && !Array.isArray(plan.realMintedIds)) return null;
+  if (!Array.isArray((plan.draft as Record<string, unknown>).frames)) return null;
   return value as DeliveryProjectionPlan;
 };
 
@@ -379,20 +323,6 @@ const projectStoredShareable = (
   stored: StoredResult,
 ): { ok: true; shareable: GenerationShareable } | { ok: false; failure: GenerationFailure } => {
   const plan = stored.plan;
-  if (plan.kind === "markdown") {
-    if (!("blocks" in plan.draft)) return { ok: false, failure: generationFailure("error", "batch_plan_invalid") };
-    const projection = projectGenerationShareable({
-      kind: "markdown",
-      shareable: current.shareable,
-      shareableSeq: current.shareableSeq,
-      draft: { blocks: plan.draft.blocks },
-      batch: plan.ops as readonly DocumentOperation[],
-    });
-    if (!projection.ok) return { ok: false, failure: projection };
-    const mapped = remapMintedBlockIds(projection.value.shareable, projection.value.minted, plan.realMintedIds ?? []);
-    if (mapped === null) return { ok: false, failure: generationFailure("error", "projection_id_parity_failed") };
-    return { ok: true, shareable: mapped };
-  }
   if (!("frames" in plan.draft)) return { ok: false, failure: generationFailure("error", "batch_plan_invalid") };
   const projection = projectGenerationShareable({
     kind: "canvas",
@@ -404,21 +334,6 @@ const projectStoredShareable = (
   });
   if (!projection.ok) return { ok: false, failure: projection };
   return { ok: true, shareable: projection.value.shareable };
-};
-
-const remapMintedBlockIds = (
-  shareable: GenerationShareable,
-  minted: readonly string[],
-  realIds: readonly string[],
-): GenerationShareable | null => {
-  if (!("blocks" in shareable)) return null;
-  if (minted.length !== realIds.length) return null;
-  const remap = new Map(minted.map((id, index) => [id, realIds[index] as string]));
-  const blocks = shareable.blocks.map((row) => {
-    const mapped = remap.get(row.blockId);
-    return mapped === undefined ? row : { ...row, blockId: mapped };
-  });
-  return { ...shareable, blocks };
 };
 
 const releasePendingBatch = async (store: GenerationStore, sessionId: string, key: string): Promise<void> => {
@@ -498,7 +413,7 @@ const successValueOf = async (input: {
   replayed: boolean;
 }): Promise<GenerationDeliveryResult> => {
   const view = await generationSessionView(input.ports.documents, snapshotOfSession(input.session));
-  const remaining = await usableRemaining(input.ports, input.session);
+  const remaining = usablePendingIds(input.session);
   const generation: GenerationDeliveryGeneration = {
     ...view,
     contentSeq: input.contentSeq,
@@ -521,13 +436,6 @@ const successValueOf = async (input: {
     stored: true as const,
     generation,
   };
-  if (input.kind === "markdown")
-    return generationOk({
-      ...base,
-      blocks: input.stored.content.blocks ?? [],
-      deletedBlocks: input.stored.content.deletedBlocks ?? [],
-      notices: input.stored.content.notices ?? [],
-    });
   const frames = input.stored.content.frames ?? [];
   return generationOk({
     ...base,
@@ -574,11 +482,7 @@ const completeStoredDelivery = async (input: {
       },
     });
     if (outcome.outcome === "refused")
-      return failureFromGenerationFailure(
-        outcome.failure,
-        input.session,
-        await usableRemaining(input.ports, input.session),
-      );
+      return failureFromGenerationFailure(outcome.failure, input.session, usablePendingIds(input.session));
     return successValueOf({
       ports: input.ports,
       kind: input.kind,
@@ -594,7 +498,7 @@ const completeStoredDelivery = async (input: {
     return deliveryFailure("error", "generation_session_persist_failed", {
       retryable: true,
       generation: snapshotOfSession(input.session),
-      remaining: await usableRemaining(input.ports, input.session),
+      remaining: usablePendingIds(input.session),
     });
   }
 };
@@ -642,7 +546,6 @@ const persistRecoveredBatch = async (input: {
   stored: StoredResult;
   contentSeq: number;
   now: Date;
-  kind: "markdown" | "canvas";
 }): Promise<GenerationDeliveryResult | null> => {
   let recorded = false;
   try {
@@ -658,112 +561,16 @@ const persistRecoveredBatch = async (input: {
     return deliveryFailure("error", "batch_persistence_failed", {
       retryable: true,
       generation: snapshotOfSession(input.session),
-      remaining:
-        input.kind === "markdown" ? await usableRemaining(input.ports, input.session) : usablePendingIds(input.session),
+      remaining: usablePendingIds(input.session),
     });
   }
   if (!recorded)
     return deliveryFailure("conflict", "batch_recovery_in_progress", {
       retryable: true,
       generation: snapshotOfSession(input.session),
-      remaining:
-        input.kind === "markdown" ? await usableRemaining(input.ports, input.session) : usablePendingIds(input.session),
+      remaining: usablePendingIds(input.session),
     });
   return null;
-};
-
-const recoverPendingMarkdown = async (params: {
-  ports: GenerationDeliveryPorts;
-  input: {
-    artifactId: string;
-    tabId: string;
-    ownerId: string;
-    baseSeq: number;
-    idempotencyKey: string;
-  };
-  session: GenerationSessionRecord;
-  existing: GenerationBatchRecord;
-  payloadDigest: string;
-  now: Date;
-}): Promise<GenerationDeliveryResult> => {
-  const { ports, input, session, existing, payloadDigest, now } = params;
-  const remaining = await usableRemaining(ports, session);
-  const context = readPendingContext(existing.result);
-  if (context === null || context.plan.kind !== "markdown")
-    return recoveryFailure("batch_recovery_unresolved", session, remaining);
-  if (context.plan.reservationIds.length !== context.delivery.completedReservationIds.length)
-    return recoveryFailure("batch_recovery_unresolved", session, remaining);
-  const recorded = await recordedOperationFor({
-    ports,
-    session,
-    artifactId: input.artifactId,
-    tabId: input.tabId,
-    idempotencyKey: input.idempotencyKey,
-    payloadDigest,
-  });
-  if (!recorded.ok) return recoveryFailure(recorded.reason, session, remaining);
-  if (recorded.opCount !== context.plan.ops.length)
-    return recoveryFailure("batch_recovery_unresolved", session, remaining);
-  const readBlocks = ports.documents.readBlocks;
-  if (readBlocks === undefined) return recoveryFailure("batch_recovery_unresolved", session, remaining);
-  const rows = await readBlocks.call(ports.documents, input.artifactId, input.tabId);
-  const ordered = [...rows].sort(
-    (left, right) => left.ordinal - right.ordinal || left.blockId.localeCompare(right.blockId),
-  );
-  const touched = ordered.filter((row) => row.seq === recorded.seq);
-  const liveTouched = touched.filter((row) => row.deletedAt === null);
-  if (liveTouched.length === 0) return recoveryFailure("batch_recovery_unresolved", session, remaining);
-  const targetIds = new Set(context.delivery.completedReservationIds);
-  const targetList = [...targetIds];
-  const ordinalOf = new Map(ordered.map((row) => [row.blockId, row.ordinal] as const));
-  const pendingEnded = [...targetList].sort(
-    (left, right) =>
-      (ordinalOf.get(left) ?? Number.MAX_SAFE_INTEGER) - (ordinalOf.get(right) ?? Number.MAX_SAFE_INTEGER),
-  );
-  const stored: StoredResult = {
-    content: {
-      seq: recorded.seq,
-      applied: context.plan.ops.length,
-      blocks: liveTouched.map((row) => ({
-        id: row.blockId,
-        line: row.line,
-        endLine: row.endLine,
-        hash: row.hash,
-        rev: row.rev,
-      })),
-      deletedBlocks: touched.filter((row) => row.deletedAt !== null).map((row) => row.blockId),
-      notices: pendingEnded.length === 0 ? [] : [{ code: "pending_ended", ids: pendingEnded }],
-    },
-    delivery: context.delivery,
-    plan: {
-      ...context.plan,
-      realMintedIds: liveTouched.filter((row) => !targetIds.has(row.blockId)).map((row) => row.blockId),
-    },
-  };
-  const projected = projectStoredShareable(session, stored);
-  if (!projected.ok) return recoveryFailure("batch_recovery_unresolved", session, remaining);
-  const incomplete = await persistRecoveredBatch({
-    ports,
-    session,
-    idempotencyKey: input.idempotencyKey,
-    payloadDigest,
-    sessionTabId: input.tabId,
-    stored,
-    contentSeq: recorded.seq,
-    now,
-    kind: "markdown",
-  });
-  if (incomplete !== null) return incomplete;
-  return completeStoredDelivery({
-    ports,
-    input,
-    kind: "markdown",
-    session,
-    stored,
-    contentSeq: recorded.seq,
-    replayed: true,
-    now,
-  });
 };
 
 const recoverPendingScene = async (params: {
@@ -828,7 +635,6 @@ const recoverPendingScene = async (params: {
     stored,
     contentSeq: recorded.seq,
     now,
-    kind: "canvas",
   });
   if (incomplete !== null) return incomplete;
   return completeStoredDelivery({
@@ -840,74 +646,6 @@ const recoverPendingScene = async (params: {
     contentSeq: recorded.seq,
     replayed: true,
     now,
-  });
-};
-
-const handleExistingMarkdown = async (params: {
-  ports: GenerationDeliveryPorts;
-  input: {
-    artifactId: string;
-    tabId: string;
-    ownerId: string;
-    baseSeq: number;
-    idempotencyKey: string;
-  };
-  session: GenerationSessionRecord;
-  existing: GenerationBatchRecord;
-  payloadDigest: string;
-  now: Date;
-}): Promise<GenerationDeliveryResult> => {
-  const { ports, input, session, existing, payloadDigest, now } = params;
-  if (existing.payloadDigest !== payloadDigest)
-    return deliveryFailure("operation_rejected", "request_payload_mismatch", {
-      currentSeq: await currentDraftSeq(ports, input.artifactId, input.tabId),
-      generation: snapshotOfSession(session),
-      remaining: await usableRemaining(ports, session),
-    });
-  if (existing.status === "rejected") {
-    const storedFailure = buildStoredFailure(existing.failure);
-    return {
-      ...storedFailure,
-      generation: snapshotOfSession(session),
-      remaining: await usableRemaining(ports, session),
-      replayed: true,
-    };
-  }
-  if (existing.status === "pending")
-    return recoverPendingMarkdown({ ports, input, session, existing, payloadDigest, now });
-  const stored = readStoredResult(existing.result);
-  if (stored === null)
-    return deliveryFailure("error", "batch_result_missing", {
-      generation: snapshotOfSession(session),
-      remaining: await usableRemaining(ports, session),
-    });
-  const contentSeq = existing.contentSeq ?? stored.content.seq;
-  if (existing.status === "content_applied")
-    return completeStoredDelivery({
-      ports,
-      input,
-      kind: "markdown",
-      session,
-      stored,
-      contentSeq,
-      replayed: true,
-      now,
-    });
-  const fresh =
-    (await ports.store.readSession({
-      lookup: { sessionId: session.id },
-      ownerId: input.ownerId,
-    })) ?? session;
-  return successValueOf({
-    ports,
-    kind: "markdown",
-    artifactId: input.artifactId,
-    tabId: input.tabId,
-    baseSeq: input.baseSeq,
-    session: fresh,
-    stored,
-    contentSeq,
-    replayed: true,
   });
 };
 
@@ -978,320 +716,6 @@ const handleExistingScene = async (params: {
     replayed: true,
   });
 };
-
-export type DeliverGenerationDocumentInput = {
-  artifactId: string;
-  tabId: string;
-  ownerId: string;
-  authorKind: DocumentAuthorKind;
-  authorId: string;
-  baseSeq: number;
-  idempotencyKey: string;
-  ops: readonly DocumentOperation[];
-  generation?: GenerationDeliveryBlock;
-  now?: Date;
-};
-
-export async function deliverGenerationDocument(
-  ports: GenerationDeliveryPorts,
-  input: DeliverGenerationDocumentInput,
-): Promise<GenerationDeliveryResult> {
-  const now = input.now ?? ports.now?.() ?? new Date();
-  const session = await ports.store.readSession({
-    lookup: { artifactId: input.artifactId, tabId: input.tabId },
-    ownerId: input.ownerId,
-  });
-  if (session === null) return { mode: "historical" };
-  if (session.kind !== "markdown")
-    return deliveryFailure("validation", "generation_kind_mismatch", {
-      generation: snapshotOfSession(session),
-    });
-  if (input.generation === undefined && session.status !== "active") return { mode: "historical" };
-  const parsedBlock = parseDeliveryBlock(input.generation);
-  if (!parsedBlock.ok) return failureFromGenerationFailure(parsedBlock, session, await usableRemaining(ports, session));
-  const block = parsedBlock.value;
-  if (block.sessionId !== session.id)
-    return deliveryFailure("validation", "generation_session_id_mismatch", {
-      generation: snapshotOfSession(session),
-      remaining: await usableRemaining(ports, session),
-    });
-  const payloadDigest = batchDigestOf({
-    kind: "markdown",
-    artifactId: input.artifactId,
-    tabId: input.tabId,
-    sessionId: session.id,
-    block,
-    ops: input.ops,
-  });
-  const existing = await ports.store.readBatch({ sessionId: session.id, key: input.idempotencyKey });
-  if (existing !== null) return handleExistingMarkdown({ ports, input, session, existing, payloadDigest, now });
-  if (session.status !== "active")
-    return deliveryFailure("generation_not_active", "generation_not_active", {
-      status: session.status,
-      generation: snapshotOfSession(session),
-      remaining: await usableRemaining(ports, session),
-    });
-  if (!Array.isArray(input.ops) || input.ops.length === 0)
-    return deliveryFailure("validation", "operations_required", {
-      generation: snapshotOfSession(session),
-      remaining: await usableRemaining(ports, session),
-    });
-  for (const [index, raw] of input.ops.entries()) {
-    if (!isRecord(raw) || raw.op !== "replace_block")
-      return deliveryFailure("operation_rejected", "generation_replace_block_required", {
-        opIndex: index,
-        generation: snapshotOfSession(session),
-        remaining: await usableRemaining(ports, session),
-      });
-    if (typeof raw.blockId !== "string" || raw.blockId.length === 0 || typeof raw.markdown !== "string")
-      return deliveryFailure("validation", "operation_invalid", {
-        opIndex: index,
-        generation: snapshotOfSession(session),
-        remaining: await usableRemaining(ports, session),
-      });
-    if (raw.ifHash !== undefined && (typeof raw.ifHash !== "string" || raw.ifHash.length === 0))
-      return deliveryFailure("validation", "if_hash_invalid", {
-        opIndex: index,
-        generation: snapshotOfSession(session),
-        remaining: await usableRemaining(ports, session),
-      });
-    if (raw.ifRev !== undefined && (!Number.isSafeInteger(raw.ifRev) || (raw.ifRev as number) < 0))
-      return deliveryFailure("validation", "if_rev_invalid", {
-        opIndex: index,
-        generation: snapshotOfSession(session),
-        remaining: await usableRemaining(ports, session),
-      });
-  }
-  const ledger = await liveRowsOf(ports, input.artifactId, input.tabId);
-  if (!ledger.ok) return failureFromGenerationFailure(ledger, session, await usableRemaining(ports, session));
-  const liveRows = ledger.value;
-  const livePending = new Set(liveRows.filter((row) => row.kind === "pending").map((row) => row.blockId));
-  const baseRemaining = usablePendingIds(session, livePending);
-  const planById = new Map(session.reservations.map((reservation) => [reservation.id, reservation]));
-  const seen = new Set<string>();
-  const requests: ReservationRequest[] = [];
-  const targetDraftBlocks: { blockId: string; hash: string; rev: number }[] = [];
-  const unavailable: GenerationUnavailable[] = [];
-  let guardFailure: GenerationDeliveryFailure | null = null;
-  for (const [index, raw] of input.ops.entries()) {
-    const op = raw as Extract<DocumentOperation, { op: "replace_block" }>;
-    if (seen.has(op.blockId))
-      return deliveryFailure("operation_rejected", "duplicate_reservation", {
-        opIndex: index,
-        reservationId: op.blockId,
-        generation: snapshotOfSession(session),
-        remaining: baseRemaining,
-      });
-    seen.add(op.blockId);
-    const planRow = planById.get(op.blockId);
-    if (planRow === undefined) {
-      unavailable.push({ reservationId: op.blockId, reason: "not_in_plan" });
-      continue;
-    }
-    if (planRow.state === "completed") {
-      unavailable.push({ reservationId: op.blockId, reason: "already_delivered" });
-      continue;
-    }
-    if (planRow.state === "withdrawn") {
-      unavailable.push({ reservationId: op.blockId, reason: "withdrawn" });
-      continue;
-    }
-    const liveRow = liveRows.find((row) => row.blockId === op.blockId);
-    if (liveRow === undefined || liveRow.kind !== "pending") {
-      unavailable.push({ reservationId: op.blockId, reason: "withdrawn" });
-      continue;
-    }
-    if (
-      (op.ifHash !== undefined && op.ifHash !== liveRow.hash) ||
-      (op.ifRev !== undefined && op.ifRev !== liveRow.rev)
-    ) {
-      if (guardFailure === null)
-        guardFailure = deliveryFailure("operation_rejected", "stale_block", {
-          opIndex: index,
-          blockId: op.blockId,
-          currentHash: liveRow.hash,
-          currentRev: liveRow.rev,
-          generation: snapshotOfSession(session),
-          remaining: baseRemaining,
-        });
-      continue;
-    }
-    targetDraftBlocks.push({ blockId: liveRow.blockId, hash: liveRow.hash, rev: liveRow.rev });
-    requests.push({ op: "complete", reservationId: op.blockId, markdown: op.markdown });
-  }
-  if (unavailable.length > 0)
-    return deliveryFailure("operation_rejected", unavailableReason(unavailable), {
-      reservationId: unavailable[0]?.reservationId,
-      unavailable,
-      generation: snapshotOfSession(session),
-      remaining: baseRemaining,
-    });
-  if (guardFailure !== null) return guardFailure;
-  const resolution = resolveReservations({
-    blocks: liveRows.map((row) => ({
-      id: row.blockId,
-      kind: row.kind,
-      hash: row.hash,
-      deleted: row.deletedAt !== null,
-    })),
-    plan: session.reservations.map((reservation) => reservation.id),
-    requests,
-  });
-  if (!resolution.ok) {
-    const unavailableMapped = resolution.unavailable.map((row) => ({
-      reservationId: row.reservationId,
-      reason: row.reason as GenerationUnavailableReason,
-    }));
-    return deliveryFailure(
-      "operation_rejected",
-      resolution.unavailable.length === 0 ? resolution.reason : unavailableReason(unavailableMapped),
-      {
-        ...(resolution.reservationId === null ? {} : { reservationId: resolution.reservationId }),
-        ...(unavailableMapped.length === 0 ? {} : { unavailable: unavailableMapped }),
-        generation: snapshotOfSession(session),
-        remaining: baseRemaining,
-      },
-    );
-  }
-  const resolvedOps = resolution.operations;
-  const completedIds = input.ops.map((raw) => (raw as { blockId: string }).blockId);
-  const remainingAfter = baseRemaining.filter((id) => !completedIds.includes(id));
-  if (block.nextIntent.present && block.nextIntent.value !== null) {
-    const targetId = block.nextIntent.value.reservationId;
-    if (targetId !== undefined) {
-      const target = planById.get(targetId);
-      let reason: GenerationUnavailableReason | null = null;
-      if (completedIds.includes(targetId)) reason = "already_delivered";
-      else if (target === undefined) reason = "not_in_plan";
-      else if (target.state === "completed") reason = "already_delivered";
-      else if (target.state === "withdrawn") reason = "withdrawn";
-      else if (!livePending.has(targetId)) reason = "withdrawn";
-      if (reason !== null)
-        return deliveryFailure("operation_rejected", "reservation_unavailable", {
-          reservationId: targetId,
-          unavailable: [{ reservationId: targetId, reason }],
-          generation: snapshotOfSession(session),
-          remaining: remainingAfter,
-        });
-    }
-  }
-  const projection = projectGenerationShareable({
-    kind: "markdown",
-    shareable: session.shareable,
-    shareableSeq: session.shareableSeq,
-    draft: { blocks: liveRows.map((row) => ({ blockId: row.blockId, hash: row.hash, rev: row.rev })) },
-    batch: resolvedOps,
-  });
-  if (!projection.ok) return failureFromGenerationFailure(projection, session, remainingAfter);
-  const deliveryPlan: DeliveryProjectionPlan = {
-    kind: "markdown",
-    reservationIds: completedIds,
-    ops: resolvedOps,
-    draft: { blocks: targetDraftBlocks },
-  };
-  const deliveryMeta = {
-    completedReservationIds: completedIds,
-    nextIntent: block.nextIntent,
-    close: block.close,
-  };
-  const claim = await ports.store.claimBatch({
-    sessionId: session.id,
-    artifactId: input.artifactId,
-    tabId: input.tabId,
-    kind: "markdown",
-    key: input.idempotencyKey,
-    payloadDigest,
-    result: { plan: deliveryPlan, delivery: deliveryMeta },
-    now,
-  });
-  if (claim.outcome === "existing")
-    return handleExistingMarkdown({ ports, input, session, existing: claim.record, payloadDigest, now });
-  const internalKey = internalBatchKey(session.id, input.idempotencyKey);
-  let applied: DocumentResult<AppliedOperations>;
-  try {
-    applied = await applyOperations({
-      store: ports.documents,
-      artifactStore: ports.artifactStore,
-      artifactId: input.artifactId,
-      tabId: input.tabId,
-      authorKind: input.authorKind,
-      authorId: input.authorId,
-      baseSeq: input.baseSeq,
-      idempotencyKey: internalKey,
-      ops: resolvedOps,
-      payloadFingerprint: payloadDigest,
-      now,
-    });
-  } catch {
-    await releasePendingBatch(ports.store, session.id, input.idempotencyKey);
-    return deliveryFailure("error", "generation_content_persist_failed", {
-      retryable: true,
-      generation: snapshotOfSession(session),
-      remaining: remainingAfter,
-    });
-  }
-  if (!applied.ok) {
-    const failure = documentFailureToDelivery(applied, session, remainingAfter);
-    if (applied.kind === "operation_rejected")
-      await recordRejectedBatch(ports.store, session.id, input.idempotencyKey, failure, now);
-    else await releasePendingBatch(ports.store, session.id, input.idempotencyKey);
-    return failure;
-  }
-  const beforeIds = new Set(liveRows.map((row) => row.blockId));
-  const realMintedIds = applied.value.blocks.filter((block) => !beforeIds.has(block.id)).map((block) => block.id);
-  if (projection.value.minted.length !== realMintedIds.length)
-    return deliveryFailure("error", "projection_id_parity_failed", {
-      generation: snapshotOfSession(session),
-      remaining: remainingAfter,
-    });
-  const stored: StoredResult = {
-    content: {
-      seq: applied.value.seq,
-      applied: applied.value.applied,
-      blocks: applied.value.blocks,
-      deletedBlocks: applied.value.deletedBlocks,
-      notices: applied.value.notices,
-    },
-    delivery: deliveryMeta,
-    plan: { ...deliveryPlan, realMintedIds },
-  };
-  try {
-    const recorded = await recordContentApplied(
-      ports.store,
-      session.id,
-      input.idempotencyKey,
-      applied.value.seq,
-      stored,
-      now,
-    );
-    if (!recorded) {
-      const fresh = await ports.store.readBatch({ sessionId: session.id, key: input.idempotencyKey });
-      if (fresh !== null && fresh.status !== "pending" && fresh.status !== "rejected")
-        return handleExistingMarkdown({ ports, input, session, existing: fresh, payloadDigest, now });
-      return deliveryFailure("error", "batch_persistence_failed", {
-        retryable: true,
-        generation: snapshotOfSession(session),
-        remaining: remainingAfter,
-      });
-    }
-  } catch {
-    return deliveryFailure("error", "batch_persistence_failed", {
-      retryable: true,
-      generation: snapshotOfSession(session),
-      remaining: remainingAfter,
-    });
-  }
-  return completeStoredDelivery({
-    ports,
-    input,
-    kind: "markdown",
-    session,
-    stored,
-    contentSeq: applied.value.seq,
-    replayed: false,
-    now,
-  });
-}
 
 export type DeliverGenerationSceneInput = {
   artifactId: string;
@@ -1398,6 +822,11 @@ export async function deliverGenerationScene(
     now,
   });
   if (!opened.ok) return documentFailureToDelivery(opened, session, usablePendingIds(session));
+  if ("doc" in opened.value)
+    return deliveryFailure("validation", "version_mismatch", {
+      generation: snapshotOfSession(session),
+      remaining: usablePendingIds(session),
+    });
   if (opened.value.scene === null)
     return deliveryFailure("error", "draft_state_invalid", {
       generation: snapshotOfSession(session),

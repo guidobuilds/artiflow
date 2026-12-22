@@ -43,10 +43,15 @@ export const queryKeys = {
         : ([...artifact, artifactId, "document", tabId] as const),
     tabs: (artifactId: string) => [...artifact, artifactId, "tabs"] as const,
     suggestions: (artifactId: string, tabId: string) => [...artifact, artifactId, "suggestions", tabId] as const,
-    documentView: (artifactId: string, tabId: string) => [...artifact, artifactId, "document-view", tabId] as const,
     revisionDocument: (artifactId: string, revisionId: string) =>
       [...artifact, artifactId, "revision-document", revisionId] as const,
     revisions: (artifactId: string) => [...artifact, artifactId, "revisions"] as const,
+    docHistory: (artifactId: string) => [...artifact, artifactId, "doc-history"] as const,
+    docSuggestions: (artifactId: string, tabId?: string, groupBy?: string) => {
+      const base = [...artifact, artifactId, "doc-suggestions"] as const;
+      if (tabId === undefined) return base;
+      return groupBy === undefined ? ([...base, tabId] as const) : ([...base, tabId, groupBy] as const);
+    },
     scene: (artifactId: string) => [...artifact, artifactId, "scene"] as const,
     artboardPick: (artifactId: string, frameId: string | null, seq: number) =>
       [...artifact, artifactId, "artboard-pick", frameId, seq] as const,

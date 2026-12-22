@@ -99,8 +99,8 @@ test("the public link copies when known and offers a selectable address when the
   assert.match(share, /Follow the latest publication/);
   assert.match(share, /Stay on one version/);
   assert.match(share, /Renew link/);
-  assert.match(share, /The current address stops working for everyone who has it\./);
-  assert.match(share, /It stops working right away for everyone who has it\./);
+  assert.match(share, /Renew this link\? The current address stops working for everyone who has it\./);
+  assert.match(share, /Turn off this link\? It stops working right away for everyone who has it\./);
   assert.match(share, /Turn off/);
   assert.match(share, /Keep it/);
 });
@@ -183,12 +183,12 @@ test("the list payload maps to only what the page renders, in same-origin links"
 
 test("a canvas row opens in the canvas editor while a document row keeps the markdown editor", () => {
   const rows = parseArtifactList({
-    artifacts: [artifact("canvas-1", { kind: "canvas", title: "Board" }), artifact("doc-1", { kind: "markdown" })],
+    artifacts: [artifact("canvas-1", { kind: "canvas", title: "Board" }), artifact("doc-1", { kind: "doc" })],
   });
   const canvas = rows?.[0];
   const doc = rows?.[1];
   assert.equal(canvas?.kind, "canvas");
-  assert.equal(doc?.kind, "markdown");
+  assert.equal(doc?.kind, "doc");
   assert.equal(editsSceneInApp(canvas?.kind ?? ""), true, "the canvas row is routed by the registry, not by a name");
   assert.equal(editsSceneInApp(doc?.kind ?? ""), false);
   assert.equal(editsDocumentInApp(doc?.kind ?? ""), true, "a doc still needs the text gate before the markdown editor");
@@ -199,7 +199,7 @@ test("a canvas row opens in the canvas editor while a document row keeps the mar
 test("kind rides the summary: a known kind stays itself and an unrecognised one degrades to unknown", () => {
   const rows = parseArtifactList({
     artifacts: [
-      artifact("doc", { kind: "markdown" }),
+      artifact("doc", { kind: "doc" }),
       artifact("page", { kind: "html" }),
       artifact("legacy", {}),
       artifact("foreign", { kind: "pptx" }),
@@ -207,7 +207,7 @@ test("kind rides the summary: a known kind stays itself and an unrecognised one 
   });
   assert.deepEqual(
     rows?.map(({ kind }) => kind),
-    ["markdown", "html", "unknown", "unknown"],
+    ["doc", "html", "unknown", "unknown"],
     "a kind this build cannot explain is reported as unknown instead of being claimed as html",
   );
 });
@@ -398,7 +398,7 @@ test("the library offers manual doc and design creation in the header and in the
   assert.match(header, /Start from an example/);
   assert.match(header, /Copy agent setup prompt/);
   const items = menu.slice(menu.indexOf("const ITEMS"), menu.indexOf("export function NewArtifactMenu"));
-  assert.match(items, /kind: "markdown", label: "New document", icon: "doc"/);
+  assert.match(items, /kind: "doc", label: "New document", icon: "doc"/);
   assert.match(items, /kind: "canvas", label: "New design", icon: "artboard"/);
   assert.match(menu, /<Icon name="plus"/);
   assert.match(menu, /Creating…/);
@@ -433,7 +433,7 @@ test("the creation answer is parsed strictly and only a complete answer counts",
   const refused = [
     null,
     {},
-    "markdown",
+    "doc",
     { ...answer, artifactId: "" },
     { ...answer, revisionId: "" },
     { ...answer, title: "" },
@@ -446,19 +446,19 @@ test("the creation answer is parsed strictly and only a complete answer counts",
 
 test("creating a manual artifact posts the kind in JSON and returns only the confirmed fields", async () => {
   const calls = useFetch(() =>
-    json({ artifactId: "art-1", kind: "markdown", title: "Untitled document", revisionId: "rev-1" }, 201),
+    json({ artifactId: "art-1", kind: "doc", title: "Untitled document", revisionId: "rev-1" }, 201),
   );
-  const created = await createManualArtifact("markdown");
+  const created = await createManualArtifact("doc");
   assert.deepEqual(created, {
     ok: true,
-    value: { artifactId: "art-1", kind: "markdown", title: "Untitled document", revisionId: "rev-1" },
+    value: { artifactId: "art-1", kind: "doc", title: "Untitled document", revisionId: "rev-1" },
   });
   const call = calls[0];
   assert.deepEqual(
     [call?.url, call?.init.method, call?.init.credentials],
     ["/api/artifacts/new", "POST", "same-origin"],
   );
-  assert.deepEqual(JSON.parse(String(call?.init.body)), { kind: "markdown" });
+  assert.deepEqual(JSON.parse(String(call?.init.body)), { kind: "doc" });
   const headers = (call?.init.headers ?? {}) as Record<string, string>;
   assert.match(headers["content-type"] ?? "", /application\/json/);
 });

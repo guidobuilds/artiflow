@@ -313,7 +313,7 @@ test("P6 a body cannot smuggle a field into the mutation", async () => {
   const { at, held } = harness();
   const reply = await at(ID, {
     title: "Smuggled",
-    kind: "markdown",
+    kind: "doc",
     ownerId: "user-victim",
     id: "99999999-9999-4999-8999-999999999999",
     artifactId: "99999999-9999-4999-8999-999999999999",

@@ -16,12 +16,12 @@ version history; they differ in what they render and how you change them.
 
 ## Compare the types
 
-| Type    | Use it for                                                        | Change it in the browser                                  | Comments anchor to                                                | Take a copy                                               |
-| ------- | ----------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------- |
-| Pages   | One self-contained web page: a report, a dashboard, a comparison. | No. Ask your agent to publish a new version.              | An element or a point on the page.                                | Nothing built in. Print from the browser.                 |
-| Docs    | Text you will rewrite, review and download.                       | Yes, in the editor, with autosave and live collaboration. | A text selection or a block.                                      | Markdown, Word document (`.docx`) or PDF from **Export**. |
-| Designs | Several artboards you refine screen by screen, then present.      | Yes, in the canvas, element by element.                   | An artboard or an element inside it.                              | A PNG of an artboard or a selection from the inspector.   |
-| Decks   | Slides you present one at a time.                                 | No. Only an agent edits a deck.                           | A slide, a node, a point inside a node, or an HTML slide element. | Nothing built in.                                         |
+| Type    | Use it for                                                                                                          | Change it in the browser                                                     | Comments anchor to                                                | Take a copy                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Pages   | One self-contained web page: a report, a dashboard, a comparison.                                                   | No. Ask your agent to publish a new version.                                 | An element or a point on the page.                                | Nothing built in. Print from the browser.                                     |
+| Docs    | Text you will rewrite, review and download, or a structured Docs document with tables, formulas, diagrams and math. | Yes, in the editor, with autosave, live collaboration and Docs review modes. | A text selection, block, table cell, image region or code line.   | Markdown, Word (`.docx`), standalone HTML, plain text or PDF from **Export**. |
+| Designs | Several artboards you refine screen by screen, then present.                                                        | Yes, in the canvas, element by element.                                      | An artboard or an element inside it.                              | A PNG of an artboard or a selection from the inspector.                       |
+| Decks   | Slides you present one at a time.                                                                                   | No. Only an agent edits a deck.                                              | A slide, a node, a point inside a node, or an HTML slide element. | Nothing built in.                                                             |
 
 ## How to choose
 
@@ -46,7 +46,7 @@ If you are unsure, ask for a Page. It is the default output and the simplest to 
 ## Related
 
 - [Pages](/docs/artifacts/pages/) and [Docs](/docs/artifacts/markdown/) cover the two most common
-  outputs.
+  outputs; [Docs](/docs/artifacts/markdown/) covers the structured document format.
 - [Designs](/docs/artifacts/canvas/) and [Decks](/docs/artifacts/deck/) cover the scene types.
 - [Create an artifact with your agent](/docs/guides/create-with-agent/) shows the request that
   produces each type.

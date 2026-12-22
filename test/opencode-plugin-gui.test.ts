@@ -17,7 +17,8 @@ const source = (name: string) => readFileSync(new URL(`../plugins/opencode/src/$
 
 test("kind icons and recent activity retain old association fallbacks", () => {
   assert.equal(artifactIcon("html"), "globe");
-  assert.equal(artifactIcon("markdown"), "file-document");
+  assert.equal(artifactIcon("doc"), "file-document");
+  assert.equal(artifactIcon("markdown"), "stop");
   for (const kind of [undefined, "pptx", "constructor"]) assert.equal(artifactIcon(kind), "stop");
   const row = entry("a");
   const now = Date.parse(row.at);

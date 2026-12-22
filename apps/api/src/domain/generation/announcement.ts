@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import { acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
 
-import { ensureBlocks, openDraft, type DocumentNotice, type DocumentStore } from "../documents/service.ts";
+import { openDraft, type DocumentNotice, type DocumentStore } from "../documents/service.ts";
 import type { ArtifactStore } from "../storage/artifact-store.ts";
 import {
   EDIT_ANNOUNCEMENT_TTL_MS,
   editAnnouncementTargetIsBlock,
   generationFailure,
   generationOk,
+  isGenerationKind,
   normalizeGenerationTabId,
   parseEditAnnouncementTarget,
   type EditAnnouncementRecord,
@@ -74,6 +75,16 @@ const sceneTargetFailure = (
   return null;
 };
 
+const nodeIdsIn = (node: unknown, into: Set<string>): void => {
+  if (typeof node !== "object" || node === null) return;
+  const record = node as { attrs?: unknown; content?: unknown };
+  if (typeof record.attrs === "object" && record.attrs !== null) {
+    const nodeId = (record.attrs as { nodeId?: unknown }).nodeId;
+    if (typeof nodeId === "string") into.add(nodeId);
+  }
+  if (Array.isArray(record.content)) for (const child of record.content) nodeIdsIn(child, into);
+};
+
 const blockTargetFailure = async (
   ports: EditAnnouncementPorts,
   artifactId: string,
@@ -81,9 +92,18 @@ const blockTargetFailure = async (
   target: EditAnnouncementTarget,
 ): Promise<GenerationFailure | null> => {
   if (target.kind !== "replace-block" && target.kind !== "insert-block") return null;
-  const ledger = await ensureBlocks({ store: ports.documents, artifactId, tabId });
-  if (!ledger.ok) return documentFailureOf(ledger);
-  const live = new Set(ledger.value.filter((row) => row.deletedAt === null).map((row) => row.blockId));
+  const opened = await openDraft({
+    store: ports.documents,
+    artifactStore: ports.artifactStore,
+    artifactId,
+    tabId,
+    ...(ports.now === undefined ? {} : { now: ports.now() }),
+  });
+  if (!opened.ok) return documentFailureOf(opened);
+  if (!("doc" in opened.value)) return generationFailure("validation", "version_mismatch");
+  const doc = (opened.value.doc as { doc?: unknown }).doc;
+  const live = new Set<string>();
+  nodeIdsIn(doc, live);
   if (target.kind === "replace-block" && !live.has(target.blockId))
     return generationFailure("not_found", "unknown_block");
   if (target.kind === "insert-block" && target.afterBlockId !== undefined && !live.has(target.afterBlockId))
@@ -111,8 +131,14 @@ export async function readActiveEditAnnouncement(
     tabId: input.tabId,
   });
   if (record === null) return null;
+  if (!isGenerationKind(record.kind)) return null;
   if (record.expiresAt.getTime() <= input.now.getTime()) {
-    await store.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId: input.tabId });
+    await store.clear({
+      ownerId: input.ownerId,
+      artifactId: input.artifactId,
+      tabId: input.tabId,
+      announcementId: record.announcementId,
+    });
     return null;
   }
   return record;
@@ -120,9 +146,14 @@ export async function readActiveEditAnnouncement(
 
 export async function clearEditAnnouncement(
   store: EditAnnouncementStore,
-  input: { ownerId: string; artifactId: string; tabId: string },
+  input: { ownerId: string; artifactId: string; tabId: string; announcementId?: string },
 ): Promise<void> {
-  await store.clear({ ownerId: input.ownerId, artifactId: input.artifactId, tabId: input.tabId });
+  await store.clear({
+    ownerId: input.ownerId,
+    artifactId: input.artifactId,
+    tabId: input.tabId,
+    ...(input.announcementId === undefined ? {} : { announcementId: input.announcementId }),
+  });
 }
 
 export async function announceArtifactEdit(
@@ -142,7 +173,7 @@ export async function announceArtifactEdit(
     return generationFailure("wrong_kind", "artifact_kind_cannot_announce_block_edit");
   if (!blockTarget && !rendersScene(input.kind))
     return generationFailure("wrong_kind", "artifact_kind_cannot_announce_frame_edit");
-  const genKind: GenerationKind = blockTarget ? "markdown" : "canvas";
+  const genKind: GenerationKind = blockTarget ? "doc" : "canvas";
   if (blockTarget) {
     const failure = await blockTargetFailure(ports, input.artifactId, tabId.value, target.value);
     if (failure !== null) return failure;
@@ -155,6 +186,7 @@ export async function announceArtifactEdit(
       ...(ports.now === undefined ? {} : { now: ports.now() }),
     });
     if (!opened.ok) return documentFailureOf(opened);
+    if ("doc" in opened.value) return generationFailure("validation", "version_mismatch");
     const scene = opened.value.scene;
     if (scene === null) return generationFailure("error", "draft_state_invalid");
     const failure = sceneTargetFailure(

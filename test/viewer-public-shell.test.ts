@@ -105,12 +105,12 @@ const anchorOf = (markup: string, control: string): string =>
 
 test("the public shell draws the shared top bar for every kind, with Comments only where the option is on", () => {
   for (const [kind, scene] of [
-    ["markdown", null],
+    ["doc", null],
     ["html", null],
     ["canvas", canvasNav()],
     ["deck", deckNav()],
   ] as const) {
-    const html = shellFor(factsOf({ kind, comments: kind === "markdown" || kind === "html", openThreads: 2, scene }));
+    const html = shellFor(factsOf({ kind, comments: kind === "doc" || kind === "html", openThreads: 2, scene }));
     const bar = barOf(html);
     assert.ok(bar.includes('<span class="vlogo">'), `${kind} carries the logo`);
     assert.ok(bar.includes("<span>artiflow</span>"), `${kind} names the brand`);
@@ -125,14 +125,14 @@ test("the public shell draws the shared top bar for every kind, with Comments on
       `${kind} has no version button`,
     );
     assert.ok(bar.includes('href="/login"'), `${kind} links Sign in to the login page`);
-    assert.equal(controlsOf(bar).includes("comments"), kind === "markdown" || kind === "html", `${kind} comments cell`);
+    assert.equal(controlsOf(bar).includes("comments"), kind === "doc" || kind === "html", `${kind} comments cell`);
     const sceneKind = kind === "canvas" || kind === "deck";
     assert.deepEqual(
       controlsOf(bar),
       sceneKind ? ["menu", "status", "signIn", "play"] : ["menu", "status", "comments", "signIn", "play", "exit"],
       `${kind} bar cell order`,
     );
-    if (kind === "markdown" || kind === "html") {
+    if (kind === "doc" || kind === "html") {
       assert.ok(bar.includes('data-control="comments"'), `${kind} shows Comments when the option is on`);
       assert.ok(bar.includes('<span class="vtxt">2</span>'), `${kind} counts the open threads`);
       assert.ok(bar.includes('<span class="vtxt">Pricing page</span>'), `${kind} keeps the title beside Comments`);
@@ -169,7 +169,7 @@ test("the shell carries the popups, toast and dismiss veil by attribute, with th
 });
 
 test("tools and docks follow the kind and the play state", () => {
-  const doc = shellFor(factsOf({ kind: "markdown" }));
+  const doc = shellFor(factsOf({ kind: "doc" }));
   assert.equal(doc.includes('class="vtools'), false, "a doc link shows no floating tools");
   assert.equal(doc.includes('class="vdock l"'), false, "a doc link has no left dock");
   assert.deepEqual(
@@ -389,7 +389,7 @@ test("the public link stays readable without scripts and keeps its links server-
     undefined,
     undefined,
     {
-      kind: "markdown",
+      kind: "doc",
       title: "Guía",
       revisionNumber: 3,
       comments: false,
@@ -905,7 +905,7 @@ test("the shell script zooms within 50 to 150 percent and keeps the fit and rese
   run.key("1");
   assert.equal(label.textContent, "100%", "fit returns to 100% again");
 
-  const doc = runShell(shellFor(factsOf({ kind: "markdown" })));
+  const doc = runShell(shellFor(factsOf({ kind: "doc" })));
   const stage = doc.root.querySelector(".vstage");
   assert.ok(stage !== null, "the document scrolls inside its stage");
   stage.scrollTop = 200;
@@ -964,7 +964,7 @@ test("the shell script follows the Escape cascade from full screen to play to th
   page.key("Escape");
   assert.equal(page.root.classList.contains("comments-visible"), false, "the last Escape closes the comments panel");
 
-  const doc = runShell(shellFor(factsOf({ kind: "markdown" })));
+  const doc = runShell(shellFor(factsOf({ kind: "doc" })));
   doc.click(controlOf(doc, "play"));
   assert.equal(doc.root.classList.contains("play"), true, "Read full screen marks the document playing");
   assert.equal(doc.root.classList.contains("full"), true, "and full");

@@ -1,8 +1,8 @@
 ---
 name: creating-artifacts
-description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artifact_* MCP tool — it says when to open a Page, a Design (canvas or deck) or a markdown document, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
+description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artifact_* MCP tool — it says when to open a Page, a Design (canvas or deck) or a Doc, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
 opencode:
-  description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artiflow_* tool — it says when to open a Page, a Design (canvas or deck) or a markdown document, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
+  description: The working flow for Artiflow artifacts. Load before writing artifact content or calling an artiflow_* tool — it says when to open a Page, a Design (canvas or deck) or a Doc, the numbered steps for each kind, which howto topic to read before the first write, and what to tell the person. The tool contract lives in the server's howto topics, not here.
 ---
 
 # Creating Artiflow artifacts
@@ -20,7 +20,7 @@ before the first write of that kind instead of guessing a shape, a cap or a refu
   layout, side by side in a canvas space the person can look at and comment on.
 - **Deck** (`kind: "deck"`) — the same scene as a Design, presented one slide at a time, when the
   person needs to walk through it in order.
-- **Document** (`kind: "markdown"`) — prose the person reads, edits and comments on, where the text
+- **Doc** (`kind: "doc"`) — prose the person reads, edits and comments on, where the text
   keeps moving after the first draft.
 
 The request usually names what it wants. When it does not, pick the one that fits and name the other
@@ -33,7 +33,7 @@ so the person can ask for it instead, and say which one you opened.
 | Page            | `artifacts`                                                                                                       |
 | Design (canvas) | `progressive` and `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components |
 | Deck            | `scenes`; add `artboard-editing` for element edits and `design-system` for tokens or components                   |
-| Document        | `progressive` and `documents`; add `comments` before touching a thread                                            |
+| Doc             | `progressive`, `structured-docs` and `comments` before touching a thread                                          |
 
 ## Opening the new progressive link
 
@@ -63,43 +63,45 @@ to load, never validate it in a browser, and never open it again on a retry or a
 The Design flow has its own skill: load [`designing-artifacts`](../designing-artifacts/SKILL.md) before
 creating or changing a Design or a deck, and it carries the steps from the first scene to the handoff.
 
-## A markdown document, in order
+## A Doc, in order
 
-1. Read `howto` topic `progressive` and `documents`, and `comments` before you answer a thread.
-2. A new document starts with the progressive flow as soon as the title and kind are known, before
-   drafting, researching or waiting for a plan: `artifact_generation_start` with `title`, kind
-   `"markdown"` and the required `idempotencyKey`. Omit `outline` while the sections are unknown
-   (never `[]`); append reservations later with `artifact_generation_update`, and deliver each
-   section as soon as it is ready through `document_apply` on the same artifact, closing on the last
-   batch. Never hold ready sections back for one giant final batch.
-3. Deliver a pending section by replacing its pending block with `document_apply` `replace_block`,
-   carrying `generation: { sessionId, nextIntent?, close? }` in the same batch. Leave delivered
-   content and the person's edits alone, and omit withdrawn reservations without recreating them.
-4. Existing documents, imports and legacy revisions are edited outside the flow: outline the
-   document, guard block edits with the hash or revision you read, publish what changed, and read the
-   outline when you need to find a block again.
-5. Change existing text by block or by line, never by re-uploading the whole document: guarded block
-   operations for structure and content, or `artifact_get_markdown` and `artifact_edit_lines` for a
-   line patch.<!-- harness:mcp-only --> Before changing an existing document, call `artifact_edit_announce` with the target you are about to touch: `insert-block` (with `afterBlockId` when known) or `replace-block` (with `blockId`). The person then sees the Agent cursor and the blinking spot inside the document before the batch lands; the announcement expires after thirty seconds and clears when the batch applies. The one-line chat message accompanies that visual announcement and never replaces it.<!-- /harness -->
-6. When the person did not ask you to change the text, propose the edit instead of applying it.
+1. Read `howto` topics `progressive`, `structured-docs` and `comments` before you answer a thread.
+2. A new Doc starts with the progressive flow as soon as the title and kind are known, before
+   drafting, researching or waiting for a plan: `artifact_generation_start` with `title`, kind `"doc"`
+   and the required `idempotencyKey`. Omit `outline` while the sections are unknown (never `[]`);
+   append reservations later with `artifact_generation_update`, and deliver each section as soon as it
+   is ready through `document_apply` on the same artifact, closing on the last batch. Never hold ready
+   sections back for one giant final batch.
+3. Deliver a pending section by replacing its reserved node with `document_apply` `replace_markdown` or
+   `replace_node`, carrying `generation: { sessionId, nextIntent?, close? }` in the same batch. Leave
+   delivered content and the person's edits alone, and omit withdrawn reservations without recreating
+   them.
+4. A Doc is one format 2 tree of typed blocks with `n_` node ids; there is no legacy format or fallback.
+   Read it with `document_read` (outline, nodes, section, range or the explicit Markdown projection) and
+   change it with `document_apply` guarded by the subtree guards or sequence you read. Markdown is only
+   the exchange projection.
+5. Change existing text by guarded node operations, never by re-uploading the whole document. Use
+   `document_apply` with `insert_markdown`/`replace_markdown` for Markdown snippets or granular ops for
+   structure and attributes, and read the outline again when you need a node id.
+6. When the person did not ask you to change the text, propose the edit instead of applying it.<!-- harness:mcp-only -->
+   Use `document_suggest` to store the proposal, `document_suggestions` to list open proposals and
+   `document_decide` to accept, reject or withdraw one.<!-- /harness -->
 
 ## A progressive Doc or Design
 
-A new Doc (`"markdown"`) and a new Design (`"canvas"`) are created this way whatever their size,
-never with a whole-document write (<!-- harness:mcp-only -->`document_create`, <!-- /harness -->`artifact_write`)
-or a first-scene write as the normal path; those remain for Pages, decks, imports and legacy
-whole-document revisions. Read `howto` topic `progressive` before the first call.
+A new Doc (`"doc"`) and a new Design (`"canvas"`) are created this way whatever their size,
+never with a whole-document write (`artifact_write`) or a first-scene write as the normal path; those
+remain for Pages, decks and imports. Read `howto` topic `progressive` before the first call.
 
 1. Start first with one call as soon as title and kind are known, before drafting, researching or
-   waiting for a plan: `artifact_generation_start` with the title, the kind (`"markdown"` or
-   `"canvas"`) and the required `idempotencyKey`; include an `outline` of labels only when they are
+   waiting for a plan: `artifact_generation_start` with the title, the kind (`"doc"` or `"canvas"`) and the required `idempotencyKey`; include an `outline` of labels only when they are
    already known (omit it if unknown, never `[]`). Keep the `artifactId`, `sessionId` and `draftSeq`
    it answers; its link is handled as "Opening the new progressive link" says.
 2. Grow the plan as you learn it with `artifact_generation_update` (`append`) when sections or
    screens were not known at the start. A batch may carry one ready reservation or several that are
    ready together (for example 1+2+1), with `nextIntent` and `close` travelling in the same batch;
    no control call per section is needed. Never hold ready content back for one giant final batch.
-3. Deliver each section with `document_apply` (replacing the reservation's placeholder block) or each
+3. Deliver each section with `document_apply` (replacing the reservation's placeholder node) or each
    screen with `scene_apply` (adding the reservation's frame, as the Design skill describes) on the
    same artifact, as soon as it is ready. Close on the last batch with `close: true`.
 4. Respect the person's edits and delivered content: never rewrite, watch or restore what was
@@ -108,6 +110,10 @@ whole-document revisions. Read `howto` topic `progressive` before the first call
    a reply was lost or the plan needs reconciliation.
 
 Creating a new Doc or Design already shows the person the Agent cursor and a subtle blink inside the artifact: pending reservations, the active intent and each delivered section or screen carry that visual language without prose labels. Say in one line in the chat what you added; that line accompanies the visual signal and never replaces it.
+
+## Announcing a write
+
+Before changing an existing Doc or Design, announce where you are about to write so the person sees the Agent cursor and a subtle blink inside it, with the one-line chat message that accompanies the visual announcement and never replaces it.<!-- harness:mcp-only --> Call `artifact_edit_announce` with the target you are about to insert, replace or edit; the announcement expires after thirty seconds and clears when the batch applies.<!-- /harness -->
 
 ## The rules that keep it honest
 
@@ -128,8 +134,8 @@ Creating a new Doc or Design already shows the person the Agent cursor and a sub
 ## Where the rest lives
 
 - The contract — payload shapes, fields, caps, refusals, what every reply carries and the viewer's
-  sandbox — is in the `howto` topics `artifacts`, `documents`, `scenes`, `progressive`,
-  `artboard-editing`, `design-system`, `comments` and `replies`. A refusal names its own guide: read `howto` topic
+  sandbox — is in the `howto` topics `artifacts`, `documents`, `structured-docs`, `scenes`,
+  `progressive`, `artboard-editing`, `design-system`, `comments` and `replies`. A refusal names its own guide: read `howto` topic
   `refusal.<code>` for that code before you send the call again. A host with no skill installed reads
   topic `workflow` first and gets this flow.
 - What the platform itself can and cannot do (sharing, links, dashboard, auth) is in

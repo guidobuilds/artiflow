@@ -25,7 +25,7 @@ import { exportUrl, type ExportFormat } from "@/viewer-tabs.ts";
 import { cn } from "@/lib/utils.ts";
 
 const KIND_ICON: Record<ArtifactKind, IconName> = {
-  markdown: "markdown",
+  doc: "markdown",
   canvas: "frame",
   html: "html",
   deck: "slides",
@@ -33,7 +33,7 @@ const KIND_ICON: Record<ArtifactKind, IconName> = {
 };
 
 const KIND_PLAY: Record<ArtifactKind, { label: string; icon: IconName }> = {
-  markdown: { label: "Read full screen", icon: "max" },
+  doc: { label: "Read full screen", icon: "max" },
   canvas: { label: "Play", icon: "play" },
   html: { label: "Play", icon: "play" },
   deck: { label: "Play", icon: "play" },

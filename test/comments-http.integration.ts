@@ -7,7 +7,12 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
+import { validateDocState, type DocState } from "@artiflow/domain/doc";
+
 import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
+import { persistDocDocumentBatch, type DocActor } from "../apps/api/src/domain/documents/doc-persistence.ts";
+import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
@@ -73,6 +78,8 @@ const request = async (path: string, user?: User, method = "GET", body?: unknown
       revisionNumber?: number;
       sha256?: string;
       canComment?: boolean;
+      seq?: number;
+      doc?: unknown;
     },
   };
 };
@@ -100,7 +107,7 @@ const seedUser = async (label: string): Promise<User> => {
   );
   return { cookie: user.cookie, userId: user.userId, email: user.email };
 };
-const seed = async (text: string, kind?: "markdown" | "canvas" | "deck") => {
+const seed = async (text: string, kind?: "canvas" | "deck") => {
   const bytes = Buffer.from(text);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const uploadId = randomUUID();
@@ -133,44 +140,82 @@ const seed = async (text: string, kind?: "markdown" | "canvas" | "deck") => {
   usedKeys.add(result.value.storageKey);
   return result.value.artifactId;
 };
-const publishTextRevision = async (artifactId: string, expectedRevisionId: string, text: string): Promise<string> => {
-  const bytes = Buffer.from(text);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const uploadId = randomUUID();
-  assert.equal(
-    (
-      await createUpload(database.db, {
-        ownerId: owner.userId,
-        uploadId,
-        declaredSizeBytes: bytes.length,
-        declaredSha256: sha256,
-      })
-    ).ok,
-    true,
-  );
-  assert.equal(
-    (await putChunk(database.db, { ownerId: owner.userId, uploadId, chunkIndex: 0, sizeBytes: bytes.length, sha256 }))
-      .ok,
-    true,
-  );
-  const result = await commitUpload({
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+const docStateValidation = validateDocState({
+  formatVersion: 2,
+  kind: "doc",
+  doc: {
+    type: "doc",
+    attrs: { schemaVersion: 1 },
+    content: [
+      { type: "heading", attrs: { nodeId: nodeIdOf(1), level: 1 }, content: [{ type: "text", text: "Hello" }] },
+      { type: "paragraph", attrs: { nodeId: nodeIdOf(2) }, content: [{ type: "text", text: "Body" }] },
+    ],
+  },
+});
+assert.equal(docStateValidation.ok, true, docStateValidation.ok ? "" : docStateValidation.error.reason);
+if (!docStateValidation.ok) throw new Error("invalid Doc fixture");
+const DOC_STATE: DocState = docStateValidation.value;
+const seedDoc = async (): Promise<string> => {
+  const result = await createDocArtifact({
     database,
     artifactStore: store,
     ownerId: owner.userId,
-    uploadId,
-    bytes,
     title: "Comments test",
-    kind: "markdown",
-    artifactId,
-    expectedRevisionId,
+    state: DOC_STATE,
   });
-  assert.ok(result.ok, result.ok ? "" : result.reason);
-  usedKeys.add(result.value.storageKey);
-  return result.value.revisionId;
+  if (!result.ok) throw new Error(`seed refused: ${result.reason}`);
+  usedKeys.add(await revisionKeyOf(result.value.revisionId));
+  return result.value.artifactId;
 };
 const path = () => `/api/artifacts/${doc}/comments`;
-const anchor = { kind: "text-range", startLine: 1, startCol: 3, endLine: 1, endCol: 8, quotedText: "Hello" };
+const anchor = {
+  kind: "doc" as const,
+  tabId: "main",
+  nodeId: nodeIdOf(1),
+  targetKind: "text" as const,
+  start: 0,
+  end: 5,
+  quotedText: "Hello",
+};
 const payload = { anchor, body: "A comment", expectedRevisionId: "" };
+const changeDocSource = async (artifactId: string, markdown: string): Promise<void> => {
+  const docStore = postgresDocStore(database);
+  const drafts = await docStore.readDocDrafts({ artifactId });
+  const main = drafts.drafts.find((draft) => draft.tabId === "main");
+  assert.ok(main, "the seeded Doc holds a main draft");
+  const actor: DocActor = {
+    authorId: owner.userId,
+    authorKind: "person",
+    surface: "web",
+    sessionId: "comments-http-session",
+    incarnation: "comments-http-incarnation",
+    scopes: ["artifacts:read", "artifacts:write"],
+  };
+  const result = await persistDocDocumentBatch({
+    store: docStore,
+    artifactId,
+    requestKey: `comments-http-change-${randomUUID()}`,
+    actor,
+    operations: [
+      {
+        kind: "tab_batch",
+        tabId: "main",
+        baseSeq: main.seq,
+        operations: [
+          {
+            op: "replace_range",
+            target: { nodeId: nodeIdOf(2) },
+            start: 0,
+            end: 4,
+            content: [{ type: "text", text: markdown }],
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(result.ok, true, result.ok ? "" : `${result.kind}/${result.reason}`);
+};
 const list = async () => (await request(path(), owner)).json;
 const create = async (user: User, body: unknown = payload) => {
   const result = await request(path(), user, "POST", body);
@@ -221,8 +266,8 @@ before(async () => {
   editor = await seedUser("editor");
   commenter = await seedUser("commenter");
   stranger = await seedUser("stranger");
-  doc = await seed("# Hello\n\n| a | b |\n| c | d |\n", "markdown");
-  other = await seed("# Other\n", "markdown");
+  doc = await seedDoc();
+  other = await seedDoc();
   html = await seed("<p>Comments html test</p>");
   docRevision = await currentRevisionOf(doc);
   htmlRevision = await currentRevisionOf(html);
@@ -363,9 +408,9 @@ test(
     const document = await request(`/api/artifacts/${doc}/document`, owner);
     for (const [body, status, error] of [
       [{ ...payload, anchor: { ...anchor, quotedText: "Wrong" } }, 400, "anchor_mismatch"],
-      [{ ...payload, anchor: { ...anchor, endCol: 999 } }, 400, "invalid_anchor"],
-      [{ ...payload, anchor: { ...anchor, startLine: 99, endLine: 99 } }, 400, "invalid_anchor"],
-      [{ ...payload, anchor: { ...anchor, startCol: 1.5 } }, 400, "invalid_anchor"],
+      [{ ...payload, anchor: { ...anchor, end: 999 } }, 400, "invalid_anchor"],
+      [{ ...payload, anchor: { ...anchor, start: 4, end: 2 } }, 400, "invalid_anchor"],
+      [{ ...payload, anchor: { ...anchor, start: 1.5 } }, 400, "invalid_anchor"],
       [
         {
           ...payload,
@@ -413,7 +458,7 @@ test(
     assert.equal((await request(`${path()}/bad/resolve`, owner, "POST", {})).status, 404);
     assert.deepEqual(await list(), before);
     await create(owner, {
-      anchor: { kind: "text-range", startLine: 3, startCol: 1, endLine: 4, endCol: 1, quotedText: "| a | b |\n" },
+      anchor,
       body: "x".repeat(4000),
       expectedRevisionId: docRevision,
     });
@@ -424,19 +469,26 @@ test(
   "a root names the revision it was written against: a stale one conflicts and writes nothing",
   { skip: SKIP },
   async () => {
-    const before = await list();
-    const document = await request(`/api/artifacts/${doc}/document`, owner);
+    const htmlPath = `/api/artifacts/${html}/comments`;
+    const before = await request(htmlPath, owner);
+    const document = await request(`/api/artifacts/${html}/document`, owner);
     assert.deepEqual(
-      await request(path(), owner, "POST", { ...payload, expectedRevisionId: randomUUID() }),
+      await request(htmlPath, owner, "POST", {
+        anchor: { kind: "page-point", x: 0.5, y: 240, viewportWidth: 900 },
+        body: "A comment",
+        expectedRevisionId: randomUUID(),
+      }),
       { status: 409, json: { error: "revision_conflict" } },
       "a well-formed revision that is not the current one is a conflict, not a write",
     );
-    assert.deepEqual(await list(), before, "a conflicted root adds no thread");
+    assert.deepEqual(await request(htmlPath, owner), before, "a conflicted root adds no thread");
+    const afterDoc = await request(`/api/artifacts/${html}/document`, owner);
     assert.deepEqual(
-      await request(`/api/artifacts/${doc}/document`, owner),
-      document,
+      [afterDoc.json.revisionId, afterDoc.json.revisionNumber, afterDoc.json.sha256],
+      [document.json.revisionId, document.json.revisionNumber, document.json.sha256],
       "and the document revision is untouched",
     );
+    assert.equal(typeof htmlRevision, "string");
   },
 );
 
@@ -486,14 +538,12 @@ test(
     const current = await request(documentPath, owner);
     const id = await create(owner);
     assert.deepEqual(await request(documentPath, owner), current);
-    const save = await request(documentPath, editor, "PUT", {
-      text: "# Changed\n",
-      expectedRevisionId: current.json.revisionId,
-    });
-    assert.equal(save.status, 200);
-    usedKeys.add(await revisionKeyOf(String(save.json.revisionId)));
+    await changeDocSource(doc, "Changed paragraph.");
+    const changed = await request(documentPath, owner);
+    assert.equal(changed.json.revisionId, current.json.revisionId, "a draft edit keeps the published revision pointer");
+    assert.equal(JSON.stringify(changed.json.doc).includes("Changed paragraph."), true);
     const root = (await list()).comments!.find((row) => row.id === id)!;
-    assert.equal(root.anchor!.kind, "text-range");
+    assert.equal(root.anchor!.kind, "doc");
     assert.equal(root.anchor!.quotedText, "Hello");
     assert.equal(root.body, payload.body);
   },
@@ -753,7 +803,7 @@ test(
 );
 
 test("eight concurrent resolves on one document all succeed and a plain request answers", { skip: SKIP }, async () => {
-  const artifact = await seed("# Hello\n", "markdown");
+  const artifact = await seedDoc();
   const revision = await currentRevisionOf(artifact);
   const ids: string[] = [];
   for (let index = 0; index < 8; index += 1) {
@@ -778,32 +828,27 @@ test("eight concurrent resolves on one document all succeed and a plain request 
   assert.equal(plain.json.comments!.filter((row) => row.resolvedAt !== null).length, 8);
 });
 
-test("a publication while a text-range loads conflicts instead of storing a stale anchor", { skip: SKIP }, async () => {
-  const artifact = await seed("# Old\n\nold\n", "markdown");
-  const oldRevision = await currentRevisionOf(artifact);
-  const oldKey = await revisionKeyOf(oldRevision);
-  const originalGetRevision = store.getRevision;
-  let published = false;
-  store.getRevision = async (storageKey, sha256, maxBytes) => {
-    const result = await originalGetRevision.call(store, storageKey, sha256, maxBytes);
-    if (!published && storageKey === oldKey) {
-      published = true;
-      await publishTextRevision(artifact, oldRevision, "# New\n\nnew\n");
-    }
-    return result;
-  };
-  try {
+test(
+  "a stale expectedSeq on a Doc comment conflicts instead of storing an anchor against another draft",
+  { skip: SKIP },
+  async () => {
+    const artifact = await seedDoc();
+    const revision = await currentRevisionOf(artifact);
+    const documentPath = `/api/artifacts/${artifact}/document`;
+    const before = await request(documentPath, owner);
+    assert.equal(before.json.seq, 0);
+    await changeDocSource(artifact, "Old source changed.");
+    const after = await request(documentPath, owner);
+    assert.equal(after.json.seq, 1, "the draft advanced while the anchor was in flight");
     const response = await request(`/api/artifacts/${artifact}/comments`, owner, "POST", {
-      anchor: { kind: "text-range", startLine: 3, startCol: 1, endLine: 3, endCol: 4, quotedText: "old" },
+      anchor,
       body: "Stale anchor",
-      expectedRevisionId: oldRevision,
+      expectedRevisionId: revision,
+      expectedSeq: 0,
     });
     assert.deepEqual(response, { status: 409, json: { error: "revision_conflict" } });
-  } finally {
-    store.getRevision = originalGetRevision;
-  }
-  assert.equal(published, true, "the publication landed while the anchor loaded");
-  const listed = await request(`/api/artifacts/${artifact}/comments`, owner);
-  assert.equal(listed.status, 200);
-  assert.deepEqual(listed.json.comments, []);
-});
+    const listed = await request(`/api/artifacts/${artifact}/comments`, owner);
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.json.comments, []);
+  },
+);

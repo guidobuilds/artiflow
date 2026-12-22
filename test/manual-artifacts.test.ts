@@ -10,6 +10,7 @@ import {
   manualArtifactTitle,
 } from "../packages/domain/src/manual-artifacts.ts";
 import { BLANK_ARTBOARD_HTML, readScene } from "../packages/domain/src/scene.ts";
+import { validateDocState } from "@artiflow/domain/doc";
 
 const ids = (...values: string[]): (() => string) => {
   let next = 0;
@@ -24,17 +25,22 @@ const ids = (...values: string[]): (() => string) => {
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 test("the manual artifact kinds are exactly the document and the design", () => {
-  assert.deepEqual([...MANUAL_ARTIFACT_KINDS], ["markdown", "canvas"]);
-  assert.equal(manualArtifactTitle("markdown"), "Untitled document");
+  assert.deepEqual([...MANUAL_ARTIFACT_KINDS], ["doc", "canvas"]);
+  assert.equal(manualArtifactTitle("doc"), "Untitled document");
   assert.equal(manualArtifactTitle("canvas"), "Untitled design");
 });
 
 test("a manual document starts with the untitled heading as its body", () => {
-  const starter = manualArtifactStarter({ kind: "markdown", newId: ids() });
-  assert.equal(starter.kind, "markdown");
+  const starter = manualArtifactStarter({ kind: "doc", newId: ids() });
+  assert.equal(starter.kind, "doc");
   assert.equal(starter.title, "Untitled document");
   assert.ok(starter.bytes.length > 0);
-  assert.equal(decoder.decode(starter.bytes), "# Untitled document\n");
+  const state = validateDocState(JSON.parse(decoder.decode(starter.bytes)), { tabId: "main" });
+  assert.equal(state.ok, true);
+  if (!state.ok) return;
+  const heading = state.value.doc.content.find((node) => node.type === "heading");
+  assert.ok(heading);
+  assert.equal((heading.content ?? []).map((node) => ("text" in node ? node.text : "")).join(""), "Untitled document");
 });
 
 test("a manual design starts as one page holding one blank fixed artboard", () => {

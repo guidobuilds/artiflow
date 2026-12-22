@@ -102,7 +102,7 @@ test("a packed install resolves every public export and ships no source", async 
     assert.throws(
       () => siteRequire.resolve("artiflow-opencode-plugin/server-source"),
       (error: unknown) => {
-        assert.match(String(error), /ERR_PACKAGE_PATH_NOT_EXPORTED|not exported/);
+        assert.match(String(error), /Cannot find module 'artiflow-opencode-plugin\/server-source'/);
         return true;
       },
       "./server-source must not resolve from an isolated install",

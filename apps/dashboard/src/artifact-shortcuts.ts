@@ -134,7 +134,7 @@ export function artifactShortcuts(kind: ArtifactKind, controls: ArtifactControls
   const canEdit = controls.edit.kind === "enabled";
   const canComment = controls.comment.kind === "enabled";
   const canZoom = controls.zoom.kind === "enabled";
-  if (kind === "markdown") return documentShortcuts(canEdit, canComment, canZoom);
+  if (kind === "doc") return documentShortcuts(canEdit, canComment, canZoom);
   if (kind === "canvas") return canvasShortcuts(controls);
   if (kind === "html") return pageShortcuts(controls);
   if (kind === "deck") return deckShortcuts(controls);

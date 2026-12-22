@@ -183,11 +183,17 @@ databaseTest("revocation sets a timestamp and keeps the row, and no link carries
   assert.deepEqual(names, [
     "artifactId",
     "createdAt",
+    "downloads",
     "id",
+    "name",
     "pinnedRevisionId",
+    "pinnedRevisions",
+    "pinnedTitle",
     "revokedAt",
     "rotatedFromId",
     "showComments",
+    "showGeneration",
+    "tabs",
     "tokenHash",
   ]);
   assert.equal(

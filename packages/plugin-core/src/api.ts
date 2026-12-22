@@ -8,12 +8,7 @@ import {
   type CreateArtifactResponse,
   type V1ArtifactBytesResponse,
 } from "@artiflow/contracts/artifacts";
-import {
-  documentResponseSchema,
-  savedRevisionSchema,
-  type DocumentResponse,
-  type SavedRevision,
-} from "@artiflow/contracts/document";
+import { documentResponseSchema } from "@artiflow/contracts/document";
 import {
   commentListResponseSchema,
   commentMutationResponseSchema,
@@ -22,8 +17,6 @@ import {
   type CommentMutationResponse,
 } from "@artiflow/contracts/comments";
 import { acceptsTextOperations, capabilitiesFor } from "@artiflow/domain/kinds";
-import { applyLineOps, joinLines, toLines, type LineOp } from "@artiflow/domain/markdown";
-import type { DocumentOperation } from "@artiflow/domain/document-operations";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
 
 export type Refusal = { error: string; message: string; [key: string]: unknown };
@@ -54,10 +47,6 @@ export type WriteInput = {
   expectedRevisionId?: string;
 };
 
-export type MarkdownInput = { artifactId: string; from?: number; to?: number };
-
-export type EditLinesInput = { artifactId: string; expectedRevisionId: string; ops: LineOp[] };
-
 export type SceneOutlineInput = { artifactId: string };
 
 export type SceneReadInput = {
@@ -71,11 +60,16 @@ export type SceneReadInput = {
 
 export type GenerationPlacement = { pageId?: string; x: number; y: number; w: number; h: number };
 
-export type GenerationOutlineEntry = { label: string; placement?: GenerationPlacement };
+export type GenerationOutlineEntry = {
+  label: string;
+  placement?: GenerationPlacement;
+  type?: string;
+  level?: number;
+};
 
 export type GenerationStartInput = {
   title: string;
-  kind?: "markdown" | "canvas";
+  kind?: "doc" | "canvas";
   outline?: GenerationOutlineEntry[];
   idempotencyKey: string;
 };
@@ -105,12 +99,25 @@ export type GenerationUpdateInput = {
   mutation: GenerationMutation;
 };
 
-export type DocumentApplyInput = {
+export type DocReadInput = {
+  artifactId: string;
+  tabId?: string;
+  mode?: "outline" | "nodes" | "markdown";
+  section?: string;
+  nodeIds?: string[];
+  range?: { start: number; end: number };
+  offset?: number;
+  limit?: number;
+  includeGuards?: boolean;
+  includeAttrs?: boolean;
+};
+
+export type DocApplyInput = {
   artifactId: string;
   tabId?: string;
   baseSeq: number;
   idempotencyKey: string;
-  ops: DocumentOperation[];
+  ops: Record<string, unknown>[];
   generation?: GenerationBlock;
 };
 
@@ -174,6 +181,10 @@ const messages: Record<string, string> = {
   generation_session_id_mismatch: "generation_session_id_mismatch",
   generation_kind_mismatch: "generation_kind_mismatch",
   generation_not_active: "generation_not_active",
+  version_mismatch: "this tool expects another document format version",
+  unsupported_document_version: "the stored document declares an unknown format version",
+  doc_invalid: "the Docs tree failed validation",
+  doc_write_transport_required: "Docs writes need an authorized transport and are not enabled on this instance yet",
 };
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -228,16 +239,8 @@ export function createArtifactApi(options: ArtifactApiOptions) {
     return parse(schema, response.payload, extra);
   };
 
-  const document = (artifactId: string) =>
-    read<DocumentResponse>(documentResponseSchema, `/artifacts/${encodeURIComponent(artifactId)}/document`, {
-      artifactId,
-    });
-
-  const currentRevision = async (artifactId: string): Promise<Record<string, string>> => {
-    const live = await send(`/artifacts/${encodeURIComponent(artifactId)}/document`);
-    const revisionId = object(live.payload).revisionId;
-    return live.ok && typeof revisionId === "string" ? { currentRevisionId: revisionId } : {};
-  };
+  void documentResponseSchema;
+  void acceptsTextOperations;
 
   const currentRevisionOf = async (artifactId: string): Promise<Record<string, string>> => {
     const live = await send(`/artifacts/${encodeURIComponent(artifactId)}`);
@@ -294,64 +297,6 @@ export function createArtifactApi(options: ArtifactApiOptions) {
       );
     },
 
-    async getMarkdown(input: MarkdownInput) {
-      const doc = await document(input.artifactId);
-      const lines = toLines(doc.text);
-      const from = Math.max(1, input.from ?? 1);
-      const to = Math.min(lines.length, input.to ?? lines.length);
-      if (from > to) return refusal("empty_line_window", { lineCount: lines.length, from, to });
-      return {
-        artifactId: input.artifactId,
-        revisionId: doc.revisionId,
-        lineCount: lines.length,
-        from,
-        to,
-        lines: lines.slice(from - 1, to),
-      };
-    },
-
-    async editLines(input: EditLinesInput) {
-      const doc = await document(input.artifactId);
-      if (doc.revisionId !== input.expectedRevisionId)
-        return refusal("concurrent_edit", { artifactId: input.artifactId, currentRevisionId: doc.revisionId });
-      const applied = applyLineOps(toLines(doc.text), input.ops);
-      if (!applied.ok) {
-        if (applied.kind === "expectation_mismatch")
-          return refusal("expectation_mismatch", {
-            reason: applied.reason,
-            opIndex: applied.opIndex,
-            window: applied.window,
-          });
-        return refusal("validation", {
-          reason: applied.kind === "empty_ops" ? "ops_required" : applied.reason,
-          opIndex: "opIndex" in applied ? applied.opIndex : undefined,
-        });
-      }
-      const text = joinLines(applied.value);
-      if (text.length === 0) return refusal("validation", { reason: "bytes_required" });
-      const response = await send(`/artifacts/${encodeURIComponent(input.artifactId)}/document`, {
-        method: "PUT",
-        body: JSON.stringify({ text, expectedRevisionId: input.expectedRevisionId }),
-      });
-      if (!response.ok) {
-        if (object(response.payload).error === "concurrent_edit")
-          return refusal("concurrent_edit", {
-            artifactId: input.artifactId,
-            ...(await currentRevision(input.artifactId)),
-          });
-        return failure(response.payload, response.status);
-      }
-      const saved = parse<SavedRevision>(savedRevisionSchema, response.payload, { artifactId: input.artifactId });
-      return {
-        artifactId: input.artifactId,
-        revisionId: saved.revisionId,
-        revisionNumber: saved.revisionNumber,
-        lineCount: applied.value.length,
-        appliedOps: input.ops.length,
-        sha256: saved.sha256,
-      };
-    },
-
     async listComments(input: { artifactId: string }): Promise<{ comments: CommentListResponse["comments"] }> {
       const listed = await read<CommentListResponse>(
         commentListResponseSchema,
@@ -392,7 +337,25 @@ export function createArtifactApi(options: ArtifactApiOptions) {
       );
     },
 
-    async documentApply(input: DocumentApplyInput): Promise<Record<string, unknown>> {
+    async docRead(input: DocReadInput): Promise<Record<string, unknown>> {
+      const params = new URLSearchParams();
+      if (input.tabId !== undefined) params.set("tabId", input.tabId);
+      if (input.mode !== undefined) params.set("mode", input.mode);
+      if (input.section !== undefined) params.set("section", input.section);
+      if (input.nodeIds !== undefined) params.set("nodeIds", input.nodeIds.join(","));
+      if (input.range !== undefined) {
+        params.set("rangeStart", String(input.range.start));
+        params.set("rangeEnd", String(input.range.end));
+      }
+      if (input.offset !== undefined) params.set("offset", String(input.offset));
+      if (input.limit !== undefined) params.set("limit", String(input.limit));
+      if (input.includeGuards !== undefined) params.set("includeGuards", String(input.includeGuards));
+      if (input.includeAttrs !== undefined) params.set("includeAttrs", String(input.includeAttrs));
+      const query = params.size === 0 ? "" : `?${params.toString()}`;
+      return objectReply(await send(`/artifacts/${encodeURIComponent(input.artifactId)}/document/read${query}`));
+    },
+
+    async docApply(input: DocApplyInput): Promise<Record<string, unknown>> {
       const body = {
         ...(input.tabId === undefined ? {} : { tabId: input.tabId }),
         baseSeq: input.baseSeq,
@@ -510,25 +473,7 @@ export function createArtifactApi(options: ArtifactApiOptions) {
       const target = kind ?? (await kindOf(artifactId));
       const capabilities = capabilitiesFor(target);
       if (capabilities === null) return refusal("wrong_kind", { artifactId });
-      if (acceptsTextOperations(target)) {
-        const response = await send(`/artifacts/${encodeURIComponent(artifactId)}/document`, {
-          method: "PUT",
-          body: JSON.stringify({ text, expectedRevisionId }),
-        });
-        if (!response.ok) {
-          if (object(response.payload).error === "concurrent_edit")
-            return refusal("concurrent_edit", { artifactId, ...(await currentRevision(artifactId)) });
-          return failure(response.payload, response.status);
-        }
-        const saved = parse<SavedRevision>(savedRevisionSchema, response.payload, { artifactId });
-        return {
-          artifactId,
-          revisionId: saved.revisionId,
-          revisionNumber: saved.revisionNumber,
-          sizeBytes: saved.sizeBytes,
-          sha256: saved.sha256,
-        };
-      }
+      if (acceptsTextOperations(target)) return refusal("wrong_kind", { artifactId, kind: target });
       const response = await send(`/artifacts/${encodeURIComponent(artifactId)}`, {
         method: "PUT",
         body: JSON.stringify({ text, kind: target, expectedRevisionId, ...titleField }),

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import { MAX_ARTIFACT_BYTES, ARTIFACT_KINDS } from "../adapters/postgres/db/artifact-schema.ts";
-import { acceptsTextOperations, rendersScene } from "@artiflow/domain/kinds";
+import { rendersScene } from "@artiflow/domain/kinds";
 import { decodeMarkdownText } from "@artiflow/domain/markdown";
 import { readScene } from "@artiflow/domain/scene";
 import type { StorageErrorKind, StorageResult } from "../adapters/storage/driver.ts";
@@ -12,7 +12,14 @@ import { completeUpload, getUpload, listChunks } from "./staging.ts";
 
 export type CommitFlowErrorKind =
   "validation" | "not_found" | "conflict" | "expired" | "forbidden" | "gone" | "too_large" | "storage" | "error";
-export type CommitFlowFailure = { ok: false; kind: CommitFlowErrorKind; reason: string };
+export type CommitFlowFailure = {
+  ok: false;
+  kind: CommitFlowErrorKind;
+  reason: string;
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
+};
 export type ConcurrentCommit = {
   ok: false;
   kind: "concurrent_commit";
@@ -47,7 +54,20 @@ export type CopyRevisionInput = { artifactStore: ArtifactStore; storageKey: stri
 export type CopiedRevision = { storageKey: string; sha256: string; sizeBytes: number };
 
 const ok = (value: CommitOutcome): CommitFlowResult => ({ ok: true, value });
-const fail = (kind: CommitFlowErrorKind, reason: string): CommitFlowFailure => ({ ok: false, kind, reason });
+const fail = (
+  kind: CommitFlowErrorKind,
+  reason: string,
+  detail: { formatVersion?: unknown; expectedFormatVersion?: number; actualFormatVersion?: number } = {},
+): CommitFlowFailure => ({ ok: false, kind, reason, ...detail });
+const versionDetailOf = (failure: {
+  formatVersion?: unknown;
+  expectedFormatVersion?: number;
+  actualFormatVersion?: number;
+}): { formatVersion?: unknown; expectedFormatVersion?: number; actualFormatVersion?: number } => ({
+  ...(failure.formatVersion === undefined ? {} : { formatVersion: failure.formatVersion }),
+  ...(failure.expectedFormatVersion === undefined ? {} : { expectedFormatVersion: failure.expectedFormatVersion }),
+  ...(failure.actualFormatVersion === undefined ? {} : { actualFormatVersion: failure.actualFormatVersion }),
+});
 const concurrent = (reason: string, currentRevisionId: string | null): ConcurrentCommit => ({
   ok: false,
   kind: "concurrent_commit",
@@ -94,6 +114,8 @@ async function persistRevision(
   if (!artifactId) return fail("validation", "artifact_id_required_for_expected_revision");
   const state = await getCurrentState(database.db, artifactId, ownerId);
   if (!state.ok) return fail(state.kind === "concurrent_commit" ? "conflict" : state.kind, state.reason);
+  if (!(ARTIFACT_KINDS as readonly string[]).includes(state.value.kind))
+    return fail("validation", "unknown_artifact_kind");
   if (kind !== undefined && state.value.kind !== kind) return fail("conflict", "kind_mismatch");
   const advanced = await setRevisionCas(database.db, {
     artifactId,
@@ -105,7 +127,7 @@ async function persistRevision(
   if (!advanced.ok)
     return advanced.kind === "concurrent_commit"
       ? concurrent(advanced.reason, advanced.currentRevisionId)
-      : fail(advanced.kind, advanced.reason);
+      : fail(advanced.kind, advanced.reason, versionDetailOf(advanced));
   return ok({ ...advanced.value, artifactId, storageKey, sizeBytes });
 }
 
@@ -117,8 +139,6 @@ export async function copyRevisionBytes(input: CopyRevisionInput): Promise<Stora
   if (!stored.ok) return stored;
   return { ok: true, value: { storageKey: stored.value.storageKey, sha256, sizeBytes: stored.value.sizeBytes } };
 }
-
-const storesText = (kind: string | undefined): boolean => kind !== undefined && acceptsTextOperations(kind);
 
 const sceneProblem = (bytes: Uint8Array): string | undefined => {
   const decoded = decodeMarkdownText(bytes);
@@ -141,6 +161,9 @@ async function publishRefusal(input: {
     const state = await getCurrentState(database.db, artifactId, ownerId);
     existing = state.ok ? state.value.kind : undefined;
   }
+  if (existing !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(existing))
+    return fail("validation", "unknown_artifact_kind");
+  if (kind === "doc" || existing === "doc") return fail("validation", "document_kind_requires_document_tools");
   if (kind !== undefined && existing !== undefined && existing !== kind) return fail("conflict", "kind_mismatch");
   const publishKind = kind ?? existing;
   if (publishKind === undefined || !rendersScene(publishKind)) return undefined;
@@ -163,7 +186,7 @@ export async function commitUpload(input: CommitUploadInput): Promise<CommitFlow
   const now = input.now ?? new Date();
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");
-  if (storesText(kind) && !decodeMarkdownText(rawBytes).ok) return fail("validation", "not_valid_utf8_markdown");
+  if (kind === "doc") return fail("validation", "document_kind_requires_document_tools");
   const upload = await getUpload(database.db, uploadId, ownerId);
   if (!upload.ok) return fail(upload.kind, upload.reason);
   if (upload.value.status !== "open") return fail("conflict", `upload_status_${upload.value.status}`);
@@ -206,7 +229,7 @@ export async function writeArtifact(input: WriteArtifactInput): Promise<CommitFl
   const { database, artifactStore, ownerId, bytes: rawBytes, artifactId, title, expectedRevisionId, kind } = input;
   if (kind !== undefined && !(ARTIFACT_KINDS as readonly string[]).includes(kind))
     return fail("validation", "unknown_artifact_kind");
-  if (storesText(kind) && !decodeMarkdownText(rawBytes).ok) return fail("validation", "not_valid_utf8_markdown");
+  if (kind === "doc") return fail("validation", "document_kind_requires_document_tools");
   if (!(rawBytes instanceof Uint8Array) || rawBytes.length === 0) return fail("validation", "bytes_required");
   if (rawBytes.length > MAX_ARTIFACT_BYTES) return fail("too_large", "payload_exceeds_artifact_cap");
   const bytes = rawBytes;

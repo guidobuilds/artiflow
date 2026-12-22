@@ -123,7 +123,7 @@ test("the server instructions tell a client where the rules live, short enough t
   );
   assert.match(text, /howto/, "a client learns which tool holds the rules");
   assert.match(text, /descriptions? (?:is|are) a short contract/i, "a client learns descriptions are contracts");
-  for (const kind of ["Page", "Design", "markdown document"]) {
+  for (const kind of ["Page", "Design", "Doc"]) {
     assert.ok(text.includes(kind), `the instructions name the ${kind} output`);
   }
 });
@@ -179,9 +179,9 @@ test("the workflow topic teaches the flow of each kind and the rules that go wit
   const workflow = HOWTO_TOPICS.find((topic) => topic.id === "workflow");
   assert.ok(workflow, "the workflow topic exists, so a host with no skill installed learns the flow");
   assert.equal(TOPIC_IDS[0], "workflow", "the list opens with the topic a host reads first");
-  for (const kind of ["Page", "Design", "deck", "markdown document"])
+  for (const kind of ["Page", "Design", "deck", "Doc"])
     assert.ok(workflow.body.includes(kind), `the workflow topic says how to work a ${kind}`);
-  for (const id of ["artifacts", "scenes", "documents"])
+  for (const id of ["artifacts", "scenes", "structured-docs"])
     assert.ok(workflow.body.includes(`"${id}"`), `the workflow topic names topic ${id} as the contract to read`);
   assert.ok(
     workflow.body.includes("refusal.<code>"),
@@ -201,7 +201,7 @@ test("the progressive topic makes generation_start the required first creation f
   const body = progressive.body;
   assert.match(body, /required primary first creation/i);
   assert.match(body, /artifact_generation_start/);
-  assert.match(body, /new markdown document/i);
+  assert.match(body, /new Doc/i);
   assert.match(body, /new Design/i);
   assert.match(body, /before drafting/i);
   assert.match(body, /idempotencyKey/);
@@ -238,12 +238,12 @@ test("the link policy is scoped to a successful new progressive start and never 
 test("the workflow topic makes generation_start first for a new Doc or Design and keeps Pages and decks whole", () => {
   const workflow = HOWTO_TOPICS.find((topic) => topic.id === "workflow");
   assert.ok(workflow);
-  assert.match(workflow.body, /new markdown document/i);
+  assert.match(workflow.body, /new Doc/i);
   assert.match(workflow.body, /new Design/i);
   assert.match(workflow.body, /artifact_generation_start/);
   assert.match(workflow.body, /before drafting/i);
   assert.match(workflow.body, /deck is unchanged/i);
-  assert.match(workflow.body, /existing documents, imports and legacy revisions/i);
+  assert.match(workflow.body, /existing Docs and imports/i);
   assert.match(workflow.body, /topic "progressive"[^.]*link/i);
   for (const rule of WORKFLOW_RULES) {
     assert.doesNotMatch(rule, /client opens|opens its link|auto-opens/i, "the golden rules assume no automatic open");
@@ -262,9 +262,9 @@ test("the artifacts topic scopes url claims and keeps MCP Apps metadata off gene
   assert.match(artifacts.body, /document_create[^.]*does not/i);
   assert.doesNotMatch(artifacts.body, /Every creation replies with url/i);
   assert.ok(!artifacts.body.includes(HOWTO_LINK_POLICY.mcp), "the link policy lives in the progressive topic");
-  const documents = HOWTO_TOPICS.find((topic) => topic.id === "documents");
-  assert.ok(documents);
-  assert.ok(!documents.body.includes(HOWTO_LINK_POLICY.mcp));
+  const structuredDocs = HOWTO_TOPICS.find((topic) => topic.id === "structured-docs");
+  assert.ok(structuredDocs);
+  assert.ok(!structuredDocs.body.includes(HOWTO_LINK_POLICY.mcp));
   const scenes = HOWTO_TOPICS.find((topic) => topic.id === "scenes");
   assert.ok(scenes);
   assert.ok(!scenes.body.includes(HOWTO_LINK_POLICY.mcp));
@@ -274,7 +274,7 @@ test("the creation skill teaches the flow and the same rules, and points at the 
   const text = skillText("creating-artifacts");
   for (const rule of WORKFLOW_RULES)
     assert.ok(text.includes(rule), `the skill and the workflow topic carry the same wording, missing ${rule}`);
-  for (const id of ["artifacts", "documents", "scenes", "comments", "artboard-editing", "design-system"])
+  for (const id of ["artifacts", "structured-docs", "scenes", "comments", "artboard-editing", "design-system"])
     assert.ok(text.includes(`\`${id}\``), `the skill names howto topic ${id}`);
   assert.match(text, /howto/, "the skill tells the agent where the contract lives");
   assert.ok(
@@ -326,7 +326,7 @@ test("the platform skill points at the contract instead of restating it", () => 
 });
 
 test("the contract teaches announcing an edit visually before writing, and that the chat line accompanies it", () => {
-  for (const id of ["workflow", "documents", "scenes", "artboard-editing", "progressive"]) {
+  for (const id of ["workflow", "structured-docs", "scenes", "artboard-editing", "progressive"]) {
     const topic = HOWTO_TOPICS.find((entry) => entry.id === id);
     assert.ok(topic, `the ${id} topic exists`);
     assert.ok(topic.body.includes("artifact_edit_announce"), `${id} names the edit announcement call`);

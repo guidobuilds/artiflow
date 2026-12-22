@@ -111,9 +111,10 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
 docker compose --env-file .env.prod -f docker-compose.prod.yml ps -a
 ```
 
-`pull` fetches the `api` and `web` images at the pinned `ARTIFLOW_VERSION`. `up -d` runs the one-shot
-`migrate` container, then starts `api` and `web`. In `ps -a`, `api` reports `Up (healthy)` once its start
-period ends, `web` reports `Up`, and `migrate` has exited with status `0`.
+`pull` fetches the `api`, `print` and `web` images at the pinned `ARTIFLOW_VERSION`. `up -d` runs the
+one-shot `migrate` container, then starts `api`, `print` and `web`. In `ps -a`, `api` reports `Up
+(healthy)` once its start period ends, `print` and `web` report `Up`, and `migrate` has exited with
+status `0`.
 
 Read the migration result once:
 
@@ -130,7 +131,7 @@ The API exits at startup when its configuration is invalid, and the message name
 its value.
 
 From a repository checkout the same sequence is `bun run deploy:up`, `bun run deploy:logs` and
-`bun run deploy:down`. `bun run deploy:build` builds the two images from the checkout instead of pulling
+`bun run deploy:down`. `bun run deploy:build` builds the three images from the checkout instead of pulling
 them, for a change that has no release yet.
 
 ## 6. Obtain the certificate
@@ -183,7 +184,7 @@ curl -sS -o /dev/null -D - -X POST https://artifacts.example.com/mcp \
 
 ## Check your work
 
-- [ ] `ps -a` shows `api` healthy, `web` up, and `migrate` exited with `0`.
+- [ ] `ps -a` shows `api` healthy, `print` and `web` up, and `migrate` exited with `0`.
 - [ ] `/api/health` answers `200` with both checks `ok`.
 - [ ] `/api/version` reports the version you set in `ARTIFLOW_VERSION`.
 - [ ] The origin opens the sign-in page in a browser, with a valid certificate and no warning.

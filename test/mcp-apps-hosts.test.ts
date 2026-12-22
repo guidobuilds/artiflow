@@ -19,7 +19,7 @@ test("the apps frame renders pages, scenes and formatted documents; unknown kind
   assert.equal(canRenderAppsFrame({ kind: "canvas" }), true, "a canvas draws the scene document in the frame");
   assert.equal(canRenderAppsFrame({ kind: "deck" }), true, "a deck draws the same scene document as a presentation");
   assert.equal(
-    canRenderAppsFrame({ kind: "markdown" }),
+    canRenderAppsFrame({ kind: "doc" }),
     true,
     "a document draws its server-rendered documentHtml in the frame",
   );

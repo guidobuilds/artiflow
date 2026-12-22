@@ -79,6 +79,7 @@ const SCRIPT_PACKAGE_CONSUMERS = new Map([
   ["scripts/check-docs.mjs", "root"],
   ["scripts/check-effect-fetches.mjs", "root"],
   ["scripts/check-reference.mjs", "web"],
+  ["scripts/ci-chromium-sandbox.mjs", "root"],
   ["scripts/dev-runtime.ts", "root"],
   ["scripts/measure-artboard-previews.ts", "dashboard"],
   ["scripts/measure-canvas-gestures.ts", "dashboard"],
@@ -305,7 +306,7 @@ for (let index = 0; index < selected.length; index += CHUNK_SIZE) {
 
 let ok = true;
 for (const batch of batches) {
-  const result = spawnSync(process.execPath, ["--test", ...batch], {
+  const result = spawnSync("bun", ["test", "--parallel", "--timeout", "60000", ...batch.map((file) => `./${file}`)], {
     cwd: root,
     stdio: "inherit",
   });

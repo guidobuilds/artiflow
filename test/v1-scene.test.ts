@@ -169,7 +169,7 @@ function seed(): World {
   world.artifacts.set(MARKDOWN, {
     id: MARKDOWN,
     ownerId: OWNER,
-    kind: "markdown",
+    kind: "doc",
     title: "Notes",
     publishedSeq: 0,
     currentRevisionId: "revision-2",
@@ -453,7 +453,7 @@ test("a non-canvas artifact refuses every scene route with wrong_kind", async ()
       error: "wrong_kind",
       message: "artifact_is_not_a_canvas",
       artifactId: MARKDOWN,
-      kind: "markdown",
+      kind: "doc",
     });
   }
 });

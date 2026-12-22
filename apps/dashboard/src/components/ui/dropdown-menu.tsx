@@ -1,12 +1,16 @@
 import * as MenuPrimitive from "@radix-ui/react-dropdown-menu";
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -50,6 +54,7 @@ export function DropdownMenu({
   portalContainer,
   returnFocus,
   shouldReturnFocus,
+  keepFocusOnPointerOpen = false,
   className,
   children,
 }: {
@@ -66,12 +71,14 @@ export function DropdownMenu({
   portalContainer?: HTMLElement | null;
   returnFocus?: RefObject<HTMLElement | null>;
   shouldReturnFocus?: () => boolean;
+  keepFocusOnPointerOpen?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const [submenuOpen, setSubmenuOpen] = useState(false);
   const submenuTriggerRef = useRef<HTMLDivElement | null>(null);
+  const pointerOpenedRef = useRef(false);
   const open = controlledOpen ?? innerOpen;
   const setOpen = useCallback(
     (next: boolean) => {
@@ -92,10 +99,32 @@ export function DropdownMenu({
     setOpen(false);
   }, [setOpen, submenuOpen]);
   useDismissLayer(open, closeTop, DISMISS_LEVEL.popover);
+  const trackedTrigger = isValidElement(trigger)
+    ? cloneElement(
+        trigger as ReactElement<{
+          onPointerDownCapture?: (event: ReactPointerEvent<HTMLElement>) => void;
+          onKeyDownCapture?: (event: ReactKeyboardEvent<HTMLElement>) => void;
+        }>,
+        {
+          onPointerDownCapture: (event: ReactPointerEvent<HTMLElement>) => {
+            pointerOpenedRef.current = true;
+            (
+              trigger.props as { onPointerDownCapture?: (event: ReactPointerEvent<HTMLElement>) => void }
+            ).onPointerDownCapture?.(event);
+          },
+          onKeyDownCapture: (event: ReactKeyboardEvent<HTMLElement>) => {
+            pointerOpenedRef.current = false;
+            (
+              trigger.props as { onKeyDownCapture?: (event: ReactKeyboardEvent<HTMLElement>) => void }
+            ).onKeyDownCapture?.(event);
+          },
+        },
+      )
+    : trigger;
   return (
     <MenuConfigContext.Provider value={{ size, portalContainer, submenuOpen, setSubmenuOpen, submenuTriggerRef }}>
       <MenuPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
-        <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
+        <MenuPrimitive.Trigger asChild>{trackedTrigger}</MenuPrimitive.Trigger>
         <MenuPrimitive.Portal container={portalContainer ?? undefined}>
           <MenuPrimitive.Content
             aria-label={label}
@@ -108,10 +137,19 @@ export function DropdownMenu({
             loop
             className={cn(
               floatingSurfaceClass,
+              "data-[state=closed]:pointer-events-none data-[state=closed]:animate-none",
               size === "lg" ? "min-w-0 rounded-[12px] p-[6px] shadow-pop" : "min-w-[200px] p-1",
               className,
             )}
             onEscapeKeyDown={(event) => event.preventDefault()}
+            {...{
+              onOpenAutoFocus: (event: Event) => {
+                if (keepFocusOnPointerOpen && pointerOpenedRef.current) event.preventDefault();
+              },
+            }}
+            onMouseDown={(event) => {
+              if (keepFocusOnPointerOpen && pointerOpenedRef.current) event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               if (shouldReturnFocus !== undefined && !shouldReturnFocus()) {
                 event.preventDefault();
@@ -120,7 +158,17 @@ export function DropdownMenu({
               if (returnFocus === undefined) return;
               event.preventDefault();
               const target = returnFocus.current;
-              if (target !== null && target.isConnected) target.focus({ preventScroll: true });
+              if (target === null || !target.isConnected) return;
+              const active = document.activeElement;
+              const content = event.currentTarget as HTMLElement | null;
+              const focusInsideContent = content !== null && active !== null && content.contains(active);
+              const focusStayed =
+                active === null ||
+                active === document.body ||
+                active === target ||
+                target.contains(active) ||
+                focusInsideContent;
+              if (focusStayed) target.focus({ preventScroll: true });
             }}
           >
             {children}
@@ -287,6 +335,7 @@ export function DropdownMenuRadioGroup({
 export function DropdownMenuRadioItem({
   value,
   icon,
+  description,
   disabled,
   disabledReason,
   onSelect,
@@ -294,6 +343,7 @@ export function DropdownMenuRadioItem({
 }: {
   value: string;
   icon?: IconName;
+  description?: string;
   disabled?: boolean;
   disabledReason?: string;
   onSelect?: () => void;
@@ -301,10 +351,15 @@ export function DropdownMenuRadioItem({
 }) {
   const { size } = useContext(MenuConfigContext);
   const blocked = disabled === true || disabledReason !== undefined;
+  const twoLine = description !== undefined;
   const item = (
     <MenuPrimitive.RadioItem
       value={value}
-      className={itemClass(false, size)}
+      className={cn(
+        itemClass(false, size),
+        twoLine && "h-auto min-h-[48px] items-center gap-3 py-1.5 pr-2.5 pl-2.5",
+        twoLine && size === "lg" && blocked && "text-fg-disabled",
+      )}
       {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
       onSelect={(event) => {
@@ -315,24 +370,43 @@ export function DropdownMenuRadioItem({
         onSelect?.();
       }}
     >
-      {size === "lg" ? (
-        <span className="grid size-[18px] shrink-0 place-items-center">
-          <MenuPrimitive.ItemIndicator>
-            <Icon name="check" className="size-[18px]" />
-          </MenuPrimitive.ItemIndicator>
-        </span>
-      ) : null}
       {icon === undefined ? null : (
-        <Icon name={icon} className={cn(size === "lg" ? "size-[18px] text-current" : "size-4 text-fg-subtle")} />
+        <Icon
+          name={icon}
+          className={cn(
+            twoLine ? "size-[18px] shrink-0" : size === "lg" ? "size-[18px]" : "size-4",
+            twoLine ? "text-current" : size === "lg" ? "text-current" : "text-fg-subtle",
+          )}
+        />
       )}
-      <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
-        {children}
-      </span>
-      {size === "lg" ? null : (
-        <MenuPrimitive.ItemIndicator>
-          <Icon name="check" className="size-3.5" />
-        </MenuPrimitive.ItemIndicator>
+      {twoLine ? (
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn("block truncate", size === "lg" ? "text-[14px] leading-[20px] font-medium" : "text-[13px]")}
+          >
+            {children}
+          </span>
+          <span
+            className={cn(
+              "block truncate",
+              size === "lg" ? "text-[12.5px] leading-[17px]" : "text-[11.5px]",
+              blocked ? "text-fg-disabled" : "text-fg-muted",
+            )}
+          >
+            {description}
+          </span>
+        </span>
+      ) : (
+        <span className={cn("min-w-0 flex-1 truncate", size === "lg" && blocked ? "text-fg-disabled" : "")}>
+          {children}
+        </span>
       )}
+      <MenuPrimitive.ItemIndicator>
+        <Icon
+          name="check"
+          className={twoLine || size === "lg" ? "size-[18px] shrink-0 text-fg" : "size-3.5 shrink-0"}
+        />
+      </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.RadioItem>
   );
   if (disabledReason === undefined) return item;

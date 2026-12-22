@@ -4,7 +4,7 @@ description: What a canvas artifact is for, how to move around its pages and art
 quadrant: reference
 reader: user
 sidebar:
-  order: 4
+  order: 5
 next:
   link: /docs/artifacts/deck/
   label: Decks

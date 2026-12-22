@@ -1,0 +1,11 @@
+ALTER TABLE "documentConversionMaps" DROP CONSTRAINT "documentConversionMaps_map_envelope_check";--> statement-breakpoint
+ALTER TABLE "documentConversionMaps" DROP CONSTRAINT "documentConversionMaps_map_artifactId_check";--> statement-breakpoint
+ALTER TABLE "documentConversionMaps" DROP CONSTRAINT "documentConversionMaps_map_tabs_object_check";--> statement-breakpoint
+ALTER TABLE "documentDrafts" DROP CONSTRAINT "documentDrafts_kind_doc_check";--> statement-breakpoint
+ALTER TABLE "documentOperations" DROP CONSTRAINT "documentOperations_ops_log_check";--> statement-breakpoint
+ALTER TABLE "documentConversionMaps" ADD CONSTRAINT "documentConversionMaps_map_envelope_check" CHECK (coalesce("map" ->> 'formatVersion', '') = '1' and coalesce("map" ->> 'kind', '') = 'doc-v2-conversion-map' and coalesce("map" ->> 'schemaVersion', '') = '1');--> statement-breakpoint
+ALTER TABLE "documentConversionMaps" ADD CONSTRAINT "documentConversionMaps_map_artifactId_check" CHECK (coalesce("map" ->> 'artifactId', '') = "artifactId");--> statement-breakpoint
+ALTER TABLE "documentConversionMaps" ADD CONSTRAINT "documentConversionMaps_map_tabs_object_check" CHECK (coalesce(jsonb_typeof("map" -> 'tabs'), '') = 'object');--> statement-breakpoint
+ALTER TABLE "documentDrafts" ADD CONSTRAINT "documentDrafts_kind_doc_check" CHECK (((("state" ->> 'kind') is null) and ("formatVersion" = 1 or ("formatVersion" = 2 and "state" ? 'scene'))) or (coalesce("state" ->> 'kind', '') = 'doc' and "formatVersion" = 2 and "state" ? 'doc'));--> statement-breakpoint
+ALTER TABLE "documentOperations" ADD CONSTRAINT "documentOperations_doc_v2_provenance_check" CHECK (not (jsonb_typeof("ops") = 'object' and coalesce("ops" ->> 'opFormat', '') = 'doc-v2') or ("surface" is not null and "transactionId" is not null and "sessionId" is not null and "incarnation" is not null and "payloadDigest" is not null));--> statement-breakpoint
+ALTER TABLE "documentOperations" ADD CONSTRAINT "documentOperations_ops_log_check" CHECK (jsonb_typeof("ops") = 'array' or (jsonb_typeof("ops") = 'object' and coalesce("ops" ->> 'opFormat', '') = 'doc-v2' and coalesce("ops" ->> 'schemaVersion', '') = '1' and coalesce(jsonb_typeof("ops" -> 'ops'), '') = 'array'));

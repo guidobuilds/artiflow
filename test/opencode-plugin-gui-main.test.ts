@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { compileFunction } from "node:vm";
-import { stripTypeScriptTypes } from "node:module";
+import { stripTypes } from "./helpers/strip-types.ts";
 import test from "node:test";
 import { guiConfigReader } from "../plugins/opencode/src/gui-core.ts";
 import { Associated } from "../plugins/opencode/src/associated-rpc.ts";
@@ -13,7 +13,7 @@ const md = (artifactId: string, revisionNumber: number, sha256: string) => ({
   artifactId,
   revisionId: `rev-${revisionNumber}`,
   revisionNumber,
-  kind: "markdown",
+  kind: "doc",
   sha256,
   sizeBytes: 12,
 });
@@ -61,7 +61,7 @@ function host(
   const source = readFileSync(new URL("../plugins/opencode/src/gui-main.ts", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "")
     .replace("export const main", "const main");
-  const setup = compileFunction(`${stripTypeScriptTypes(source)}\nreturn main;`, [
+  const setup = compileFunction(`${stripTypes(source)}\nreturn main;`, [
     "WebContentsView",
     "guiConfigReader",
     "Associated",

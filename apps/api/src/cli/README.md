@@ -255,7 +255,7 @@ apps/api/src/cli/
 Rules:
 
 - No comments or JSDoc: `bun run check:comments` refuses them.
-- The core is pure and importable under Node, so `node --test test/*.test.ts` covers it without
+- The core is pure and importable under Node, so `bun run test` covers it without
   services. stdin, stdout, stderr, the environment, the clock and the process runner are injected.
 - No Bun-only API in code that tests import; use `node:` modules.
 - External processes go through the injected runner, so tests assert the exact argv and that no

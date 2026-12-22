@@ -5,12 +5,17 @@ import { after, before, test } from "node:test";
 
 import { and, eq } from "drizzle-orm";
 
+import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
+import { buildAnchorMap, type DocAnchor } from "@artiflow/domain/doc-operations";
+
 import {
   artifactComments,
   artifactPublicLinks,
   artifactRevisions,
   artifacts,
   artifactShares,
+  documentDrafts,
+  documentTabs,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { oauthAccessToken, oauthRefreshToken } from "../apps/api/src/adapters/postgres/db/oauth-schema.ts";
 import { account, session, user } from "../apps/api/src/adapters/postgres/db/schema.ts";
@@ -130,7 +135,7 @@ async function earnToken(cookie: string, scope: string, resource: string): Promi
     code_challenge_method: "S256",
   });
   const authorized = await adminRequest(target(), `/api/auth/oauth2/authorize?${params}`, {
-    headers: { cookie },
+    headers: { "sec-fetch-mode": "cors", cookie },
     redirect: "manual",
   });
   if (authorized.status !== 200)
@@ -178,32 +183,98 @@ function refreshTokenRequest(refreshToken: string, clientId: string, resource: s
 
 type OwnedContent = { artifactId: string; revisionId: string; linkToken: string; commentIds: string[] };
 
+const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
+
 async function seedOwnedContent(ownerId: string, readerId: string, title: string): Promise<OwnedContent> {
   const db = target().database.db;
   const now = new Date();
   const artifactId = `artifact-${randomUUID()}`;
   const revisionId = randomUUID();
+  const headingNodeId = nodeIdOf(1);
+  const bodyNodeId = nodeIdOf(2);
+  const validated = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: headingNodeId, level: 1 },
+          content: [{ type: "text", text: title }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: bodyNodeId },
+          content: [{ type: "text", text: "Kept after deactivation" }],
+        },
+      ],
+    },
+  });
+  assert.equal(validated.ok, true, validated.ok ? "" : `${validated.error.reason} at ${validated.error.pointer}`);
+  if (!validated.ok) throw new Error("invalid Doc fixture");
+  const state: DocState = validated.value;
+  const bytes = Buffer.from(canonicalDocBytes(state));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
   await db.insert(artifacts).values({
     id: artifactId,
     ownerId,
     title,
-    kind: "markdown",
-    observedSizeBytes: 24,
+    kind: "doc",
+    observedSizeBytes: bytes.length,
     createdAt: now,
     updatedAt: now,
   });
   await db.insert(artifactRevisions).values({
     id: revisionId,
     artifactId,
+    tabId: "main",
     revision: 1,
-    sizeBytes: 24,
-    sha256: createHash("sha256").update(artifactId).digest("hex"),
+    formatVersion: 2,
+    seqFrom: 0,
+    seqTo: 0,
+    sizeBytes: bytes.length,
+    sha256,
     storageKey: `lifecycle/${artifactId}`,
     createdAt: now,
   });
   await db.update(artifacts).set({ currentRevisionId: revisionId }).where(eq(artifacts.id, artifactId));
+  await db.insert(documentTabs).values({
+    artifactId,
+    tabId: "main",
+    name: "Main",
+    position: 0,
+    publishedSeq: 0,
+    currentRevisionId: revisionId,
+    createdAt: now,
+  });
   const commentIds = [randomUUID(), randomUUID()];
-  const anchor = { kind: "text-range", startLine: 1, startCol: 1, endLine: 1, endCol: 2, quotedText: "#" };
+  const docAnchors: DocAnchor[] = commentIds.map((id) => ({
+    id,
+    type: "comment",
+    tabId: "main",
+    target: { kind: "node", nodeId: bodyNodeId },
+  }));
+  await db.insert(documentDrafts).values({
+    artifactId,
+    tabId: "main",
+    seq: 0,
+    formatVersion: 2,
+    state,
+    anchors: docAnchors,
+    anchorMap: buildAnchorMap(docAnchors),
+    protectedNodes: [],
+    updatedByUserId: ownerId,
+    updatedAt: now,
+  });
+  const anchor = {
+    kind: "doc" as const,
+    tabId: "main",
+    nodeId: bodyNodeId,
+    targetKind: "block" as const,
+    quotedText: "Kept after deactivation",
+  };
   await db.insert(artifactComments).values([
     {
       id: commentIds[0],
