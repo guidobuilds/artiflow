@@ -20,7 +20,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "lib0": "^0.2.120",
     "markdown-it": "^15.0.3",
     "nodemailer": "10.6.7",
