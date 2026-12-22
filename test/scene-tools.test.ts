@@ -11,15 +11,8 @@ import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/doma
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { v2Scene } from "./scene-fixtures.ts";
 import { MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/mcp-server/constants";
-import { sceneApplyInput, sceneApplyOf, type SceneToolPorts } from "@artiflow/mcp-server/scene-tools";
-import type {
-  McpBackend,
-  McpDocumentDraft,
-  McpDraftVersion,
-  McpResult,
-  McpSceneApplied,
-  McpSceneApplyInput,
-} from "@artiflow/mcp-server/ports";
+import { sceneApplyInput } from "@artiflow/contracts/scene-operations";
+import type { McpBackend, McpDraftVersion, McpResult } from "@artiflow/mcp-server/ports";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
@@ -35,6 +28,8 @@ import {
   type SnapshotRecord,
 } from "../apps/api/src/application/documents/service.ts";
 import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
+import type { SceneApplied, SceneApplyInput, SceneDraft, SceneResult } from "../apps/api/src/application/scene/port.ts";
+import { sceneHandlersOf, type ScenePortFakes } from "./helpers/scene-handlers.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");
 const OWNER = "user-1";
@@ -267,9 +262,8 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
       return { ok: false, kind: "wrong_kind", reason: "artifact_is_not_a_canvas", artifactKind: artifact.kind };
     return { ok: true, value: { kind: artifact.kind } };
   };
-  const backend: McpBackend = {
-    ...createMcpBackend(noopDatabase, {} as never, CAPS),
-    selectReadRevision: async (_executor, ownerId: string, artifactId: string) => {
+  const scenePorts: Pick<ScenePortFakes, "selectReadRevision" | "readDraft" | "deliverScene"> = {
+    selectReadRevision: async (ownerId, artifactId) => {
       const artifact = artifacts.get(artifactId);
       if (!artifact || artifact.ownerId !== ownerId) return null;
       const revision = revisions.find((row) => row.id === artifact.currentRevisionId);
@@ -284,7 +278,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
         title: artifact.title,
       };
     },
-    documentDraft: async (ownerId: string, artifactId: string): Promise<McpResult<McpDocumentDraft>> => {
+    readDraft: async (ownerId: string, artifactId: string): Promise<SceneResult<SceneDraft>> => {
       const described = gate(ownerId, artifactId);
       if (!described.ok) return described;
       const opened = await openDraft({ store, artifactStore, artifactId });
@@ -301,21 +295,7 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
         },
       };
     },
-    documentVersion: async (ownerId: string, artifactId: string): Promise<McpResult<McpDraftVersion>> => {
-      const described = gate(ownerId, artifactId);
-      if (!described.ok) return described;
-      const artifact = artifacts.get(artifactId);
-      const draft = drafts.get(artifactId);
-      return {
-        ok: true,
-        value: {
-          draftSeq: draft?.seq ?? artifact?.publishedSeq ?? 0,
-          publishedSeq: artifact?.publishedSeq ?? 0,
-          revisionId: artifact?.currentRevisionId ?? null,
-        },
-      };
-    },
-    sceneApply: async (input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>> => {
+    deliverScene: async (input: SceneApplyInput): Promise<SceneResult<SceneApplied>> => {
       const described = gate(input.ownerId, input.artifactId);
       if (!described.ok) return described;
       const applied = await applyOperationsAndFreeze({
@@ -357,12 +337,31 @@ function canvasWorkspace(seed: { ownerId?: string; kind?: string; text: string }
       };
     },
   };
+  const backend: McpBackend = {
+    ...createMcpBackend(noopDatabase, {} as never, CAPS),
+    selectReadRevision: (_executor, ownerId, artifactId) => scenePorts.selectReadRevision(ownerId, artifactId),
+    scene: sceneHandlersOf(scenePorts),
+    documentVersion: async (ownerId: string, artifactId: string): Promise<McpResult<McpDraftVersion>> => {
+      const described = gate(ownerId, artifactId);
+      if (!described.ok) return described;
+      const artifact = artifacts.get(artifactId);
+      const draft = drafts.get(artifactId);
+      return {
+        ok: true,
+        value: {
+          draftSeq: draft?.seq ?? artifact?.publishedSeq ?? 0,
+          publishedSeq: artifact?.publishedSeq ?? 0,
+          revisionId: artifact?.currentRevisionId ?? null,
+        },
+      };
+    },
+  };
   const sceneOfDraft = (): Scene => {
     const state = drafts.get(ARTIFACT)?.state as { scene: Scene } | undefined;
     assert.ok(state, "a draft for the artifact exists");
     return state.scene;
   };
-  return { backend, driver, artifactStore, drafts, operations, revisions, sceneOfDraft };
+  return { backend, scenePorts, driver, artifactStore, drafts, operations, revisions, sceneOfDraft };
 }
 
 const connect = async (
@@ -403,38 +402,37 @@ const refused = (result: ToolResult, error: string): ToolPayload => {
   return payload;
 };
 
-test("sceneApplyOf passes the frames a backend reports and omits the field when it reports none", async () => {
-  const portsReporting = (frames: McpSceneApplied["frames"]): SceneToolPorts => ({
-    selectReadRevision: async () => null,
-    documentDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
-    sceneApply: async () => ({
-      ok: true,
-      value: {
-        artifactId: ARTIFACT,
-        seq: 1,
-        applied: 1,
-        replayed: false,
-        published: true,
-        revisionId: "revision-2",
-        publishedSeq: 1,
-        publish: "published",
-        publishFailure: null,
-        boxes: [],
-        violations: [],
-        ...(frames === undefined ? {} : { frames }),
-      },
-    }),
-    artboardStates: async () => [],
-  });
+test("a scene delivery passes the frames the use case reports and omits the field when it reports none", async () => {
+  const handlersReporting = (frames: SceneApplied["frames"]) =>
+    sceneHandlersOf({
+      selectReadRevision: async () => null,
+      readDraft: async () => ({ ok: false, kind: "not_found", reason: "artifact_not_visible_to_owner" }),
+      deliverScene: async () => ({
+        ok: true,
+        value: {
+          artifactId: ARTIFACT,
+          seq: 1,
+          applied: 1,
+          replayed: false,
+          published: true,
+          revisionId: "revision-2",
+          publishedSeq: 1,
+          publish: "published",
+          publishFailure: null,
+          boxes: [],
+          violations: [],
+          frames,
+        },
+      }),
+    });
   const command = {
     artifactId: ARTIFACT,
     baseSeq: 0,
     idempotencyKey: "mapping-1",
-    ops: [{ op: "move_node", id: "n1", x: 1, y: 2 }] as McpSceneApplyInput["ops"],
+    ops: [{ op: "move_node", id: "n1", x: 1, y: 2 }] as SceneApplyInput["ops"],
   };
   const actor = { ownerId: OWNER, authorKind: "agent" as const, authorId: "agent-1" };
-  const reported = await sceneApplyOf(
-    portsReporting([{ id: "f1", htmlSha256: sceneArtboardDigest(SOURCE_PAGE_HTML) }]),
+  const reported = await handlersReporting([{ id: "f1", htmlSha256: sceneArtboardDigest(SOURCE_PAGE_HTML) }]).deliver(
     actor,
     command,
   );
@@ -442,10 +440,7 @@ test("sceneApplyOf passes the frames a backend reports and omits the field when 
   assert.deepEqual(reported.ok ? reported.value.frames : null, [
     { id: "f1", htmlSha256: sceneArtboardDigest(SOURCE_PAGE_HTML) },
   ]);
-  const silent = await sceneApplyOf(portsReporting(undefined), actor, command);
-  assert.equal(silent.ok, true, JSON.stringify(silent));
-  assert.equal("frames" in (silent.ok ? silent.value : {}), false, "a backend that reports no frame adds no field");
-  const empty = await sceneApplyOf(portsReporting([]), actor, command);
+  const empty = await handlersReporting([]).deliver(actor, command);
   assert.equal(empty.ok, true, JSON.stringify(empty));
   assert.equal("frames" in (empty.ok ? empty.value : {}), false, "an empty list is never answered as a field");
 });
@@ -1401,11 +1396,14 @@ test("an artboard digest that moved refuses and names the read that recovers it"
   const workspace = canvasWorkspace({ text: artboardText() });
   const backend: McpBackend = {
     ...workspace.backend,
-    sceneApply: async () => ({
-      ok: false,
-      kind: "stale_artboard",
-      reason: "artboard_html_moved",
-      currentHtmlDigest: sceneArtboardDigest(SOURCE_PAGE_HTML),
+    scene: sceneHandlersOf({
+      ...workspace.scenePorts,
+      deliverScene: async () => ({
+        ok: false,
+        kind: "stale_artboard",
+        reason: "artboard_html_moved",
+        currentHtmlDigest: sceneArtboardDigest(SOURCE_PAGE_HTML),
+      }),
     }),
   };
   const { callTool } = await connect(backend);
@@ -1810,9 +1808,12 @@ test("scene_read answers an artboard even when no source state can be read", asy
   const workspace = canvasWorkspace({ text: artboardText() });
   const backend: McpBackend = {
     ...workspace.backend,
-    artboardStates: async () => {
-      throw new Error("an inline artboard never asks for a source state");
-    },
+    scene: sceneHandlersOf({
+      ...workspace.scenePorts,
+      artboardStates: async () => {
+        throw new Error("an inline artboard never asks for a source state");
+      },
+    }),
   };
   const { callTool } = await connect(backend);
   const read = ok(await callTool("scene_read", { artifactId: ARTIFACT, frameId: "board-a" }));

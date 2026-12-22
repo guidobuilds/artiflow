@@ -334,7 +334,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
   });
   assert.equal(announced.announcementId, "ann_scene_apply");
 
-  const first = await useCase.sceneApply({
+  const first = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",
@@ -357,7 +357,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
     "the successful batch clears the announcement",
   );
 
-  const unannounced = await useCase.sceneApply({
+  const unannounced = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",
@@ -370,7 +370,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
   if (!unannounced.ok) return;
   assert.deepEqual(unannounced.value.notices, [EDIT_UNANNOUNCED_NOTICE]);
 
-  const replay = await useCase.sceneApply({
+  const replay = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",
@@ -396,7 +396,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
     },
     now: realNow,
   });
-  const refused = await useCase.sceneApply({
+  const refused = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",

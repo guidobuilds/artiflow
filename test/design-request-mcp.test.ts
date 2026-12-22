@@ -17,6 +17,7 @@ import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
+import { sceneHandlersOf } from "./helpers/scene-handlers.ts";
 
 const DESIGN = "11111111-1111-4111-8111-111111111111";
 const SOURCE = "22222222-2222-4222-8222-222222222222";
@@ -118,19 +119,21 @@ function backendFor(source: SourceKind, activeScene: Scene = scene) {
         throw error;
       }
     },
-    selectReadRevision: async () => ({
-      id: DESIGN_REVISION,
-      revisionNumber: 1,
-      storageKey: "design/key",
-      sha256: "a".repeat(64),
-      sizeBytes: 10,
-      deletedAt: null,
-      kind: "canvas",
-      title: null,
-    }),
-    documentDraft: async () => ({
-      ok: true,
-      value: { artifactId: DESIGN, kind: "canvas", seq: 1, text: canonicalScene(activeScene) },
+    scene: sceneHandlersOf({
+      selectReadRevision: async () => ({
+        id: DESIGN_REVISION,
+        revisionNumber: 1,
+        storageKey: "design/key",
+        sha256: "a".repeat(64),
+        sizeBytes: 10,
+        deletedAt: null,
+        kind: "canvas",
+        title: null,
+      }),
+      readDraft: async () => ({
+        ok: true,
+        value: { artifactId: DESIGN, kind: "canvas", seq: 1, publishedSeq: 1, text: canonicalScene(activeScene) },
+      }),
     }),
   } as unknown as McpBackend;
   return { backend, inserted, byteReads: () => byteReads };

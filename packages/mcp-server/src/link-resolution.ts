@@ -4,7 +4,7 @@ import { readScene } from "@artiflow/domain/scene";
 import { sceneLinkGap } from "@artiflow/domain/scene-link";
 
 import type { McpBackend } from "./ports.ts";
-import type { SceneOutcome, SceneRefusalBody } from "./scene-tools.ts";
+import type { SceneOutcome, SceneRefusalBody } from "@artiflow/domain/scene-handlers";
 
 export type LinkResolutionPorts = Pick<McpBackend, "caps" | "selectReadRevision" | "getRevisionBytes">;
 

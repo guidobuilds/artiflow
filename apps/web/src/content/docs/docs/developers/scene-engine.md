@@ -57,7 +57,8 @@ uses `artifact_write` with `kind: "canvas"` or `kind: "deck"`. The validation in
 stores the scene JSON the writer sent; a later freeze writes the canonical scene JSON through
 `sceneBytes`.
 
-After creation the agent works with three tools in `packages/mcp-server/src/scene-tools.ts`:
+After creation the agent works with three tools. `apps/api/src/application/scene/read.ts` answers the two
+reads and `apps/api/src/application/scene/deliver.ts` applies a batch:
 
 - **`scene_outline`** returns the frame index for the current draft: id, name, node count, bounding
   box, delivery mark, pages, guides, scene version, loose node count and the handoff once delivery is
@@ -69,16 +70,16 @@ After creation the agent works with three tools in `packages/mcp-server/src/scen
   `idempotencyKey`; the operations include frame and node changes, page changes, `edit_artboard`,
   `set_scene_delivery`, `set_system`, `apply_component`, `remove_component` and `replace_scene`.
 
-`scene_apply` publishes as it applies. The tool calls `sceneApply` in
-`apps/api/src/application/scene/use-case.ts`, which passes `publishNow: true` to
+`scene_apply` publishes as it applies. The tool calls `deliverScene` in
+`apps/api/src/application/scene/deliver.ts`, which passes `publishNow: true` to
 `applyOperationsAndFreeze`. The reply reports the new `seq`, `applied`, `published`, `revisionId`,
 `publishedSeq`, `publish`, the computed `boxes`, the `violations` and, when the batch changed frame
 HTML, the `frames` list with each new `htmlSha256`.
 
 The HTTP surface is `apps/api/src/routes/v1/scene.ts`: `GET /api/v1/artifacts/:id/scene/outline`,
 `GET .../scene/read`, `GET .../scene/system` and `POST .../scene/apply`. Each route parses the same
-Zod input from `scene-tools.ts` and calls the same `sceneUseCaseOf` adapter, so an HTTP client and an
-MCP client cannot drift.
+Zod input from `packages/contracts/src/scene-operations.ts` and calls the same handlers from
+`apps/api/src/application/scene/handlers.ts`, so an HTTP client and an MCP client cannot drift.
 
 ## How the dashboard opens a Design
 
@@ -278,13 +279,12 @@ An agent changes a deck with the same scene tools:
 - `scene_read` reads one slide, or the canvas-level nodes when no frame is named.
 - `scene_apply` applies frame and node operations and publishes the batch as it applies.
 
-The implementation is `packages/mcp-server/src/scene-tools.ts`, backed by
-`apps/api/src/application/scene/use-case.ts`. `sceneApply` passes `publishNow: true` to
+The implementation is `apps/api/src/application/scene/`. `deliverScene` passes `publishNow: true` to
 `applyOperationsAndFreeze`, so an applied slide operation is visible in the viewer without a separate
 publish call.
 
 The HTTP surface is `POST /api/v1/artifacts/:id/scene/apply` in `apps/api/src/routes/v1/scene.ts`. It
-parses the same `sceneApplyInput` schema as the tool and calls `sceneApplyOf` with
+parses the same `sceneApplyInput` schema as the tool and calls the same `deliver` handler with
 `authorKind: "agent"`. The outline and read routes are `GET .../scene/outline` and `GET .../scene/read`.
 
 A deck has no `document_apply` path. There is no Markdown draft for slides and no tag or block model.

@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 
 import { resolveViewerLink, type LinkResolutionPorts } from "@artiflow/mcp-server/link-resolution";
-import type { SceneRefusalBody } from "@artiflow/mcp-server/scene-tools";
+import type { SceneRefusalBody } from "@artiflow/domain/scene-handlers";
 
 import { artifactCapsOf } from "../../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../../adapters/postgres/revision-bytes.ts";

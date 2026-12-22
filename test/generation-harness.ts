@@ -10,7 +10,7 @@ import {
   type OperationRecord,
   type SnapshotRecord,
 } from "../apps/api/src/application/documents/service.ts";
-import type { ScenePorts } from "../apps/api/src/application/scene/use-case.ts";
+import type { ScenePorts } from "../apps/api/src/application/scene/port.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";

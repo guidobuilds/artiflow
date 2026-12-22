@@ -267,3 +267,29 @@ export type GenerationReservationOutput = z.infer<typeof generationReservationSc
 export type GenerationSnapshotOutput = z.infer<typeof generationSnapshotOutputSchema>;
 export type GenerationBatchOutput = z.infer<typeof generationBatchOutputSchema>;
 export type DocumentApplyRequest = z.infer<typeof documentApplyRequestSchema>;
+
+export type GenerationIntentView = { label: string; reservationId?: string } | null;
+
+export type GenerationBatchView = {
+  sessionId: string;
+  artifactId: string;
+  tabId: string;
+  kind: "doc" | "canvas";
+  formatVersion?: 2;
+  title: string | null;
+  status: "active" | "completed" | "cancelled" | "failed";
+  activity: "working" | "idle";
+  currentIntent: GenerationIntentView;
+  progressSeq: number;
+  shareableSeq: number;
+  reservations: readonly Record<string, unknown>[];
+  createdAt: string;
+  updatedAt: string;
+  lastActivityAt: string;
+  closedAt: string | null;
+  draftSeq: number;
+  publishedSeq: number;
+  contentSeq: number;
+  completedReservationIds: readonly string[];
+  remaining: readonly string[];
+};

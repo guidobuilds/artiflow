@@ -15,7 +15,8 @@ import {
 import type { DocConversionLoss } from "@artiflow/domain/doc-markdown";
 import { docApplyOf } from "../doc/apply.ts";
 import { prepareDocTabOperations } from "../doc/prepare.ts";
-import { type DocApplyOutcome, type DocGenerationBatch, type DocRefusalBody } from "@artiflow/domain/doc-handlers";
+import type { GenerationBatchView } from "@artiflow/contracts/generation";
+import { type DocApplyOutcome, type DocRefusalBody } from "@artiflow/domain/doc-handlers";
 import { type DocWriteTransport } from "../doc/port.ts";
 
 import type { DocumentStore } from "../documents/service.ts";
@@ -357,7 +358,7 @@ const buildBatchGeneration = async (
   contentSeq: number,
   completedReservationIds: readonly string[],
   remaining: readonly string[],
-): Promise<DocGenerationBatch> => {
+): Promise<GenerationBatchView> => {
   const snapshot = snapshotOf(session);
   let draftSeq = contentSeq;
   let publishedSeq = 0;

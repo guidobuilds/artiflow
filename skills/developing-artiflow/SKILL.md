@@ -61,7 +61,7 @@ a stricter limit there can make an existing artifact unreadable.
 
 ```text
 person, canvas   PUT scene or frame HTML -> routes/scene.ts             -> documents/service.ts
-agent, canvas    scene_apply or v1       -> scene/use-case.ts           -> documents/service.ts
+agent, canvas    scene_apply or v1       -> scene/deliver.ts            -> documents/service.ts
 person, Doc      collaboration socket    -> collab/rooms.ts             -> documents/doc-persistence.ts
 agent, Doc       document_apply or v1    -> generation/doc-delivery.ts  -> the same room
 whole file       artifact_write, upload  -> commit-flow.ts              -> commits.ts

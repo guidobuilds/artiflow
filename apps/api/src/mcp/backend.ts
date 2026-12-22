@@ -4,7 +4,6 @@ import {
   type McpChunkListing,
   type McpCommentRow,
   type McpDocCommentAddInput,
-  type McpDocumentDraft,
   type McpDocExportSource,
   type McpDraftVersion,
   type McpExecutor,
@@ -78,6 +77,7 @@ import { announceArtifactEdit, announcementViewOf } from "../application/generat
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
+import { createSceneHandlers } from "../application/scene/handlers.ts";
 import { type ArtifactStore } from "../application/storage/artifact-store.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 
@@ -107,15 +107,6 @@ export function createMcpBackend(
   const scene = sceneUseCaseOf(database, artifactStore);
   const readRevisionBytes = revisionBytesOf(database, artifactStore);
   const executorOf = (executor: McpExecutor): AppDb | AppTx => (executor ?? db) as AppDb;
-  const versionOf = async (
-    artifactId: string,
-    tabId: string | undefined,
-    publishedSeq: number,
-  ): Promise<{ publishedSeq: number; revisionId: string | null }> => {
-    const tabs = (await documents.readTabs?.(artifactId)) ?? [];
-    const tab = tabs.find((candidate) => candidate.tabId === (tabId ?? MAIN_TAB_ID));
-    return { publishedSeq, revisionId: tab?.currentRevisionId ?? null };
-  };
   const readTabDocState = async (
     artifactId: string,
     tabId: string,
@@ -413,24 +404,6 @@ export function createMcpBackend(
       if (!created.ok) return { ok: false, kind: created.kind, reason: created.reason };
       return { ok: true, value: created.value };
     },
-    documentDraft: async (
-      ownerId: string,
-      artifactId: string,
-      tabId?: string,
-    ): Promise<McpResult<McpDocumentDraft>> => {
-      const draft = await scene.readDraft(ownerId, artifactId, tabId);
-      if (!draft.ok) return { ok: false, kind: draft.kind, reason: draft.reason };
-      return {
-        ok: true,
-        value: {
-          artifactId,
-          kind: draft.value.kind,
-          seq: draft.value.seq,
-          text: draft.value.text,
-          ...(await versionOf(artifactId, tabId, draft.value.publishedSeq)),
-        },
-      };
-    },
     documentVersion: async (
       ownerId: string,
       artifactId: string,
@@ -682,8 +655,7 @@ export function createMcpBackend(
       const { listDocNotifications } = await import("../application/notifications/notifications.ts");
       return listDocNotifications(db, input.userId, input.limit === undefined ? {} : { limit: input.limit });
     },
-    sceneApply: (input) => scene.sceneApply(input),
-    artboardStates: (requesterId, refs) => scene.artboardStates(requesterId, refs),
+    scene: createSceneHandlers(scene),
     uploadAsset: (input) => scene.uploadAsset(input),
   };
 }

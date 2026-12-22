@@ -3,7 +3,7 @@ import type { DocAnchorWire } from "@artiflow/contracts/comments";
 import type { ArtboardOpRejection } from "@artiflow/domain/artboard-edits";
 import type { DocState } from "@artiflow/domain/doc";
 import type { DocNotificationListWire } from "@artiflow/domain/doc-notifications";
-import type { SceneNodeBox, SceneOperation, SceneViolation } from "@artiflow/domain/scene-operations";
+import type { SceneHandlers } from "@artiflow/domain/scene-handlers";
 import { UUID_RE, HEX_SHA256, BASE64 } from "./constants.ts";
 
 export type McpExecutor = object | undefined;
@@ -139,12 +139,6 @@ export type McpGenerationSnapshot = {
   closedAt: string | null;
   draftSeq: number;
   publishedSeq: number;
-};
-
-export type McpGenerationBatch = McpGenerationSnapshot & {
-  contentSeq: number;
-  completedReservationIds: readonly string[];
-  remaining: readonly string[];
 };
 
 export type McpEditAnnouncementTarget =
@@ -323,14 +317,6 @@ export type McpCommentInsert = {
 };
 
 export type McpDocumentAuthorKind = "agent" | "person";
-export type McpDocumentDraft = {
-  artifactId: string;
-  kind: string;
-  seq: number;
-  text: string;
-  publishedSeq?: number;
-  revisionId?: string | null;
-};
 export type McpDocExportSource = {
   artifactId: string;
   title: string | null;
@@ -381,35 +367,6 @@ export type McpDocumentPublished = {
   seqTo: number;
 };
 
-export type McpSceneApplyInput = {
-  artifactId: string;
-  ownerId: string;
-  authorKind: McpDocumentAuthorKind;
-  authorId: string;
-  baseSeq: number;
-  idempotencyKey: string;
-  ops: SceneOperation[];
-  generation?: McpGenerationBlock;
-};
-export type McpFrameHtmlChange = { id: string; htmlSha256: string };
-export type McpSceneApplied = {
-  artifactId: string;
-  seq: number;
-  applied: number;
-  replayed: boolean;
-  published: boolean;
-  revisionId: string | null;
-  publishedSeq: number;
-  publish: McpPublishState;
-  publishFailure: string | null;
-  boxes: SceneNodeBox[];
-  violations: SceneViolation[];
-  frames?: McpFrameHtmlChange[];
-  notices?: readonly McpNotice[];
-  stored?: boolean;
-  generation?: McpGenerationBatch;
-};
-
 export type McpAssetUploadInput = {
   ownerId: string;
   artifactId: string;
@@ -425,17 +382,6 @@ export class McpRollback<T> extends Error {
     this.carried = carried;
   }
 }
-
-export type McpArtboardRef = { artifactId: string; revisionId: string };
-
-export type McpArtboardState = {
-  artifactId: string;
-  revisionId: string;
-  status: "ready" | "unavailable" | "missing" | "not_html";
-  revisionNumber: number | null;
-  currentRevisionId: string | null;
-  currentRevisionNumber: number | null;
-};
 
 export type McpDraftVersion = { draftSeq: number; publishedSeq: number; revisionId: string | null };
 
@@ -490,7 +436,6 @@ export type McpBackend = {
   docCreate?(input: McpDocCreateInput): Promise<McpResult<McpDocCreated>>;
   docExportSource(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocExportSource>>;
   documentVersion(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDraftVersion>>;
-  documentDraft(ownerId: string, artifactId: string, tabId?: string): Promise<McpResult<McpDocumentDraft>>;
   documentTabs(ownerId: string, artifactId: string): Promise<McpResult<McpDocumentTab[]>>;
   documentTabCreate(input: McpDocumentTabCreateInput): Promise<McpResult<McpDocumentTab>>;
   documentTabRename(input: McpDocumentTabRenameInput): Promise<McpResult<McpDocumentTab>>;
@@ -502,8 +447,7 @@ export type McpBackend = {
   generationUpdate?(input: McpGenerationUpdateCommand): Promise<McpResult<McpGenerationUpdateResult>>;
   editAnnounce?(input: McpEditAnnounceInput): Promise<McpResult<McpEditAnnouncement>>;
   listNotifications?(input: McpNotificationsInput): Promise<DocNotificationListWire>;
-  sceneApply(input: McpSceneApplyInput): Promise<McpResult<McpSceneApplied>>;
-  artboardStates(requesterId: string, refs: readonly McpArtboardRef[]): Promise<McpArtboardState[]>;
+  scene: SceneHandlers;
   uploadAsset(input: McpAssetUploadInput): Promise<McpResult<McpAssetStored>>;
 };
 

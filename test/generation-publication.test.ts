@@ -45,7 +45,7 @@ test("a canvas generation publishes the combined scene: the human's pending drag
   assert.equal(expected.ok, true, JSON.stringify(expected.ok ? "" : expected.reason));
   if (!expected.ok) return;
   const useCase = createSceneUseCase(scenePortsOf(world));
-  const agent = await useCase.sceneApply({
+  const agent = await useCase.deliverScene({
     artifactId: world.artifactId,
     ownerId: world.ownerId,
     authorKind: "agent",
