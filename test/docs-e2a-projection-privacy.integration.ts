@@ -20,18 +20,18 @@ import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import {
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
-import { persistDocDocumentBatch } from "../apps/api/src/domain/documents/doc-persistence.ts";
-import { applyDocWithGeneration } from "../apps/api/src/domain/generation/doc-delivery.ts";
-import type { GenerationDocSupport } from "../apps/api/src/domain/generation/service.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
+import { applyDocWithGeneration } from "../apps/api/src/application/generation/doc-delivery.ts";
+import type { GenerationDocSupport } from "../apps/api/src/application/generation/service.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createGenerationLiveApp } from "../apps/api/src/routes/generation-live.ts";
 import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
-import { createTab } from "../apps/api/src/domain/documents/service.ts";
-import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { createTab } from "../apps/api/src/application/documents/service.ts";
+import type { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import type { createAuth } from "../apps/api/src/auth.ts";
 import type { HtmlPdfPrinter } from "../apps/api/src/adapters/print/client.ts";
 import { canonicalDocBytes, validateDocState, type DocBlockNode } from "@artiflow/domain/doc";

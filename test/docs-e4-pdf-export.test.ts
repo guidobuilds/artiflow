@@ -10,8 +10,8 @@ import { resolveChromiumTarget } from "../apps/api/src/adapters/print/chromium.t
 import { createDocumentExportApp } from "../apps/api/src/routes/export.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
-import type { DocumentStore } from "../apps/api/src/domain/documents/service.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import type { DocumentStore } from "../apps/api/src/application/documents/service.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { inspectPdf } from "./helpers/pdf-inspect.ts";
 

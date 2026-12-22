@@ -18,15 +18,15 @@ import {
   createDocReadPort,
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
 import type {
   DocCommitInput,
   DocCommitOutcome,
   DocPersistenceStore,
   DocRequestRecord,
   DocStoredDraft,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
-import type { TabRecord } from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
+import type { TabRecord } from "../apps/api/src/application/documents/service.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 

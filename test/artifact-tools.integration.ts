@@ -15,18 +15,18 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { ARTIFACT_VIEWER_RESOURCE_URI, createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
-import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
-import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
+import { markArtifactDeleted } from "../apps/api/src/application/commits.ts";
+import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
 import {
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { drizzleDocGenerationCreate } from "../apps/api/src/adapters/postgres/generation-service.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import {
   MAX_CHUNK_BYTES,

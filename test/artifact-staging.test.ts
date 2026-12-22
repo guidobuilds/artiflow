@@ -18,7 +18,7 @@ import {
   putChunk,
   type StagingFailure,
   type StagingResult,
-} from "../apps/api/src/domain/staging.ts";
+} from "../apps/api/src/application/staging.ts";
 import {
   MAX_ARTIFACT_BYTES,
   MAX_CHUNK_BYTES,

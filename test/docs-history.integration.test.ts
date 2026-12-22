@@ -17,8 +17,8 @@ import {
   persistDocDocumentBatch,
   updateDocProtectedNodes,
   type DocActor,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
-import { createDocHistoryHandlers } from "../apps/api/src/domain/documents/doc-history.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
+import { createDocHistoryHandlers } from "../apps/api/src/application/documents/doc-history.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { stageHistoryMigrations, removeStagedHistoryMigrations } from "./helpers/docs-history-migrations.ts";
 

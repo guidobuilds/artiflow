@@ -8,14 +8,14 @@ import { writeDocYState, type DocYState } from "@artiflow/domain/doc-sync";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import {
   onOperationsApplied,
   openDraft,
   type DocumentStore,
   type OpenedDraftDoc,
-} from "../domain/documents/service.ts";
-import type { DocPersistenceStore } from "../domain/documents/doc-persistence.ts";
+} from "../application/documents/service.ts";
+import type { DocPersistenceStore } from "../application/documents/doc-persistence.ts";
 import {
   createDocSyncAuthority,
   type DocSyncAuthority,

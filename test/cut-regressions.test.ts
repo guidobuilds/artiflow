@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { generationStartInputSchema } from "@artiflow/mcp-server/generation-tools";
-import { startGeneration } from "../apps/api/src/domain/generation/service.ts";
+import { startGeneration } from "../apps/api/src/application/generation/service.ts";
 import { createDocWorld } from "./helpers/doc-world.ts";
 
 const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -73,8 +73,8 @@ test("the editor rejects unsupported artifact types with a generic error and kee
 });
 
 test("obsolete kinds stay out of HTML rendering and cannot be overwritten through commit paths", async () => {
-  const { writeArtifact } = await import("../apps/api/src/domain/commit-flow.ts");
-  const { setRevisionCas } = await import("../apps/api/src/domain/commits.ts");
+  const { writeArtifact } = await import("../apps/api/src/application/commit-flow.ts");
+  const { setRevisionCas } = await import("../apps/api/src/application/commits.ts");
   const { wireNameFor } = await import("@artiflow/domain/kinds");
   assert.equal(wireNameFor("markdown"), "unknown");
   assert.equal(wireNameFor("pptx"), "unknown");

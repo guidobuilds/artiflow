@@ -24,8 +24,8 @@ import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import {
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
-import { createDocSuggestionHandlers } from "../apps/api/src/domain/documents/doc-suggestions.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { createDocSuggestionHandlers } from "../apps/api/src/application/documents/doc-suggestions.ts";
 import {
   commentNotificationDrafts,
   createDocGenerationNotifier,
@@ -36,7 +36,7 @@ import {
   recordDocNotifications,
   shareNotificationDrafts,
   suggestionDecidedDrafts,
-} from "../apps/api/src/domain/notifications/notifications.ts";
+} from "../apps/api/src/application/notifications/notifications.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createNotificationsApp } from "../apps/api/src/routes/notifications.ts";

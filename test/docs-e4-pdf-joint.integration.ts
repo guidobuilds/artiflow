@@ -23,8 +23,8 @@ import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/document
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createPrintClient } from "../apps/api/src/adapters/print/client.ts";
 import { createRooms, type Rooms } from "../apps/api/src/collab/rooms.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
-import { persistDocDocumentBatch } from "../apps/api/src/domain/documents/doc-persistence.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/documents/doc-tool-transport.ts";
+import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
 import { publicResource } from "../apps/api/src/oauth.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";

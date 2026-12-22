@@ -62,21 +62,21 @@ tool layer.
 ## apps/api
 
 `apps/api` is the HTTP and MCP server. Its responsibility is to authenticate a request, check access,
-run one domain operation and return a response or a rendered viewer page. It owns PostgreSQL access,
+run one application operation and return a response or a rendered viewer page. It owns PostgreSQL access,
 object storage access, the Better Auth routes and the OAuth provider.
 
-| Part                | Path                                            | Responsibility                                                                                                                                        |
-| ------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application         | `apps/api/src/app.ts`                           | Creates the Hono app with `createApiApp`, mounts every route, the MCP endpoint and the `/api/v1` bridge.                                              |
-| Routes              | `apps/api/src/routes/`                          | One Hono app per surface: library, editing, scene, comments, suggestions, tabs, assets, sharing, export, admin, health, version and the `v1/` routes. |
-| Authentication      | `apps/api/src/auth.ts`, `apps/api/src/oauth.ts` | Better Auth setup (`createAuth`, `createAuthApp`) and the OAuth resource/scope configuration (`oauthPlugins`, `API_RESOURCE_SCOPES`).                 |
-| Domain              | `apps/api/src/domain/`                          | Commit and CAS operations, document drafts and operations, scene use case, staging, deletion, garbage collection and revision lookup.                 |
-| PostgreSQL adapters | `apps/api/src/adapters/postgres/`               | `createDatabase`, `drizzleDocumentStore`, access predicates, comment and revision queries, artifact caps and scene/artboard sources.                  |
-| Storage adapters    | `apps/api/src/adapters/storage/`                | The `StorageDriver` port, `LocalDriver`, `S3Driver` and `createStorageBackend`.                                                                       |
-| Artifact store      | `apps/api/src/domain/storage/artifact-store.ts` | `ArtifactStore`: object keys, hashes and limits for stored bytes, on top of a `StorageDriver`.                                                        |
-| Collaboration       | `apps/api/src/collab/`                          | The Yjs socket, the rooms that serialize writers of a Doc, and the messages that tell open readers about a change.                                    |
-| MCP                 | `apps/api/src/mcp/`                             | `createMcpApp` in `mount.ts`, `createArtifactTools` in `artifact-tools.ts`, and `createMcpBackend` in `backend.ts`.                                   |
-| Viewer              | `apps/api/src/viewer/`                          | `prepareViewer`, `artifactView`, the HTML wrapper, `htmlView`, `markdownView`, `sceneView` and the scene renderer.                                    |
+| Part                | Path                                                 | Responsibility                                                                                                                                                                             |
+| ------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Application         | `apps/api/src/app.ts`                                | Creates the Hono app with `createApiApp`, mounts every route, the MCP endpoint and the `/api/v1` bridge.                                                                                   |
+| Routes              | `apps/api/src/routes/`                               | One Hono app per surface: library, editing, scene, comments, suggestions, tabs, assets, sharing, export, admin, health, version and the `v1/` routes.                                      |
+| Authentication      | `apps/api/src/auth.ts`, `apps/api/src/oauth.ts`      | Better Auth setup (`createAuth`, `createAuthApp`) and the OAuth resource/scope configuration (`oauthPlugins`, `API_RESOURCE_SCOPES`).                                                      |
+| Use cases           | `apps/api/src/application/`                          | The server's operations on `@artiflow/domain` rules: commit and CAS operations, document drafts and operations, scene use case, staging, deletion, garbage collection and revision lookup. |
+| PostgreSQL adapters | `apps/api/src/adapters/postgres/`                    | `createDatabase`, `drizzleDocumentStore`, access predicates, comment and revision queries, artifact caps and scene/artboard sources.                                                       |
+| Storage adapters    | `apps/api/src/adapters/storage/`                     | The `StorageDriver` port, `LocalDriver`, `S3Driver` and `createStorageBackend`.                                                                                                            |
+| Artifact store      | `apps/api/src/application/storage/artifact-store.ts` | `ArtifactStore`: object keys, hashes and limits for stored bytes, on top of a `StorageDriver`.                                                                                             |
+| Collaboration       | `apps/api/src/collab/`                               | The Yjs socket, the rooms that serialize writers of a Doc, and the messages that tell open readers about a change.                                                                         |
+| MCP                 | `apps/api/src/mcp/`                                  | `createMcpApp` in `mount.ts`, `createArtifactTools` in `artifact-tools.ts`, and `createMcpBackend` in `backend.ts`.                                                                        |
+| Viewer              | `apps/api/src/viewer/`                               | `prepareViewer`, `artifactView`, the HTML wrapper, `htmlView`, `markdownView`, `sceneView` and the scene renderer.                                                                         |
 
 The boundary example is `apps/api/src/mcp/backend.ts`: `createMcpBackend` implements the
 `McpBackend` interface from `@artiflow/mcp-server/ports` and supplies PostgreSQL and storage from the
@@ -217,7 +217,7 @@ Put a new file in the folder of the concept it belongs to, not next to the file 
 - **Dashboard:** the folder of its surface, such as `apps/dashboard/src/canvas/`,
   `apps/dashboard/src/document/` or `apps/dashboard/src/view/`. Do not add files to the root of
   `apps/dashboard/src/`.
-- **API:** HTTP translation in `apps/api/src/routes/`, the operation in `apps/api/src/domain/`, and
+- **API:** HTTP translation in `apps/api/src/routes/`, the operation in `apps/api/src/application/`, and
   queries or drivers in `apps/api/src/adapters/`.
 - **Domain:** when `packages/domain/src/` has a folder for the concept, use it.
 

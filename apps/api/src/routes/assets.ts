@@ -14,7 +14,7 @@ import {
   assets,
   generationSessions,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { fetchRemoteRaster, safeImageImportUrl } from "./asset-import.ts";
 import { isUuid, jsonError, sessionUserId } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
@@ -184,7 +184,7 @@ const publicGenerationDigests = (row: GenerationShareableRow, artifactId: string
 export async function collectPublicAssetDigests(input: {
   db: AppDb;
   store: ArtifactStore;
-  documents: Pick<import("../domain/documents/service.ts").DocumentStore, "readDraft" | "readTabs">;
+  documents: Pick<import("../application/documents/service.ts").DocumentStore, "readDraft" | "readTabs">;
   link: NormalizedLink;
   artifactId: string;
 }): Promise<Set<string>> {

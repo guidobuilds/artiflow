@@ -33,7 +33,7 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 import { RULE_BLOCK_TEXT, jsonPayloadOf, textBlocksOf } from "./mcp-reply.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");

@@ -9,11 +9,11 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
-import type { ScenePorts } from "../apps/api/src/domain/scene/use-case.ts";
+} from "../apps/api/src/application/documents/service.ts";
+import type { ScenePorts } from "../apps/api/src/application/scene/use-case.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 
 export const NOW = new Date("2026-11-21T12:00:00.000Z");
 export const DASHBOARD_ORIGIN = "http://127.0.0.1:5173";

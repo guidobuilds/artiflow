@@ -5,7 +5,7 @@ import { artifactPermissions } from "@artiflow/domain/comment-permissions";
 import { rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type SceneV2 } from "@artiflow/domain/scene";
 
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { canEdit, maxBytes } from "./editing.ts";
 
 export const requireScene = (c: Context, row: { kind: string }): Response | null =>

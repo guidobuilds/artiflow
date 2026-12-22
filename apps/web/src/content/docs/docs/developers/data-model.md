@@ -30,7 +30,7 @@ that matter to a contributor are:
 | `deletedAt`              | The soft-delete marker. Reads exclude a row whose value is not `null`.                                                            |
 | `createdAt`, `updatedAt` | Timestamps used by the library ordering.                                                                                          |
 
-`apps/api/src/domain/commits.ts` owns the writes. `createArtifactWithRevision` inserts the artifact and
+`apps/api/src/application/commits.ts` owns the writes. `createArtifactWithRevision` inserts the artifact and
 its first revision in one transaction. `setRevisionCas` compares `currentRevisionId` before it inserts
 the next revision, so two writers cannot both replace the same head.
 
@@ -54,7 +54,7 @@ and restoring an old version inserts the old bytes as a new row.
 | `createdAt`        | When the revision was inserted.                                                |
 
 A unique index on `(artifactId, tabId, revision)` keeps one row per number. `revisionHistory` in
-`apps/api/src/domain/revisions.ts` reads the newest rows for one tab and caps the list at
+`apps/api/src/application/revisions.ts` reads the newest rows for one tab and caps the list at
 `REVISION_HISTORY_LIMIT` (200).
 
 ## IDs, keys and digests
@@ -65,7 +65,7 @@ The identifiers are not interchangeable:
 | -------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | Artifact ID          | UUID                     | `randomUUID()` in `writeArtifact` / `createArtifactWithRevision`, or an ID the caller supplies with `artifactId`. |
 | Revision ID          | UUID                     | Generated when a revision row is inserted.                                                                        |
-| Revision storage key | `artifacts/<uuid>`       | `newRevisionStorageKey()` in `apps/api/src/domain/storage/artifact-store.ts`.                                     |
+| Revision storage key | `artifacts/<uuid>`       | `newRevisionStorageKey()` in `apps/api/src/application/storage/artifact-store.ts`.                                |
 | Asset storage key    | `assets/<sha256>`        | `assetStorageKey()` in the same file.                                                                             |
 | Staging key          | `staging/<sha256>`       | `stagingStorageKey()` in the same file.                                                                           |
 | Content digest       | Lowercase hex SHA-256    | Recomputed by `digestOf` before every revision write.                                                             |
@@ -83,7 +83,7 @@ revision. None of them rewrites an earlier row.
 - The version button in the top bar and the **Version history** list count the same per-tab revision
   numbers.
 - Restoring a revision appends its content as a new revision. `restoreDocument` in
-  `apps/api/src/domain/documents/service.ts` is the implementation; the restore route is
+  `apps/api/src/application/documents/service.ts` is the implementation; the restore route is
   `POST /api/artifacts/:id/revisions/:revisionId/restore`.
 - A public link shows the current revision unless the link has `pinnedRevisionId` set. A pinned link
   serves that revision, stops following new revisions, and hides comments.

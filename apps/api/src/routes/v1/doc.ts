@@ -20,9 +20,9 @@ import { drizzleDocumentStore } from "../../adapters/postgres/documents-store.ts
 import { postgresDocStore } from "../../adapters/postgres/doc-store.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
-import { createDocReadPort } from "../../domain/documents/doc-tool-transport.ts";
+import { createDocReadPort } from "../../application/documents/doc-tool-transport.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = {
   database: Database;

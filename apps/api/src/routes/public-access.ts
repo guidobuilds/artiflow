@@ -10,13 +10,13 @@ import {
   type VersionedDocumentContent,
 } from "@artiflow/domain/doc-readers";
 import { canonicalDocBytes, validateDocState, type DocBlockNode, type DocState } from "@artiflow/domain/doc";
-import { projectDocShareable } from "../domain/generation/doc.ts";
-import type { GenerationReservation } from "../domain/generation/model.ts";
+import { projectDocShareable } from "../application/generation/doc.ts";
+import type { GenerationReservation } from "../application/generation/model.ts";
 import {
   docProvenanceRootsOf,
   normalizeDocProvenance,
   type DocProvenance,
-} from "../domain/documents/doc-provenance.ts";
+} from "../application/documents/doc-provenance.ts";
 import { rendersDoc } from "@artiflow/domain/kinds";
 import { readScene, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
@@ -31,8 +31,8 @@ import {
 } from "../adapters/postgres/db/artifact-schema.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
-import { MAIN_TAB_ID, isTabId, type DocumentStore, type TabRecord } from "../domain/documents/service.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import { MAIN_TAB_ID, isTabId, type DocumentStore, type TabRecord } from "../application/documents/service.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 
 const TOKEN_BYTES = 32;
 export const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;

@@ -7,15 +7,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
 
-import { commitUpload, writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
-import { getCurrentState } from "../apps/api/src/domain/commits.ts";
-import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
+import { commitUpload, writeArtifact } from "../apps/api/src/application/commit-flow.ts";
+import { getCurrentState } from "../apps/api/src/application/commits.ts";
+import { createUpload, putChunk } from "../apps/api/src/application/staging.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import {
   ARTIFACT_KEY_PREFIX,
   ArtifactStore,
   isRevisionStorageKey,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import type { StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";

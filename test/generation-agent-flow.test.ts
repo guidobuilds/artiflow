@@ -22,8 +22,11 @@ import { executeArtifactTool } from "@artiflow/plugin-core/tools";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { openDraft } from "../apps/api/src/domain/documents/service.ts";
-import { deliverGenerationScene, type GenerationDeliveryFailure } from "../apps/api/src/domain/generation/delivery.ts";
+import { openDraft } from "../apps/api/src/application/documents/service.ts";
+import {
+  deliverGenerationScene,
+  type GenerationDeliveryFailure,
+} from "../apps/api/src/application/generation/delivery.ts";
 import {
   generationSessionView,
   readGeneration,
@@ -31,7 +34,7 @@ import {
   updateGeneration,
   type GenerationPorts,
   type GenerationSessionView,
-} from "../apps/api/src/domain/generation/service.ts";
+} from "../apps/api/src/application/generation/service.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
 import { NOW, OWNER, createWorld, type World } from "./generation-fakes.ts";
 

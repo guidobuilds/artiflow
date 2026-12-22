@@ -11,7 +11,7 @@ import {
   ARTIFACT_KEY_PREFIX,
   ASSET_KEY_PREFIX,
   STAGING_KEY_PREFIX,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");

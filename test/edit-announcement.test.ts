@@ -9,17 +9,17 @@ import { sceneBytes, validateSceneV2, type Scene } from "@artiflow/domain/scene"
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { announcementVisibleTo } from "../apps/api/src/routes/generation-live.ts";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
-import { openDraft } from "../apps/api/src/domain/documents/service.ts";
+import { openDraft } from "../apps/api/src/application/documents/service.ts";
 import {
   announceArtifactEdit,
   clearEditAnnouncement,
   EDIT_UNANNOUNCED_NOTICE,
   readActiveEditAnnouncement,
-} from "../apps/api/src/domain/generation/announcement.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import { EDIT_ANNOUNCEMENT_TTL_MS } from "../apps/api/src/domain/generation/model.ts";
-import { startGeneration } from "../apps/api/src/domain/generation/service.ts";
-import { createSceneUseCase } from "../apps/api/src/domain/scene/use-case.ts";
+} from "../apps/api/src/application/generation/announcement.ts";
+import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
+import { EDIT_ANNOUNCEMENT_TTL_MS } from "../apps/api/src/application/generation/model.ts";
+import { startGeneration } from "../apps/api/src/application/generation/service.ts";
+import { createSceneUseCase } from "../apps/api/src/application/scene/use-case.ts";
 import { createWorld, MemoryAnnouncementStore, NOW, OWNER, OTHER } from "./generation-fakes.ts";
 import { createGenerationWorld, scenePortsOf, seedSceneOf } from "./generation-harness.ts";
 

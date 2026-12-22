@@ -8,7 +8,7 @@ import { revisionBytesOf } from "../../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../../adapters/postgres/scene-use-case.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = { database: Database; store: ArtifactStore; publicOrigin?: string };
 

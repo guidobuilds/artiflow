@@ -12,7 +12,7 @@ import {
   artifacts,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createEditingApp, type EditingOptions } from "../apps/api/src/routes/editing.ts";
 import { withDocumentPolicy } from "../apps/api/src/viewer/artifact.ts";

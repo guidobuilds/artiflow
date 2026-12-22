@@ -9,13 +9,13 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
 
 import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
-import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/documents/doc-tool-transport.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createRooms } from "../apps/api/src/collab/rooms.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { createApiApp } from "../apps/api/src/app.ts";
 import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";

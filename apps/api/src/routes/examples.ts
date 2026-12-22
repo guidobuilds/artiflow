@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 
 import type { createAuth } from "../auth.ts";
-import { writeArtifact } from "../domain/commit-flow.ts";
+import { writeArtifact } from "../application/commit-flow.ts";
 import { cookieMutationGuard, jsonError, sessionUserId } from "../http/index.ts";
 import { exampleBytes, examplePlan, isExampleId, type ExampleId, type ExampleSource } from "@artiflow/domain/examples";
 import type { ArtifactKind } from "@artiflow/domain/kinds";

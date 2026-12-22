@@ -7,15 +7,15 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 
 import type { Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import {
   type ArtifactDocumentState,
   type DocumentStore,
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
-import { createSceneUseCase, type ScenePorts, type SceneRevision } from "../apps/api/src/domain/scene/use-case.ts";
+} from "../apps/api/src/application/documents/service.ts";
+import { createSceneUseCase, type ScenePorts, type SceneRevision } from "../apps/api/src/application/scene/use-case.ts";
 import { v2Scene } from "./scene-fixtures.ts";
 
 const NOW = new Date("2026-11-21T12:00:00.000Z");

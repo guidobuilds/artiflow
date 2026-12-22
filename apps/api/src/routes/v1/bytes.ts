@@ -9,7 +9,7 @@ import { isUuid } from "../../http/index.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { v1ArtifactBytesResponseSchema, type V1ArtifactBytesResponse } from "@artiflow/contracts/artifacts";
 import { wireNameFor } from "@artiflow/domain/kinds";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = { database: Database; store: ArtifactStore };
 

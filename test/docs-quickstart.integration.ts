@@ -16,7 +16,7 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { ok, type StorageDriver } from "../apps/api/src/adapters/storage/driver.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { loadConfig, type AppConfig, type S3StorageConfig } from "../apps/api/src/config.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";

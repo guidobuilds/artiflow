@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { createAuth } from "../auth.ts";
-import { listDocNotifications, markDocNotificationsRead } from "../domain/notifications/notifications.ts";
+import { listDocNotifications, markDocNotificationsRead } from "../application/notifications/notifications.ts";
 import { cookieMutationGuard, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 

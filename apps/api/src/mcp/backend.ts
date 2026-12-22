@@ -35,11 +35,11 @@ import {
   setCommentResolved,
 } from "../adapters/postgres/comments-repo.ts";
 import { artifacts } from "../adapters/postgres/db/artifact-schema.ts";
-import { commitUpload, writeArtifact } from "../domain/commit-flow.ts";
-import { revisionRow } from "../domain/revisions.ts";
-import { createDocArtifact, initialDocStateForTitle } from "../domain/documents/doc-create.ts";
+import { commitUpload, writeArtifact } from "../application/commit-flow.ts";
+import { revisionRow } from "../application/revisions.ts";
+import { createDocArtifact, initialDocStateForTitle } from "../application/documents/doc-create.ts";
 import { importDocument } from "@artiflow/domain/document-import";
-import { getCurrentState, renameArtifact, setRevisionCas } from "../domain/commits.ts";
+import { getCurrentState, renameArtifact, setRevisionCas } from "../application/commits.ts";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
   createTab,
@@ -50,15 +50,15 @@ import {
   renameTab,
   reorderTabs,
   type TabRecord,
-} from "../domain/documents/service.ts";
-import { addDocCommentAnchor, docDraftStateOf } from "../domain/comments/doc-comment-support.ts";
-import { publishDocDrafts } from "../domain/documents/doc-publish.ts";
+} from "../application/documents/service.ts";
+import { addDocCommentAnchor, docDraftStateOf } from "../application/comments/doc-comment-support.ts";
+import { publishDocDrafts } from "../application/documents/doc-publish.ts";
 import { renderDocMarkdown } from "@artiflow/domain/doc-export";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { readRevisionBytes as decodeDocRevisionBytes } from "@artiflow/domain/doc-readers";
 import { postgresDocStore } from "../adapters/postgres/doc-store.ts";
-import { createDocReadPort } from "../domain/documents/doc-tool-transport.ts";
-import { createUpload, getUpload, listChunks, putChunk } from "../domain/staging.ts";
+import { createDocReadPort } from "../application/documents/doc-tool-transport.ts";
+import { createUpload, getUpload, listChunks, putChunk } from "../application/staging.ts";
 import {
   generationSessionView,
   type GenerationDocSupport,
@@ -67,7 +67,7 @@ import {
   startGeneration,
   updateGeneration,
   type GenerationPorts,
-} from "../domain/generation/service.ts";
+} from "../application/generation/service.ts";
 import { drizzleGenerationStore } from "../adapters/postgres/generation-store.ts";
 import { drizzleGenerationArtifacts } from "../adapters/postgres/generation-service.ts";
 import { drizzleEditAnnouncementStore } from "../adapters/postgres/announcement-store.ts";
@@ -75,12 +75,12 @@ import {
   commentNotificationDrafts,
   createDocGenerationNotifier,
   recordDocNotifications,
-} from "../domain/notifications/notifications.ts";
-import { announceArtifactEdit, announcementViewOf } from "../domain/generation/announcement.ts";
+} from "../application/notifications/notifications.ts";
+import { announceArtifactEdit, announcementViewOf } from "../application/generation/announcement.ts";
 import { artifactCapsOf } from "../adapters/postgres/artifact-caps.ts";
 import { revisionBytesOf } from "../adapters/postgres/revision-bytes.ts";
 import { sceneUseCaseOf } from "../adapters/postgres/scene-use-case.ts";
-import { type ArtifactStore } from "../domain/storage/artifact-store.ts";
+import { type ArtifactStore } from "../application/storage/artifact-store.ts";
 import type { AppDb, AppTx, Database } from "../adapters/postgres/db/client.ts";
 
 export function createMcpBackend(
@@ -687,7 +687,7 @@ export function createMcpBackend(
       return { ok: true, value: announcementViewOf(announced.value) };
     },
     listNotifications: async (input) => {
-      const { listDocNotifications } = await import("../domain/notifications/notifications.ts");
+      const { listDocNotifications } = await import("../application/notifications/notifications.ts");
       return listDocNotifications(db, input.userId, input.limit === undefined ? {} : { limit: input.limit });
     },
     sceneApply: (input) => scene.sceneApply(input),

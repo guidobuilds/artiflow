@@ -12,8 +12,15 @@ import {
   parseGenerationLiveSnapshot,
   type GenerationLiveSnapshot,
 } from "../apps/dashboard/src/generation-live.ts";
-import { buildGenerationLiveSnapshot, readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import { readGeneration, updateGeneration, type GenerationPorts } from "../apps/api/src/domain/generation/service.ts";
+import {
+  buildGenerationLiveSnapshot,
+  readGenerationLiveSnapshot,
+} from "../apps/api/src/application/generation/live.ts";
+import {
+  readGeneration,
+  updateGeneration,
+  type GenerationPorts,
+} from "../apps/api/src/application/generation/service.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
 import { NOW, OWNER, createWorld } from "./generation-fakes.ts";
 

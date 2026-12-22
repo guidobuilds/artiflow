@@ -26,7 +26,7 @@ dashboard -- /api/* with a session --+--> Hono app (apps/api/src/app.ts)
 HTTP client -- /api/v1 with a token -+             |
                                                    |-- auth.ts, oauth.ts
                                                    |-- routes/*.ts
-                                                   |        `--> domain/*.ts
+                                                   |        `--> application/*.ts
                                                    |-- mcp/mount.ts
                                                    |        `--> packages/mcp-server
                                                    `-- adapters/postgres, adapters/storage
@@ -42,7 +42,7 @@ rewrites `/api/v1/...` to the internal `/api/...` path, verifies the bearer toke
 `apps/api/src/routes/v1/scopes.ts`, and forwards the request with an internal principal header. From
 there the v1 routes and the MCP tools call the same operations. The dashboard's canvas save is the
 exception: `apps/api/src/routes/scene.ts` compares the whole scene with the draft first, and joins the
-others at `applyOperations` in `apps/api/src/domain/documents/service.ts`.
+others at `applyOperations` in `apps/api/src/application/documents/service.ts`.
 
 ## Follow one write: artifact_write
 
@@ -60,15 +60,15 @@ Design or a Deck, with the kind changing which validation and viewer run. Docs d
    and the public viewer URL.
 3. **The tool calls a port.** `createArtifactTools` receives an `McpBackend`. In the API,
    `createMcpBackend` in `apps/api/src/mcp/backend.ts` implements that port and maps `writeArtifact`
-   to `apps/api/src/domain/commit-flow.ts`.
-4. **The domain validates.** `writeArtifact` in `apps/api/src/domain/commit-flow.ts` rejects an unknown
+   to `apps/api/src/application/commit-flow.ts`.
+4. **The application layer validates.** `writeArtifact` in `apps/api/src/application/commit-flow.ts` rejects an unknown
    kind, an empty payload and a payload over `MAX_ARTIFACT_BYTES` (16 MiB). A Design or Deck scene must parse with `readScene`, which runs before anything is stored.
 5. **The bytes reach the store first.** The commit flow makes a key with `newRevisionStorageKey` and the
    SHA-256 of the bytes. `ArtifactStore.putRevisionAtKey` in
-   `apps/api/src/domain/storage/artifact-store.ts` checks both and calls the storage driver's `put`. Revision objects use `artifacts/<uuid>` keys and
+   `apps/api/src/application/storage/artifact-store.ts` checks both and calls the storage driver's `put`. Revision objects use `artifacts/<uuid>` keys and
    the driver receives `text/html; charset=utf-8` as the content type for every revision.
 6. **The rows commit in one transaction.** `persistRevision` calls `createArtifactWithRevision` in
-   `apps/api/src/domain/commits.ts`. The transaction inserts the `artifacts` row and the
+   `apps/api/src/application/commits.ts`. The transaction inserts the `artifacts` row and the
    `artifactRevisions` row, then sets `currentRevisionId` and `observedSizeBytes` on the artifact. A
    later write with `expectedRevisionId` uses `setRevisionCas`, which refuses to overwrite a newer head.
 7. **The reply names the artifact.** The tool returns `artifactId`, `revisionId`, `revisionNumber`,
@@ -94,7 +94,7 @@ To run the code on your machine, start with [Set up your environment](/docs/deve
 ## What the path guarantees
 
 - **The object exists before the row.** A failed row insert leaves an object no revision points at;
-  `startRevisionGcLoop` in `apps/api/src/domain/gc.ts` removes unreferenced revision objects after a
+  `startRevisionGcLoop` in `apps/api/src/application/gc.ts` removes unreferenced revision objects after a
   grace period.
 - **A revision is immutable.** `artifactRevisions` has no update path. A restore appends a new row with
   the old bytes.

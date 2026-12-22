@@ -10,13 +10,13 @@ import {
   artifactShares,
   MAX_ARTIFACT_BYTES,
 } from "../adapters/postgres/db/artifact-schema.ts";
-import { revisionRow, type RevisionRow } from "../domain/revisions.ts";
+import { revisionRow, type RevisionRow } from "../application/revisions.ts";
 import { user } from "../adapters/postgres/db/schema.ts";
-import { deleteArtifact, type DeletionWiring } from "../domain/deletion.ts";
-import { renameArtifact } from "../domain/commits.ts";
+import { deleteArtifact, type DeletionWiring } from "../application/deletion.ts";
+import { renameArtifact } from "../application/commits.ts";
 import { readableArtifactPredicate } from "../adapters/postgres/artifact-access.ts";
 import { sceneAssetDigests } from "../adapters/postgres/asset-store.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import type { McpBearerVerifier } from "../http/bearer.ts";
 import {
   artifactAccessSchema,

@@ -22,7 +22,7 @@ import {
   assetStorageKey,
   newRevisionStorageKey,
   type ArtifactStore,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
 import { hashLinkToken } from "../apps/api/src/routes/sharing.ts";

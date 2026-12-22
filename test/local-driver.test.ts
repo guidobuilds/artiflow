@@ -9,7 +9,7 @@ import {
   ARTIFACT_KEY_PREFIX,
   ArtifactStore,
   newRevisionStorageKey,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { LocalDriver, nodeLocalIo, type LocalDriverIo } from "../apps/api/src/adapters/storage/local-driver.ts";
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");

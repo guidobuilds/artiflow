@@ -9,9 +9,9 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Hono } from "hono";
 import { escapeIdentifier, Pool } from "pg";
 
-import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
+import { markArtifactDeleted } from "../apps/api/src/application/commits.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore, newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";

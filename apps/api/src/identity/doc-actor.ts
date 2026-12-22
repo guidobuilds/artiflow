@@ -8,7 +8,7 @@ import {
   type DocPermissionSurface,
 } from "@artiflow/domain/doc-permissions";
 
-import type { DocActor } from "../domain/documents/doc-persistence.ts";
+import type { DocActor } from "../application/documents/doc-persistence.ts";
 
 export const DOC_CHANNELS = ["web", "mcp", "plugin", "api"] as const;
 export type DocChannel = (typeof DOC_CHANNELS)[number];

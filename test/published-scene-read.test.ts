@@ -13,9 +13,9 @@ import {
   artifacts,
 } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
-import type { DocumentStore } from "../apps/api/src/domain/documents/service.ts";
+import type { DocumentStore } from "../apps/api/src/application/documents/service.ts";
 import type { McpClaims } from "../apps/api/src/mcp/mount.ts";
 import { createSceneApp, type SceneOptions } from "../apps/api/src/routes/scene.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";

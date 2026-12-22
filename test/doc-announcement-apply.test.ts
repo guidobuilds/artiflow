@@ -8,7 +8,7 @@ import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
 import {
   createDocWriteTransport,
   wrapDocPersistenceMetadata,
-} from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+} from "../apps/api/src/application/documents/doc-tool-transport.ts";
 import {
   persistDocDocumentBatch,
   type DocCommitInput,
@@ -16,17 +16,20 @@ import {
   type DocPersistenceStore,
   type DocRequestRecord,
   type DocStoredDraft,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
-import type { DocumentStore, TabRecord } from "../apps/api/src/domain/documents/service.ts";
-import { announceArtifactEdit, readActiveEditAnnouncement } from "../apps/api/src/domain/generation/announcement.ts";
-import { applyDocWithGeneration } from "../apps/api/src/domain/generation/doc-delivery.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
+import type { DocumentStore, TabRecord } from "../apps/api/src/application/documents/service.ts";
+import {
+  announceArtifactEdit,
+  readActiveEditAnnouncement,
+} from "../apps/api/src/application/generation/announcement.ts";
+import { applyDocWithGeneration } from "../apps/api/src/application/generation/doc-delivery.ts";
+import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
 import {
   startGeneration,
   updateGeneration,
   type GenerationDocSupport,
-} from "../apps/api/src/domain/generation/service.ts";
-import type { EditAnnouncementStore } from "../apps/api/src/domain/generation/store.ts";
+} from "../apps/api/src/application/generation/service.ts";
+import type { EditAnnouncementStore } from "../apps/api/src/application/generation/store.ts";
 import { MemoryAnnouncementStore, MemoryGenerationStore, NOW, OWNER } from "./generation-fakes.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
