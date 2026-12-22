@@ -292,7 +292,6 @@ const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {
     "apps/api/src/routes/generation-live.ts -> sql",
     "apps/api/src/routes/generation-reader-scene.ts -> sql",
     "apps/api/src/routes/library.ts -> sql",
-    "apps/api/src/routes/sharing.ts -> sql",
   ],
 };
 

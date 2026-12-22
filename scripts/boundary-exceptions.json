@@ -21,10 +21,6 @@
     {
       "file": "apps/api/src/routes/library.ts",
       "imports": "sql"
-    },
-    {
-      "file": "apps/api/src/routes/sharing.ts",
-      "imports": "sql"
     }
   ]
 }
