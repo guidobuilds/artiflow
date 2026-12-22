@@ -24,18 +24,17 @@ import { appliedArtboardOverridesOf, SCENE_HTML_DIGEST_PATTERN } from "@artiflow
 import { sceneArtboardDigest, sceneArtboardOf } from "@artiflow/domain/scene-artboard";
 import type { PublishedSceneResponse, SceneDraftResponse, SavedScene } from "@artiflow/contracts/scene";
 import type { PublishState } from "@artiflow/contracts/document";
+import { documentFor, type DocRow } from "../adapters/postgres/document-access.ts";
 import {
   docGateFor,
-  documentFor,
   editingSession,
   maxBytes,
   requireCurrent,
   requireEditor,
   serveReadable as serveArtifactRead,
   type DocGate,
-  type DocRow,
-  type EditingOptions,
-} from "./editing.ts";
+} from "../http/document-gate.ts";
+import type { EditingOptions } from "./editing.ts";
 import { publishedAccessOf, publishedSceneResponse, requireScene, type PublishedRevision } from "./published-scene.ts";
 import { readerLiveSceneOf } from "./generation-reader-scene.ts";
 import { postgresGenerationPorts } from "../adapters/postgres/generation-service.ts";

@@ -10,6 +10,9 @@ const DASHBOARD_ALIAS_ROOT = "apps/dashboard/src";
 const EXCEPTIONS_FILE = "scripts/boundary-exceptions.json";
 const ROUTES_DIR = "apps/api/src/routes";
 const ROUTES_COMPOSITION = "apps/api/src/app.ts";
+const TABLES_DIR = "apps/api/src/adapters/postgres/db";
+const CONSTANTS_ONLY = /^import\s*\{(?:\s*[A-Z][A-Z0-9_]*(?:\s+as\s+\w+)?\s*,?)+\s*\}/;
+const DATABASE_TYPES = /^import\s+type\b[^]*\/client\.[jt]s["']$/;
 
 const IMPORT_PATTERNS = [
   /\bimport(?:\s+|(?=[{*]))(?:type\s+)?(?:(?:[\w*{}\s,$]|\/\*[^]*?\*\/|\/\/[^\n]*\n)*?\bfrom\s*)?["']([^"'\n]+)["']/g,
@@ -130,6 +133,13 @@ function routesAsLibrary(file, target) {
   return !within(file, ROUTES_DIR) && file !== ROUTES_COMPOSITION && !within(file, "test");
 }
 
+function sqlInRoute(file, specifier, target, statement) {
+  if (!within(file, ROUTES_DIR)) return false;
+  if (/^(?:drizzle-orm|pg)(?:\/|$)/.test(specifier)) return true;
+  if (target === null || !within(target, TABLES_DIR)) return false;
+  return !CONSTANTS_ONLY.test(statement) && !DATABASE_TYPES.test(statement);
+}
+
 const manifests = new Map();
 
 function manifestFor(file, root) {
@@ -199,6 +209,8 @@ for (const file of files) {
       const target = resolveImport(match[1], file, root);
       if (routesAsLibrary(file, target) && !excused(exceptions, "routes-as-library", file, target))
         reasons.push(`routes is not a library: only ${ROUTES_COMPOSITION} and other routes may import ${target}`);
+      if (sqlInRoute(file, match[1], target, match[0]) && !excused(exceptions, "sql-in-routes", file, "sql"))
+        reasons.push("routes hold no SQL: move the query to apps/api/src/adapters/postgres");
       const line = text.slice(0, match.index).split("\n").length;
       for (const reason of reasons) if (reason) violations.push(`${file}:${line}: import "${match[1]}" — ${reason}`);
     }

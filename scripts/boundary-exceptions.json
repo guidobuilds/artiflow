@@ -1,16 +1,46 @@
 {
   "routes-as-library": [
     {
-      "file": "apps/api/src/collab/socket.ts",
-      "imports": "apps/api/src/routes/editing.ts"
-    },
-    {
       "file": "apps/api/src/mcp/artifact-tools.ts",
       "imports": "apps/api/src/routes/assets.ts"
     },
     {
       "file": "scripts/generate-openapi.ts",
       "imports": "apps/api/src/routes/v1/openapi.ts"
+    }
+  ],
+  "sql-in-routes": [
+    {
+      "file": "apps/api/src/routes/admin.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/assets.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/generation-live.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/generation-reader-scene.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/library.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/public-access.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/sharing.ts",
+      "imports": "sql"
+    },
+    {
+      "file": "apps/api/src/routes/v1/bytes.ts",
+      "imports": "sql"
     }
   ]
 }

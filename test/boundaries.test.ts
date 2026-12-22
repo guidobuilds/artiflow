@@ -243,11 +243,44 @@ test("check-boundaries rejects an import its own package does not declare", asyn
   assert.match(output, /4 forbidden import\(s\)/);
 });
 
+test("check-boundaries rejects SQL in a route and allows the schema constants", async () => {
+  const { status, output } = await checkFixture({
+    "apps/api/src/adapters/postgres/db/artifact-schema.ts":
+      "export const artifacts = 1;\nexport const MAX_BYTES = 2;\n",
+    "apps/api/src/routes/operators.ts": 'import { eq } from "drizzle-orm";\n',
+    "apps/api/src/routes/driver.ts": 'import type { Pool } from "pg";\n',
+    "apps/api/src/routes/v1/table.ts":
+      'import { MAX_BYTES, artifacts } from "../../adapters/postgres/db/artifact-schema.ts";\n',
+    "apps/api/src/adapters/postgres/db/tables.ts": 'export { artifacts } from "./artifact-schema.ts";\n',
+    "apps/api/src/adapters/postgres/db/client.ts": "export type Database = object;\nexport const connect = 1;\n",
+    "apps/api/src/routes/reexported-table.ts": 'import { artifacts } from "../adapters/postgres/db/tables.ts";\n',
+    "apps/api/src/routes/connection.ts": 'import { connect } from "../adapters/postgres/db/client.ts";\n',
+    "apps/api/src/routes/constant.ts": 'import { MAX_BYTES } from "../adapters/postgres/db/artifact-schema.ts";\n',
+    "apps/api/src/routes/constants.ts":
+      'import {\n  MAX_BYTES,\n  MAX_BYTES as LIMIT,\n} from "../adapters/postgres/db/artifact-schema.ts";\n',
+    "apps/api/src/routes/database.ts": 'import type { Database } from "../adapters/postgres/db/client.ts";\n',
+    "apps/api/src/application/query.ts": 'import { eq } from "drizzle-orm";\n',
+  });
+  assert.equal(status, 1, output);
+  for (const file of ["operators", "driver", "v1/table", "reexported-table", "connection"])
+    assert.match(output, new RegExp(`routes/${file}\\.ts:1: .*routes hold no SQL`));
+  assert.match(output, /5 forbidden import\(s\)/);
+});
+
 const INITIAL_EXCEPTIONS: Record<string, readonly string[]> = {
   "routes-as-library": [
-    "apps/api/src/collab/socket.ts -> apps/api/src/routes/editing.ts",
     "apps/api/src/mcp/artifact-tools.ts -> apps/api/src/routes/assets.ts",
     "scripts/generate-openapi.ts -> apps/api/src/routes/v1/openapi.ts",
+  ],
+  "sql-in-routes": [
+    "apps/api/src/routes/admin.ts -> sql",
+    "apps/api/src/routes/assets.ts -> sql",
+    "apps/api/src/routes/generation-live.ts -> sql",
+    "apps/api/src/routes/generation-reader-scene.ts -> sql",
+    "apps/api/src/routes/library.ts -> sql",
+    "apps/api/src/routes/public-access.ts -> sql",
+    "apps/api/src/routes/sharing.ts -> sql",
+    "apps/api/src/routes/v1/bytes.ts -> sql",
   ],
 };
 

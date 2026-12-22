@@ -6,7 +6,8 @@ import { rendersScene } from "@artiflow/domain/kinds";
 import { readScene, type SceneV2 } from "@artiflow/domain/scene";
 
 import type { ArtifactStore } from "../application/storage/artifact-store.ts";
-import { canEdit, maxBytes } from "./editing.ts";
+import { canEdit } from "../application/access/document-access.ts";
+import { maxBytes } from "../http/document-gate.ts";
 
 export const requireScene = (c: Context, row: { kind: string }): Response | null =>
   rendersScene(row.kind) ? null : c.json({ error: "wrong_kind" }, 409);
