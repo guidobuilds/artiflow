@@ -489,9 +489,11 @@ async function mcp(flags, rest) {
   const scope = typeof flags.scope === "string" ? flags.scope : "artifacts:read artifacts:write";
   const token = typeof flags.token === "string" ? flags.token : await accessToken(scope, "mcp");
   const { api } = instances();
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-  const client = new Client({ name: "artiflow-verify-driver", version: "0.1.0" });
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
+  const client = new Client(
+    { name: "artiflow-verify-driver", version: "0.1.0" },
+    { versionNegotiation: { mode: "auto" } },
+  );
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${api}/mcp`), {
       requestInit: { headers: { authorization: `Bearer ${token}` } },
@@ -506,6 +508,20 @@ async function mcp(flags, rest) {
           .sort()
           .join("\n"),
       );
+      return;
+    }
+    if (rest[0] === "skills") {
+      const { SkillsClient } = await import("@modelcontextprotocol/client/ext/skills");
+      const skills = new SkillsClient(client);
+      const listed = (await skills.list()).skills;
+      const wanted = rest[1];
+      if (wanted === undefined) {
+        console.log(listed.map((skill) => skill.uri).join("\n"));
+        return;
+      }
+      const skill = listed.find((entry) => entry.frontmatter.name === wanted);
+      if (skill === undefined) throw new Error(`the server lists no skill named ${wanted}`);
+      console.log((await skills.read(skill)).text);
       return;
     }
     if (rest[0] === "call") {
@@ -527,7 +543,7 @@ async function mcp(flags, rest) {
       if (result.isError) process.exitCode = 1;
       return;
     }
-    throw new Error("mcp needs `list` or `call <tool>`");
+    throw new Error("mcp needs `list`, `skills [name]` or `call <tool>`");
   } finally {
     await client.close();
   }

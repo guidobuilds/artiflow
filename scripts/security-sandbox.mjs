@@ -60,8 +60,7 @@ const REQUIRED_SPECIFIERS = [
   "drizzle-orm/node-postgres/migrator",
   "hono",
   "pg",
-  "@modelcontextprotocol/sdk/client/index.js",
-  "@modelcontextprotocol/sdk/client/streamableHttp.js",
+  "@modelcontextprotocol/client",
 ];
 const DUMMY_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const TARGET_ENV = {

@@ -201,8 +201,7 @@ async function accessToken(cookie, credentials) {
 async function commitHtmlPage(cookie, credentials, title, html) {
   await ensureClient(cookie, credentials);
   const bearer = await accessToken(cookie, credentials);
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
   const client = new Client({ name: "artiflow-e2e-seed", version: "0.1.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP_ENDPOINT), {

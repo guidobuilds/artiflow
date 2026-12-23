@@ -155,6 +155,26 @@ outputs, telling a client to call `howto` with the topic a description it is abo
 before the first write of that kind, and sending a host with no skill installed to the `workflow`
 topic first.
 
+## Skills
+
+The server implements the MCP Skills extension, `io.modelcontextprotocol/skills`. A client that supports
+it finds the working flow without installing anything:
+
+| Skill URI                              | Covers                                                  |
+| -------------------------------------- | ------------------------------------------------------- |
+| `skill://creating-artifacts/SKILL.md`  | which kind to open and the steps for each one           |
+| `skill://designing-artifacts/SKILL.md` | the steps for a Design or a deck, from scene to handoff |
+| `skill://using-artiflow/SKILL.md`      | what the platform can do and what it leaves out         |
+
+- The extension's list method returns the three entries, each with its frontmatter and the digest and
+  size of its files. Its get method returns one entry by URI, and a resource read returns the text.
+- Any valid access token for `/mcp` can read them. They need no extra scope.
+- The extension is in beta. Some clients read skills only on protocol revision `2026-07-28`, which
+  `/mcp` serves next to the earlier ones. Whether a skill is offered, and whether the person has to
+  approve it, is up to the client.
+- A client without the extension loses no rules: `howto` serves the contract, and its `workflow` topic
+  serves the flow.
+
 ## Staged transfer tools
 
 The three-tool upload path, with a worked example, is on

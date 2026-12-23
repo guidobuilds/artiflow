@@ -11,6 +11,7 @@ import {
   harnessViolations,
   mcpOnlyClose,
   mcpOnlyOpen,
+  normalizeText,
   toolNameMap,
 } from "../plugins/opencode/src/harness-text.ts";
 
@@ -26,6 +27,8 @@ const HARNESSES = [
     sources: ["plugins/opencode/src/tool-definitions.ts", "plugins/opencode/src/index.ts"],
   },
 ];
+
+const MCP_SERVER = { label: "MCP server", outputDir: "packages/mcp-server/skills" };
 
 function parseArgs(argv) {
   const options = { check: false, root: SCRIPT_ROOT };
@@ -154,6 +157,18 @@ async function buildSkill(harness, name, canonical, nativeNames, map) {
   return provideSkill(harness, name, generated, path.join(harness.outputDir, name, "SKILL.md"));
 }
 
+async function buildServedSkill(name, canonical) {
+  const file = `skills/${name}/SKILL.md`;
+  const { frontmatter, body } = splitFrontmatter(canonical, file);
+  const declared = scalar(frontmatter, "name");
+  if (declared !== name) throw new Error(`${file}: frontmatter name ${declared} does not match its directory ${name}`);
+  const description = scalar(frontmatter, "description");
+  if (!description) throw new Error(`${file}: frontmatter has no description`);
+  const unmarked = body.replaceAll(mcpOnlyOpen, "").replaceAll(mcpOnlyClose, "");
+  const served = normalizeText(`---\nname: ${name}\ndescription: ${description}\n---\n\n${unmarked}`);
+  return provideSkill(MCP_SERVER, name, served, path.join(MCP_SERVER.outputDir, name, "SKILL.md"));
+}
+
 function report(at, current, content) {
   const before = current === null ? [] : current.split("\n");
   const after = content.split("\n");
@@ -165,6 +180,18 @@ function report(at, current, content) {
   return [`${at}: differs from the canonical skill`, ...lines.slice(0, 20)].join("\n");
 }
 
+async function canonicalSkill(root, name) {
+  const source = path.join(root, "skills", name, "SKILL.md");
+  if (!existsSync(source)) throw new Error(`missing canonical skill ${path.relative(root, source)}`);
+  return readFile(source, "utf8");
+}
+
+async function driftOf(root, outputDir, name, content) {
+  const target = path.join(root, outputDir, name, "SKILL.md");
+  const current = existsSync(target) ? await readFile(target, "utf8") : null;
+  return current === content ? [] : [{ target, current, content }];
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const drifted = [];
@@ -172,14 +199,13 @@ async function main() {
     const nativeNames = await nativeToolNames(options.root, harness);
     const map = toolNameMap(nativeNames);
     for (const name of SKILLS) {
-      const source = path.join(options.root, "skills", name, "SKILL.md");
-      const target = path.join(options.root, harness.outputDir, name, "SKILL.md");
-      if (!existsSync(source)) throw new Error(`missing canonical skill ${path.relative(options.root, source)}`);
-      const content = await buildSkill(harness, name, await readFile(source, "utf8"), nativeNames, map);
-      const current = existsSync(target) ? await readFile(target, "utf8") : null;
-      if (current === content) continue;
-      drifted.push({ target, current, content });
+      const content = await buildSkill(harness, name, await canonicalSkill(options.root, name), nativeNames, map);
+      drifted.push(...(await driftOf(options.root, harness.outputDir, name, content)));
     }
+  }
+  for (const name of SKILLS) {
+    const content = await buildServedSkill(name, await canonicalSkill(options.root, name));
+    drifted.push(...(await driftOf(options.root, MCP_SERVER.outputDir, name, content)));
   }
   if (options.check) {
     for (const entry of drifted)

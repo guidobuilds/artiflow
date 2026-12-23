@@ -382,8 +382,8 @@ test("production wildcard binding excludes implicit loopback trust", async () =>
     jwksUrl: "http://127.0.0.1:8787/api/auth/jwks",
   });
 
-  const { WebStandardStreamableHTTPServerTransport } =
-    await import("@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js");
+  const { handleMcpRequest, MCP_SERVER_INFO } = await import("../apps/api/src/mcp/mount.ts");
+  const { McpServer } = await import("@modelcontextprotocol/server");
   for (const host of [
     "artifacts.example.com",
     "Artifacts.Example.com",
@@ -392,18 +392,12 @@ test("production wildcard binding excludes implicit loopback trust", async () =>
     "localhost:8787",
     "api:8787",
   ]) {
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      enableDnsRebindingProtection: true,
-      allowedHosts: network.allowedHosts,
-    });
-    try {
-      const reply = await transport.handleRequest(
-        new Request("http://api:8787/mcp", { method: "PUT", headers: { host } }),
-      );
-      assert.equal(reply.status, host === "artifacts.example.com" ? 405 : 403, host);
-    } finally {
-      await transport.close();
-    }
+    const reply = await handleMcpRequest(
+      new Request("http://api:8787/mcp", { method: "PUT", headers: { host } }),
+      () => new McpServer(MCP_SERVER_INFO),
+      { allowedHosts: network.allowedHosts, allowedOrigins: [] },
+    );
+    assert.equal(reply.status, host === "artifacts.example.com" ? 405 : 403, host);
   }
 });
 
