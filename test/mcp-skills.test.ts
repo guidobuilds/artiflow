@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
@@ -90,6 +94,16 @@ for (const [era, mode] of [
           "utf8",
         ),
       );
+      assert.deepEqual(
+        Array.isArray(skill.resources) ? skill.resources.map((resource) => resource.uri) : skill.resources,
+        [skill.uri],
+      );
+      const links = [...String(text).matchAll(/\]\(([^)]+)\)/g)].map((match) => String(match[1]));
+      assert.deepEqual(
+        links.filter((link) => !listed.some((entry) => entry.uri === link)),
+        [],
+        `${skill.uri} links to something the server does not serve`,
+      );
       assert.deepEqual(Object.keys(skill.frontmatter).sort(), ["description", "name"]);
       assert.doesNotMatch(String(text), /harness:|\/harness/, `${skill.uri} leaks a generator marker`);
     }
@@ -149,4 +163,57 @@ test("a subscription request ends at once because the server never announces cha
     }),
   );
   assert.match(await response.text(), /"resultType":"complete"/);
+});
+
+test("a server failure on the 2026-07-28 path answers 500, logs its name and keeps its message private", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const response = await handleMcpRequest(
+    new Request(`${ORIGIN}/mcp`, {
+      ...modernRequest("tools/list"),
+      headers: { ...modernRequest("tools/list").headers, host: "artifacts.example.com" },
+    }),
+    () => {
+      throw new TypeError("private detail");
+    },
+    ALLOWLIST,
+  );
+  assert.equal(response.status, 500);
+  assert.doesNotMatch(await response.text(), /private detail/);
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [["[api] unhandled TypeError on /mcp"]],
+  );
+});
+
+test("the generator refuses a stray served file and a marker it does not know", () => {
+  const repository = fileURLToPath(new URL("..", import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), "artiflow-served-skills-"));
+  const check = () =>
+    spawnSync("node", [join(repository, "scripts/build-harness-skills.mjs"), "--check", "--root", root], {
+      encoding: "utf8",
+    });
+  try {
+    for (const folder of ["skills", "plugins/opencode/src", "plugins/opencode/skills", "packages/mcp-server/skills"])
+      cpSync(join(repository, folder), join(root, folder), { recursive: true });
+    assert.equal(check().status, 0);
+    const stray = join(root, "packages/mcp-server/skills/using-artiflow/NOTES.md");
+    writeFileSync(stray, "internal note\n");
+    const refused = check();
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /NOTES\.md: the MCP server would serve a file no skill generates/);
+    rmSync(stray);
+    const canonical = join(root, "skills/using-artiflow/SKILL.md");
+    const original = readFileSync(canonical, "utf8");
+    for (const [marker, message] of [
+      ["<!-- harness:mcponly -->", /unknown marker/],
+      ["<!-- /harness -->", /unbalanced/],
+    ] as const) {
+      writeFileSync(canonical, `${original}\n${marker}\n`);
+      const result = check();
+      assert.notEqual(result.status, 0, marker);
+      assert.match(result.stderr, message);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

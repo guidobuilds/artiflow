@@ -75,9 +75,7 @@ The gate audits the resolved tree with bun: after `bun install --frozen-lockfile
 advisory that is not listed in `scripts/audit-allowlist.json`. Each entry names the package, the GHSA
 id, the reason the risk is accepted and a `reviewBy` date. The date only produces a warning, so an
 advisory without a patched release never turns the gate red for every pull request; remove the entry
-once a patch lands. The MCP transport is Hono (`@hono/node-server`, `apps/api/src/mcp/mount.ts`), so
-the MCP SDK's `express`/`body-parser` subtree is not on the HTTP path today, and `body-parser` is
-pinned to a patched version regardless.
+once a patch lands.
 
 ## Verify in the running product
 

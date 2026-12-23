@@ -77,7 +77,9 @@ and the MCP server, which serves its copy to every client that supports skills o
 | MCP server      | `packages/mcp-server/skills/creating-artifacts/SKILL.md`, `packages/mcp-server/skills/designing-artifacts/SKILL.md`, `packages/mcp-server/skills/using-artiflow/SKILL.md` |
 
 The MCP server copy keeps the whole text and every tool name. The generator only removes what is not
-meant for a reader: the marker comments described below and the harness blocks of the frontmatter.
+meant for a reader, the marker comments described below and the harness blocks of the frontmatter, and
+turns a link to a sibling skill into its `skill://` address. It owns the whole folder: a file it did not
+generate fails `--check` and the next build removes it.
 `packages/mcp-server/src/skills.ts` loads the folder when the server starts, and the image ships it
 because it lives inside the package.
 

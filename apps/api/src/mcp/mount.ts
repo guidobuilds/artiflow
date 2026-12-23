@@ -98,7 +98,7 @@ function rebindingRefusal(request: Request, options: RebindingAllowlist): Respon
   const host = request.headers.get("host");
   if (host === null || !options.allowedHosts.includes(host)) return refused(`Invalid Host header: ${host}`);
   const origin = request.headers.get("origin");
-  if (origin !== null && !options.allowedOrigins.includes(origin)) return refused(`Invalid Origin header: ${origin}`);
+  if (origin && !options.allowedOrigins.includes(origin)) return refused(`Invalid Origin header: ${origin}`);
   return undefined;
 }
 
@@ -125,7 +125,16 @@ export async function handleMcpRequest(
   const refused = rebindingRefusal(request, options);
   if (refused !== undefined) return refused;
   if (await isLegacyRequest(request)) return handleInitializedEra(request, createServer);
-  return createMcpHandler(createServer, { legacy: "reject" }).fetch(request);
+  let failure: Error | undefined;
+  const handler = createMcpHandler(createServer, {
+    legacy: "reject",
+    onerror: (error) => {
+      failure = error;
+    },
+  });
+  const response = await handler.fetch(request);
+  if (response.status >= 500) console.error(`[api] unhandled ${failure?.name ?? "non-error"} on /mcp`);
+  return response;
 }
 
 export function createMcpApp(auth: McpAuth, options: McpAppOptions): Hono {

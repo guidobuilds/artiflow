@@ -58,7 +58,7 @@ to load, never validate it in a browser, and never open it again on a retry or a
 
 ## A Design or a deck, in order
 
-The Design flow has its own skill: load [`designing-artifacts`](../designing-artifacts/SKILL.md) before
+The Design flow has its own skill: load [`designing-artifacts`](skill://designing-artifacts/SKILL.md) before
 creating or changing a Design or a deck, and it carries the steps from the first scene to the handoff.
 
 ## A Doc, in order
@@ -137,4 +137,4 @@ Before changing an existing Doc or Design, announce where you are about to write
   `refusal.<code>` for that code before you send the call again. A host with no skill installed reads
   topic `workflow` first and gets this flow.
 - What the platform itself can and cannot do (sharing, links, dashboard, auth) is in
-  [`using-artiflow`](../using-artiflow/SKILL.md).
+  [`using-artiflow`](skill://using-artiflow/SKILL.md).

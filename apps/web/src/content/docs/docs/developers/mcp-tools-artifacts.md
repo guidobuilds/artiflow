@@ -70,8 +70,9 @@ do not ask the agent to open it.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
 `{ "error": "<kind>", "message": "<reason>", "guide": "refusal.<code>", ...extra }`. Arguments that
-fail the declared schema never reach the handler: the protocol layer answers a JSON-RPC error instead,
-so a typed error is always about an argument the schema accepts but the operation rejects.
+fail the declared schema never reach the handler: the reply is a tool result with `isError: true` and a
+plain validation message, not that JSON body, so a typed error is always about an argument the schema
+accepts but the operation rejects. A tool name the server does not have answers with a JSON-RPC error.
 
 A refused call changed nothing. The body names what was rejected, and `guide` names the `howto` topic
 that explains the code, so one `howto` call answers what to do next, for every code the tools emit:
@@ -150,7 +151,7 @@ listing adds a ninth entry that explains the `refusal.<code>` shape rather than 
   refuses with `unknown_topic`, the list of valid topic ids and a hint on how to ask for a guide.
   Read-only and `artifacts:read`.
 
-The endpoint's `initialize` result also carries `instructions`: a short paragraph naming the three
+The endpoint's `initialize` result, or `server/discover` on protocol revision `2026-07-28`, also carries `instructions`: a short paragraph naming the three
 outputs, telling a client to call `howto` with the topic a description it is about to use names
 before the first write of that kind, and sending a host with no skill installed to the `workflow`
 topic first.

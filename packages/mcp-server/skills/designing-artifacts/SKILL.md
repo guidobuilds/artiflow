@@ -126,4 +126,4 @@ resending it. The ones a Design meets:
   its own guide, so read topic `refusal.<code>` for that code before the next call. A host with no
   skill installed reads topic `workflow` first and gets this flow.
 - What the platform can and cannot do (sharing, links, dashboard, auth, delivery export) is in
-  [`using-artiflow`](../using-artiflow/SKILL.md).
+  [`using-artiflow`](skill://using-artiflow/SKILL.md).

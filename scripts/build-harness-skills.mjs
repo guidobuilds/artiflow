@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -157,6 +157,22 @@ async function buildSkill(harness, name, canonical, nativeNames, map) {
   return provideSkill(harness, name, generated, path.join(harness.outputDir, name, "SKILL.md"));
 }
 
+function withoutMarkers(body, file) {
+  const unmarked = body
+    .split(mcpOnlyOpen)
+    .map((part, index) => {
+      const closes = part.split(mcpOnlyClose).length - 1;
+      if (closes !== (index === 0 ? 0 : 1)) throw new Error(`${file}: unbalanced ${mcpOnlyOpen} markers`);
+      return part.replace(mcpOnlyClose, "");
+    })
+    .join("");
+  const unknown = /<!--\s*\/?\s*harness[^>]*>/.exec(unmarked);
+  if (unknown) throw new Error(`${file}: unknown marker ${unknown[0]}`);
+  return unmarked;
+}
+
+const servedLinks = (body) => body.replace(/\]\(\.\.\/([a-z0-9-]+)\/SKILL\.md\)/g, "](skill://$1/SKILL.md)");
+
 async function buildServedSkill(name, canonical) {
   const file = `skills/${name}/SKILL.md`;
   const { frontmatter, body } = splitFrontmatter(canonical, file);
@@ -164,7 +180,7 @@ async function buildServedSkill(name, canonical) {
   if (declared !== name) throw new Error(`${file}: frontmatter name ${declared} does not match its directory ${name}`);
   const description = scalar(frontmatter, "description");
   if (!description) throw new Error(`${file}: frontmatter has no description`);
-  const unmarked = body.replaceAll(mcpOnlyOpen, "").replaceAll(mcpOnlyClose, "");
+  const unmarked = servedLinks(withoutMarkers(body, file));
   const served = normalizeText(`---\nname: ${name}\ndescription: ${description}\n---\n\n${unmarked}`);
   return provideSkill(MCP_SERVER, name, served, path.join(MCP_SERVER.outputDir, name, "SKILL.md"));
 }
@@ -192,6 +208,17 @@ async function driftOf(root, outputDir, name, content) {
   return current === content ? [] : [{ target, current, content }];
 }
 
+async function unexpectedFiles(root, outputDir) {
+  const directory = path.join(root, outputDir);
+  if (!existsSync(directory)) return [];
+  const expected = new Set(SKILLS.map((name) => path.join(directory, name, "SKILL.md")));
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((file) => !expected.has(file));
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const drifted = [];
@@ -207,10 +234,15 @@ async function main() {
     const content = await buildServedSkill(name, await canonicalSkill(options.root, name));
     drifted.push(...(await driftOf(options.root, MCP_SERVER.outputDir, name, content)));
   }
+  const unexpected = await unexpectedFiles(options.root, MCP_SERVER.outputDir);
   if (options.check) {
+    for (const file of unexpected)
+      console.error(
+        `${path.relative(options.root, file)}: the ${MCP_SERVER.label} would serve a file no skill generates`,
+      );
     for (const entry of drifted)
       console.error(report(path.relative(options.root, entry.target), entry.current, entry.content));
-    if (drifted.length > 0) {
+    if (drifted.length > 0 || unexpected.length > 0) {
       console.error("build-harness-skills: run `bun run skills:build` and commit the result");
       process.exitCode = 1;
       return;
@@ -223,7 +255,11 @@ async function main() {
     await writeFile(entry.target, entry.content);
     console.log(`build-harness-skills: wrote ${path.relative(options.root, entry.target)}`);
   }
-  if (drifted.length === 0) console.log("build-harness-skills: every harness copy already matches");
+  for (const file of unexpected) {
+    await rm(file);
+    console.log(`build-harness-skills: removed ${path.relative(options.root, file)}`);
+  }
+  if (drifted.length + unexpected.length === 0) console.log("build-harness-skills: every harness copy already matches");
 }
 
 await main();
