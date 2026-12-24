@@ -93,7 +93,8 @@ node scripts/verify-dashboard.mjs down
 - `token` prints an OAuth access token for the e2e owner: `--resource api` (default, `/api/v1`, the
   resource the OpenCode plugin uses) or `--resource mcp`, with `--scope` narrowing the grant.
 - `mcp list` prints the MCP tool names; `mcp call <tool> --args '<json>'` calls one tool and prints
-  its reply, exiting `1` on a refusal. Both take an optional `--token` to reuse a token.
+  its reply, exiting `1` on a refusal; `mcp skills [name]` prints the skill URIs, or one skill's text
+  after checking its digest. All of them take an optional `--token` to reuse a token.
 - `id "<title>"` prints the seeded artifact id for a title in `.runtime/e2e-seed.json`.
 - `status` prints URL, title and whether a session cookie is present.
 - `down` stops the driver and the instance `serve` recorded for this checkout, by pid from

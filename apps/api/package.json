@@ -17,7 +17,7 @@
     "@better-auth/mcp": "1.7.29",
     "@better-auth/sso": "1.7.29",
     "@hono/node-server": "2.1.11",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.6.0",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",

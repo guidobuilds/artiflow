@@ -7,8 +7,8 @@ import { artifactMetadataSchema, type ArtifactMetadata } from "@artiflow/contrac
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";

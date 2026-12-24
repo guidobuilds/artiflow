@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+
 import type { McpBackend } from "@artiflow/mcp-server/ports";
 import { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";

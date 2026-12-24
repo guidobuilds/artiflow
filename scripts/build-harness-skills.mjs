@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +11,7 @@ import {
   harnessViolations,
   mcpOnlyClose,
   mcpOnlyOpen,
+  normalizeText,
   toolNameMap,
 } from "../plugins/opencode/src/harness-text.ts";
 
@@ -26,6 +27,8 @@ const HARNESSES = [
     sources: ["plugins/opencode/src/tool-definitions.ts", "plugins/opencode/src/index.ts"],
   },
 ];
+
+const MCP_SERVER = { label: "MCP server", outputDir: "packages/mcp-server/skills" };
 
 function parseArgs(argv) {
   const options = { check: false, root: SCRIPT_ROOT };
@@ -154,6 +157,34 @@ async function buildSkill(harness, name, canonical, nativeNames, map) {
   return provideSkill(harness, name, generated, path.join(harness.outputDir, name, "SKILL.md"));
 }
 
+function withoutMarkers(body, file) {
+  const unmarked = body
+    .split(mcpOnlyOpen)
+    .map((part, index) => {
+      const closes = part.split(mcpOnlyClose).length - 1;
+      if (closes !== (index === 0 ? 0 : 1)) throw new Error(`${file}: unbalanced ${mcpOnlyOpen} markers`);
+      return part.replace(mcpOnlyClose, "");
+    })
+    .join("");
+  const unknown = /<!--\s*\/?\s*harness[^>]*>/.exec(unmarked);
+  if (unknown) throw new Error(`${file}: unknown marker ${unknown[0]}`);
+  return unmarked;
+}
+
+const servedLinks = (body) => body.replace(/\]\(\.\.\/([a-z0-9-]+)\/SKILL\.md\)/g, "](skill://$1/SKILL.md)");
+
+async function buildServedSkill(name, canonical) {
+  const file = `skills/${name}/SKILL.md`;
+  const { frontmatter, body } = splitFrontmatter(canonical, file);
+  const declared = scalar(frontmatter, "name");
+  if (declared !== name) throw new Error(`${file}: frontmatter name ${declared} does not match its directory ${name}`);
+  const description = scalar(frontmatter, "description");
+  if (!description) throw new Error(`${file}: frontmatter has no description`);
+  const unmarked = servedLinks(withoutMarkers(body, file));
+  const served = normalizeText(`---\nname: ${name}\ndescription: ${description}\n---\n\n${unmarked}`);
+  return provideSkill(MCP_SERVER, name, served, path.join(MCP_SERVER.outputDir, name, "SKILL.md"));
+}
+
 function report(at, current, content) {
   const before = current === null ? [] : current.split("\n");
   const after = content.split("\n");
@@ -165,6 +196,29 @@ function report(at, current, content) {
   return [`${at}: differs from the canonical skill`, ...lines.slice(0, 20)].join("\n");
 }
 
+async function canonicalSkill(root, name) {
+  const source = path.join(root, "skills", name, "SKILL.md");
+  if (!existsSync(source)) throw new Error(`missing canonical skill ${path.relative(root, source)}`);
+  return readFile(source, "utf8");
+}
+
+async function driftOf(root, outputDir, name, content) {
+  const target = path.join(root, outputDir, name, "SKILL.md");
+  const current = existsSync(target) ? await readFile(target, "utf8") : null;
+  return current === content ? [] : [{ target, current, content }];
+}
+
+async function unexpectedFiles(root, outputDir) {
+  const directory = path.join(root, outputDir);
+  if (!existsSync(directory)) return [];
+  const expected = new Set(SKILLS.map((name) => path.join(directory, name, "SKILL.md")));
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((file) => !expected.has(file));
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const drifted = [];
@@ -172,19 +226,23 @@ async function main() {
     const nativeNames = await nativeToolNames(options.root, harness);
     const map = toolNameMap(nativeNames);
     for (const name of SKILLS) {
-      const source = path.join(options.root, "skills", name, "SKILL.md");
-      const target = path.join(options.root, harness.outputDir, name, "SKILL.md");
-      if (!existsSync(source)) throw new Error(`missing canonical skill ${path.relative(options.root, source)}`);
-      const content = await buildSkill(harness, name, await readFile(source, "utf8"), nativeNames, map);
-      const current = existsSync(target) ? await readFile(target, "utf8") : null;
-      if (current === content) continue;
-      drifted.push({ target, current, content });
+      const content = await buildSkill(harness, name, await canonicalSkill(options.root, name), nativeNames, map);
+      drifted.push(...(await driftOf(options.root, harness.outputDir, name, content)));
     }
   }
+  for (const name of SKILLS) {
+    const content = await buildServedSkill(name, await canonicalSkill(options.root, name));
+    drifted.push(...(await driftOf(options.root, MCP_SERVER.outputDir, name, content)));
+  }
+  const unexpected = await unexpectedFiles(options.root, MCP_SERVER.outputDir);
   if (options.check) {
+    for (const file of unexpected)
+      console.error(
+        `${path.relative(options.root, file)}: the ${MCP_SERVER.label} would serve a file no skill generates`,
+      );
     for (const entry of drifted)
       console.error(report(path.relative(options.root, entry.target), entry.current, entry.content));
-    if (drifted.length > 0) {
+    if (drifted.length > 0 || unexpected.length > 0) {
       console.error("build-harness-skills: run `bun run skills:build` and commit the result");
       process.exitCode = 1;
       return;
@@ -197,7 +255,11 @@ async function main() {
     await writeFile(entry.target, entry.content);
     console.log(`build-harness-skills: wrote ${path.relative(options.root, entry.target)}`);
   }
-  if (drifted.length === 0) console.log("build-harness-skills: every harness copy already matches");
+  for (const file of unexpected) {
+    await rm(file);
+    console.log(`build-harness-skills: removed ${path.relative(options.root, file)}`);
+  }
+  if (drifted.length + unexpected.length === 0) console.log("build-harness-skills: every harness copy already matches");
 }
 
 await main();

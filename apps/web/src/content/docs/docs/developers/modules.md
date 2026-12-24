@@ -195,7 +195,8 @@ have a guide; the guide texts stay in `packages/mcp-server/src/refusal-guides.ts
 creates the server with its instructions and calls the register functions of each surface in order.
 The tools and their input schemas are in `packages/mcp-server/src/tools/`, split by surface. Reply and refusal
 conventions are in `packages/mcp-server/src/constants.ts`, and recovery hints in
-`packages/mcp-server/src/recovery.ts`. The package receives persistence through the `McpBackend` port
+`packages/mcp-server/src/recovery.ts`. `packages/mcp-server/src/skills.ts` loads the product skills the server
+offers over MCP. The package receives persistence through the `McpBackend` port
 in `packages/mcp-server/src/ports.ts`; it imports no `pg`, no AWS SDK and no application code.
 
 The boundary example is `packages/mcp-server/src/ports.ts`: `McpBackend` lists the operations the tools
@@ -263,8 +264,8 @@ skills. It imports `@artiflow/plugin-core`, `@artiflow/sdk`, `@artiflow/domain` 
 `skills/writing-product-docs/SKILL.md`. `skills/creating-artifacts/SKILL.md`,
 `skills/designing-artifacts/SKILL.md` and `skills/using-artiflow/SKILL.md` teach the flow, while the
 MCP `howto` topics in `packages/mcp-server/src/howto-topics.ts` own the tool contract. `bun run
-skills:build` writes the OpenCode copies under `plugins/opencode/skills/`; `bun run skills:build
---check` fails when a copy drifts.
+skills:build` writes the OpenCode copies under `plugins/opencode/skills/` and the copies the MCP server
+serves under `packages/mcp-server/skills/`; `bun run skills:build --check` fails when a copy drifts.
 
 ## Where a new file goes
 
