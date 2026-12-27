@@ -233,7 +233,6 @@ const closeBrowser = async (browser: Browser): Promise<void> => {
   }
 };
 
-const LAUNCH_GRACE_MS = 3_000;
 const CLEANUP_LIMIT_MS = 4_000;
 
 const settleWithin = async (work: Promise<unknown>, limitMs: number): Promise<void> => {
@@ -260,7 +259,7 @@ const renderPdf = async (target: ChromiumTarget, documentHtml: string, timeoutMs
     let launched: Browser | null = null;
     let context: BrowserContext | null = null;
     try {
-      launched = await chromium.launch(chromiumLaunchOptions(target, timeoutMs + LAUNCH_GRACE_MS));
+      launched = await chromium.launch(chromiumLaunchOptions(target, timeoutMs));
       browser = launched;
       if (cancelled) throw new HtmlPdfError("timeout", "html pdf print timed out");
       context = await launched.newContext({
