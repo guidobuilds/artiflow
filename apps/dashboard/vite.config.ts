@@ -31,6 +31,7 @@ function retouchePlugins({ command, mode, isPreview }: ConfigEnv): Plugin[] {
 }
 
 export default defineConfig((env) => ({
+  ...(process.env.ARTIFLOW_E2E_DIST ? { envDir: false as const } : {}),
   root: fileURLToPath(new URL(".", import.meta.url)),
   plugins: [react(), tailwindcss(), brandMark(), ...retouchePlugins(env)],
   resolve: {

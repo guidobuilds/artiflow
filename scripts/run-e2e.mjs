@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,12 +7,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
+import { createSupervisor } from "./e2e-lifecycle.mjs";
+
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DASHBOARD = path.join(ROOT, "apps/dashboard");
 const PLAYWRIGHT = createRequire(import.meta.url).resolve("@playwright/test/cli");
 const VITE = path.join(ROOT, "node_modules/vite/bin/vite.js");
 const IMAGE = "postgres:16-alpine";
-const CONTAINER = `artiflow-e2e-${randomBytes(6).toString("hex")}`;
 const INHERITED =
   /^(PATH|HOME|USER|SHELL|TERM|LANG|LC_.+|TMPDIR|CI|GITHUB_ACTIONS|FORCE_COLOR|NO_COLOR|DEBUG|PWDEBUG|DISPLAY|XDG_.+|DOCKER_.+|PLAYWRIGHT_.+|(HTTPS?|NO)_PROXY|(https?|no)_proxy|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS)$/;
 const BASE_ENV = {
@@ -23,46 +23,8 @@ const BASE_ENV = {
   ),
 };
 
-const running = new Set();
-let interrupted = null;
-
-function launch(command, args, { env = BASE_ENV, cwd = ROOT, stdio = ["ignore", "inherit", "inherit"] } = {}) {
-  const child = spawn(command, args, { cwd, env, stdio, detached: true });
-  const entry = { child };
-  entry.closed = new Promise((resolve) => {
-    child.once("error", (error) => resolve({ code: 1, error }));
-    child.once("close", (code, signal) => resolve({ code: code ?? 1, signal }));
-  }).finally(() => running.delete(entry));
-  running.add(entry);
-  return entry;
-}
-
-async function run(label, command, args, options) {
-  if (interrupted) throw new Error(`interrupted by ${interrupted}`);
-  const { code, error } = await launch(command, args, options).closed;
-  if (interrupted) throw new Error(`interrupted by ${interrupted}`);
-  if (code !== 0) {
-    throw Object.assign(new Error(`${label} failed: ${error?.message ?? `exit ${code}`}`), { exitCode: code });
-  }
-}
-
-function signalGroup(child, signal) {
-  if (child.pid === undefined) return;
-  try {
-    process.kill(-child.pid, signal);
-  } catch (error) {
-    if (error.code !== "ESRCH" && error.code !== "EPERM") throw error;
-  }
-}
-
-async function stop(entry) {
-  signalGroup(entry.child, "SIGINT");
-  const force = setTimeout(() => signalGroup(entry.child, "SIGKILL"), 10_000);
-  await entry.closed;
-  clearTimeout(force);
-}
-
-const stopAll = () => Promise.all([...running].map(stop));
+const supervisor = createSupervisor({ env: BASE_ENV, cwd: ROOT });
+const { launch, run, shielded } = supervisor;
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -75,21 +37,10 @@ function freePort() {
   });
 }
 
-async function output(command, args) {
-  const entry = launch(command, args, { stdio: ["ignore", "pipe", "inherit"] });
-  let text = "";
-  entry.child.stdout.on("data", (chunk) => (text += chunk));
-  const { code } = await entry.closed;
-  if (code !== 0) throw new Error(`${command} ${args[0]} failed: exit ${code}`);
-  return text.trim();
-}
-
 async function startPostgres() {
-  await run("docker run", "docker", [
-    "run",
-    "--detach",
+  const container = await supervisor.createContainer(IMAGE, [
     "--name",
-    CONTAINER,
+    `artiflow-e2e-${randomBytes(6).toString("hex")}`,
     "--shm-size=256mb",
     "--publish",
     "127.0.0.1::5432",
@@ -99,19 +50,19 @@ async function startPostgres() {
     "POSTGRES_USER=artiflow_test",
     "--env",
     "POSTGRES_PASSWORD=artiflow_test_local_only",
-    IMAGE,
   ]);
-  const port = (await output("docker", ["port", CONTAINER, "5432/tcp"])).split(":").pop();
+  await run("docker start", "docker", ["start", container], { stdio: ["ignore", "ignore", "inherit"] });
+  const port = (await shielded("docker port", "docker", ["port", container, "5432/tcp"])).split(":").pop();
   const deadline = Date.now() + 60_000;
-  const ready = ["exec", CONTAINER, "pg_isready", "-h", "127.0.0.1", "-U", "artiflow_test", "-d", "artiflow"];
+  const ready = ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "artiflow_test", "-d", "artiflow"];
   for (;;) {
-    if (interrupted) throw new Error(`interrupted by ${interrupted}`);
+    supervisor.throwIfInterrupted();
     const { code } = await launch("docker", ready, { stdio: "ignore" }).closed;
     if (code === 0) break;
     if (Date.now() > deadline) throw new Error("PostgreSQL did not become ready within 60s");
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  const psql = ["exec", CONTAINER, "psql", "-U", "artiflow_test", "-d", "artiflow", "-v", "ON_ERROR_STOP=1", "-c"];
+  const psql = ["exec", container, "psql", "-U", "artiflow_test", "-d", "artiflow", "-v", "ON_ERROR_STOP=1", "-c"];
   await run("create role", "docker", [...psql, "CREATE ROLE artiflow_e2e LOGIN PASSWORD 'artiflow_e2e_local_only';"]);
   await run("create database", "docker", [...psql, "CREATE DATABASE artiflow_e2e OWNER artiflow_e2e;"]);
   return `postgres://artiflow_e2e:artiflow_e2e_local_only@127.0.0.1:${port}/artiflow_e2e`;
@@ -120,14 +71,12 @@ async function startPostgres() {
 async function e2e(runtime, args) {
   const dist = path.join(runtime, "dist");
   await run("browser install", process.execPath, [PLAYWRIGHT, "install", "chromium"]);
-  await run("dashboard build", process.execPath, [
-    VITE,
-    "build",
-    "--config",
-    "apps/dashboard/vite.config.ts",
-    "--outDir",
-    dist,
-  ]);
+  await run(
+    "dashboard build",
+    process.execPath,
+    [VITE, "build", "--config", "apps/dashboard/vite.config.ts", "--outDir", dist],
+    { env: { ...BASE_ENV, ARTIFLOW_E2E_DIST: dist } },
+  );
 
   const databaseUrl = await startPostgres();
   const apiPort = await freePort();
@@ -160,9 +109,8 @@ async function e2e(runtime, args) {
   await Promise.race([
     run("API health check", process.execPath, ["scripts/wait-e2e-api.mjs"], { env: apiEnv }),
     api.closed.then(({ code }) => {
-      throw new Error(
-        interrupted ? `interrupted by ${interrupted}` : `the API exited with ${code} before it was healthy`,
-      );
+      supervisor.throwIfInterrupted();
+      throw new Error(`the API exited with ${code} before it was healthy`);
     }),
   ]);
 
@@ -190,13 +138,7 @@ function printApiLog(runtime) {
 }
 
 async function main() {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    process.on(signal, () => {
-      if (interrupted) return;
-      interrupted = signal;
-      void stopAll();
-    });
-  }
+  supervisor.handleSignals();
   mkdirSync(path.join(ROOT, ".runtime"), { recursive: true });
   const runtime = mkdtempSync(path.join(ROOT, ".runtime/e2e-run-"));
   try {
@@ -206,10 +148,10 @@ async function main() {
     printApiLog(runtime);
     process.exitCode = error.exitCode ?? 1;
   } finally {
-    await stopAll();
-    const removed = await launch("docker", ["rm", "--force", "--volumes", CONTAINER], { stdio: "ignore" }).closed;
-    if (removed.code !== 0) {
-      console.error(`e2e: could not remove the container ${CONTAINER}`);
+    try {
+      await supervisor.close();
+    } catch (error) {
+      console.error(`e2e: ${error.message}`);
       process.exitCode ||= 1;
     }
     rmSync(runtime, { recursive: true, force: true });

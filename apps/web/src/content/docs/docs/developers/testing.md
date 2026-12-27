@@ -22,7 +22,7 @@ limit: `bun test --timeout 60000 ./test/web-docs.test.ts`.
 | `bun run test:integration`    | Every `test/*.integration.ts` and each `test/*.test.ts` that reads a variable from `test/integration-config.example`, serially. Requires the disposable PostgreSQL + Garage stack. Fails if a required variable is missing or any test skips.                                                                                       |
 | `bun run test:auth`           | `test/auth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                                                                                                                    |
 | `bun run test:oauth`          | `test/oauth-http.integration.ts` against a disposable PostgreSQL.                                                                                                                                                                                                                                                                   |
-| `bun run test:e2e`            | The dashboard Playwright specs in `apps/dashboard/e2e/`, against a disposable PostgreSQL, API and preview server. Needs Docker.                                                                                                                                                                                                     |
+| `node scripts/run-e2e.mjs`    | The dashboard Playwright specs in `apps/dashboard/e2e/`, against a disposable PostgreSQL, API and preview server. Needs Docker.                                                                                                                                                                                                     |
 | `bun run typecheck`           | The API TypeScript project, the dashboard workspace project and the OpenCode plugin project.                                                                                                                                                                                                                                        |
 | `bun run build`               | Docs fact and link check, boundary check, comment check, dashboard effect-fetch check, dashboard production build and API type check.                                                                                                                                                                                               |
 | `bun run check:boundaries`    | Import boundaries between apps, packages and tests.                                                                                                                                                                                                                                                                                 |
@@ -63,7 +63,7 @@ The repository's `verify` workflow runs on every push to `main` and every pull r
 hygiene, boundaries, docs, the feature map, install, OpenAPI drift, comments, effect fetches, changed-file
 formatting and lint, typecheck, the plugin bundles, the full unit suite, the docs site, the build and the
 dependency audit. A `measures` job checks performance budgets and two `e2e` jobs run
-the dashboard Playwright tests with `bun run test:e2e --shard <n>/2`. Four `integration-shard` jobs each start
+the dashboard Playwright tests with `node scripts/run-e2e.mjs --shard <n>/2`. Four `integration-shard` jobs each start
 the disposable PostgreSQL and Garage stack, migrate, and run one part of the suite with
 `bun run test:integration --shard <n>/4`, which fails when configuration is missing or any test skips. The
 `integration` job passes only when all four do. `scripts/integration-durations.json` holds the seconds per
@@ -90,14 +90,15 @@ Dashboard end-to-end tests use Playwright. With Docker running and dependencies 
 (`bun install --frozen-lockfile`), one command runs them, and the `e2e` job in CI uses the same one:
 
 ```sh
-bun run test:e2e                      # the whole suite
-bun run test:e2e viewer.spec.ts       # one file
-bun run test:e2e --shard 1/2          # one CI shard
+node scripts/run-e2e.mjs                      # the whole suite
+node scripts/run-e2e.mjs viewer.spec.ts       # one file
+node scripts/run-e2e.mjs --shard 1/2          # one CI shard
 ```
 
 Arguments go to `playwright test`. Each run installs Chromium if it is missing, builds the dashboard and
 starts its own PostgreSQL container, API and preview server on free ports, then seeds the fixtures. It never
-reads `.env.local`. When it ends, passing or not, it stops what it started and removes the container and
+reads `.env.local`. Start it with `node` as shown: `bun run` loads
+`.env.local` into the environment before any script starts. When it ends, passing or not, it stops what it started and removes the container and
 its data. Traces and screenshots of failures stay in Playwright's `test-results` folder inside the dashboard
 workspace, which every run empties when it starts: to run two suites from one checkout at the same time, give the second one its own
 folder with `--output ../../.runtime/e2e-second`. On Linux, if Chromium

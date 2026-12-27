@@ -380,7 +380,7 @@ jobs:
         working-directory: apps/dashboard
 
       - name: Dashboard e2e
-        run: bun run test:e2e --shard "$SHARD"
+        run: node scripts/run-e2e.mjs --shard "$SHARD"
         env:
           SHARD: ${{ matrix.shard }}
 

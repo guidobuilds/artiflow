@@ -99,7 +99,7 @@ Run the narrow test while you work, then what the change can reach:
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Any code                         | `bun run typecheck`, `bun run test`, `bun run build` (it also runs the boundary, docs, comment and effect checks), `bun run check:changed` |
 | An import between folders        | `bun run check:boundaries`                                                                                                                 |
-| A dashboard route                | `bun run check:feature-map`, and `bun run test:e2e`                                                                                        |
+| A dashboard route                | `bun run check:feature-map`, and `node scripts/run-e2e.mjs`                                                                                        |
 | A UI, MCP or plugin behavior     | The recipe in `skills/verify-dashboard/SKILL.md`; reading source is not proof                                                              |
 | A query, migration or generation | `bun run test:integration` with the disposable PostgreSQL and object storage                                                               |
 | A v1 schema                      | `bun run openapi:generate`, and commit the result                                                                                          |
