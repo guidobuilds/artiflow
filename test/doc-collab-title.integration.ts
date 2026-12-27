@@ -20,6 +20,7 @@ import {
   rawState,
   readHeaderTitle,
   seedArtifact,
+  selectUntilEditorHolds,
   SKIP_BROWSER,
   startHarness,
   typeBurst,
@@ -787,10 +788,14 @@ test(
         });
       };
       const replaceHeading = async (page: Page, text: string): Promise<void> => {
-        const locator = page.locator(`.doc-editor-content [data-node-id="${titleId}"]`);
-        await locator.click();
-        await page.keyboard.press("End");
-        await page.keyboard.press("Shift+Home");
+        await selectUntilEditorHolds({
+          page,
+          nodeId: titleId,
+          attempt: async () => {
+            await page.keyboard.press("End");
+            await page.keyboard.press("Shift+Home");
+          },
+        });
         await page.keyboard.press("Backspace");
         if (text.length > 0) await page.keyboard.type(text);
       };
