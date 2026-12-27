@@ -1462,6 +1462,25 @@ test.describe("canvas editor", () => {
     expect(await page.locator(".canvas-stage").evaluate((node) => node === document.activeElement)).toBe(true);
   });
 
+  test("Add comment pressed before the comments load still starts picking", async ({ page }) => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/artifacts/**/comments", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(CANVAS);
+    const add = page.getByRole("button", { name: "Add comment" });
+    await add.click();
+    const loaded = page.waitForResponse((response) => response.url().endsWith("/comments"));
+    release();
+    await loaded;
+    await expect(page.locator(".scene-comment-catcher").first()).toBeVisible();
+    await expect(add).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("a failed comment send keeps the typed text and its inline error", async ({ page }) => {
     await page.route("**/api/artifacts/**/comments", async (route) => {
       if (route.request().method() === "POST") {

@@ -45,9 +45,11 @@ export function useSceneDraftPin({
   const [permitted, setPermitted] = useState(permission.create);
   if (permitted !== permission.create) {
     setPermitted(permission.create);
-    clearPicking();
-    setDraft(null);
-    setInteriorComposing(false);
+    if (!permission.create) {
+      clearPicking();
+      setDraft(null);
+      setInteriorComposing(false);
+    }
   }
 
   useEffect(() => {

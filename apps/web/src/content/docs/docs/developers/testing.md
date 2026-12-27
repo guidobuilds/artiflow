@@ -59,12 +59,15 @@ codes (`0` clean, `1` problems, `2` usage error or unreadable input);
 what the fixture tests use.
 
 The repository's `verify` workflow runs on every push to `main` and every pull request (`.github/workflows/verify.yml`):
-hygiene, boundaries, docs, the feature map, install, OpenAPI drift, comments, effect fetches, the dependency
-audit, changed-file formatting and lint, typecheck, the plugin bundles, the tests (only the affected ones on
-pull requests), the docs site and the build. A `measures` job checks performance budgets and an `e2e` job runs
-the dashboard Playwright tests. Its `integration` job starts the
-disposable PostgreSQL and Garage stack, migrates, and runs `bun run test:integration`, which fails when
-configuration is missing or any test skips. The same workflow's `opencode-plugin` and `images` jobs typecheck
+hygiene, boundaries, docs, the feature map, install, OpenAPI drift, comments, effect fetches, changed-file
+formatting and lint, typecheck, the plugin bundles, the full unit suite, the docs site, the build and the
+dependency audit. A `measures` job checks performance budgets and an `e2e` job runs
+the dashboard Playwright tests. Four `integration-shard` jobs each start
+the disposable PostgreSQL and Garage stack, migrate, and run one part of the suite with
+`bun run test:integration --shard <n>/4`, which fails when configuration is missing or any test skips. The
+`integration` job passes only when all four do. `scripts/integration-durations.json` holds the seconds per
+file that balance the parts. A new file runs without an entry; add one when the run lists it at 3 seconds or
+more. The same workflow's `opencode-plugin` and `images` jobs typecheck
 and pack the plugin, build the two Docker images and run the print runtime check inside the built API image.
 The security-sandbox reproducer stays out of CI: its
 control test still requires the viewer body to be the stored HTML, and the frame now also carries the

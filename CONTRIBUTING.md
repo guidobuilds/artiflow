@@ -115,8 +115,8 @@ docs(architecture): document the OpenCode plugin roadmap
 ## Run the checks before opening a PR
 
 CI runs on every pull request in the `verify` workflow. The `verify` job runs the
-commands below. The `integration` job starts the Compose stack, migrates, and runs
-`bun run test:integration`. Keep both green before pushing.
+commands below. The `integration` jobs start the Compose stack, migrate, and split
+`bun run test:integration` into four parts. Keep all of them green before pushing.
 
 ```sh
 bun run test        # test suite; no services required
