@@ -336,8 +336,18 @@ type WordSelectionDebug = {
   text: string | null;
   activeClass: string;
   selection: string;
+  editorSelection: string;
   anchorOffset: number;
   focusOffset: number;
+};
+
+type EditorContent = Element & {
+  editor?: {
+    state: {
+      selection: { from: number; to: number };
+      doc: { textBetween: (from: number, to: number) => string };
+    };
+  };
 };
 
 const selectLastWord = async (page: Page, nodeId: string, word: string): Promise<void> => {
@@ -354,15 +364,17 @@ const selectLastWord = async (page: Page, nodeId: string, word: string): Promise
         const text = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`)?.textContent ?? null;
         const active = document.activeElement;
         const selection = window.getSelection();
+        const state = (document.querySelector(".doc-editor-content") as EditorContent | null)?.editor?.state;
         return {
           text,
           activeClass: typeof active?.className === "string" ? active.className : "",
           selection: selection?.toString() ?? "",
+          editorSelection: state?.doc.textBetween(state.selection.from, state.selection.to) ?? "",
           anchorOffset: selection?.anchorOffset ?? -1,
           focusOffset: selection?.focusOffset ?? -1,
         };
       }, nodeId);
-      if (debug.selection === word) return;
+      if (debug.selection === word && debug.editorSelection === word) return;
       await page.waitForTimeout(50);
     }
   }

@@ -144,6 +144,8 @@ export function safeChromiumEnvironment(source: NodeJS.ProcessEnv = process.env)
   return environment;
 }
 
+const LAUNCH_GRACE_MS = 3_000;
+
 export function chromiumLaunchOptions(
   target: ChromiumTarget,
   timeoutMs: number,
@@ -152,7 +154,7 @@ export function chromiumLaunchOptions(
     headless: true,
     args: chromiumLaunchArgs(),
     env: safeChromiumEnvironment(),
-    timeout: timeoutMs,
+    timeout: timeoutMs + LAUNCH_GRACE_MS,
     chromiumSandbox: true,
     handleSIGINT: false,
     handleSIGTERM: false,

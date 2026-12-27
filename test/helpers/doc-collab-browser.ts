@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -155,16 +155,41 @@ export const paragraphTexts = (state: DocState): string[] =>
         .join(""),
     );
 
-export const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
+const PORT_RANGE_START = 20_000;
+const PORT_RANGE_END = 30_000;
+
+const canListen = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
     const probe = net.createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = address !== null && typeof address === "object" ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
+    probe.once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
   });
+
+export const freePort = async (): Promise<number> => {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const port = randomInt(PORT_RANGE_START, PORT_RANGE_END);
+    if (await canListen(port)) return port;
+  }
+  throw new Error(`no free port between ${PORT_RANGE_START} and ${PORT_RANGE_END}`);
+};
+
+const waitForVite = async (vite: ChildProcess, url: string): Promise<void> => {
+  let stderr = "";
+  vite.stderr?.on("data", (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString()).slice(-4_000);
+  });
+  const exited = new Promise<never>((_resolve, reject) => {
+    vite.once("error", reject);
+    vite.once("exit", (code, signal) => reject(new Error(`Vite stopped (${signal ?? code}): ${stderr}`)));
+  });
+  exited.catch(() => undefined);
+  await Promise.race([
+    waitForHttp(url).catch((error: unknown) => {
+      throw new Error(`${String(error)}; Vite stderr: ${stderr}`);
+    }),
+    exited,
+  ]);
+};
 
 export const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
   const deadline = Date.now() + timeoutMs;
@@ -619,7 +644,7 @@ export const startHarness = async (): Promise<Harness> => {
         stdio: ["ignore", "ignore", "pipe"],
       },
     );
-    await waitForHttp(`${uiUrl}/`);
+    await waitForVite(vite, `${uiUrl}/`);
     return {
       apiUrl,
       uiUrl,
