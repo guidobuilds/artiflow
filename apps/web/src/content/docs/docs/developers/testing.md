@@ -69,7 +69,14 @@ the disposable PostgreSQL and Garage stack, migrate, and run one part of the sui
 `integration` job passes only when all four do. `scripts/integration-durations.json` holds the seconds per
 file that balance the parts. A new file runs without an entry; add one when the run lists it at 3 seconds or
 more. The same workflow's `opencode-plugin` and `images` jobs typecheck
-and pack the plugin, build the two Docker images and run the print runtime check inside the built API image.
+and pack the plugin, build the three Docker images and run the print runtime check inside the built API image.
+A pull request that changes only documentation skips the integration shards, the image builds and the
+Playwright steps. Both `e2e` checks and `integration` still report, and every other check runs.
+`scripts/classify-ci-changes.mjs` lists the paths that count as documentation: the Markdown and screenshots of
+the docs site (not a page that an integration test reads), and the root `README.md`, `CONTRIBUTING.md` and
+`SECURITY.md`. Any other path, or a failure to list the changes, runs everything. So does every run that is not
+for a pull request.
+
 The security-sandbox reproducer stays out of CI: its
 control test still requires the viewer body to be the stored HTML, and the frame now also carries the
 comment bridge, so the run exits 3.
