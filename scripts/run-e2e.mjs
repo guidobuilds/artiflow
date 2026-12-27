@@ -150,6 +150,7 @@ async function e2e(runtime, args) {
     ARTIFLOW_API_HOST: "127.0.0.1",
     ARTIFLOW_API_PORT: String(apiPort),
     ARTIFLOW_E2E_RUNTIME: runtime,
+    ARTIFLOW_DASHBOARD_DIST: dist,
   };
 
   await run("migrate", process.execPath, ["apps/api/src/adapters/postgres/db/migrate.ts"], { env: apiEnv });
