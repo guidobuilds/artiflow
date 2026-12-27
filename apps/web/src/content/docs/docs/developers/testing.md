@@ -98,7 +98,9 @@ bun run test:e2e --shard 1/2          # one CI shard
 Arguments go to `playwright test`. Each run installs Chromium if it is missing, builds the dashboard and
 starts its own PostgreSQL container, API and preview server on free ports, then seeds the fixtures. It never
 reads `.env.local`. When it ends, passing or not, it stops what it started and removes the container and
-its data. Traces and screenshots of failures stay in `apps/dashboard/test-results/`. On Linux, if Chromium
+its data. Traces and screenshots of failures stay in `apps/dashboard/test-results/`, which every run
+empties when it starts: to run two suites from one checkout at the same time, give the second one its own
+folder with `--output ../../.runtime/e2e-second`. On Linux, if Chromium
 is missing system libraries, run `bunx playwright install --with-deps chromium` in `apps/dashboard` once.
 
 ## Conventions
