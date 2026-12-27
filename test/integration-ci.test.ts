@@ -185,12 +185,12 @@ test("verify workflow runs the integration suite as a required job", () => {
   assert.match(source, /^ {2}integration:/m);
   assert.doesNotMatch(source, /^ {2}security-sandbox:/m);
   assert.match(source, /bun run test:integration --shard "\$SHARD"/);
-  assert.match(source, /needs: integration-shard/);
-  assert.match(source, /test "\$RESULT" = success/);
+  assert.match(source, /needs: \[changes, integration-shard\]/);
+  assert.match(source, /test "\$RESULT" = success \|\|/);
   assert.match(source, /scripts\/wait-integration-services\.mjs/);
   assert.match(source, /adapters\/postgres\/db\/migrate\.ts/);
   assert.match(source, /docker-compose\.ci\.yml/);
-  assert.equal(source.match(/!github\.event\.pull_request\.draft/g)?.length, 6);
+  assert.equal(source.match(/!github\.event\.pull_request\.draft/g)?.length, 7);
   assert.doesNotMatch(source, /continue-on-error/);
 });
 
