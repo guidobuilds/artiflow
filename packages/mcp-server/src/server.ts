@@ -1,9 +1,10 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 
 import { WRITE_SCOPE } from "@artiflow/mcp-server/constants";
 import { MCP_SERVER_INFO, type McpClaims } from "./claims.ts";
 import { HOWTO_INSTRUCTIONS } from "./howto-topics.ts";
 import type { ArtifactToolOptions } from "./options.ts";
+import { ARTIFLOW_SKILLS } from "./skills.ts";
 import { registerViewerResource } from "./tools/viewer-resource.ts";
 import { registerHowtoTool } from "./tools/howto.ts";
 import { registerUploadTools } from "./tools/uploads.ts";
@@ -24,7 +25,11 @@ export function createArtifactTools(options: ArtifactToolOptions): (claims: McpC
   const scope = options.requireScope ?? WRITE_SCOPE;
   const readScope = options.readScope ?? scope;
   return (claims) => {
-    const server = new McpServer(MCP_SERVER_INFO, { instructions: HOWTO_INSTRUCTIONS });
+    const server = new McpServer(MCP_SERVER_INFO, {
+      instructions: HOWTO_INSTRUCTIONS,
+      capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+      extensions: [ARTIFLOW_SKILLS],
+    });
     const context = toolContextOf({ server, options, claims, scope, readScope });
     registerViewerResource(context);
     registerHowtoTool(context);
