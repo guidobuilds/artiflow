@@ -109,18 +109,28 @@ test(
           null,
           { timeout: 5_000 },
         );
-        await page.keyboard.press("End");
-        await page.keyboard.press("Shift+Home");
-        await page.waitForFunction(
-          () => {
-            const content = document.querySelector(".doc-editor-content") as EditorContent | null;
-            const heading = content?.querySelectorAll("h1")[0]?.textContent ?? "";
-            const selection = content?.editor.state.selection;
-            return heading !== "" && selection !== undefined && selection.to - selection.from === heading.length;
-          },
-          null,
-          { timeout: 5_000 },
-        );
+        const deadline = Date.now() + 5_000;
+        while (true) {
+          await page.keyboard.press("End");
+          await page.keyboard.press("Shift+Home");
+          const selected = await page
+            .waitForFunction(
+              () => {
+                const content = document.querySelector(".doc-editor-content") as EditorContent | null;
+                const heading = content?.querySelectorAll("h1")[0]?.textContent ?? "";
+                const selection = content?.editor.state.selection;
+                return heading !== "" && selection !== undefined && selection.to - selection.from === heading.length;
+              },
+              null,
+              { timeout: 500 },
+            )
+            .then(
+              () => true,
+              () => false,
+            );
+          if (selected) break;
+          assert.ok(Date.now() < deadline, "the editor selects the whole linked H1");
+        }
         await page.keyboard.press("Backspace");
       };
       const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
