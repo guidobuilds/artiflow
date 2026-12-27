@@ -28,7 +28,7 @@ function git(args) {
     console.error(`lint-changed: git ${args.join(" ")} failed: ${(result.stderr ?? "").trim()}`);
     process.exit(1);
   }
-  return result.stdout.trim();
+  return result.stdout;
 }
 
 function binary(name) {
@@ -48,12 +48,11 @@ function main() {
   }
 
   const base = process.argv[2] ?? process.env.BASE_SHA ?? "HEAD^1";
-  const diff = git(["diff", "--name-only", "--diff-filter=ACM", base, "HEAD"]);
+  const diff = git(["diff", "--name-only", "-z", "--diff-filter=ACM", base, "HEAD"]);
   const files = [
     ...new Set(
       diff
-        .split("\n")
-        .map((file) => file.trim())
+        .split("\0")
         .filter((file) => LINT_EXTENSIONS.has(path.extname(file)))
         .filter((file) => existsSync(path.join(root, file))),
     ),
