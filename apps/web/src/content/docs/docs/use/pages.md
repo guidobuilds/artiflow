@@ -8,8 +8,8 @@ next:
   label: Docs
 ---
 
-A **Page** is one web page with everything inside it. Choose it for something to look at, such as a
-report, a dashboard or a comparison.
+A **Page** is one web page with everything inside it. Choose it for something to look at, such as
+a report, a dashboard or a comparison.
 
 ```text title="Prompt for your agent"
 Make me a Page in Artiflow that <compares our three price plans in a table with a short
