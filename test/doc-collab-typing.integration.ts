@@ -456,6 +456,16 @@ test(
         title: "C1a status",
       });
       const statusPage = await openEditor({ browser, origin: uiUrl, artifactId: statusId, cookie: ownerCookie });
+      await statusPage.page.clock.install();
+      await statusPage.page.reload({ waitUntil: "domcontentloaded" });
+      await statusPage.page.waitForSelector(".doc-editor-content");
+      await statusPage.page.waitForFunction(
+        () =>
+          document.querySelector('[data-testid="doc-connection"]')?.textContent === "Connected" &&
+          document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
+        null,
+        { timeout: 20_000 },
+      );
       await statusPage.page.evaluate(() => {
         const host = globalThis as unknown as {
           __c1aStatusLog?: { save: string[]; live: string[] };
@@ -487,7 +497,13 @@ test(
         }
       });
       await placeCaretAtEnd(statusPage.page, nodeIdOf(32));
-      await typeBurst(statusPage.page, "abcdefghijklmnopqrstuvwxyz1", 60, 120);
+      await statusPage.page.clock.pauseAt(Date.now() + 60_000);
+      for (const character of "abcdefghijklmnopqrstuvwxyz1") {
+        await statusPage.page.keyboard.type(character);
+        await statusPage.page.clock.runFor(90);
+        await statusPage.page.waitForTimeout(90);
+      }
+      await statusPage.page.clock.resume();
       await waitSaved(statusPage.page, 20_000);
       await statusPage.page.waitForTimeout(800);
       const log = await statusPage.page.evaluate(() => {
