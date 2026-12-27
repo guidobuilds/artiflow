@@ -21,7 +21,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `vite preview --config vite.config.ts --host 127.0.0.1 --port ${PORT} --strictPort${DIST ? ` --outDir "${DIST}"` : ""}`,
+    command: `vite preview --config vite.config.ts --host 127.0.0.1 --port ${PORT} --strictPort${DIST ? ` --outDir "${DIST}" --bypass-lock` : ""}`,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: !process.env.CI && !DIST,
     timeout: 30_000,
