@@ -37,7 +37,7 @@ const recordOf = (value) => (typeof value === "object" && value !== null ? value
 
 async function invitation(email) {
   const { spawnSync } = await import("node:child_process");
-  const result = spawnSync("bun", ["run", "--silent", "user:invite", email], {
+  const result = spawnSync("bun", ["--no-env-file", "apps/api/src/commands/invite.ts", email], {
     cwd: process.cwd(),
     encoding: "utf8",
     timeout: 60_000,

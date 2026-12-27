@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const PORT = Number(process.env.ARTIFLOW_E2E_PORT ?? 4173);
 const API_ORIGIN = process.env.ARTIFLOW_API_ORIGIN ?? "http://127.0.0.1:8787";
+const DIST = process.env.ARTIFLOW_E2E_DIST;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -20,9 +21,9 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `vite preview --config vite.config.ts --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `vite preview --config vite.config.ts --host 127.0.0.1 --port ${PORT} --strictPort${DIST ? ` --outDir "${DIST}"` : ""}`,
     url: `http://127.0.0.1:${PORT}/`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !DIST,
     timeout: 30_000,
     cwd: ".",
     env: {
