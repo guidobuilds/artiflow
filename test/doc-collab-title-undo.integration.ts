@@ -8,7 +8,7 @@ import { publicResource } from "../apps/api/src/oauth.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 import {
   type BrowserDocument,
-  type BrowserWindow,
+  type BrowserElement,
   callMcp,
   draftBlockTextOf,
   draftState,
@@ -37,8 +37,6 @@ import {
 
 declare const document: BrowserDocument;
 
-declare const window: BrowserWindow;
-
 const waitStoredTitleValue = async (read: () => Promise<string>, expected: string, timeout = 8_000): Promise<void> => {
   const deadline = Date.now() + timeout;
   let current = await read();
@@ -47,6 +45,10 @@ const waitStoredTitleValue = async (read: () => Promise<string>, expected: strin
     current = await read();
   }
   assert.equal(current, expected, `stored artifact title becomes "${expected}"`);
+};
+
+type EditorContent = BrowserElement & {
+  editor: { state: { selection: { from: number; to: number } } };
 };
 
 test(
@@ -109,10 +111,16 @@ test(
         );
         await page.keyboard.press("End");
         await page.keyboard.press("Shift+Home");
-        await page.waitForFunction(() => (window.getSelection()?.toString() ?? "").length > 0, null, {
-          timeout: 5_000,
-        });
-        await page.waitForTimeout(150);
+        await page.waitForFunction(
+          () => {
+            const content = document.querySelector(".doc-editor-content") as EditorContent | null;
+            const heading = content?.querySelectorAll("h1")[0]?.textContent ?? "";
+            const selection = content?.editor.state.selection;
+            return heading !== "" && selection !== undefined && selection.to - selection.from === heading.length;
+          },
+          null,
+          { timeout: 5_000 },
+        );
         await page.keyboard.press("Backspace");
       };
       const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
@@ -142,7 +150,7 @@ test(
         assert.equal(await readHeaderTitle(owner.page), "Untitled document");
         assert.equal(writesOf("owner"), 0, "emptying the linked H1 sends no metadata write");
 
-        await owner.page.keyboard.type("Nuevo nombre");
+        await owner.page.keyboard.insertText("Nuevo nombre");
         await waitHeadingText(owner.page, titleId, "Nuevo nombre");
         await waitHeaderTitle(owner.page, "Nuevo nombre");
         await waitStoredTitleValue(storedTitle, "Nuevo nombre");
@@ -155,7 +163,7 @@ test(
 
         await owner.page.getByRole("button", { name: "Undo", exact: true }).click();
         await waitHeadingText(owner.page, titleId, "");
-        await owner.page.keyboard.type("Nombre tras undo");
+        await owner.page.keyboard.insertText("Nombre tras undo");
         await waitHeadingText(owner.page, titleId, "Nombre tras undo");
         await waitHeaderTitle(owner.page, "Nombre tras undo");
         await waitStoredTitleValue(storedTitle, "Nombre tras undo");
@@ -199,7 +207,7 @@ test(
           { timeout: 20_000 },
         );
         await placeCaretAtEnd(owner.page, titleId);
-        await owner.page.keyboard.type("Nombre final");
+        await owner.page.keyboard.insertText("Nombre final");
         await waitHeadingText(owner.page, titleId, "Nombre final");
         await waitHeaderTitle(owner.page, "Nombre final");
         await waitStoredTitleValue(storedTitle, "Nombre final");
@@ -295,10 +303,7 @@ test(
         await waitHeaderTitle(editor.page, "Nombre desde owner", 20_000);
         await waitHeadingText(owner.page, titleId, "MCP cambio editado", 20_000);
         await waitHeadingText(editor.page, titleId, "MCP cambio editado", 20_000);
-        await placeCaretAtEnd(editor.page, titleId);
-        await editor.page.keyboard.press("End");
-        await editor.page.keyboard.press("Shift+Home");
-        await editor.page.keyboard.press("Backspace");
+        await clearHeading(editor.page);
         await editor.page.keyboard.type("Nombre desde owner");
         await waitHeadingText(owner.page, titleId, "Nombre desde owner", 20_000);
         await waitHeadingText(editor.page, titleId, "Nombre desde owner", 20_000);
