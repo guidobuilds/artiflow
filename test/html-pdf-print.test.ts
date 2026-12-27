@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
 
@@ -206,14 +206,6 @@ const expectHtmlPdfError = async (promise: Promise<unknown>, code: HtmlPdfErrorC
 const profileDirectories = (): Set<string> =>
   new Set(readdirSync(tmpdir()).filter((name) => name.startsWith("playwright_chromiumdev_profile-")));
 
-const runningProcessCommands = (): string => {
-  try {
-    return execFileSync("ps", ["-axo", "command="], { encoding: "utf8" });
-  } catch {
-    return "";
-  }
-};
-
 test("prints Unicode, a multi-page table, selectable text and a URI annotation", realPrintOptions, async (t) => {
   const printer = createHtmlPdfPrinter({ timeoutMs: 30_000 });
   try {
@@ -406,18 +398,24 @@ test("enforces output size limits and releases the slot", realPrintOptions, asyn
 });
 
 test("times out a stuck print and cleans up browser state", realPrintOptions, async () => {
-  const beforeProfiles = profileDirectories();
-  const printer = createHtmlPdfPrinter({ timeoutMs: 100 });
+  const previousTmpdir = process.env.TMPDIR;
+  const ownTmpdir = mkdtempSync(join(tmpdir(), "artiflow-print-timeout-"));
+  process.env.TMPDIR = ownTmpdir;
   try {
-    await expectHtmlPdfError(printer.print(printableDocument(8000)), "timeout");
-    assert.deepEqual(printer.stats(), { active: 0, queued: 0, closed: false });
+    for (const timeoutMs of [20, 100, 400]) {
+      const printer = createHtmlPdfPrinter({ timeoutMs });
+      try {
+        await expectHtmlPdfError(printer.print(printableDocument(8000)), "timeout");
+        assert.deepEqual(printer.stats(), { active: 0, queued: 0, closed: false });
+        assert.deepEqual([...profileDirectories()], [], `no Chromium profile is left after a ${timeoutMs} ms timeout`);
+      } finally {
+        await printer.close();
+      }
+    }
   } finally {
-    await printer.close();
-  }
-  const afterProfiles = profileDirectories();
-  const running = runningProcessCommands();
-  for (const name of afterProfiles) {
-    if (!beforeProfiles.has(name)) assert.ok(running.includes(name), `leftover Chromium profile: ${name}`);
+    if (previousTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previousTmpdir;
+    rmSync(ownTmpdir, { recursive: true, force: true });
   }
   const healthy = createHtmlPdfPrinter({ timeoutMs: 30_000 });
   try {
