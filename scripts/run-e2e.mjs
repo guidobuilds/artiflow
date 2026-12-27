@@ -159,7 +159,9 @@ async function e2e(runtime, args) {
   await Promise.race([
     run("API health check", process.execPath, ["scripts/wait-e2e-api.mjs"], { env: apiEnv }),
     api.closed.then(({ code }) => {
-      throw new Error(interrupted ? `interrupted by ${interrupted}` : `the API exited with ${code} before it was healthy`);
+      throw new Error(
+        interrupted ? `interrupted by ${interrupted}` : `the API exited with ${code} before it was healthy`,
+      );
     }),
   ]);
 
