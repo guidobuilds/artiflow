@@ -77,9 +77,6 @@ jobs:
       - name: Effect fetches
         run: bun run check:effects
 
-      - name: Audit dependencies
-        run: bun run audit
-
       - name: Check changed files
         if: github.event_name == 'pull_request'
         env:
@@ -98,17 +95,7 @@ jobs:
       - name: Build plugin bundles
         run: npm run build:plugin
 
-      - name: Test (affected)
-        if: >-
-          github.event_name == 'pull_request' ||
-          github.event_name == 'workflow_dispatch'
-        env:
-          BASE_SHA: >-
-            ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/run-affected-tests.mjs "$BASE_SHA"
-
-      - name: Test (full)
-        if: github.event_name == 'push' || github.event_name == 'workflow_call'
+      - name: Test
         run: bun run test
 
       - name: Web site
@@ -116,6 +103,9 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      - name: Audit dependencies
+        run: bun run audit
 
   opencode-plugin:
     name: opencode plugin packaging
@@ -216,11 +206,15 @@ jobs:
       - name: Budgets
         run: bun run check:budgets
 
-  integration:
-    name: integration
+  integration-shard:
+    name: integration (${{ matrix.shard }})
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -266,13 +260,27 @@ jobs:
           apps/api/src/adapters/postgres/db/migrate.ts
 
       - name: Integration tests
-        run: bun run test:integration
+        run: bun run test:integration --shard "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}
 
       - name: Stop integration services
         if: always()
         run: >-
           docker compose -f docker-compose.yml
           -f .github/docker-compose.ci.yml down --volumes
+
+  integration:
+    name: integration
+    needs: integration-shard
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard
+        env:
+          RESULT: ${{ needs.integration-shard.result }}
+        run: test "$RESULT" = success
 
   images:
     name: docker images
