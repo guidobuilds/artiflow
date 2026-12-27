@@ -70,8 +70,9 @@ do not ask the agent to open it.
 
 A refusal is still a tool result, with `isError: true` and a JSON body of the form
 `{ "error": "<kind>", "message": "<reason>", "guide": "refusal.<code>", ...extra }`. Arguments that
-fail the declared schema never reach the handler: the protocol layer answers a JSON-RPC error instead,
-so a typed error is always about an argument the schema accepts but the operation rejects.
+fail the declared schema never reach the handler: the reply is a tool result with `isError: true` and a
+plain validation message, not that JSON body, so a typed error is always about an argument the schema
+accepts but the operation rejects. A tool name the server does not have answers with a JSON-RPC error.
 
 A refused call changed nothing. The body names what was rejected, and `guide` names the `howto` topic
 that explains the code, so one `howto` call answers what to do next, for every code the tools emit:
@@ -150,10 +151,30 @@ listing adds a ninth entry that explains the `refusal.<code>` shape rather than 
   refuses with `unknown_topic`, the list of valid topic ids and a hint on how to ask for a guide.
   Read-only and `artifacts:read`.
 
-The endpoint's `initialize` result also carries `instructions`: a short paragraph naming the three
+The endpoint's `initialize` result, or `server/discover` on protocol revision `2026-07-28`, also carries `instructions`: a short paragraph naming the three
 outputs, telling a client to call `howto` with the topic a description it is about to use names
 before the first write of that kind, and sending a host with no skill installed to the `workflow`
 topic first.
+
+## Skills
+
+The server implements the MCP Skills extension, `io.modelcontextprotocol/skills`. A client that supports
+it finds the working flow without installing anything:
+
+| Skill URI                              | Covers                                                  |
+| -------------------------------------- | ------------------------------------------------------- |
+| `skill://creating-artifacts/SKILL.md`  | which kind to open and the steps for each one           |
+| `skill://designing-artifacts/SKILL.md` | the steps for a Design or a deck, from scene to handoff |
+| `skill://using-artiflow/SKILL.md`      | what the platform can do and what it leaves out         |
+
+- The extension's list method returns the three entries, each with its frontmatter and the digest and
+  size of its files. Its get method returns one entry by URI, and a resource read returns the text.
+- Any valid access token for `/mcp` can read them. They need no extra scope.
+- The extension is in beta. Some clients read skills only on protocol revision `2026-07-28`, which
+  `/mcp` serves next to the earlier ones. Whether a skill is offered, and whether the person has to
+  approve it, is up to the client.
+- A client without the extension loses no rules: `howto` serves the contract, and its `workflow` topic
+  serves the flow.
 
 ## Staged transfer tools
 

@@ -272,9 +272,7 @@ high or critical advisory that is not listed in `scripts/audit-allowlist.json`.
 Each allowlist entry names the package, the GHSA id, why the risk is accepted and
 a `reviewBy` date. The date is a reminder, not a gate: once it passes the audit
 only warns, so an advisory without a patched release never blocks every pull
-request. Remove the entry when a patch lands. The MCP transport is Hono
-(`@hono/node-server`, `apps/api/src/mcp/mount.ts`), so the MCP SDK's
-`express`/`body-parser` subtree is not on the HTTP path today.
+request. Remove the entry when a patch lands.
 
 The integration suites talk to real PostgreSQL and S3, so they need a disposable
 database and bucket:

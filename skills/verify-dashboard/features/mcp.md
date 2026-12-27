@@ -13,6 +13,7 @@ directly instead of through Playwright.
 - `mcp-auth` issues an access token for the e2e owner with a requested scope, bound to one resource.
 - `mcp-tools` lists the registered tools the token may call.
 - `mcp-howto` answers the rule topics that ship with the server.
+- `mcp-skills` lists the product skills and serves each one with a verified digest.
 - `mcp-read` reads one artifact's metadata or bytes for its owner.
 - `mcp-refusal` refuses an unknown artifact or an insufficient scope with a named guide.
 - `mcp-rename` renames an artifact without creating a revision.
@@ -60,6 +61,11 @@ Preconditions:
 - **Rules.** Run `node scripts/verify-dashboard.mjs mcp call howto --args '{}'` for the topic list,
   and `node scripts/verify-dashboard.mjs mcp call howto --args '{"topic":"workflow"}'` for the flow
   rules.
+- **Skills.** Run `node scripts/verify-dashboard.mjs mcp skills` and expect
+  `skill://creating-artifacts/SKILL.md`, `skill://designing-artifacts/SKILL.md` and
+  `skill://using-artiflow/SKILL.md`. Then run
+  `node scripts/verify-dashboard.mjs mcp skills creating-artifacts` for its text. The command fails when
+  the digest or the size does not match.
 - **Read metadata.** Run
   `node scripts/verify-dashboard.mjs mcp call artifact_get --args '{"artifactId":"<Scratch doc id>","metadataOnly":true}'`.
   The reply carries `kind: "doc"` and `title: "Scratch doc"`.

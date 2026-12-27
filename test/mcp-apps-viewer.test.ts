@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { runInNewContext, Script } from "node:vm";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { InMemoryTransport, type McpServer } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
 
 import { ARTIFACT_VIEWER_RESOURCE_URI, createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
