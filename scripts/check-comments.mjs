@@ -275,30 +275,59 @@ function findingsInFile(filename, root) {
   }));
 }
 
-function trackedSourceFiles(root) {
-  const result = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" });
-  if (result.status !== 0) {
-    console.error(`check-comments: git ls-files failed: ${(result.stderr ?? "").trim()}`);
+function git(root, args) {
+  const result = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return result.status === 0 ? { ok: true, out: result.stdout } : { ok: false, error: (result.stderr ?? "").trim() };
+}
+
+function sourcePaths(root, args) {
+  const result = git(root, args);
+  if (!result.ok) {
+    console.error(`check-comments: git ${args[0]} failed: ${result.error}`);
     process.exit(1);
   }
-  return result.stdout
-    .split("\n")
-    .map((file) => file.trim())
+  return result.out
+    .split("\0")
     .filter((file) => file && EXTENSIONS.has(path.extname(file)))
     .map((file) => path.join(root, file));
 }
 
+function trackedSourceFiles(root) {
+  return sourcePaths(root, ["ls-files", "-z"]);
+}
+
+function changedSourceFiles(root, base) {
+  const mergeBase = git(root, ["merge-base", base, "HEAD"]);
+  if (!mergeBase.ok) {
+    console.log(`check-comments: no common commit with ${base}; scanning every tracked file`);
+    return trackedSourceFiles(root);
+  }
+  const diff = ["diff", "--name-only", "-z", "--diff-filter=d", mergeBase.out.trim(), "HEAD"];
+  return sourcePaths(root, diff).filter((file) => fs.existsSync(file));
+}
+
+function selectFiles(root, args) {
+  if (args[0] === "--changed") {
+    if (args.length !== 2) {
+      console.error("check-comments: usage: check-comments.mjs --changed <base-ref>");
+      process.exit(1);
+    }
+    return { files: changedSourceFiles(root, args[1]), displayRoot: root };
+  }
+  if (args.length === 0) return { files: trackedSourceFiles(root), displayRoot: root };
+  return { files: args.map((file) => path.resolve(file)), displayRoot: process.cwd() };
+}
+
 function main() {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const requested = process.argv.slice(2);
-  const files = requested.length > 0 ? requested.map((file) => path.resolve(file)) : trackedSourceFiles(root);
+  const { files, displayRoot } = selectFiles(root, process.argv.slice(2));
   const findings = [];
   for (const file of files) {
     if (!fs.existsSync(file)) {
       console.error(`check-comments: file not found: ${file}`);
       process.exit(1);
     }
-    findings.push(...findingsInFile(file, requested.length > 0 ? process.cwd() : root));
+    findings.push(...findingsInFile(file, displayRoot));
   }
   findings.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
   if (findings.length > 0) {
