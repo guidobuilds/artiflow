@@ -35,7 +35,7 @@ type PopoverBaseProps = {
 type PopoverAnchorRef = RefObject<{ getBoundingClientRect(): DOMRect } | null>;
 
 type PopoverTargetProps =
-  | { trigger: ReactElement; anchor?: never; anchorRef?: never }
+  | { trigger: ReactElement; anchor?: never; anchorRef?: PopoverAnchorRef }
   | { anchor: ReactElement; trigger?: never; anchorRef?: never }
   | { anchorRef: PopoverAnchorRef; trigger?: never; anchor?: never };
 
