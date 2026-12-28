@@ -9,11 +9,15 @@ import { docStateToEditorJson } from "@artiflow/domain/doc-editor";
 import type { Document } from "../lib/editor-api.ts";
 import { docAnnouncementExtension, type DocEditAnnouncement } from "./doc-announcement.ts";
 import { docClipboard } from "./doc-clipboard.ts";
+import { CodeBlockToolbar } from "./doc-code-toolbar.ts";
 import { docEditorExtensions } from "./doc-extensions.ts";
+import { registerCodeBlockToolbar } from "./doc-specialized-ui.ts";
 import { docAssetUrl } from "./doc-image-api.ts";
 import { docImageInput } from "./doc-image-input.ts";
 import { docLinkNavigation } from "./doc-link-navigation.ts";
 import { docReservationExtension, type DocReservationInfo } from "./doc-reservations.ts";
+
+registerCodeBlockToolbar(CodeBlockToolbar);
 
 export const protectionKey = new PluginKey("docProtection");
 

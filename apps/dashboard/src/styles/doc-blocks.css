@@ -285,7 +285,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
-  overflow: hidden;
+  overflow: visible;
 }
 .doc-code-toolbar,
 .doc-specialized-toolbar {
@@ -296,7 +296,12 @@
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
 }
-.doc-code-toolbar select,
+.doc-code-toolbar {
+  position: relative;
+  min-height: 45px;
+  border-radius: 9px 9px 0 0;
+  overflow: visible;
+}
 .doc-code-control {
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -312,20 +317,90 @@
   color: var(--accent-text);
   background: var(--accent-wash);
 }
-.doc-code-control:disabled,
-.doc-code-toolbar select:disabled {
+.doc-code-control:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.doc-code-status {
+.doc-code-toolbar .doc-code-language {
+  flex: 0 1 148px;
+  min-width: 96px;
+  width: 148px;
+  height: 32px;
+  font-size: 13px;
+}
+.doc-code-toolbar .doc-code-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease),
+    border-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.doc-code-toolbar .doc-code-control[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-wash);
+}
+.doc-code-toolbar .doc-code-control:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.doc-code-toolbar .doc-code-copy {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.doc-code-toolbar .doc-code-copy:hover {
+  background: var(--surface-3);
+}
+.doc-code-toolbar .doc-code-copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.doc-code-toolbar .doc-code-copy[data-copied="true"] {
+  color: var(--ins-text);
+}
+.doc-code-toolbar .doc-code-status {
   margin-left: auto;
   font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.doc-code-toolbar .doc-code-status-ok {
   color: var(--ins-text);
+}
+.doc-code-toolbar .doc-code-status-bad {
+  color: var(--danger-text);
 }
 .doc-code-body {
   display: flex;
   align-items: flex-start;
-  overflow-x: auto;
+  overflow: hidden;
+  border-radius: 0 0 9px 9px;
 }
 .doc-code-line-numbers {
   flex: none;
@@ -1003,6 +1078,43 @@
 }
 .doc-remote-selection {
   border-radius: 2px;
+}
+
+@media (max-width: 680px) {
+  .doc-code-toolbar {
+    min-height: 57px;
+  }
+  .doc-code-toolbar .doc-code-language {
+    height: 44px;
+  }
+  .doc-code-toolbar .doc-code-control,
+  .doc-code-toolbar .doc-code-copy {
+    height: 44px;
+  }
+  .doc-code-toolbar .doc-code-lines,
+  .doc-code-toolbar .doc-code-copy {
+    width: 44px;
+    padding: 0;
+  }
+  .doc-code-toolbar .doc-code-copy {
+    margin-left: auto;
+  }
+  .doc-code-toolbar .doc-code-status {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 4px);
+    z-index: 12;
+    margin-left: 0;
+    border-radius: 7px;
+    background: var(--fg);
+    color: var(--bg);
+    padding: 6px 10px;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .doc-code-toolbar .doc-code-status:empty {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {

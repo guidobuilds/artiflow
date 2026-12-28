@@ -98,7 +98,7 @@ const useNarrowSelect = (): boolean => {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(max-width: 681px)");
+    const media = window.matchMedia("(max-width: 680px)");
     const update = () => setNarrow(media.matches);
     update();
     media.addEventListener("change", update);
