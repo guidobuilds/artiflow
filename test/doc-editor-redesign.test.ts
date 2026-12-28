@@ -90,7 +90,8 @@ test("the document menu sits beside the title with the full action set", () => {
   assert.match(HEADER, /ArtifactDeleteWindow/);
   assert.match(HEADER, /copyPageLink\(onNotice\)/);
   assert.match(HEADER, /exportUrl\(artifactId, format, currentTabId \?\? undefined\)/);
-  assert.match(HEADER, /The PDF could not be created\. Retry/);
+  assert.match(HEADER, /The PDF could not be created\./);
+  assert.match(HEADER, /label: "Try again"/);
 });
 
 test("the mode selector is one control with descriptions and a check mark", () => {
@@ -506,7 +507,7 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
 });
 
 test("mobile gives the text a 20px margin, keeps the dock in a reserved strip and shows contextual gutter actions", () => {
-  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 28px;/);
+  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 96px;/);
   assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-editor-workspace \{[\s\S]*padding-bottom: 60px;/);
   assert.match(
     CSS,
@@ -557,7 +558,8 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
   assert.match(share, /Sharing could not be loaded\. \{shares\.detail\}/);
   const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.match(history, /Use at most 120 characters\./);
-  assert.match(HEADER, /The PDF could not be created\. Retry/);
+  assert.match(HEADER, /The PDF could not be created\./);
+  assert.match(HEADER, /label: "Try again"/);
 });
 
 test("the mobile toolbar scrolls with accessible controls and keeps every action", () => {

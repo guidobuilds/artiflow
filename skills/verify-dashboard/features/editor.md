@@ -21,7 +21,7 @@ the comment rail.
 - `editor-doc-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
 - `editor-doc-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
 - `editor-doc-outline` lists every heading (H1–H6) with the active section in a floating, collapsible outline grouped by tab, without shifting the page; below 1280 px it starts folded so it never needs the left margin, and `Show outline` opens it as an overlay.
-- `editor-doc-mobile` gives the text a 20 px touch margin, keeps the tabs dock, contextual block actions and outline toggle in a reserved 60 px bottom strip that never covers text, keeps the last paragraph reachable above it, and reserves an extra strip above the dock while the agent pill is visible.
+- `editor-doc-mobile` gives the text a 20 px touch margin, keeps the tabs dock, contextual block actions and outline toggle in a reserved 60 px bottom strip that never covers text, keeps 96 px of permanent stage bottom clearance so the last line scrolls clear of a notification, reserves an extra strip above the dock while the agent pill is visible, and lifts notifications by the visual viewport keyboard inset without resizing the scroller.
 - `editor-doc-toolbar-overflow` keeps every formatting action reachable on narrow screens: an overflow button (`Show more formatting` / `Show earlier formatting`) scrolls the pill and keyboard focus brings any control into view.
 - `editor-doc-code-toolbar` gives a code block the shared language dropdown, Wrap and # toggles and an icon-only Copy button with the `Copied code.` / `Copy failed.` status, including its focus, read-only and narrow states.
 - `editor-doc-mermaid-preview` renders Mermaid flowchart and sequence blocks in edit preview, keeps source in edit mode, shows visible endpoint legend fallback for dense/ambiguous labels, and reports error-only line and column messages.
@@ -34,6 +34,7 @@ the comment rail.
 - `editor-doc-replace` searches and replaces every unlocked block in the tab, skips protected blocks and reverts the whole replacement with one undo.
 - `editor-doc-permissions` keeps every side-panel mutation disabled for a read-only reader and refuses tab mutations over HTTP.
 - `editor-doc-history` opens **Version history** on a Docs document and lists automatic versions, published revisions and block protection changes with actor and channel.
+- `editor-doc-feedback` shows missing-step hints above Link, Lists and indentation and Comment controls, routes task outcomes to the shared notification tones without moving the document, keeps suggestion activity in the header and offers F8 for the newest error notification.
 - `editor-doc-suggestions` lists Docs suggestions with views grouped by block, section, category, author or intervention, author and channel, original, proposed and current previews, divergence notices and atomic accept, reject and own withdraw decisions.
 - `editor-doc-version-name` saves a named version of every Docs tab without changing its content.
 - `editor-doc-publish` publishes the current Docs tab as a new revision and reports it in the
@@ -171,7 +172,7 @@ section"`: the block gains an inline reference with `data-ref-target` pointing a
   and confirm the list keeps `Named version: Verify D7` and hides automatic versions; set it back to
   `all`. Click a paragraph in `.doc-editor-shell`, then choose
   `node scripts/verify-dashboard.mjs click --role button --name "Restore selected block from Verify D7"`.
-  The notice reports the restore, the panel lists a new `Restored version`, and a reload
+  The panel lists a new `Restored version`, and a reload
   (`node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs id>`) keeps the restored text and
   the named version. Re-run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` to restore the
   fixture. Protection changes appear as `Protected block` or `Unprotected block` entries with the
@@ -182,23 +183,28 @@ section"`: the block gains an inline reference with `data-ref-target` pointing a
   confirm the submenu lists `Markdown`, `Word document (.docx)`, `HTML document (.html)`,
   `Plain text (.txt)` and `PDF`; fetch `/api/artifacts/<id>/export?format=html&tabId=main` and confirm
   the standalone HTML opens offline with embedded styles and no external asset reference. Abort
-  `/export?format=pdf` and choose `PDF`: the notice reads `The PDF could not be created. Retry`.
+  `/export?format=pdf` and choose `PDF`: an error notification reads `The PDF could not be created.` with a `Try again` action.
 - **Mobile layout and dock clearance.** Set the viewport to 390 px (and 360 px): the first paragraph
   starts at a 20 px left margin, the toolbar and compact mode selector share the row below the
   header, the title menu sits beside the truncated title, and tapping a block shows `Insert block
 below` and `Block actions: <label>` in the bottom strip. With a paragraph focused in `Text` style,
   the formatting pill scrolls with `button "Show more formatting"` and `button "Show earlier
 formatting"`; each click reveals the next controls (for example `Bold` fully inside the pill) and
-  focusing a hidden control by keyboard scrolls it into view. Scroll to the end: the last block ends
-  above the scroller bottom (60 px above the viewport bottom) and the `Tabs` dock sits inside that
-  strip. Opening the title menu does not repeat `Show suggestions`, `Show comments` or `New
-comment`. When an agent session is live the bottom pill sits above that strip and the scroller
-  ends above the pill, so neither the last line nor the caret is covered.
+  focusing a hidden control by keyboard scrolls it into view. Scroll to the end: the stage keeps
+  96 px of permanent bottom clearance so the last block stays clear of a notification card, the
+  scroller height does not change when a card arrives, and the `Tabs` dock sits inside the 60 px
+  reserved strip. Opening the title menu does not repeat `Show suggestions`, `Show comments` or
+  `New comment`. When an agent session is live the bottom pill sits above that strip and the
+  scroller ends above the pill, so neither the last line nor the caret is covered; notifications
+  sit above the pill. A reduced visual viewport (for example the on-screen keyboard) lifts the
+  notification region by the hidden visual height without resizing the scroller, and leaving the
+  editor removes the viewport offset.
 - **Library import.** In the library choose `New` and confirm `Import document` is offered. Dispatch a
   `.md` or `.csv` file through the hidden `Import document file` input with `eval`, and confirm the
   browser opens `/edit/<new id>` with the imported text or table and the library lists the new Doc.
 - **Docs Mermaid labels and legend.** With the instance started, run `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, resolve `Synthetic Docs`, open `/edit/<Synthetic Docs id>`, click the last paragraph and choose `button "Insert"` then `menuitem "Mermaid diagram"`. Fill the Mermaid source with a titled graph, including dense parallel labels, wide CJK/emoji/Cyrillic labels, long wrapped duplicate names with whitespace normalization, FE0F/ZWJ emoji grapheme names, unbroken CJK rectangle/cylinder names and long diamond/circle/stadium names, click `button "Mermaid diagram view"`, and confirm `.doc-mermaid-block svg[role='img']` is visible with every source label present, inline labels clear of nodes/title/other labels/edge lines, and fallback rows showing key, visible endpoints and full labels inside the viewBox. Switch the mode menu to `menuitemradio "Viewing"` after a live source edit and confirm the latest source renders; then switch back to Editing, enter invalid source, click diagram view, confirm the error-only line/column alert has no source or tokens, fix in source mode and confirm the diagram returns. Capture `aria` and `shot` evidence (`editor-mermaid-preview`), reload to confirm persistence, and re-run `seed-doc-fixture.mjs` to restore the fixture.
 - **Docs code block toolbar.** With the instance started, run `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, resolve `Synthetic Docs` with `node scripts/verify-dashboard.mjs id "Synthetic Docs"`, and open `/edit/<Synthetic Docs id>`. Click the first paragraph, choose `button "Insert"` and `menuitem "Code block"`, wait for `.doc-code-toolbar`, then open `combobox "Code language"` and choose `option "Python"`: the trigger reads `Python` and a reload keeps it. `button "Toggle line wrap"` and `button "Toggle line numbers"` toggle `aria-pressed` and the block's `data-wrap` / `data-line-numbers`. `button "Copy code"` is icon-only and copies the raw source, showing `Copied code.` for three seconds; focusing it shows the `Copy code` tooltip. At 390 px the toolbar is 57 px high with 44 px controls, the language menu opens as `dialog "Code language"` with 44 px rows, and the copy status floats above the copy button without covering code. Capture `node scripts/verify-dashboard.mjs aria editor-doc-code-toolbar` and `node scripts/verify-dashboard.mjs shot editor-doc-code-toolbar`. Re-run `seed-doc-fixture.mjs` to restore the fixture.
+- **Docs feedback hints and notifications.** Open `Release notes` and place a collapsed caret in the first paragraph. Record the document top with `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.doc-editor-body').getBoundingClientRect().top"`. Click `button "Link"`: the `.doc-hint` element reads `Select some text before adding a link.`, the caret stays in the paragraph, and the recorded top is unchanged. Click `button "Dismiss hint"` and the hint closes without moving focus. Press Cmd+K or Ctrl+K with the collapsed caret: the same hint returns on Link; press Escape to close it. Choose `button "Lists and indentation"` and `menuitem "Indent"`: the hint reads `Place the cursor in a list item to indent it.` above that control. Fill `Document title` with an empty value and press Enter: an alert card `[data-toast-tone="error"]` reads `Enter a title to save.` with a `Dismiss notification` button. `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('[data-toast-tone="error"]').getAttribute('role') ?? document.querySelector('[data-toast-live="alert"]').getAttribute('role')"` reports `alert`, the document top stays unchanged, and pressing F8 focuses `Dismiss notification` (a card with a `Try again` action focuses that action first). Press Escape on the card: it closes and focus returns to the document. Restore the title and choose Publish with no new text: a status card reads `No unpublished changes to publish.`. In Suggesting mode, typing shows `Suggestion pending` in `[data-testid="doc-suggestion-status"]`, then `Suggestion sent`, with no notification card and one polite announcement. Capture `node scripts/verify-dashboard.mjs aria editor-doc-feedback` and `node scripts/verify-dashboard.mjs shot editor-doc-feedback`.
 - **Docs image options.** Precondition: a Doc with an image is open at `/edit/<id>`; insert one with
   `button "Image"` and a PNG if needed. Click the image's `.doc-image-frame`: `toolbar "Image settings"`
   appears `12px` above the frame with height `40`, paragraph tops do not move, focus stays in the editor,

@@ -106,7 +106,7 @@ test("mobile controls fit the viewport and expose a bottom action panel", () => 
   assert.match(css, /\.doc-editor-content h4 \{\s*font-size: 20px;/);
   assert.match(css, /\.doc-scroll-menu \{[\s\S]*overflow-y: auto;[\s\S]*overscroll-behavior: contain;/);
   assert.match(css, /\.doc-scroll-menu \{[\s\S]*max-height: var\(--radix-dropdown-menu-content-available-height/);
-  assert.match(css, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 28px;/);
+  assert.match(css, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 96px;/);
   assert.equal(css.includes("\n  .doc-gutter-insert {\n    display: none;"), false);
   assert.equal(css.includes(".doc-status-label {\n    display: none;"), false);
   assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*\.doc-editor-content table \{[\s\S]*overflow-x: auto;/);

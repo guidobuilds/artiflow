@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
+import type { Transaction } from "@tiptap/pm/state";
 import { type Editor, EditorContent, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
@@ -39,6 +40,7 @@ import {
 } from "./doc-controls.ts";
 import { docEscapeIntent } from "./doc-escape.ts";
 import { DocHeader } from "./doc-header.tsx";
+import { DOC_TOAST_KEYS, type DocFeedback, type DocHintState, type DocSuggestionStatus } from "./doc-feedback.ts";
 import { DocHistoryPanel } from "./doc-history-panel.tsx";
 import {
   findDocNode,
@@ -92,6 +94,7 @@ import { useDocTableEditing } from "./use-doc-table-editing.ts";
 import { useDocTabs } from "./use-doc-tabs.ts";
 import { useDocTitle } from "./use-doc-title.ts";
 import { useDocUndo } from "./use-doc-undo.ts";
+import { useDocKeyboardInset } from "./use-doc-keyboard-inset.ts";
 import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -116,6 +119,34 @@ const conflictTitleOf = (conflict: DocCollabConflict): string =>
 
 const conflictDetailOf = (conflict: DocCollabConflict): string =>
   `Keep both to place the incoming version and your draft together at this ${conflict.blockType ?? "block"}.`;
+
+const adjustToolbarReveal = (selector: string): boolean => {
+  const control = document.querySelector<HTMLElement>(selector);
+  const strip = control?.closest<HTMLElement>(".doc-toolbar-scroll");
+  if (control === null || control === undefined || strip === null || strip === undefined) return false;
+  const controlRect = control.getBoundingClientRect();
+  const stripRect = strip.getBoundingClientRect();
+  if (controlRect.left < stripRect.left) {
+    strip.scrollLeft -= stripRect.left - controlRect.left + 12;
+    return true;
+  }
+  if (controlRect.right > stripRect.right) {
+    strip.scrollLeft += controlRect.right - stripRect.right + 12;
+    return true;
+  }
+  return false;
+};
+
+const revealToolbarControl = (selector: string): void => {
+  let attempts = 0;
+  const step = (): void => {
+    const changed = adjustToolbarReveal(selector);
+    attempts += 1;
+    if (attempts >= 6 || (!changed && attempts > 1)) return;
+    window.requestAnimationFrame(step);
+  };
+  step();
+};
 
 const defaultCoordinatorSnapshot = (state: DocState): DocCoordinatorSnapshot => ({
   connection: "connecting",
@@ -160,7 +191,6 @@ export function DocEditorPage({
   readerRefresh = false,
 }: DocEditorPageProps) {
   const session = useSession();
-  const { toast } = useToast();
   const browserOnline = useOnline();
   const touchInput = useTouchInput();
   const compact = useNarrowViewport();
@@ -208,10 +238,68 @@ export function DocEditorPage({
   const [localState, setLocalState] = useState<DocState>(initialDocument.doc);
   const [syncTick, setSyncTick] = useState(0);
   const [announcement, setAnnouncement] = useState("");
-  const [notice, setNotice] = useState("");
+  const [hint, setHint] = useState<DocHintState | null>(null);
+  const [suggestionStatus, setSuggestionStatusState] = useState<DocSuggestionStatus>("");
+  const announceTimerRef = useRef<number | null>(null);
+  const sessionLiveRef = useRef(true);
+  const { toast: notify, dismissToast, clearToasts } = useToast();
+  useEffect(() => {
+    sessionLiveRef.current = true;
+    return () => {
+      sessionLiveRef.current = false;
+    };
+  }, []);
+  const announce = useCallback((message: string) => {
+    if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+    setAnnouncement("");
+    if (message === "") {
+      announceTimerRef.current = null;
+      return;
+    }
+    announceTimerRef.current = window.setTimeout(() => {
+      announceTimerRef.current = null;
+      setAnnouncement(message);
+    }, 30);
+  }, []);
+  const showHint = useCallback(
+    (target: DocHintState["target"], message: string) => {
+      if (target === "link") revealToolbarControl("[data-doc-link-control]");
+      if (target === "lists") revealToolbarControl("[data-doc-lists-control]");
+      setHint({ target, message });
+      announce(message);
+    },
+    [announce],
+  );
+  const dismissHint = useCallback(() => setHint(null), []);
+  const feedback = useMemo<DocFeedback>(
+    () => ({
+      notify: (message, options) => {
+        if (sessionLiveRef.current) notify(message, options);
+      },
+      dismiss: (key) => {
+        if (sessionLiveRef.current) dismissToast(key);
+      },
+      hint: showHint,
+      dismissHint,
+      setSuggestionStatus: setSuggestionStatusState,
+    }),
+    [notify, dismissToast, showHint, dismissHint],
+  );
+  useEffect(
+    () => () => {
+      if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+    },
+    [],
+  );
+  useEffect(
+    () => () => {
+      clearToasts();
+    },
+    [artifactId, tabId, clearToasts],
+  );
 
   const { displayTitle, displayTitleRef, setDocTitle, scheduleTitleRename, cancelTitleRename, focusEditorFromTitle } =
-    useDocTitle({ title, role, artifactId, queryClient, editorRef, localStateRef, setNotice });
+    useDocTitle({ title, role, artifactId, queryClient, editorRef, localStateRef, feedback });
 
   const { protectedNodesRef, protectedNodes, toggleProtectionForTarget } = useDocProtection({
     canEdit,
@@ -219,7 +307,7 @@ export function DocEditorPage({
     tabId,
     initialDocument,
     editorRef,
-    setNotice,
+    feedback,
     targetBlockIds,
   });
   const [agentPillVisible, setAgentPillVisible] = useState(false);
@@ -244,7 +332,7 @@ export function DocEditorPage({
     tabId,
     queryClient,
     coordinatorRef,
-    setNotice,
+    feedback,
     localPermissionLost,
   });
   const commentsRef = useRef<DocCommentsHandle | null>(null);
@@ -345,7 +433,14 @@ export function DocEditorPage({
     applyLink,
     openLinkInEditorState,
     openCurrentLink,
-  } = useDocLinkEditor({ editorRef, callbacksRef, setNotice, focusVisibleToggle, editableNow });
+  } = useDocLinkEditor({
+    editorRef,
+    callbacksRef,
+    hint: (message) => showHint("link", message),
+    unavailableReason: suggesting ? "Suggesting mode: write in the document to propose a change" : undefined,
+    focusVisibleToggle,
+    editableNow,
+  });
 
   const { findOpen, setSearchState, searchFocusSignal, closeFind, openFind, replaceGlobally, replaceSingleMatch } =
     useDocSearch({
@@ -357,7 +452,7 @@ export function DocEditorPage({
       editorRef,
       localStateRef,
       protectedNodesRef,
-      setNotice,
+      feedback,
       editor,
       editableNow,
       applyTargetState,
@@ -421,11 +516,51 @@ export function DocEditorPage({
   const readOnlyView = reading || (readOnlySession && !suggesting);
   const modeValue: DocModeValue = readOnlyView ? "viewing" : suggesting && canSuggest ? "suggesting" : "editing";
 
+  useEffect(() => {
+    if (editor === null) return;
+    const onSelectionUpdate = ({ editor: updated }: { editor: Editor }): void => {
+      if (updated.state.selection.from !== updated.state.selection.to) setHint(null);
+    };
+    const onUpdate = ({ transaction }: { transaction: Transaction }): void => {
+      if (transaction.getMeta("docSyncPatch") === true) return;
+      setHint(null);
+    };
+    editor.on("selectionUpdate", onSelectionUpdate);
+    editor.on("update", onUpdate);
+    return () => {
+      editor.off("selectionUpdate", onSelectionUpdate);
+      editor.off("update", onUpdate);
+    };
+  }, [editor]);
+
+  useEffect(() => {
+    setHint(null);
+  }, [modeValue, linkOpen]);
+
+  useEffect(() => {
+    if (suggesting && suggestionStatus !== "Suggestion sent") return;
+    if (!suggesting && suggestionStatus !== "") setSuggestionStatusState("");
+  }, [suggesting, suggestionStatus]);
+
+  useEffect(() => {
+    if (suggesting && suggestionStatus === "Suggestion sent") announce("Suggestion sent");
+  }, [suggesting, suggestionStatus, announce]);
+
+  useEffect(() => {
+    setHint(null);
+    setSuggestionStatusState("");
+  }, [artifactId, tabId]);
+
+  useDocKeyboardInset();
+
   const { activeHeadingId } = useDocActiveHeading({ editorRef, scrollerRef, localState, currentOutline, editor });
 
   callbacksRef.current.canEditNow = () => editableNow;
   callbacksRef.current.indexEditBlocked = () => {
-    setNotice("The table of contents is generated and cannot be edited. Change the headings instead.");
+    feedback.notify("The table of contents is generated and cannot be edited. Change the headings instead.", {
+      tone: "error",
+      key: DOC_TOAST_KEYS.toc,
+    });
   };
   callbacksRef.current.sourceKey = (event) => {
     const current = editorRef.current;
@@ -439,14 +574,14 @@ export function DocEditorPage({
       localStateRef,
       pendingFocusNodeRef,
       setSelectedBlocks,
-      setNotice,
+      feedback,
       editableNow,
       applyTargetState,
       targetBlockIds,
     });
 
   const { imageDialog, setImageDialog, activeImageNode, activeImageUrl, downloadActiveImage, imageDialogNode } =
-    useDocImages({ artifactId, editableNowRef, callbacksRef, localState, activeBlockId, setNotice, runAction });
+    useDocImages({ artifactId, editableNowRef, callbacksRef, localState, activeBlockId, feedback, runAction });
 
   const {
     referenceDialog,
@@ -478,7 +613,7 @@ export function DocEditorPage({
     localStateRef,
     callbacksRef,
     activeBlockId,
-    setNotice,
+    feedback,
     navigate,
     tabsWithStateRef,
     referenceEntriesRef,
@@ -564,7 +699,7 @@ export function DocEditorPage({
     editableNowRef,
     callbacksRef,
     localState,
-    setNotice,
+    feedback,
     activeTableCell,
     focusVisibleToggle,
     editableNow,
@@ -606,7 +741,7 @@ export function DocEditorPage({
     callbacksRef,
     setHistoryTick,
     historyTick,
-    setNotice,
+    feedback,
     editableNow,
     commitLocalState,
     disabledReason,
@@ -625,7 +760,7 @@ export function DocEditorPage({
     editorRef,
     coordinatorRef,
     callbacksRef,
-    setNotice,
+    feedback,
     suggestionEntries,
     suggesting,
     patchEditorToState,
@@ -644,7 +779,7 @@ export function DocEditorPage({
     applyingEditorRef,
     reservationInfoRef,
     callbacksRef,
-    setNotice,
+    feedback,
     tabsWithStateRef,
     suggesting,
     recordSuggestionEdit,
@@ -672,12 +807,6 @@ export function DocEditorPage({
     editableNow,
     requestInsert,
   });
-
-  useEffect(() => {
-    if (notice === "") return;
-    const timer = window.setTimeout(() => setNotice(""), 6000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   const {
     gutterTop,
@@ -721,7 +850,7 @@ export function DocEditorPage({
     localStateRef,
     setLocalState,
     setSyncTick,
-    setNotice,
+    feedback,
     setLocalPermissionLost,
     sessionUser,
     patchEditorToState,
@@ -874,9 +1003,7 @@ export function DocEditorPage({
       runAction((state) => setTextAlignment(state, [activeTextBlock.attrs.nodeId], alignment), {
         restoreFocus: true,
       });
-      return;
     }
-    setNotice("Place the cursor in text or select an image to align it.");
   };
 
   const runCommand = (run: (current: Editor) => void): void => {
@@ -897,7 +1024,8 @@ export function DocEditorPage({
           return;
         }
       }
-      setNotice(
+      showHint(
+        "lists",
         direction === 1
           ? "Place the cursor in a list item to indent it."
           : "Place the cursor in a list item to outdent it.",
@@ -924,8 +1052,14 @@ export function DocEditorPage({
     const next = syncView.announcement;
     if (next === lastAnnouncementRef.current) return;
     lastAnnouncementRef.current = next;
-    setAnnouncement(next ?? "");
-  }, [syncView.announcement]);
+    if (next === null) {
+      if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+      setAnnouncement("");
+      return;
+    }
+    announce(next);
+  }, [syncView.announcement, announce]);
 
   const targetIds = targetBlockIds();
   const gutterLabel = blockLabelOf(
@@ -945,16 +1079,16 @@ export function DocEditorPage({
     try {
       text = renderDocPlainText(localStateRef.current, { tabId });
     } catch {
-      setNotice("The changes could not be copied.");
+      feedback.notify("The changes could not be copied.", { tone: "error", key: DOC_TOAST_KEYS.copy });
       return;
     }
     if (navigator.clipboard?.writeText === undefined) {
-      setNotice("The changes could not be copied.");
+      feedback.notify("The changes could not be copied.", { tone: "error", key: DOC_TOAST_KEYS.copy });
       return;
     }
     void navigator.clipboard.writeText(text).then(
-      () => setNotice("Changes copied."),
-      () => setNotice("The changes could not be copied."),
+      () => feedback.notify("Changes copied.", { tone: "success", key: DOC_TOAST_KEYS.copy }),
+      () => feedback.notify("The changes could not be copied.", { tone: "error", key: DOC_TOAST_KEYS.copy }),
     );
   };
 
@@ -997,8 +1131,8 @@ export function DocEditorPage({
     if (text === "") return;
     if (navigator.clipboard?.writeText !== undefined) {
       void navigator.clipboard.writeText(text).then(
-        () => setNotice("Copied selected block text."),
-        () => setNotice("Could not copy selected block text."),
+        () => feedback.notify("Copied selected block text.", { tone: "success", key: DOC_TOAST_KEYS.copy }),
+        () => feedback.notify("Could not copy selected block text.", { tone: "error", key: DOC_TOAST_KEYS.copy }),
       );
     }
   }
@@ -1021,13 +1155,16 @@ export function DocEditorPage({
         saveLabel={saveLabel}
         statusTone={statusTone}
         announcement={announcement}
+        suggestionStatus={suggestionStatus}
         onReconnect={clientRef.current === null ? undefined : () => clientRef.current?.reconnect()}
         autoFocusTitle={autoFocusTitle}
-        onNotice={setNotice}
+        onNotice={feedback.notify}
+        onDismiss={feedback.dismiss}
         currentTabId={tabId}
         onTitleEnter={focusEditorFromTitle}
         onTitleRenamed={(nextTitle) => {
           if (role !== "owner") return;
+          feedback.dismiss(DOC_TOAST_KEYS.title);
           setDocTitle(nextTitle);
           const headingNow = firstHeadingTitle(localStateRef.current);
           if (headingNow !== null && headingNow.titleLink) {
@@ -1035,7 +1172,10 @@ export function DocEditorPage({
               focusNew: false,
             });
           } else {
-            setNotice("The document name changed. The heading is independent and keeps its own text.");
+            feedback.notify("The document name changed. The heading is independent and keeps its own text.", {
+              tone: "info",
+              key: DOC_TOAST_KEYS.title,
+            });
           }
         }}
         commentsControl={
@@ -1053,7 +1193,10 @@ export function DocEditorPage({
               state={localState}
               documentSeq={coordinatorSnapshot.serverSeq}
               currentUserId={sessionUser?.id ?? null}
-              onNotice={setNotice}
+              onNotice={feedback.notify}
+              hint={hint}
+              onHintRequest={showHint}
+              onHintDismiss={dismissHint}
               onStateChange={onCommentsStateChange}
               layout="inline"
             />
@@ -1064,7 +1207,7 @@ export function DocEditorPage({
               locked={localPermissionLost || embed}
               currentUserId={sessionUser?.id ?? null}
               documentSeq={coordinatorSnapshot.serverSeq}
-              onNotice={setNotice}
+              onNotice={feedback.notify}
               onEntriesChange={setSuggestionEntries}
               ref={suggestionsRef}
             />
@@ -1114,6 +1257,8 @@ export function DocEditorPage({
             canUndo={canUndo}
             canRedo={canRedo}
             linkOpen={linkOpen}
+            linkHint={hint?.target === "link" ? { message: hint.message, onDismiss: dismissHint } : undefined}
+            listsHint={hint?.target === "lists" ? { message: hint.message, onDismiss: dismissHint } : undefined}
             onUndo={undoTarget}
             onRedo={redoTarget}
             onConvert={(kind) => convertSelected(kind)}
@@ -1223,31 +1368,43 @@ export function DocEditorPage({
       ) : null}
       {linkOpen && !readOnlyView ? (
         <div role="dialog" aria-label="Link editor" className="doc-link-bar">
-          <label className="text-[12px] font-medium text-fg-muted" htmlFor="doc-link-url">
-            Link URL
-          </label>
-          <input
-            id="doc-link-url"
-            aria-label="Link URL"
-            autoFocus
-            className="doc-link-input"
-            value={linkValue}
-            placeholder="Paste or type a URL"
-            onChange={(event) => {
-              setLinkValue(event.target.value);
-              setLinkError("");
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                applyLink(false);
-              }
-              if (event.key === "Escape") {
-                setLinkOpen(false);
-                editorRef.current?.view.focus();
-              }
-            }}
-          />
+          <div className="doc-link-field">
+            <label className="text-[12px] font-medium text-fg-muted" htmlFor="doc-link-url">
+              Link URL
+            </label>
+            <div className="doc-link-input-wrap">
+              <input
+                id="doc-link-url"
+                aria-label="Link URL"
+                autoFocus
+                aria-invalid={linkError === "" ? undefined : true}
+                aria-describedby={linkError === "" ? undefined : "doc-link-error"}
+                className="doc-link-input"
+                value={linkValue}
+                placeholder="Paste or type a URL"
+                onChange={(event) => {
+                  setLinkValue(event.target.value);
+                  setLinkError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    applyLink(false);
+                  }
+                  if (event.key === "Escape") {
+                    setLinkOpen(false);
+                    editorRef.current?.view.focus();
+                  }
+                }}
+              />
+              {linkError === "" ? null : (
+                <span id="doc-link-error" role="alert" className="doc-link-error">
+                  <Icon name="alert" aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
+                  {linkError}
+                </span>
+              )}
+            </div>
+          </div>
           {normalizeLinkHref(linkValue) === null ? null : (
             <button type="button" className="doc-secondary-button" onClick={openCurrentLink}>
               Open link
@@ -1269,11 +1426,6 @@ export function DocEditorPage({
           >
             Cancel
           </button>
-          {linkError === "" ? null : (
-            <span role="alert" className="w-full text-[12px] text-danger-text">
-              {linkError}
-            </span>
-          )}
         </div>
       ) : null}
       {!readOnlyView && selectedBlocks.length > 0 ? (
@@ -1360,11 +1512,6 @@ export function DocEditorPage({
           <button type="button" className="doc-primary-button" onClick={() => coordinatorRef.current?.retryRejected()}>
             Retry
           </button>
-        </div>
-      ) : null}
-      {notice !== "" ? (
-        <div role="status" aria-live="polite" className="doc-notice">
-          {notice}
         </div>
       ) : null}
       <div className="doc-editor-body relative flex min-h-0 flex-1 overflow-hidden">
@@ -1583,12 +1730,19 @@ export function DocEditorPage({
                     if (activeImageUrl === "") return;
                     const absolute = new URL(activeImageUrl, window.location.origin).toString();
                     if (navigator.clipboard?.writeText === undefined) {
-                      toast("The image link could not be copied.", { tone: "error" });
+                      feedback.notify("The image link could not be copied.", {
+                        tone: "error",
+                        key: DOC_TOAST_KEYS.copy,
+                      });
                       return;
                     }
                     void navigator.clipboard.writeText(absolute).then(
-                      () => toast("Image link copied."),
-                      () => toast("The image link could not be copied.", { tone: "error" }),
+                      () => feedback.notify("Image link copied.", { tone: "success", key: DOC_TOAST_KEYS.copy }),
+                      () =>
+                        feedback.notify("The image link could not be copied.", {
+                          tone: "error",
+                          key: DOC_TOAST_KEYS.copy,
+                        }),
                     );
                   }}
                   onDownload={downloadActiveImage}
@@ -1905,7 +2059,6 @@ export function DocEditorPage({
           selectedBlockId={selectedBlocks[0] ?? activeBlockId}
           selectedHeadingId={headingNodeIdOf(localState, selectedBlocks[0] ?? activeBlockId)}
           selectedCellId={activeTableCell?.cellId ?? null}
-          onNotice={setNotice}
           onClose={closeHistory}
         />
       ) : null}

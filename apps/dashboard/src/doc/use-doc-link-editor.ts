@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef, useState } from "react";
+import { type RefObject, useCallback, useRef, useState } from "react";
 
 import { normalizeLinkHref } from "./doc-controls.ts";
 import { followDocumentLink } from "./link-navigation.ts";
@@ -8,7 +8,8 @@ import type { EditorCallbacks } from "./use-doc-editor-instance.ts";
 export type DocLinkEditorInput = {
   editorRef: RefObject<Editor | null>;
   callbacksRef: RefObject<EditorCallbacks>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  hint: (message: string) => void;
+  unavailableReason?: string;
   focusVisibleToggle: (label: string) => void;
   editableNow: boolean;
 };
@@ -16,7 +17,8 @@ export type DocLinkEditorInput = {
 export function useDocLinkEditor({
   editorRef,
   callbacksRef,
-  setNotice,
+  hint,
+  unavailableReason,
   focusVisibleToggle,
   editableNow,
 }: DocLinkEditorInput) {
@@ -30,12 +32,15 @@ export function useDocLinkEditor({
   const linkRangeRef = useRef<{ from: number; to: number } | null>(null);
 
   const openLinkEditor = useCallback(() => {
-    if (!editableNow) return;
+    if (!editableNow) {
+      if (unavailableReason !== undefined) hint(unavailableReason);
+      return;
+    }
     const ed = editorRef.current;
     if (ed === null || ed.isDestroyed) return;
     const { from, to } = ed.state.selection;
     if (from === to) {
-      setNotice("Select some text before adding a link.");
+      hint("Select some text before adding a link.");
       return;
     }
     linkRangeRef.current = { from, to };
@@ -48,7 +53,7 @@ export function useDocLinkEditor({
     setLinkValue(existingHref);
     setLinkError("");
     setLinkOpen(true);
-  }, [editableNow]);
+  }, [editableNow, hint, unavailableReason]);
 
   callbacksRef.current.openLink = openLinkEditor;
 

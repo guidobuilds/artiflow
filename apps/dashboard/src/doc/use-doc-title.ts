@@ -1,12 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { ARTIFACT_TITLE_LIMIT } from "@artiflow/contracts/artifacts";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import type { DocState } from "@artiflow/domain/doc";
 
 import { renameArtifact } from "../lib/artifact-api.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { firstHeadingTitle } from "./doc-title-link.ts";
 import { queryKeys } from "@/query/keys.ts";
 
@@ -17,7 +18,7 @@ export type DocTitleInput = {
   queryClient: QueryClient;
   editorRef: RefObject<Editor | null>;
   localStateRef: RefObject<DocState>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
 };
 
 export function useDocTitle({
@@ -27,7 +28,7 @@ export function useDocTitle({
   queryClient,
   editorRef,
   localStateRef,
-  setNotice,
+  feedback,
 }: DocTitleInput) {
   const [displayTitle, setDisplayTitle] = useState(title);
   const displayTitleRef = useRef(title);
@@ -84,16 +85,17 @@ export function useDocTitle({
         void renameArtifact(artifactId, pending).then((result) => {
           if (seq !== titleRenameSeqRef.current) return;
           if (!result.ok) {
-            setNotice(result.error);
+            feedback.notify(result.error, { tone: "error", key: DOC_TOAST_KEYS.title });
             return;
           }
+          feedback.dismiss(DOC_TOAST_KEYS.title);
           setDocTitle(result.value.title);
           void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
           void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
         });
       }, 400);
     },
-    [artifactId, queryClient, role, setDocTitle],
+    [artifactId, feedback, queryClient, role, setDocTitle],
   );
 
   const focusEditorFromTitle = useCallback((): void => {

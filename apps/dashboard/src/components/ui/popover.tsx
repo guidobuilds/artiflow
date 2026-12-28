@@ -24,6 +24,7 @@ type PopoverBaseProps = {
   contentId?: string;
   role?: string;
   onInteractOutside?: (event: Event) => void;
+  onFocusOutside?: (event: Event) => void;
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
   className?: string;
@@ -33,11 +34,10 @@ type PopoverBaseProps = {
 
 type PopoverAnchorRef = RefObject<{ getBoundingClientRect(): DOMRect } | null>;
 
-type PopoverTargetProps = {
-  trigger?: ReactElement;
-  anchor?: ReactElement;
-  anchorRef?: PopoverAnchorRef;
-};
+type PopoverTargetProps =
+  | { trigger: ReactElement; anchor?: never; anchorRef?: PopoverAnchorRef }
+  | { anchor: ReactElement; trigger?: never; anchorRef?: never }
+  | { anchorRef: PopoverAnchorRef; trigger?: never; anchor?: never };
 
 export function Popover({
   trigger,
@@ -58,6 +58,7 @@ export function Popover({
   contentId,
   role = "dialog",
   onInteractOutside,
+  onFocusOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
   className,
@@ -107,6 +108,7 @@ export function Popover({
           }}
           onFocusOutside={(event) => {
             if (isIgnoredOutside(event.target)) event.preventDefault();
+            onFocusOutside?.(event);
           }}
           onCloseAutoFocus={(event) => {
             onCloseAutoFocus?.(event);

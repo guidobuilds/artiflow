@@ -34,12 +34,17 @@ test("document shortcuts start with the reference keys that work, then today's k
     "Fit to screen 1",
     "Add comment C",
     "Read full screen F",
+    "Focus notifications F8",
     "Close or exit Esc",
   ])
     assert.ok(editable.includes(expected), `document shortcuts list ${expected}`);
   assert.ok(
-    editable.indexOf("Read full screen F") < editable.indexOf("Close or exit Esc"),
-    "Read full screen comes before Close or exit",
+    editable.indexOf("Read full screen F") < editable.indexOf("Focus notifications F8"),
+    "Read full screen comes before Focus notifications",
+  );
+  assert.ok(
+    editable.indexOf("Focus notifications F8") < editable.indexOf("Close or exit Esc"),
+    "Focus notifications comes before Close or exit",
   );
   assert.equal(
     editable.filter((entry) => entry.startsWith("Add comment ")).length,
@@ -52,6 +57,7 @@ test("document shortcuts start with the reference keys that work, then today's k
     "Zoom in ⌘+",
     "Fit to screen 1",
     "Read full screen F",
+    "Focus notifications F8",
     "Close or exit Esc",
   ]);
 });

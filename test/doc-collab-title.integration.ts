@@ -634,7 +634,11 @@ test(
       assert.equal(await readHeaderTitle(or.page), "Nombre autorizado H1");
       assert.equal(writesOf("owner"), 2, `editor H1 edit sends no metadata write: ${JSON.stringify(titleWrites)}`);
       assert.equal(writesOf("editor"), 0, `editor H1 edit sends no forbidden PATCH: ${JSON.stringify(titleWrites)}`);
-      assert.equal(await ob.page.locator(".doc-notice").count(), 0, "editor H1 edit shows no rename error");
+      assert.equal(
+        await ob.page.locator('[data-toast-tone="error"]').count(),
+        0,
+        "editor H1 edit shows no rename error",
+      );
       await waitSaved(oa.page, 20_000);
       await waitSaved(ob.page, 20_000);
 
@@ -650,7 +654,8 @@ test(
       await oa.page.getByLabel("Document title").fill("");
       await oa.page.keyboard.press("Enter");
       await oa.page.waitForFunction(
-        () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("Enter a title to save"),
+        () =>
+          (document.querySelector('[data-toast-tone="error"]')?.textContent ?? "").includes("Enter a title to save"),
         null,
         { timeout: 4_000 },
       );
@@ -662,7 +667,9 @@ test(
       await oa.page.keyboard.press("Enter");
       await oa.page.waitForFunction(
         () =>
-          (document.querySelector(".doc-notice")?.textContent ?? "").includes("Titles are limited to 200 characters"),
+          (document.querySelector('[data-toast-tone="error"]')?.textContent ?? "").includes(
+            "Titles are limited to 200 characters",
+          ),
         null,
         { timeout: 4_000 },
       );
@@ -681,7 +688,7 @@ test(
       await oa.page.keyboard.press("Enter");
       await oa.page.waitForFunction(
         () =>
-          (document.querySelector(".doc-notice")?.textContent ?? "").includes(
+          (document.querySelector('[data-toast-tone="error"]')?.textContent ?? "").includes(
             "The name could not be saved. Press Enter to try again.",
           ),
         null,
@@ -707,11 +714,11 @@ test(
       assert.equal(writesOf("editor"), 0);
       assert.equal(writesOf("reader"), 0);
       await oa.page.waitForFunction(
-        () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("independent"),
+        () => (document.querySelector('[data-toast-tone="info"]')?.textContent ?? "").includes("independent"),
         null,
         { timeout: 4_000 },
       );
-      const noticeLocator = oa.page.locator(".doc-notice");
+      const noticeLocator = oa.page.locator('[data-toast-live="status"]');
       assert.equal(await noticeLocator.getAttribute("role"), "status", "independent heading hint is a status");
       assert.equal(
         await noticeLocator.getAttribute("aria-live"),
@@ -872,7 +879,7 @@ test(
         await waitHeadingText(owner.page, titleId, "Titulo del doc tras recarga");
         await waitHeadingText(editor.page, titleId, "Titulo del doc tras recarga");
         await owner.page.waitForFunction(
-          () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("independent"),
+          () => (document.querySelector('[data-toast-tone="info"]')?.textContent ?? "").includes("independent"),
           null,
           { timeout: 5_000 },
         );

@@ -29,6 +29,7 @@ const documentShortcuts = (canEdit: boolean, canComment: boolean, canZoom: boole
     : []),
   ...(canComment ? [{ label: "Add comment", keys: "C" }] : []),
   { label: "Read full screen", keys: "F" },
+  { label: "Focus notifications", keys: "F8" },
   closeOrExit,
 ];
 

@@ -964,7 +964,8 @@ test(
         await more.click();
         await menu.getByRole("menuitem", { name: "Download image" }).click();
         await toastRegion.getByText("The image could not be downloaded.").waitFor({ state: "visible", timeout: 5_000 });
-        assert.equal(await toastRegion.locator('[data-toast-tone="error"]').count(), 1);
+        assert.equal(await toastRegion.locator('[data-toast-tone="error"]').count(), 2);
+        assert.equal(await toastRegion.getByText("The image link could not be copied.").isVisible(), true);
         await page.unroute("**/asset/**");
 
         await page.evaluate(() => {

@@ -24,7 +24,7 @@
   .doc-stage {
     min-height: 0;
     margin: 0;
-    padding: 14px 20px 28px;
+    padding: 14px 20px 96px;
   }
   .doc-editor-scroller {
     height: 100%;
@@ -129,6 +129,9 @@
   }
   .doc-editor-shell.doc-agent-active .doc-agent-pill {
     bottom: 68px;
+  }
+  body:has([data-doc-editor].doc-agent-active) {
+    --toast-bottom: 126px;
   }
 }
 

@@ -34,6 +34,12 @@ You can see who else is in the Doc at the top. If two of you change the same blo
 
 Select one or more blocks, then choose **Protect from MCP edits**. Your agent can no longer change them directly. Choose **Unprotect** to undo this.
 
+## Feedback and notifications
+
+When an action needs a step first, such as selecting text before adding a link, a hint appears above the control and tells you what to do. Press Escape or choose the close button to dismiss it. The document does not move and your selection stays in place. Selecting text closes the hint without opening the link editor; choose Link again when you are ready.
+
+Errors appear as notifications at the bottom of the editor and stay until you dismiss them or fix the action. Success and progress notifications disappear on their own. Hovering over a notification or focusing inside it pauses its timer. On a phone, notifications move above the on-screen keyboard and the last line can scroll clear of them without the page moving. Press F8 to focus the newest error notification, use Tab to move between its buttons, and press Escape to close it and return to where you were. Press ? or choose Keyboard shortcuts in the document menu to see the shortcuts.
+
 ## If something goes wrong
 
 If you cannot type, you may only be allowed to view or comment. Ask the owner to change your access. If a change was a mistake, see [Undo a mistake or restore a version](/docs/use/restore-a-version/).

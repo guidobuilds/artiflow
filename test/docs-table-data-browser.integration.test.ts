@@ -639,7 +639,7 @@ test(
           assert.equal(table.content[3]?.content[2]?.attrs.colSpan, undefined);
           assert.equal(new Set(table.content.flatMap((row) => row.content.map((cell) => cell.attrs.nodeId))).size, 16);
         });
-        const notice = page.locator(".doc-notice");
+        const notice = page.locator('[data-toast-tone="success"]');
         await notice.waitFor({ state: "visible", timeout: 5_000 });
         assert.ok((await notice.textContent())?.includes("Pasted 6 cells"));
         await page.waitForFunction(
@@ -714,7 +714,7 @@ test(
         );
         assert.equal(
           await page
-            .locator(".doc-notice")
+            .locator('[data-toast-tone="success"]')
             .textContent()
             .then((value) => value?.includes("skipped 1 formula cell")),
           true,

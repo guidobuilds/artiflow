@@ -1158,7 +1158,8 @@ test(
         await page.keyboard.press("End");
         await page.keyboard.type(" ACEPTAR_UX");
         await page.waitForFunction(
-          () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("Suggestion sent for review."),
+          () =>
+            (document.querySelector('[data-testid="doc-suggestion-status"]')?.textContent ?? "") === "Suggestion sent",
           null,
           { timeout: 6_000 },
         );

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { ARTIFACT_TITLE_LIMIT } from "@artiflow/contracts/artifacts";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
@@ -8,6 +8,7 @@ import type { DocState } from "@artiflow/domain/doc";
 import { type DocSearchMatch, replaceAllDoc, replaceDocMatch } from "@artiflow/domain/doc-navigation";
 
 import { renameArtifact } from "../lib/artifact-api.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { linkedHeadingTitle } from "./doc-history.ts";
 import { createDocSearchMarksPlugin, DOC_SEARCH_MARKS_KEY } from "./doc-search-marks.ts";
 import { captureSelection, type SavedSelection } from "./doc-selection.ts";
@@ -23,7 +24,7 @@ export type DocSearchInput = {
   editorRef: RefObject<Editor | null>;
   localStateRef: RefObject<DocState>;
   protectedNodesRef: RefObject<string[]>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   editor: Editor;
   editableNow: boolean;
   applyTargetState: (target: DocState, selectionBefore?: SavedSelection | null) => boolean;
@@ -38,7 +39,7 @@ export function useDocSearch({
   editorRef,
   localStateRef,
   protectedNodesRef,
-  setNotice,
+  feedback,
   editor,
   editableNow,
   applyTargetState,
@@ -111,9 +112,10 @@ export function useDocSearch({
         setDocTitle(nextTitle);
         void renameArtifact(artifactId, nextTitle).then((renamed) => {
           if (!renamed.ok) {
-            setNotice(renamed.error);
+            feedback.notify(renamed.error, { tone: "error", key: DOC_TOAST_KEYS.title });
             return;
           }
+          feedback.dismiss(DOC_TOAST_KEYS.title);
           setDocTitle(renamed.value.title);
           void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
           void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef } from "react";
+import { type RefObject, useCallback, useRef } from "react";
 
 import { ARTIFACT_TITLE_LIMIT } from "@artiflow/contracts/artifacts";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
@@ -9,6 +9,7 @@ import { docStatesSemanticallyEqual, editorJsonToDocState } from "@artiflow/doma
 import { refreshDocIndexBlocks } from "@artiflow/domain/doc-navigation";
 
 import { createDocNodeMint, stateNodeIds } from "./doc-actions.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { applyDocNodeIds } from "./doc-editor-identities.ts";
 import { changeBetween } from "./doc-history.ts";
 import { type DocReservationInfo, docStateBlockHoldsPlaceholder } from "./doc-reservations.ts";
@@ -35,7 +36,7 @@ export type DocEditorChangesInput = {
     generationActive: boolean;
   }>;
   callbacksRef: RefObject<EditorCallbacks>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   tabsWithStateRef: RefObject<(current: DocState) => { tabId: string; state: DocState }[]>;
   suggesting: boolean;
   recordSuggestionEdit: (updated: Editor, previous: DocState, edited: DocState) => void;
@@ -77,7 +78,7 @@ export function useDocEditorChanges({
   applyingEditorRef,
   reservationInfoRef,
   callbacksRef,
-  setNotice,
+  feedback,
   tabsWithStateRef,
   suggesting,
   recordSuggestionEdit,
@@ -107,7 +108,10 @@ export function useDocEditorChanges({
         mintNodeId: createDocNodeMint(previous),
       });
       if (!converted.ok) {
-        setNotice("This edit cannot be represented in the structured document.");
+        feedback.notify("This edit cannot be represented in the structured document.", {
+          tone: "error",
+          key: DOC_TOAST_KEYS.edit,
+        });
         patchEditorToState(previous);
         return;
       }
@@ -115,6 +119,7 @@ export function useDocEditorChanges({
         recordSuggestionEdit(updated, previous, converted.value);
         return;
       }
+      feedback.dismiss(DOC_TOAST_KEYS.edit);
       const previousHeading = firstHeadingTitle(previous);
       let next = converted.value;
       let nextHeading = firstHeadingTitle(next);
@@ -214,6 +219,7 @@ export function useDocEditorChanges({
       artifactId,
       commitLocalState,
       editableNow,
+      feedback,
       patchEditorToState,
       recordSuggestionEdit,
       queryClient,

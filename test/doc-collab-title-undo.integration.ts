@@ -272,7 +272,7 @@ test(
         await waitStoredTitleValue(storedTitle, "Nombre desde owner");
         await waitHeadingText(owner.page, titleId, "MCP cambio editado");
         await owner.page.waitForFunction(
-          () => (document.querySelector(".doc-notice")?.textContent ?? "").includes("independent"),
+          () => (document.querySelector('[data-toast-tone="info"]')?.textContent ?? "").includes("independent"),
           null,
           { timeout: 5_000 },
         );
@@ -971,7 +971,7 @@ test(
         await page.keyboard.press(redoKey);
         await page.waitForFunction(
           () => {
-            const notice = document.querySelector(".doc-notice")?.textContent ?? "";
+            const notice = document.querySelector('[data-toast-tone="info"]')?.textContent ?? "";
             const text = document.querySelector(".doc-editor-content p[data-node-id]")?.textContent ?? "";
             return notice.includes("changed in another session") || text === "Humano A";
           },
@@ -983,7 +983,10 @@ test(
           "Entrega agente MCP.",
           "immediate redo never replaces the delivered reservation",
         );
-        const noticeText = await page.locator(".doc-notice").textContent();
+        const noticeText = await page
+          .locator('[data-toast-tone="info"]')
+          .filter({ hasText: "changed in another session" })
+          .textContent();
         assert.equal(
           noticeText?.includes("changed in another session"),
           true,

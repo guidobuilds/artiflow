@@ -1,11 +1,12 @@
 import type { UseNavigateResult } from "@tanstack/react-router";
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useState } from "react";
 
 import type { DocIndexConfig, DocState } from "@artiflow/domain/doc";
 import { moveDocSection, setDocIndexConfig } from "@artiflow/domain/doc-navigation";
 
 import { editorTabSearch } from "../lib/route-search.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { type BlockActionResult, createDocNodeMint, insertReferenceAfter } from "./doc-actions.ts";
 import { captureSelection, focusBlockById, positionOfNodeId, type SavedSelection } from "./doc-selection.ts";
 import type { DocReferenceEntry } from "./doc-side-panel.tsx";
@@ -19,7 +20,7 @@ export type DocReferencesInput = {
   localStateRef: RefObject<DocState>;
   callbacksRef: RefObject<EditorCallbacks>;
   activeBlockId: string | null;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   navigate: UseNavigateResult<string>;
   tabsWithStateRef: RefObject<(current: DocState) => { tabId: string; state: DocState }[]>;
   referenceEntriesRef: RefObject<DocReferenceEntry[]>;
@@ -28,7 +29,7 @@ export type DocReferencesInput = {
   applyTargetState: (target: DocState, selectionBefore?: SavedSelection | null) => boolean;
   runAction: (
     action: (state: DocState) => BlockActionResult,
-    options?: { focusNew?: boolean; restoreFocus?: boolean },
+    options?: { focusNew?: boolean; restoreFocus?: boolean; silentError?: boolean },
   ) => BlockActionResult | null;
 };
 
@@ -40,7 +41,7 @@ export function useDocReferences({
   localStateRef,
   callbacksRef,
   activeBlockId,
-  setNotice,
+  feedback,
   navigate,
   tabsWithStateRef,
   referenceEntriesRef,
@@ -100,17 +101,19 @@ export function useDocReferences({
           (entry) => entry.nodeId === targetNodeId && entry.tabId !== tabId,
         );
         if (elsewhere !== undefined) {
+          feedback.dismiss(DOC_TOAST_KEYS.reference);
           jumpToTabNode(elsewhere.tabId, targetNodeId);
           return;
         }
-        setNotice("That section no longer exists.");
+        feedback.notify("That section no longer exists.", { tone: "error", key: DOC_TOAST_KEYS.reference });
         return;
       }
+      feedback.dismiss(DOC_TOAST_KEYS.reference);
       const element = current.view.dom.querySelector<HTMLElement>(`[data-node-id="${targetNodeId}"]`);
       element?.scrollIntoView({ block: "center" });
       focusBlockById(current, targetNodeId);
     },
-    [jumpToTabNode, tabId],
+    [feedback, jumpToTabNode, tabId],
   );
   callbacksRef.current.followRef = followRef;
 
@@ -134,10 +137,12 @@ export function useDocReferences({
     if (!editableNow) return;
     const result = moveDocSection(localStateRef.current, headingNodeId, direction, { tabId });
     if (!result.ok) {
-      setNotice("The section could not be moved.");
+      feedback.notify("The section could not be moved.", { tone: "error", key: DOC_TOAST_KEYS.section });
       return;
     }
-    applyTargetState(result.value, captureSelection(editorRef.current));
+    if (applyTargetState(result.value, captureSelection(editorRef.current))) {
+      feedback.dismiss(DOC_TOAST_KEYS.section);
+    }
   };
 
   const insertReference = (entry: { nodeId: string; title: string; tabId?: string }, afterId?: string | null): void => {
@@ -157,7 +162,10 @@ export function useDocReferences({
           if (typeof candidate === "string" && candidate !== "") headingId = candidate;
           break;
         }
-        runAction((state) => insertReferenceAfter(state, headingId ?? activeBlockId, entry.nodeId, label));
+        const inserted = runAction((state) =>
+          insertReferenceAfter(state, headingId ?? activeBlockId, entry.nodeId, label),
+        );
+        if (inserted !== null && inserted.ok) feedback.dismiss(DOC_TOAST_KEYS.reference);
         return;
       }
       if (parentName === "paragraph") {
@@ -170,13 +178,21 @@ export function useDocReferences({
             attrs: { nodeId: mint(), targetNodeId: entry.nodeId, label },
           })
           .run();
-        if (!inserted) setNotice("The reference could not be inserted here.");
+        if (!inserted) {
+          feedback.notify("The reference could not be inserted here.", {
+            tone: "error",
+            key: DOC_TOAST_KEYS.reference,
+          });
+          return;
+        }
+        feedback.dismiss(DOC_TOAST_KEYS.reference);
         return;
       }
     }
-    runAction((state) =>
+    const inserted = runAction((state) =>
       insertReferenceAfter(state, afterId === undefined ? activeBlockId : afterId, entry.nodeId, label),
     );
+    if (inserted !== null && inserted.ok) feedback.dismiss(DOC_TOAST_KEYS.reference);
   };
 
   const applyIndexConfig = (config: DocIndexConfig): void => {
@@ -192,9 +208,13 @@ export function useDocReferences({
         if (!updated.ok) return { ok: false, reason: updated.reason };
         return { ok: true, value: updated.value };
       },
-      { focusNew: false },
+      { focusNew: false, silentError: true },
     );
-    if (result !== null && !result.ok) setNotice("The table of contents could not be updated.");
+    if (result !== null && !result.ok) {
+      feedback.notify("The table of contents could not be updated.", { tone: "error", key: DOC_TOAST_KEYS.toc });
+      return;
+    }
+    if (result !== null) feedback.dismiss(DOC_TOAST_KEYS.toc);
   };
 
   return {
