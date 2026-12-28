@@ -1833,6 +1833,219 @@ test("diff avoids quadratic alignment on plain text changes", () => {
   );
 });
 
+test("diff keeps unrelated text rewrites atomic and drops short coincidental comments", () => {
+  const sourceWords = [
+    "amber",
+    "birch",
+    "cedar",
+    "dune",
+    "ember",
+    "fern",
+    "glade",
+    "harbor",
+    "iris",
+    "jade",
+    "kelp",
+    "larch",
+    "meadow",
+    "nectar",
+    "opal",
+    "pine",
+    "quartz",
+    "reed",
+    "sage",
+    "thorn",
+    "umber",
+    "vine",
+    "willow",
+    "xenon",
+    "yarrow",
+    "zephyr",
+  ];
+  const targetWords = [
+    "apricot",
+    "basalt",
+    "cobalt",
+    "drift",
+    "elm",
+    "fable",
+    "granite",
+    "hazel",
+    "inlet",
+    "juniper",
+    "knoll",
+    "lantern",
+    "moss",
+    "nimbus",
+    "orchard",
+    "pebble",
+    "quill",
+    "ripple",
+    "spruce",
+    "thistle",
+    "upland",
+    "velvet",
+    "whisper",
+    "yonder",
+    "zenith",
+  ];
+  const prose = (words: readonly string[], length: number, seed: number): string => {
+    let state = seed >>> 0;
+    let text = "";
+    while (text.length < length) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      const word = words[state % words.length] as string;
+      text += text.length === 0 ? word : ` ${word}`;
+    }
+    return text.slice(0, length);
+  };
+  for (const length of [300, 900]) {
+    const beforeText = prose(sourceWords, length, 7);
+    const afterText = prose(targetWords, length, 19);
+    const before = rawDocState([rawParagraph(id(1), [{ type: "text", text: beforeText }])]);
+    const after = rawDocState([rawParagraph(id(1), [{ type: "text", text: afterText }])]);
+    const work = { inlineUnits: 0, sequenceUnits: 0, alignmentCells: 0 };
+    const diff = diffDocStates(before, after, { tabId: "main", work });
+    assert.equal(diff.ok, true, `length ${length}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) continue;
+    assert.equal(diff.operations.length, 1, `length ${length}: ${JSON.stringify(diff.operations.slice(0, 4))}`);
+    const operation = diff.operations[0];
+    assert.ok(operation !== undefined && operation.op === "replace_range", `length ${length}`);
+    if (operation === undefined || operation.op !== "replace_range") continue;
+    assert.equal(operation.start, 0, `length ${length}`);
+    assert.equal(operation.end, length, `length ${length}`);
+    assert.deepEqual(operation.content, [{ type: "text", text: afterText }], `length ${length}`);
+    assert.equal(work.alignmentCells ?? 0, 0, `length ${length} must take the early fast path`);
+  }
+
+  const alphabet = "abcdfgijklmnopqrsuvwxyz";
+  const textWithOneThe = (length: number, seed: number, offset: number): string => {
+    let state = seed >>> 0;
+    let text = "";
+    while (text.length < length) {
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      text += alphabet[state % alphabet.length] as string;
+    }
+    return `${text.slice(0, offset)}the${text.slice(offset)}`;
+  };
+  const before = rawDocState([rawParagraph(id(2), [{ type: "text", text: textWithOneThe(297, 11, 120) }])]);
+  const after = rawDocState([rawParagraph(id(2), [{ type: "text", text: textWithOneThe(297, 37, 170) }])]);
+  const shortComment = {
+    id: "short",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: id(2), start: 120, end: 123 },
+  };
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(diff.operations.length, 1, JSON.stringify(diff.operations.slice(0, 4)));
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [shortComment] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, []);
+  assert.equal(
+    applied.value.anchorChanges.removed.some((anchor) => anchor.id === "short"),
+    true,
+  );
+});
+
+test("diff rewrites many unrelated paragraphs and benchmarks one range each", () => {
+  const sourceWords = ["amber", "birch", "cedar", "dune", "ember", "fern", "glade", "harbor", "iris", "jade", "kelp"];
+  const targetWords = ["apricot", "basalt", "cobalt", "drift", "elm", "fable", "granite", "hazel", "inlet", "juniper"];
+  const prose = (words: readonly string[], length: number, seed: number): string => {
+    let state = seed >>> 0;
+    let text = "";
+    while (text.length < length) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      const word = words[state % words.length] as string;
+      text += text.length === 0 ? word : ` ${word}`;
+    }
+    return text.slice(0, length);
+  };
+  const measure = (count: number): number => {
+    const beforeContent: unknown[] = [];
+    const afterContent: unknown[] = [];
+    const afterByNode = new Map<string, string>();
+    for (let index = 0; index < count; index += 1) {
+      const nodeId = id(3000 + index);
+      const beforeText = prose(sourceWords, 900, 1000 + index);
+      let afterSeed = 5000 + index;
+      let afterText = prose(targetWords, 900, afterSeed);
+      while (afterText[0] === beforeText[0] || afterText[899] === beforeText[899]) {
+        afterSeed += 1;
+        afterText = prose(targetWords, 900, afterSeed);
+      }
+      beforeContent.push(rawParagraph(nodeId, [{ type: "text", text: beforeText }]));
+      afterContent.push(rawParagraph(nodeId, [{ type: "text", text: afterText }]));
+      afterByNode.set(nodeId, afterText);
+    }
+    const before = rawDocState(beforeContent);
+    const after = rawDocState(afterContent);
+    const work = { inlineUnits: 0, sequenceUnits: 0, alignmentCells: 0 };
+    const started = performance.now();
+    const diff = diffDocStates(before, after, { tabId: "main", maxOperations: count + 16, work });
+    const elapsed = performance.now() - started;
+    assert.equal(diff.ok, true, `count ${count}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) return elapsed;
+    assert.equal(diff.operations.length, count, `count ${count}`);
+    const seen = new Set<string>();
+    for (const operation of diff.operations) {
+      assert.equal(operation.op, "replace_range", `count ${count}`);
+      if (operation.op !== "replace_range") continue;
+      const nodeId = "nodeId" in operation.target ? operation.target.nodeId : null;
+      assert.ok(nodeId !== null && afterByNode.has(nodeId), `count ${count}: unexpected target ${String(nodeId)}`);
+      if (nodeId === null) continue;
+      seen.add(nodeId);
+      assert.equal(operation.start, 0, `count ${count}`);
+      assert.equal(operation.end, 900, `count ${count}`);
+      assert.deepEqual(operation.content, [{ type: "text", text: afterByNode.get(nodeId) }], `count ${count}`);
+    }
+    assert.equal(seen.size, count, `count ${count}`);
+    assert.equal(work.alignmentCells ?? 0, 0, `count ${count} must take the early fast path`);
+    return elapsed;
+  };
+  const ten = measure(10);
+  const thirty = measure(30);
+  const hundred = measure(100);
+  console.log(
+    `doc unrelated rewrite benchmark: 10 paragraphs ${ten.toFixed(1)}ms, 30 paragraphs ${thirty.toFixed(1)}ms, 100 paragraphs ${hundred.toFixed(1)}ms`,
+  );
+  assert.ok(
+    hundred <= Math.max(ten * 30, 3_000),
+    `100 unrelated 900-char paragraphs took ${hundred.toFixed(1)}ms vs 10 paragraphs ${ten.toFixed(1)}ms`,
+  );
+});
+
+test("diff keeps placeholder text replacements atomic with a single text node", () => {
+  const cases = [
+    ["[!pending] Nota privada", "NOTA PRIVADA MISMO DOC"],
+    ["[!pending] Reserva humana", "Notas humanas"],
+    ["Notas humanas", "[!pending] Reserva humana"],
+  ] as const;
+  for (const [beforeText, afterText] of cases) {
+    const before = rawDocState([rawParagraph(id(3), [{ type: "text", text: beforeText }])]);
+    const after = rawDocState([rawParagraph(id(3), [{ type: "text", text: afterText }])]);
+    const diff = diffDocStates(before, after, { tabId: "main" });
+    assert.equal(diff.ok, true, `${beforeText}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) continue;
+    assert.equal(diff.operations.length, 1, `${beforeText}: ${JSON.stringify(diff.operations)}`);
+    const applied = applyDocOperations(before, diff.operations, { tabId: "main" });
+    assert.equal(
+      applied.ok,
+      true,
+      `${beforeText}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+    );
+    if (!applied.ok) continue;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true, beforeText);
+    const paragraph = loose(applied.value.state.doc.content[0]);
+    const content = paragraph.content as unknown[];
+    assert.equal(content.length, 1, beforeText);
+    assert.equal(loose(content[0]).text, afterText, beforeText);
+  }
+});
+
 test("diff skips unchanged inline matching across many paragraphs", () => {
   const paragraphs: unknown[] = [];
   const body = "a".repeat(397) + "A" + "b".repeat(402);

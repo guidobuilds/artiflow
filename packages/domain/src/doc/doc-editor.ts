@@ -1073,6 +1073,59 @@ export function diffDocStates(
     return index;
   };
 
+  const MIN_SPLIT_RUN = 4;
+  const MAX_SPLIT_EDITS = 8;
+  const hasSharedUnitRun = (
+    targetUnits: readonly InlineUnit[],
+    workUnits: readonly InlineUnit[],
+    runLength: number,
+  ): boolean => {
+    if (runLength <= 0) return true;
+    if (targetUnits.length < runLength || workUnits.length < runLength) return false;
+    const hashKey = (key: string): number => {
+      let hash = 0x811c9dc5;
+      for (let index = 0; index < key.length; index += 1) {
+        hash ^= key.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+      }
+      return hash >>> 0;
+    };
+    const targetHashes = targetUnits.map((unit) => hashKey(unit.key));
+    const workHashes = workUnits.map((unit) => hashKey(unit.key));
+    const base = 0x9e3779b1;
+    let power = 1;
+    for (let index = 1; index < runLength; index += 1) power = Math.imul(power, base) >>> 0;
+    const hashWindow = (hashes: readonly number[], start: number): number => {
+      let value = 0;
+      for (let offset = 0; offset < runLength; offset += 1) {
+        value = (Math.imul(value, base) + (hashes[start + offset] as number)) >>> 0;
+      }
+      return value;
+    };
+    const targetWindows = new Set<number>();
+    let targetHash = hashWindow(targetHashes, 0);
+    targetWindows.add(targetHash);
+    for (let start = 1; start <= targetHashes.length - runLength; start += 1) {
+      const outgoing = targetHashes[start - 1] as number;
+      targetHash =
+        (Math.imul((targetHash - Math.imul(outgoing, power)) >>> 0, base) +
+          (targetHashes[start + runLength - 1] as number)) >>>
+        0;
+      targetWindows.add(targetHash);
+    }
+    let workHash = hashWindow(workHashes, 0);
+    if (targetWindows.has(workHash)) return true;
+    for (let start = 1; start <= workHashes.length - runLength; start += 1) {
+      const outgoing = workHashes[start - 1] as number;
+      workHash =
+        (Math.imul((workHash - Math.imul(outgoing, power)) >>> 0, base) +
+          (workHashes[start + runLength - 1] as number)) >>>
+        0;
+      if (targetWindows.has(workHash)) return true;
+    }
+    return false;
+  };
+
   const boundedSparsePairs = (
     targetCount: number,
     currentCount: number,
@@ -1739,95 +1792,124 @@ export function diffDocStates(
       const middleTargetUnits = targetUnits.slice(prefix, targetUnits.length - suffix);
       let appliedMiddle = false;
       if (middleWorkUnits.length > 0 && middleTargetUnits.length > 0) {
-        const chargeRegionAlignment = (amount: number): void => {
-          if (options.work !== undefined) {
-            options.work.alignmentCells = (options.work.alignmentCells ?? 0) + amount;
-          }
-        };
         const middleRows = middleTargetUnits.length;
         const middleCols = middleWorkUnits.length;
-        let middlePairs: { targetRow: number; currentRow: number }[] | null = null;
-        if (middleRows * middleCols <= 1_000_000) {
-          chargeRegionAlignment(middleRows * middleCols);
-          const middleSuffix = Array.from({ length: middleRows + 1 }, () => new Uint32Array(middleCols + 1));
-          for (let row = middleRows - 1; row >= 0; row -= 1) {
-            for (let col = middleCols - 1; col >= 0; col -= 1) {
-              middleSuffix[row]![col] =
-                middleTargetUnits[row]?.key === middleWorkUnits[col]?.key
-                  ? 1 + (middleSuffix[row + 1]![col + 1] as number)
-                  : Math.max(middleSuffix[row + 1]![col] as number, middleSuffix[row]![col + 1] as number);
+        const minMiddle = Math.min(middleRows, middleCols);
+        const requiredSharedRun = Math.min(32, Math.max(MIN_SPLIT_RUN, Math.ceil(minMiddle / 64)));
+        if (hasSharedUnitRun(middleTargetUnits, middleWorkUnits, requiredSharedRun)) {
+          const chargeRegionAlignment = (amount: number): void => {
+            if (options.work !== undefined) {
+              options.work.alignmentCells = (options.work.alignmentCells ?? 0) + amount;
+            }
+          };
+          let middlePairs: { targetRow: number; currentRow: number }[] | null = null;
+          if (middleRows * middleCols <= 1_000_000) {
+            chargeRegionAlignment(middleRows * middleCols);
+            const middleSuffix = Array.from({ length: middleRows + 1 }, () => new Uint32Array(middleCols + 1));
+            for (let row = middleRows - 1; row >= 0; row -= 1) {
+              for (let col = middleCols - 1; col >= 0; col -= 1) {
+                middleSuffix[row]![col] =
+                  middleTargetUnits[row]?.key === middleWorkUnits[col]?.key
+                    ? 1 + (middleSuffix[row + 1]![col + 1] as number)
+                    : Math.max(middleSuffix[row + 1]![col] as number, middleSuffix[row]![col + 1] as number);
+              }
+            }
+            const pairs: { targetRow: number; currentRow: number }[] = [];
+            let row = 0;
+            let col = 0;
+            while (row < middleRows && col < middleCols) {
+              if (middleTargetUnits[row]?.key === middleWorkUnits[col]?.key) {
+                pairs.push({ targetRow: row, currentRow: col });
+                row += 1;
+                col += 1;
+              } else if ((middleSuffix[row + 1]?.[col] as number) >= (middleSuffix[row]?.[col + 1] as number)) {
+                row += 1;
+              } else {
+                col += 1;
+              }
+            }
+            middlePairs = pairs;
+          } else {
+            middlePairs = boundedSparsePairs(
+              middleRows,
+              middleCols,
+              (targetRow, currentRow) => middleTargetUnits[targetRow]?.key === middleWorkUnits[currentRow]?.key,
+              chargeRegionAlignment,
+            );
+          }
+          if (middlePairs !== null && middlePairs.length > 0) {
+            const meaningfulPairs: { targetRow: number; currentRow: number }[] = [];
+            for (let runStart = 0; runStart < middlePairs.length;) {
+              let runEnd = runStart + 1;
+              while (runEnd < middlePairs.length) {
+                const previous = middlePairs[runEnd - 1] as { targetRow: number; currentRow: number };
+                const current = middlePairs[runEnd] as { targetRow: number; currentRow: number };
+                if (current.targetRow !== previous.targetRow + 1 || current.currentRow !== previous.currentRow + 1)
+                  break;
+                runEnd += 1;
+              }
+              if (runEnd - runStart >= MIN_SPLIT_RUN) {
+                for (let index = runStart; index < runEnd; index += 1) {
+                  meaningfulPairs.push(middlePairs[index] as { targetRow: number; currentRow: number });
+                }
+              }
+              runStart = runEnd;
+            }
+            const sparseEnough =
+              meaningfulPairs.length > 0 && meaningfulPairs.length * 2 >= Math.max(middleRows, middleCols);
+            if (sparseEnough) {
+              const workMiddleStart = workUnits[prefix]?.start ?? projectionLength(workRegionContent);
+              const workMiddleEnd = workUnits[workUnits.length - suffix]?.start ?? projectionLength(workRegionContent);
+              const targetMiddleStart = targetUnits[prefix]?.start ?? projectionLength(targetRegionContent);
+              const targetMiddleEnd =
+                targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetRegionContent);
+              const edits: { workStart: number; workEnd: number; targetStart: number; targetEnd: number }[] = [];
+              let currentWork = workMiddleStart;
+              let currentTarget = targetMiddleStart;
+              for (const pair of meaningfulPairs) {
+                const targetUnit = middleTargetUnits[pair.targetRow] as InlineUnit;
+                const workUnit = middleWorkUnits[pair.currentRow] as InlineUnit;
+                edits.push({
+                  workStart: currentWork,
+                  workEnd: workUnit.start,
+                  targetStart: currentTarget,
+                  targetEnd: targetUnit.start,
+                });
+                currentWork = workUnit.end;
+                currentTarget = targetUnit.end;
+              }
+              edits.push({
+                workStart: currentWork,
+                workEnd: workMiddleEnd,
+                targetStart: currentTarget,
+                targetEnd: targetMiddleEnd,
+              });
+              const effectiveEdits = edits.filter(
+                (edit) => !(edit.workStart === edit.workEnd && edit.targetStart === edit.targetEnd),
+              );
+              if (effectiveEdits.length > 0 && effectiveEdits.length <= MAX_SPLIT_EDITS) {
+                for (let editIndex = effectiveEdits.length - 1; editIndex >= 0; editIndex -= 1) {
+                  const edit = effectiveEdits[editIndex] as {
+                    workStart: number;
+                    workEnd: number;
+                    targetStart: number;
+                    targetEnd: number;
+                  };
+                  const content = sliceInlineProjection(targetRegionContent, edit.targetStart, edit.targetEnd);
+                  if (edit.workStart === edit.workEnd && content.length === 0) continue;
+                  const replacement = normalizeInlineReplacement(content);
+                  apply({
+                    op: "replace_range",
+                    target: { nodeId: targetId },
+                    start: startOffset + edit.workStart,
+                    end: startOffset + edit.workEnd,
+                    content: replacement,
+                  });
+                }
+                appliedMiddle = true;
+              }
             }
           }
-          const pairs: { targetRow: number; currentRow: number }[] = [];
-          let row = 0;
-          let col = 0;
-          while (row < middleRows && col < middleCols) {
-            if (middleTargetUnits[row]?.key === middleWorkUnits[col]?.key) {
-              pairs.push({ targetRow: row, currentRow: col });
-              row += 1;
-              col += 1;
-            } else if ((middleSuffix[row + 1]?.[col] as number) >= (middleSuffix[row]?.[col + 1] as number)) {
-              row += 1;
-            } else {
-              col += 1;
-            }
-          }
-          middlePairs = pairs;
-        } else {
-          middlePairs = boundedSparsePairs(
-            middleRows,
-            middleCols,
-            (targetRow, currentRow) => middleTargetUnits[targetRow]?.key === middleWorkUnits[currentRow]?.key,
-            chargeRegionAlignment,
-          );
-        }
-        if (middlePairs !== null && middlePairs.length > 0) {
-          const workMiddleStart = workUnits[prefix]?.start ?? projectionLength(workRegionContent);
-          const workMiddleEnd = workUnits[workUnits.length - suffix]?.start ?? projectionLength(workRegionContent);
-          const targetMiddleStart = targetUnits[prefix]?.start ?? projectionLength(targetRegionContent);
-          const targetMiddleEnd =
-            targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetRegionContent);
-          const edits: { workStart: number; workEnd: number; targetStart: number; targetEnd: number }[] = [];
-          let currentWork = workMiddleStart;
-          let currentTarget = targetMiddleStart;
-          for (const pair of middlePairs) {
-            const targetUnit = middleTargetUnits[pair.targetRow] as InlineUnit;
-            const workUnit = middleWorkUnits[pair.currentRow] as InlineUnit;
-            edits.push({
-              workStart: currentWork,
-              workEnd: workUnit.start,
-              targetStart: currentTarget,
-              targetEnd: targetUnit.start,
-            });
-            currentWork = workUnit.end;
-            currentTarget = targetUnit.end;
-          }
-          edits.push({
-            workStart: currentWork,
-            workEnd: workMiddleEnd,
-            targetStart: currentTarget,
-            targetEnd: targetMiddleEnd,
-          });
-          for (let editIndex = edits.length - 1; editIndex >= 0; editIndex -= 1) {
-            const edit = edits[editIndex] as {
-              workStart: number;
-              workEnd: number;
-              targetStart: number;
-              targetEnd: number;
-            };
-            if (edit.workStart === edit.workEnd && edit.targetStart === edit.targetEnd) continue;
-            const content = sliceInlineProjection(targetRegionContent, edit.targetStart, edit.targetEnd);
-            if (edit.workStart === edit.workEnd && content.length === 0) continue;
-            const replacement = normalizeInlineReplacement(content);
-            apply({
-              op: "replace_range",
-              target: { nodeId: targetId },
-              start: startOffset + edit.workStart,
-              end: startOffset + edit.workEnd,
-              content: replacement,
-            });
-          }
-          appliedMiddle = true;
         }
       }
       if (appliedMiddle) continue;
