@@ -3,8 +3,10 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "@/components/ui/icon.tsx";
 
-type Toast = { id: number; message: string };
-type ToastContextValue = { toast: (message: string) => void };
+type ToastTone = "success" | "error";
+export type ToastOptions = { tone?: ToastTone };
+type Toast = { id: number; message: string; tone: ToastTone };
+type ToastContextValue = { toast: (message: string, options?: ToastOptions) => void };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
@@ -25,10 +27,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextId = useRef(0);
 
-  const show = useCallback((message: string) => {
+  const show = useCallback((message: string, options?: ToastOptions) => {
     if (timer.current) clearTimeout(timer.current);
     const id = (nextId.current += 1);
-    setToast({ id, message });
+    setToast({ id, message, tone: options?.tone ?? "success" });
     timer.current = setTimeout(() => setToast(null), TOAST_MS);
   }, []);
 
@@ -45,12 +47,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toast ? (
           <div
             key={toast.id}
-            role="status"
+            data-toast-tone={toast.tone}
+            role={toast.tone === "error" ? "alert" : "status"}
             className={cn(
-              "inline-flex items-center gap-2 rounded-[10px] bg-fg px-[14px] py-[9px] text-[13px] whitespace-nowrap text-bg",
+              "inline-flex items-center gap-2 rounded-[10px] px-[14px] py-[9px] text-[13px] whitespace-nowrap",
+              toast.tone === "error" ? "border border-line-strong bg-bg-raised text-fg" : "bg-fg text-bg",
             )}
+            style={
+              toast.tone === "error"
+                ? {
+                    borderColor: "color-mix(in srgb, var(--danger) 45%, var(--line))",
+                    backgroundColor: "color-mix(in srgb, var(--danger) 12%, var(--bg-raised))",
+                  }
+                : undefined
+            }
           >
-            <Icon name="check" aria-hidden="true" className="size-[18px] shrink-0" />
+            {toast.tone === "error" ? (
+              <Icon name="alert" aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
+            ) : (
+              <Icon name="check" aria-hidden="true" className="size-[18px] shrink-0" />
+            )}
             <p>{toast.message}</p>
           </div>
         ) : null}
