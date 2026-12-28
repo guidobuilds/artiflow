@@ -1256,15 +1256,18 @@ test(
         assert.equal(await insert.getAttribute("aria-expanded"), "false");
         const caret = await page.evaluate((id) => {
           const selection = window.getSelection();
-          const anchor = selection?.anchorNode ?? null;
-          const element = anchor === null ? null : anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+          const container = range?.startContainer ?? null;
+          const element = container === null ? null : container.nodeType === 3 ? container.parentElement : container;
           return {
-            collapsed: selection?.isCollapsed ?? false,
-            inTarget: element?.closest(`[data-node-id="${id}"]`) !== null,
+            hasRange: range !== null,
+            collapsed: range?.collapsed ?? false,
+            inTarget: element !== null && element.closest(`[data-node-id="${id}"]`) !== null,
             activeInEditor: document.activeElement?.closest(".doc-editor-content") !== null,
             activeIsInsert: document.activeElement === document.querySelector('button[aria-label="Insert"]'),
           };
         }, secondId);
+        assert.equal(caret.hasRange, true, "outside press leaves an active selection range");
         assert.equal(caret.collapsed, true, "outside press leaves a collapsed caret");
         assert.equal(caret.inTarget, true, "outside press places the caret in the clicked paragraph");
         assert.equal(caret.activeInEditor, true, "outside press leaves focus in the editor");
@@ -1467,14 +1470,17 @@ test(
           assert.equal(await insert.getAttribute("aria-expanded"), "false");
           const caret = await page.evaluate((id) => {
             const selection = window.getSelection();
-            const anchor = selection?.anchorNode ?? null;
-            const element = anchor === null ? null : anchor.nodeType === 3 ? anchor.parentElement : anchor;
+            const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+            const container = range?.startContainer ?? null;
+            const element = container === null ? null : container.nodeType === 3 ? container.parentElement : container;
             return {
-              collapsed: selection?.isCollapsed ?? false,
-              inTarget: element?.closest(`[data-node-id="${id}"]`) !== null,
+              hasRange: range !== null,
+              collapsed: range?.collapsed ?? false,
+              inTarget: element !== null && element.closest(`[data-node-id="${id}"]`) !== null,
               activeInEditor: document.activeElement?.closest(".doc-editor-content") !== null,
             };
           }, targetId);
+          assert.equal(caret.hasRange, true, `${viewport.name}px outside tap leaves an active selection range`);
           assert.equal(caret.collapsed, true, `${viewport.name}px outside tap leaves a collapsed caret`);
           assert.equal(caret.inTarget, true, `${viewport.name}px outside tap places caret in the tapped paragraph`);
           assert.equal(caret.activeInEditor, true, `${viewport.name}px outside tap leaves focus in the editor`);
