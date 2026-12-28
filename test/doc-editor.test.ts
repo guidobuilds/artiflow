@@ -1933,6 +1933,96 @@ test("diff keeps short text rewrites beside an unmoved mention as one range", ()
   }
 });
 
+test("diff keeps short-word comments beside a mention move and a distant rewrite in both directions", () => {
+  const mentionId = id(43);
+  const paragraphId = id(75);
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const textAnchor = (idValue: string, start: number, length: number) => ({
+    id: idValue,
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: paragraphId, start, end: start + length },
+  });
+  const stateWithMention = (text: string) => {
+    const at = text.indexOf("@");
+    const before = text.slice(0, at);
+    const after = text.slice(at + 1);
+    const content: unknown[] = [];
+    if (before.length > 0) content.push({ type: "text", text: before });
+    content.push(mentionNode(mentionId));
+    if (after.length > 0) content.push({ type: "text", text: after });
+    return rawDocState([rawParagraph(paragraphId, content)]);
+  };
+  const wordStart = (text: string, word: string): number => {
+    const match = new RegExp(`(^|[^A-Za-z])${word}($|[^A-Za-z])`).exec(text);
+    assert.ok(match !== null, `missing standalone ${word} in ${text}`);
+    return (match?.index ?? 0) + (match?.[1]?.length ?? 0);
+  };
+  const run = (
+    name: string,
+    fromText: string,
+    toText: string,
+    word: string,
+    distantStart: number,
+    distantReplacement: string,
+  ): void => {
+    const from = stateWithMention(fromText);
+    const to = stateWithMention(toText);
+    const work = { inlineUnits: 0, sequenceUnits: 0, alignmentCells: 0 };
+    const diff = diffDocStates(from, to, { tabId: "main", work });
+    assert.equal(diff.ok, true, `${name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) return;
+    assert.equal(
+      diff.operations.some((operation) => operation.op === "move_node"),
+      true,
+      `${name}: ${JSON.stringify(diff.operations)}`,
+    );
+    assert.ok((work.alignmentCells ?? 0) > 0, `${name}: expected alignment work, got ${work.alignmentCells}`);
+    const distantEnd = distantStart + 2;
+    const distantOps = diff.operations.filter(
+      (operation) => operation.op === "replace_range" && operation.start < distantEnd && operation.end > distantStart,
+    );
+    assert.equal(distantOps.length, 1, `${name}: distant rewrite must stay atomic: ${JSON.stringify(diff.operations)}`);
+    const distantOp = distantOps[0];
+    assert.ok(distantOp !== undefined && distantOp.op === "replace_range", name);
+    if (distantOp === undefined || distantOp.op !== "replace_range") return;
+    assert.equal(distantOp.start, distantStart, `${name}: ${JSON.stringify(diff.operations)}`);
+    assert.equal(distantOp.end, distantEnd, `${name}: ${JSON.stringify(diff.operations)}`);
+    assert.deepEqual(distantOp.content, [{ type: "text", text: distantReplacement }], name);
+    const fromWordStart = wordStart(fromText, word);
+    const toWordStart = wordStart(toText, word);
+    const anchors = [textAnchor("word", fromWordStart, word.length), mentionAnchor];
+    const expected = [textAnchor("word", toWordStart, word.length), mentionAnchor];
+    const applied = applyDocOperations(from, diff.operations, { tabId: "main", anchors });
+    assert.equal(applied.ok, true, `${name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`);
+    if (!applied.ok) return;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, name);
+    assert.deepEqual(applied.value.anchors, expected, name);
+  };
+
+  for (const [lead, leftWord, rightWord] of [
+    ["", "This", "That"],
+    ["So ", "this", "that"],
+  ] as const) {
+    const leftDistantStart = lead.length + 2;
+    for (const word of ["a", "go", "the", "word"]) {
+      const leftBefore = `${lead}${leftWord} is option @ ${word}`;
+      const leftAfter = `${lead}${leftWord} is option ${word} @`;
+      const rightBefore = `${lead}${rightWord} is option @ ${word}`;
+      const rightAfter = `${lead}${rightWord} is option ${word} @`;
+      run(`${lead}${word} move right`, leftBefore, rightAfter, word, leftDistantStart, "at");
+      run(`${lead}${word} move right reverse`, rightAfter, leftBefore, word, leftDistantStart, "is");
+      run(`${lead}${word} move left`, leftAfter, rightBefore, word, leftDistantStart, "at");
+      run(`${lead}${word} move left reverse`, rightBefore, leftAfter, word, leftDistantStart, "is");
+    }
+  }
+});
+
 test("diff converts a code block to a paragraph before moving an incoming mention", () => {
   const mentionId = id(39);
   const before = rawDocState([

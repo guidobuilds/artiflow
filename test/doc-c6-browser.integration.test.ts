@@ -695,10 +695,33 @@ test(
       try {
         await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
         await waitSaved(page);
-        const paragraph = page.locator(`.doc-editor-content [data-node-id="${nodeIdOf(2)}"]`).first();
-        await paragraph.click();
-        await page.keyboard.press("Home");
-        for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
+        const placeAfterInicio = async (): Promise<void> => {
+          await selectUntilEditorHolds({
+            page,
+            nodeId: nodeIdOf(2),
+            expected: "inicio ",
+            attempt: async () => {
+              await page.keyboard.press("Home");
+              for (let index = 0; index < 7; index += 1) await page.keyboard.press("Shift+ArrowRight");
+            },
+          });
+          await page.evaluate(() => {
+            const selection = window.getSelection() as { collapseToEnd(): void } | null;
+            selection?.collapseToEnd();
+          });
+          await page.waitForFunction(
+            () => {
+              const content = document.querySelector(".doc-editor-content") as unknown as {
+                editor: { state: { selection: { empty: boolean; $from: { parentOffset: number } } } };
+              };
+              const selection = content.editor.state.selection;
+              return selection.empty && selection.$from.parentOffset === 7;
+            },
+            null,
+            { timeout: 5000 },
+          );
+        };
+        await placeAfterInicio();
         await insertMenuItem(page, "Mention");
         const firstDialog = page.getByRole("dialog", { name: "Insert mention" });
         await firstDialog.waitFor({ state: "visible", timeout: 5000 });
@@ -722,6 +745,7 @@ test(
         let savedJson = JSON.stringify(saved);
         assert.equal(savedJson.includes('"label":"Primera"'), true);
         assert.equal(savedJson.includes('"label":"Segunda"'), true);
+        assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio \uFFFCcentro \uFFFCfin");
 
         await page.keyboard.press("Backspace");
         await waitSaved(page);
@@ -731,9 +755,7 @@ test(
         assert.equal(savedJson.includes('"label":"Segunda"'), false, "Backspace deletes the second mention");
         assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio \uFFFCcentro fin");
 
-        await paragraph.click();
-        await page.keyboard.press("Home");
-        for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
+        await placeAfterInicio();
         await page.keyboard.press("Delete");
         await waitSaved(page);
         saved = await readDraftState(harness.database.pool, artifactId);

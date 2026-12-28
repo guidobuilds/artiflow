@@ -808,7 +808,7 @@ export function diffDocStates(
   const work0 = cloneJson(previous);
   let work: DocState = work0;
   const operations: DocTabOperation[] = [];
-  const movedInlineNodes = new Set<string>();
+  const movedInlineObjects = new Set<string>();
   const maxOperations = options.maxOperations ?? 20_000;
   const minted = new Set<string>();
   const mintPlaceholder = (): string => {
@@ -1076,6 +1076,8 @@ export function diffDocStates(
 
   const MIN_SPLIT_RUN = 4;
   const MAX_SPLIT_EDITS = 8;
+  const minimumRunForGap = (gapUnits: number): number =>
+    gapUnits <= MIN_SPLIT_RUN ? Math.max(1, gapUnits - 1) : MIN_SPLIT_RUN;
   const isWhitespaceGrapheme = (value: string): boolean => value.trim().length === 0;
   const preferSkipTargetOnTie = (targetWhitespace: boolean, currentWhitespace: boolean): boolean =>
     !(currentWhitespace && !targetWhitespace);
@@ -1540,9 +1542,9 @@ export function diffDocStates(
     return { keys, objectUnitIndexes };
   };
 
-  const reconcileTargetInlineObjects = (targetNode: LooseNode): boolean => {
+  const reconcileTargetInlineObjects = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode);
-    if (targetId === undefined) return false;
+    if (targetId === undefined) return;
     const targetInline = nodeContent(targetNode);
     const hasTargetObjects = targetInline.some(
       (child) =>
@@ -1551,10 +1553,10 @@ export function diffDocStates(
         child.type !== "text" &&
         nodeIdOf(child as LooseNode) !== undefined,
     );
-    if (!hasTargetObjects) return false;
+    if (!hasTargetObjects) return;
     const initialParagraph = locate(targetId);
-    if (initialParagraph === null || initialParagraph.node.type !== targetNode.type) return false;
-    if (sameInlineContent(nodeContent(initialParagraph.node), targetInline)) return false;
+    if (initialParagraph === null || initialParagraph.node.type !== targetNode.type) return;
+    if (sameInlineContent(nodeContent(initialParagraph.node), targetInline)) return;
     const targetObjectIds: string[] = [];
     const targetBoundaries: number[] = [];
     let targetText = "";
@@ -1572,7 +1574,7 @@ export function diffDocStates(
       targetObjectIds.push(childId);
       targetBoundaries.push(targetText.length);
     }
-    if (targetObjectIds.length === 0) return false;
+    if (targetObjectIds.length === 0) return;
     const workSequence = inlineSequenceKeys(nodeContent(initialParagraph.node));
     const targetSequence = inlineSequenceKeys(targetInline);
     const maxSequencePrefix = Math.min(workSequence.keys.length, targetSequence.keys.length);
@@ -1598,7 +1600,7 @@ export function diffDocStates(
         stationaryOrdinals.add(ordinal);
       }
     }
-    if (stationaryOrdinals.size === targetObjectIds.length) return false;
+    if (stationaryOrdinals.size === targetObjectIds.length) return;
     const initialText = inlineTextContent(nodeContent(initialParagraph.node));
     const alignment = alignInlineText(targetText, initialText);
     const matches = alignment.matches;
@@ -1654,17 +1656,16 @@ export function diffDocStates(
           node: { nodeId: childId },
           destination: { parent: { nodeId: targetId }, index: desiredIndex },
         });
-        movedInlineNodes.add(targetId);
+        movedInlineObjects.add(childId);
       } else if (childNow.index !== desiredIndex) {
         apply({
           op: "move_node",
           node: { nodeId: childId },
           destination: { parent: { nodeId: targetId }, index: desiredIndex },
         });
-        movedInlineNodes.add(targetId);
+        movedInlineObjects.add(childId);
       }
     }
-    return movedInlineNodes.has(targetId);
   };
   const syncInline = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode) as string;
@@ -1770,6 +1771,12 @@ export function diffDocStates(
     if (targetRegions.length !== matches.length + 1) {
       throw new DiffFailure({ ok: false, reason: "diff_incomplete" });
     }
+    const boundaryMoved = (boundaryIndex: number): boolean => {
+      const match = matches[boundaryIndex];
+      const object = match === undefined ? undefined : targetObjects[match.right];
+      const objectId = object === undefined ? undefined : nodeIdOf(object);
+      return objectId !== undefined && movedInlineObjects.has(objectId);
+    };
 
     for (let regionIndex = matches.length; regionIndex >= 0; regionIndex -= 1) {
       const located = locate(targetId);
@@ -1818,14 +1825,16 @@ export function diffDocStates(
       if (workStart === workEnd && targetStart === targetEnd) continue;
       const middleWorkUnits = workUnits.slice(prefix, workUnits.length - suffix);
       const middleTargetUnits = targetUnits.slice(prefix, targetUnits.length - suffix);
+      const relaxStart = regionIndex > 0 && prefix === 0 && boundaryMoved(regionIndex - 1);
+      const relaxEnd = regionIndex < matches.length && suffix === 0 && boundaryMoved(regionIndex);
+      const adjacentToMovedObject = relaxStart || relaxEnd;
       let appliedMiddle = false;
       if (middleWorkUnits.length > 0 && middleTargetUnits.length > 0) {
         const middleRows = middleTargetUnits.length;
         const middleCols = middleWorkUnits.length;
         const minMiddle = Math.min(middleRows, middleCols);
-        const minimumRun =
-          movedInlineNodes.has(targetId) && minMiddle <= MIN_SPLIT_RUN ? Math.max(1, minMiddle - 1) : MIN_SPLIT_RUN;
-        const requiredSharedRun = Math.min(32, Math.max(minimumRun, Math.ceil(minMiddle / 64)));
+        const minimumRunGate = adjacentToMovedObject ? minimumRunForGap(minMiddle) : MIN_SPLIT_RUN;
+        const requiredSharedRun = Math.min(32, Math.max(minimumRunGate, Math.ceil(minMiddle / 64)));
         if (hasSharedUnitRun(middleTargetUnits, middleWorkUnits, requiredSharedRun)) {
           const chargeRegionAlignment = (amount: number): void => {
             if (options.work !== undefined) {
@@ -1875,7 +1884,7 @@ export function diffDocStates(
             );
           }
           if (middlePairs !== null && middlePairs.length > 0) {
-            const meaningfulPairs: { targetRow: number; currentRow: number }[] = [];
+            const pairRuns: { start: number; end: number }[] = [];
             for (let runStart = 0; runStart < middlePairs.length;) {
               let runEnd = runStart + 1;
               while (runEnd < middlePairs.length) {
@@ -1885,12 +1894,30 @@ export function diffDocStates(
                   break;
                 runEnd += 1;
               }
-              if (runEnd - runStart >= minimumRun) {
-                for (let index = runStart; index < runEnd; index += 1) {
+              pairRuns.push({ start: runStart, end: runEnd });
+              runStart = runEnd;
+            }
+            const strongRuns = pairRuns.filter(({ start, end }) => end - start >= MIN_SPLIT_RUN);
+            const first = strongRuns[0];
+            const last = strongRuns.at(-1);
+            const left = first && middlePairs[first.start];
+            const right = last && middlePairs[last.end - 1];
+            const startMinimum = left ? minimumRunForGap(Math.min(left.targetRow, left.currentRow)) : minimumRunGate;
+            const endMinimum = right
+              ? minimumRunForGap(Math.min(middleRows - right.targetRow - 1, middleCols - right.currentRow - 1))
+              : minimumRunGate;
+            const meaningfulPairs: { targetRow: number; currentRow: number }[] = [];
+            for (const { start, end } of pairRuns) {
+              const length = end - start;
+              if (
+                length >= MIN_SPLIT_RUN ||
+                (relaxStart && (!first || end <= first.start) && length >= startMinimum) ||
+                (relaxEnd && (!last || start >= last.end) && length >= endMinimum)
+              ) {
+                for (let index = start; index < end; index += 1) {
                   meaningfulPairs.push(middlePairs[index] as { targetRow: number; currentRow: number });
                 }
               }
-              runStart = runEnd;
             }
             const sparseEnough =
               meaningfulPairs.length > 0 && meaningfulPairs.length * 2 >= Math.max(middleRows, middleCols);
