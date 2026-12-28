@@ -784,6 +784,62 @@ test("malformed subgraph brackets are refused while valid brackets render", () =
     assert.ok(valid.html.includes('data-group-id="api"'));
     assert.ok(valid.html.includes('data-group-label="API Layer"'));
   }
+  const quoted = renderDocMermaid('graph TD\nsubgraph x ["a [b] (c)"]\nA-->B\nend');
+  assert.equal(quoted.ok, true, quoted.ok ? "" : `${quoted.error.reason}: ${quoted.error.message}`);
+  if (quoted.ok) {
+    assert.ok(quoted.html.includes('data-group-id="x"'));
+    assert.ok(quoted.html.includes('data-group-label="a [b] (c)"'));
+  }
+});
+
+const labelBoxOf = (html: string) => {
+  const label = /<text class="doc-mermaid-edge-label" x="(-?[0-9.]+)" y="(-?[0-9.]+)"[^>]*>([^<]*)<\/text>/.exec(html);
+  assert.ok(label, "edge label is rendered");
+  const x = Number(label[1]);
+  const y = Number(label[2]);
+  const text = label[3] ?? "";
+  const width = text.length * 9 + 4;
+  return { x: x - width / 2, y: y - 12, width, height: 16, text };
+};
+
+const titleBoxOf = (html: string, viewBoxWidth: number, title: string) => {
+  const width = title.length * 12 + 4;
+  return { x: viewBoxWidth / 2 - width / 2, y: 8, width, height: 20 };
+};
+
+test("routed edge labels stay clear of the title and node boxes in LR and TB", () => {
+  for (const direction of ["LR", "TB"]) {
+    const source = [
+      "---",
+      "title: Route Labels",
+      "---",
+      `graph ${direction}`,
+      "A[Alpha] --> B[transformation extraction orchestration accounting]",
+      "B --> C[Complete]",
+      "A -->|skip when cached| C",
+    ].join("\n");
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    const viewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(rendered.html);
+    assert.ok(viewBox);
+    const width = Number(viewBox[1]);
+    const height = Number(viewBox[2]);
+    const label = labelBoxOf(rendered.html);
+    const title = titleBoxOf(rendered.html, width, "Route Labels");
+    const nodeIds = ["A", "B", "C"];
+    assert.equal(boxesOverlap(label, title), false, `LR/TB ${direction} label does not overlap title`);
+    for (const nodeId of nodeIds) {
+      const node = nodeBoxOf(rendered.html, nodeId);
+      assert.equal(boxesOverlap(label, node), false, `${direction} label does not overlap node ${nodeId}`);
+    }
+    assert.ok(
+      label.x >= 0 && label.y >= 0 && label.x + label.width <= width && label.y + label.height <= height,
+      `${direction} label stays inside viewBox`,
+    );
+    const textMatch = label.text;
+    assert.equal(textMatch.includes("skip when cached"), true);
+  }
 });
 
 test("large routing is deterministic, bounded by the shared work budget and keeps actual bounds", () => {

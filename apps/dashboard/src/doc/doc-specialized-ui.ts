@@ -346,11 +346,13 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
   const syncMode = (): void => {
     const editable = editor.isEditable;
     const showPreview = mode === "diagram" || !editable;
+    const becameVisible = showPreview && preview.hidden;
     preview.hidden = !showPreview;
     editorWrap.hidden = !editable || mode !== "source";
     toolbar.hidden = !editable;
     diagramButton.setAttribute("aria-pressed", mode === "diagram" ? "true" : "false");
     sourceButton.setAttribute("aria-pressed", mode === "source" ? "true" : "false");
+    if (becameVisible) renderPreview();
   };
 
   const renderPreview = (): void => {
@@ -427,7 +429,6 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
 
   diagramButton.addEventListener("click", () => {
     mode = "diagram";
-    renderPreview();
     syncMode();
   });
   sourceButton.addEventListener("click", () => {

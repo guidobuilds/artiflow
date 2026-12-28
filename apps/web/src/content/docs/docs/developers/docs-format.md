@@ -34,13 +34,15 @@ cylinder), `&` node lists, chained arrows, edge labels and directed, undirected,
 links (`-->`, `---`, `-.->`, `-.-`, `==>`, `===`). `subgraph` boundaries may be nested and labelled
 (`subgraph api` or `subgraph api [Label]`), with their nodes laid out inside and cross-boundary links
 drawn between them; bare `subgraph` and `subgraph ""` receive generated identities, malformed or
-unclosed brackets are refused, and `end` closes a group. Links whose endpoint is a subgraph id are
+unclosed brackets are refused while quoted labels may contain inner brackets such as
+`subgraph x ["a [b] (c)"]`, and `end` closes a group. Links whose endpoint is a subgraph id are
 not supported and are refused as a syntax error instead of creating a duplicate node; colliding
 subgraph and node ids are refused. Edges start at the source box boundary, straight edges stay direct
 unless they would cross another node, and colliding edges are routed around every node box with a
 shared obstacle index and a deterministic per-diagram work budget; when that budget is exhausted,
-remaining colliding edges gracefully fall back to straight segments. The viewBox reserves bounds for
-the title, group labels, loops, long edge labels and routed paths so rendered bounds stay inside.
+remaining colliding edges gracefully fall back to straight segments. Edge labels are placed clear of
+the title and node boxes. The viewBox reserves bounds for the title, group labels, loops, long edge
+labels and routed paths so rendered bounds stay inside.
 Sequence diagrams support participants, actors, messages and notes, with the documented block depth.
 
 A leading YAML frontmatter block is read as top-level bounded plain data, never executed or
@@ -52,8 +54,8 @@ YAML tags, anchors, aliases, block indicators and directives are refused. Labels
 names are escaped, and scripts, external links and click directives never reach the SVG. Parse
 failures keep the original source line and column; the preview error shows only a clear message with
 that position and never echoes the source, offending tokens or a source block. Edit mode keeps the
-original text without rendering the hidden preview while typing, and switching back to diagram view
-renders the latest source.
+original text without rendering the hidden preview while typing, switching back to diagram view or
+from Editing to Viewing renders the latest source, and read-only previews stay current.
 
 ## Limits
 

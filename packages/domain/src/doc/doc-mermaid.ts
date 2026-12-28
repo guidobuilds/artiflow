@@ -664,16 +664,43 @@ const parseFlowchart = (
         );
       }
       const rest = (subgraph[1] ?? "").trim();
-      const bracketed = rest === "" ? null : /^([A-Za-z0-9_.:-]+)\s*\[([^[\]]*)\]$/.exec(rest);
-      const quoted =
+      const whollyQuoted =
         rest.length >= 2 &&
         ((rest.startsWith('"') && rest.endsWith('"')) || (rest.startsWith("'") && rest.endsWith("'")));
-      if (!quoted && (rest.includes("[") || rest.includes("]")) && bracketed === null) {
-        fail(source, "syntax_error", "Malformed subgraph label.", statement.offset);
+      let baseId: string;
+      let label: string;
+      if (rest === "" || whollyQuoted) {
+        baseId = cleanLabel(rest);
+        label = cleanLabel(rest);
+      } else if (rest.includes("[") || rest.includes("]")) {
+        if (!rest.endsWith("]")) {
+          fail(source, "syntax_error", "Malformed subgraph label.", statement.offset);
+        }
+        const open = rest.indexOf("[");
+        if (open <= 0) {
+          fail(source, "syntax_error", "Malformed subgraph label.", statement.offset);
+        }
+        const idPart = rest.slice(0, open).trim();
+        if (!/^[A-Za-z0-9_.:-]+$/.test(idPart)) {
+          fail(source, "syntax_error", "Malformed subgraph label.", statement.offset);
+        }
+        const inner = rest.slice(open + 1, -1);
+        const innerQuoted =
+          inner.length >= 2 &&
+          ((inner.startsWith('"') && inner.endsWith('"')) || (inner.startsWith("'") && inner.endsWith("'")));
+        if (
+          ((inner.includes("[") || inner.includes("]")) && !innerQuoted) ||
+          ((inner.startsWith('"') || inner.startsWith("'")) && !innerQuoted)
+        ) {
+          fail(source, "syntax_error", "Malformed subgraph label.", statement.offset);
+        }
+        baseId = idPart;
+        label = cleanLabel(inner);
+      } else {
+        baseId = cleanLabel(rest);
+        label = cleanLabel(rest);
       }
       let generated = false;
-      let baseId = bracketed === null ? cleanLabel(rest) : (bracketed[1] ?? "");
-      let label = bracketed === null ? cleanLabel(rest) : cleanLabel(bracketed[2] ?? "");
       if (baseId === "") {
         generated = true;
         groupSequence += 1;
@@ -1894,6 +1921,96 @@ const routeLabelPoint = (points: RoutePoint[]): RoutePoint => {
   return points[points.length - 1]!;
 };
 
+type LabelRect = { x: number; y: number; width: number; height: number };
+
+const labelRectsOverlap = (first: LabelRect, second: LabelRect): boolean =>
+  first.x < second.x + second.width &&
+  first.x + first.width > second.x &&
+  first.y < second.y + second.height &&
+  first.y + first.height > second.y;
+
+const labelRectFor = (text: string, baselineX: number, baselineY: number): LabelRect => {
+  const width = approxTextWidth(text, 12) + 4;
+  return { x: baselineX - width / 2, y: baselineY - 12, width, height: 16 };
+};
+
+const placeFlowchartLabel = (
+  geometry: StraightRoute | RoutedRoute,
+  text: string,
+  viewWidth: number,
+  viewHeight: number,
+  forbidden: LabelRect[],
+  placed: LabelRect[],
+): { x: number; y: number; rect: LabelRect } => {
+  const points =
+    geometry.kind === "straight"
+      ? [
+          { x: geometry.x1, y: geometry.y1 },
+          { x: geometry.tipX, y: geometry.tipY },
+        ]
+      : geometry.points;
+  const mid = points.length > 0 ? routeLabelPoint(points) : { x: 0, y: 0 };
+  const candidates: Array<{ baselineX: number; baselineY: number; score: number; order: number }> = [];
+  let order = 0;
+  const pushCandidate = (baselineX: number, baselineY: number, score: number): void => {
+    candidates.push({ baselineX, baselineY, score, order });
+    order += 1;
+  };
+  const centerOffsets = [12, 16, 20, 24, 30, 36, 44];
+  const labelWidth = approxTextWidth(text, 12) + 4;
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    const first = points[index]!;
+    const second = points[index + 1]!;
+    const dx = second.x - first.x;
+    const dy = second.y - first.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) continue;
+    const horizontal = Math.abs(dy) < ROUTE_EPSILON;
+    const vertical = Math.abs(dx) < ROUTE_EPSILON;
+    const sampleCount = Math.min(24, Math.max(2, Math.ceil(length / 20)));
+    const fractions: number[] = [0.5];
+    for (let sample = 0; sample <= sampleCount; sample += 1) fractions.push(sample / sampleCount);
+    for (const fraction of fractions) {
+      const point = { x: first.x + dx * fraction, y: first.y + dy * fraction };
+      const baseDistance = Math.hypot(point.x - mid.x, point.y - mid.y);
+      if (horizontal) {
+        for (const offset of centerOffsets) {
+          pushCandidate(point.x, point.y - offset + 4, baseDistance + offset * 0.3);
+          pushCandidate(point.x, point.y + offset + 4, baseDistance + offset * 0.3);
+        }
+      } else if (vertical) {
+        pushCandidate(point.x, point.y + 4, baseDistance);
+        const sideOffset = labelWidth / 2 + 12;
+        pushCandidate(point.x - sideOffset, point.y + 4, baseDistance + sideOffset * 0.3);
+        pushCandidate(point.x + sideOffset, point.y + 4, baseDistance + sideOffset * 0.3);
+      } else {
+        const nx = -dy / length;
+        const ny = dx / length;
+        for (const offset of centerOffsets) {
+          pushCandidate(point.x + nx * offset, point.y + ny * offset + 4, baseDistance + offset * 0.3);
+          pushCandidate(point.x - nx * offset, point.y - ny * offset + 4, baseDistance + offset * 0.3);
+        }
+      }
+    }
+  }
+  candidates.sort((left, right) => left.score - right.score || left.order - right.order);
+  for (const candidate of candidates) {
+    const rect = labelRectFor(text, candidate.baselineX, candidate.baselineY);
+    if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > viewWidth || rect.y + rect.height > viewHeight) {
+      continue;
+    }
+    if (forbidden.some((box) => labelRectsOverlap(rect, box))) continue;
+    if (placed.some((box) => labelRectsOverlap(rect, box))) continue;
+    placed.push(rect);
+    return { x: candidate.baselineX, y: candidate.baselineY, rect };
+  }
+  const fallbackX = mid.x;
+  const fallbackY = mid.y - 8;
+  const fallbackRect = labelRectFor(text, fallbackX, fallbackY);
+  placed.push(fallbackRect);
+  return { x: fallbackX, y: fallbackY, rect: fallbackRect };
+};
+
 const renderFlowchartSvg = (
   model: FlowchartModel,
   limits: Limits,
@@ -1918,6 +2035,32 @@ const renderFlowchartSvg = (
       (group) =>
         `<g class="doc-mermaid-group" data-group-id="${escapeXml(group.id)}" data-group-label="${escapeXml(group.label)}"><rect class="doc-mermaid-group-boundary" x="${group.x.toFixed(1)}" y="${group.y.toFixed(1)}" width="${group.width.toFixed(1)}" height="${group.height.toFixed(1)}" rx="8" fill="currentColor" fill-opacity="0.025" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5"></rect><text class="doc-mermaid-group-label" x="${(group.x + 12).toFixed(1)}" y="${(group.y + 19).toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-weight="600" font-family="${LABEL_FONT_FAMILY}">${escapeXml(group.label)}</text></g>`,
     );
+  const width = Math.max(1, Math.round(size.width));
+  const height = Math.max(1, Math.round(size.height));
+  const forbiddenLabelRects: LabelRect[] = model.nodes.map((node) => ({
+    x: node.x - 2,
+    y: node.y - 2,
+    width: node.width + 4,
+    height: node.height + 4,
+  }));
+  for (const group of model.groups) {
+    forbiddenLabelRects.push({
+      x: group.x + 8,
+      y: group.y + 2,
+      width: approxTextWidth(group.label, 12) + 12,
+      height: 24,
+    });
+  }
+  if (model.title !== null) {
+    const titleWidth = approxTextWidth(model.title, 16);
+    forbiddenLabelRects.push({
+      x: width / 2 - titleWidth / 2 - 6,
+      y: 6,
+      width: titleWidth + 12,
+      height: 26,
+    });
+  }
+  const placedLabelRects: LabelRect[] = [];
   const edgeParts: string[] = [];
   for (const edge of model.edges) {
     const from = byId.get(edge.from);
@@ -1953,13 +2096,9 @@ const renderFlowchartSvg = (
       : "";
     edgeParts.push(`<g class="doc-mermaid-edge" ${metadata}>${line}${arrow}</g>`);
     if (edge.label !== null) {
-      const labelPoint =
-        geometry.kind === "straight"
-          ? { x: (geometry.x1 + geometry.x2) / 2, y: (geometry.y1 + geometry.y2) / 2 }
-          : routeLabelPoint(geometry.points);
-      const midY = labelPoint.y - 8;
+      const placement = placeFlowchartLabel(geometry, edge.label, width, height, forbiddenLabelRects, placedLabelRects);
       edgeParts.push(
-        `<text class="doc-mermaid-edge-label" x="${labelPoint.x.toFixed(1)}" y="${midY.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
+        `<text class="doc-mermaid-edge-label" x="${placement.x.toFixed(1)}" y="${placement.y.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
       );
     }
   }
@@ -1967,8 +2106,6 @@ const renderFlowchartSvg = (
     (node, index) =>
       `<g class="doc-mermaid-node" data-node-id="${escapeXml(node.id)}" data-label="${escapeXml(node.label)}" data-shape="${node.shape}" data-x="${node.x.toFixed(1)}" data-y="${node.y.toFixed(1)}" data-width="${node.width.toFixed(1)}" data-height="${node.height.toFixed(1)}" data-node-index="${index}">${shapeSvg(node)}${nodeTextSvg(node)}</g>`,
   );
-  const width = Math.max(1, Math.round(size.width));
-  const height = Math.max(1, Math.round(size.height));
   const titleParts =
     model.title === null
       ? ""

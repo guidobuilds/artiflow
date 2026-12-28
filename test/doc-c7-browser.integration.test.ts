@@ -791,6 +791,17 @@ test(
           assert.ok(block !== undefined && block.type === "mermaidBlock");
           assert.equal(block.attrs.source, REPORTED_MERMAID_SOURCE);
         });
+        await page.getByRole("button", { name: /^Mode: / }).click();
+        await page.getByRole("menuitemradio", { name: /^Viewing\b/ }).click();
+        const viewingSvg = mermaidBlock.locator("svg[role='img']");
+        await viewingSvg.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok(
+          (await viewingSvg.textContent())!.includes("Mint (Scaled)"),
+          "switching live source editing to Viewing renders the latest source",
+        );
+        await page.getByRole("button", { name: /^Mode: / }).click();
+        await page.getByRole("menuitemradio", { name: /^Editing\b/ }).click();
+        await mermaidSource.waitFor({ state: "visible", timeout: 5_000 });
         await diagramButton.click();
         const reportedSvg = mermaidBlock.locator("svg[role='img']");
         await reportedSvg.waitFor({ state: "visible", timeout: 5_000 });
