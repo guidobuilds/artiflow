@@ -795,7 +795,7 @@ const mergeOperationForPair = (
 export function diffDocStates(
   previous: DocState,
   next: DocState,
-  options: { tabId?: string; maxOperations?: number } = {},
+  options: { tabId?: string; maxOperations?: number; work?: { inlineUnits: number } } = {},
 ): DocDiffResult {
   const targetCheck = validateDocState(next);
   if (!targetCheck.ok) return { ok: false, reason: targetCheck.error.reason, detail: targetCheck.error.pointer };
@@ -829,6 +829,11 @@ export function diffDocStates(
     operations.push(op);
   };
   const locate = (nodeId: string): Located | null => findLocated(work.doc as LooseNode, nodeId);
+  const trackInlineUnits = (content: readonly unknown[]): InlineUnit[] => {
+    const units = inlineUnits(content);
+    if (options.work !== undefined) options.work.inlineUnits += units.length;
+    return units;
+  };
 
   const placeholderContentFor = (parentType: string): LooseNode[] => {
     const paragraph = (): LooseNode => ({ type: "paragraph", attrs: { nodeId: mintPlaceholder() }, content: [] });
@@ -1089,7 +1094,6 @@ export function diffDocStates(
   };
   const boundaryToCurrentOffset = (
     boundary: number,
-    targetLength: number,
     currentLength: number,
     matches: readonly InlineTextMatch[],
   ): number => {
@@ -1137,6 +1141,29 @@ export function diffDocStates(
     return { childIndex: content.length };
   };
 
+  const inlineSequenceKeys = (content: readonly unknown[]): { keys: string[]; objectUnitIndexes: number[] } => {
+    const keys: string[] = [];
+    const objectUnitIndexes: number[] = [];
+    for (const child of content) {
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+        for (const grapheme of splitGraphemes(child.text)) keys.push(`t:${grapheme}`);
+        continue;
+      }
+      if (isRecord(child) && typeof child.type === "string") {
+        const childId = nodeIdOf(child as LooseNode);
+        if (childId !== undefined) {
+          objectUnitIndexes.push(keys.length);
+          keys.push(`id:${childId}`);
+        } else {
+          keys.push(`anon:${canonicalJsonValue(child)}`);
+        }
+        continue;
+      }
+      keys.push(`raw:${canonicalJsonValue(child)}`);
+    }
+    return { keys, objectUnitIndexes };
+  };
+
   const reconcileTargetInlineObjects = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode);
     if (targetId === undefined) return;
@@ -1170,21 +1197,43 @@ export function diffDocStates(
       targetBoundaries.push(targetText.length);
     }
     if (targetObjectIds.length === 0) return;
+    const workSequence = inlineSequenceKeys(nodeContent(initialParagraph.node));
+    const targetSequence = inlineSequenceKeys(targetInline);
+    const maxSequencePrefix = Math.min(workSequence.keys.length, targetSequence.keys.length);
+    let sequencePrefix = 0;
+    while (
+      sequencePrefix < maxSequencePrefix &&
+      workSequence.keys[sequencePrefix] === targetSequence.keys[sequencePrefix]
+    )
+      sequencePrefix += 1;
+    let sequenceSuffix = 0;
+    const maxSequenceSuffix = maxSequencePrefix - sequencePrefix;
+    while (
+      sequenceSuffix < maxSequenceSuffix &&
+      workSequence.keys[workSequence.keys.length - 1 - sequenceSuffix] ===
+        targetSequence.keys[targetSequence.keys.length - 1 - sequenceSuffix]
+    )
+      sequenceSuffix += 1;
+    const targetSuffixStart = targetSequence.keys.length - sequenceSuffix;
+    const stationaryOrdinals = new Set<number>();
+    for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
+      const unitIndex = targetSequence.objectUnitIndexes[ordinal];
+      if (unitIndex !== undefined && (unitIndex < sequencePrefix || unitIndex >= targetSuffixStart)) {
+        stationaryOrdinals.add(ordinal);
+      }
+    }
+    if (stationaryOrdinals.size === targetObjectIds.length) return;
     const initialText = inlineTextContent(nodeContent(initialParagraph.node));
     const matches = alignInlineText(targetText, initialText);
     for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
+      if (stationaryOrdinals.has(ordinal)) continue;
       const childId = targetObjectIds[ordinal] as string;
       const locatedChild = locate(childId);
       if (locatedChild === null) continue;
       let currentParagraph = locate(targetId);
       if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
       const contentNow = nodeContent(currentParagraph.node);
-      const desiredOffset = boundaryToCurrentOffset(
-        targetBoundaries[ordinal] as number,
-        targetText.length,
-        initialText.length,
-        matches,
-      );
+      const desiredOffset = boundaryToCurrentOffset(targetBoundaries[ordinal] as number, initialText.length, matches);
       let placement = textOffsetInsertion(contentNow, desiredOffset);
       if (placement.splitProjectionOffset !== undefined) {
         apply({
@@ -1270,6 +1319,11 @@ export function diffDocStates(
             targetInline,
             workObjects.map((entry) => inlineObjectKey(entry.child)),
             targetObjects.map(inlineObjectKey),
+            options.work === undefined
+              ? undefined
+              : (count) => {
+                  (options.work as { inlineUnits: number }).inlineUnits += count;
+                },
           );
     const matchedWork = new Set(matches.map((pair) => pair.left));
     const matchedTarget = new Set(matches.map((pair) => pair.right));
@@ -1350,8 +1404,8 @@ export function diffDocStates(
         cursor = childEnd;
       }
       const targetRegionContent = targetRegions[regionIndex] as unknown[];
-      const workUnits = inlineUnits(workRegionContent);
-      const targetUnits = inlineUnits(targetRegionContent);
+      const workUnits = trackInlineUnits(workRegionContent);
+      const targetUnits = trackInlineUnits(targetRegionContent);
       const maxPrefix = Math.min(workUnits.length, targetUnits.length);
       let prefix = 0;
       while (prefix < maxPrefix && workUnits[prefix]?.key === targetUnits[prefix]?.key) prefix += 1;
@@ -1720,9 +1774,12 @@ const matchInlineObjectSequences = (
   targetInline: readonly unknown[],
   workKeys: readonly string[],
   targetKeys: readonly string[],
+  onUnits?: (count: number) => void,
 ): ObjectSequenceMatch[] => {
   const workUnits = inlineUnits(workInline);
+  onUnits?.(workUnits.length);
   const targetUnits = inlineUnits(targetInline);
+  onUnits?.(targetUnits.length);
   const maxPrefix = Math.min(workUnits.length, targetUnits.length);
   let prefix = 0;
   while (prefix < maxPrefix && workUnits[prefix]?.key === targetUnits[prefix]?.key) prefix += 1;
