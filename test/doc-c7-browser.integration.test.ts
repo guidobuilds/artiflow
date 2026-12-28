@@ -206,8 +206,15 @@ const labeledLargeSource = (): string => {
 };
 
 type MermaidLegendRow = { key: string; label: string; endpoint: string; visibleText: string };
-type MermaidEdgeInfo = { key: string; from: string; to: string; directed: boolean; label: string };
-type MermaidNodeInfo = { id: string; label: string };
+type MermaidEdgeInfo = {
+  key: string;
+  from: string;
+  to: string;
+  directed: boolean;
+  bidirectional: boolean;
+  label: string;
+};
+type MermaidNodeInfo = { id: string; label: string; visibleText: string };
 
 type MermaidLabelMetrics = {
   texts: string[];
@@ -230,6 +237,8 @@ type MermaidLabelMetrics = {
   inlineMaxOwnDistance: number;
   inlineNotClearlyNearest: number;
   minLabelScreenHeight: number;
+  backingCoverageProblems: number;
+  nodeTextOverflows: number;
 };
 
 const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabelMetrics | null> =>
@@ -244,6 +253,7 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
       querySelector(selector: string): Measured | null;
       querySelectorAll(selector: string): ArrayLike<Measured>;
       textContent: string | null;
+      previousElementSibling?: Measured | null;
       getTotalLength?: () => number;
       getPointAtLength?: (distance: number) => { x: number; y: number };
     };
@@ -314,6 +324,7 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
     const nodeLabels: MermaidNodeInfo[] = nodeElements.map((node) => ({
       id: node.getAttribute("data-node-id") ?? "",
       label: node.getAttribute("data-label") ?? "",
+      visibleText: (node.querySelector("text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
     }));
     const titleElement = svg.querySelector(".doc-mermaid-title");
     const titleBox = titleElement ? box(titleElement) : null;
@@ -329,6 +340,7 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
         from: edge.getAttribute("data-from") ?? "",
         to: edge.getAttribute("data-to") ?? "",
         directed: edge.getAttribute("data-directed") === "true",
+        bidirectional: edge.getAttribute("data-bidirectional") === "true",
         label: edge.getAttribute("data-label") ?? "",
       });
       const pushSegment = (start: Point, end: Point): void => {
@@ -403,6 +415,46 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
         }
         if (Number.isFinite(ownDistance)) inlineMaxOwnDistance = Math.max(inlineMaxOwnDistance, ownDistance);
         if (info.key === "" || ownDistance > 26 || !(otherDistance > ownDistance + 16)) inlineNotClearlyNearest += 1;
+      }
+    }
+    let backingCoverageProblems = 0;
+    for (const label of labelElements) {
+      const backing = label.previousElementSibling;
+      if (
+        backing === null ||
+        backing === undefined ||
+        !(backing.getAttribute("class") ?? "").includes("doc-mermaid-edge-label-bg")
+      ) {
+        backingCoverageProblems += 1;
+        continue;
+      }
+      const labelBox = box(label);
+      const backingBox = box(backing);
+      if (
+        labelBox.x < backingBox.x - 0.5 ||
+        labelBox.y < backingBox.y - 0.5 ||
+        labelBox.x + labelBox.width > backingBox.x + backingBox.width + 0.5 ||
+        labelBox.y + labelBox.height > backingBox.y + backingBox.height + 0.5
+      ) {
+        backingCoverageProblems += 1;
+      }
+    }
+    let nodeTextOverflows = 0;
+    for (const node of nodeElements) {
+      const textElement = node.querySelector("text");
+      if (textElement === null) continue;
+      const textBox = box(textElement);
+      const nodeX = Number(node.getAttribute("data-x"));
+      const nodeY = Number(node.getAttribute("data-y"));
+      const nodeWidth = Number(node.getAttribute("data-width"));
+      const nodeHeight = Number(node.getAttribute("data-height"));
+      if (
+        textBox.x < nodeX - 1 ||
+        textBox.y < nodeY - 1 ||
+        textBox.x + textBox.width > nodeX + nodeWidth + 1 ||
+        textBox.y + textBox.height > nodeY + nodeHeight + 1
+      ) {
+        nodeTextOverflows += 1;
       }
     }
     const backingElements = Array.from(svg.querySelectorAll(".doc-mermaid-edge-label-bg"));
@@ -489,6 +541,8 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
       inlineMaxOwnDistance,
       inlineNotClearlyNearest,
       minLabelScreenHeight: screenHeights.length > 0 ? Math.min(...screenHeights) : 0,
+      backingCoverageProblems,
+      nodeTextOverflows,
     };
   }, selector);
 
@@ -496,7 +550,7 @@ const assertMermaidLabelMetrics = (
   metrics: MermaidLabelMetrics | null,
   source: string,
   name: string,
-  options: { requireLegend?: boolean; minScreenHeight?: number } = {},
+  options: { requireLegend?: boolean; minScreenHeight?: number; expectedNodeTexts?: string[] } = {},
 ): void => {
   assert.ok(metrics !== null, `${name} metrics are measurable`);
   if (metrics === null) return;
@@ -516,6 +570,8 @@ const assertMermaidLabelMetrics = (
   assert.equal(metrics.inlineNotClearlyNearest, 0, `${name} inline labels are clearly nearest own edge`);
   assert.ok(metrics.inlineMaxOwnDistance <= 26, `${name} inline labels do not drift too far`);
   assert.ok(metrics.legendItemCount <= expectedLabels.length, `${name} legend entries stay bounded`);
+  assert.equal(metrics.backingCoverageProblems, 0, `${name} backings cover rendered label text`);
+  assert.equal(metrics.nodeTextOverflows, 0, `${name} node names stay inside node boxes`);
   const labelCounts = new Map<string, number>();
   for (const node of metrics.nodeLabels) labelCounts.set(node.label, (labelCounts.get(node.label) ?? 0) + 1);
   const displayName = (id: string): string => {
@@ -527,7 +583,7 @@ const assertMermaidLabelMetrics = (
   for (const row of metrics.legendRows) {
     const edge = edgeByKey.get(row.key);
     assert.ok(edge !== undefined, `${name} legend row ${row.key} maps to an edge`);
-    const endpoint = `${displayName(edge.from)} ${edge.directed ? "→" : "—"} ${displayName(edge.to)}:`;
+    const endpoint = `${displayName(edge.from)} ${edge.bidirectional ? "↔" : edge.directed ? "→" : "—"} ${displayName(edge.to)}:`;
     assert.equal(row.endpoint, endpoint, `${name} legend row ${row.key} shows visible endpoints`);
     assert.equal(row.label, edge.label, `${name} legend row ${row.key} shows the edge label`);
     assert.ok(row.visibleText.includes(row.key), `${name} legend row ${row.key} shows its key visibly`);
@@ -541,6 +597,14 @@ const assertMermaidLabelMetrics = (
     assert.ok(
       metrics.minLabelScreenHeight >= options.minScreenHeight,
       `${name} labels remain readable at 100% screen size`,
+    );
+  }
+  if (options.expectedNodeTexts !== undefined) {
+    const visibleNodeTexts = metrics.nodeLabels.map((node) => node.visibleText).sort();
+    assert.deepEqual(
+      visibleNodeTexts,
+      [...options.expectedNodeTexts].sort(),
+      `${name} visible node text matches collision-safe display names`,
     );
   }
 };
@@ -1424,6 +1488,7 @@ test(
           source: string;
           requireLegend?: boolean;
           minScreenHeight?: number;
+          expectedNodeTexts?: string[];
         }> = [
           {
             name: "titled last no",
@@ -1523,6 +1588,52 @@ test(
             name: "undirected parallel legend",
             source: ["graph TB", ...Array.from({ length: 12 }, (_, index) => `A -.-|r${index + 1}| B`)].join("\n"),
             requireLegend: true,
+          },
+          {
+            name: "wide CJK inline",
+            source: "graph LR\nA[ユーザー認証サービス入口] -->|有効な資格情報を送信する| B[ユーザー認証サービス出口]",
+            expectedNodeTexts: ["ユーザー認証サービス入口", "ユーザー認証サービス出口"],
+          },
+          {
+            name: "wide CJK parallel legend",
+            source:
+              "graph LR\nA[ユーザー認証サービス入口] -->|有効な資格情報を送信する| B[ユーザー認証サービス出口]\nA -->|二番目の平行的なラベル| B",
+            requireLegend: true,
+            expectedNodeTexts: ["ユーザー認証サービス入口", "ユーザー認証サービス出口"],
+          },
+          {
+            name: "wide capitals inline",
+            source: "graph LR; A -->|WWWWMMMMWWWWMMMM| B",
+            expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "emoji inline",
+            source: "graph LR\nA[🚀 入口] -->|🚀🎯 実行 漢字| B[🎯 出口]",
+            expectedNodeTexts: ["🚀 入口", "🎯 出口"],
+          },
+          {
+            name: "emoji parallel legend",
+            source: "graph TB\nA[🚀 入口] -->|🚀🎯 実行| B[🎯 出口]\nA -->|🚀🎯 実行2| B\nA -->|🚀 3| B",
+            requireLegend: true,
+            expectedNodeTexts: ["🚀 入口", "🎯 出口"],
+          },
+          {
+            name: "duplicate names visible and legend",
+            source: [
+              "graph TB",
+              "A[Node] -->|one| B[Node]",
+              "A -->|two| B",
+              "C[Node] -->|three| D[Node (A)]",
+              "C -->|four| D",
+            ].join("\n"),
+            requireLegend: true,
+            expectedNodeTexts: ["Node (A)", "Node (A) (D)", "Node (B)", "Node (C)"],
+          },
+          {
+            name: "bidirectional parallel legend",
+            source: ["graph TB", ...Array.from({ length: 4 }, (_, index) => `A <-->|b${index + 1}| B`)].join("\n"),
+            requireLegend: true,
+            expectedNodeTexts: ["A", "B"],
           },
           {
             name: "large labelled 200/400",

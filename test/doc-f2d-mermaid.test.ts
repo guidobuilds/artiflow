@@ -688,11 +688,17 @@ test("loop paths and long edge labels stay inside the reserved viewBox", () => {
   for (const point of loopPoints) {
     assert.ok(point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height, "loop path stays inside viewBox");
   }
-  const loopLabel = /<text class="doc-mermaid-edge-label" x="([0-9.]+)"[^>]*>(.*?)<\/text>/.exec(looped.html);
-  assert.ok(loopLabel, "loop label is rendered");
-  const loopLabelX = Number(loopLabel[1]);
-  const loopLabelText = loopLabel[2] ?? "";
-  assert.ok(loopLabelX + loopLabelText.length * 7.5 <= width, "loop label stays inside viewBox");
+  const loopLabels = labelBoxesOf(looped.html);
+  assert.equal(loopLabels.length, 1, "loop label is rendered");
+  const loopLabel = loopLabels[0]!;
+  assert.equal(loopLabel.text, "a very long loop label that would otherwise clip");
+  assert.ok(
+    loopLabel.x >= 0 &&
+      loopLabel.y >= 0 &&
+      loopLabel.x + loopLabel.width <= width &&
+      loopLabel.y + loopLabel.height <= height,
+    "loop label stays inside viewBox",
+  );
 
   const longEdge = renderDocMermaid(
     "graph TD\nA[Start] -->|this is an extremely long edge label for width reservation checks| B[End]",
@@ -864,14 +870,59 @@ test("malformed subgraph brackets are refused while valid brackets render", () =
   }
 });
 
+const testCharWidthFactor = (codePoint: number): number => {
+  if (codePoint === 0) return 0;
+  if (
+    codePoint === 0x200d ||
+    (codePoint >= 0x0300 && codePoint <= 0x036f) ||
+    (codePoint >= 0x1ab0 && codePoint <= 0x1aff) ||
+    (codePoint >= 0x1dc0 && codePoint <= 0x1dff) ||
+    (codePoint >= 0x20d0 && codePoint <= 0x20ff) ||
+    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
+    (codePoint >= 0xfe20 && codePoint <= 0xfe2f)
+  ) {
+    return 0;
+  }
+  if (codePoint >= 0x1f000 && codePoint <= 0x1faff) return 1.4;
+  if (
+    (codePoint >= 0x2e80 && codePoint <= 0xa4cf) ||
+    (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0xfe30 && codePoint <= 0xfe6f) ||
+    (codePoint >= 0xff00 && codePoint <= 0xff60) ||
+    (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
+    (codePoint >= 0x20000 && codePoint <= 0x3fffd)
+  ) {
+    return 1.05;
+  }
+  if ((codePoint >= 0x2190 && codePoint <= 0x21ff) || codePoint === 0x2013 || codePoint === 0x2014) return 1.0;
+  if (codePoint >= 0x2600 && codePoint <= 0x27bf) return 1.1;
+  if (codePoint <= 0x7f) {
+    const character = String.fromCharCode(codePoint);
+    if (character === " ") return 0.36;
+    if (character === "W" || character === "w" || character === "M" || character === "m") return 1.0;
+    if (codePoint >= 65 && codePoint <= 90) return 0.82;
+    if (codePoint >= 97 && codePoint <= 122) return 0.55;
+    if ("il.,:;'\"!|[]()/\\".includes(character)) return 0.45;
+    if (codePoint >= 48 && codePoint <= 57) return 0.72;
+    return 0.75;
+  }
+  return 0.9;
+};
+
+const testApproxTextWidth = (text: string, fontSize: number): number =>
+  [...text].reduce((total, character) => total + testCharWidthFactor(character.codePointAt(0) ?? 0) * fontSize, 0);
+
+const testLabelTextWidth = (text: string): number => testApproxTextWidth(text, 12) + 4;
+
 const labelBoxOf = (html: string) => {
   const label = /<text class="doc-mermaid-edge-label" x="(-?[0-9.]+)" y="(-?[0-9.]+)"[^>]*>([^<]*)<\/text>/.exec(html);
   assert.ok(label, "edge label is rendered");
   const x = Number(label[1]);
   const y = Number(label[2]);
-  const text = label[3] ?? "";
-  const width = text.length * 12 * 0.55 + 4;
-  return { x: x - width / 2, y: y - 12, width, height: 16, text };
+  const text = decodeXmlText(label[3] ?? "");
+  const width = testLabelTextWidth(text);
+  return { x: x - width / 2, y: y - 14, width, height: 18, text };
 };
 
 const labelBoxesOf = (html: string) =>
@@ -881,13 +932,13 @@ const labelBoxesOf = (html: string) =>
     const x = Number(label[1]);
     const y = Number(label[2]);
     const attributes = label[3] ?? "";
-    const text = label[4] ?? "";
-    const width = text.length * 12 * 0.55 + 4;
+    const text = decodeXmlText(label[4] ?? "");
+    const width = testLabelTextWidth(text);
     return {
       x: x - width / 2,
-      y: y - 12,
+      y: y - 14,
       width,
-      height: 16,
+      height: 18,
       text,
       key: /data-label-key="([^"]+)"/.exec(attributes)?.[1] ?? "",
       legend: /data-legend="true"/.test(attributes),
@@ -949,15 +1000,37 @@ const assertReadableFlowchartLabels = (source: string, html: string, options: { 
       from: /data-from="([^"]+)"/.exec(attributes)?.[1] ?? "",
       to: /data-to="([^"]+)"/.exec(attributes)?.[1] ?? "",
       directed: /data-directed="true"/.test(attributes),
+      bidirectional: /data-bidirectional="true"/.test(attributes),
       segments: edgeSegmentsOf(match[2] ?? ""),
     };
   });
   const edgeKeys = new Map(edgeBlocks.filter((entry) => entry.key !== "").map((entry) => [entry.key, entry]));
   const titleMatch = /<g class="doc-mermaid-title">.*?<text[^>]*>([^<]*)<\/text><\/g>/.exec(html);
   const title = titleMatch ? titleBoxOf(html, width, decodeXmlText(titleMatch[1] ?? "")) : null;
-  const backgroundCount = (html.match(/class="doc-mermaid-edge-label-bg/g) ?? []).length;
+  const backingRects = [
+    ...html.matchAll(
+      /<rect class="doc-mermaid-edge-label-bg" x="(-?[0-9.]+)" y="(-?[0-9.]+)" width="(-?[0-9.]+)" height="(-?[0-9.]+)"[^>]*data-label-key="([^"]+)"[^>]*>/g,
+    ),
+  ].map((match) => ({
+    key: match[5] ?? "",
+    x: Number(match[1]),
+    y: Number(match[2]),
+    width: Number(match[3]),
+    height: Number(match[4]),
+  }));
+  const backgroundCount = backingRects.length;
   assert.ok(backgroundCount >= labels.length, "every rendered label has an opaque backing");
+  const backingByKey = new Map(backingRects.map((rect) => [rect.key, rect]));
   for (const label of labels) {
+    const backing = backingByKey.get(label.key);
+    assert.ok(backing !== undefined, `label ${label.text} has a keyed backing`);
+    assert.ok(
+      label.x >= backing.x - 0.5 &&
+        label.y >= backing.y - 0.5 &&
+        label.x + label.width <= backing.x + backing.width + 0.5 &&
+        label.y + label.height <= backing.y + backing.height + 0.5,
+      `label ${label.text} stays inside its backing`,
+    );
     if (title !== null) {
       assert.equal(boxesOverlap(label, title), false, `label ${label.text} avoids title`);
     }
@@ -1024,7 +1097,7 @@ const assertReadableFlowchartLabels = (source: string, html: string, options: { 
     const edge = edgeKeys.get(item.key);
     assert.ok(edge !== undefined, `legend key ${item.key} preserves edge identity`);
     assert.equal(edge.label, item.label, `legend key ${item.key} keeps its edge label identity`);
-    const separator = edge.directed ? "→" : "—";
+    const separator = edge.bidirectional ? "↔" : edge.directed ? "→" : "—";
     assert.equal(
       item.endpoint,
       `${displayedName(edge.from)} ${separator} ${displayedName(edge.to)}:`,
@@ -1037,7 +1110,7 @@ const assertReadableFlowchartLabels = (source: string, html: string, options: { 
 };
 
 const titleBoxOf = (_html: string, viewBoxWidth: number, title: string) => {
-  const width = title.length * 12 + 4;
+  const width = testApproxTextWidth(title, 16) + 4;
   return { x: viewBoxWidth / 2 - width / 2, y: 8, width, height: 20 };
 };
 
@@ -1345,12 +1418,100 @@ test("all 19 issue-sample edges stay labelled in TB/BT/LR/RL with safe readable 
     assert.equal(rendered.edgeCount, 19);
     assertReadableFlowchartLabels(source, rendered.html);
     assert.equal(/<script\b/i.test(rendered.html), false);
-    assert.equal(/<foreignObject\\b/i.test(rendered.html), false);
+    assert.equal(/<foreignObject\b/i.test(rendered.html), false);
     assert.ok(
       (rendered.routingWork ?? 0) <= DOC_MERMAID_MAX_ROUTING_WORK,
       "labelled case stays within the work budget",
     );
   }
+});
+
+test("wide CJK, capital and emoji labels fit inline backings, endpoints, nodes and viewBox", () => {
+  const cases: Array<{ source: string; requireLegend?: boolean; nodeNames?: string[] }> = [
+    { source: "graph LR; A -->|WWWWMMMMWWWWMMMM| B" },
+    { source: "graph LR\nA[ユーザー認証サービス入口] -->|有効な資格情報を送信する| B[ユーザー認証サービス出口]" },
+    {
+      source:
+        "graph LR\nA[ユーザー認証サービス入口] -->|有効な資格情報を送信する| B[ユーザー認証サービス出口]\nA -->|二番目の平行的なラベル| B",
+      requireLegend: true,
+      nodeNames: ["ユーザー認証サービス入口", "ユーザー認証サービス出口"],
+    },
+    { source: "graph LR\nA[🚀 入口] -->|🚀🎯 実行 漢字| B[🎯 出口]" },
+    {
+      source: "graph TB\nA[🚀 入口] -->|🚀🎯 実行| B[🎯 出口]\nA -->|🚀🎯 実行2| B\nA -->|🚀 3| B",
+      requireLegend: true,
+      nodeNames: ["🚀 入口", "🎯 出口"],
+    },
+  ];
+  for (const entry of cases) {
+    const rendered = renderDocMermaid(entry.source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    assertReadableFlowchartLabels(entry.source, rendered.html, { requireLegend: entry.requireLegend });
+    assert.equal(/<script\b/i.test(rendered.html), false);
+    assert.equal(/<foreignObject\b/i.test(rendered.html), false);
+    if (entry.nodeNames !== undefined) {
+      const nodeBodies = [
+        ...rendered.html.matchAll(/<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*>(.*?)<\/g>/gs),
+      ].map((match) => ({
+        id: match[1] ?? "",
+        text: [...(match[2] ?? "").matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)]
+          .map((tspan) => decodeXmlText(tspan[1] ?? ""))
+          .join(" "),
+      }));
+      assert.deepEqual(
+        nodeBodies.map((node) => node.text).sort(),
+        [...entry.nodeNames].sort(),
+        "wide node names are visible in full",
+      );
+    }
+  }
+});
+
+test("duplicate node names are unique collision-safe names on visible nodes and legend", () => {
+  const source = [
+    "graph TB",
+    "A[Node] -->|one| B[Node]",
+    "A -->|two| B",
+    "C[Node] -->|three| D[Node (A)]",
+    "C -->|four| D",
+  ].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assertReadableFlowchartLabels(source, rendered.html, { requireLegend: true });
+  const nodeBodies = [
+    ...rendered.html.matchAll(/<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*>(.*?)<\/g>/gs),
+  ].map((match) => ({
+    id: match[1] ?? "",
+    label: /data-label="([^"]*)"/.exec(match[0])?.[1] ?? "",
+    text: [...(match[2] ?? "").matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)]
+      .map((tspan) => decodeXmlText(tspan[1] ?? ""))
+      .join(" "),
+  }));
+  assert.deepEqual(
+    nodeBodies.map((node) => node.label).sort(),
+    ["Node (A)", "Node (A) (D)", "Node (B)", "Node (C)"],
+    "displayed node labels are unique and collision-safe",
+  );
+  for (const node of nodeBodies) {
+    assert.equal(node.text, node.label, "visible node text matches its collision-safe display name");
+  }
+  assert.ok(rendered.html.includes("Node (A) → Node (B):"), "legend uses unique visible names for A and B");
+  assert.ok(rendered.html.includes("Node (C) → Node (A) (D):"), "legend uses unique visible names for C and D");
+});
+
+test("bidirectional legend rows do not misstate direction", () => {
+  const source = ["graph TB", ...Array.from({ length: 4 }, (_, index) => `A <-->|b${index + 1}| B`)].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assertReadableFlowchartLabels(source, rendered.html, { requireLegend: true });
+  const endpoints = [...rendered.html.matchAll(/class="doc-mermaid-legend-endpoint"[^>]*>([^<]*)<\/text>/g)].map(
+    (match) => decodeXmlText(match[1] ?? ""),
+  );
+  assert.ok(endpoints.length > 0);
+  for (const endpoint of endpoints) assert.equal(endpoint, "A ↔ B:");
 });
 
 test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {

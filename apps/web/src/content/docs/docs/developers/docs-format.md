@@ -44,18 +44,26 @@ remaining colliding edges gracefully fall back to straight segments. Edge lines 
 edge labels are painted last with opaque backings; label placement searches collision-free positions
 inside the reserved viewBox, clear of the title, node boxes, group labels, other labels and every edge
 line including self-loops, within the same total work budget. An inline placement must also sit close
-to its own edge and clearly nearer its own edge than every other edge (placements inside the two-to-ten pixel
-ambiguity margin or farther from their own edge are rejected); LR and RL layer gaps widen for label
-width and side padding reserves space for vertical-edge labels. When no valid inline position fits,
-or coincident/opposite edges make ownership ambiguous, the label is kept readable in a bounded keyed
-legend that grows the reserved viewBox. Each legend row shows its key, visible endpoints built from
-the displayed node names (duplicate displayed names append visible node ids), a directed arrow separator or an
-undirected dash separator as appropriate, and the full label; rows are sized for full endpoint and
-label content and all names stay escaped. Every source edge label, including duplicates, remains
-visible. The viewBox reserves bounds for the title, group labels, loops, long edge labels, routed
-paths and the legend so rendered bounds stay inside. The dashboard preview keeps Mermaid SVGs at
-native width inside its horizontal scroll area so wide LR/RL diagrams do not shrink labels at 100%,
-and the page zoom control can magnify them further.
+to its own edge and clearly nearer its own edge than every other edge (placements inside the
+two-to-ten pixel ambiguity margin or farther than 26 px from their own edge are rejected); LR and RL
+layer gaps widen for label width and side padding reserves space for vertical-edge labels. Width and
+bounds use one conservative per-character-class text measure for layout, placement, backings, node
+labels, legends and endpoints, covering narrow and regular Latin, uppercase and wide W/M glyphs,
+digits, punctuation, spaces, CJK/Hangul/Kana/fullwidth, arrows/dashes and emoji while preserving
+Latin layout. Duplicate node display names are made collision-safe consistently on visible nodes and
+in legend endpoints (appending visible node ids, and re-resolving names that collide with an
+already-generated name) and nodes are sized for their full display names. When no valid inline
+position fits, or coincident/opposite edges make ownership ambiguous, the label is kept readable in a
+bounded keyed legend that grows the reserved viewBox. Each legend row shows its key, visible
+endpoints built from the collision-safe displayed node names, a directed, bidirectional or undirected
+separator as appropriate (bidirectional links are not misstated as one-way in the legend), and the
+full label; rows are sized for full endpoint and label content and all names stay escaped. Every
+source edge label, including duplicates, remains visible. The viewBox reserves bounds for the title,
+group labels, loops, long edge labels, routed paths and the legend so rendered bounds stay inside.
+The dashboard preview keeps Mermaid SVGs at native width inside its horizontal scroll area so wide
+LR/RL diagrams do not shrink labels at 100%, and the page zoom control can magnify them further.
+Flowchart line arrowhead rendering for bidirectional links remains the pre-existing renderer behavior;
+the legend direction separator is accurate even where that line arrow is not a two-way marker.
 Sequence diagrams support participants, actors, messages and notes, with the documented block depth.
 
 A leading YAML frontmatter block is read as top-level bounded plain data, never executed or

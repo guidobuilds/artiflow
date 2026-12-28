@@ -88,6 +88,7 @@ type FlowEdge = {
   dashed: boolean;
   thick: boolean;
   directed: boolean;
+  bidirectional: boolean;
 };
 
 type FlowchartModel = {
@@ -553,7 +554,14 @@ const parseNodeGroup = (
   }
 };
 
-type Arrow = { label: string | null; dashed: boolean; thick: boolean; directed: boolean; nextIndex: number };
+type Arrow = {
+  label: string | null;
+  dashed: boolean;
+  thick: boolean;
+  directed: boolean;
+  bidirectional: boolean;
+  nextIndex: number;
+};
 
 const parseArrow = (source: string, statement: Statement, cursor: number, limits: Limits): Arrow | null => {
   const text = statement.text;
@@ -564,6 +572,7 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
   let dashed = false;
   let thick = false;
   let directed = true;
+  let bidirectional = false;
   let label: string | null = null;
   const dottedArrow = /^-\.+->/.exec(text.slice(index));
   const dottedPlain = /^-\.+-/.exec(text.slice(index));
@@ -572,6 +581,7 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
   const thickArrow = /^={2,}>/.exec(text.slice(index));
   const thickPlain = /^={3,}/.exec(text.slice(index));
   if (text.startsWith("<-->", index)) {
+    bidirectional = true;
     index += 4;
   } else if (dottedArrow !== null) {
     dashed = true;
@@ -631,8 +641,31 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
     dashed,
     thick,
     directed,
+    bidirectional,
     nextIndex: after,
   };
+};
+
+const canonicalizeNodeLabels = (nodes: FlowNode[]): void => {
+  const rawLabels = new Map(nodes.map((node) => [node.id, node.label]));
+  const names = new Map(rawLabels);
+  for (let pass = 0; pass < nodes.length + 2; pass += 1) {
+    const counts = new Map<string, number>();
+    for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    let changed = false;
+    for (const node of nodes) {
+      const current = names.get(node.id) ?? node.label;
+      if ((counts.get(current) ?? 0) > 1) {
+        const next = `${rawLabels.get(node.id) ?? node.label} (${node.id})`;
+        if (next !== current) {
+          names.set(node.id, next);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  for (const node of nodes) node.label = names.get(node.id) ?? node.label;
 };
 
 const parseFlowchart = (
@@ -792,6 +825,7 @@ const parseFlowchart = (
             dashed: arrow.dashed,
             thick: arrow.thick,
             directed: arrow.directed,
+            bidirectional: arrow.bidirectional,
           });
         }
       }
@@ -800,7 +834,9 @@ const parseFlowchart = (
     }
   }
   if (groupStack.length !== 0) fail(source, "syntax_error", "A subgraph is not closed with end.", source.length);
-  return { kind: "flowchart", title, direction, nodes: [...nodes.values()], edges, groups };
+  const flowNodes = [...nodes.values()];
+  canonicalizeNodeLabels(flowNodes);
+  return { kind: "flowchart", title, direction, nodes: flowNodes, edges, groups };
 };
 
 const parseSequence = (
@@ -1000,8 +1036,8 @@ const wrapLabel = (label: string, maxChars = 24, maxLines = 3): string[] => {
 
 const sizeFlowNode = (node: FlowNode): void => {
   const lines = wrapLabel(node.label);
-  const longest = lines.reduce((maximum, line) => Math.max(maximum, [...line].length), 1);
-  let width = Math.max(84, Math.min(280, longest * 8 + 34));
+  const longest = lines.reduce((maximum, line) => Math.max(maximum, approxTextWidth(line, 13)), 1);
+  let width = Math.max(84, Math.min(480, longest + 34));
   let height = Math.max(42, lines.length * 17 + 24);
   if (node.shape === "diamond") {
     width = Math.max(width + 26, 110);
@@ -1028,7 +1064,50 @@ const GROUP_PAD_BOTTOM = 16;
 const LAYER_GAP_MAIN = 64;
 const LAYER_GAP_CROSS = 32;
 const LABEL_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-const approxTextWidth = (text: string, fontSize: number): number => [...text].length * fontSize * 0.75;
+const charWidthFactor = (codePoint: number): number => {
+  if (codePoint === 0) return 0;
+  if (
+    codePoint === 0x200d ||
+    (codePoint >= 0x0300 && codePoint <= 0x036f) ||
+    (codePoint >= 0x1ab0 && codePoint <= 0x1aff) ||
+    (codePoint >= 0x1dc0 && codePoint <= 0x1dff) ||
+    (codePoint >= 0x20d0 && codePoint <= 0x20ff) ||
+    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
+    (codePoint >= 0xfe20 && codePoint <= 0xfe2f)
+  ) {
+    return 0;
+  }
+  if (codePoint >= 0x1f000 && codePoint <= 0x1faff) return 1.4;
+  if (
+    (codePoint >= 0x2e80 && codePoint <= 0xa4cf) ||
+    (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0xfe30 && codePoint <= 0xfe6f) ||
+    (codePoint >= 0xff00 && codePoint <= 0xff60) ||
+    (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
+    (codePoint >= 0x20000 && codePoint <= 0x3fffd)
+  ) {
+    return 1.05;
+  }
+  if ((codePoint >= 0x2190 && codePoint <= 0x21ff) || codePoint === 0x2013 || codePoint === 0x2014) {
+    return 1.0;
+  }
+  if (codePoint >= 0x2600 && codePoint <= 0x27bf) return 1.1;
+  if (codePoint <= 0x7f) {
+    const character = String.fromCharCode(codePoint);
+    if (character === " ") return 0.36;
+    if (character === "W" || character === "w" || character === "M" || character === "m") return 1.0;
+    if (codePoint >= 65 && codePoint <= 90) return 0.82;
+    if (codePoint >= 97 && codePoint <= 122) return 0.55;
+    if ("il.,:;'\"!|[]()/\\".includes(character)) return 0.45;
+    if (codePoint >= 48 && codePoint <= 57) return 0.72;
+    return 0.75;
+  }
+  return 0.9;
+};
+
+const approxTextWidth = (text: string, fontSize: number): number =>
+  [...text].reduce((total, character) => total + charWidthFactor(character.codePointAt(0) ?? 0) * fontSize, 0);
 
 type FlowItem = { kind: "node" | "group"; id: string; key: string };
 type SizedItem = { key: string; width: number; height: number };
@@ -1455,7 +1534,7 @@ const segmentToRectDistance = (start: RoutePoint, end: RoutePoint, rect: LabelRe
   return best;
 };
 
-const labelTextWidth = (text: string): number => [...text].length * 12 * 0.55 + 4;
+const labelTextWidth = (text: string): number => approxTextWidth(text, 12) + 4;
 
 const routeBoxOf = (node: FlowNode, clearance: number): RouteBox => ({
   x1: node.x - clearance,
@@ -1971,7 +2050,7 @@ const labelRectsOverlap = (first: LabelRect, second: LabelRect): boolean =>
 
 const labelRectFor = (text: string, baselineX: number, baselineY: number): LabelRect => {
   const width = labelTextWidth(text);
-  return { x: baselineX - width / 2, y: baselineY - 12, width, height: 16 };
+  return { x: baselineX - width / 2, y: baselineY - 14, width, height: 18 };
 };
 
 const sampleCubic = (
@@ -2158,12 +2237,7 @@ const renderFlowchartSvg = (
       height: 26,
     });
   }
-  const nodeLabelCounts = new Map<string, number>();
-  for (const node of model.nodes) {
-    nodeLabelCounts.set(node.label, (nodeLabelCounts.get(node.label) ?? 0) + 1);
-  }
-  const displayedNodeName = (node: FlowNode): string =>
-    (nodeLabelCounts.get(node.label) ?? 0) > 1 ? `${node.label} (${node.id})` : node.label;
+  const displayedNodeName = (node: FlowNode): string => node.label;
   type PendingLabel = {
     key: string;
     text: string;
@@ -2184,7 +2258,7 @@ const renderFlowchartSvg = (
     const labelKey = edge.label === null ? null : `L${(labelSequence += 1)}`;
     const labelAttributes =
       labelKey === null ? "" : ` data-label-key="${escapeXml(labelKey)}" data-label="${escapeXml(edge.label ?? "")}"`;
-    const metadata = `data-from="${escapeXml(edge.from)}" data-to="${escapeXml(edge.to)}" data-directed="${edge.directed ? "true" : "false"}" data-dashed="${edge.dashed ? "true" : "false"}" data-thick="${edge.thick ? "true" : "false"}"${labelAttributes}`;
+    const metadata = `data-from="${escapeXml(edge.from)}" data-to="${escapeXml(edge.to)}" data-directed="${edge.directed ? "true" : "false"}" data-dashed="${edge.dashed ? "true" : "false"}" data-thick="${edge.thick ? "true" : "false"}" data-bidirectional="${edge.bidirectional ? "true" : "false"}"${labelAttributes}`;
     if (edge.from === edge.to) {
       const startX = from.x + from.width;
       const startY = from.y + from.height / 2;
@@ -2207,7 +2281,7 @@ const renderFlowchartSvg = (
         pendingLabels.push({
           key: labelKey,
           text: edge.label,
-          endpoint: `${displayedNodeName(from)} ${edge.directed ? "→" : "—"} ${displayedNodeName(to)}:`,
+          endpoint: `${displayedNodeName(from)} ${edge.bidirectional ? "↔" : edge.directed ? "→" : "—"} ${displayedNodeName(to)}:`,
           ownerIndex: edgeIndex,
           geometry: { kind: "routed", points: loopPoints, tipX: loopEnd.x, tipY: loopEnd.y, base: "" },
         });
@@ -2249,7 +2323,7 @@ const renderFlowchartSvg = (
       pendingLabels.push({
         key: labelKey,
         text: edge.label,
-        endpoint: `${displayedNodeName(from)} ${edge.directed ? "→" : "—"} ${displayedNodeName(to)}:`,
+        endpoint: `${displayedNodeName(from)} ${edge.bidirectional ? "↔" : edge.directed ? "→" : "—"} ${displayedNodeName(to)}:`,
         ownerIndex: edgeIndex,
         geometry,
       });
