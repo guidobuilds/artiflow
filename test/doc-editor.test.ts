@@ -1706,6 +1706,233 @@ test("diff moves a mention across short words and repeated text keeping comments
   );
 });
 
+test("diff keeps one-letter comments for end, repeated and over-cap mention moves", () => {
+  const mentionId = id(40);
+  const paragraphId = id(72);
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const textAnchor = (idValue: string, start: number, end: number) => ({
+    id: idValue,
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: paragraphId, start, end },
+  });
+  const stateWithMention = (text: string) => {
+    const at = text.indexOf("@");
+    const before = text.slice(0, at);
+    const after = text.slice(at + 1);
+    const content: unknown[] = [];
+    if (before.length > 0) content.push({ type: "text", text: before });
+    content.push(mentionNode(mentionId));
+    if (after.length > 0) content.push({ type: "text", text: after });
+    return rawDocState([rawParagraph(paragraphId, content)]);
+  };
+  const run = (
+    name: string,
+    fromText: string,
+    toText: string,
+    anchors: DocAnchor[],
+    expected: DocAnchor[],
+    checkCap = false,
+  ): void => {
+    const from = stateWithMention(fromText);
+    const to = stateWithMention(toText);
+    const work = { inlineUnits: 0, sequenceUnits: 0, alignmentCells: 0 };
+    const diff = diffDocStates(from, to, { tabId: "main", work });
+    assert.equal(diff.ok, true, `${name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) return;
+    assert.equal(
+      diff.operations.some((operation) => operation.op === "move_node"),
+      true,
+      `${name}: ${JSON.stringify(diff.operations)}`,
+    );
+    if (checkCap) {
+      assert.ok(
+        (work.alignmentCells ?? 0) > 0 && (work.alignmentCells ?? 0) < 1_000_000,
+        `${name}: expected capped alignment, measured ${work.alignmentCells}`,
+      );
+    }
+    const applied = applyDocOperations(from, diff.operations, { tabId: "main", anchors });
+    assert.equal(applied.ok, true, `${name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`);
+    if (!applied.ok) return;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, name);
+    assert.deepEqual(applied.value.anchors, expected, name);
+  };
+
+  const endBefore = "This is option @ a";
+  const endAfter = "This is option a @";
+  const endBeforeStart = endBefore.lastIndexOf("a");
+  const endAfterStart = endAfter.lastIndexOf("a");
+  run(
+    "end forward",
+    endBefore,
+    endAfter,
+    [textAnchor("a", endBeforeStart, endBeforeStart + 1), mentionAnchor],
+    [textAnchor("a", endAfterStart, endAfterStart + 1), mentionAnchor],
+  );
+  run(
+    "end reverse",
+    endAfter,
+    endBefore,
+    [textAnchor("a", endAfterStart, endAfterStart + 1), mentionAnchor],
+    [textAnchor("a", endBeforeStart, endBeforeStart + 1), mentionAnchor],
+  );
+
+  const repeatedBefore = "pick @ a a";
+  const repeatedAfter = "pick a a @";
+  const repeatedBeforeStart = repeatedBefore.indexOf("a a", repeatedBefore.indexOf("@"));
+  const repeatedAfterStart = repeatedAfter.indexOf("a a");
+  run(
+    "repeated forward",
+    repeatedBefore,
+    repeatedAfter,
+    [textAnchor("a a", repeatedBeforeStart, repeatedBeforeStart + 3), mentionAnchor],
+    [textAnchor("a a", repeatedAfterStart, repeatedAfterStart + 3), mentionAnchor],
+  );
+  run(
+    "repeated reverse",
+    repeatedAfter,
+    repeatedBefore,
+    [textAnchor("a a", repeatedAfterStart, repeatedAfterStart + 3), mentionAnchor],
+    [textAnchor("a a", repeatedBeforeStart, repeatedBeforeStart + 3), mentionAnchor],
+  );
+
+  const prefix = "x".repeat(2100);
+  const cappedBefore = `${prefix} This is option @ a`;
+  const cappedAfter = `${prefix} This is option a @`;
+  const cappedBeforeStart = cappedBefore.lastIndexOf("a");
+  const cappedAfterStart = cappedAfter.indexOf("a", prefix.length);
+  run(
+    "over-cap forward",
+    cappedBefore,
+    cappedAfter,
+    [textAnchor("a", cappedBeforeStart, cappedBeforeStart + 1), mentionAnchor],
+    [textAnchor("a", cappedAfterStart, cappedAfterStart + 1), mentionAnchor],
+    true,
+  );
+  run(
+    "over-cap reverse",
+    cappedAfter,
+    cappedBefore,
+    [textAnchor("a", cappedAfterStart, cappedAfterStart + 1), mentionAnchor],
+    [textAnchor("a", cappedBeforeStart, cappedBeforeStart + 1), mentionAnchor],
+    true,
+  );
+});
+
+test("diff keeps punctuation comments when moving a mention in both directions", () => {
+  const mentionId = id(41);
+  const paragraphId = id(73);
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const stateWithMention = (text: string) => {
+    const at = text.indexOf("@");
+    const before = text.slice(0, at);
+    const after = text.slice(at + 1);
+    const content: unknown[] = [];
+    if (before.length > 0) content.push({ type: "text", text: before });
+    content.push(mentionNode(mentionId));
+    if (after.length > 0) content.push({ type: "text", text: after });
+    return rawDocState([rawParagraph(paragraphId, content)]);
+  };
+  for (const punctuation of [":", ";", ",", ".", "!", "?"]) {
+    const beforeText = `Ask @ ${punctuation} now`;
+    const afterText = `Ask ${punctuation} @ now`;
+    const beforeStart = beforeText.indexOf(punctuation);
+    const afterStart = afterText.indexOf(punctuation);
+    const beforeAnchor: DocAnchor = {
+      id: "punctuation",
+      type: "comment",
+      tabId: "main",
+      target: { kind: "text", nodeId: paragraphId, start: beforeStart, end: beforeStart + punctuation.length },
+    };
+    const afterAnchor: DocAnchor = {
+      ...beforeAnchor,
+      target: { kind: "text", nodeId: paragraphId, start: afterStart, end: afterStart + punctuation.length },
+    };
+    for (const [fromText, toText, anchor, expected] of [
+      [beforeText, afterText, beforeAnchor, afterAnchor],
+      [afterText, beforeText, afterAnchor, beforeAnchor],
+    ] as const) {
+      const from = stateWithMention(fromText);
+      const to = stateWithMention(toText);
+      const diff = diffDocStates(from, to, { tabId: "main" });
+      assert.equal(diff.ok, true, `${punctuation}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+      if (!diff.ok) continue;
+      assert.equal(
+        diff.operations.some((operation) => operation.op === "move_node"),
+        true,
+        `${punctuation}: ${JSON.stringify(diff.operations)}`,
+      );
+      const applied = applyDocOperations(from, diff.operations, {
+        tabId: "main",
+        anchors: [anchor, mentionAnchor],
+      });
+      assert.equal(
+        applied.ok,
+        true,
+        `${punctuation}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+      );
+      if (!applied.ok) continue;
+      assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, punctuation);
+      assert.deepEqual(applied.value.anchors, [expected, mentionAnchor], punctuation);
+    }
+  }
+});
+
+test("diff keeps short text rewrites beside an unmoved mention as one range", () => {
+  const mentionId = id(42);
+  const paragraphId = id(74);
+  const stateWithMention = (text: string) => {
+    const at = text.indexOf("@");
+    const before = text.slice(0, at);
+    const after = text.slice(at + 1);
+    const content: unknown[] = [];
+    if (before.length > 0) content.push({ type: "text", text: before });
+    content.push(mentionNode(mentionId));
+    if (after.length > 0) content.push({ type: "text", text: after });
+    return rawDocState([rawParagraph(paragraphId, content)]);
+  };
+  for (const [left, right] of [
+    ["Hi @ on", "Hi @ no"],
+    ["Hi @ from", "Hi @ form"],
+  ] as const) {
+    for (const [fromText, toText] of [
+      [left, right],
+      [right, left],
+    ] as const) {
+      const from = stateWithMention(fromText);
+      const to = stateWithMention(toText);
+      const diff = diffDocStates(from, to, { tabId: "main" });
+      assert.equal(diff.ok, true, `${fromText} -> ${toText}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+      if (!diff.ok) continue;
+      assert.equal(diff.operations.length, 1, `${fromText} -> ${toText}: ${JSON.stringify(diff.operations)}`);
+      assert.equal(diff.operations[0]?.op, "replace_range", fromText);
+      assert.equal(
+        diff.operations.some((operation) => operation.op === "move_node"),
+        false,
+        `${fromText} -> ${toText}`,
+      );
+      const applied = applyDocOperations(from, diff.operations, { tabId: "main" });
+      assert.equal(
+        applied.ok,
+        true,
+        `${fromText} -> ${toText}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+      );
+      if (!applied.ok) continue;
+      assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, `${fromText} -> ${toText}`);
+    }
+  }
+});
+
 test("diff converts a code block to a paragraph before moving an incoming mention", () => {
   const mentionId = id(39);
   const before = rawDocState([

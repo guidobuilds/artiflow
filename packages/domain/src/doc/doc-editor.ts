@@ -808,6 +808,7 @@ export function diffDocStates(
   const work0 = cloneJson(previous);
   let work: DocState = work0;
   const operations: DocTabOperation[] = [];
+  const movedInlineNodes = new Set<string>();
   const maxOperations = options.maxOperations ?? 20_000;
   const minted = new Set<string>();
   const mintPlaceholder = (): string => {
@@ -1075,11 +1076,10 @@ export function diffDocStates(
 
   const MIN_SPLIT_RUN = 4;
   const MAX_SPLIT_EDITS = 8;
-  const isWhitespaceUnit = (unit: InlineUnit): boolean => {
-    if (!unit.key.startsWith("t:")) return false;
-    const separator = unit.key.lastIndexOf(":");
-    return separator >= 0 && unit.key.slice(separator + 1).trim().length === 0;
-  };
+  const isWhitespaceGrapheme = (value: string): boolean => value.trim().length === 0;
+  const preferSkipTargetOnTie = (targetWhitespace: boolean, currentWhitespace: boolean): boolean =>
+    !(currentWhitespace && !targetWhitespace);
+  const isWhitespaceUnit = (unit: InlineUnit): boolean => unit.whitespace;
   const hasSharedUnitRun = (
     targetUnits: readonly InlineUnit[],
     workUnits: readonly InlineUnit[],
@@ -1248,10 +1248,19 @@ export function diffDocStates(
           });
           row += 1;
           col += 1;
-        } else if ((suffix[row + 1]?.[col] as number) >= (suffix[row]?.[col + 1] as number)) {
-          row += 1;
         } else {
-          col += 1;
+          const skipTargetScore = suffix[row + 1]?.[col] as number;
+          const skipCurrentScore = suffix[row]?.[col + 1] as number;
+          if (skipTargetScore > skipCurrentScore) row += 1;
+          else if (skipCurrentScore > skipTargetScore) col += 1;
+          else if (
+            preferSkipTargetOnTie(
+              isWhitespaceGrapheme((targetUnits[row] as InlineGrapheme).value),
+              isWhitespaceGrapheme((currentUnits[col] as InlineGrapheme).value),
+            )
+          )
+            row += 1;
+          else col += 1;
         }
       }
       const score = suffix[0]?.[0] as number;
@@ -1343,10 +1352,19 @@ export function diffDocStates(
           pushUnit(startTarget + row, startCurrent + col);
           row += 1;
           col += 1;
-        } else if ((suffix[row + 1]?.[col] as number) >= (suffix[row]?.[col + 1] as number)) {
-          row += 1;
         } else {
-          col += 1;
+          const skipTargetScore = suffix[row + 1]?.[col] as number;
+          const skipCurrentScore = suffix[row]?.[col + 1] as number;
+          if (skipTargetScore > skipCurrentScore) row += 1;
+          else if (skipCurrentScore > skipTargetScore) col += 1;
+          else if (
+            preferSkipTargetOnTie(
+              isWhitespaceGrapheme((targetUnits[startTarget + row] as InlineGrapheme).value),
+              isWhitespaceGrapheme((currentUnits[startCurrent + col] as InlineGrapheme).value),
+            )
+          )
+            row += 1;
+          else col += 1;
         }
       }
       const shift = cols - rows;
@@ -1522,9 +1540,9 @@ export function diffDocStates(
     return { keys, objectUnitIndexes };
   };
 
-  const reconcileTargetInlineObjects = (targetNode: LooseNode): void => {
+  const reconcileTargetInlineObjects = (targetNode: LooseNode): boolean => {
     const targetId = nodeIdOf(targetNode);
-    if (targetId === undefined) return;
+    if (targetId === undefined) return false;
     const targetInline = nodeContent(targetNode);
     const hasTargetObjects = targetInline.some(
       (child) =>
@@ -1533,10 +1551,10 @@ export function diffDocStates(
         child.type !== "text" &&
         nodeIdOf(child as LooseNode) !== undefined,
     );
-    if (!hasTargetObjects) return;
+    if (!hasTargetObjects) return false;
     const initialParagraph = locate(targetId);
-    if (initialParagraph === null || initialParagraph.node.type !== targetNode.type) return;
-    if (sameInlineContent(nodeContent(initialParagraph.node), targetInline)) return;
+    if (initialParagraph === null || initialParagraph.node.type !== targetNode.type) return false;
+    if (sameInlineContent(nodeContent(initialParagraph.node), targetInline)) return false;
     const targetObjectIds: string[] = [];
     const targetBoundaries: number[] = [];
     let targetText = "";
@@ -1554,7 +1572,7 @@ export function diffDocStates(
       targetObjectIds.push(childId);
       targetBoundaries.push(targetText.length);
     }
-    if (targetObjectIds.length === 0) return;
+    if (targetObjectIds.length === 0) return false;
     const workSequence = inlineSequenceKeys(nodeContent(initialParagraph.node));
     const targetSequence = inlineSequenceKeys(targetInline);
     const maxSequencePrefix = Math.min(workSequence.keys.length, targetSequence.keys.length);
@@ -1580,7 +1598,7 @@ export function diffDocStates(
         stationaryOrdinals.add(ordinal);
       }
     }
-    if (stationaryOrdinals.size === targetObjectIds.length) return;
+    if (stationaryOrdinals.size === targetObjectIds.length) return false;
     const initialText = inlineTextContent(nodeContent(initialParagraph.node));
     const alignment = alignInlineText(targetText, initialText);
     const matches = alignment.matches;
@@ -1636,14 +1654,17 @@ export function diffDocStates(
           node: { nodeId: childId },
           destination: { parent: { nodeId: targetId }, index: desiredIndex },
         });
+        movedInlineNodes.add(targetId);
       } else if (childNow.index !== desiredIndex) {
         apply({
           op: "move_node",
           node: { nodeId: childId },
           destination: { parent: { nodeId: targetId }, index: desiredIndex },
         });
+        movedInlineNodes.add(targetId);
       }
     }
+    return movedInlineNodes.has(targetId);
   };
   const syncInline = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode) as string;
@@ -1803,7 +1824,7 @@ export function diffDocStates(
         const middleCols = middleWorkUnits.length;
         const minMiddle = Math.min(middleRows, middleCols);
         const minimumRun =
-          matches.length > 0 && minMiddle <= MIN_SPLIT_RUN ? Math.max(1, minMiddle - 1) : MIN_SPLIT_RUN;
+          movedInlineNodes.has(targetId) && minMiddle <= MIN_SPLIT_RUN ? Math.max(1, minMiddle - 1) : MIN_SPLIT_RUN;
         const requiredSharedRun = Math.min(32, Math.max(minimumRun, Math.ceil(minMiddle / 64)));
         if (hasSharedUnitRun(middleTargetUnits, middleWorkUnits, requiredSharedRun)) {
           const chargeRegionAlignment = (amount: number): void => {
@@ -1839,10 +1860,8 @@ export function diffDocStates(
                 else {
                   const targetUnit = middleTargetUnits[row] as InlineUnit;
                   const workUnit = middleWorkUnits[col] as InlineUnit;
-                  const targetWhitespace = isWhitespaceUnit(targetUnit);
-                  const workWhitespace = isWhitespaceUnit(workUnit);
-                  if (workWhitespace && !targetWhitespace) col += 1;
-                  else row += 1;
+                  if (preferSkipTargetOnTie(isWhitespaceUnit(targetUnit), isWhitespaceUnit(workUnit))) row += 1;
+                  else col += 1;
                 }
               }
             }
@@ -2235,7 +2254,7 @@ const projectionLength = (content: readonly unknown[]): number => {
   return total;
 };
 
-type InlineUnit = { key: string; start: number; end: number };
+type InlineUnit = { key: string; start: number; end: number; whitespace: boolean };
 
 const graphemeSegmenter =
   typeof Intl !== "undefined" && "Segmenter" in Intl
@@ -2262,6 +2281,7 @@ const inlineUnits = (content: readonly unknown[]): InlineUnit[] => {
           key: `t:${marksKey}:${grapheme}`,
           start: offset,
           end: offset + grapheme.length,
+          whitespace: grapheme.trim().length === 0,
         });
         offset += grapheme.length;
       }
@@ -2271,6 +2291,7 @@ const inlineUnits = (content: readonly unknown[]): InlineUnit[] => {
       key: `o:${canonicalJsonValue(child)}`,
       start: offset,
       end: offset + 1,
+      whitespace: false,
     });
     offset += 1;
   }
