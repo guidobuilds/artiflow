@@ -1210,3 +1210,281 @@ test(
     }
   },
 );
+
+test(
+  "Docs Insert menu closes on an outside press without blocking the caret, another toolbar control or disabled state",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const owner = await seedTrustedAccount(database, { name: "Insert Dismiss Owner" });
+      const ownerCookie = await signInTrustedAccount(apiUrl, uiUrl, owner);
+      const secondId = nodeIdOf(2);
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: owner.userId,
+        state: okState(
+          rawState([
+            heading(nodeIdOf(3), "Insert dismissal", 1),
+            paragraph(nodeIdOf(1), "First paragraph"),
+            paragraph(secondId, "Second paragraph"),
+          ]),
+        ),
+        title: "Insert dismissal",
+      });
+      const ownerSession = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });
+      try {
+        const page = ownerSession.page;
+        const insert = page.getByRole("button", { name: "Insert", exact: true });
+        const menu = page.getByRole("menu", { name: "Insert block" });
+        const search = page.getByRole("textbox", { name: "Find a block" });
+        await insert.click();
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await insert.getAttribute("aria-expanded"), "true");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a block", null, {
+          timeout: 5_000,
+        });
+        await search.fill("Heading 2");
+        assert.equal(await search.inputValue(), "Heading 2");
+        assert.equal(await menu.isVisible(), true, "clicking and typing in the search keeps the menu open");
+        assert.equal(await menu.getByRole("menuitem", { name: "Heading 2", exact: true }).isVisible(), true);
+        assert.equal(await menu.getByRole("menuitem", { name: "Text", exact: true }).count(), 0);
+
+        await page.locator(`.doc-editor-content [data-node-id="${secondId}"]`).click();
+        await menu.waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(await insert.getAttribute("aria-expanded"), "false");
+        const caret = await page.evaluate((id) => {
+          const selection = window.getSelection();
+          const anchor = selection?.anchorNode ?? null;
+          const element = anchor === null ? null : anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          return {
+            collapsed: selection?.isCollapsed ?? false,
+            inTarget: element?.closest(`[data-node-id="${id}"]`) !== null,
+            activeInEditor: document.activeElement?.closest(".doc-editor-content") !== null,
+            activeIsInsert: document.activeElement === document.querySelector('button[aria-label="Insert"]'),
+          };
+        }, secondId);
+        assert.equal(caret.collapsed, true, "outside press leaves a collapsed caret");
+        assert.equal(caret.inTarget, true, "outside press places the caret in the clicked paragraph");
+        assert.equal(caret.activeInEditor, true, "outside press leaves focus in the editor");
+        assert.equal(caret.activeIsInsert, false, "outside press does not redirect focus to Insert");
+
+        await insert.click();
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await search.inputValue(), "", "closing resets the search query");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a block", null, {
+          timeout: 5_000,
+        });
+
+        await page.getByRole("button", { name: "Alignment", exact: true }).click();
+        await menu.waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(await insert.getAttribute("aria-expanded"), "false");
+        await page.getByRole("menu", { name: "Alignment" }).waitFor({ state: "visible", timeout: 5_000 });
+
+        await page.locator(".doc-mode-selector").click();
+        await page.getByRole("menuitemradio", { name: /Suggesting/ }).click();
+        await page.waitForFunction(
+          () => document.querySelector('button[aria-label="Insert"]')?.getAttribute("aria-disabled") === "true",
+          null,
+          { timeout: 5_000 },
+        );
+        await insert.click({ force: true });
+        assert.equal(await menu.count(), 0, "disabled Insert keeps the menu closed");
+      } finally {
+        await ownerSession.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs Insert menu Escape returns focus to Insert, resets search and keeps toggle and insertion single",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const owner = await seedTrustedAccount(database, { name: "Insert Focus Owner" });
+      const cookie = await signInTrustedAccount(apiUrl, uiUrl, owner);
+      const firstId = nodeIdOf(1);
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: owner.userId,
+        state: okState(
+          rawState([
+            heading(nodeIdOf(3), "Insert focus", 1),
+            paragraph(firstId, "First paragraph"),
+            paragraph(nodeIdOf(2), "Second paragraph"),
+          ]),
+        ),
+        title: "Insert focus",
+      });
+      const session = await openEditor({ browser, origin: uiUrl, artifactId, cookie });
+      try {
+        const page = session.page;
+        const insert = page.getByRole("button", { name: "Insert", exact: true });
+        const menu = page.getByRole("menu", { name: "Insert block" });
+        const search = page.getByRole("textbox", { name: "Find a block" });
+        await page.locator(`.doc-editor-content [data-node-id="${firstId}"]`).click();
+
+        await insert.click();
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await insert.getAttribute("aria-expanded"), "true");
+        await insert.click();
+        await menu.waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(await insert.getAttribute("aria-expanded"), "false");
+        await page.waitForTimeout(150);
+        assert.equal(await menu.count(), 0, "one trigger click closes the menu without reopening it");
+
+        await insert.click();
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        await search.fill("Heading 2");
+        assert.equal(await search.inputValue(), "Heading 2");
+        assert.equal(await menu.getByRole("menuitem", { name: "Heading 2", exact: true }).isVisible(), true);
+
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(await insert.getAttribute("aria-expanded"), "false");
+        await page.waitForFunction(
+          () => document.activeElement === document.querySelector('button[aria-label="Insert"]'),
+          null,
+          {
+            timeout: 5_000,
+          },
+        );
+
+        await page.keyboard.press("Enter");
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Find a block", null, {
+          timeout: 5_000,
+        });
+        assert.equal(await search.inputValue(), "", "reopening after Escape starts with an empty search");
+
+        const beforeBlocks = await page.locator(".doc-editor-content > *").count();
+        await menu.getByRole("menuitem", { name: "Heading 2", exact: true }).click();
+        await menu.waitFor({ state: "hidden", timeout: 5_000 });
+        await page.waitForFunction(
+          (count) => document.querySelectorAll(".doc-editor-content > *").length === count + 1,
+          beforeBlocks,
+          { timeout: 5_000 },
+        );
+        assert.equal(
+          await page.locator(".doc-editor-content h2").count(),
+          1,
+          "picking a block inserts exactly one block",
+        );
+        await page.waitForFunction(() => document.activeElement?.closest(".doc-editor-content") !== null, null, {
+          timeout: 5_000,
+        });
+        await waitSaved(page);
+        const draft = await draftState(database, artifactId);
+        assert.equal(
+          draft.state.doc.content.filter((node) => node.type === "heading" && node.attrs.level === 2).length,
+          1,
+          "the draft persists exactly one inserted heading",
+        );
+      } finally {
+        await session.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs Insert menu fits touch viewports and closes on the first outside tap with the caret in the tapped paragraph",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { apiUrl, uiUrl, database } = harness;
+      const owner = await seedTrustedAccount(database, { name: "Insert Touch Owner" });
+      const cookie = await signInTrustedAccount(apiUrl, uiUrl, owner);
+      const viewports = [
+        { name: "390", width: 390, height: 844 },
+        { name: "360", width: 360, height: 800 },
+      ];
+      for (const viewport of viewports) {
+        const ids = Array.from({ length: 16 }, (_, index) => nodeIdOf(500 + index));
+        const artifactId = await seedArtifact(database.pool, {
+          ownerId: owner.userId,
+          state: okState(
+            rawState([
+              heading(nodeIdOf(499), `Insert touch ${viewport.name}`, 1),
+              ...ids.map((id, index) => paragraph(id, `Touch paragraph ${index + 1}`)),
+            ]),
+          ),
+          title: `Insert touch ${viewport.name}`,
+        });
+        const { context, page } = await openEditor({
+          browser,
+          origin: uiUrl,
+          artifactId,
+          cookie,
+          viewport: { width: viewport.width, height: viewport.height },
+          touch: true,
+        });
+        try {
+          const insert = page.getByRole("button", { name: "Insert", exact: true });
+          const menu = page.getByRole("menu", { name: "Insert block" });
+          const search = page.getByRole("textbox", { name: "Find a block" });
+          const targetId = ids[ids.length - 1]!;
+          const target = page.locator(`.doc-editor-content [data-node-id="${targetId}"]`);
+          await insert.tap();
+          await menu.waitFor({ state: "visible", timeout: 5_000 });
+          await search.fill("Heading 2");
+          assert.equal(await search.inputValue(), "Heading 2");
+          await menu.getByRole("menuitem", { name: "Heading 2", exact: true }).waitFor({ state: "visible" });
+          await assertMenuFitsViewport(page, "Insert block", `${viewport.name}px insert menu`);
+          const outside = await page.evaluate((id) => {
+            const node = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`);
+            const menuNode = document.querySelector('[role="menu"][aria-label="Insert block"]');
+            if (node === null || menuNode === null) return null;
+            const rect = node.getBoundingClientRect();
+            const menuRect = menuNode.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            return {
+              x,
+              y,
+              covered: y >= menuRect.top && y <= menuRect.bottom && x >= menuRect.left && x <= menuRect.right,
+              insideViewport: y > 0 && y < window.innerHeight && x > 0 && x < window.innerWidth,
+            };
+          }, targetId);
+          assert.ok(outside !== null, `${viewport.name}px target and menu are measurable`);
+          assert.equal(outside.covered, false, `${viewport.name}px target paragraph is outside the menu`);
+          assert.equal(outside.insideViewport, true, `${viewport.name}px target paragraph is visible`);
+          await target.tap();
+          await menu.waitFor({ state: "hidden", timeout: 5_000 });
+          assert.equal(await menu.count(), 0, `${viewport.name}px first outside tap closes Insert`);
+          assert.equal(await insert.getAttribute("aria-expanded"), "false");
+          const caret = await page.evaluate((id) => {
+            const selection = window.getSelection();
+            const anchor = selection?.anchorNode ?? null;
+            const element = anchor === null ? null : anchor.nodeType === 3 ? anchor.parentElement : anchor;
+            return {
+              collapsed: selection?.isCollapsed ?? false,
+              inTarget: element?.closest(`[data-node-id="${id}"]`) !== null,
+              activeInEditor: document.activeElement?.closest(".doc-editor-content") !== null,
+            };
+          }, targetId);
+          assert.equal(caret.collapsed, true, `${viewport.name}px outside tap leaves a collapsed caret`);
+          assert.equal(caret.inTarget, true, `${viewport.name}px outside tap places caret in the tapped paragraph`);
+          assert.equal(caret.activeInEditor, true, `${viewport.name}px outside tap leaves focus in the editor`);
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
