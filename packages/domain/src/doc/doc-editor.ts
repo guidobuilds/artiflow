@@ -919,7 +919,7 @@ export function diffDocStates(
     return `anon:${canonicalJsonValue(child)}`;
   };
 
-  const sameInlineContent = (leftContent: readonly unknown[], rightContent: readonly unknown[]): boolean => {
+  const rawInlineContentEqual = (leftContent: readonly unknown[], rightContent: readonly unknown[]): boolean => {
     if (leftContent.length !== rightContent.length) return false;
     for (let index = 0; index < leftContent.length; index += 1) {
       const left = leftContent[index];
@@ -941,6 +941,52 @@ export function diffDocStates(
     return true;
   };
 
+  type InlineRun = { readonly text: string; readonly marks: string } | { readonly object: string };
+
+  const coalescedInlineRuns = (content: readonly unknown[]): InlineRun[] => {
+    const runs: InlineRun[] = [];
+    let pendingText: string | null = null;
+    let pendingMarks = "";
+    const flush = (): void => {
+      if (pendingText === null) return;
+      runs.push({ text: pendingText, marks: pendingMarks });
+      pendingText = null;
+    };
+    for (const child of content) {
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+        const marks = marksSignature(Array.isArray(child.marks) ? (child.marks as DocMark[]) : undefined);
+        if (pendingText !== null && pendingMarks === marks) {
+          pendingText += child.text;
+        } else {
+          flush();
+          pendingText = child.text;
+          pendingMarks = marks;
+        }
+        continue;
+      }
+      flush();
+      runs.push({ object: canonicalJsonValue(child) });
+    }
+    flush();
+    return runs;
+  };
+
+  const sameInlineContent = (leftContent: readonly unknown[], rightContent: readonly unknown[]): boolean => {
+    if (rawInlineContentEqual(leftContent, rightContent)) return true;
+    const leftRuns = coalescedInlineRuns(leftContent);
+    const rightRuns = coalescedInlineRuns(rightContent);
+    if (leftRuns.length !== rightRuns.length) return false;
+    for (let index = 0; index < leftRuns.length; index += 1) {
+      const left = leftRuns[index] as InlineRun;
+      const right = rightRuns[index] as InlineRun;
+      if ("object" in left || "object" in right) {
+        if (!("object" in left) || !("object" in right) || left.object !== right.object) return false;
+      } else if (left.marks !== right.marks || left.text !== right.text) {
+        return false;
+      }
+    }
+    return true;
+  };
   const convertTargetTextBlock = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode);
     if (targetId === undefined) return;
@@ -978,10 +1024,16 @@ export function diffDocStates(
     apply({ op: "replace_node", node: { nodeId: targetId }, replacement: replacement as never });
   };
 
+  const ALIGNMENT_OBJECT_SENTINEL = "\uFFFC";
+
   const inlineTextContent = (content: readonly unknown[]): string => {
     let text = "";
     for (const child of content) {
-      if (isRecord(child) && child.type === "text" && typeof child.text === "string") text += child.text;
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+        text += child.text;
+      } else if (isRecord(child) && typeof child.type === "string" && nodeIdOf(child as LooseNode) === undefined) {
+        text += ALIGNMENT_OBJECT_SENTINEL;
+      }
     }
     return text;
   };
@@ -1066,9 +1118,16 @@ export function diffDocStates(
         }
         remaining -= length;
         projectionOffset += length;
-      } else {
-        projectionOffset += 1;
+        continue;
       }
+      if (isRecord(child) && typeof child.type === "string" && nodeIdOf(child as LooseNode) === undefined) {
+        if (remaining <= 1) {
+          if (remaining === 1) return { childIndex: index + 1 };
+          return { childIndex: index };
+        }
+        remaining -= 1;
+      }
+      projectionOffset += 1;
     }
     return { childIndex: content.length };
   };
@@ -1098,7 +1157,10 @@ export function diffDocStates(
       }
       if (!isRecord(child) || child.type === "text") continue;
       const childId = nodeIdOf(child as LooseNode);
-      if (childId === undefined) continue;
+      if (childId === undefined) {
+        targetText += ALIGNMENT_OBJECT_SENTINEL;
+        continue;
+      }
       targetObjectIds.push(childId);
       targetBoundaries.push(targetText.length);
     }
