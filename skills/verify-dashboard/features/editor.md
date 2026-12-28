@@ -32,6 +32,7 @@ the comment rail.
 - `editor-doc-replace` searches and replaces every unlocked block in the tab, skips protected blocks and reverts the whole replacement with one undo.
 - `editor-doc-permissions` keeps every side-panel mutation disabled for a read-only reader and refuses tab mutations over HTTP.
 - `editor-doc-history` opens **Version history** on a Docs document and lists automatic versions, published revisions and block protection changes with actor and channel.
+- `editor-doc-feedback` shows missing-step hints above Link, Lists and indentation and Comment controls, routes task outcomes to the shared notification tones without moving the document, keeps suggestion activity in the header and offers F8 for the newest error notification.
 - `editor-doc-suggestions` lists Docs suggestions with views grouped by block, section, category, author or intervention, author and channel, original, proposed and current previews, divergence notices and atomic accept, reject and own withdraw decisions.
 - `editor-doc-version-name` saves a named version of every Docs tab without changing its content.
 - `editor-doc-publish` publishes the current Docs tab as a new revision and reports it in the
@@ -168,7 +169,7 @@ section"`: the block gains an inline reference with `data-ref-target` pointing a
   and confirm the list keeps `Named version: Verify D7` and hides automatic versions; set it back to
   `all`. Click a paragraph in `.doc-editor-shell`, then choose
   `node scripts/verify-dashboard.mjs click --role button --name "Restore selected block from Verify D7"`.
-  The notice reports the restore, the panel lists a new `Restored version`, and a reload
+  The panel lists a new `Restored version`, and a reload
   (`node scripts/verify-dashboard.mjs goto /edit/<Synthetic Docs id>`) keeps the restored text and
   the named version. Re-run `node --env-file=.env.local scripts/seed-doc-fixture.mjs` to restore the
   fixture. Protection changes appear as `Protected block` or `Unprotected block` entries with the
@@ -179,7 +180,7 @@ section"`: the block gains an inline reference with `data-ref-target` pointing a
   confirm the submenu lists `Markdown`, `Word document (.docx)`, `HTML document (.html)`,
   `Plain text (.txt)` and `PDF`; fetch `/api/artifacts/<id>/export?format=html&tabId=main` and confirm
   the standalone HTML opens offline with embedded styles and no external asset reference. Abort
-  `/export?format=pdf` and choose `PDF`: the notice reads `The PDF could not be created. Retry`.
+  `/export?format=pdf` and choose `PDF`: an error notification reads `The PDF could not be created.` with a `Try again` action.
 - **Mobile layout and dock clearance.** Set the viewport to 390 px (and 360 px): the first paragraph
   starts at a 20 px left margin, the toolbar and compact mode selector share the row below the
   header, the title menu sits beside the truncated title, and tapping a block shows `Insert block
@@ -195,6 +196,7 @@ comment`. When an agent session is live the bottom pill sits above that strip an
   `.md` or `.csv` file through the hidden `Import document file` input with `eval`, and confirm the
   browser opens `/edit/<new id>` with the imported text or table and the library lists the new Doc.
 - **Docs code block toolbar.** With the instance started, run `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, resolve `Synthetic Docs` with `node scripts/verify-dashboard.mjs id "Synthetic Docs"`, and open `/edit/<Synthetic Docs id>`. Click the first paragraph, choose `button "Insert"` and `menuitem "Code block"`, wait for `.doc-code-toolbar`, then open `combobox "Code language"` and choose `option "Python"`: the trigger reads `Python` and a reload keeps it. `button "Toggle line wrap"` and `button "Toggle line numbers"` toggle `aria-pressed` and the block's `data-wrap` / `data-line-numbers`. `button "Copy code"` is icon-only and copies the raw source, showing `Copied code.` for three seconds; focusing it shows the `Copy code` tooltip. At 390 px the toolbar is 57 px high with 44 px controls, the language menu opens as `dialog "Code language"` with 44 px rows, and the copy status floats above the copy button without covering code. Capture `node scripts/verify-dashboard.mjs aria editor-doc-code-toolbar` and `node scripts/verify-dashboard.mjs shot editor-doc-code-toolbar`. Re-run `seed-doc-fixture.mjs` to restore the fixture.
+- **Docs feedback hints and notifications.** Open `Release notes` and place a collapsed caret in the first paragraph. Record the document top with `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.doc-editor-body').getBoundingClientRect().top"`. Click `button "Link"`: the `.doc-hint` element reads `Select some text before adding a link.`, the caret stays in the paragraph, and the recorded top is unchanged. Click `button "Dismiss hint"` and the hint closes without moving focus. Press Cmd+K or Ctrl+K with the collapsed caret: the same hint returns on Link; press Escape to close it. Choose `button "Lists and indentation"` and `menuitem "Indent"`: the hint reads `Place the cursor in a list item to indent it.` above that control. Fill `Document title` with an empty value and press Enter: an alert card `[data-toast-tone="error"]` reads `Enter a title to save.` with a `Dismiss notification` button. `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('[data-toast-tone="error"]').getAttribute('role') ?? document.querySelector('[data-toast-live="alert"]').getAttribute('role')"` reports `alert`, the document top stays unchanged, and pressing F8 focuses the card action before Tab reaches `Dismiss notification`. Press Escape on the card: it closes and focus returns to the document. Restore the title and choose Publish with no new text: a status card reads `No unpublished changes to publish.`. In Suggesting mode, typing shows `Suggestion pending` in `[data-testid="doc-suggestion-status"]`, then `Suggestion sent`, with no notification card and one polite announcement. Capture `node scripts/verify-dashboard.mjs aria editor-doc-feedback` and `node scripts/verify-dashboard.mjs shot editor-doc-feedback`.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 

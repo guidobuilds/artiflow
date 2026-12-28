@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
+import type { ControlHint } from "@/components/ui/hint.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 import { STYLE_ITEMS, type InsertItemId } from "./doc-controls.ts";
@@ -38,6 +39,8 @@ export type DocToolbarProps = {
   canUndo: boolean;
   canRedo: boolean;
   linkOpen: boolean;
+  linkHint?: ControlHint;
+  listsHint?: ControlHint;
   onUndo: () => void;
   onRedo: () => void;
   onConvert: (kind: BlockActionKind) => void;
@@ -67,6 +70,8 @@ export function DocToolbar({
   canUndo,
   canRedo,
   linkOpen,
+  linkHint,
+  listsHint,
   onUndo,
   onRedo,
   onConvert,
@@ -266,6 +271,8 @@ export function DocToolbar({
           icon="link"
           shortcut="⌘K"
           pressed={linkOpen || activeTools?.link === true}
+          hint={linkHint}
+          data-doc-link-control="toolbar"
           disabledReason={disabledReason}
           onMouseDown={stop}
           onClick={onLink}
@@ -312,6 +319,8 @@ export function DocToolbar({
               label="Lists and indentation"
               icon={activeTools?.taskList ? "check" : activeTools?.orderedList ? "numbers" : "list"}
               chevron
+              hint={listsHint}
+              data-doc-lists-control="toolbar"
               disabledReason={disabledReason}
             />
           }

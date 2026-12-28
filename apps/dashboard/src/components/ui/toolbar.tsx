@@ -1,5 +1,15 @@
-import { createContext, useContext, type ComponentProps, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useRef,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
+import { HintPopover, type ControlHint } from "@/components/ui/hint.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { withoutActivationHandlers } from "@/components/ui/toolbar-activation.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -50,6 +60,7 @@ export type ToolbarButtonProps = Omit<ComponentProps<"button">, "children" | "di
   tooltipAlign?: ToolbarTooltipAlign;
   tooltip?: string;
   iconClassName?: string;
+  hint?: ControlHint;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -72,11 +83,14 @@ export function ToolbarButton({
   tooltipAlign,
   tooltip: tooltipOverride,
   iconClassName,
+  hint,
   ref: elementRef,
   className,
   onClick,
   ...props
 }: ToolbarButtonProps) {
+  const hintId = useId();
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const blocked = disabledReason !== undefined;
   const contextSide = useContext(ToolbarTooltipSide);
   const side = tooltipSide ?? contextSide ?? "bottom";
@@ -93,42 +107,59 @@ export function ToolbarButton({
           : `${label}\u2003${shortcut}`;
   const forwardedProps = blocked ? withoutActivationHandlers({ ...props, onClick }) : props;
   const assignRef = (node: HTMLButtonElement | null) => {
+    buttonRef.current = node;
     if (elementRef === null || elementRef === undefined) return;
     if (typeof elementRef === "function") elementRef(node);
     else (elementRef as { current: HTMLButtonElement | null }).current = node;
   };
+  const describedBy =
+    hint === undefined
+      ? props["aria-describedby"]
+      : [props["aria-describedby"], hintId].filter((entry) => entry !== undefined && entry !== "").join(" ");
   return (
-    <Tooltip disableHoverableContent>
-      <TooltipTrigger asChild>
-        <button
-          {...forwardedProps}
-          ref={assignRef}
-          type="button"
-          disabled={undefined}
-          aria-label={label}
-          aria-pressed={pressed}
-          aria-disabled={blocked ? true : undefined}
-          className={cn(toolbarButtonClass(size, tone), blocked && BLOCKED_CLASS, className)}
-          onClick={(event) => {
-            if (blocked) {
-              event.preventDefault();
-              event.stopPropagation();
-              return;
-            }
-            onClick?.(event);
-          }}
-        >
-          {icon === undefined ? null : <Icon name={icon} className={cn("size-[18px]", iconClassName)} />}
-          {showLabel ? <span>{label}</span> : null}
-          {text === undefined ? null : <span>{text}</span>}
-          {trailing}
-          {chevron ? <Icon name="chev" className="size-[13px] -ml-0.5" /> : null}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side={side} align={align}>
-        {tooltip}
-      </TooltipContent>
-    </Tooltip>
+    <>
+      <Tooltip disableHoverableContent>
+        <TooltipTrigger asChild>
+          <button
+            {...forwardedProps}
+            ref={assignRef}
+            type="button"
+            disabled={undefined}
+            aria-label={label}
+            aria-pressed={hint === undefined ? pressed : undefined}
+            aria-disabled={blocked ? true : undefined}
+            aria-describedby={describedBy === "" ? undefined : describedBy}
+            data-hint-open={hint === undefined ? undefined : "true"}
+            className={cn(
+              toolbarButtonClass(size, tone),
+              blocked && BLOCKED_CLASS,
+              hint !== undefined && "bg-surface-3 hover:bg-surface-3",
+              className,
+            )}
+            onClick={(event) => {
+              if (blocked) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+              }
+              onClick?.(event);
+            }}
+          >
+            {icon === undefined ? null : <Icon name={icon} className={cn("size-[18px]", iconClassName)} />}
+            {showLabel ? <span>{label}</span> : null}
+            {text === undefined ? null : <span>{text}</span>}
+            {trailing}
+            {chevron ? <Icon name="chev" className="size-[13px] -ml-0.5" /> : null}
+          </button>
+        </TooltipTrigger>
+        {hint === undefined ? (
+          <TooltipContent side={side} align={align}>
+            {tooltip}
+          </TooltipContent>
+        ) : null}
+      </Tooltip>
+      {hint === undefined ? null : <HintPopover hint={hint} anchorRef={buttonRef} contentId={hintId} />}
+    </>
   );
 }
 

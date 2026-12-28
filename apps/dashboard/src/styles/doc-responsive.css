@@ -130,6 +130,9 @@
   .doc-editor-shell.doc-agent-active .doc-agent-pill {
     bottom: 68px;
   }
+  body:has([data-doc-editor].doc-agent-active) {
+    --toast-bottom: 126px;
+  }
 }
 
 /* Below this width the block gutter reaches the left edge, so the outline and its reopen control share the right corner. */

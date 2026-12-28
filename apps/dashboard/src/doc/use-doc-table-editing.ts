@@ -1,9 +1,10 @@
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef, useState } from "react";
+import { type RefObject, useCallback, useRef, useState } from "react";
 
 import type { DocState } from "@artiflow/domain/doc";
 
 import type { BlockActionResult } from "./doc-actions.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import {
   applyTableAction,
   TABLE_ACTION_ITEMS,
@@ -43,7 +44,7 @@ export type DocTableEditingInput = {
   editableNowRef: RefObject<boolean>;
   callbacksRef: RefObject<EditorCallbacks>;
   localState: DocState;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   activeTableCell: TableCellContext | null;
   focusVisibleToggle: (label: string) => void;
   editableNow: boolean;
@@ -60,7 +61,7 @@ export function useDocTableEditing({
   editableNowRef,
   callbacksRef,
   localState,
-  setNotice,
+  feedback,
   activeTableCell,
   focusVisibleToggle,
   editableNow,
@@ -101,13 +102,17 @@ export function useDocTableEditing({
         const format = action === "copy_markdown" ? "markdown" : "tsv";
         const text = tableCopyText(localStateRef.current, cellId, format);
         if (text === null) {
-          setNotice("The table could not be copied.");
+          feedback.notify("The table could not be copied.", { tone: "error", key: DOC_TOAST_KEYS.copy });
           return;
         }
         if (navigator.clipboard?.writeText !== undefined) {
           void navigator.clipboard.writeText(text).then(
-            () => setNotice(`Copied table as ${format === "markdown" ? "Markdown" : "TSV"}.`),
-            () => setNotice("Could not copy the table."),
+            () =>
+              feedback.notify(`Copied table as ${format === "markdown" ? "Markdown" : "TSV"}.`, {
+                tone: "success",
+                key: DOC_TOAST_KEYS.copy,
+              }),
+            () => feedback.notify("Could not copy the table.", { tone: "error", key: DOC_TOAST_KEYS.copy }),
           );
         }
         return;
@@ -119,7 +124,7 @@ export function useDocTableEditing({
           : null;
       runAction((state) => applyTableAction(state, action, { cellId, range }), { restoreFocus: true });
     },
-    [editableNow, runAction],
+    [editableNow, feedback, runAction],
   );
 
   callbacksRef.current.tableContextMenu = (event: MouseEvent): boolean => {
@@ -247,11 +252,11 @@ export function useDocTableEditing({
     event.preventDefault();
     const preview = applyTablePaste(localStateRef.current, context.tableId, context.cellId, text);
     if (!preview.ok) {
-      setNotice("The table could not be pasted.");
+      feedback.notify("The table could not be pasted.", { tone: "error", key: DOC_TOAST_KEYS.tablePaste });
       return true;
     }
     runAction((state) => applyTablePaste(state, context.tableId, context.cellId, text));
-    setNotice(tablePasteNotice(preview));
+    feedback.notify(tablePasteNotice(preview), { tone: "success", key: DOC_TOAST_KEYS.tablePaste });
     return true;
   };
   const tableActionContext =
@@ -320,7 +325,7 @@ export function useDocTableEditing({
     const preview = applyTablePaste(localStateRef.current, tableId, cellId, text);
     if (!preview.ok) return tableDataErrorText(preview.reason);
     runAction((state) => applyTablePaste(state, tableId, cellId, text));
-    setNotice(tablePasteNotice(preview));
+    feedback.notify(tablePasteNotice(preview), { tone: "success", key: DOC_TOAST_KEYS.tablePaste });
     return undefined;
   };
 

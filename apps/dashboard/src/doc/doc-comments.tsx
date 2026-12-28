@@ -1,7 +1,8 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 
+import { HintPopover } from "@/components/ui/hint.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 
 import type { DocState } from "@artiflow/domain/doc";
@@ -35,6 +36,7 @@ import {
 } from "./doc-comment-anchors.ts";
 import { DocImageRegionPicker } from "./doc-image-region.tsx";
 import { createDocCommentMarksPlugin, DOC_COMMENT_MARKS_KEY, type DocCommentMarkThread } from "./doc-comment-marks.ts";
+import { DOC_TOAST_KEYS, type DocHintState, type DocHintTarget, type DocNotify } from "./doc-feedback.ts";
 
 const REACTIONS = ["👍", "❤️", "😂", "🎉", "👀"];
 
@@ -53,7 +55,10 @@ export type DocCommentsProps = {
   state: DocState;
   documentSeq?: number;
   currentUserId: string | null;
-  onNotice?: (message: string) => void;
+  onNotice?: DocNotify;
+  hint?: DocHintState | null;
+  onHintRequest?: (target: DocHintTarget, message: string) => void;
+  onHintDismiss?: () => void;
   layout?: "floating" | "inline";
   sidePanelOpen?: boolean;
   hideControl?: boolean;
@@ -88,6 +93,9 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
     documentSeq,
     currentUserId,
     onNotice,
+    hint,
+    onHintRequest,
+    onHintDismiss,
     layout = "floating",
     sidePanelOpen = false,
     hideControl = false,
@@ -108,10 +116,13 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({});
+  const [actionStatus, setActionStatus] = useState<Record<string, string | null>>({});
   const [reactionDrafts, setReactionDrafts] = useState<Record<string, string>>({});
   const [regionPickerOpen, setRegionPickerOpen] = useState(false);
   const lastDocumentSeq = useRef<number | null>(null);
   const toggleButtonRef = useRef<HTMLButtonElement>(null);
+  const panelCommentRef = useRef<HTMLButtonElement>(null);
+  const panelCommentHintId = useId();
   const participantsQuery = useQuery({
     queryKey: ["artifact", artifactId, "comment-participants"],
     queryFn: () => listCommentParticipants(artifactId),
@@ -197,16 +208,10 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
     writeCommentsVisible(storage, next);
   };
 
-  const notice = useCallback(
-    (message: string) => {
-      onNotice?.(message);
-    },
-    [onNotice],
-  );
-
   const runMutation = useCallback(
     async (threadId: string, action: () => Promise<{ ok: true; value: unknown } | { ok: false; code: string }>) => {
       setActionErrors((current) => ({ ...current, [threadId]: null }));
+      setActionStatus((current) => ({ ...current, [threadId]: null }));
       const result = await action();
       if (!result.ok) {
         setActionErrors((current) => ({
@@ -221,10 +226,10 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
     [refetch],
   );
 
-  const startDraft = () => {
+  const startDraft = (source: "header" | "panel" = "header") => {
     const context = docAnchorAtSelection({ editor, state, tabId });
     if (context === null) {
-      notice("Select something to comment on.");
+      onHintRequest?.(source === "panel" ? "comment-panel" : "comment-header", "Select something to comment on.");
       return;
     }
     setVisible(true);
@@ -241,7 +246,7 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
   useImperativeHandle(ref, () => ({
     toggleVisible,
     startDraft: () => {
-      if (canWrite) startDraft();
+      if (canWrite) startDraft("header");
     },
   }));
 
@@ -258,7 +263,7 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
       region,
     });
     if (context === null) {
-      notice("The image region could not be placed on the current image.");
+      setDraftError("The image region could not be placed on the current image.");
       return;
     }
     setDraft(context);
@@ -316,20 +321,25 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
   const relinkThread = async (thread: CommentThread) => {
     const context = docAnchorAtSelection({ editor, state, tabId });
     if (context === null) {
-      notice("Place the cursor on the new target before relinking.");
+      setActionErrors((current) => ({
+        ...current,
+        [thread.id]: "Place the cursor on the new target before relinking.",
+      }));
       return;
     }
     const ok = await runMutation(thread.id, () => relinkComment(artifactId, thread.id, context.anchor));
-    if (ok) notice("Comment relinked to the new target.");
+    if (ok) {
+      setActionStatus((current) => ({ ...current, [thread.id]: "Comment relinked to the new target." }));
+    }
   };
 
   const copyThreadLink = async (threadId: string) => {
     const url = `${window.location.origin}${window.location.pathname}#comment-${threadId}`;
     try {
       await navigator.clipboard?.writeText(url);
-      notice("Comment link copied.");
+      onNotice?.("Comment link copied.", { tone: "success", key: DOC_TOAST_KEYS.copy });
     } catch {
-      notice("Could not copy the comment link.");
+      onNotice?.("Could not copy the comment link.", { tone: "error", key: DOC_TOAST_KEYS.copy });
     }
   };
 
@@ -408,6 +418,11 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
     );
   };
 
+  const hintFor = (target: DocHintTarget) =>
+    hint?.target === target ? { message: hint.message, onDismiss: onHintDismiss ?? (() => {}) } : undefined;
+  const headerHint = hintFor("comment-header");
+  const panelHint = hintFor("comment-panel");
+
   return (
     <>
       {hideControl ? null : layout === "inline" ? (
@@ -423,7 +438,15 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
             aria-expanded={visible}
             onClick={toggleVisible}
           />
-          {canWrite ? <ToolbarButton label="New comment" icon="plus" size="sm" onClick={startDraft} /> : null}
+          {canWrite ? (
+            <ToolbarButton
+              label="New comment"
+              icon="plus"
+              size="sm"
+              hint={headerHint}
+              onClick={() => startDraft("header")}
+            />
+          ) : null}
         </div>
       ) : (
         <div
@@ -440,9 +463,20 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
           >
             {visible ? "Hide comments" : "Show comments"}
           </button>
-          <button type="button" className="rounded px-1.5 py-0.5 underline" disabled={!canWrite} onClick={startDraft}>
+          <button
+            ref={panelCommentRef}
+            type="button"
+            className={`rounded px-1.5 py-0.5 underline${panelHint === undefined ? "" : " bg-surface-3"}`}
+            disabled={!canWrite}
+            aria-describedby={panelHint === undefined ? undefined : panelCommentHintId}
+            data-hint-open={panelHint === undefined ? undefined : "true"}
+            onClick={() => startDraft("panel")}
+          >
             New comment
           </button>
+          {panelHint === undefined ? null : (
+            <HintPopover hint={panelHint} anchorRef={panelCommentRef} contentId={panelCommentHintId} />
+          )}
         </div>
       )}
       {visible ? (
@@ -467,9 +501,21 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
           {!canWrite ? (
             <p className="text-[12px] text-fg-muted">Read-only comments</p>
           ) : (
-            <button type="button" className="rounded border border-line px-2 py-1 text-[12px]" onClick={startDraft}>
-              Comment on current selection
-            </button>
+            <>
+              <button
+                ref={panelCommentRef}
+                type="button"
+                className={`w-fit rounded border border-line px-2 py-1 text-[12px]${panelHint === undefined ? "" : " bg-surface-3"}`}
+                aria-describedby={panelHint === undefined ? undefined : panelCommentHintId}
+                data-hint-open={panelHint === undefined ? undefined : "true"}
+                onClick={() => startDraft("panel")}
+              >
+                Comment on current selection
+              </button>
+              {panelHint === undefined ? null : (
+                <HintPopover hint={panelHint} anchorRef={panelCommentRef} contentId={panelCommentHintId} />
+              )}
+            </>
           )}
           {draft !== null ? (
             <form
@@ -765,6 +811,11 @@ export const DocComments = forwardRef<DocCommentsHandle, DocCommentsProps>(funct
                   {actionErrors[thread.id] ? (
                     <p role="alert" className="mt-1 text-[12px] text-danger-text">
                       {actionErrors[thread.id]}
+                    </p>
+                  ) : null}
+                  {actionStatus[thread.id] ? (
+                    <p role="status" className="mt-1 text-[12px] text-fg-muted">
+                      {actionStatus[thread.id]}
                     </p>
                   ) : null}
                   {canWrite && thread.resolvedAt === null ? (

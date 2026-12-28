@@ -1,7 +1,8 @@
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useRef, useState } from "react";
+import { type RefObject, useCallback, useRef, useState } from "react";
 
 import type { Document } from "../lib/editor-api.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { saveDocProtection } from "./doc-api.ts";
 import { protectionKey } from "./use-doc-editor-instance.ts";
 
@@ -11,7 +12,7 @@ export type DocProtectionInput = {
   tabId: string;
   initialDocument: Document;
   editorRef: RefObject<Editor | null>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   targetBlockIds: () => string[];
 };
 
@@ -21,7 +22,7 @@ export function useDocProtection({
   tabId,
   initialDocument,
   editorRef,
-  setNotice,
+  feedback,
   targetBlockIds,
 }: DocProtectionInput) {
   const protectedNodesRef = useRef<string[]>(initialDocument.protectedNodes);
@@ -41,12 +42,12 @@ export function useDocProtection({
       if (!canEdit || (add.length === 0 && remove.length === 0)) return;
       const result = await saveDocProtection(artifactId, { tabId, add, remove });
       if (!result.ok) {
-        setNotice("Protection could not be updated.");
+        feedback.notify("Protection could not be updated.", { tone: "error", key: DOC_TOAST_KEYS.protection });
         return;
       }
       setProtectedNodes(result.protectedNodes);
     },
-    [artifactId, canEdit, setProtectedNodes, tabId],
+    [artifactId, canEdit, feedback, setProtectedNodes, tabId],
   );
 
   const toggleProtectionForTarget = (targets: string[] = targetBlockIds()): void => {

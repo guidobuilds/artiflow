@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
+import { type RefObject, useState } from "react";
 
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { publishDocTab } from "./doc-api.ts";
 import type { DocSyncCoordinator } from "./doc-sync-coordinator.ts";
 import { queryKeys } from "@/query/keys.ts";
@@ -11,7 +12,7 @@ export type DocPublishInput = {
   tabId: string;
   queryClient: QueryClient;
   coordinatorRef: RefObject<DocSyncCoordinator | null>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   localPermissionLost: boolean;
 };
 
@@ -21,13 +22,14 @@ export function useDocPublish({
   tabId,
   queryClient,
   coordinatorRef,
-  setNotice,
+  feedback,
   localPermissionLost,
 }: DocPublishInput) {
   const [publishing, setPublishing] = useState(false);
 
   const publishDocument = async (): Promise<void> => {
     if (publishing || !canEdit || localPermissionLost) return;
+    feedback.dismiss(DOC_TOAST_KEYS.publish);
     setPublishing(true);
     coordinatorRef.current?.flushNow(true);
     const deadline = Date.now() + 4000;
@@ -39,22 +41,42 @@ export function useDocPublish({
     const result = await publishDocTab(artifactId, tabId);
     setPublishing(false);
     if (!result.ok) {
+      const retry = {
+        label: "Try again",
+        onAction: () => {
+          void publishDocument();
+        },
+      };
       if (result.error === "no_pending_operations") {
-        setNotice("No unpublished changes to publish.");
+        feedback.notify("No unpublished changes to publish.", { tone: "info", key: DOC_TOAST_KEYS.publish });
         return;
       }
       if (result.error === "concurrent_edit") {
-        setNotice("The document changed while publishing. Try again.");
+        feedback.notify("The document changed while publishing.", {
+          tone: "error",
+          key: DOC_TOAST_KEYS.publish,
+          action: retry,
+        });
         return;
       }
       if (result.status === 403) {
-        setNotice("You do not have permission to publish.");
+        feedback.notify("You do not have permission to publish.", {
+          tone: "error",
+          key: DOC_TOAST_KEYS.publish,
+        });
         return;
       }
-      setNotice("The document could not be published. Try again.");
+      feedback.notify("The document could not be published.", {
+        tone: "error",
+        key: DOC_TOAST_KEYS.publish,
+        action: retry,
+      });
       return;
     }
-    setNotice(`Published version ${result.revisionNumber}.`);
+    feedback.notify(`Published version ${result.revisionNumber}.`, {
+      tone: "success",
+      key: DOC_TOAST_KEYS.publish,
+    });
     void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.tabs(artifactId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docHistory(artifactId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.revisions(artifactId) });

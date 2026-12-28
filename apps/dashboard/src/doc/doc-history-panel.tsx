@@ -71,7 +71,6 @@ export type DocHistoryPanelProps = {
   selectedBlockId: string | null;
   selectedHeadingId: string | null;
   selectedCellId: string | null;
-  onNotice: (message: string) => void;
   onClose: () => void;
 };
 
@@ -82,7 +81,6 @@ export function DocHistoryPanel({
   selectedBlockId,
   selectedHeadingId,
   selectedCellId,
-  onNotice,
   onClose,
 }: DocHistoryPanelProps) {
   const queryClient = useQueryClient();
@@ -181,7 +179,6 @@ export function DocHistoryPanel({
     }
     setName("");
     setRestoreNotice(`Saved named version “${result.name}”.`);
-    onNotice(`Saved named version “${result.name}”.`);
     refresh();
   };
 
@@ -209,7 +206,6 @@ export function DocHistoryPanel({
     }
     const message = `Restored ${scope}${nodeId === undefined ? "" : ` ${nodeId}`} from ${label} as a new version.`;
     setRestoreNotice(message);
-    onNotice(message);
     refresh();
   };
 

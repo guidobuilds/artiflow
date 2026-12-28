@@ -24,17 +24,24 @@ type PopoverBaseProps = {
   contentId?: string;
   role?: string;
   onInteractOutside?: (event: Event) => void;
+  onFocusOutside?: (event: Event) => void;
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
   className?: string;
   children: ReactNode;
 };
 
-type PopoverTargetProps = { trigger: ReactElement; anchor?: never } | { anchor: ReactElement; trigger?: never };
+type PopoverAnchorRef = RefObject<{ getBoundingClientRect(): DOMRect } | null>;
+
+type PopoverTargetProps =
+  | { trigger: ReactElement; anchor?: never; anchorRef?: never }
+  | { anchor: ReactElement; trigger?: never; anchorRef?: never }
+  | { anchorRef: PopoverAnchorRef; trigger?: never; anchor?: never };
 
 export function Popover({
   trigger,
   anchor,
+  anchorRef,
   label,
   open: controlledOpen,
   onOpenChange,
@@ -50,6 +57,7 @@ export function Popover({
   contentId,
   role = "dialog",
   onInteractOutside,
+  onFocusOutside,
   onOpenAutoFocus,
   onCloseAutoFocus,
   className,
@@ -71,6 +79,7 @@ export function Popover({
   };
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
+      {anchorRef === undefined ? null : <PopoverPrimitive.Anchor virtualRef={anchorRef} />}
       {anchor === undefined ? null : <PopoverPrimitive.Anchor asChild>{anchor}</PopoverPrimitive.Anchor>}
       {trigger === undefined ? null : <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>}
       <PopoverPrimitive.Portal container={portalContainer ?? undefined}>
@@ -96,6 +105,7 @@ export function Popover({
           }}
           onFocusOutside={(event) => {
             if (isIgnoredOutside(event.target)) event.preventDefault();
+            onFocusOutside?.(event);
           }}
           onCloseAutoFocus={(event) => {
             onCloseAutoFocus?.(event);

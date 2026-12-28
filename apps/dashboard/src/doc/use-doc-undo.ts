@@ -9,6 +9,7 @@ import { mergeDocStates } from "@artiflow/domain/doc-collab";
 import { docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
 
 import { renameArtifact } from "../lib/artifact-api.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { type DocLocalHistory, type HistoryEntry, linkedHeadingTitle } from "./doc-history.ts";
 import { type DocReservationInfo, docSanitizeReservationUndoTarget } from "./doc-reservations.ts";
 import { captureSelection, restoreSelection, type SavedSelection } from "./doc-selection.ts";
@@ -37,7 +38,7 @@ export type DocUndoInput = {
   callbacksRef: RefObject<EditorCallbacks>;
   setHistoryTick: Dispatch<SetStateAction<number>>;
   historyTick: number;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   editableNow: boolean;
   commitLocalState: (
     next: DocState,
@@ -69,7 +70,7 @@ export function useDocUndo({
   callbacksRef,
   setHistoryTick,
   historyTick,
-  setNotice,
+  feedback,
   editableNow,
   commitLocalState,
   disabledReason,
@@ -124,7 +125,10 @@ export function useDocUndo({
           targetHeading !== null && targetHeading.nodeId === rename.nodeId && targetHeading.text === desiredTo;
         if (!currentMatches || !displayMatches || !targetMatches) {
           pendingHistorySelectionRef.current = null;
-          setNotice("The title or heading changed in another session, so that step was left as it is.");
+          feedback.notify("The title or heading changed in another session, so that step was left as it is.", {
+            tone: "info",
+            key: DOC_TOAST_KEYS.undo,
+          });
           setHistoryTick((tick) => tick + 1);
           return;
         }
@@ -136,7 +140,12 @@ export function useDocUndo({
       }
 
       const settleHistory = (appliedState: DocState, applied: boolean): void => {
-        if (blocked) setNotice("The section changed in another session, so that step was left as it is.");
+        if (blocked) {
+          feedback.notify("The section changed in another session, so that step was left as it is.", {
+            tone: "info",
+            key: DOC_TOAST_KEYS.undo,
+          });
+        }
         if (blocked && !applied) {
           if (direction === "undo") historyRef.current.discardFutureTail();
           else historyRef.current.discardPastTail();
@@ -175,15 +184,16 @@ export function useDocUndo({
       void renameArtifact(artifactId, titleToCommit).then((result) => {
         if (!result.ok) {
           setDocTitle(titleRollback ?? displayTitleRef.current);
-          setNotice(result.error);
+          feedback.notify(result.error, { tone: "error", key: DOC_TOAST_KEYS.title });
           return;
         }
+        feedback.dismiss(DOC_TOAST_KEYS.title);
         setDocTitle(result.value.title);
         void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.detail(artifactId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
       });
     },
-    [artifactId, cancelTitleRename, commitLocalState, queryClient, role, setDocTitle, tabId],
+    [artifactId, cancelTitleRename, commitLocalState, feedback, queryClient, role, setDocTitle, tabId],
   );
 
   const undoTarget = useCallback((): void => {

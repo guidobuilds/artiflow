@@ -90,7 +90,8 @@ test("the document menu sits beside the title with the full action set", () => {
   assert.match(HEADER, /ArtifactDeleteWindow/);
   assert.match(HEADER, /copyPageLink\(onNotice\)/);
   assert.match(HEADER, /exportUrl\(artifactId, format, currentTabId \?\? undefined\)/);
-  assert.match(HEADER, /The PDF could not be created\. Retry/);
+  assert.match(HEADER, /The PDF could not be created\./);
+  assert.match(HEADER, /label: "Try again"/);
 });
 
 test("the mode selector is one control with descriptions and a check mark", () => {
@@ -554,7 +555,8 @@ test("desktop rhythm, panels and inventory copy follow the design", () => {
   assert.match(share, /Sharing could not be loaded\. \{shares\.detail\}/);
   const history = read("../apps/dashboard/src/doc/doc-history-panel.tsx");
   assert.match(history, /Use at most 120 characters\./);
-  assert.match(HEADER, /The PDF could not be created\. Retry/);
+  assert.match(HEADER, /The PDF could not be created\./);
+  assert.match(HEADER, /label: "Try again"/);
 });
 
 test("the mobile toolbar scrolls with accessible controls and keeps every action", () => {

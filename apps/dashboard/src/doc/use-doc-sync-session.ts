@@ -7,6 +7,7 @@ import type { DocState } from "@artiflow/domain/doc";
 import type { AuthUser } from "../lib/auth-client.ts";
 import type { Document } from "../lib/editor-api.ts";
 import { createDocNodeMint } from "./doc-actions.ts";
+import type { DocFeedback } from "./doc-feedback.ts";
 import { DocLocalDraftStore } from "./doc-draft-storage.ts";
 import {
   browserDocLocalStorage,
@@ -66,7 +67,7 @@ export type DocSyncSessionInput = {
   localStateRef: RefObject<DocState>;
   setLocalState: Dispatch<SetStateAction<DocState>>;
   setSyncTick: Dispatch<SetStateAction<number>>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   setLocalPermissionLost: Dispatch<SetStateAction<boolean>>;
   sessionUser: AuthUser | null;
   patchEditorToState: (
@@ -93,7 +94,7 @@ export function useDocSyncSession({
   localStateRef,
   setLocalState,
   setSyncTick,
-  setNotice,
+  feedback,
   setLocalPermissionLost,
   sessionUser,
   patchEditorToState,
@@ -144,7 +145,7 @@ export function useDocSyncSession({
         setLocalState(next);
       },
       onChange: () => setSyncTick((tick) => tick + 1),
-      onNotice: (text) => setNotice(text),
+      onNotice: (text, options) => feedback.notify(text, options),
       onRejected: (ack) => {
         if (ack.kind === "forbidden") {
           setLocalPermissionLost(true);
@@ -201,5 +202,5 @@ export function useDocSyncSession({
       if (clientRef.current === client) clientRef.current = null;
       client.close();
     };
-  }, [sessionKey, artifactId, tabId, canEdit, initialDocument, patchEditorToState, role, setDocTitle]);
+  }, [sessionKey, artifactId, tabId, canEdit, initialDocument, patchEditorToState, role, setDocTitle, feedback]);
 }

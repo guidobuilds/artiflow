@@ -14,6 +14,7 @@ import {
 import { diffDocStates, docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
 import type { DocYStateRead } from "@artiflow/domain/doc-sync";
 import type { DocSyncConflictResolution } from "./doc-sync-client.ts";
+import { DOC_TOAST_KEYS, type DocNotify } from "./doc-feedback.ts";
 import type { DocServerConnection } from "./doc-sync-state.ts";
 
 export type DocCoordinatorTransport = {
@@ -64,7 +65,7 @@ export type DocCoordinatorOptions = {
   maxWaitMs?: number;
   onEditorState: (state: DocState, reason: "remote" | "conflict-resolution" | "hydrate") => void;
   onChange: () => void;
-  onNotice: (text: string) => void;
+  onNotice: DocNotify;
   onRejected?: (ack: Extract<DocSyncAck, { status: "rejected" }>) => void;
 };
 
@@ -77,7 +78,7 @@ export class DocSyncCoordinator {
   private readonly draftStore?: DocDraftStore;
   private readonly onEditorState: DocCoordinatorOptions["onEditorState"];
   private readonly onChange: () => void;
-  private readonly onNotice: (text: string) => void;
+  private readonly onNotice: DocNotify;
   private readonly onRejected?: DocCoordinatorOptions["onRejected"];
   private readonly quietDelayMs: number;
   private readonly maxWaitMs: number;
@@ -230,7 +231,6 @@ export class DocSyncCoordinator {
       this.rejectedReason = ack.reason;
       this.discardOutbox();
       this.onRejected?.(ack);
-      this.onNotice(`The server refused the change (${ack.reason}).`);
       this.onChange();
       this.syncDraftStorage();
       return;
@@ -292,7 +292,10 @@ export class DocSyncCoordinator {
         tabId: this.tabId,
       });
       if (!stripped.ok) {
-        this.onNotice(`This edit could not be separated from the conflict (${stripped.reason}).`);
+        this.onNotice(`This edit could not be separated from the conflict (${stripped.reason}).`, {
+          tone: "error",
+          key: DOC_TOAST_KEYS.sync,
+        });
         return false;
       }
       this.localSyncState = stripped.value.syncState;
@@ -327,7 +330,10 @@ export class DocSyncCoordinator {
       ...(this.mintNodeId === undefined ? {} : { mintNodeId: this.mintNodeId }),
     });
     if (!resolved.ok) {
-      this.onNotice(`Could not keep both versions (${resolved.reason}).`);
+      this.onNotice(`Could not keep both versions (${resolved.reason}).`, {
+        tone: "error",
+        key: DOC_TOAST_KEYS.sync,
+      });
       return false;
     }
     this.conflicts = [];
@@ -423,7 +429,10 @@ export class DocSyncCoordinator {
       tabId: this.tabId,
     });
     if (!merged.ok) {
-      this.onNotice(`Remote changes could not be merged (${merged.reason}).`);
+      this.onNotice(`Remote changes could not be merged (${merged.reason}).`, {
+        tone: "error",
+        key: DOC_TOAST_KEYS.sync,
+      });
       return false;
     }
     const mergedSync = merged.value.remotePreference;
@@ -468,7 +477,12 @@ export class DocSyncCoordinator {
         tabId: this.tabId,
       });
       if (overlaid.ok) nextEditor = overlaid.value;
-      else this.onNotice(`Conflict drafts could not be overlaid (${overlaid.reason}).`);
+      else {
+        this.onNotice(`Conflict drafts could not be overlaid (${overlaid.reason}).`, {
+          tone: "error",
+          key: DOC_TOAST_KEYS.sync,
+        });
+      }
     }
     this.editorState = nextEditor;
     if (emitEditor && !docStatesSemanticallyEqual(previousEditor, nextEditor)) {
@@ -576,7 +590,10 @@ export class DocSyncCoordinator {
       this.localHold = false;
       this.onChange();
     } catch (error) {
-      this.onNotice(`The change could not be queued (${error instanceof Error ? error.name : "sync_error"}).`);
+      this.onNotice(`The change could not be queued (${error instanceof Error ? error.name : "sync_error"}).`, {
+        tone: "error",
+        key: DOC_TOAST_KEYS.sync,
+      });
     } finally {
       this.busy = false;
     }
