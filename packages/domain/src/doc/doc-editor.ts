@@ -1075,6 +1075,11 @@ export function diffDocStates(
 
   const MIN_SPLIT_RUN = 4;
   const MAX_SPLIT_EDITS = 8;
+  const isWhitespaceUnit = (unit: InlineUnit): boolean => {
+    if (!unit.key.startsWith("t:")) return false;
+    const separator = unit.key.lastIndexOf(":");
+    return separator >= 0 && unit.key.slice(separator + 1).trim().length === 0;
+  };
   const hasSharedUnitRun = (
     targetUnits: readonly InlineUnit[],
     workUnits: readonly InlineUnit[],
@@ -1417,7 +1422,9 @@ export function diffDocStates(
     let previous: InlineTextMatch | null = null;
     for (const match of matches) {
       if (match.targetIndex >= boundary) {
-        if (previous !== null && previous.targetEnd === boundary) return previous.currentEnd;
+        if (previous !== null && previous.targetEnd === boundary) {
+          return match.targetIndex === boundary ? match.currentIndex : previous.currentEnd;
+        }
         return match.currentIndex;
       }
       previous = match;
@@ -1795,7 +1802,9 @@ export function diffDocStates(
         const middleRows = middleTargetUnits.length;
         const middleCols = middleWorkUnits.length;
         const minMiddle = Math.min(middleRows, middleCols);
-        const requiredSharedRun = Math.min(32, Math.max(MIN_SPLIT_RUN, Math.ceil(minMiddle / 64)));
+        const minimumRun =
+          matches.length > 0 && minMiddle <= MIN_SPLIT_RUN ? Math.max(1, minMiddle - 1) : MIN_SPLIT_RUN;
+        const requiredSharedRun = Math.min(32, Math.max(minimumRun, Math.ceil(minMiddle / 64)));
         if (hasSharedUnitRun(middleTargetUnits, middleWorkUnits, requiredSharedRun)) {
           const chargeRegionAlignment = (amount: number): void => {
             if (options.work !== undefined) {
@@ -1822,10 +1831,19 @@ export function diffDocStates(
                 pairs.push({ targetRow: row, currentRow: col });
                 row += 1;
                 col += 1;
-              } else if ((middleSuffix[row + 1]?.[col] as number) >= (middleSuffix[row]?.[col + 1] as number)) {
-                row += 1;
               } else {
-                col += 1;
+                const skipTargetScore = middleSuffix[row + 1]?.[col] as number;
+                const skipCurrentScore = middleSuffix[row]?.[col + 1] as number;
+                if (skipTargetScore > skipCurrentScore) row += 1;
+                else if (skipCurrentScore > skipTargetScore) col += 1;
+                else {
+                  const targetUnit = middleTargetUnits[row] as InlineUnit;
+                  const workUnit = middleWorkUnits[col] as InlineUnit;
+                  const targetWhitespace = isWhitespaceUnit(targetUnit);
+                  const workWhitespace = isWhitespaceUnit(workUnit);
+                  if (workWhitespace && !targetWhitespace) col += 1;
+                  else row += 1;
+                }
               }
             }
             middlePairs = pairs;
@@ -1848,7 +1866,7 @@ export function diffDocStates(
                   break;
                 runEnd += 1;
               }
-              if (runEnd - runStart >= MIN_SPLIT_RUN) {
+              if (runEnd - runStart >= minimumRun) {
                 for (let index = runStart; index < runEnd; index += 1) {
                   meaningfulPairs.push(middlePairs[index] as { targetRow: number; currentRow: number });
                 }

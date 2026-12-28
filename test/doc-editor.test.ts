@@ -1621,6 +1621,91 @@ test("diff moves a leading mention into text at the matching offset and preserve
   assert.deepEqual(applied.value.anchors[1], anchors[1]);
 });
 
+test("diff moves a mention across short words and repeated text keeping comments in both directions", () => {
+  const mentionId = id(39);
+  const paragraphId = id(71);
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const textAnchor = (idValue: string, start: number, end: number) => ({
+    id: idValue,
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: paragraphId, start, end },
+  });
+  const stateWithMention = (text: string) => {
+    const at = text.indexOf("@");
+    const before = text.slice(0, at);
+    const after = text.slice(at + 1);
+    const content: unknown[] = [];
+    if (before.length > 0) content.push({ type: "text", text: before });
+    content.push(mentionNode(mentionId));
+    if (after.length > 0) content.push({ type: "text", text: after });
+    return rawDocState([rawParagraph(paragraphId, content)]);
+  };
+  const run = (name: string, fromText: string, toText: string, anchors: DocAnchor[], expected: DocAnchor[]): void => {
+    const from = stateWithMention(fromText);
+    const to = stateWithMention(toText);
+    const diff = diffDocStates(from, to, { tabId: "main" });
+    assert.equal(diff.ok, true, `${name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) return;
+    assert.equal(
+      diff.operations.some((operation) => operation.op === "move_node"),
+      true,
+      `${name}: ${JSON.stringify(diff.operations)}`,
+    );
+    const applied = applyDocOperations(from, diff.operations, { tabId: "main", anchors });
+    assert.equal(applied.ok, true, `${name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`);
+    if (!applied.ok) return;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, name);
+    assert.deepEqual(applied.value.anchors, expected, name);
+  };
+
+  for (const word of ["a", "in", "go", "the"]) {
+    const beforeText = `Please review ${word} @ budget`;
+    const afterText = `Please review @ ${word} budget`;
+    const beforeStart = "Please review ".length;
+    const afterStart = "Please review @ ".length;
+    run(
+      `${word} forward`,
+      beforeText,
+      afterText,
+      [textAnchor("word", beforeStart, beforeStart + word.length), mentionAnchor],
+      [textAnchor("word", afterStart, afterStart + word.length), mentionAnchor],
+    );
+    run(
+      `${word} reverse`,
+      afterText,
+      beforeText,
+      [textAnchor("word", afterStart, afterStart + word.length), mentionAnchor],
+      [textAnchor("word", beforeStart, beforeStart + word.length), mentionAnchor],
+    );
+  }
+
+  const repeatedBefore = "one the the @ end";
+  const repeatedAfter = "one the @ the end";
+  const firstThe = textAnchor("first", 4, 7);
+  const secondTheBefore = textAnchor("second", 8, 11);
+  const secondTheAfter = textAnchor("second", 10, 13);
+  run(
+    "repeated forward",
+    repeatedBefore,
+    repeatedAfter,
+    [firstThe, secondTheBefore, mentionAnchor],
+    [firstThe, secondTheAfter, mentionAnchor],
+  );
+  run(
+    "repeated reverse",
+    repeatedAfter,
+    repeatedBefore,
+    [firstThe, secondTheAfter, mentionAnchor],
+    [firstThe, secondTheBefore, mentionAnchor],
+  );
+});
+
 test("diff converts a code block to a paragraph before moving an incoming mention", () => {
   const mentionId = id(39);
   const before = rawDocState([
