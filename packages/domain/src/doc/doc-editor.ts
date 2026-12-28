@@ -931,6 +931,44 @@ export function diffDocStates(
         apply({ op: "set_attrs", node: { nodeId: childId }, attrs: attrsWithoutNodeId(child.attrs) });
       }
     }
+    const targetObjectIds = targetInline
+      .map((child) =>
+        isRecord(child) && typeof child.type === "string" && child.type !== "text"
+          ? nodeIdOf(child as LooseNode)
+          : undefined,
+      )
+      .filter((id): id is string => id !== undefined);
+    for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
+      const childId = targetObjectIds[ordinal] as string;
+      const locatedChild = locate(childId);
+      if (locatedChild === null) continue;
+      const currentParagraph = locate(targetId);
+      if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+      if (locatedChild.parent === currentParagraph.node) continue;
+      let destinationIndex: number | null = null;
+      for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
+        const previousLocated = locate(targetObjectIds[previous] as string);
+        if (previousLocated !== null && previousLocated.parent === currentParagraph.node) {
+          destinationIndex = previousLocated.index + 1;
+          break;
+        }
+      }
+      if (destinationIndex === null) {
+        for (let following = ordinal + 1; following < targetObjectIds.length; following += 1) {
+          const followingLocated = locate(targetObjectIds[following] as string);
+          if (followingLocated !== null && followingLocated.parent === currentParagraph.node) {
+            destinationIndex = followingLocated.index;
+            break;
+          }
+        }
+      }
+      if (destinationIndex === null) destinationIndex = nodeContent(currentParagraph.node).length;
+      apply({
+        op: "move_node",
+        node: { nodeId: childId },
+        destination: { parent: { nodeId: targetId }, index: destinationIndex },
+      });
+    }
     current = locate(targetId);
     if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
     const workInline = nodeContent(current.node);
@@ -946,7 +984,9 @@ export function diffDocStates(
         isRecord(child) && typeof child.type === "string" && child.type !== "text" ? (child as LooseNode) : null,
       )
       .filter((entry): entry is LooseNode => entry !== null);
-    const matches = matchObjectSequences(
+    const matches = matchInlineObjectSequences(
+      workInline,
+      targetInline,
       workObjects.map((entry) => inlineObjectKey(entry.child)),
       targetObjects.map(inlineObjectKey),
     );
@@ -1249,8 +1289,7 @@ export function diffDocStates(
             leftTarget !== undefined &&
             isRecord(leftTarget) &&
             isRecord(currentLeft) &&
-            nodeIdOf(currentLeft) === leftTargetId &&
-            !collectNodeIds(child).some((id) => locate(id) !== null)
+            nodeIdOf(currentLeft) === leftTargetId
           ) {
             const splitPosition = splitPositionFor(currentLeft as LooseNode, leftTarget as LooseNode, child);
             if (splitPosition !== null) {
@@ -1368,6 +1407,70 @@ const inlineUnits = (content: readonly unknown[]): InlineUnit[] => {
 };
 
 type ObjectSequenceMatch = { left: number; right: number };
+
+const matchInlineObjectSequences = (
+  workInline: readonly unknown[],
+  targetInline: readonly unknown[],
+  workKeys: readonly string[],
+  targetKeys: readonly string[],
+): ObjectSequenceMatch[] => {
+  const workUnits = inlineUnits(workInline);
+  const targetUnits = inlineUnits(targetInline);
+  const maxPrefix = Math.min(workUnits.length, targetUnits.length);
+  let prefix = 0;
+  while (prefix < maxPrefix && workUnits[prefix]?.key === targetUnits[prefix]?.key) prefix += 1;
+  let suffix = 0;
+  const maxSuffix = maxPrefix - prefix;
+  while (
+    suffix < maxSuffix &&
+    workUnits[workUnits.length - 1 - suffix]?.key === targetUnits[targetUnits.length - 1 - suffix]?.key
+  )
+    suffix += 1;
+  const objectIndex = (units: readonly InlineUnit[]) => {
+    const atUnit: (number | undefined)[] = [];
+    const unitIndexes: number[] = [];
+    for (let index = 0; index < units.length; index += 1) {
+      if (!(units[index]?.key.startsWith("o:") ?? false)) continue;
+      atUnit[index] = unitIndexes.length;
+      unitIndexes.push(index);
+    }
+    return { atUnit, unitIndexes };
+  };
+  const workObjects = objectIndex(workUnits);
+  const targetObjects = objectIndex(targetUnits);
+  const matches: ObjectSequenceMatch[] = [];
+  for (let unitIndex = 0; unitIndex < prefix; unitIndex += 1) {
+    const left = workObjects.atUnit[unitIndex];
+    const right = targetObjects.atUnit[unitIndex];
+    if (left !== undefined && right !== undefined) matches.push({ left, right });
+  }
+  for (let offset = 0; offset < suffix; offset += 1) {
+    const left = workObjects.atUnit[workUnits.length - suffix + offset];
+    const right = targetObjects.atUnit[targetUnits.length - suffix + offset];
+    if (left !== undefined && right !== undefined) matches.push({ left, right });
+  }
+  const workMiddleOrdinals: number[] = [];
+  for (let ordinal = 0; ordinal < workObjects.unitIndexes.length; ordinal += 1) {
+    const unitIndex = workObjects.unitIndexes[ordinal] as number;
+    if (unitIndex >= prefix && unitIndex < workUnits.length - suffix) workMiddleOrdinals.push(ordinal);
+  }
+  const targetMiddleOrdinals: number[] = [];
+  for (let ordinal = 0; ordinal < targetObjects.unitIndexes.length; ordinal += 1) {
+    const unitIndex = targetObjects.unitIndexes[ordinal] as number;
+    if (unitIndex >= prefix && unitIndex < targetUnits.length - suffix) targetMiddleOrdinals.push(ordinal);
+  }
+  const middleMatches = matchObjectSequences(
+    workMiddleOrdinals.map((ordinal) => workKeys[ordinal] as string),
+    targetMiddleOrdinals.map((ordinal) => targetKeys[ordinal] as string),
+  );
+  for (const pair of middleMatches) {
+    matches.push({
+      left: workMiddleOrdinals[pair.left] as number,
+      right: targetMiddleOrdinals[pair.right] as number,
+    });
+  }
+  return matches.sort((left, right) => left.left - right.left || left.right - right.right);
+};
 
 const matchObjectSequences = (left: readonly string[], right: readonly string[]): ObjectSequenceMatch[] => {
   const maxPrefix = Math.min(left.length, right.length);

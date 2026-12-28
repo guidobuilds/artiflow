@@ -568,6 +568,142 @@ test("diff preserves anchors across inline edits and drops anchors of deleted ob
   });
 });
 
+test("diff matches repeated hard breaks by context and preserves later text anchors", () => {
+  const before = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "ab" },
+      hardBreakNode(),
+      { type: "text", text: "dos" },
+      hardBreakNode(),
+      { type: "text", text: "tres" },
+    ]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "a" },
+      hardBreakNode(),
+      { type: "text", text: "b" },
+      hardBreakNode(),
+      { type: "text", text: "dos" },
+      hardBreakNode(),
+      { type: "text", text: "tres" },
+    ]),
+  ]);
+  const forward = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(forward.ok, true, forward.ok ? "" : `${forward.reason} ${forward.detail ?? ""}`);
+  if (!forward.ok) return;
+  assert.equal(forward.operations.length, 1, "only the missing hard break is inserted");
+  const insertion = forward.operations[0];
+  assert.ok(insertion !== undefined && insertion.op === "replace_range");
+  assert.equal(insertion.start, 1);
+  assert.equal(insertion.end, 1);
+  assert.deepEqual(insertion.content, [hardBreakNode()]);
+  const forwardAnchors = [
+    {
+      id: "dos",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(1), start: 3, end: 6 },
+    },
+    {
+      id: "tres",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(1), start: 7, end: 11 },
+    },
+  ];
+  const appliedForward = applyDocOperations(before, forward.operations, {
+    tabId: "main",
+    anchors: forwardAnchors,
+  });
+  assert.equal(appliedForward.ok, true, appliedForward.ok ? "" : appliedForward.error.reason);
+  if (!appliedForward.ok) return;
+  assert.deepEqual(
+    appliedForward.value.anchors.map((anchor) => anchor.target),
+    [
+      { kind: "text", nodeId: id(1), start: 4, end: 7 },
+      { kind: "text", nodeId: id(1), start: 8, end: 12 },
+    ],
+  );
+
+  const reverse = diffDocStates(after, before, { tabId: "main" });
+  assert.equal(reverse.ok, true, reverse.ok ? "" : `${reverse.reason} ${reverse.detail ?? ""}`);
+  if (!reverse.ok) return;
+  assert.deepEqual(reverse.operations, [{ op: "delete_node", node: { path: [0, 1] } }]);
+  const reverseAnchors = [
+    {
+      id: "dos",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(1), start: 4, end: 7 },
+    },
+    {
+      id: "tres",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(1), start: 8, end: 12 },
+    },
+  ];
+  const appliedReverse = applyDocOperations(after, reverse.operations, {
+    tabId: "main",
+    anchors: reverseAnchors,
+  });
+  assert.equal(appliedReverse.ok, true, appliedReverse.ok ? "" : appliedReverse.error.reason);
+  if (!appliedReverse.ok) return;
+  assert.deepEqual(
+    appliedReverse.value.anchors.map((anchor) => anchor.target),
+    [
+      { kind: "text", nodeId: id(1), start: 3, end: 6 },
+      { kind: "text", nodeId: id(1), start: 7, end: 11 },
+    ],
+  );
+});
+
+test("diff moves a surviving atom into the merged paragraph before deleting its old block", () => {
+  const mentionId = id(3);
+  const before = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "abc" }]),
+    rawParagraph(id(2), [{ type: "text", text: "de " }, mentionNode(mentionId), { type: "text", text: " f" }]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "abe " }, mentionNode(mentionId), { type: "text", text: " f" }]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const moveIndex = diff.operations.findIndex(
+    (op) => op.op === "move_node" && "nodeId" in op.node && op.node.nodeId === mentionId,
+  );
+  assert.ok(moveIndex >= 0, "the surviving mention is moved rather than reinserted");
+  const deleteOldBlockIndex = diff.operations.findIndex(
+    (op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === id(2),
+  );
+  assert.ok(deleteOldBlockIndex < 0 || moveIndex < deleteOldBlockIndex);
+  assert.equal(
+    diff.operations.some(
+      (op) =>
+        op.op === "replace_range" &&
+        op.content.some(
+          (child) => child.type !== "text" && (child as { attrs?: { nodeId?: string } }).attrs?.nodeId === mentionId,
+        ),
+    ),
+    false,
+    "no range insertion duplicates the surviving mention",
+  );
+  assert.equal(docStatesSemanticallyEqual(diff.state, after), true);
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [mentionAnchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [mentionAnchor]);
+});
+
 test("diff toggles marks, splits, merges, inserts, deletes and reorders blocks preserving node ids", () => {
   const base = stateOfEditor({
     type: "doc",

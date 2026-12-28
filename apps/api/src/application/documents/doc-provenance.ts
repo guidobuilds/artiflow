@@ -113,6 +113,26 @@ const findLocatedNode = (
   return visit(state.doc as LooseNode, null, -1);
 };
 
+type LocatedProvenanceNode = { node: LooseNode; parent: LooseNode | null; index: number };
+
+const resolveLocatedNode = (state: DocState, ref: unknown): LocatedProvenanceNode | null => {
+  if (!isRecord(ref)) return null;
+  if (typeof ref.nodeId === "string") return findLocatedNode(state, ref.nodeId);
+  if (!Array.isArray(ref.path) || ref.path.length === 0) return null;
+  if (ref.path.some((entry) => !Number.isSafeInteger(entry) || (entry as number) < 0)) return null;
+  let current: unknown = state.doc;
+  let parent: LooseNode | null = null;
+  let index = -1;
+  for (const entry of ref.path as number[]) {
+    if (!isRecord(current) || !Array.isArray(current.content)) return null;
+    parent = current as LooseNode;
+    index = entry;
+    current = current.content[entry];
+    if (!isRecord(current)) return null;
+  }
+  return { node: current as LooseNode, parent, index };
+};
+
 const resolveNodeId = (state: DocState, ref: unknown): string | null => {
   if (!isRecord(ref)) return null;
   if (typeof ref.nodeId === "string") return ref.nodeId;
@@ -223,6 +243,20 @@ const splitPartSegments = (
   return [{ roots: distinct.length > 0 ? distinct : [fallbackRoot], length }];
 };
 
+const recomputeNodeSegments = (
+  nodes: Record<string, DocProvenanceSegment[]>,
+  beforeNode: LooseNode,
+  afterNode: LooseNode,
+  nodeId: string,
+): void => {
+  const previous = segmentsFor(nodes, beforeNode, nodeId);
+  const distinct = [...new Set(previous.flatMap((segment) => segment.roots))].sort();
+  const unowned = distinct.includes(UNOWNED_ROOT);
+  const roots = distinct.length === 0 ? [nodeId] : distinct;
+  const length = unitLengthOf(afterNode);
+  setNodeSegments(nodes, nodeId, length === 0 ? (unowned ? unownedSegments() : []) : [{ roots, length }]);
+};
+
 const applyOperationProvenance = (
   nodes: Record<string, DocProvenanceSegment[]>,
   before: DocState,
@@ -266,18 +300,25 @@ const applyOperationProvenance = (
     setNodeSegments(nodes, targetId, merged);
     return;
   }
+  if (op.op === "delete_node") {
+    const locatedBefore = resolveLocatedNode(before, op.node);
+    if (locatedBefore === null || locatedBefore.parent === null) return;
+    const parentType = locatedBefore.parent.type;
+    if (parentType !== "paragraph" && parentType !== "heading") return;
+    const parentId = nodeIdOf(locatedBefore.parent);
+    if (parentId === null) return;
+    const parentAfter = findNode(after, parentId);
+    if (parentAfter === null) return;
+    recomputeNodeSegments(nodes, locatedBefore.parent, parentAfter, parentId);
+    return;
+  }
   if (op.op === "replace_node" || op.op === "replace_range") {
     const targetId = op.op === "replace_range" ? resolveNodeId(before, op.target) : resolveNodeId(before, op.node);
     if (targetId === null) return;
     const targetBefore = findNode(before, targetId);
     const targetAfter = findNode(after, targetId);
     if (targetBefore === null || targetAfter === null) return;
-    const previous = segmentsFor(nodes, targetBefore, targetId);
-    const distinct = [...new Set(previous.flatMap((segment) => segment.roots))].sort();
-    const unowned = distinct.includes(UNOWNED_ROOT);
-    const roots = distinct.length === 0 ? [targetId] : distinct;
-    const length = unitLengthOf(targetAfter);
-    setNodeSegments(nodes, targetId, length === 0 ? (unowned ? unownedSegments() : []) : [{ roots, length }]);
+    recomputeNodeSegments(nodes, targetBefore, targetAfter, targetId);
   }
 };
 
