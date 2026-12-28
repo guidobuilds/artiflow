@@ -58,6 +58,7 @@ export function useDocBlockActions({
         pendingFocusNodeRef.current = null;
         return result;
       }
+      feedback.dismiss(DOC_TOAST_KEYS.action);
       if (options.restoreFocus === true || options.focusNew === true) {
         const currentEditor = editorRef.current;
         if (currentEditor !== null && !currentEditor.isDestroyed) {

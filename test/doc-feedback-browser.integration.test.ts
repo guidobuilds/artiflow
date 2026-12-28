@@ -78,6 +78,7 @@ declare const window: {
   } | null;
   innerHeight: number;
   innerWidth: number;
+  location: { search: string };
   visualViewport: {
     width: number;
     height: number;
@@ -693,10 +694,14 @@ test(
           null,
           { timeout: 5_000 },
         );
-        const firstProgressId = await page
-          .locator('[data-toast-tone="progress"]')
-          .first()
-          .getAttribute("data-toast-id");
+        const progressCard = page.locator('[data-toast-tone="progress"]').first();
+        const firstProgressId = await progressCard.getAttribute("data-toast-id");
+        assert.equal(
+          await progressCard.getAttribute("aria-keyshortcuts"),
+          null,
+          "progress cards do not advertise the F8 shortcut",
+        );
+        assert.equal(await progressCard.getAttribute("title"), null, "progress cards do not advertise F8 in a tooltip");
         if (uploadGates.one !== null) uploadGates.one();
         const uploadError = page.locator('[data-toast-tone="error"]', {
           hasText: "That image could not be used. Try PNG, JPEG, WebP or GIF.",
@@ -717,6 +722,8 @@ test(
         const uploadSuccess = page.locator('[data-toast-tone="success"]', { hasText: "Image inserted." });
         await uploadSuccess.waitFor({ state: "visible", timeout: 5_000 });
         assert.equal(await uploadSuccess.getAttribute("data-toast-id"), secondProgressId);
+        assert.equal(await uploadSuccess.getAttribute("aria-keyshortcuts"), null, "success cards do not advertise F8");
+        assert.equal(await uploadSuccess.getAttribute("title"), null, "success cards do not advertise F8 in a tooltip");
         assert.equal(await uploadError.count(), 1, "a later success never erases another task's failure");
         await page.unroute("**/api/artifacts/*/assets");
 
@@ -1196,6 +1203,11 @@ test(
         viewport: { width: 390, height: 780 },
         touch: true,
       });
+      await page.goto(`${harness.uiUrl}/library`, { waitUntil: "domcontentloaded" });
+      await page.getByRole("heading", { name: "Library" }).waitFor({ state: "visible", timeout: 10_000 });
+      await page.getByText("Feedback viewport", { exact: true }).first().click();
+      await page.waitForURL(new RegExp(`/edit/${seeded.artifactId}`), { timeout: 10_000 });
+      await waitEditorReady(page);
       const cdp = await context.newCDPSession(page);
       try {
         await triggerTitleError(page);
@@ -1340,12 +1352,21 @@ test(
           null,
           { timeout: 3_000 },
         );
-        await page.getByRole("link", { name: "Back to library" }).click();
+        await page.evaluate(() => {
+          (globalThis as unknown as { __feedbackMarker?: string }).__feedbackMarker = "in-app-navigation";
+        });
+        await page.goBack();
         await page.getByRole("heading", { name: "Library" }).waitFor({ state: "visible", timeout: 10_000 });
         const afterLeave = await page.evaluate(() => ({
+          marker: (globalThis as unknown as { __feedbackMarker?: string }).__feedbackMarker ?? null,
           inset: document.body.style.getPropertyValue("--toast-keyboard-inset"),
           cards: document.querySelectorAll("[data-toast-tone]").length,
         }));
+        assert.equal(
+          afterLeave.marker,
+          "in-app-navigation",
+          "leaving the editor is an in-app navigation, not a reload",
+        );
         assert.equal(afterLeave.inset, "", "leaving the editor cleans up the keyboard inset");
         assert.equal(afterLeave.cards, 0, "leaving the editor clears document notifications");
         await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.5 });
@@ -1357,8 +1378,14 @@ test(
         );
         await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
 
-        await page.goto(`${harness.uiUrl}/edit/${seeded.artifactId}`, { waitUntil: "domcontentloaded" });
+        await page.goForward();
+        await page.waitForURL(new RegExp(`/edit/${seeded.artifactId}`), { timeout: 10_000 });
         await waitEditorReady(page);
+        assert.equal(
+          await page.evaluate(() => (globalThis as unknown as { __feedbackMarker?: string }).__feedbackMarker ?? null),
+          "in-app-navigation",
+          "returning to the editor stays in the same app page",
+        );
         assert.equal(await page.evaluate(() => document.body.style.getPropertyValue("--toast-keyboard-inset")), "0px");
         await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
         await page.waitForFunction(
@@ -1698,6 +1725,405 @@ test(
           withPanel.bodyTop,
           "the image panel keeps its existing shift after the toast closes",
         );
+
+        const imageLink = page.getByLabel("Image link");
+        await imageLink.fill("javascript:alert(1)");
+        await page.getByRole("button", { name: "Apply image details" }).click();
+        await page
+          .locator('[data-toast-tone="error"]', { hasText: "The action could not be applied." })
+          .waitFor({ state: "visible", timeout: 5_000 });
+        await imageLink.fill("https://example.test/feedback");
+        await page.getByRole("button", { name: "Apply image details" }).click();
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('[data-toast-tone="error"]')
+              ?.textContent?.includes("The action could not be applied.") !== true,
+          null,
+          { timeout: 5_000 },
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs stale publish and upload completions are dropped after a tab switch",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const seeded = await seedDoc(harness, "Feedback Tab Session Owner", "Feedback tab session");
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId: seeded.artifactId,
+        cookie: seeded.cookie,
+      });
+      try {
+        const first = page.locator(`.doc-editor-content [data-node-id="${seeded.paragraphIds[0]}"]`);
+        await placeCaretAtParagraphEnd(page, first);
+        await page.keyboard.type("!");
+        await waitSaved(page);
+
+        const publishBodies: string[] = [];
+        const publishGate: { release: (() => void) | null } = { release: null };
+        await page.route("**/api/artifacts/*/document/publish", async (route) => {
+          publishBodies.push(route.request().postData() ?? "");
+          if (publishBodies.length === 1) {
+            await new Promise<void>((resolve) => {
+              publishGate.release = resolve;
+            });
+            await route.fulfill({
+              status: 500,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "boom" }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await page.locator('.doc-shell-header button[aria-label="Publish"]').first().click();
+        while (publishGate.release === null) await page.waitForTimeout(20);
+        await page.getByRole("button", { name: "Tabs", exact: true }).click();
+        await page.getByRole("button", { name: "Add tab" }).click();
+        await page.waitForURL(/tab=untitled-tab/, { timeout: 10_000 });
+        await waitEditorReady(page);
+        await page.waitForTimeout(150);
+        if (publishGate.release !== null) publishGate.release();
+        await page.waitForTimeout(500);
+        assert.equal(publishBodies.length, 1, "the old publish request is not retried after the tab switch");
+        assert.equal(
+          await page.locator('[data-toast-tone="error"]').count(),
+          0,
+          "a stale publish error never appears in the untitled tab",
+        );
+        assert.equal(await page.locator('[data-toast-tone="progress"]').count(), 0);
+
+        await page.getByRole("button", { name: "Tabs", exact: true }).click();
+        await page.getByRole("button", { name: "Open tab: Main" }).click();
+        await page.waitForFunction(() => !window.location.search.includes("tab=untitled-tab"), null, {
+          timeout: 10_000,
+        });
+        await waitEditorReady(page);
+        const uploadGate: { release: (() => void) | null } = { release: null };
+        let uploadRequests = 0;
+        await page.route("**/api/artifacts/*/assets", async (route) => {
+          uploadRequests += 1;
+          await new Promise<void>((resolve) => {
+            uploadGate.release = resolve;
+          });
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "too_large" }),
+          });
+        });
+        await dispatchImagePaste(page, ["stale.svg"], "image/svg+xml");
+        await page.locator('[data-toast-tone="progress"]').first().waitFor({ state: "visible", timeout: 5_000 });
+        while (uploadGate.release === null) await page.waitForTimeout(20);
+        await page.getByRole("button", { name: "Tabs", exact: true }).click();
+        await page.getByRole("button", { name: /Open tab: Untitled/ }).click();
+        await page.waitForURL(/tab=untitled-tab/, { timeout: 10_000 });
+        await waitEditorReady(page);
+        await page.waitForTimeout(150);
+        if (uploadGate.release !== null) uploadGate.release();
+        await page.waitForTimeout(500);
+        assert.equal(uploadRequests, 1, "the old upload completes once and is not retried");
+        assert.equal(
+          await page.locator('[data-toast-tone="error"]').count(),
+          0,
+          "a stale upload failure never appears in the untitled tab",
+        );
+        assert.equal(await page.locator('[data-toast-tone="progress"]').count(), 0);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Share plain confirmation preserves a pending keyed Docs error",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const seeded = await seedDoc(harness, "Feedback Share Owner", "Feedback share");
+      const invitee = await seedTrustedAccount(harness.database, { name: "Feedback Invitee" });
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId: seeded.artifactId,
+        cookie: seeded.cookie,
+      });
+      try {
+        const first = page.locator(`.doc-editor-content [data-node-id="${seeded.paragraphIds[0]}"]`);
+        await placeCaretAtParagraphEnd(page, first);
+        await page.keyboard.type("!");
+        await waitSaved(page);
+        let publishCalls = 0;
+        await page.route("**/api/artifacts/*/document/publish", async (route) => {
+          publishCalls += 1;
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "boom" }),
+          });
+        });
+        await page.locator('.doc-shell-header button[aria-label="Publish"]').first().click();
+        const publishError = page.locator('[data-toast-tone="error"]', {
+          hasText: "The document could not be published.",
+        });
+        await publishError.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(publishCalls, 1);
+
+        await page.locator('.doc-shell-header button[aria-label="Share"]').click();
+        const shareDialog = page.getByRole("dialog", { name: "Share" });
+        await shareDialog.waitFor({ state: "visible", timeout: 5_000 });
+        await shareDialog.getByLabel("Email").fill(invitee.email);
+        await shareDialog.getByRole("button", { name: "Invite" }).click();
+        const plainSuccess = page.locator('[data-toast-tone="success"]', { hasText: "Invitation sent" });
+        await plainSuccess.waitFor({ state: "visible", timeout: 8_000 });
+        assert.equal(await plainSuccess.getAttribute("data-toast-key"), null, "the share toast is a plain toast");
+        assert.equal(await publishError.count(), 1, "the plain share toast preserves the keyed publish error");
+        assert.equal(
+          (await publishError.textContent())?.includes("Try again"),
+          true,
+          "the preserved publish error keeps its retry action",
+        );
+        assert.equal(await page.locator('[data-toast-tone="error"]').count(), 1);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test("Same-task success dismisses PDF and protection errors", { skip: SKIP_BROWSER, timeout: 240_000 }, async () => {
+  const harness = await startHarness();
+  const browser = await chromium.launch();
+  try {
+    const seeded = await seedDoc(harness, "Feedback Same Task Owner", "Feedback same task");
+    const { context, page } = await openEditor({
+      browser,
+      origin: harness.uiUrl,
+      artifactId: seeded.artifactId,
+      cookie: seeded.cookie,
+    });
+    try {
+      const first = page.locator(`.doc-editor-content [data-node-id="${seeded.paragraphIds[0]}"]`);
+      let pdfCalls = 0;
+      await page.route(
+        (url) => url.pathname.endsWith("/export") && url.searchParams.get("format") === "pdf",
+        async (route) => {
+          pdfCalls += 1;
+          if (pdfCalls === 1) {
+            await route.fulfill({
+              status: 500,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "pdf_failed" }),
+            });
+            return;
+          }
+          await route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF-1.4\n" });
+        },
+      );
+      const choosePdf = async (): Promise<void> => {
+        await page.locator('.doc-shell-header button[aria-label^="Menu:"]').click();
+        await page.getByRole("menuitem", { name: "Export" }).click();
+        await page.getByRole("menuitem", { name: "PDF" }).click();
+      };
+      await choosePdf();
+      const pdfError = page.locator('[data-toast-tone="error"]', {
+        hasText: "The PDF could not be created.",
+      });
+      await pdfError.waitFor({ state: "visible", timeout: 5_000 });
+      await choosePdf();
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-toast-tone="error"]')
+            ?.textContent?.includes("The PDF could not be created.") !== true,
+        null,
+        { timeout: 5_000 },
+      );
+      assert.equal(pdfCalls, 2);
+
+      let protectionCalls = 0;
+      await page.route("**/api/artifacts/*/document/protection", async (route) => {
+        protectionCalls += 1;
+        if (protectionCalls === 1) {
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "boom" }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+      const toggleProtection = async (): Promise<void> => {
+        await first.hover();
+        await page
+          .getByRole("button", { name: /Block actions:/ })
+          .first()
+          .click();
+        await page.getByRole("menuitem", { name: "Protect from MCP edits" }).click();
+      };
+      await toggleProtection();
+      const protectionError = page.locator('[data-toast-tone="error"]', {
+        hasText: "Protection could not be updated.",
+      });
+      await protectionError.waitFor({ state: "visible", timeout: 5_000 });
+      await toggleProtection();
+      await page.waitForFunction(
+        () => !(document.body.textContent ?? "").includes("Protection could not be updated."),
+        null,
+        { timeout: 5_000 },
+      );
+      assert.equal(protectionCalls, 2);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    await harness.stop();
+  }
+});
+
+test(
+  "A successful reference navigation dismisses the missing-reference error",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const account = await seedTrustedAccount(harness.database, { name: "Feedback Reference Owner" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
+      const titleId = nodeIdOf(4100);
+      const targetId = nodeIdOf(4101);
+      const bodyId = nodeIdOf(4102);
+      const missingRefId = nodeIdOf(4103);
+      const validRefId = nodeIdOf(4104);
+      const missingTargetId = nodeIdOf(4999);
+      const state = okState(
+        rawState([
+          heading(titleId, "Feedback references", 1),
+          heading(targetId, "Valid target", 2),
+          {
+            type: "paragraph",
+            attrs: { nodeId: bodyId },
+            content: [
+              { type: "text", text: "Open " },
+              {
+                type: "internalRef",
+                attrs: { nodeId: missingRefId, targetNodeId: missingTargetId, label: "Missing ref" },
+              },
+              { type: "text", text: " then " },
+              { type: "internalRef", attrs: { nodeId: validRefId, targetNodeId: targetId, label: "Valid ref" } },
+            ],
+          },
+        ]),
+      );
+      const artifactId = await seedArtifact(harness.database.pool, {
+        ownerId: account.userId,
+        editorId: account.userId,
+        state,
+        title: "Feedback references",
+      });
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId,
+        cookie,
+      });
+      try {
+        await page.getByRole("link", { name: "Reference to Missing ref" }).click();
+        const referenceError = page.locator('[data-toast-tone="error"]', {
+          hasText: "That section no longer exists.",
+        });
+        await referenceError.waitFor({ state: "visible", timeout: 5_000 });
+        await page.getByRole("link", { name: "Reference to Valid ref" }).click();
+        await page.waitForFunction(
+          () => !(document.body.textContent ?? "").includes("That section no longer exists."),
+          null,
+          { timeout: 5_000 },
+        );
+        assert.equal(await page.locator('[data-toast-tone="error"]').count(), 0);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Remote sync updates do not close an open Docs hint while local typing still closes it",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const seeded = await seedDoc(harness, "Feedback Remote Hint Owner", "Feedback remote hint");
+      const mcpToken = await earnToken({
+        baseUrl: harness.apiUrl,
+        origin: harness.uiUrl,
+        cookie: seeded.cookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: harness.uiUrl }),
+      });
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId: seeded.artifactId,
+        cookie: seeded.cookie,
+      });
+      try {
+        await clickToolbar(page, "Link");
+        await waitHint(page, "Select some text before adding a link.");
+        const current = await draftState(harness.database, seeded.artifactId);
+        const applied = await callMcp(harness.apiUrl, mcpToken, "document_apply", {
+          artifactId: seeded.artifactId,
+          baseSeq: current.seq,
+          idempotencyKey: `feedback-remote-hint-${randomUUID()}`,
+          ops: [
+            {
+              op: "replace_markdown",
+              node: { nodeId: seeded.paragraphIds[0] },
+              markdown: "Remote text changed while the hint stays open.\n",
+            },
+          ],
+        });
+        assert.equal(applied.error, undefined, JSON.stringify(applied));
+        await page.waitForFunction(
+          () =>
+            (document.querySelector(".doc-editor-content")?.textContent ?? "").includes(
+              "Remote text changed while the hint stays open.",
+            ),
+          null,
+          { timeout: 10_000 },
+        );
+        assert.equal(await page.locator(".doc-hint").count(), 1, "a remote sync patch does not close the hint");
+        await page.locator(".doc-editor-content").click();
+        await page.keyboard.type("x");
+        await page.waitForFunction(() => document.querySelector(".doc-hint") === null, null, { timeout: 3_000 });
       } finally {
         await context.close();
       }

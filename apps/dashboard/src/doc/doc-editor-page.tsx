@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { liftListItem, sinkListItem } from "@tiptap/pm/schema-list";
+import type { Transaction } from "@tiptap/pm/state";
 import { type Editor, EditorContent, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -239,7 +240,14 @@ export function DocEditorPage({
   const [hint, setHint] = useState<DocHintState | null>(null);
   const [suggestionStatus, setSuggestionStatusState] = useState<DocSuggestionStatus>("");
   const announceTimerRef = useRef<number | null>(null);
+  const sessionLiveRef = useRef(true);
   const { toast: notify, dismissToast, clearToasts } = useToast();
+  useEffect(() => {
+    sessionLiveRef.current = true;
+    return () => {
+      sessionLiveRef.current = false;
+    };
+  }, []);
   const announce = useCallback((message: string) => {
     if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
     setAnnouncement("");
@@ -262,15 +270,41 @@ export function DocEditorPage({
     [announce],
   );
   const dismissHint = useCallback(() => setHint(null), []);
+  const notifyWhileMounted = useCallback<DocFeedback["notify"]>(
+    (message, options) => {
+      if (!sessionLiveRef.current) return;
+      notify(message, options);
+    },
+    [notify],
+  );
+  const dismissWhileMounted = useCallback((key?: string) => {
+    if (!sessionLiveRef.current) return;
+    dismissToast(key);
+  }, [dismissToast]);
+  const hintWhileMounted = useCallback(
+    (target: DocHintState["target"], message: string) => {
+      if (!sessionLiveRef.current) return;
+      showHint(target, message);
+    },
+    [showHint],
+  );
+  const dismissHintWhileMounted = useCallback(() => {
+    if (!sessionLiveRef.current) return;
+    dismissHint();
+  }, [dismissHint]);
+  const setSuggestionStatusWhileMounted = useCallback((status: DocSuggestionStatus) => {
+    if (!sessionLiveRef.current) return;
+    setSuggestionStatusState(status);
+  }, []);
   const feedback = useMemo<DocFeedback>(
     () => ({
-      notify,
-      dismiss: dismissToast,
-      hint: showHint,
-      dismissHint,
-      setSuggestionStatus: setSuggestionStatusState,
+      notify: notifyWhileMounted,
+      dismiss: dismissWhileMounted,
+      hint: hintWhileMounted,
+      dismissHint: dismissHintWhileMounted,
+      setSuggestionStatus: setSuggestionStatusWhileMounted,
     }),
-    [notify, dismissToast, showHint, dismissHint],
+    [notifyWhileMounted, dismissWhileMounted, hintWhileMounted, dismissHintWhileMounted, setSuggestionStatusWhileMounted],
   );
   useEffect(
     () => () => {
@@ -501,7 +535,10 @@ export function DocEditorPage({
     const onSelectionUpdate = ({ editor: updated }: { editor: Editor }): void => {
       if (updated.state.selection.from !== updated.state.selection.to) setHint(null);
     };
-    const onUpdate = (): void => setHint(null);
+    const onUpdate = ({ transaction }: { transaction: Transaction }): void => {
+      if (transaction.getMeta("docSyncPatch") === true) return;
+      setHint(null);
+    };
     editor.on("selectionUpdate", onSelectionUpdate);
     editor.on("update", onUpdate);
     return () => {

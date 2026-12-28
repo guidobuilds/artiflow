@@ -230,8 +230,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const key = options?.key ?? null;
       const action = options?.action;
       if (options === undefined) {
-        for (const item of itemsRef.current) clearTimer(item.id);
-        holdsRef.current.clear();
+        const preserved = itemsRef.current.filter((item) => item.tone === "error" && item.key !== null);
+        const preservedIds = new Set(preserved.map((item) => item.id));
+        for (const item of itemsRef.current) {
+          if (preservedIds.has(item.id)) continue;
+          clearTimer(item.id);
+          holdsRef.current.delete(item.id);
+        }
         const id = (nextId.current += 1);
         const seq = (nextSeq.current += 1);
         const item: ToastItem = {
@@ -243,8 +248,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           createdAt: Date.now(),
           seq,
         };
-        itemsRef.current = [item];
-        setItems([item]);
+        const next = [...preserved, item];
+        itemsRef.current = next;
+        setItems(next);
         startTimer(id, item.durationMs);
         return;
       }
@@ -372,11 +378,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         data-toast-key={item.key ?? undefined}
         data-toast-tone={item.tone}
         data-toast-seq={item.seq}
-        aria-keyshortcuts="F8"
-        title="Press F8 to focus notifications"
         {...(error
           ? {
               tabIndex: -1,
+              "aria-keyshortcuts": "F8",
+              title: "Press F8 to focus notifications",
               onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => onCardKeyDown(item, event),
             }
           : {})}

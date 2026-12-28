@@ -283,3 +283,39 @@ test("another person's edit to the same text is still a conflict", () => {
   assert.equal(coordinator.snapshot().hasConflict, true);
   coordinator.dispose();
 });
+
+test("coordinator dismisses its sync error after a later successful queue", () => {
+  let failQueue = true;
+  const notices: { text: string; key: string | undefined }[] = [];
+  const dismissed: string[] = [];
+  const coordinator = new DocSyncCoordinator({
+    tabId: "main",
+    transport: {
+      outbox: () => [],
+      yState: () => ({ ok: true, value: { state: stateOf("base"), seq: 1 } }) as DocYStateRead,
+      enqueueTabOperations: () => {
+        if (failQueue) throw new Error("queue_down");
+        return "queued";
+      },
+      resolveConflict: () => null,
+    },
+    initial: stateOf("base"),
+    initialSeq: 1,
+    quietDelayMs: 1,
+    maxWaitMs: 1,
+    onEditorState: () => {},
+    onChange: () => {},
+    onNotice: (text, options) => notices.push({ text, key: options?.key }),
+    onDismiss: (key) => dismissed.push(key),
+  });
+  coordinator.syncFromEditor(stateOf("changed"));
+  coordinator.flushNow();
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]?.text ?? "", /could not be queued/);
+  assert.equal(notices[0]?.key, "doc:sync");
+  assert.deepEqual(dismissed, []);
+  failQueue = false;
+  coordinator.flushNow();
+  assert.deepEqual(dismissed, ["doc:sync"]);
+  coordinator.dispose();
+});

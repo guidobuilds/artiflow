@@ -258,6 +258,7 @@ export function DocHeader({
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(href);
+      onDismiss?.(DOC_TOAST_KEYS.pdf);
     } catch {
       onNotice("The PDF could not be created.", {
         tone: "error",

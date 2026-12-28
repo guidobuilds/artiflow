@@ -45,6 +45,7 @@ export function useDocProtection({
         feedback.notify("Protection could not be updated.", { tone: "error", key: DOC_TOAST_KEYS.protection });
         return;
       }
+      feedback.dismiss(DOC_TOAST_KEYS.protection);
       setProtectedNodes(result.protectedNodes);
     },
     [artifactId, canEdit, feedback, setProtectedNodes, tabId],

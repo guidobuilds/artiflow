@@ -146,6 +146,7 @@ export function useDocSyncSession({
       },
       onChange: () => setSyncTick((tick) => tick + 1),
       onNotice: (text, options) => feedback.notify(text, options),
+      onDismiss: (key) => feedback.dismiss(key),
       onRejected: (ack) => {
         if (ack.kind === "forbidden") {
           setLocalPermissionLost(true);
