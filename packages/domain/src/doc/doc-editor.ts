@@ -918,69 +918,191 @@ export function diffDocStates(
     return `anon:${canonicalJsonValue(child)}`;
   };
 
+  const convertTargetTextBlock = (targetNode: LooseNode): void => {
+    const targetId = nodeIdOf(targetNode);
+    if (targetId === undefined) return;
+    if (targetNode.type !== "paragraph" && targetNode.type !== "heading") return;
+    const current = locate(targetId);
+    if (current === null || current.node.type === targetNode.type) return;
+    if (current.parent === null) return;
+    const replacement = cloneJson(targetNode) as LooseNode;
+    if (Array.isArray(replacement.content)) {
+      replacement.content = replacement.content.filter((child) => {
+        if (!isRecord(child) || child.type === "text") return true;
+        const childId = nodeIdOf(child as LooseNode);
+        if (childId === undefined) return true;
+        const locatedChild = locate(childId);
+        return locatedChild === null || locatedChild.parent === current.node;
+      });
+    }
+    apply({ op: "replace_node", node: { nodeId: targetId }, replacement: replacement as never });
+  };
+
+  const inlineTextContent = (content: readonly unknown[]): string => {
+    let text = "";
+    for (const child of content) {
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") text += child.text;
+    }
+    return text;
+  };
+
+  type InlineTextMatch = { targetIndex: number; currentIndex: number };
+
+  const alignInlineText = (target: string, current: string): InlineTextMatch[] => {
+    const matches: InlineTextMatch[] = [];
+    const rows = target.length;
+    const cols = current.length;
+    if (rows === 0 || cols === 0) return matches;
+    if (rows * cols <= 4_000_000) {
+      const table = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
+      for (let row = rows - 1; row >= 0; row -= 1) {
+        for (let col = cols - 1; col >= 0; col -= 1) {
+          table[row]![col] =
+            target[row] === current[col]
+              ? 1 + (table[row + 1]![col + 1] as number)
+              : Math.max(table[row + 1]![col] as number, table[row]![col + 1] as number);
+        }
+      }
+      let row = 0;
+      let col = 0;
+      while (row < rows && col < cols) {
+        if (target[row] === current[col]) {
+          matches.push({ targetIndex: row, currentIndex: col });
+          row += 1;
+          col += 1;
+        } else if ((table[row + 1]?.[col] as number) >= (table[row]?.[col + 1] as number)) {
+          row += 1;
+        } else {
+          col += 1;
+        }
+      }
+      return matches;
+    }
+    let prefix = 0;
+    const maxPrefix = Math.min(rows, cols);
+    while (prefix < maxPrefix && target[prefix] === current[prefix]) prefix += 1;
+    for (let index = 0; index < prefix; index += 1) {
+      matches.push({ targetIndex: index, currentIndex: index });
+    }
+    let suffix = 0;
+    const maxSuffix = maxPrefix - prefix;
+    while (suffix < maxSuffix && target[rows - 1 - suffix] === current[cols - 1 - suffix]) suffix += 1;
+    for (let offset = 0; offset < suffix; offset += 1) {
+      matches.push({
+        targetIndex: rows - suffix + offset,
+        currentIndex: cols - suffix + offset,
+      });
+    }
+    return matches;
+  };
+  const boundaryToCurrentOffset = (
+    boundary: number,
+    targetLength: number,
+    currentLength: number,
+    matches: readonly InlineTextMatch[],
+  ): number => {
+    if (boundary <= 0) return 0;
+    if (boundary >= targetLength) return currentLength;
+    for (const match of matches) {
+      if (match.targetIndex >= boundary) return match.currentIndex;
+    }
+    return currentLength;
+  };
+
+  type TextInsertionPoint = { childIndex: number; splitProjectionOffset?: number };
+
+  const textOffsetInsertion = (content: readonly unknown[], textOffset: number): TextInsertionPoint => {
+    if (textOffset <= 0) return { childIndex: 0 };
+    let remaining = textOffset;
+    let projectionOffset = 0;
+    for (let index = 0; index < content.length; index += 1) {
+      const child = content[index];
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+        const length = child.text.length;
+        if (remaining <= length) {
+          if (remaining === 0) return { childIndex: index };
+          if (remaining === length) return { childIndex: index + 1 };
+          return { childIndex: index + 1, splitProjectionOffset: projectionOffset + remaining };
+        }
+        remaining -= length;
+        projectionOffset += length;
+      } else {
+        projectionOffset += 1;
+      }
+    }
+    return { childIndex: content.length };
+  };
+
   const reconcileTargetInlineObjects = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode);
     if (targetId === undefined) return;
     const targetInline = nodeContent(targetNode);
-    const targetObjectIds = targetInline
-      .map((child) =>
-        isRecord(child) && typeof child.type === "string" && child.type !== "text"
-          ? nodeIdOf(child as LooseNode)
-          : undefined,
-      )
-      .filter((id): id is string => id !== undefined);
+    const targetObjectIds: string[] = [];
+    const targetBoundaries: number[] = [];
+    let targetText = "";
+    for (const child of targetInline) {
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+        targetText += child.text;
+        continue;
+      }
+      if (!isRecord(child) || child.type === "text") continue;
+      const childId = nodeIdOf(child as LooseNode);
+      if (childId === undefined) continue;
+      targetObjectIds.push(childId);
+      targetBoundaries.push(targetText.length);
+    }
     for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
       const childId = targetObjectIds[ordinal] as string;
       const locatedChild = locate(childId);
       if (locatedChild === null) continue;
       let currentParagraph = locate(targetId);
       if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
-      if (locatedChild.parent !== currentParagraph.node) {
-        let destinationIndex: number | null = null;
-        for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
-          const previousLocated = locate(targetObjectIds[previous] as string);
-          if (previousLocated !== null && previousLocated.parent === currentParagraph.node) {
-            destinationIndex = previousLocated.index + 1;
-            break;
-          }
-        }
-        if (destinationIndex === null) {
-          for (let following = ordinal + 1; following < targetObjectIds.length; following += 1) {
-            const followingLocated = locate(targetObjectIds[following] as string);
-            if (followingLocated !== null && followingLocated.parent === currentParagraph.node) {
-              destinationIndex = followingLocated.index;
-              break;
-            }
-          }
-        }
-        if (destinationIndex === null) destinationIndex = nodeContent(currentParagraph.node).length;
+      const contentNow = nodeContent(currentParagraph.node);
+      const currentText = inlineTextContent(contentNow);
+      const matches = alignInlineText(targetText, currentText);
+      const desiredOffset = boundaryToCurrentOffset(
+        targetBoundaries[ordinal] as number,
+        targetText.length,
+        currentText.length,
+        matches,
+      );
+      let placement = textOffsetInsertion(contentNow, desiredOffset);
+      if (placement.splitProjectionOffset !== undefined) {
         apply({
-          op: "move_node",
-          node: { nodeId: childId },
-          destination: { parent: { nodeId: targetId }, index: destinationIndex },
+          op: "replace_range",
+          target: { nodeId: targetId },
+          start: placement.splitProjectionOffset,
+          end: placement.splitProjectionOffset,
+          content: [],
         });
         currentParagraph = locate(targetId);
         if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+        placement = textOffsetInsertion(nodeContent(currentParagraph.node), desiredOffset);
       }
-      const childNow = locate(childId);
-      if (childNow === null || childNow.parent !== currentParagraph.node) {
-        throw new DiffFailure({ ok: false, reason: "diff_incomplete" });
-      }
+      let desiredIndex = placement.childIndex;
       for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
         const previousLocated = locate(targetObjectIds[previous] as string);
         if (previousLocated === null || previousLocated.parent !== currentParagraph.node) continue;
-        if (childNow.index <= previousLocated.index) {
-          apply({
-            op: "move_node",
-            node: { nodeId: childId },
-            destination: { parent: { nodeId: targetId }, index: previousLocated.index + 1 },
-          });
-        }
+        if (desiredIndex <= previousLocated.index) desiredIndex = previousLocated.index + 1;
         break;
+      }
+      const childNow = locate(childId);
+      if (childNow === null) continue;
+      if (childNow.parent !== currentParagraph.node) {
+        apply({
+          op: "move_node",
+          node: { nodeId: childId },
+          destination: { parent: { nodeId: targetId }, index: desiredIndex },
+        });
+      } else if (childNow.index !== desiredIndex) {
+        apply({
+          op: "move_node",
+          node: { nodeId: childId },
+          destination: { parent: { nodeId: targetId }, index: desiredIndex },
+        });
       }
     }
   };
-
   const syncInline = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode) as string;
     let current = locate(targetId);
@@ -1031,7 +1153,7 @@ export function diffDocStates(
 
     for (let index = 0; index < workObjects.length; index += 1) {
       const entry = workObjects[index] as { child: LooseNode; id: string | undefined };
-      if (matchedWork.has(index) || entry.id === undefined) continue;
+      if (matchedWork.has(index) || entry.id === undefined || targetIds.has(entry.id)) continue;
       apply({ op: "delete_node", node: { nodeId: entry.id } });
     }
     const remainingObjects = workObjects
@@ -1143,6 +1265,12 @@ export function diffDocStates(
     if (current.node.type !== targetNode.type) {
       if (current.parent === null)
         throw new DiffFailure({ ok: false, reason: "cannot_replace_root", detail: targetId });
+      if (targetNode.type === "paragraph" || targetNode.type === "heading") {
+        convertTargetTextBlock(targetNode);
+        reconcileTargetInlineObjects(targetNode);
+        syncInline(targetNode);
+        return;
+      }
       apply({
         op: "replace_node",
         node: { nodeId: targetId },
@@ -1354,11 +1482,25 @@ export function diffDocStates(
       }
       if (!fixed) break;
     }
-    for (const child of targetChildren) {
-      if (!isRecord(child) || (child.type !== "paragraph" && child.type !== "heading")) continue;
-      const childId = nodeIdOf(child as LooseNode);
-      if (childId !== undefined && locate(childId) !== null) reconcileTargetInlineObjects(child as LooseNode);
-    }
+    const reconcileInlineTargetsUnder = (node: unknown): void => {
+      if (!isRecord(node) || typeof node.type !== "string") return;
+      const block = node as LooseNode;
+      if (block.type === "paragraph" || block.type === "heading") {
+        const blockId = nodeIdOf(block);
+        if (blockId !== undefined) {
+          const located = locate(blockId);
+          if (located !== null) {
+            if (located.node.type !== block.type) convertTargetTextBlock(block);
+            const converted = locate(blockId);
+            if (converted !== null && converted.node.type === block.type) reconcileTargetInlineObjects(block);
+          }
+        }
+      }
+      if (Array.isArray(block.content)) {
+        for (const nested of block.content) reconcileInlineTargetsUnder(nested);
+      }
+    };
+    for (const child of targetChildren) reconcileInlineTargetsUnder(child);
     for (const child of targetChildren) {
       if (!isRecord(child)) throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
       syncNode(child as LooseNode);

@@ -1290,3 +1290,351 @@ test("block actions keep ids, create fresh copies and keep structured trees vali
   assert.equal(deleted.value.doc.content.length, 1);
   assert.equal(deleted.value.doc.content[0]?.type, "paragraph");
 });
+
+const listItemNode = (nodeId: string, content: unknown[]) => ({
+  type: "listItem",
+  attrs: { nodeId },
+  content,
+});
+
+const bulletListNode = (nodeId: string, content: unknown[]) => ({
+  type: "bulletList",
+  attrs: { nodeId },
+  content,
+});
+
+const blockquoteNode = (nodeId: string, content: unknown[]) => ({
+  type: "blockquote",
+  attrs: { nodeId },
+  content,
+});
+
+test("diff splits a list item before a mention by moving the surviving atom", () => {
+  const mentionId = id(30);
+  const before = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [rawParagraph(id(22), [{ type: "text", text: "ab " }, mentionNode(mentionId)])]),
+    ]),
+  ]);
+  const after = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [rawParagraph(id(22), [{ type: "text", text: "ab " }])]),
+      listItemNode(id(23), [rawParagraph(id(24), [mentionNode(mentionId)])]),
+    ]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(
+    diff.operations.some((op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === mentionId),
+    false,
+    "the mention survives inside the list split",
+  );
+  const anchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [anchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [anchor]);
+});
+
+test("diff splits a list item before a mention after typing in the same batch", () => {
+  const mentionId = id(31);
+  const before = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [rawParagraph(id(22), [{ type: "text", text: "ab" }, mentionNode(mentionId)])]),
+    ]),
+  ]);
+  const after = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [rawParagraph(id(22), [{ type: "text", text: "abX" }])]),
+      listItemNode(id(23), [rawParagraph(id(24), [mentionNode(mentionId)])]),
+    ]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [anchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [anchor]);
+});
+
+test("diff undoes and redoes a list item join by moving the mention inside the list", () => {
+  const mentionId = id(32);
+  const joined = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [
+        rawParagraph(id(22), [{ type: "text", text: "abe " }, mentionNode(mentionId), { type: "text", text: " f" }]),
+      ]),
+    ]),
+  ]);
+  const split = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [rawParagraph(id(22), [{ type: "text", text: "abc" }])]),
+      listItemNode(id(23), [
+        rawParagraph(id(24), [{ type: "text", text: "de " }, mentionNode(mentionId), { type: "text", text: " f" }]),
+      ]),
+    ]),
+  ]);
+  const anchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const undo = diffDocStates(joined, split, { tabId: "main" });
+  assert.equal(undo.ok, true, undo.ok ? "" : `${undo.reason} ${undo.detail ?? ""}`);
+  if (!undo.ok) return;
+  const appliedUndo = applyDocOperations(joined, undo.operations, { tabId: "main", anchors: [anchor] });
+  assert.equal(appliedUndo.ok, true, appliedUndo.ok ? "" : `${appliedUndo.error.reason} ${appliedUndo.error.pointer}`);
+  if (!appliedUndo.ok) return;
+  assert.equal(docStatesSemanticallyEqual(appliedUndo.value.state, split), true);
+  assert.deepEqual(appliedUndo.value.anchors, [anchor]);
+
+  const redo = diffDocStates(split, joined, { tabId: "main" });
+  assert.equal(redo.ok, true, redo.ok ? "" : `${redo.reason} ${redo.detail ?? ""}`);
+  if (!redo.ok) return;
+  const appliedRedo = applyDocOperations(split, redo.operations, { tabId: "main", anchors: [anchor] });
+  assert.equal(appliedRedo.ok, true, appliedRedo.ok ? "" : `${appliedRedo.error.reason} ${appliedRedo.error.pointer}`);
+  if (!appliedRedo.ok) return;
+  assert.equal(docStatesSemanticallyEqual(appliedRedo.value.state, joined), true);
+  assert.deepEqual(appliedRedo.value.anchors, [anchor]);
+});
+
+test("diff moves a mention to a later list item and a paragraph mention into a later quote", () => {
+  const listMention = id(33);
+  const listBefore = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [
+        rawParagraph(id(22), [
+          { type: "text", text: "inicio " },
+          mentionNode(listMention),
+          { type: "text", text: " fin" },
+        ]),
+      ]),
+      listItemNode(id(23), [rawParagraph(id(24), [{ type: "text", text: "destino" }])]),
+    ]),
+  ]);
+  const listAfter = rawDocState([
+    bulletListNode(id(20), [
+      listItemNode(id(21), [rawParagraph(id(22), [{ type: "text", text: "inicio  fin" }])]),
+      listItemNode(id(23), [rawParagraph(id(24), [{ type: "text", text: "destino " }, mentionNode(listMention)])]),
+    ]),
+  ]);
+  const listDiff = diffDocStates(listBefore, listAfter, { tabId: "main" });
+  assert.equal(listDiff.ok, true, listDiff.ok ? "" : `${listDiff.reason} ${listDiff.detail ?? ""}`);
+  if (!listDiff.ok) return;
+  assert.equal(
+    listDiff.operations.some((op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === listMention),
+    false,
+  );
+
+  const quoteMention = id(34);
+  const quoteBefore = rawDocState([
+    rawParagraph(id(40), [
+      { type: "text", text: "inicio " },
+      mentionNode(quoteMention),
+      { type: "text", text: " fin" },
+    ]),
+    blockquoteNode(id(41), [rawParagraph(id(42), [{ type: "text", text: "destino" }])]),
+  ]);
+  const quoteAfter = rawDocState([
+    rawParagraph(id(40), [{ type: "text", text: "inicio  fin" }]),
+    blockquoteNode(id(41), [rawParagraph(id(42), [{ type: "text", text: "destino " }, mentionNode(quoteMention)])]),
+  ]);
+  const quoteDiff = diffDocStates(quoteBefore, quoteAfter, { tabId: "main" });
+  assert.equal(quoteDiff.ok, true, quoteDiff.ok ? "" : `${quoteDiff.reason} ${quoteDiff.detail ?? ""}`);
+  if (!quoteDiff.ok) return;
+  assert.equal(
+    quoteDiff.operations.some(
+      (op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === quoteMention,
+    ),
+    false,
+  );
+  const anchors = [
+    {
+      id: "list-mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: listMention },
+    },
+    {
+      id: "quote-mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: quoteMention },
+    },
+  ];
+  const listApplied = applyDocOperations(listBefore, listDiff.operations, { tabId: "main", anchors: [anchors[0]!] });
+  assert.equal(listApplied.ok, true, listApplied.ok ? "" : `${listApplied.error.reason} ${listApplied.error.pointer}`);
+  if (!listApplied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(listApplied.value.state, listAfter), true);
+  assert.deepEqual(listApplied.value.anchors, [anchors[0]]);
+  const quoteApplied = applyDocOperations(quoteBefore, quoteDiff.operations, {
+    tabId: "main",
+    anchors: [anchors[1]!],
+  });
+  assert.equal(
+    quoteApplied.ok,
+    true,
+    quoteApplied.ok ? "" : `${quoteApplied.error.reason} ${quoteApplied.error.pointer}`,
+  );
+  if (!quoteApplied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(quoteApplied.value.state, quoteAfter), true);
+  assert.deepEqual(quoteApplied.value.anchors, [anchors[1]]);
+});
+
+test("diff moves a mention into the text offset and preserves text and node comments", () => {
+  const mentionId = id(35);
+  const before = rawDocState([
+    rawParagraph(id(50), [{ type: "text", text: "abcd" }]),
+    rawParagraph(id(51), [mentionNode(mentionId)]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(50), [{ type: "text", text: "ab " }, mentionNode(mentionId), { type: "text", text: " cd" }]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchors = [
+    {
+      id: "cd",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(50), start: 2, end: 4 },
+    },
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+  ];
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: id(50),
+    start: 5,
+    end: 7,
+  });
+  assert.deepEqual(applied.value.anchors[1], anchors[1]);
+});
+
+test("diff swaps mentions around unchanged text without rewriting it or dropping anchors", () => {
+  const first = id(36);
+  const second = id(37);
+  const before = rawDocState([
+    rawParagraph(id(60), [mentionNode(first), { type: "text", text: " entre " }, mentionNode(second)]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(60), [mentionNode(second), { type: "text", text: " entre " }, mentionNode(first)]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(
+    diff.operations.some((op) => op.op === "replace_range"),
+    false,
+    "unchanged text between mentions is moved around, never rewritten",
+  );
+  const anchors = [
+    {
+      id: "entre",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(60), start: 1, end: 8 },
+    },
+    {
+      id: "first",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: first },
+    },
+    {
+      id: "second",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: second },
+    },
+  ];
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, anchors);
+});
+
+test("diff moves a leading mention into text at the matching offset and preserves hello", () => {
+  const mentionId = id(38);
+  const before = rawDocState([rawParagraph(id(70), [mentionNode(mentionId), { type: "text", text: " hello world" }])]);
+  const after = rawDocState([
+    rawParagraph(id(70), [{ type: "text", text: "hello " }, mentionNode(mentionId), { type: "text", text: " world" }]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchors = [
+    {
+      id: "hello",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: id(70), start: 2, end: 7 },
+    },
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+  ];
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: id(70),
+    start: 0,
+    end: 5,
+  });
+  assert.deepEqual(applied.value.anchors[1], anchors[1]);
+});
+
+test("diff converts a code block to a paragraph before moving an incoming mention", () => {
+  const mentionId = id(39);
+  const before = rawDocState([
+    rawParagraph(id(80), [mentionNode(mentionId)]),
+    { type: "codeBlock", attrs: { nodeId: id(81), language: null }, content: [{ type: "text", text: "code" }] },
+  ]);
+  const after = rawDocState([rawParagraph(id(81), [{ type: "text", text: "code" }, mentionNode(mentionId)])]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [anchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [anchor]);
+});
