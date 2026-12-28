@@ -137,13 +137,46 @@ const boxesOverlap = (a: Box, b: Box): boolean =>
 const edgeSegmentsOf = (body: string): Point[][] => {
   const pathData = /<path[^>]*\bd="([^"]+)"[^>]*>/.exec(body)?.[1];
   if (pathData !== undefined) {
-    const points: Point[] = [];
-    for (const match of pathData.matchAll(/([ML])\s*(-?[0-9.]+)\s+(-?[0-9.]+)/g)) {
-      points.push({ x: Number(match[2]), y: Number(match[3]) });
-    }
     const segments: Point[][] = [];
-    for (let index = 0; index + 1 < points.length; index += 1) {
-      segments.push([points[index]!, points[index + 1]!]);
+    let current: Point | null = null;
+    for (const token of pathData.matchAll(/([MLC])((?:\s*-?[0-9.]+\s+-?[0-9.]+)+)/g)) {
+      const command = token[1] ?? "";
+      const numbers = (token[2] ?? "").trim().split(/\s+/).map(Number);
+      if (command === "M" || command === "L") {
+        for (let index = 0; index + 1 < numbers.length; index += 2) {
+          const point = { x: numbers[index]!, y: numbers[index + 1]! };
+          if (command === "L" && current !== null) segments.push([current, point]);
+          current = point;
+        }
+        continue;
+      }
+      if (command === "C" && numbers.length >= 6 && current !== null) {
+        const startPoint = current;
+        const controlFirst = { x: numbers[0]!, y: numbers[1]! };
+        const controlSecond = { x: numbers[2]!, y: numbers[3]! };
+        const endPoint = { x: numbers[4]!, y: numbers[5]! };
+        const steps = 8;
+        let previous = startPoint;
+        for (let step = 1; step <= steps; step += 1) {
+          const t = step / steps;
+          const inverse = 1 - t;
+          const next = {
+            x:
+              inverse * inverse * inverse * startPoint.x +
+              3 * inverse * inverse * t * controlFirst.x +
+              3 * inverse * t * t * controlSecond.x +
+              t * t * t * endPoint.x,
+            y:
+              inverse * inverse * inverse * startPoint.y +
+              3 * inverse * inverse * t * controlFirst.y +
+              3 * inverse * t * t * controlSecond.y +
+              t * t * t * endPoint.y,
+          };
+          segments.push([previous, next]);
+          previous = next;
+        }
+        current = endPoint;
+      }
     }
     return segments;
   }
@@ -180,6 +213,45 @@ const segmentIntersectsBox = (start: Point, end: Point, box: Box): boolean => {
   if (!clip(start.x, dx, left, right)) return false;
   if (!clip(start.y, dy, top, bottom)) return false;
   return low < high;
+};
+
+const testPointToRectDistance = (point: Point, rect: Box): number => {
+  const dx = Math.max(rect.x - point.x, 0, point.x - (rect.x + rect.width));
+  const dy = Math.max(rect.y - point.y, 0, point.y - (rect.y + rect.height));
+  return Math.hypot(dx, dy);
+};
+
+const testPointToSegmentDistance = (point: Point, start: Point, end: Point): number => {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared < 1e-9) return Math.hypot(point.x - start.x, point.y - start.y);
+  const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+  return Math.hypot(point.x - (start.x + ratio * dx), point.y - (start.y + ratio * dy));
+};
+
+const testSegmentToRectDistance = (start: Point, end: Point, rect: Box): number => {
+  if (
+    segmentIntersectsBox(start, end, {
+      x: rect.x - 0.001,
+      y: rect.y - 0.001,
+      width: rect.width + 0.002,
+      height: rect.height + 0.002,
+    })
+  ) {
+    return 0;
+  }
+  const corners: Point[] = [
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y },
+    { x: rect.x, y: rect.y + rect.height },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+  ];
+  let best = Math.min(testPointToRectDistance(start, rect), testPointToRectDistance(end, rect));
+  for (const corner of corners) {
+    best = Math.min(best, testPointToSegmentDistance(corner, start, end));
+  }
+  return best;
 };
 
 const edgeRecordsOf = (html: string) =>
@@ -798,20 +870,29 @@ const labelBoxOf = (html: string) => {
   const x = Number(label[1]);
   const y = Number(label[2]);
   const text = label[3] ?? "";
-  const width = text.length * 9 + 4;
+  const width = text.length * 12 * 0.55 + 4;
   return { x: x - width / 2, y: y - 12, width, height: 16, text };
 };
 
 const labelBoxesOf = (html: string) =>
-  [...html.matchAll(/<text class="doc-mermaid-edge-label" x="(-?[0-9.]+)" y="(-?[0-9.]+)"[^>]*>([^<]*)<\/text>/g)].map(
-    (label) => {
-      const x = Number(label[1]);
-      const y = Number(label[2]);
-      const text = label[3] ?? "";
-      const width = text.length * 9 + 4;
-      return { x: x - width / 2, y: y - 12, width, height: 16, text };
-    },
-  );
+  [
+    ...html.matchAll(/<text class="doc-mermaid-edge-label" x="(-?[0-9.]+)" y="(-?[0-9.]+)"([^>]*)>([^<]*)<\/text>/g),
+  ].map((label) => {
+    const x = Number(label[1]);
+    const y = Number(label[2]);
+    const attributes = label[3] ?? "";
+    const text = label[4] ?? "";
+    const width = text.length * 12 * 0.55 + 4;
+    return {
+      x: x - width / 2,
+      y: y - 12,
+      width,
+      height: 16,
+      text,
+      key: /data-label-key="([^"]+)"/.exec(attributes)?.[1] ?? "",
+      legend: /data-legend="true"/.test(attributes),
+    };
+  });
 
 const decodeXmlText = (value: string): string =>
   value
@@ -839,20 +920,41 @@ const assertReadableFlowchartLabels = (source: string, html: string, options: { 
   assert.ok(viewBox);
   const width = Number(viewBox[1]);
   const height = Number(viewBox[2]);
-  const nodes = [
+  const nodeMatches = [
     ...html.matchAll(
-      /<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*data-x="([0-9.]+)"[^>]*data-y="([0-9.]+)"[^>]*data-width="([0-9.]+)"[^>]*data-height="([0-9.]+)"/g,
+      /<g class="doc-mermaid-node" data-node-id="([^"]+)" data-label="([^"]*)"[^>]*data-x="([0-9.]+)"[^>]*data-y="([0-9.]+)"[^>]*data-width="([0-9.]+)"[^>]*data-height="([0-9.]+)"/g,
     ),
-  ].map((match) => ({
+  ];
+  const nodes = nodeMatches.map((match) => ({
     id: match[1] ?? "",
-    x: Number(match[2]),
-    y: Number(match[3]),
-    width: Number(match[4]),
-    height: Number(match[5]),
+    label: decodeXmlText(match[2] ?? ""),
+    x: Number(match[3]),
+    y: Number(match[4]),
+    width: Number(match[5]),
+    height: Number(match[6]),
   }));
+  const labelCounts = new Map<string, number>();
+  for (const node of nodes) labelCounts.set(node.label, (labelCounts.get(node.label) ?? 0) + 1);
+  const displayedName = (nodeId: string): string => {
+    const node = nodes.find((entry) => entry.id === nodeId);
+    assert.ok(node !== undefined, `node ${nodeId} exists for endpoint display`);
+    return (labelCounts.get(node.label) ?? 0) > 1 ? `${node.label} (${node.id})` : node.label;
+  };
+  const edgeText = /<g class="doc-mermaid-edge"([^>]*)>(.*?)<\/g>/gs;
+  const edgeBlocks = [...html.matchAll(edgeText)].map((match) => {
+    const attributes = match[1] ?? "";
+    return {
+      key: /data-label-key="([^"]+)"/.exec(attributes)?.[1] ?? "",
+      label: decodeXmlText(/data-label="([^"]*)"/.exec(attributes)?.[1] ?? ""),
+      from: /data-from="([^"]+)"/.exec(attributes)?.[1] ?? "",
+      to: /data-to="([^"]+)"/.exec(attributes)?.[1] ?? "",
+      directed: /data-directed="true"/.test(attributes),
+      segments: edgeSegmentsOf(match[2] ?? ""),
+    };
+  });
+  const edgeKeys = new Map(edgeBlocks.filter((entry) => entry.key !== "").map((entry) => [entry.key, entry]));
   const titleMatch = /<g class="doc-mermaid-title">.*?<text[^>]*>([^<]*)<\/text><\/g>/.exec(html);
   const title = titleMatch ? titleBoxOf(html, width, decodeXmlText(titleMatch[1] ?? "")) : null;
-  const edgeSegments = edgeRecordsOf(html).flatMap((edge) => edgeSegmentsOf(edge.body));
   const backgroundCount = (html.match(/class="doc-mermaid-edge-label-bg/g) ?? []).length;
   assert.ok(backgroundCount >= labels.length, "every rendered label has an opaque backing");
   for (const label of labels) {
@@ -862,45 +964,72 @@ const assertReadableFlowchartLabels = (source: string, html: string, options: { 
     for (const node of nodes) {
       assert.equal(boxesOverlap(label, node), false, `label ${label.text} avoids node ${node.id}`);
     }
-    for (const segment of edgeSegments) {
-      const start = segment[0];
-      const end = segment[1];
-      if (start === undefined || end === undefined) continue;
-      assert.equal(segmentIntersectsBox(start, end, label), false, `label ${label.text} is not struck by an edge`);
+    for (const edge of edgeBlocks) {
+      for (const segment of edge.segments) {
+        const start = segment[0];
+        const end = segment[1];
+        if (start === undefined || end === undefined) continue;
+        assert.equal(segmentIntersectsBox(start, end, label), false, `label ${label.text} is not struck by an edge`);
+      }
     }
     assert.ok(
       label.x >= 0 && label.y >= 0 && label.x + label.width <= width && label.y + label.height <= height,
       `label ${label.text} stays inside viewBox`,
     );
+    if (!label.legend) {
+      assert.ok(label.key.length > 0, "inline label has edge identity");
+      let ownDistance = Number.POSITIVE_INFINITY;
+      let otherDistance = Number.POSITIVE_INFINITY;
+      for (const edge of edgeBlocks) {
+        for (const segment of edge.segments) {
+          const start = segment[0];
+          const end = segment[1];
+          if (start === undefined || end === undefined) continue;
+          const distance = testSegmentToRectDistance(start, end, label);
+          if (edge.key === label.key) ownDistance = Math.min(ownDistance, distance);
+          else otherDistance = Math.min(otherDistance, distance);
+        }
+      }
+      assert.ok(ownDistance <= 26, `inline label ${label.text} is not too far from own edge`);
+      assert.ok(otherDistance > ownDistance + 16, `inline label ${label.text} is clearly nearer own edge than others`);
+    }
   }
   for (let first = 0; first < labels.length; first += 1) {
     for (let second = first + 1; second < labels.length; second += 1) {
       assert.equal(boxesOverlap(labels[first]!, labels[second]!), false, "labels do not overlap each other");
     }
   }
-  const edgeEntries = [...html.matchAll(/<g class="doc-mermaid-edge"([^>]*)>/g)].map((match) => {
-    const attrs = match[1] ?? "";
-    const key = /data-label-key="([^"]+)"/.exec(attrs)?.[1] ?? "";
-    const label = /data-label="([^"]*)"/.exec(attrs)?.[1] ?? "";
-    return { key, label: decodeXmlText(label) };
+  const legendItems = [
+    ...html.matchAll(/<g class="doc-mermaid-legend-item" data-label-key="([^"]+)">(.*?)<\/g>/gs),
+  ].map((match) => {
+    const key = match[1] ?? "";
+    const body = match[2] ?? "";
+    const keyText = /<text class="doc-mermaid-legend-key"[^>]*>([^<]*)<\/text>/.exec(body)?.[1] ?? "";
+    const endpointText = /<text class="doc-mermaid-legend-endpoint"[^>]*>([^<]*)<\/text>/.exec(body)?.[1] ?? "";
+    const labelText =
+      /<text class="doc-mermaid-edge-label"[^>]*data-label-key="[^"]+"[^>]*data-legend="true"[^>]*>([^<]*)<\/text>/.exec(
+        body,
+      )?.[1] ?? "";
+    return {
+      key,
+      keyText: decodeXmlText(keyText),
+      endpoint: decodeXmlText(endpointText),
+      label: decodeXmlText(labelText),
+    };
   });
-  const edgeKeys = new Map(edgeEntries.filter((entry) => entry.key !== "").map((entry) => [entry.key, entry.label]));
-  const legendItems = [...html.matchAll(/<g class="doc-mermaid-legend-item" data-label-key="([^"]+)"/g)].map(
-    (match) => {
-      const key = match[1] ?? "";
-      const slice = html.slice(match.index ?? 0);
-      const text =
-        /<text class="doc-mermaid-edge-label"[^>]*data-label-key="([^"]+)"[^>]*data-legend="true"[^>]*>([^<]*)<\/text>/.exec(
-          slice,
-        );
-      return { key, label: decodeXmlText(text?.[2] ?? "") };
-    },
-  );
   assert.equal(new Set(legendItems.map((item) => item.key)).size, legendItems.length, "legend keys are unique");
   for (const item of legendItems) {
+    assert.equal(item.keyText, item.key, `legend key ${item.key} is visibly shown`);
     assert.ok(item.label.length > 0, `legend item ${item.key} carries its readable label`);
-    assert.ok(edgeKeys.has(item.key), `legend key ${item.key} preserves edge identity`);
-    assert.equal(edgeKeys.get(item.key), item.label, `legend key ${item.key} keeps its edge label identity`);
+    const edge = edgeKeys.get(item.key);
+    assert.ok(edge !== undefined, `legend key ${item.key} preserves edge identity`);
+    assert.equal(edge.label, item.label, `legend key ${item.key} keeps its edge label identity`);
+    const separator = edge.directed ? "→" : "—";
+    assert.equal(
+      item.endpoint,
+      `${displayedName(edge.from)} ${separator} ${displayedName(edge.to)}:`,
+      `legend item ${item.key} shows visible endpoints and direction`,
+    );
   }
   if (options.requireLegend === true) {
     assert.ok(legendItems.length > 0, "the dense fallback uses a keyed legend");
@@ -1061,6 +1190,57 @@ test("keyed fallback legend preserves duplicate and dense edge labels without om
   }
 });
 
+test("legend endpoints show displayed names, duplicate IDs and directed or undirected separators", () => {
+  const oppositeSource = "graph TB\nL -->|invalid| E\nE -->|try again| L";
+  const opposite = renderDocMermaid(oppositeSource);
+  assert.equal(opposite.ok, true);
+  if (opposite.ok) {
+    assertReadableFlowchartLabels(oppositeSource, opposite.html, { requireLegend: true });
+    assert.ok(opposite.html.includes("L → E:"), "opposite edge shows L to E direction visibly");
+    assert.ok(opposite.html.includes("E → L:"), "opposite edge shows E to L direction visibly");
+    const endpoints = [...opposite.html.matchAll(/class="doc-mermaid-legend-endpoint"[^>]*>([^<]*)<\/text>/g)].map(
+      (match) => match[1] ?? "",
+    );
+    assert.deepEqual(endpoints.sort(), ["E → L:", "L → E:"]);
+  }
+
+  const repeatedSource = [
+    "graph TB",
+    ...Array.from({ length: 4 }, (_, index) => `A[Node] -->|t${index + 1}| B[Node]`),
+  ].join("\n");
+  const repeated = renderDocMermaid(repeatedSource);
+  assert.equal(repeated.ok, true);
+  if (repeated.ok) {
+    assertReadableFlowchartLabels(repeatedSource, repeated.html, { requireLegend: true });
+    assert.ok(repeated.html.includes("Node (A) → Node (B):"), "duplicate node names keep visible ids");
+    assert.equal(/<script\b/i.test(repeated.html), false);
+  }
+
+  const undirectedSource = ["graph TB", ...Array.from({ length: 12 }, (_, index) => `A -.-|r${index + 1}| B`)].join(
+    "\n",
+  );
+  const undirected = renderDocMermaid(undirectedSource);
+  assert.equal(undirected.ok, true);
+  if (undirected.ok) {
+    assertReadableFlowchartLabels(undirectedSource, undirected.html, { requireLegend: true });
+    const endpoints = [...undirected.html.matchAll(/class="doc-mermaid-legend-endpoint"[^>]*>([^<]*)<\/text>/g)].map(
+      (match) => match[1] ?? "",
+    );
+    assert.ok(endpoints.length > 0);
+    for (const endpoint of endpoints) {
+      assert.ok(endpoint.includes("A — B:"), "undirected endpoint uses dash separator");
+      assert.equal(endpoint.includes("→"), false, "undirected endpoint has no arrow");
+    }
+  }
+  const escapedSource = "graph TB\nA-->|safe &lt;x&gt; display|B\nA-->|safe2|B";
+  const escaped = renderDocMermaid(escapedSource.replaceAll("&lt;", "<").replaceAll("&gt;", ">"));
+  assert.equal(escaped.ok, true);
+  if (escaped.ok) {
+    assertReadableFlowchartLabels(escapedSource.replaceAll("&lt;", "<").replaceAll("&gt;", ">"), escaped.html);
+    assert.equal(/<script\b/i.test(escaped.html), false);
+  }
+});
+
 test("credential and fanout TB diagrams keep labels readable across every crossing edge", () => {
   const sources = [
     [
@@ -1082,6 +1262,18 @@ test("credential and fanout TB diagrams keep labels readable across every crossi
       "U -->|four| D",
       "U -->|five| E",
       "U -->|six| F",
+    ].join("\n"),
+    ["graph TB", "U -->|u-to-a| A", "U -->|u-to-b| B", "U -->|u-to-c| C", "U -->|u-to-d| D"].join("\n"),
+    ["graph LR", "U -->|u-to-a| A", "U -->|u-to-b| B", "U -->|u-to-c| C", "U -->|u-to-d| D"].join("\n"),
+    [
+      "---",
+      "title: Deploy Flow",
+      "---",
+      "graph LR",
+      "N1 -->|no| N3",
+      "N1 -->|on success| N2",
+      "N0 -->|sends event| N3",
+      "N0 -->|no| N2",
     ].join("\n"),
   ];
   for (const source of sources) {
@@ -1152,13 +1344,43 @@ test("all 19 issue-sample edges stay labelled in TB/BT/LR/RL with safe readable 
     assert.equal(rendered.nodeCount, 16);
     assert.equal(rendered.edgeCount, 19);
     assertReadableFlowchartLabels(source, rendered.html);
-    assert.equal(/<script\\b/i.test(rendered.html), false);
+    assert.equal(/<script\b/i.test(rendered.html), false);
     assert.equal(/<foreignObject\\b/i.test(rendered.html), false);
     assert.ok(
       (rendered.routingWork ?? 0) <= DOC_MERMAID_MAX_ROUTING_WORK,
       "labelled case stays within the work budget",
     );
   }
+});
+
+test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {
+  const nodeCount = 200;
+  const edgeCount = 400;
+  const source = [
+    "---",
+    "title: Large Labelled",
+    "---",
+    "graph TB",
+    ...Array.from(
+      { length: nodeCount },
+      (_, index) =>
+        `n${index}[${Array.from({ length: PROMPT_COUNTS[index % PROMPT_COUNTS.length] ?? 1 }, () => "word").join(" ")}]`,
+    ),
+    ...Array.from({ length: edgeCount }, (_, index) => {
+      const from = (index * 11) % nodeCount;
+      const next = (from + 1 + ((index * 7) % 18)) % nodeCount;
+      return `n${from} -->|r${index + 1}| n${next === from ? (next + 1) % nodeCount : next}`;
+    }),
+  ].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assert.equal(rendered.nodeCount, 200);
+  assert.equal(rendered.edgeCount, 400);
+  assertReadableFlowchartLabels(source, rendered.html, { requireLegend: true });
+  assert.ok(rendered.routingWork <= DOC_MERMAID_MAX_ROUTING_WORK, "large labelled graph respects the work budget");
+  const legendCount = (rendered.html.match(/class="doc-mermaid-legend-item"/g) ?? []).length;
+  assert.ok(legendCount <= edgeCount, "legend stays bounded by the labelled edge count");
 });
 
 test("large routing is deterministic, bounded by the shared work budget and keeps actual bounds", () => {

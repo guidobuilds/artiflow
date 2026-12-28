@@ -1424,6 +1424,39 @@ const segmentHitsBox = (startX: number, startY: number, endX: number, endY: numb
   return low < high;
 };
 
+const pointToRectDistance = (point: RoutePoint, rect: LabelRect): number => {
+  const dx = Math.max(rect.x - point.x, 0, point.x - (rect.x + rect.width));
+  const dy = Math.max(rect.y - point.y, 0, point.y - (rect.y + rect.height));
+  return Math.hypot(dx, dy);
+};
+
+const pointToSegmentDistance = (point: RoutePoint, start: RoutePoint, end: RoutePoint): number => {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared < 1e-9) return Math.hypot(point.x - start.x, point.y - start.y);
+  const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+  return Math.hypot(point.x - (start.x + ratio * dx), point.y - (start.y + ratio * dy));
+};
+
+const segmentToRectDistance = (start: RoutePoint, end: RoutePoint, rect: LabelRect): number => {
+  const box: RouteBox = { x1: rect.x, x2: rect.x + rect.width, y1: rect.y, y2: rect.y + rect.height };
+  if (segmentHitsBox(start.x, start.y, end.x, end.y, box)) return 0;
+  const corners: RoutePoint[] = [
+    { x: rect.x, y: rect.y },
+    { x: rect.x + rect.width, y: rect.y },
+    { x: rect.x, y: rect.y + rect.height },
+    { x: rect.x + rect.width, y: rect.y + rect.height },
+  ];
+  let best = Math.min(pointToRectDistance(start, rect), pointToRectDistance(end, rect));
+  for (const corner of corners) {
+    best = Math.min(best, pointToSegmentDistance(corner, start, end));
+  }
+  return best;
+};
+
+const labelTextWidth = (text: string): number => [...text].length * 12 * 0.55 + 4;
+
 const routeBoxOf = (node: FlowNode, clearance: number): RouteBox => ({
   x1: node.x - clearance,
   x2: node.x + node.width + clearance,
@@ -1924,6 +1957,11 @@ const routeLabelPoint = (points: RoutePoint[]): RoutePoint => {
 };
 
 type LabelRect = { x: number; y: number; width: number; height: number };
+type OwnedSegment = { owner: number; start: RoutePoint; end: RoutePoint };
+type LabelPlacement = { x: number; y: number; rect: LabelRect } | null;
+
+const ROUTE_LABEL_MAX_OWN_DISTANCE = 26;
+const ROUTE_LABEL_EDGE_MARGIN = 16;
 
 const labelRectsOverlap = (first: LabelRect, second: LabelRect): boolean =>
   first.x < second.x + second.width &&
@@ -1932,7 +1970,7 @@ const labelRectsOverlap = (first: LabelRect, second: LabelRect): boolean =>
   first.y + first.height > second.y;
 
 const labelRectFor = (text: string, baselineX: number, baselineY: number): LabelRect => {
-  const width = approxTextWidth(text, 12) + 4;
+  const width = labelTextWidth(text);
   return { x: baselineX - width / 2, y: baselineY - 12, width, height: 16 };
 };
 
@@ -1966,9 +2004,10 @@ const placeFlowchartLabel = (
   viewHeight: number,
   forbidden: LabelRect[],
   placed: LabelRect[],
-  allSegments: Array<[RoutePoint, RoutePoint]>,
+  allSegments: OwnedSegment[],
+  owner: number,
   context: RouteContext,
-): { x: number; y: number; rect: LabelRect } | null => {
+): LabelPlacement => {
   const points =
     geometry.kind === "straight"
       ? [
@@ -1984,7 +2023,7 @@ const placeFlowchartLabel = (
     order += 1;
   };
   const centerOffsets = [12, 16, 20, 24, 30, 36, 44, 52, 60, 68, 76, 84, 92, 100];
-  const labelWidth = approxTextWidth(text, 12) + 4;
+  const labelWidth = labelTextWidth(text);
   for (let index = 0; index + 1 < points.length; index += 1) {
     const first = points[index]!;
     const second = points[index + 1]!;
@@ -2030,10 +2069,12 @@ const placeFlowchartLabel = (
       y1: rect.y - 2,
       y2: rect.y + rect.height + 2,
     };
-    return allSegments.some(([start, end]) => segmentHitsBox(start.x, start.y, end.x, end.y, padded));
+    return allSegments.some((segment) =>
+      segmentHitsBox(segment.start.x, segment.start.y, segment.end.x, segment.end.y, padded),
+    );
   };
   for (const candidate of candidates) {
-    if (!chargeRouteWork(context, 1 + forbidden.length + placed.length + allSegments.length)) return null;
+    if (!chargeRouteWork(context, 1 + forbidden.length + placed.length + allSegments.length * 3)) return null;
     const rect = labelRectFor(text, candidate.baselineX, candidate.baselineY);
     if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > viewWidth || rect.y + rect.height > viewHeight) {
       continue;
@@ -2041,6 +2082,15 @@ const placeFlowchartLabel = (
     if (forbidden.some((box) => labelRectsOverlap(rect, box))) continue;
     if (placed.some((box) => labelRectsOverlap(rect, box))) continue;
     if (segmentHitsLabel(rect)) continue;
+    let ownDistance = Number.POSITIVE_INFINITY;
+    let otherDistance = Number.POSITIVE_INFINITY;
+    for (const segment of allSegments) {
+      const distance = segmentToRectDistance(segment.start, segment.end, rect);
+      if (segment.owner === owner) ownDistance = Math.min(ownDistance, distance);
+      else otherDistance = Math.min(otherDistance, distance);
+    }
+    if (ownDistance > ROUTE_LABEL_MAX_OWN_DISTANCE) continue;
+    if (otherDistance <= ownDistance + ROUTE_LABEL_EDGE_MARGIN) continue;
     placed.push(rect);
     return { x: candidate.baselineX, y: candidate.baselineY, rect };
   }
@@ -2108,12 +2158,24 @@ const renderFlowchartSvg = (
       height: 26,
     });
   }
-  type PendingLabel = { key: string; text: string; geometry: StraightRoute | RoutedRoute };
+  const nodeLabelCounts = new Map<string, number>();
+  for (const node of model.nodes) {
+    nodeLabelCounts.set(node.label, (nodeLabelCounts.get(node.label) ?? 0) + 1);
+  }
+  const displayedNodeName = (node: FlowNode): string =>
+    (nodeLabelCounts.get(node.label) ?? 0) > 1 ? `${node.label} (${node.id})` : node.label;
+  type PendingLabel = {
+    key: string;
+    text: string;
+    endpoint: string;
+    ownerIndex: number;
+    geometry: StraightRoute | RoutedRoute;
+  };
   const edgeGraphicsParts: string[] = [];
   const pendingLabels: PendingLabel[] = [];
-  const allEdgeSegments: Array<[RoutePoint, RoutePoint]> = [];
+  const allEdgeSegments: OwnedSegment[] = [];
   let labelSequence = 0;
-  for (const edge of model.edges) {
+  for (const [edgeIndex, edge] of model.edges.entries()) {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
     if (from === undefined || to === undefined) continue;
@@ -2139,12 +2201,14 @@ const renderFlowchartSvg = (
         `<g class="doc-mermaid-edge" ${metadata}><path d="${loop}" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></path>${arrow}</g>`,
       );
       for (let index = 0; index + 1 < loopPoints.length; index += 1) {
-        allEdgeSegments.push([loopPoints[index]!, loopPoints[index + 1]!]);
+        allEdgeSegments.push({ owner: edgeIndex, start: loopPoints[index]!, end: loopPoints[index + 1]! });
       }
       if (labelKey !== null && edge.label !== null) {
         pendingLabels.push({
           key: labelKey,
           text: edge.label,
+          endpoint: `${displayedNodeName(from)} ${edge.directed ? "→" : "—"} ${displayedNodeName(to)}:`,
+          ownerIndex: edgeIndex,
           geometry: { kind: "routed", points: loopPoints, tipX: loopEnd.x, tipY: loopEnd.y, base: "" },
         });
       }
@@ -2160,24 +2224,35 @@ const renderFlowchartSvg = (
       : "";
     edgeGraphicsParts.push(`<g class="doc-mermaid-edge" ${metadata}>${line}${arrow}</g>`);
     if (geometry.kind === "straight") {
-      allEdgeSegments.push([
-        { x: geometry.x1, y: geometry.y1 },
-        { x: geometry.tipX, y: geometry.tipY },
-      ]);
+      allEdgeSegments.push({
+        owner: edgeIndex,
+        start: { x: geometry.x1, y: geometry.y1 },
+        end: { x: geometry.tipX, y: geometry.tipY },
+      });
     } else {
       for (let index = 0; index + 1 < geometry.points.length; index += 1) {
-        allEdgeSegments.push([geometry.points[index]!, geometry.points[index + 1]!]);
+        allEdgeSegments.push({
+          owner: edgeIndex,
+          start: geometry.points[index]!,
+          end: geometry.points[index + 1]!,
+        });
       }
       const last = geometry.points[geometry.points.length - 1];
       if (
         last !== undefined &&
         (Math.abs(last.x - geometry.tipX) > ROUTE_EPSILON || Math.abs(last.y - geometry.tipY) > ROUTE_EPSILON)
       ) {
-        allEdgeSegments.push([last, { x: geometry.tipX, y: geometry.tipY }]);
+        allEdgeSegments.push({ owner: edgeIndex, start: last, end: { x: geometry.tipX, y: geometry.tipY } });
       }
     }
     if (labelKey !== null && edge.label !== null) {
-      pendingLabels.push({ key: labelKey, text: edge.label, geometry });
+      pendingLabels.push({
+        key: labelKey,
+        text: edge.label,
+        endpoint: `${displayedNodeName(from)} ${edge.directed ? "→" : "—"} ${displayedNodeName(to)}:`,
+        ownerIndex: edgeIndex,
+        geometry,
+      });
     }
   }
   const nodeParts = model.nodes.map(
@@ -2186,7 +2261,7 @@ const renderFlowchartSvg = (
   );
   const placedLabelRects: LabelRect[] = [];
   const labelParts: string[] = [];
-  const legendEntries: Array<{ key: string; text: string }> = [];
+  const legendEntries: Array<{ key: string; text: string; endpoint: string }> = [];
   for (const pending of pendingLabels) {
     const placement = placeFlowchartLabel(
       pending.geometry,
@@ -2196,12 +2271,13 @@ const renderFlowchartSvg = (
       forbiddenLabelRects,
       placedLabelRects,
       allEdgeSegments,
+      pending.ownerIndex,
       routeContext,
     );
     if (placement !== null) {
       labelParts.push(edgeLabelSvg(pending.key, pending.text, placement.x, placement.y, placement.rect));
     } else {
-      legendEntries.push({ key: pending.key, text: pending.text });
+      legendEntries.push({ key: pending.key, text: pending.text, endpoint: pending.endpoint });
     }
   }
   let finalWidth = width;
@@ -2212,8 +2288,9 @@ const renderFlowchartSvg = (
     const legendRowHeight = 22;
     const legendHeaderHeight = 22;
     const keyWidth = Math.max(...legendEntries.map((entry) => approxTextWidth(entry.key, 12)));
-    const labelWidth = Math.max(...legendEntries.map((entry) => approxTextWidth(entry.text, 12) + 4));
-    const legendContentWidth = keyWidth + 16 + labelWidth;
+    const endpointWidth = Math.max(...legendEntries.map((entry) => approxTextWidth(entry.endpoint, 12) + 6));
+    const labelWidth = Math.max(...legendEntries.map((entry) => labelTextWidth(entry.text)));
+    const legendContentWidth = keyWidth + 12 + endpointWidth + 8 + labelWidth;
     const legendWidth = Math.max(
       legendContentWidth + legendPadding * 2,
       approxTextWidth("Edge labels", 12) + legendPadding * 2,
@@ -2231,10 +2308,11 @@ const renderFlowchartSvg = (
       const rowTop = legendY + legendPadding + legendHeaderHeight + index * legendRowHeight;
       const baselineY = rowTop + 15;
       const keyX = legendX + legendPadding;
-      const labelCenterX = legendX + legendPadding + keyWidth + 16 + labelWidth / 2;
+      const endpointX = keyX + keyWidth + 12;
+      const labelCenterX = endpointX + endpointWidth + 8 + labelWidth / 2;
       const labelRect = labelRectFor(entry.text, labelCenterX, baselineY);
       legendParts.push(
-        `<g class="doc-mermaid-legend-item" data-label-key="${escapeXml(entry.key)}"><text class="doc-mermaid-legend-key" x="${keyX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(entry.key)}</text>${edgeLabelSvg(entry.key, entry.text, labelCenterX, baselineY, labelRect, true)}</g>`,
+        `<g class="doc-mermaid-legend-item" data-label-key="${escapeXml(entry.key)}"> <text class="doc-mermaid-legend-key" x="${keyX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(entry.key)}</text> <text class="doc-mermaid-legend-endpoint" x="${endpointX.toFixed(1)}" y="${baselineY.toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(entry.endpoint)}</text> ${edgeLabelSvg(entry.key, entry.text, labelCenterX, baselineY, labelRect, true)}</g>`,
       );
     });
     legendLayer = `<g class="doc-mermaid-legend" data-legend-count="${legendEntries.length}">${legendParts.join("")}</g>`;

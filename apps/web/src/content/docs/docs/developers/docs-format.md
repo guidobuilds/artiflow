@@ -43,12 +43,19 @@ shared obstacle index and a deterministic per-diagram work budget; when that bud
 remaining colliding edges gracefully fall back to straight segments. Edge lines are routed first and
 edge labels are painted last with opaque backings; label placement searches collision-free positions
 inside the reserved viewBox, clear of the title, node boxes, group labels, other labels and every edge
-line including self-loops, within the same total work budget. LR and RL layer gaps widen for label
-width and side padding reserves space for vertical-edge labels. When no collision-free position fits,
-the label is kept readable in a keyed legend that preserves its edge identity and the viewBox grows
-to include the bounded legend, so every source edge label, including duplicates, stays visible. The
-viewBox reserves bounds for the title, group labels, loops, long edge labels, routed paths and the
-legend so rendered bounds stay inside.
+line including self-loops, within the same total work budget. An inline placement must also sit close
+to its own edge and clearly nearer its own edge than every other edge (placements inside the two-to-ten pixel
+ambiguity margin or farther from their own edge are rejected); LR and RL layer gaps widen for label
+width and side padding reserves space for vertical-edge labels. When no valid inline position fits,
+or coincident/opposite edges make ownership ambiguous, the label is kept readable in a bounded keyed
+legend that grows the reserved viewBox. Each legend row shows its key, visible endpoints built from
+the displayed node names (duplicate displayed names append visible node ids), a directed arrow separator or an
+undirected dash separator as appropriate, and the full label; rows are sized for full endpoint and
+label content and all names stay escaped. Every source edge label, including duplicates, remains
+visible. The viewBox reserves bounds for the title, group labels, loops, long edge labels, routed
+paths and the legend so rendered bounds stay inside. The dashboard preview keeps Mermaid SVGs at
+native width inside its horizontal scroll area so wide LR/RL diagrams do not shrink labels at 100%,
+and the page zoom control can magnify them further.
 Sequence diagrams support participants, actors, messages and notes, with the documented block depth.
 
 A leading YAML frontmatter block is read as top-level bounded plain data, never executed or

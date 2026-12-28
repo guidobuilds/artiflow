@@ -182,6 +182,33 @@ const labeledIssueSampleSource = (direction: string): string =>
     "read -->|e19| memoryCache[Memory Cache]",
   ].join("\n");
 
+const LARGE_LABEL_COUNTS = [2, 5, 5, 5, 2, 3, 3, 2, 5, 3, 5, 5, 2, 5, 2, 5, 5, 5, 5, 3, 5, 3, 4, 1, 1, 3, 5, 5, 3];
+
+const labeledLargeSource = (): string => {
+  const nodeCount = 200;
+  const edgeCount = 400;
+  return [
+    "---",
+    "title: Large Labelled",
+    "---",
+    "graph TB",
+    ...Array.from(
+      { length: nodeCount },
+      (_, index) =>
+        `n${index}[${Array.from({ length: LARGE_LABEL_COUNTS[index % LARGE_LABEL_COUNTS.length] ?? 1 }, () => "word").join(" ")}]`,
+    ),
+    ...Array.from({ length: edgeCount }, (_, index) => {
+      const from = (index * 11) % nodeCount;
+      const next = (from + 1 + ((index * 7) % 18)) % nodeCount;
+      return `n${from} -->|r${index + 1}| n${next === from ? (next + 1) % nodeCount : next}`;
+    }),
+  ].join("\n");
+};
+
+type MermaidLegendRow = { key: string; label: string; endpoint: string; visibleText: string };
+type MermaidEdgeInfo = { key: string; from: string; to: string; directed: boolean; label: string };
+type MermaidNodeInfo = { id: string; label: string };
+
 type MermaidLabelMetrics = {
   texts: string[];
   labelCount: number;
@@ -196,13 +223,23 @@ type MermaidLabelMetrics = {
   legendKeyOverlaps: number;
   legendIdentityMismatch: boolean;
   legendInside: boolean;
+  legendRows: MermaidLegendRow[];
+  edgeInfo: MermaidEdgeInfo[];
+  nodeLabels: MermaidNodeInfo[];
+  inlineCount: number;
+  inlineMaxOwnDistance: number;
+  inlineNotClearlyNearest: number;
+  minLabelScreenHeight: number;
 };
 
 const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabelMetrics | null> =>
   page.evaluate((svgSelector) => {
     type Box = { x: number; y: number; width: number; height: number };
+    type Point = { x: number; y: number };
+    type Segment = { ownerKey: string; start: Point; end: Point };
     type Measured = {
       getBBox(): { x: number; y: number; width: number; height: number };
+      getBoundingClientRect?: () => { height: number };
       getAttribute(name: string): string | null;
       querySelector(selector: string): Measured | null;
       querySelectorAll(selector: string): ArrayLike<Measured>;
@@ -239,33 +276,93 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
       if (!clip(startY, dy, rectangle.y, rectangle.y + rectangle.height)) return false;
       return low < high;
     };
+    const pointToRectDistance = (point: Point, rectangle: Box): number => {
+      const dx = Math.max(rectangle.x - point.x, 0, point.x - (rectangle.x + rectangle.width));
+      const dy = Math.max(rectangle.y - point.y, 0, point.y - (rectangle.y + rectangle.height));
+      return Math.hypot(dx, dy);
+    };
+    const pointToSegmentDistance = (point: Point, start: Point, end: Point): number => {
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const lengthSquared = dx * dx + dy * dy;
+      if (lengthSquared < 1e-9) return Math.hypot(point.x - start.x, point.y - start.y);
+      const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+      return Math.hypot(point.x - (start.x + ratio * dx), point.y - (start.y + ratio * dy));
+    };
+    const segmentToRectDistance = (start: Point, end: Point, rectangle: Box): number => {
+      if (segmentHits(start.x, start.y, end.x, end.y, rectangle)) return 0;
+      const corners: Point[] = [
+        { x: rectangle.x, y: rectangle.y },
+        { x: rectangle.x + rectangle.width, y: rectangle.y },
+        { x: rectangle.x, y: rectangle.y + rectangle.height },
+        { x: rectangle.x + rectangle.width, y: rectangle.y + rectangle.height },
+      ];
+      let best = Math.min(pointToRectDistance(start, rectangle), pointToRectDistance(end, rectangle));
+      for (const corner of corners) best = Math.min(best, pointToSegmentDistance(corner, start, end));
+      return best;
+    };
     const labelElements = Array.from(svg.querySelectorAll(".doc-mermaid-edge-label"));
     const labelBoxes = labelElements.map(box);
-    const nodeBoxes = Array.from(svg.querySelectorAll(".doc-mermaid-node")).map(box);
+    const labelInfo = labelElements.map((label, index) => ({
+      key: label.getAttribute("data-label-key") ?? "",
+      legend: label.getAttribute("data-legend") === "true",
+      box: labelBoxes[index]!,
+      screenHeight: label.getBoundingClientRect?.().height ?? 0,
+    }));
+    const nodeElements = Array.from(svg.querySelectorAll(".doc-mermaid-node"));
+    const nodeBoxes = nodeElements.map(box);
+    const nodeLabels: MermaidNodeInfo[] = nodeElements.map((node) => ({
+      id: node.getAttribute("data-node-id") ?? "",
+      label: node.getAttribute("data-label") ?? "",
+    }));
     const titleElement = svg.querySelector(".doc-mermaid-title");
     const titleBox = titleElement ? box(titleElement) : null;
-    const segments: Array<[{ x: number; y: number }, { x: number; y: number }]> = [];
-    for (const edge of Array.from(svg.querySelectorAll(".doc-mermaid-edge"))) {
+    const segments: Segment[] = [];
+    const edgeInfo: MermaidEdgeInfo[] = [];
+    const edgeElements = Array.from(svg.querySelectorAll(".doc-mermaid-edge"));
+    for (let edgeIndex = 0; edgeIndex < edgeElements.length; edgeIndex += 1) {
+      const edge = edgeElements[edgeIndex]!;
+      const key = edge.getAttribute("data-label-key") ?? "";
+      const ownerKey = key === "" ? `__edge_${edgeIndex}` : key;
+      edgeInfo.push({
+        key,
+        from: edge.getAttribute("data-from") ?? "",
+        to: edge.getAttribute("data-to") ?? "",
+        directed: edge.getAttribute("data-directed") === "true",
+        label: edge.getAttribute("data-label") ?? "",
+      });
+      const pushSegment = (start: Point, end: Point): void => {
+        segments.push({ ownerKey, start, end });
+      };
       const line = edge.querySelector("line");
       if (line) {
-        segments.push([
+        pushSegment(
           { x: Number(line.getAttribute("x1")), y: Number(line.getAttribute("y1")) },
           { x: Number(line.getAttribute("x2")), y: Number(line.getAttribute("y2")) },
-        ]);
+        );
         continue;
       }
       const path = edge.querySelector("path");
-      if (path && typeof path.getTotalLength === "function" && typeof path.getPointAtLength === "function") {
+      if (!path) continue;
+      const data = path.getAttribute("d") ?? "";
+      if (!data.includes("C")) {
+        const points = [...data.matchAll(/([ML])\s*(-?[0-9.]+)\s+(-?[0-9.]+)/g)].map((match) => ({
+          x: Number(match[2]),
+          y: Number(match[3]),
+        }));
+        for (let index = 0; index + 1 < points.length; index += 1) {
+          pushSegment(points[index]!, points[index + 1]!);
+        }
+        continue;
+      }
+      if (typeof path.getTotalLength === "function" && typeof path.getPointAtLength === "function") {
         const total = path.getTotalLength();
         if (total <= 0) continue;
         const steps = Math.max(1, Math.ceil(total / 6));
         let previous = path.getPointAtLength(0);
         for (let step = 1; step <= steps; step += 1) {
           const current = path.getPointAtLength((total * step) / steps);
-          segments.push([
-            { x: previous.x, y: previous.y },
-            { x: current.x, y: current.y },
-          ]);
+          pushSegment({ x: previous.x, y: previous.y }, { x: current.x, y: current.y });
           previous = current;
         }
       }
@@ -274,20 +371,38 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
     let titleOverlaps = 0;
     let labelOverlaps = 0;
     let lineIntersections = 0;
+    let inlineCount = 0;
+    let inlineMaxOwnDistance = 0;
+    let inlineNotClearlyNearest = 0;
     const inside = (rectangle: Box): boolean =>
       rectangle.x >= (viewBox[0] ?? 0) &&
       rectangle.y >= (viewBox[1] ?? 0) &&
       rectangle.x + rectangle.width <= (viewBox[0] ?? 0) + (viewBox[2] ?? 0) &&
       rectangle.y + rectangle.height <= (viewBox[1] ?? 0) + (viewBox[3] ?? 0);
-    for (let index = 0; index < labelBoxes.length; index += 1) {
-      const labelBox = labelBoxes[index]!;
+    for (let index = 0; index < labelInfo.length; index += 1) {
+      const info = labelInfo[index]!;
+      const labelBox = info.box;
       for (const nodeBox of nodeBoxes) if (overlaps(labelBox, nodeBox)) nodeOverlaps += 1;
       if (titleBox !== null && overlaps(labelBox, titleBox)) titleOverlaps += 1;
-      for (let other = index + 1; other < labelBoxes.length; other += 1) {
-        if (overlaps(labelBox, labelBoxes[other]!)) labelOverlaps += 1;
+      for (let other = index + 1; other < labelInfo.length; other += 1) {
+        if (overlaps(labelBox, labelInfo[other]!.box)) labelOverlaps += 1;
       }
-      for (const [start, end] of segments) {
-        if (segmentHits(start.x, start.y, end.x, end.y, labelBox)) lineIntersections += 1;
+      for (const segment of segments) {
+        if (segmentHits(segment.start.x, segment.start.y, segment.end.x, segment.end.y, labelBox)) {
+          lineIntersections += 1;
+        }
+      }
+      if (!info.legend) {
+        inlineCount += 1;
+        let ownDistance = Number.POSITIVE_INFINITY;
+        let otherDistance = Number.POSITIVE_INFINITY;
+        for (const segment of segments) {
+          const distance = segmentToRectDistance(segment.start, segment.end, labelBox);
+          if (segment.ownerKey === info.key) ownDistance = Math.min(ownDistance, distance);
+          else otherDistance = Math.min(otherDistance, distance);
+        }
+        if (Number.isFinite(ownDistance)) inlineMaxOwnDistance = Math.max(inlineMaxOwnDistance, ownDistance);
+        if (info.key === "" || ownDistance > 26 || !(otherDistance > ownDistance + 16)) inlineNotClearlyNearest += 1;
       }
     }
     const backingElements = Array.from(svg.querySelectorAll(".doc-mermaid-edge-label-bg"));
@@ -299,22 +414,28 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
     let outside = 0;
     for (const element of Array.from(
       svg.querySelectorAll(
-        ".doc-mermaid-title, .doc-mermaid-group, .doc-mermaid-node, .doc-mermaid-edge, .doc-mermaid-edge-label, .doc-mermaid-edge-label-bg, .doc-mermaid-legend-panel, .doc-mermaid-legend-item, .doc-mermaid-legend-key",
+        ".doc-mermaid-title, .doc-mermaid-group, .doc-mermaid-node, .doc-mermaid-edge, .doc-mermaid-edge-label, .doc-mermaid-edge-label-bg, .doc-mermaid-legend-panel, .doc-mermaid-legend-item, .doc-mermaid-legend-key, .doc-mermaid-legend-endpoint",
       ),
     )) {
       if (!inside(box(element))) outside += 1;
     }
     const legendItems = Array.from(svg.querySelectorAll(".doc-mermaid-legend-item"));
-    const edgeKeys = Array.from(svg.querySelectorAll(".doc-mermaid-edge"))
-      .map((edge) => ({ key: edge.getAttribute("data-label-key") ?? "", label: edge.getAttribute("data-label") ?? "" }))
-      .filter((entry) => entry.key !== "");
-    const edgeLabelsByKey = new Map(edgeKeys.map((entry) => [entry.key, entry.label]));
+    const edgeLabelsByKey = new Map(
+      edgeInfo.filter((entry) => entry.key !== "").map((entry) => [entry.key, entry.label]),
+    );
     let legendIdentityMismatch = false;
-    for (const item of legendItems) {
+    const legendRows: MermaidLegendRow[] = legendItems.map((item) => {
       const key = item.getAttribute("data-label-key") ?? "";
       const labelText = item.querySelector(".doc-mermaid-edge-label")?.textContent ?? "";
+      const endpointText = item.querySelector(".doc-mermaid-legend-endpoint")?.textContent ?? "";
       if (!edgeLabelsByKey.has(key) || edgeLabelsByKey.get(key) !== labelText) legendIdentityMismatch = true;
-    }
+      return {
+        key,
+        label: labelText,
+        endpoint: endpointText,
+        visibleText: (item.textContent ?? "").replace(/\s+/g, " ").trim(),
+      };
+    });
     const legendPanel = svg.querySelector(".doc-mermaid-legend-panel");
     let legendInside = true;
     if (legendPanel !== null) {
@@ -332,16 +453,21 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
         }
       }
     }
-    const legendKeyBoxes = Array.from(svg.querySelectorAll(".doc-mermaid-legend-key")).map(box);
+    const legendTextElements = Array.from(
+      svg.querySelectorAll(
+        ".doc-mermaid-legend-key, .doc-mermaid-legend-endpoint, .doc-mermaid-legend-item .doc-mermaid-edge-label",
+      ),
+    );
+    const legendTextBoxes = legendTextElements.map(box);
     let legendKeyOverlaps = 0;
-    for (let first = 0; first < legendKeyBoxes.length; first += 1) {
-      for (let second = first + 1; second < legendKeyBoxes.length; second += 1) {
-        if (overlaps(legendKeyBoxes[first]!, legendKeyBoxes[second]!)) legendKeyOverlaps += 1;
-      }
-      for (const labelBox of labelBoxes) {
-        if (overlaps(legendKeyBoxes[first]!, labelBox)) legendKeyOverlaps += 1;
+    for (let first = 0; first < legendTextBoxes.length; first += 1) {
+      for (let second = first + 1; second < legendTextBoxes.length; second += 1) {
+        if (overlaps(legendTextBoxes[first]!, legendTextBoxes[second]!)) legendKeyOverlaps += 1;
       }
     }
+    const screenHeights = labelElements
+      .map((label) => label.getBoundingClientRect?.().height ?? 0)
+      .filter((height) => height > 0);
     return {
       texts: labelElements.map((label) => label.textContent ?? ""),
       labelCount: labelElements.length,
@@ -356,8 +482,68 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
       legendKeyOverlaps,
       legendIdentityMismatch,
       legendInside,
+      legendRows,
+      edgeInfo,
+      nodeLabels,
+      inlineCount,
+      inlineMaxOwnDistance,
+      inlineNotClearlyNearest,
+      minLabelScreenHeight: screenHeights.length > 0 ? Math.min(...screenHeights) : 0,
     };
   }, selector);
+
+const assertMermaidLabelMetrics = (
+  metrics: MermaidLabelMetrics | null,
+  source: string,
+  name: string,
+  options: { requireLegend?: boolean; minScreenHeight?: number } = {},
+): void => {
+  assert.ok(metrics !== null, `${name} metrics are measurable`);
+  if (metrics === null) return;
+  const expectedLabels = sourceEdgeLabelsOf(source).sort();
+  assert.deepEqual(metrics.texts.slice().sort(), expectedLabels, `${name} label multiset matches source`);
+  assert.equal(metrics.labelCount, expectedLabels.length, `${name} keeps every label`);
+  assert.ok(metrics.backingCount >= metrics.labelCount, `${name} labels have opaque backing`);
+  assert.equal(metrics.backingOpaque, true, `${name} backing is opaque`);
+  assert.equal(metrics.nodeOverlaps, 0, `${name} labels avoid nodes`);
+  assert.equal(metrics.titleOverlaps, 0, `${name} labels avoid title`);
+  assert.equal(metrics.labelOverlaps, 0, `${name} labels avoid each other`);
+  assert.equal(metrics.lineIntersections, 0, `${name} edge lines do not strike labels`);
+  assert.equal(metrics.outside, 0, `${name} elements stay inside viewBox`);
+  assert.equal(metrics.legendIdentityMismatch, false, `${name} legend keys preserve identity`);
+  assert.equal(metrics.legendInside, true, `${name} legend fits reserved viewBox`);
+  assert.equal(metrics.legendKeyOverlaps, 0, `${name} legend text is readable`);
+  assert.equal(metrics.inlineNotClearlyNearest, 0, `${name} inline labels are clearly nearest own edge`);
+  assert.ok(metrics.inlineMaxOwnDistance <= 26, `${name} inline labels do not drift too far`);
+  assert.ok(metrics.legendItemCount <= expectedLabels.length, `${name} legend entries stay bounded`);
+  const labelCounts = new Map<string, number>();
+  for (const node of metrics.nodeLabels) labelCounts.set(node.label, (labelCounts.get(node.label) ?? 0) + 1);
+  const displayName = (id: string): string => {
+    const node = metrics.nodeLabels.find((entry) => entry.id === id);
+    assert.ok(node !== undefined, `${name} node ${id} exists for endpoint display`);
+    return (labelCounts.get(node.label) ?? 0) > 1 ? `${node.label} (${node.id})` : node.label;
+  };
+  const edgeByKey = new Map(metrics.edgeInfo.filter((entry) => entry.key !== "").map((entry) => [entry.key, entry]));
+  for (const row of metrics.legendRows) {
+    const edge = edgeByKey.get(row.key);
+    assert.ok(edge !== undefined, `${name} legend row ${row.key} maps to an edge`);
+    const endpoint = `${displayName(edge.from)} ${edge.directed ? "→" : "—"} ${displayName(edge.to)}:`;
+    assert.equal(row.endpoint, endpoint, `${name} legend row ${row.key} shows visible endpoints`);
+    assert.equal(row.label, edge.label, `${name} legend row ${row.key} shows the edge label`);
+    assert.ok(row.visibleText.includes(row.key), `${name} legend row ${row.key} shows its key visibly`);
+    assert.ok(row.visibleText.includes(endpoint), `${name} legend row ${row.key} shows endpoints visibly`);
+    assert.ok(row.visibleText.includes(edge.label), `${name} legend row ${row.key} shows its label visibly`);
+  }
+  if (options.requireLegend === true) {
+    assert.ok(metrics.legendItemCount > 0, `${name} uses keyed legend fallback`);
+  }
+  if (options.minScreenHeight !== undefined) {
+    assert.ok(
+      metrics.minLabelScreenHeight >= options.minScreenHeight,
+      `${name} labels remain readable at 100% screen size`,
+    );
+  }
+};
 
 const fixtureState = (): DocState =>
   okState({
@@ -1233,7 +1419,12 @@ test(
           assert.equal(metrics.lineIntersect, false, `${labelSource} label is not struck by its edge line`);
           assert.equal(metrics.labelInside, true, `${labelSource} label stays inside viewBox`);
         }
-        const browserLabelCases: Array<{ name: string; source: string; requireLegend?: boolean }> = [
+        const browserLabelCases: Array<{
+          name: string;
+          source: string;
+          requireLegend?: boolean;
+          minScreenHeight?: number;
+        }> = [
           {
             name: "titled last no",
             source: [
@@ -1295,9 +1486,53 @@ test(
             name: "repeated loops LR",
             source: "graph LR\nA -->|loop one| A\nA -->|loop two| A\nA -->|go| B",
           },
+          {
+            name: "opposite edges TB",
+            source: "graph TB\nL -->|invalid| E\nE -->|try again| L",
+            requireLegend: true,
+          },
+          {
+            name: "last no LR",
+            source: [
+              "---",
+              "title: Deploy Flow",
+              "---",
+              "graph LR",
+              "N1 -->|no| N3",
+              "N1 -->|on success| N2",
+              "N0 -->|sends event| N3",
+              "N0 -->|no| N2",
+            ].join("\n"),
+          },
+          {
+            name: "fanout four TB",
+            source: ["graph TB", "U -->|u-to-a| A", "U -->|u-to-b| B", "U -->|u-to-c| C", "U -->|u-to-d| D"].join("\n"),
+          },
+          {
+            name: "fanout four LR",
+            source: ["graph LR", "U -->|u-to-a| A", "U -->|u-to-b| B", "U -->|u-to-c| C", "U -->|u-to-d| D"].join("\n"),
+          },
+          {
+            name: "repeated names legend",
+            source: ["graph TB", ...Array.from({ length: 4 }, (_, index) => `A[Node] -->|t${index + 1}| B[Node]`)].join(
+              "\n",
+            ),
+            requireLegend: true,
+          },
+          {
+            name: "undirected parallel legend",
+            source: ["graph TB", ...Array.from({ length: 12 }, (_, index) => `A -.-|r${index + 1}| B`)].join("\n"),
+            requireLegend: true,
+          },
+          {
+            name: "large labelled 200/400",
+            source: labeledLargeSource(),
+            requireLegend: true,
+          },
           ...["TB", "BT", "LR", "RL"].map((direction) => ({
             name: `all 19 labels ${direction}`,
             source: labeledIssueSampleSource(direction),
+            ...(direction === "LR" || direction === "RL" ? { minScreenHeight: 9 } : {}),
           })),
         ];
         for (const browserCase of browserLabelCases) {
@@ -1312,34 +1547,7 @@ test(
           const caseSvg = mermaidBlock.locator("svg[role='img']");
           await caseSvg.waitFor({ state: "visible", timeout: 5_000 });
           const labelMetrics = await measureMermaidLabels(page, `[data-node-id="${ids.mermaid}"] svg[role='img']`);
-          assert.ok(labelMetrics !== null, `${browserCase.name} metrics are measurable`);
-          const expectedLabels = sourceEdgeLabelsOf(browserCase.source).sort();
-          assert.deepEqual(
-            labelMetrics.texts.sort(),
-            expectedLabels,
-            `${browserCase.name} label multiset matches source`,
-          );
-          assert.equal(labelMetrics.labelCount, expectedLabels.length);
-          assert.ok(
-            labelMetrics.backingCount >= labelMetrics.labelCount,
-            `${browserCase.name} labels have opaque backing`,
-          );
-          assert.equal(labelMetrics.backingOpaque, true, `${browserCase.name} backing is opaque`);
-          assert.equal(labelMetrics.nodeOverlaps, 0, `${browserCase.name} labels avoid nodes`);
-          assert.equal(labelMetrics.titleOverlaps, 0, `${browserCase.name} labels avoid title`);
-          assert.equal(labelMetrics.labelOverlaps, 0, `${browserCase.name} labels avoid each other`);
-          assert.equal(labelMetrics.lineIntersections, 0, `${browserCase.name} edge lines do not strike labels`);
-          assert.equal(labelMetrics.outside, 0, `${browserCase.name} elements stay inside viewBox`);
-          assert.equal(labelMetrics.legendIdentityMismatch, false, `${browserCase.name} legend keys preserve identity`);
-          assert.equal(labelMetrics.legendInside, true, `${browserCase.name} legend fits reserved viewBox`);
-          assert.equal(labelMetrics.legendKeyOverlaps, 0, `${browserCase.name} legend keys are readable`);
-          assert.ok(
-            labelMetrics.legendItemCount <= expectedLabels.length,
-            `${browserCase.name} legend entries stay bounded`,
-          );
-          if (browserCase.requireLegend === true) {
-            assert.ok(labelMetrics.legendItemCount > 0, `${browserCase.name} uses keyed legend fallback`);
-          }
+          assertMermaidLabelMetrics(labelMetrics, browserCase.source, browserCase.name, browserCase);
         }
         await sourceButton.click();
         await mermaidSource.fill(REPORTED_MERMAID_SOURCE);
