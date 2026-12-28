@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 import { resolveChromiumTarget } from "../apps/api/src/adapters/print/chromium.ts";
 import { createHtmlPdfPrinter } from "../apps/api/src/adapters/print/html-pdf.ts";
 
+import { renderDocSpecializedBlock } from "@artiflow/domain/doc-specialized";
 import {
   DOC_READING_CSS,
   DOC_READING_TOKENS,
@@ -731,3 +732,49 @@ test(
     assert.ok(result.pdf.length > 1_000);
   },
 );
+
+test("rendered Doc preview keeps Mermaid errors free of source and unsafe markup", () => {
+  const source = "---\ntitle: <script>alert(1)</script>\n---\ngraph TB\nA -->";
+  const failing = {
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        { type: "heading", attrs: { nodeId: id(90), level: 1 }, content: [{ type: "text", text: "Mermaid" }] },
+        { type: "mermaidBlock", attrs: { nodeId: id(91), source } },
+      ],
+    },
+  };
+  const options = {
+    renderSpecializedBlock: (block: { kind: string; source?: string; text?: string; language?: string | null }) => {
+      const rendered =
+        block.kind === "mermaidBlock"
+          ? renderDocSpecializedBlock({
+              kind: "mermaidBlock",
+              nodeId: id(91),
+              source: block.source ?? "",
+            })
+          : null;
+      return rendered === null ? null : rendered.ok ? rendered.html : rendered.fallbackHtml;
+    },
+  };
+  const rendered = renderDocReading(failing, options);
+  assert.equal(rendered.ok, true);
+  if (!rendered.ok) return;
+  assert.ok(rendered.value.html.includes('data-specialized-state="error"'));
+  assert.match(rendered.value.html, /This diagram has an error on line 5, column [0-9]+\./);
+  assert.equal(rendered.value.html.includes("graph TB"), false, "preview never renders the source block on error");
+  assert.equal(rendered.value.html.includes("&lt;script&gt;"), false, "preview never echoes unsafe title source");
+  assert.equal(rendered.value.html.includes("<pre"), false);
+  assert.equal(/<script\b/i.test(rendered.value.html), false);
+  const model = buildDocReadingModel(failing);
+  assert.equal(model.ok, true);
+  if (model.ok) {
+    const print = renderDocReadingHtml(model.value, { mode: "print", ...options });
+    assert.match(print, /This diagram has an error on line 5, column [0-9]+\./);
+    assert.equal(print.includes("<pre"), false);
+    assert.equal(/<script\b/i.test(print), false);
+  }
+});

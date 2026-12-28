@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
+import { DOC_TOAST_KEYS, type DocNotify } from "./doc-feedback.ts";
+
 import { queryKeys } from "@/query/keys.ts";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 
@@ -457,7 +459,7 @@ export type DocSuggestionsProps = {
   locked: boolean;
   currentUserId: string | null;
   documentSeq?: number;
-  onNotice?: (message: string) => void;
+  onNotice?: DocNotify;
   hideControl?: boolean;
   onEntriesChange?: (entries: readonly DocSuggestionEntry[]) => void;
 };
@@ -566,7 +568,10 @@ export const DocSuggestions = forwardRef<DocSuggestionsHandle, DocSuggestionsPro
       return;
     }
     refresh();
-    onNotice?.(result.value.replayed ? `${successMessage} (replayed without applying twice)` : successMessage);
+    onNotice?.(result.value.replayed ? `${successMessage} (replayed without applying twice)` : successMessage, {
+      tone: "success",
+      key: DOC_TOAST_KEYS.suggestion,
+    });
   };
 
   const decideOne = (entry: DocSuggestionEntry, verdict: DocSuggestionVerdict): void => {

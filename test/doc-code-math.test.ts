@@ -9,6 +9,7 @@ import {
   normalizeDocCodeLanguage,
   tokenizeDocCode,
 } from "@artiflow/domain/doc-code";
+import { docCodeLanguageChoices } from "../apps/dashboard/src/doc/doc-code-language.ts";
 import { DOC_MATH_MAX_BYTES, DOC_MATH_MAX_DEPTH, parseDocLatex, renderDocMath } from "@artiflow/domain/doc-math";
 import { DOC_MERMAID_MAX_EDGES, DOC_MERMAID_MAX_NODES, renderDocMermaid } from "@artiflow/domain/doc-mermaid";
 import {
@@ -146,6 +147,44 @@ test("code language normalization, detection and select options are deterministi
   assert.ok(DOC_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "typescript"));
   assert.ok(DOC_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "python"));
   assert.equal(new Set(DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.id)).size, DOC_CODE_LANGUAGE_OPTIONS.length);
+});
+
+test("code language picker keeps Auto, a stored value and the canonical languages in order", () => {
+  const canonicalIds = DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.id);
+  const canonicalLabels = DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.label);
+  const auto = docCodeLanguageChoices(null);
+  assert.deepEqual(auto[0], { value: "", label: "Auto" });
+  assert.deepEqual(
+    auto.slice(1).map((option) => option.value),
+    canonicalIds,
+  );
+  assert.deepEqual(
+    auto.slice(1).map((option) => option.label),
+    canonicalLabels,
+  );
+  assert.equal(docCodeLanguageChoices("").length, canonicalIds.length + 1);
+  const canonical = docCodeLanguageChoices("typescript");
+  assert.deepEqual(
+    canonical.map((option) => option.value),
+    ["", ...canonicalIds],
+  );
+  const alias = docCodeLanguageChoices("ts");
+  assert.deepEqual(alias[0], { value: "", label: "Auto" });
+  assert.deepEqual(alias[1], { value: "ts", label: "TypeScript (ts)" });
+  assert.deepEqual(
+    alias.slice(2).map((option) => option.value),
+    canonicalIds,
+  );
+  assert.deepEqual(
+    alias.slice(2).map((option) => option.label),
+    canonicalLabels,
+  );
+  const unknown = docCodeLanguageChoices("made-up-language");
+  assert.deepEqual(unknown[1], {
+    value: "made-up-language",
+    label: "made-up-language (made-up-language)",
+  });
+  assert.equal(unknown.length, canonicalIds.length + 2);
 });
 
 test("code rendering enforces size and line limits with typed errors", () => {
@@ -420,7 +459,11 @@ test("specialized results expose typed errors and safe fallbacks for untrusted c
     assert.equal(mermaid.error.kind, "mermaid");
     assert.equal(mermaid.error.reason, "syntax_error");
     assert.ok(mermaid.fallbackHtml.includes('data-specialized-state="error"'));
-    assert.ok(mermaid.fallbackHtml.includes("&lt;script&gt;"));
+    assert.match(mermaid.fallbackHtml, /This diagram has an error on line 1, column [0-9]+\./);
+    assert.equal(mermaid.fallbackHtml.includes("&lt;script&gt;"), false, "preview does not echo source");
+    assert.equal(mermaid.fallbackHtml.includes("graph TD"), false, "preview does not echo the source block");
+    assert.equal(mermaid.fallbackHtml.includes("Unexpected token"), false, "preview does not echo offending tokens");
+    assert.equal(mermaid.fallbackHtml.includes("<pre"), false, "preview has no source block");
     noDangerousMarkup(mermaid.fallbackHtml, "mermaid fallback");
   }
   const math = renderDocSpecializedBlock({
@@ -497,5 +540,49 @@ test("inline math source edits diff into a syncable set_attrs operation", () => 
       if ("nodeId" in operation.node) assert.equal(operation.node.nodeId, id(21));
       assert.equal(operation.attrs.source, "a_1 + b^2");
     }
+  }
+});
+
+test("mermaid frontmatter errors keep original line/column and preview never echoes source", () => {
+  const malformed = renderDocMermaid("---\ntitle: Broken\ngraph TD\nA-->B");
+  assert.equal(malformed.ok, false);
+  if (!malformed.ok) {
+    assert.equal(malformed.error.reason, "syntax_error");
+    assert.ok(malformed.error.line >= 3);
+    assert.ok(malformed.error.column >= 1);
+  }
+  const badTerm = renderDocMermaid("graph TD\nA --> %");
+  assert.equal(badTerm.ok, false);
+  if (!badTerm.ok) {
+    assert.equal(badTerm.error.reason, "syntax_error");
+    assert.equal(badTerm.error.line, 2);
+    assert.ok(badTerm.error.column >= 1);
+  }
+  const reportedPreview = renderDocSpecializedBlock({
+    kind: "mermaidBlock",
+    nodeId: id(15),
+    source: "---\ntitle: Bad <script>x</script>\n---\ngraph TB\nA -->",
+  });
+  assert.equal(reportedPreview.ok, false);
+  if (!reportedPreview.ok) {
+    assert.equal(reportedPreview.error.kind, "mermaid");
+    assert.equal(reportedPreview.error.line, 5);
+    assert.ok((reportedPreview.error.column ?? 0) >= 1);
+    assert.equal(reportedPreview.fallbackHtml.includes("Bad"), false);
+    assert.equal(reportedPreview.fallbackHtml.includes("<script"), false);
+    assert.equal(reportedPreview.fallbackHtml.includes("A -->"), false);
+    assert.ok(reportedPreview.fallbackHtml.includes('role="alert"'));
+    noDangerousMarkup(reportedPreview.fallbackHtml, "shared mermaid preview fallback");
+  }
+  const bounded = renderDocMermaid("graph TD\nA & B --> C & D\nE-->F", { maxEdges: 4 });
+  assert.equal(bounded.ok, false);
+  if (!bounded.ok) assert.equal(bounded.error.reason, "too_many_edges");
+  const dotted = renderDocMermaid("graph TD\nA -.-> B\nA -.- C\nA===D");
+  assert.equal(dotted.ok, true);
+  if (dotted.ok) {
+    assert.ok(dotted.html.includes('data-dashed="true"'));
+    assert.ok(dotted.html.includes('data-directed="false"'));
+    assert.ok(dotted.html.includes('data-thick="true"'));
+    noDangerousMarkup(dotted.html, "mermaid dotted and thick links");
   }
 });

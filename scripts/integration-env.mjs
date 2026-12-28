@@ -6,6 +6,25 @@ const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 export const integrationConfigExample = path.join(repoRoot, "test/integration-config.example");
 
+export const integrationDurationsFile = path.join(repoRoot, "scripts/integration-durations.json");
+const UNLISTED_SECONDS = 1;
+
+export function readIntegrationDurations(file = integrationDurationsFile) {
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+export function shardFiles(files, { index, total }, durations = readIntegrationDurations()) {
+  const secondsOf = (file) => durations[file] ?? UNLISTED_SECONDS;
+  const shards = Array.from({ length: total }, () => ({ seconds: 0, files: [] }));
+  const heaviestFirst = [...files].sort((a, b) => secondsOf(b) - secondsOf(a) || (a < b ? -1 : 1));
+  for (const file of heaviestFirst) {
+    const lightest = shards.reduce((best, shard) => (shard.seconds < best.seconds ? shard : best));
+    lightest.files.push(file);
+    lightest.seconds += secondsOf(file);
+  }
+  return shards[index - 1].files.sort();
+}
+
 export function integrationEnvNames(text) {
   const names = [];
   const seen = new Set();

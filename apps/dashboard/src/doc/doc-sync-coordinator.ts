@@ -14,6 +14,7 @@ import {
 import { diffDocStates, docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
 import type { DocYStateRead } from "@artiflow/domain/doc-sync";
 import type { DocSyncConflictResolution } from "./doc-sync-client.ts";
+import { DOC_TOAST_KEYS, type DocNotify } from "./doc-feedback.ts";
 import type { DocServerConnection } from "./doc-sync-state.ts";
 
 export type DocCoordinatorTransport = {
@@ -44,6 +45,7 @@ export type DocCoordinatorSnapshot = {
   hasConflict: boolean;
   localPending: boolean;
   queuedPending: boolean;
+  quietPending: boolean;
   rejected: boolean;
   rejectedReason: string | null;
   preparationError: string | null;
@@ -63,7 +65,8 @@ export type DocCoordinatorOptions = {
   maxWaitMs?: number;
   onEditorState: (state: DocState, reason: "remote" | "conflict-resolution" | "hydrate") => void;
   onChange: () => void;
-  onNotice: (text: string) => void;
+  onNotice: DocNotify;
+  onDismiss?: (key: string) => void;
   onRejected?: (ack: Extract<DocSyncAck, { status: "rejected" }>) => void;
 };
 
@@ -76,7 +79,8 @@ export class DocSyncCoordinator {
   private readonly draftStore?: DocDraftStore;
   private readonly onEditorState: DocCoordinatorOptions["onEditorState"];
   private readonly onChange: () => void;
-  private readonly onNotice: (text: string) => void;
+  private readonly onNotice: DocNotify;
+  private readonly onDismiss?: (key: string) => void;
   private readonly onRejected?: DocCoordinatorOptions["onRejected"];
   private readonly quietDelayMs: number;
   private readonly maxWaitMs: number;
@@ -96,10 +100,12 @@ export class DocSyncCoordinator {
   private preparationError: string | null = null;
   private connection: DocServerConnection = "connecting";
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
+  private quietPeriodTimer: ReturnType<typeof setTimeout> | null = null;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
   private disposed = false;
   private waitingForRemoteSeq: number | null = null;
+  private syncErrorVisible = false;
 
   constructor(options: DocCoordinatorOptions) {
     this.tabId = options.tabId;
@@ -109,6 +115,7 @@ export class DocSyncCoordinator {
     this.onEditorState = options.onEditorState;
     this.onChange = options.onChange;
     this.onNotice = options.onNotice;
+    this.onDismiss = options.onDismiss;
     this.onRejected = options.onRejected;
     this.quietDelayMs = options.quietDelayMs ?? 320;
     this.maxWaitMs = options.maxWaitMs ?? 4000;
@@ -140,6 +147,7 @@ export class DocSyncCoordinator {
       hasConflict: this.conflicts.length > 0,
       localPending,
       queuedPending,
+      quietPending: this.quietPeriodTimer !== null,
       rejected: this.rejected,
       rejectedReason: this.rejectedReason,
       preparationError: this.preparationError,
@@ -199,6 +207,7 @@ export class DocSyncCoordinator {
   dispose(): void {
     this.disposed = true;
     this.clearTimers();
+    this.clearQuietPeriod();
   }
 
   handleConnection(status: DocServerConnection): void {
@@ -226,7 +235,6 @@ export class DocSyncCoordinator {
       this.rejectedReason = ack.reason;
       this.discardOutbox();
       this.onRejected?.(ack);
-      this.onNotice(`The server refused the change (${ack.reason}).`);
       this.onChange();
       this.syncDraftStorage();
       return;
@@ -288,9 +296,10 @@ export class DocSyncCoordinator {
         tabId: this.tabId,
       });
       if (!stripped.ok) {
-        this.onNotice(`This edit could not be separated from the conflict (${stripped.reason}).`);
+        this.reportSyncError(`This edit could not be separated from the conflict (${stripped.reason}).`);
         return false;
       }
+      this.clearSyncError();
       this.localSyncState = stripped.value.syncState;
       this.conflicts = stripped.value.conflicts;
     } else {
@@ -299,6 +308,7 @@ export class DocSyncCoordinator {
     this.rejected = false;
     this.rejectedReason = null;
     this.localHold = true;
+    this.scheduleQuietPeriod();
     this.scheduleFlush();
     this.syncDraftStorage();
     this.onChange();
@@ -322,9 +332,10 @@ export class DocSyncCoordinator {
       ...(this.mintNodeId === undefined ? {} : { mintNodeId: this.mintNodeId }),
     });
     if (!resolved.ok) {
-      this.onNotice(`Could not keep both versions (${resolved.reason}).`);
+      this.reportSyncError(`Could not keep both versions (${resolved.reason}).`);
       return false;
     }
+    this.clearSyncError();
     this.conflicts = [];
     this.localSyncState = resolved.value;
     this.editorState = resolved.value;
@@ -340,7 +351,10 @@ export class DocSyncCoordinator {
 
   flushNow(quiet = true): void {
     if (this.disposed) return;
+    const hadQuietPeriod = this.quietPeriodTimer !== null;
+    this.clearQuietPeriod();
     this.runFlush(quiet ? "manual" : "max");
+    if (hadQuietPeriod) this.onChange();
   }
 
   private validState(state: DocState): boolean {
@@ -356,6 +370,20 @@ export class DocSyncCoordinator {
       clearTimeout(this.maxTimer);
       this.maxTimer = null;
     }
+  }
+
+  private scheduleQuietPeriod(): void {
+    if (this.quietPeriodTimer !== null) clearTimeout(this.quietPeriodTimer);
+    this.quietPeriodTimer = setTimeout(() => {
+      this.quietPeriodTimer = null;
+      this.onChange();
+    }, this.quietDelayMs);
+  }
+
+  private clearQuietPeriod(): void {
+    if (this.quietPeriodTimer === null) return;
+    clearTimeout(this.quietPeriodTimer);
+    this.quietPeriodTimer = null;
   }
 
   private scheduleFlush(): void {
@@ -401,7 +429,7 @@ export class DocSyncCoordinator {
       tabId: this.tabId,
     });
     if (!merged.ok) {
-      this.onNotice(`Remote changes could not be merged (${merged.reason}).`);
+      this.reportSyncError(`Remote changes could not be merged (${merged.reason}).`);
       return false;
     }
     const mergedSync = merged.value.remotePreference;
@@ -439,6 +467,7 @@ export class DocSyncCoordinator {
     this.serverState = remote;
     this.serverSeq = seq;
     let nextEditor = mergedSync;
+    let overlayFailed = false;
     if (this.conflicts.length > 0) {
       const overlaid = applyDocConflictDrafts({
         state: mergedSync,
@@ -446,8 +475,12 @@ export class DocSyncCoordinator {
         tabId: this.tabId,
       });
       if (overlaid.ok) nextEditor = overlaid.value;
-      else this.onNotice(`Conflict drafts could not be overlaid (${overlaid.reason}).`);
+      else {
+        overlayFailed = true;
+        this.reportSyncError(`Conflict drafts could not be overlaid (${overlaid.reason}).`);
+      }
     }
+    if (!overlayFailed) this.clearSyncError();
     this.editorState = nextEditor;
     if (emitEditor && !docStatesSemanticallyEqual(previousEditor, nextEditor)) {
       this.onEditorState(nextEditor, "remote");
@@ -514,6 +547,7 @@ export class DocSyncCoordinator {
         this.queuedTarget = null;
         this.queuedBaseSeq = null;
         this.localHold = false;
+        this.clearSyncError();
         this.syncDraftStorage();
         this.onChange();
         return;
@@ -552,11 +586,23 @@ export class DocSyncCoordinator {
         this.queuedBaseSeq = this.serverSeq;
       }
       this.localHold = false;
+      this.clearSyncError();
       this.onChange();
     } catch (error) {
-      this.onNotice(`The change could not be queued (${error instanceof Error ? error.name : "sync_error"}).`);
+      this.reportSyncError(`The change could not be queued (${error instanceof Error ? error.name : "sync_error"}).`);
     } finally {
       this.busy = false;
     }
+  }
+
+  private reportSyncError(message: string): void {
+    this.syncErrorVisible = true;
+    this.onNotice(message, { tone: "error", key: DOC_TOAST_KEYS.sync });
+  }
+
+  private clearSyncError(): void {
+    if (!this.syncErrorVisible) return;
+    this.syncErrorVisible = false;
+    this.onDismiss?.(DOC_TOAST_KEYS.sync);
   }
 }

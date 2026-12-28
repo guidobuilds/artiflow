@@ -1,6 +1,8 @@
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useState } from "react";
+import { type RefObject, useCallback, useRef, useState } from "react";
 
 import type { DocState } from "@artiflow/domain/doc";
+
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 
 import type { BlockActionResult } from "./doc-actions.ts";
 import { docImageNodeOf, insertImageBlockAfter, updateImageBlock } from "./doc-image-actions.ts";
@@ -13,10 +15,10 @@ export type DocImagesInput = {
   callbacksRef: RefObject<EditorCallbacks>;
   localState: DocState;
   activeBlockId: string | null;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   runAction: (
     action: (state: DocState) => BlockActionResult,
-    options?: { focusNew?: boolean; restoreFocus?: boolean },
+    options?: { focusNew?: boolean; restoreFocus?: boolean; silentError?: boolean },
   ) => BlockActionResult | null;
 };
 
@@ -26,9 +28,10 @@ export function useDocImages({
   callbacksRef,
   localState,
   activeBlockId,
-  setNotice,
+  feedback,
   runAction,
 }: DocImagesInput) {
+  const uploadSequenceRef = useRef(0);
   const [imageDialog, setImageDialog] = useState<
     { mode: "insert"; afterId: string | null } | { mode: "replace"; nodeId: string } | null
   >(null);
@@ -45,25 +48,26 @@ export function useDocImages({
     async (
       load: () => Promise<{ ok: true; asset: { sha256: string } } | { ok: false; error: string }>,
       afterNodeId: string | null,
+      key: string,
     ): Promise<string | null> => {
-      setNotice("Uploading image…");
+      feedback.notify("Uploading image…", { tone: "progress", key });
       const loaded = await load();
       if (!loaded.ok) {
-        setNotice(`That image could not be used. Try PNG, JPEG, WebP or GIF.`);
+        feedback.notify(`That image could not be used. Try PNG, JPEG, WebP or GIF.`, { tone: "error", key });
         return null;
       }
       const applied = runAction(
         (state) => insertImageBlockAfter(state, afterNodeId, { sha256: loaded.asset.sha256 }, { replaceEmpty: true }),
-        { focusNew: true },
+        { focusNew: true, silentError: true },
       );
       if (applied === null || !applied.ok) {
-        setNotice("The image could not be inserted.");
+        feedback.notify("The image could not be inserted.", { tone: "error", key });
         return null;
       }
-      setNotice("Image inserted.");
+      feedback.notify("Image inserted.", { tone: "success", key });
       return applied.newNodeId ?? afterNodeId;
     },
-    [runAction],
+    [feedback, runAction],
   );
 
   callbacksRef.current.imageFiles = (files, afterNodeId) => {
@@ -71,7 +75,9 @@ export function useDocImages({
       let target = afterNodeId;
       for (const file of files) {
         if (!editableNowRef.current) break;
-        const next = await insertImageFromSource(() => uploadDocImage(artifactId, file), target);
+        uploadSequenceRef.current += 1;
+        const key = `doc:upload:${uploadSequenceRef.current}`;
+        const next = await insertImageFromSource(() => uploadDocImage(artifactId, file), target, key);
         if (next !== null) target = next;
       }
     })();
@@ -79,7 +85,12 @@ export function useDocImages({
 
   callbacksRef.current.imageUrl = (url, afterNodeId) => {
     void (async () => {
-      await insertImageFromSource(() => importDocImageUrl(artifactId, url), afterNodeId);
+      uploadSequenceRef.current += 1;
+      await insertImageFromSource(
+        () => importDocImageUrl(artifactId, url),
+        afterNodeId,
+        `doc:upload:${uploadSequenceRef.current}`,
+      );
     })();
   };
 
@@ -92,7 +103,10 @@ export function useDocImages({
       try {
         const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
         if (!response.ok) {
-          setNotice("The image could not be downloaded.");
+          feedback.notify("The image could not be downloaded.", {
+            tone: "error",
+            key: DOC_TOAST_KEYS.imageDownload,
+          });
           return;
         }
         const blob = await response.blob();
@@ -105,9 +119,9 @@ export function useDocImages({
         anchor.click();
         anchor.remove();
         URL.revokeObjectURL(objectUrl);
-        setNotice("Image downloaded.");
+        feedback.notify("Image downloaded.", { tone: "success", key: DOC_TOAST_KEYS.imageDownload });
       } catch {
-        setNotice("The image could not be downloaded.");
+        feedback.notify("The image could not be downloaded.", { tone: "error", key: DOC_TOAST_KEYS.imageDownload });
       }
     })();
   };

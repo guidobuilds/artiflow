@@ -33,17 +33,17 @@ new Doc with a new address and does not carry over history, comments, suggestion
 
 ## Upgrade
 
-The examples use `0.11.0` and `https://artifacts.example.com`. Replace them with your version and address. The download address has a `v` before the version. `ARTIFLOW_VERSION` does not.
+The examples use `0.12.0` and `https://artifacts.example.com`. Replace them with your version and address. The download address has a `v` before the version. `ARTIFLOW_VERSION` does not.
 
 ```sh
 cd /opt/artiflow
 cp docker-compose.prod.yml docker-compose.prod.yml.previous
-curl -fsSLO "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/docker-compose.prod.yml"
+curl -fsSLO "https://github.com/guidobuilds/artiflow/releases/download/v0.12.0/docker-compose.prod.yml"
 mkdir -p docker
-curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/print-seccomp.json" -o docker/print-seccomp.json
-curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/print-seccomp.LICENSE" -o docker/print-seccomp.LICENSE
-curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.11.0/print-seccomp.NOTICE" -o docker/print-seccomp.NOTICE
-# set ARTIFLOW_VERSION=0.11.0 in .env.prod
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.12.0/print-seccomp.json" -o docker/print-seccomp.json
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.12.0/print-seccomp.LICENSE" -o docker/print-seccomp.LICENSE
+curl -fsSL "https://github.com/guidobuilds/artiflow/releases/download/v0.12.0/print-seccomp.NOTICE" -o docker/print-seccomp.NOTICE
+# set ARTIFLOW_VERSION=0.12.0 in .env.prod
 docker compose --env-file .env.prod -f docker-compose.prod.yml pull
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
 docker compose --env-file .env.prod -f docker-compose.prod.yml ps
@@ -52,7 +52,7 @@ curl -sS https://artifacts.example.com/api/version
 
 The last command reports the running version. Then open an older artifact to check that it loads.
 
-If you have the [`arti` command](/docs/admin/commands/) on the server, `arti deploy up --version 0.11.0 --backup` asks you to confirm, backs up, pulls, starts and waits for the health check. Its backup covers the database only, so copy the stored files yourself. It does not download a new Compose file unless your install is a Git checkout, so do that step first.
+If you have the [`arti` command](/docs/admin/commands/) on the server, `arti deploy up --version 0.12.0 --backup` asks you to confirm, backs up, pulls, starts and waits for the health check. Its backup covers the database only, so copy the stored files yourself. It does not download a new Compose file unless your install is a Git checkout, so do that step first.
 
 ## Roll back
 

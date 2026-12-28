@@ -148,6 +148,12 @@ test("integration runner help and usage", () => {
   const usage = run(runner, ["--nope"], { PATH: process.env.PATH ?? "" });
   assert.equal(usage.status, 2);
   assert.match(usage.stderr, /unknown option --nope/);
+
+  for (const shard of ["0/4", "5/4", "two", "1/0"]) {
+    const refused = run(runner, ["--shard", shard], { PATH: process.env.PATH ?? "" });
+    assert.equal(refused.status, 2, shard);
+    assert.match(refused.stderr, /--shard needs <n>\/<total>/);
+  }
 });
 
 test("service wait fails closed when required environment is missing", () => {
@@ -178,11 +184,13 @@ test("verify workflow runs the integration suite as a required job", () => {
   const source = readFileSync(workflow, "utf8");
   assert.match(source, /^ {2}integration:/m);
   assert.doesNotMatch(source, /^ {2}security-sandbox:/m);
-  assert.match(source, /bun run test:integration/);
+  assert.match(source, /bun run test:integration --shard "\$SHARD"/);
+  assert.match(source, /needs: \[changes, integration-shard\]/);
+  assert.match(source, /test "\$RESULT" = success \|\|/);
   assert.match(source, /scripts\/wait-integration-services\.mjs/);
   assert.match(source, /adapters\/postgres\/db\/migrate\.ts/);
   assert.match(source, /docker-compose\.ci\.yml/);
-  assert.equal(source.match(/!github\.event\.pull_request\.draft/g)?.length, 5);
+  assert.equal(source.match(/!github\.event\.pull_request\.draft/g)?.length, 7);
   assert.doesNotMatch(source, /continue-on-error/);
 });
 
@@ -221,4 +229,27 @@ test("integration runner leaves service-free unit files to the verify job", () =
   const selected = selectedIntegrationFiles();
   assert.equal(selected.includes("test/canvas-editor.test.ts"), false);
   assert.ok(selected.length < readdirSync(path.join(repoRoot, "test")).length);
+});
+
+test("the workflow shards run every integration file exactly once", () => {
+  const matrix = /integration-shard:[\s\S]*?shard: \[([^\]]+)\]/.exec(readFileSync(workflow, "utf8"))?.[1];
+  assert.ok(matrix);
+  const shards = matrix.split(",").map((shard) => shard.trim());
+  const covered = shards.flatMap((shard) => {
+    const result = run(runner, ["--shard", shard, "--print"], { PATH: process.env.PATH ?? "" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split("\n");
+  });
+  assert.deepEqual(covered.sort(), selectedIntegrationFiles().sort());
+});
+
+test("recorded integration durations name files that still run", () => {
+  const recorded = JSON.parse(
+    readFileSync(path.join(repoRoot, "scripts/integration-durations.json"), "utf8"),
+  ) as Record<string, number>;
+  const selected = new Set(selectedIntegrationFiles());
+  for (const [file, seconds] of Object.entries(recorded)) {
+    assert.ok(selected.has(file), `${file} no longer runs; remove it from scripts/integration-durations.json`);
+    assert.ok(seconds > 0, `${file} needs a positive duration`);
+  }
 });

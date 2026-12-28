@@ -6,7 +6,7 @@ import { DocLocalDraftStore } from "../apps/dashboard/src/doc/doc-draft-storage.
 import { DocSyncCoordinator, type DocCoordinatorTransport } from "../apps/dashboard/src/doc/doc-sync-coordinator.ts";
 import { DocLocalOutbox, docOutboxKey } from "../apps/dashboard/src/doc/doc-local-storage.ts";
 import type { DocSyncAck, DocSyncOutboxEntry } from "@artiflow/contracts/document-sync";
-import type { DocState } from "@artiflow/domain/doc";
+import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import type { DocYStateRead } from "@artiflow/domain/doc-sync";
 import { editorJsonToDocState } from "@artiflow/domain/doc-editor";
 
@@ -156,6 +156,96 @@ test("coordinator exposes a preparation failure until a change can be prepared",
   coordinator.dispose();
 });
 
+const stateWithParagraphContent = (content: unknown[]): DocState => {
+  const result = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "paragraph",
+          attrs: { nodeId: "n_00000000000000000000000000000001" },
+          content,
+        },
+      ],
+    },
+  });
+  assert.equal(result.ok, true, result.ok ? "" : `${result.error.reason} at ${result.error.pointer}`);
+  if (!result.ok) throw new Error("invalid state");
+  return result.value;
+};
+
+test("coordinator queues mention deletion without a preparation error and acknowledges it", () => {
+  const remote: { state: DocState; seq: number } = {
+    state: stateWithParagraphContent([
+      { type: "text", text: "antes " },
+      { type: "mention", attrs: { nodeId: "n_00000000000000000000000000000002", label: "María", userId: null } },
+      { type: "text", text: " después" },
+    ]),
+    seq: 1,
+  };
+  const entries: DocSyncOutboxEntry[] = [];
+  const sent: { key: string; operations: readonly unknown[]; baseSeq: number | undefined }[] = [];
+  const coordinator = new DocSyncCoordinator({
+    tabId: "main",
+    transport: {
+      outbox: () => entries,
+      yState: () => ({ ok: true, value: { ...remote } }) as DocYStateRead,
+      enqueueTabOperations: (operations, options) => {
+        const key = `key-${sent.length + 1}`;
+        sent.push({ key, operations, baseSeq: options?.baseSeq });
+        entries.push({
+          state: "pending",
+          request: { requestKey: key, operations: [...operations] },
+        } as unknown as DocSyncOutboxEntry);
+        return key;
+      },
+      resolveConflict: (key) => {
+        const index = entries.findIndex((entry) => entry.request.requestKey === key);
+        if (index >= 0) entries.splice(index, 1);
+        return null;
+      },
+    },
+    initial: remote.state,
+    initialSeq: remote.seq,
+    quietDelayMs: 60_000,
+    maxWaitMs: 60_000,
+    onEditorState: () => {},
+    onChange: () => {},
+    onNotice: () => {},
+  });
+  const edited = stateWithParagraphContent([{ type: "text", text: "antes  después" }]);
+  coordinator.syncFromEditor(edited);
+  coordinator.flushNow();
+  const prepared = coordinator.snapshot();
+  assert.equal(prepared.preparationError, null, "deleting a mention prepares without range_hits_object");
+  assert.equal(prepared.queuedPending, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.baseSeq, 1);
+  assert.deepEqual(
+    sent[0]?.operations.map((operation) => (operation as { op?: unknown }).op),
+    ["delete_node"],
+    "the queued batch deletes the mention instead of replacing a range across it",
+  );
+
+  entries.splice(0, entries.length);
+  remote.state = edited;
+  remote.seq = 2;
+  coordinator.handleAck({
+    status: "applied",
+    requestKey: sent[0]?.key ?? "key-1",
+    tabs: [{ tabId: "main", seq: 2, digest: "a".repeat(64) }],
+  } as unknown as Extract<DocSyncAck, { status: "applied" }>);
+  const acknowledged = coordinator.snapshot();
+  assert.equal(acknowledged.preparationError, null);
+  assert.equal(acknowledged.queuedPending, false);
+  assert.equal(acknowledged.localPending, false);
+  assert.equal(acknowledged.synced, true);
+  coordinator.dispose();
+});
+
 test("draft storage is segregated and clears when the synced state matches", () => {
   const shared = memoryStorage();
   const a = new DocLocalDraftStore({
@@ -281,5 +371,41 @@ test("another person's edit to the same text is still a conflict", () => {
   remote.seq = 2;
   coordinator.handleStateEvent({ ok: true, value: { ...remote } } as DocYStateRead);
   assert.equal(coordinator.snapshot().hasConflict, true);
+  coordinator.dispose();
+});
+
+test("coordinator dismisses its sync error after a later successful queue", () => {
+  let failQueue = true;
+  const notices: { text: string; key: string | undefined }[] = [];
+  const dismissed: string[] = [];
+  const coordinator = new DocSyncCoordinator({
+    tabId: "main",
+    transport: {
+      outbox: () => [],
+      yState: () => ({ ok: true, value: { state: stateOf("base"), seq: 1 } }) as DocYStateRead,
+      enqueueTabOperations: () => {
+        if (failQueue) throw new Error("queue_down");
+        return "queued";
+      },
+      resolveConflict: () => null,
+    },
+    initial: stateOf("base"),
+    initialSeq: 1,
+    quietDelayMs: 1,
+    maxWaitMs: 1,
+    onEditorState: () => {},
+    onChange: () => {},
+    onNotice: (text, options) => notices.push({ text, key: options?.key }),
+    onDismiss: (key) => dismissed.push(key),
+  });
+  coordinator.syncFromEditor(stateOf("changed"));
+  coordinator.flushNow();
+  assert.equal(notices.length, 1);
+  assert.match(notices[0]?.text ?? "", /could not be queued/);
+  assert.equal(notices[0]?.key, "doc:sync");
+  assert.deepEqual(dismissed, []);
+  failQueue = false;
+  coordinator.flushNow();
+  assert.deepEqual(dismissed, ["doc:sync"]);
   coordinator.dispose();
 });

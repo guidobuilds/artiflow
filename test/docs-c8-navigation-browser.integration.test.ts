@@ -209,7 +209,7 @@ const waitSaved = async (page: Page, timeout = 15_000): Promise<void> => {
     const state = await page.evaluate(() => ({
       save: document.querySelector('[data-testid="doc-save"]')?.textContent,
       connection: document.querySelector('[data-testid="doc-connection"]')?.textContent,
-      notice: document.querySelector(".doc-notice")?.textContent,
+      notice: document.querySelector('[data-toast-tone="error"]')?.textContent,
       conflict: document.querySelector(".doc-conflict-bar")?.textContent,
     }));
     console.error("waitSaved state", JSON.stringify(state));

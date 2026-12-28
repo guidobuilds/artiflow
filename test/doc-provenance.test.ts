@@ -28,6 +28,10 @@ const heading = (id: string, text: string) => ({
   attrs: { nodeId: id, level: 1, titleLink: true },
   content: [{ type: "text", text }],
 });
+const mention = (id: string, label = "María") => ({
+  type: "mention",
+  attrs: { nodeId: id, label, userId: null },
+});
 const stateOf = (content: unknown[]): DocState => {
   const validated = validateDocState({
     formatVersion: 2,
@@ -346,4 +350,187 @@ test("typing into the empty line created by Enter at the start never inherits de
     operations: retypedOps,
   });
   assert.deepEqual(textsOf(project(retypedState, retypedProvenance)), ["Doc", "Primera mitad segunda mitad"]);
+});
+
+test("deleting an inline object from a split delivered block keeps new text private through undo and redo", () => {
+  const MENTION = nodeId(30);
+  const SPLIT = nodeId(18);
+  const initial = stateOf([
+    heading(HEADING, "Doc"),
+    {
+      type: "paragraph",
+      attrs: { nodeId: DELIVERED },
+      content: [{ type: "text", text: "ENTREGADO " }, mention(MENTION)],
+    },
+  ]);
+  const splitState = stateOf([
+    heading(HEADING, "Doc"),
+    paragraph(DELIVERED, "ENTREGADO "),
+    { type: "paragraph", attrs: { nodeId: SPLIT }, content: [mention(MENTION)] },
+  ]);
+  const splitDiff = diffDocStates(initial, splitState, { tabId: "main" });
+  assert.equal(splitDiff.ok, true, splitDiff.ok ? "" : `${splitDiff.reason} ${splitDiff.detail ?? ""}`);
+  if (!splitDiff.ok) return;
+  assert.equal(
+    splitDiff.operations.some((op) => op.op === "split_node"),
+    true,
+  );
+  const splitProvenance = updateDocProvenance({
+    provenance: emptyDocProvenance(),
+    state: initial,
+    tabId: "main",
+    operations: splitDiff.operations,
+  });
+
+  const deletedState = stateOf([heading(HEADING, "Doc"), paragraph(DELIVERED, "ENTREGADO "), paragraph(SPLIT, "")]);
+  const deleteDiff = diffDocStates(splitState, deletedState, { tabId: "main" });
+  assert.equal(deleteDiff.ok, true, deleteDiff.ok ? "" : `${deleteDiff.reason} ${deleteDiff.detail ?? ""}`);
+  if (!deleteDiff.ok) return;
+  assert.equal(
+    deleteDiff.operations.some((op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === MENTION),
+    true,
+  );
+  const deletedProvenance = updateDocProvenance({
+    provenance: splitProvenance,
+    state: splitState,
+    tabId: "main",
+    operations: deleteDiff.operations,
+  });
+
+  const typeOps: DocTabOperation[] = [
+    {
+      op: "replace_range",
+      target: { nodeId: SPLIT },
+      start: 0,
+      end: 0,
+      content: [{ type: "text", text: "PRIVADO NUEVO" }],
+    },
+  ];
+  const typedState = applyAll(deletedState, typeOps);
+  const typedProvenance = updateDocProvenance({
+    provenance: deletedProvenance,
+    state: deletedState,
+    tabId: "main",
+    operations: typeOps,
+  });
+  const typedProjected = project(typedState, typedProvenance);
+  assert.equal(JSON.stringify(typedProjected).includes("PRIVADO NUEVO"), false);
+  assert.ok(textsOf(typedProjected).includes("ENTREGADO "));
+
+  const undoOps = diffDocStates(typedState, deletedState, { tabId: "main" });
+  assert.equal(undoOps.ok, true, undoOps.ok ? "" : `${undoOps.reason} ${undoOps.detail ?? ""}`);
+  if (!undoOps.ok) return;
+  const undoneState = applyAll(typedState, undoOps.operations);
+  assert.equal(docStatesSemanticallyEqual(undoneState, deletedState), true);
+  const undoneProvenance = updateDocProvenance({
+    provenance: typedProvenance,
+    state: typedState,
+    tabId: "main",
+    operations: undoOps.operations,
+  });
+  const undoneProjected = project(undoneState, undoneProvenance);
+  assert.equal(JSON.stringify(undoneProjected).includes("PRIVADO NUEVO"), false);
+  assert.ok(textsOf(undoneProjected).includes("ENTREGADO "));
+
+  const redoOps = diffDocStates(deletedState, typedState, { tabId: "main" });
+  assert.equal(redoOps.ok, true, redoOps.ok ? "" : `${redoOps.reason} ${redoOps.detail ?? ""}`);
+  if (!redoOps.ok) return;
+  const redoneState = applyAll(deletedState, redoOps.operations);
+  assert.equal(docStatesSemanticallyEqual(redoneState, typedState), true);
+  const redoneProvenance = updateDocProvenance({
+    provenance: undoneProvenance,
+    state: deletedState,
+    tabId: "main",
+    operations: redoOps.operations,
+  });
+  const redoneProjected = project(redoneState, redoneProvenance);
+  assert.equal(JSON.stringify(redoneProjected).includes("PRIVADO NUEVO"), false);
+  assert.ok(textsOf(redoneProjected).includes("ENTREGADO "));
+});
+
+test("deleting an inline object from a delivered heading preserves its public text", () => {
+  const MENTION = nodeId(31);
+  const before = stateOf([
+    {
+      type: "heading",
+      attrs: { nodeId: HEADING, level: 1, titleLink: true },
+      content: [{ type: "text", text: "TITULO " }, mention(MENTION)],
+    },
+  ]);
+  const after = stateOf([heading(HEADING, "TITULO ")]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(
+    diff.operations.some((op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === MENTION),
+    true,
+  );
+  const provenance = updateDocProvenance({
+    provenance: emptyDocProvenance(),
+    state: before,
+    tabId: "main",
+    operations: diff.operations,
+  });
+  const projected = project(after, provenance);
+  assert.deepEqual(textsOf(projected), ["TITULO "]);
+});
+
+test("moving the only mention out of a split delivered block clears ownership before private typing", () => {
+  const MENTION = nodeId(32);
+  const SPLIT = nodeId(19);
+  const initial = stateOf([
+    heading(HEADING, "Doc"),
+    {
+      type: "paragraph",
+      attrs: { nodeId: DELIVERED },
+      content: [{ type: "text", text: "ENTREGADO " }, mention(MENTION)],
+    },
+  ]);
+  const splitState = stateOf([
+    heading(HEADING, "Doc"),
+    paragraph(DELIVERED, "ENTREGADO "),
+    { type: "paragraph", attrs: { nodeId: SPLIT }, content: [mention(MENTION)] },
+  ]);
+  const splitDiff = diffDocStates(initial, splitState, { tabId: "main" });
+  assert.equal(splitDiff.ok, true, splitDiff.ok ? "" : `${splitDiff.reason} ${splitDiff.detail ?? ""}`);
+  if (!splitDiff.ok) return;
+  const splitProvenance = updateDocProvenance({
+    provenance: emptyDocProvenance(),
+    state: initial,
+    tabId: "main",
+    operations: splitDiff.operations,
+  });
+  const moveOps: DocTabOperation[] = [
+    {
+      op: "move_node",
+      node: { nodeId: MENTION },
+      destination: { parent: { nodeId: DELIVERED }, index: 1 },
+    },
+  ];
+  const movedState = applyAll(splitState, moveOps);
+  const movedProvenance = updateDocProvenance({
+    provenance: splitProvenance,
+    state: splitState,
+    tabId: "main",
+    operations: moveOps,
+  });
+  const typeOps: DocTabOperation[] = [
+    {
+      op: "replace_range",
+      target: { nodeId: SPLIT },
+      start: 0,
+      end: 0,
+      content: [{ type: "text", text: "PRIVADO MOVIMIENTO" }],
+    },
+  ];
+  const typedState = applyAll(movedState, typeOps);
+  const typedProvenance = updateDocProvenance({
+    provenance: movedProvenance,
+    state: movedState,
+    tabId: "main",
+    operations: typeOps,
+  });
+  const projected = project(typedState, typedProvenance);
+  assert.equal(JSON.stringify(projected).includes("PRIVADO MOVIMIENTO"), false);
+  assert.ok(textsOf(projected).includes("ENTREGADO "));
 });

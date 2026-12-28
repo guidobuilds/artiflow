@@ -65,6 +65,7 @@ type SelectCommonProps<V extends string> = {
   className?: string;
   align?: "start" | "center" | "end";
   portalContainer?: HTMLElement | null;
+  sheetModal?: boolean;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -98,7 +99,7 @@ const useNarrowSelect = (): boolean => {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(max-width: 681px)");
+    const media = window.matchMedia("(max-width: 680px)");
     const update = () => setNarrow(media.matches);
     update();
     media.addEventListener("change", update);
@@ -163,6 +164,7 @@ function SelectControl<V extends string>({
   className,
   align = "start",
   portalContainer,
+  sheetModal = true,
   ref,
 }: ControlProps<V>) {
   const baseId = useId().replace(/:/g, "");
@@ -360,7 +362,8 @@ function SelectControl<V extends string>({
       return;
     }
     if (event.key === "Tab") {
-      if (narrow || context === "list") return;
+      const advanceFromTrigger = narrow ? !sheetModal : context !== "list";
+      if (!advanceFromTrigger) return;
       returnFocusRef.current = false;
       triggerRef.current?.focus({ preventScroll: true });
       performClose();
@@ -685,9 +688,18 @@ function SelectControl<V extends string>({
 
   const sheet =
     narrow && open ? (
-      <Dialog open={true} onOpenChange={handleSheetOpenChange}>
+      <Dialog open={true} modal={sheetModal} onOpenChange={handleSheetOpenChange}>
         <DialogContent
           aria-describedby={undefined}
+          staticOverlay={!sheetModal}
+          onStaticOverlayPointerDown={
+            sheetModal
+              ? undefined
+              : () => {
+                  returnFocusRef.current = false;
+                  performClose();
+                }
+          }
           className={cn(
             "top-auto bottom-0 z-[55] max-h-[70dvh] w-full max-w-none gap-0 rounded-none rounded-t-[14px] rounded-b-none border-0 border-t border-line-strong bg-bg-raised p-0 pb-[env(safe-area-inset-bottom)] shadow-pop",
           )}

@@ -233,6 +233,25 @@ const closeBrowser = async (browser: Browser): Promise<void> => {
   }
 };
 
+const CLEANUP_LIMIT_MS = 4_000;
+
+const settleWithin = async (work: Promise<unknown>, limitMs: number): Promise<void> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work.then(
+        () => undefined,
+        () => undefined,
+      ),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, limitMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
 const renderPdf = async (target: ChromiumTarget, documentHtml: string, timeoutMs: number): Promise<Buffer> => {
   let browser: Browser | null = null;
   let cancelled = false;
@@ -295,6 +314,7 @@ const renderPdf = async (target: ChromiumTarget, documentHtml: string, timeoutMs
     cancelled = true;
     const launched = browser;
     if (launched !== null) await closeBrowser(launched);
+    await settleWithin(work, CLEANUP_LIMIT_MS);
   }
 };
 

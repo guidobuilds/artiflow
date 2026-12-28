@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import type { DocState } from "@artiflow/domain/doc";
 import { docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
@@ -13,6 +13,7 @@ import {
   DOC_SUGGESTION_MARKS_KEY,
   type DocSuggestionMarkEntry,
 } from "./doc-suggestion-marks.ts";
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
 import { createDocSuggestion, decideDocSuggestion } from "./doc-suggestions.tsx";
 import type { DocSyncCoordinator } from "./doc-sync-coordinator.ts";
 import type { EditorCallbacks } from "./use-doc-editor-instance.ts";
@@ -51,7 +52,7 @@ export type DocSuggestingInput = {
   activeBlockIdRef: RefObject<string | null>;
   coordinatorRef: RefObject<DocSyncCoordinator | null>;
   callbacksRef: RefObject<EditorCallbacks>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   suggestionEntries: readonly DocSuggestionMarkEntry[];
   suggesting: boolean;
   patchEditorToState: (
@@ -72,7 +73,7 @@ export function useDocSuggesting({
   editorRef,
   coordinatorRef,
   callbacksRef,
-  setNotice,
+  feedback,
   suggestionEntries,
   suggesting,
   patchEditorToState,
@@ -118,7 +119,7 @@ export function useDocSuggesting({
             const opsKey = JSON.stringify(draft.ops);
             const active = activeSuggestionsRef.current.get(draft.key);
             if (active !== undefined && active.opsKey === opsKey) {
-              setNotice("Suggestion sent for review.");
+              feedback.setSuggestionStatus("Suggestion sent");
               return;
             }
             if (active !== undefined) {
@@ -130,24 +131,26 @@ export function useDocSuggesting({
                 idempotencyKey: `sug-coalesce-withdraw-${active.id}-${crypto.randomUUID()}`,
               });
             }
-            setNotice("Sending suggestion…");
+            feedback.setSuggestionStatus("Sending suggestion…");
             const result = await createDocSuggestion(artifactId, { tabId, ops: draft.ops });
             if (!result.ok) {
               suggestionCoalescerRef.current?.restore(draft, { schedule: false });
-              setNotice(result.message);
+              feedback.setSuggestionStatus("");
+              feedback.notify(result.message, { tone: "error", key: DOC_TOAST_KEYS.suggestion });
               return;
             }
             if (result.id !== "") {
               activeSuggestionsRef.current.set(draft.key, { id: result.id, opsKey });
               suggestInterventionKeysRef.current.add(draft.key);
             }
-            setNotice("Suggestion sent for review.");
+            feedback.dismiss(DOC_TOAST_KEYS.suggestion);
+            feedback.setSuggestionStatus("Suggestion sent");
             void queryClient.invalidateQueries({ queryKey: queryKeys.artifact.docSuggestions(artifactId) });
           }),
       });
     }
     return suggestionCoalescerRef.current;
-  }, [artifactId, enqueueSuggestionTask, queryClient, tabId]);
+  }, [artifactId, enqueueSuggestionTask, feedback, queryClient, tabId]);
 
   useEffect(() => {
     if (suggesting) return;
@@ -192,10 +195,14 @@ export function useDocSuggesting({
       const committed = coordinatorRef.current?.editorSnapshot();
       if (committed !== undefined) {
         patchEditorToState(committed, { selectionBefore: captureSelection(editorRef.current) });
-        setNotice("The suggestion was rejected or withdrawn, so the text returned to the saved version.");
+        feedback.setSuggestionStatus("");
+        feedback.notify("The suggestion was rejected or withdrawn, so the text returned to the saved version.", {
+          tone: "info",
+          key: DOC_TOAST_KEYS.suggestion,
+        });
       }
     }
-  }, [suggestionEntries, suggesting, patchEditorToState]);
+  }, [suggestionEntries, suggesting, patchEditorToState, feedback]);
 
   useEffect(
     () => () => {
@@ -235,13 +242,19 @@ export function useDocSuggesting({
         suggestDraftKeyRef.current = null;
         suggestionCoalescerRef.current?.cancel();
         void withdrawActiveSuggestion(key);
-        setNotice("");
+        feedback.setSuggestionStatus("");
+        feedback.dismiss(DOC_TOAST_KEYS.edit);
         return;
       }
       if (ops === null) {
-        setNotice("That change cannot be suggested yet; try editing text or adding a paragraph.");
+        feedback.setSuggestionStatus("");
+        feedback.notify("That change cannot be suggested yet; try editing text or adding a paragraph.", {
+          tone: "error",
+          key: DOC_TOAST_KEYS.edit,
+        });
         return;
       }
+      feedback.dismiss(DOC_TOAST_KEYS.edit);
       const groups = groupSuggestedOperations(ops);
       const editKey =
         groups.find((group) => group.key === anchorKey)?.key ??
@@ -256,16 +269,16 @@ export function useDocSuggesting({
       }
       suggestDraftStatesRef.current.push(edited);
       for (const group of groups) coalescer.push(group.key, group.ops);
-      setNotice("Suggestion pending; it will be sent when you pause.");
+      feedback.setSuggestionStatus("Suggestion pending");
     },
-    [getSuggestionCoalescer, withdrawActiveSuggestion],
+    [feedback, getSuggestionCoalescer, withdrawActiveSuggestion],
   );
 
   callbacksRef.current.suggestUndo = (): boolean => {
     if (!suggesting) return false;
     const states = suggestDraftStatesRef.current;
     if (states.length <= 1) {
-      setNotice("Nothing to undo in Suggesting mode.");
+      feedback.notify("Nothing to undo in Suggesting mode.", { tone: "info", key: DOC_TOAST_KEYS.undo });
       return true;
     }
     const currentEditor = editorRef.current;
@@ -284,7 +297,8 @@ export function useDocSuggesting({
       suggestDraftStatesRef.current = [];
       suggestDraftKeyRef.current = null;
       suggestInterventionKeysRef.current.clear();
-      setNotice("Suggestion undone and withdrawn.");
+      feedback.setSuggestionStatus("");
+      feedback.notify("Suggestion undone and withdrawn.", { tone: "info", key: DOC_TOAST_KEYS.undo });
       return true;
     }
     const groups = groupSuggestedOperations(ops);
@@ -293,7 +307,7 @@ export function useDocSuggesting({
       if (!nextKeys.has(key)) void withdrawActiveSuggestion(key);
     }
     for (const group of groups) suggestionCoalescerRef.current?.push(group.key, group.ops);
-    setNotice("Suggestion pending; it will be sent when you pause.");
+    feedback.setSuggestionStatus("Suggestion pending");
     return true;
   };
 

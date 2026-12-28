@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -11,18 +11,31 @@ export type DocInsertMenuProps = {
   disabledReason?: string;
   onInsert: (kind: InsertItemId) => void;
   onInsertImage?: () => void;
-  returnFocus?: RefObject<HTMLElement | null>;
-  keepFocusOnPointerOpen?: boolean;
 };
 
-export function DocInsertMenu({ disabledReason, onInsert, onInsertImage, returnFocus }: DocInsertMenuProps) {
+export function DocInsertMenu({ disabledReason, onInsert, onInsertImage }: DocInsertMenuProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  useDismissLayer(open, () => setOpen(false), DISMISS_LEVEL.popover);
+  const closeOnEscape = useCallback(() => {
+    setOpen(false);
+    window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+  }, []);
+  useDismissLayer(open, closeOnEscape, DISMISS_LEVEL.popover);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!(event.target instanceof Node)) return;
+      if (menuRef.current?.contains(event.target) === true) return;
+      if (triggerRef.current?.contains(event.target) === true) return;
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open]);
   useEffect(() => {
     if (!open) {
       setQuery("");
@@ -93,16 +106,6 @@ export function DocInsertMenu({ disabledReason, onInsert, onInsertImage, returnF
           aria-label="Insert block"
           className={`${floatingSurfaceClass} doc-insert-menu fixed z-30 w-[min(470px,calc(100vw-16px))] p-1.5`}
           style={{ top: position.top, left: position.left } as CSSProperties}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            setOpen(false);
-            window.requestAnimationFrame(() => {
-              if (returnFocus?.current != null) returnFocus.current.focus({ preventScroll: true });
-              else triggerRef.current?.focus({ preventScroll: true });
-            });
-          }}
         >
           <input
             ref={searchRef}

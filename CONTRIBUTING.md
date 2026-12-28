@@ -115,8 +115,8 @@ docs(architecture): document the OpenCode plugin roadmap
 ## Run the checks before opening a PR
 
 CI runs on every pull request in the `verify` workflow. The `verify` job runs the
-commands below. The `integration` job starts the Compose stack, migrates, and runs
-`bun run test:integration`. Keep both green before pushing.
+commands below. The `integration` jobs start the Compose stack, migrate, and split
+`bun run test:integration` into four parts. Keep all of them green before pushing.
 
 ```sh
 bun run test        # test suite; no services required
@@ -129,13 +129,22 @@ bun run web:verify  # docs site: astro check, build, link and reference parity
 
 The repository ships a pre-push hook, `.githooks/pre-push`, that runs the cheap
 half of the `verify` workflow before every push, so a red change surfaces
-locally in about a minute instead of minutes later in CI. It runs the same lint
-gate CI applies to pull requests and the workspace typecheck:
+locally instead of minutes later in CI. It runs, in this order:
 
+- The repository checks: hygiene, boundaries, docs, feature map and dashboard
+  effects. They read the whole tree, and every failure among them is reported
+  before the push is refused.
+- `node scripts/check-comments.mjs --changed origin/main`: the comment check over
+  the files your branch changes since it left `origin/main`. Fetch `origin` if
+  that ref is stale; if it is missing, every tracked file is scanned. CI always
+  runs the full scan.
 - `node scripts/lint-changed.mjs` over the `.ts`/`.tsx`/`.mjs` files added or
   modified relative to the push target (`@{push}`, falling back to `origin/main`
   on the first push of a new branch), with warnings denied.
 - `bun run typecheck`.
+
+The checks read the checked-out working tree, so push the branch you have checked
+out. A push that only deletes branches or tags runs nothing.
 
 It does not run the test suite, the integration stacks or Docker — those stay in
 CI and in the commands above.

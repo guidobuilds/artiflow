@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 import { renameArtifact, renameNotice, renameState } from "../lib/artifact-api.ts";
+import { DOC_TOAST_KEYS, type DocNotify } from "./doc-feedback.ts";
 import { ShareWindow } from "../share/share-window.tsx";
 import { ArtifactDeleteWindow } from "@/components/chrome/artifact-delete.tsx";
 import { ArtifactPeople } from "@/components/chrome/artifact-people.tsx";
@@ -29,16 +30,16 @@ const DOC_EXPORT_ICONS: Record<ExportFormat, "markdown" | "doc" | "html" | "text
   pdf: "ext",
 };
 
-const copyPageLink = async (onNotice: (message: string) => void): Promise<void> => {
+const copyPageLink = async (onNotice: DocNotify): Promise<void> => {
   if (navigator.clipboard?.writeText === undefined) {
-    onNotice("The link could not be copied.");
+    onNotice("The link could not be copied.", { tone: "error", key: DOC_TOAST_KEYS.copy });
     return;
   }
   try {
     await navigator.clipboard.writeText(window.location.href);
-    onNotice("Link copied.");
+    onNotice("Link copied.", { tone: "success", key: DOC_TOAST_KEYS.copy });
   } catch {
-    onNotice("The link could not be copied.");
+    onNotice("The link could not be copied.", { tone: "error", key: DOC_TOAST_KEYS.copy });
   }
 };
 
@@ -56,9 +57,11 @@ export type DocHeaderProps = {
   saveLabel: string;
   statusTone: "ok" | "bad" | "warn";
   announcement?: string;
+  suggestionStatus?: string;
   onReconnect?: () => void;
   autoFocusTitle: boolean;
-  onNotice: (message: string) => void;
+  onNotice: DocNotify;
+  onDismiss?: (key: string) => void;
   onTitleRenamed?: (nextTitle: string) => void;
   onTitleEnter?: () => void;
   commentsControl?: ReactNode;
@@ -88,9 +91,11 @@ export function DocHeader({
   saveLabel,
   statusTone,
   announcement,
+  suggestionStatus,
   onReconnect,
   autoFocusTitle,
   onNotice,
+  onDismiss,
   onTitleRenamed,
   onTitleEnter,
   commentsControl,
@@ -151,10 +156,7 @@ export function DocHeader({
   }, [draft, canEdit, embed]);
 
   const focusTitle = (): void => {
-    if (!canRename) {
-      onNotice("Only the owner can rename this document.");
-      return;
-    }
+    if (!canRename) return;
     const input = titleInputRef.current;
     if (input === null) return;
     input.focus({ preventScroll: true });
@@ -171,8 +173,9 @@ export function DocHeader({
     const state = renameState(title, next);
     if (state !== "ready") {
       setDraftTitle(title);
+      if (state === "unchanged") onDismiss?.(DOC_TOAST_KEYS.title);
       const notice = renameNotice(state);
-      if (notice !== null) onNotice(notice);
+      if (notice !== null) onNotice(notice, { tone: "error", key: DOC_TOAST_KEYS.title });
       return;
     }
     setRenaming(true);
@@ -180,7 +183,10 @@ export function DocHeader({
     setRenaming(false);
     if (!result.ok) {
       setDraftTitle(title);
-      onNotice("The name could not be saved. Press Enter to try again.");
+      onNotice("The name could not be saved. Press Enter to try again.", {
+        tone: "error",
+        key: DOC_TOAST_KEYS.title,
+      });
       return;
     }
     setDraftTitle(result.value.title);
@@ -252,8 +258,18 @@ export function DocHeader({
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(href);
+      onDismiss?.(DOC_TOAST_KEYS.pdf);
     } catch {
-      onNotice("The PDF could not be created. Retry");
+      onNotice("The PDF could not be created.", {
+        tone: "error",
+        key: DOC_TOAST_KEYS.pdf,
+        action: {
+          label: "Try again",
+          onAction: () => {
+            void exportDoc("pdf");
+          },
+        },
+      });
     }
   };
 
@@ -432,6 +448,11 @@ export function DocHeader({
         <span role="status" aria-live="polite" data-testid="doc-announcer" className="sr-only">
           {announcement ?? ""}
         </span>
+        {suggestionStatus === undefined || suggestionStatus === "" ? null : (
+          <span data-testid="doc-suggestion-status" className="doc-status doc-suggestion-status">
+            {suggestionStatus}
+          </span>
+        )}
       </div>
       {connectionLabel === "Offline" && onReconnect !== undefined ? (
         <button type="button" className="doc-secondary-button" onClick={onReconnect}>

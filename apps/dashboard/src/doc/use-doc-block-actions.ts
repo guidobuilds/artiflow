@@ -1,6 +1,8 @@
 import type { Editor } from "@tiptap/react";
 import { type Dispatch, type RefObject, type SetStateAction, useCallback } from "react";
 
+import { DOC_TOAST_KEYS, type DocFeedback } from "./doc-feedback.ts";
+
 import type { DocMark, DocState } from "@artiflow/domain/doc";
 
 import {
@@ -20,7 +22,7 @@ export type DocBlockActionsInput = {
   localStateRef: RefObject<DocState>;
   pendingFocusNodeRef: RefObject<string | null>;
   setSelectedBlocks: Dispatch<SetStateAction<string[]>>;
-  setNotice: Dispatch<SetStateAction<string>>;
+  feedback: DocFeedback;
   editableNow: boolean;
   applyTargetState: (target: DocState, selectionBefore?: SavedSelection | null) => boolean;
   targetBlockIds: () => string[];
@@ -31,7 +33,7 @@ export function useDocBlockActions({
   localStateRef,
   pendingFocusNodeRef,
   setSelectedBlocks,
-  setNotice,
+  feedback,
   editableNow,
   applyTargetState,
   targetBlockIds,
@@ -39,13 +41,15 @@ export function useDocBlockActions({
   const runAction = useCallback(
     (
       action: (state: DocState) => BlockActionResult,
-      options: { focusNew?: boolean; restoreFocus?: boolean } = {},
+      options: { focusNew?: boolean; restoreFocus?: boolean; silentError?: boolean } = {},
     ): BlockActionResult | null => {
       if (!editableNow) return null;
       const selectionBefore = captureSelection(editorRef.current);
       const result = action(localStateRef.current);
       if (!result.ok) {
-        setNotice("The action could not be applied.");
+        if (options.silentError !== true) {
+          feedback.notify("The action could not be applied.", { tone: "error", key: DOC_TOAST_KEYS.action });
+        }
         return result;
       }
       const focusId = result.focusNodeId ?? (options.focusNew === true ? result.newNodeId : undefined);
@@ -54,6 +58,7 @@ export function useDocBlockActions({
         pendingFocusNodeRef.current = null;
         return result;
       }
+      feedback.dismiss(DOC_TOAST_KEYS.action);
       if (options.restoreFocus === true || options.focusNew === true) {
         const currentEditor = editorRef.current;
         if (currentEditor !== null && !currentEditor.isDestroyed) {
@@ -75,7 +80,7 @@ export function useDocBlockActions({
       setSelectedBlocks((current) => current.filter((id) => ids.has(id)));
       return result;
     },
-    [applyTargetState, editableNow],
+    [applyTargetState, editableNow, feedback],
   );
 
   const moveSelected = (direction: -1 | 1, ids: string[] = targetBlockIds()): void => {
