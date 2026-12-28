@@ -1643,6 +1643,94 @@ test("unbroken CJK names wrap inside rectangle and cylinder boxes without clippi
   assert.ok(rendered.html.includes('data-shape="cylinder"'));
 });
 
+test("emoji FE0F and ZWJ sequences wrap by grapheme without orphan joiners", () => {
+  const warningName = `A${"⚠️".repeat(20)}`;
+  const family = "👨‍👩‍👧‍👦";
+  const familyName = family.repeat(6);
+  for (const expectedName of [warningName, familyName]) {
+    const source = `graph TB\nA[${expectedName}] --> B`;
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    const node = nodeVisibleLinesOf(rendered.html).find((entry) => entry.id === "A");
+    assert.ok(node !== undefined);
+    assert.equal(node.lines.join(""), expectedName, "grapheme wrapping preserves every sequence");
+    assert.ok(node.lines.length > 1, "long emoji sequence wraps");
+    for (const line of node.lines) {
+      assert.equal(line.startsWith("\uFE0F"), false, "no line starts with an orphan FE0F selector");
+      assert.equal(line.startsWith("\u200D"), false, "no line starts with a ZWJ");
+      assert.equal(line.endsWith("\u200D"), false, "no line ends with a ZWJ");
+    }
+    if (expectedName === familyName) {
+      for (const line of node.lines) {
+        assert.equal(line.replaceAll(family, ""), "", "families stay intact as grapheme clusters");
+      }
+    }
+  }
+});
+
+test("diamond, circle and stadium nodes fit wrapped text inside their sloped and curved outlines", () => {
+  const question =
+    "Why did the deployment pipeline fail to complete the requested production release schedule for the region?";
+  assert.ok(question.length > 90);
+  const cjkCircle = "認".repeat(160);
+  const cjkStadium = "庫".repeat(160);
+  const sources = [
+    `graph TB\nA{${question}} -->|query| B`,
+    `graph TB\nA((${cjkCircle})) -->|circle| B([${cjkStadium}])`,
+  ];
+  for (const [index, source] of sources.entries()) {
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    assertReadableFlowchartLabels(source, rendered.html);
+    if (index === 0) assert.ok(rendered.html.includes("<polygon"));
+    else assert.ok(rendered.html.includes("<ellipse"));
+  }
+  const diamondRendered = renderDocMermaid(`graph TB\nA{${question}} --> B`);
+  if (diamondRendered.ok) {
+    const node = nodeVisibleLinesOf(diamondRendered.html).find((entry) => entry.id === "A");
+    assert.ok(node !== undefined);
+    assert.equal(node.lines.join(" "), question);
+    assert.equal(renderedHtmlHasShape(diamondRendered.html, "A", "diamond"), true);
+  }
+  const curvedRendered = renderDocMermaid(`graph TB\nA((${cjkCircle})) -->|circle| B([${cjkStadium}])`);
+  if (curvedRendered.ok) {
+    const nodes = nodeVisibleLinesOf(curvedRendered.html);
+    for (const [nodeId, expected] of [
+      ["A", cjkCircle],
+      ["B", cjkStadium],
+    ] as Array<[string, string]>) {
+      const node = nodes.find((entry) => entry.id === nodeId);
+      assert.ok(node !== undefined);
+      assert.equal(node.lines.join(""), expected);
+    }
+    assert.equal(renderedHtmlHasShape(curvedRendered.html, "A", "circle"), true);
+    assert.equal(renderedHtmlHasShape(curvedRendered.html, "B", "stadium"), true);
+  }
+});
+
+const renderedHtmlHasShape = (html: string, nodeId: string, shape: string): boolean =>
+  new RegExp(`<g class="doc-mermaid-node" data-node-id="${nodeId}"[^>]*data-shape="${shape}"`).test(html);
+
+test("whitespace-normalized duplicate node labels disambiguate visibly on nodes and legend", () => {
+  const source = ["graph TB", "A[Load  Balancer] -->|one| B[Load Balancer]", "A -->|two| B"].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assertReadableFlowchartLabels(source, rendered.html, { requireLegend: true });
+  const nodes = nodeVisibleLinesOf(rendered.html);
+  assert.deepEqual(
+    nodes.map((node) => node.label).sort(),
+    ["Load Balancer (A)", "Load Balancer (B)"],
+    "whitespace-normalized duplicate labels are disambiguated",
+  );
+  for (const node of nodes) {
+    assert.equal(node.lines.join(" "), node.label, "visible text matches the normalized unique label");
+  }
+  assert.ok(rendered.html.includes("Load Balancer (A) → Load Balancer (B):"));
+});
+
 test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {
   const nodeCount = 200;
   const edgeCount = 400;

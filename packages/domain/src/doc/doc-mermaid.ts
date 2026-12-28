@@ -646,17 +646,19 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
   };
 };
 
+const normalizeNodeLabel = (label: string): string => label.trim().replace(/\s+/g, " ");
+
 const canonicalizeNodeLabels = (nodes: FlowNode[]): void => {
-  const rawLabels = new Map(nodes.map((node) => [node.id, node.label]));
-  const names = new Map(rawLabels);
+  const baseLabels = new Map(nodes.map((node) => [node.id, normalizeNodeLabel(node.label)]));
+  const names = new Map(baseLabels);
   for (let pass = 0; pass < nodes.length + 2; pass += 1) {
     const counts = new Map<string, number>();
     for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
     let changed = false;
     for (const node of nodes) {
-      const current = names.get(node.id) ?? node.label;
+      const current = names.get(node.id) ?? baseLabels.get(node.id) ?? node.label;
       if ((counts.get(current) ?? 0) > 1) {
-        const next = `${rawLabels.get(node.id) ?? node.label} (${node.id})`;
+        const next = normalizeNodeLabel(`${baseLabels.get(node.id) ?? node.label} (${node.id})`);
         if (next !== current) {
           names.set(node.id, next);
           changed = true;
@@ -665,7 +667,7 @@ const canonicalizeNodeLabels = (nodes: FlowNode[]): void => {
     }
     if (!changed) break;
   }
-  for (const node of nodes) node.label = names.get(node.id) ?? node.label;
+  for (const node of nodes) node.label = normalizeNodeLabel(names.get(node.id) ?? node.label);
 };
 
 const parseFlowchart = (
@@ -1034,6 +1036,14 @@ const wrapLabel = (label: string, maxChars = 24, maxLines = 3): string[] => {
   return clipped;
 };
 
+const nodeGraphemeSegmenter =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+
+const nodeGraphemes = (text: string): string[] =>
+  nodeGraphemeSegmenter !== null ? [...nodeGraphemeSegmenter.segment(text)].map((entry) => entry.segment) : [...text];
+
 const NODE_LABEL_LINE_LIMIT = 192;
 
 const wrapNodeLabel = (label: string): string[] => {
@@ -1069,16 +1079,16 @@ const wrapNodeLabel = (label: string): string[] => {
       while (remaining.length > 0) {
         let chunk = "";
         let consumed = 0;
-        for (const character of remaining) {
-          const next = chunk + character;
+        for (const grapheme of nodeGraphemes(remaining)) {
+          const next = chunk + grapheme;
           if (chunk.length > 0 && approxTextWidth(next, 13) > NODE_LABEL_LINE_LIMIT) break;
           chunk = next;
-          consumed += character.length;
+          consumed += grapheme.length;
         }
         if (chunk === "") {
-          const firstCharacter = [...remaining][0] ?? remaining[0] ?? "";
-          chunk = firstCharacter;
-          consumed = firstCharacter.length;
+          const firstGrapheme = nodeGraphemes(remaining)[0] ?? remaining[0] ?? "";
+          chunk = firstGrapheme;
+          consumed = firstGrapheme.length;
         }
         const rest = remaining.slice(consumed);
         if (rest.length === 0 || approxTextWidth(rest, 13) <= NODE_LABEL_LINE_LIMIT) {
@@ -1097,20 +1107,33 @@ const wrapNodeLabel = (label: string): string[] => {
 
 const sizeFlowNode = (node: FlowNode): void => {
   const lines = wrapNodeLabel(node.label);
-  const longest = lines.reduce((maximum, line) => Math.max(maximum, approxTextWidth(line, 13)), 1);
+  const lineWidths = lines.map((line) => approxTextWidth(line, 13));
+  const longest = lineWidths.reduce((maximum, width) => Math.max(maximum, width), 1);
   let width = Math.max(84, longest + 34);
   let height = Math.max(42, lines.length * 17 + 24);
+  const maxLineHalf = longest / 2 + 6;
+  const maxLineY = (lines.length - 1) * 8.5 + 9;
   if (node.shape === "diamond") {
-    width = Math.max(width + 26, 110);
-    height = Math.max(height + 18, 62);
+    const minHeight = Math.ceil(maxLineY * 4 + 4);
+    height = Math.max(height + 18, 62, minHeight);
+    width = Math.max(width + 26, 110, Math.ceil(maxLineHalf * 4 + 4));
   } else if (node.shape === "circle") {
-    const diameter = Math.max(width, height, 56);
+    const radius = Math.hypot(maxLineHalf, maxLineY) + 2;
+    const diameter = Math.max(56, Math.ceil(radius * 2));
     width = diameter;
     height = diameter;
+  } else if (node.shape === "stadium") {
+    const radius = height / 2;
+    const arcHalf = Math.sqrt(Math.max(0, radius * radius - maxLineY * maxLineY));
+    width = Math.max(width, height, Math.ceil(height + 2 * (maxLineHalf - arcHalf) + 4));
   } else if (node.shape === "hexagon") {
-    width = Math.max(width + 28, 110);
+    const radius = height / 2;
+    const inset = radius > 0 ? 14 * (1 - Math.min(1, maxLineY / radius)) : 14;
+    width = Math.max(width + 28, 110, Math.ceil(2 * (maxLineHalf + inset)));
+  } else if (node.shape === "asymmetric") {
+    width = Math.max(width, Math.ceil(2 * (maxLineHalf + 18)));
   } else if (node.shape === "cylinder") {
-    width = Math.max(104, Math.min(300, width + 10));
+    width = Math.max(104, width + 10);
     height = Math.max(56, height + 16);
   }
   node.width = width;

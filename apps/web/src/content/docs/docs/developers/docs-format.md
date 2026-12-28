@@ -51,13 +51,17 @@ bounds use one conservative per-character-class text measure for layout, placeme
 labels, legends and endpoints, covering narrow and regular Latin, uppercase and wide W/M glyphs,
 digits, narrow punctuation, spaces, at/percent symbols, CJK/Hangul/Kana/fullwidth, Emoji
 Presentation characters and FE0F variation-selector sequences, arrows/dashes and a conservative
-non-ASCII fallback while preserving Latin layout. Duplicate node display names are made
-collision-safe consistently on visible nodes and in legend endpoints (appending visible node ids,
-and re-resolving names that collide with an already-generated name). Node display text wraps without
-clipping into multiple lines within a bounded visual line width; node boxes are sized for the widest
-wrapped line and grow in height to fit every line, including long Latin names with visible suffixes
-and unbroken CJK words, so the actually displayed text stays unique and matching identifiers remain
-visible on nodes and in legend endpoints. When no valid inline position fits, or coincident/opposite
+non-ASCII fallback while preserving Latin layout. Duplicate node display names are compared after
+whitespace normalization (trimming and collapsing runs of whitespace) and made collision-safe
+consistently on visible nodes and in legend endpoints (appending visible node ids, and re-resolving
+names that collide with an already-generated name), so labels such as `Load  Balancer` and
+`Load Balancer` visibly receive distinct identifiers. Node display text wraps by grapheme cluster
+(keeping FE0F variation selectors with their base and ZWJ emoji sequences intact) without clipping
+into multiple lines within a bounded visual line width; node boxes are sized for the widest wrapped
+line, grow in height to fit every line, and diamond, circle, stadium and other shaped outlines are
+sized so each text line's corners fit the actual sloped or curved boundary at their vertical
+position rather than only the bounding box. Long Latin names with visible suffixes and unbroken CJK
+words therefore stay unique and matching identifiers remain visible on nodes and in legend endpoints. When no valid inline position fits, or coincident/opposite
 edges make ownership ambiguous, the label is kept readable in a bounded keyed legend that grows the
 reserved viewBox. Each legend row shows its key, visible endpoints built from the collision-safe
 displayed node names, a directed, bidirectional or undirected separator as appropriate

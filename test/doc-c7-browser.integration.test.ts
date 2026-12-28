@@ -240,6 +240,9 @@ type MermaidLabelMetrics = {
   backingCoverageProblems: number;
   nodeTextOverflows: number;
   nodeVisibleTextsUnique: boolean;
+  nodeShapeCornerOverflows: number;
+  shapeCornerChecks: number;
+  brokenGraphemeLines: number;
 };
 
 const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabelMetrics | null> =>
@@ -250,6 +253,7 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
     type Measured = {
       getBBox(): { x: number; y: number; width: number; height: number };
       getBoundingClientRect?: () => { height: number };
+      isPointInFill?: (point: unknown) => boolean;
       getAttribute(name: string): string | null;
       querySelector(selector: string): Measured | null;
       querySelectorAll(selector: string): ArrayLike<Measured>;
@@ -463,6 +467,41 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
         nodeTextOverflows += 1;
       }
     }
+    const DomPointConstructor = (globalThis as unknown as { DOMPoint?: new (x: number, y: number) => unknown })
+      .DOMPoint;
+    let nodeShapeCornerOverflows = 0;
+    let shapeCornerChecks = 0;
+    for (const node of nodeElements) {
+      const shapeElement = node.querySelector("path, polygon, ellipse, rect");
+      if (
+        shapeElement === null ||
+        typeof shapeElement.isPointInFill !== "function" ||
+        DomPointConstructor === undefined
+      ) {
+        continue;
+      }
+      for (const tspan of Array.from(node.querySelectorAll("tspan"))) {
+        const textBox = box(tspan);
+        const corners: Array<[number, number]> = [
+          [textBox.x, textBox.y],
+          [textBox.x + textBox.width, textBox.y],
+          [textBox.x, textBox.y + textBox.height],
+          [textBox.x + textBox.width, textBox.y + textBox.height],
+        ];
+        for (const [x, y] of corners) {
+          shapeCornerChecks += 1;
+          if (!shapeElement.isPointInFill(new DomPointConstructor(x, y))) nodeShapeCornerOverflows += 1;
+        }
+      }
+    }
+    let brokenGraphemeLines = 0;
+    for (const node of nodeLabels) {
+      for (const line of node.lines) {
+        if (line.startsWith("\uFE0F") || line.startsWith("\u200D") || line.endsWith("\u200D")) {
+          brokenGraphemeLines += 1;
+        }
+      }
+    }
     const backingElements = Array.from(svg.querySelectorAll(".doc-mermaid-edge-label-bg"));
     const backingOpaque = backingElements.every((backing) => {
       const fill = (backing.getAttribute("fill") ?? "").toLowerCase();
@@ -550,6 +589,9 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
       backingCoverageProblems,
       nodeTextOverflows,
       nodeVisibleTextsUnique: new Set(nodeLabels.map((node) => node.lines.join("\n"))).size === nodeLabels.length,
+      nodeShapeCornerOverflows,
+      shapeCornerChecks,
+      brokenGraphemeLines,
     };
   }, selector);
 
@@ -563,6 +605,7 @@ const assertMermaidLabelMetrics = (
     minScreenHeight?: number;
     expectedNodeTexts?: string[];
     nodeTextJoined?: string[];
+    nodeTextSpaced?: string[];
     matchingVisibleText?: string[];
   } = {},
 ): void => {
@@ -587,6 +630,9 @@ const assertMermaidLabelMetrics = (
   assert.equal(metrics.backingCoverageProblems, 0, `${name} backings cover rendered label text`);
   assert.equal(metrics.nodeTextOverflows, 0, `${name} node names stay inside node boxes`);
   assert.equal(metrics.nodeVisibleTextsUnique, true, `${name} visibly displayed node text stays unique`);
+  assert.equal(metrics.brokenGraphemeLines, 0, `${name} node lines keep emoji grapheme clusters intact`);
+  assert.equal(metrics.nodeShapeCornerOverflows, 0, `${name} node text corners stay inside shape outlines`);
+  assert.ok(metrics.shapeCornerChecks > 0, `${name} shape corner checks ran on real SVG geometry`);
   const labelCounts = new Map<string, number>();
   for (const node of metrics.nodeLabels) labelCounts.set(node.label, (labelCounts.get(node.label) ?? 0) + 1);
   const displayName = (id: string): string => {
@@ -625,6 +671,10 @@ const assertMermaidLabelMetrics = (
   if (options.nodeTextJoined !== undefined) {
     const joined = metrics.nodeLabels.map((node) => node.lines.join("")).sort();
     assert.deepEqual(joined, [...options.nodeTextJoined].sort(), `${name} wrapped node text keeps every character`);
+  }
+  if (options.nodeTextSpaced !== undefined) {
+    const spaced = metrics.nodeLabels.map((node) => node.lines.join(" ")).sort();
+    assert.deepEqual(spaced, [...options.nodeTextSpaced].sort(), `${name} wrapped node text keeps every word`);
   }
   if (options.matchingVisibleText !== undefined) {
     for (const text of options.matchingVisibleText) {
@@ -1524,6 +1574,7 @@ test(
           minScreenHeight?: number;
           expectedNodeTexts?: string[];
           nodeTextJoined?: string[];
+          nodeTextSpaced?: string[];
           matchingVisibleText?: string[];
           requireAllInline?: boolean;
         }> = [
@@ -1724,6 +1775,35 @@ test(
             name: "unbroken CJK rectangle and cylinder",
             source: `graph TB\nA[${"認".repeat(40)}] -->|接続| B[(${"庫".repeat(26)})]`,
             nodeTextJoined: ["認".repeat(40), "庫".repeat(26)],
+          },
+          {
+            name: "FE0F repeated twenty grapheme wrap",
+            source: `graph TB\nA[A${"⚠️".repeat(20)}] --> B`,
+            nodeTextJoined: [`A${"⚠️".repeat(20)}`, "B"],
+          },
+          {
+            name: "ZWJ family repeated six grapheme wrap",
+            source: `graph TB\nA[${"👨‍👩‍👧‍👦".repeat(6)}] --> B`,
+            nodeTextJoined: ["👨‍👩‍👧‍👦".repeat(6), "B"],
+          },
+          {
+            name: "long diamond question text corners in polygon",
+            source: `graph TB\nA{Why did the deployment pipeline fail to complete the requested production release schedule for the region?} -->|explain| B`,
+            nodeTextSpaced: [
+              "Why did the deployment pipeline fail to complete the requested production release schedule for the region?",
+              "B",
+            ],
+          },
+          {
+            name: "160-char CJK circle and stadium outlines",
+            source: `graph TB\nA((${"認".repeat(160)})) -->|circle| B([${"庫".repeat(160)}])`,
+            nodeTextJoined: ["認".repeat(160), "庫".repeat(160)],
+          },
+          {
+            name: "whitespace-normalized duplicate node names",
+            source: ["graph TB", "A[Load  Balancer] -->|one| B[Load Balancer]", "A -->|two| B"].join("\n"),
+            requireLegend: true,
+            expectedNodeTexts: ["Load Balancer (A)", "Load Balancer (B)"],
           },
           {
             name: "large labelled 200/400",
