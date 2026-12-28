@@ -813,7 +813,101 @@ const labelBoxesOf = (html: string) =>
     },
   );
 
-const titleBoxOf = (html: string, viewBoxWidth: number, title: string) => {
+const decodeXmlText = (value: string): string =>
+  value
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&amp;", "&");
+
+const sourceLabelsOf = (source: string): string[] =>
+  [...source.matchAll(/\|([^|]*)\|/g)].map((match) => match[1] ?? "");
+
+const renderedLabelsOf = (html: string): string[] =>
+  [...html.matchAll(/<text class="doc-mermaid-edge-label" x="-?[0-9.]+" y="-?[0-9.]+"[^>]*>([^<]*)<\/text>/g)].map(
+    (match) => decodeXmlText(match[1] ?? ""),
+  );
+
+const assertReadableFlowchartLabels = (source: string, html: string, options: { requireLegend?: boolean } = {}) => {
+  const expected = sourceLabelsOf(source).sort();
+  const rendered = renderedLabelsOf(html).sort();
+  assert.deepEqual(rendered, expected, "source and rendered edge-label multisets match, including duplicates");
+  const labels = labelBoxesOf(html);
+  assert.equal(labels.length, expected.length, "every source label has a rendered position");
+  const viewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(html);
+  assert.ok(viewBox);
+  const width = Number(viewBox[1]);
+  const height = Number(viewBox[2]);
+  const nodes = [
+    ...html.matchAll(
+      /<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*data-x="([0-9.]+)"[^>]*data-y="([0-9.]+)"[^>]*data-width="([0-9.]+)"[^>]*data-height="([0-9.]+)"/g,
+    ),
+  ].map((match) => ({
+    id: match[1] ?? "",
+    x: Number(match[2]),
+    y: Number(match[3]),
+    width: Number(match[4]),
+    height: Number(match[5]),
+  }));
+  const titleMatch = /<g class="doc-mermaid-title">.*?<text[^>]*>([^<]*)<\/text><\/g>/.exec(html);
+  const title = titleMatch ? titleBoxOf(html, width, decodeXmlText(titleMatch[1] ?? "")) : null;
+  const edgeSegments = edgeRecordsOf(html).flatMap((edge) => edgeSegmentsOf(edge.body));
+  const backgroundCount = (html.match(/class="doc-mermaid-edge-label-bg/g) ?? []).length;
+  assert.ok(backgroundCount >= labels.length, "every rendered label has an opaque backing");
+  for (const label of labels) {
+    if (title !== null) {
+      assert.equal(boxesOverlap(label, title), false, `label ${label.text} avoids title`);
+    }
+    for (const node of nodes) {
+      assert.equal(boxesOverlap(label, node), false, `label ${label.text} avoids node ${node.id}`);
+    }
+    for (const segment of edgeSegments) {
+      const start = segment[0];
+      const end = segment[1];
+      if (start === undefined || end === undefined) continue;
+      assert.equal(segmentIntersectsBox(start, end, label), false, `label ${label.text} is not struck by an edge`);
+    }
+    assert.ok(
+      label.x >= 0 && label.y >= 0 && label.x + label.width <= width && label.y + label.height <= height,
+      `label ${label.text} stays inside viewBox`,
+    );
+  }
+  for (let first = 0; first < labels.length; first += 1) {
+    for (let second = first + 1; second < labels.length; second += 1) {
+      assert.equal(boxesOverlap(labels[first]!, labels[second]!), false, "labels do not overlap each other");
+    }
+  }
+  const edgeEntries = [...html.matchAll(/<g class="doc-mermaid-edge"([^>]*)>/g)].map((match) => {
+    const attrs = match[1] ?? "";
+    const key = /data-label-key="([^"]+)"/.exec(attrs)?.[1] ?? "";
+    const label = /data-label="([^"]*)"/.exec(attrs)?.[1] ?? "";
+    return { key, label: decodeXmlText(label) };
+  });
+  const edgeKeys = new Map(edgeEntries.filter((entry) => entry.key !== "").map((entry) => [entry.key, entry.label]));
+  const legendItems = [...html.matchAll(/<g class="doc-mermaid-legend-item" data-label-key="([^"]+)"/g)].map(
+    (match) => {
+      const key = match[1] ?? "";
+      const slice = html.slice(match.index ?? 0);
+      const text =
+        /<text class="doc-mermaid-edge-label"[^>]*data-label-key="([^"]+)"[^>]*data-legend="true"[^>]*>([^<]*)<\/text>/.exec(
+          slice,
+        );
+      return { key, label: decodeXmlText(text?.[2] ?? "") };
+    },
+  );
+  assert.equal(new Set(legendItems.map((item) => item.key)).size, legendItems.length, "legend keys are unique");
+  for (const item of legendItems) {
+    assert.ok(item.label.length > 0, `legend item ${item.key} carries its readable label`);
+    assert.ok(edgeKeys.has(item.key), `legend key ${item.key} preserves edge identity`);
+    assert.equal(edgeKeys.get(item.key), item.label, `legend key ${item.key} keeps its edge label identity`);
+  }
+  if (options.requireLegend === true) {
+    assert.ok(legendItems.length > 0, "the dense fallback uses a keyed legend");
+  }
+};
+
+const titleBoxOf = (_html: string, viewBoxWidth: number, title: string) => {
   const width = title.length * 12 + 4;
   return { x: viewBoxWidth / 2 - width / 2, y: 8, width, height: 20 };
 };
@@ -931,6 +1025,139 @@ test("adjacent LR and RL labels avoid nodes, title, other labels and their own e
         );
       }
     }
+  }
+});
+
+test("keyed fallback legend preserves duplicate and dense edge labels without omissions", () => {
+  const lastNo = [
+    "---",
+    "title: Deploy Flow",
+    "---",
+    "graph TB",
+    "N1 -->|no| N3",
+    "N1 -->|on success| N2",
+    "N0 -->|sends event| N3",
+    "N0 -->|no| N2",
+  ].join("\n");
+  const lastNoRendered = renderDocMermaid(lastNo);
+  assert.equal(lastNoRendered.ok, true);
+  if (lastNoRendered.ok) {
+    assertReadableFlowchartLabels(lastNo, lastNoRendered.html);
+  }
+
+  for (const direction of ["TB", "BT"]) {
+    for (const count of [8, 12]) {
+      const source = [
+        `graph ${direction}`,
+        ...Array.from({ length: count }, (_, index) => `A -->|r${index + 1}| B`),
+      ].join("\n");
+      const rendered = renderDocMermaid(source);
+      assert.equal(rendered.ok, true);
+      if (!rendered.ok) continue;
+      assertReadableFlowchartLabels(source, rendered.html, { requireLegend: count === 12 });
+      const legendLabels = [...rendered.html.matchAll(/data-legend="true"/g)].length;
+      assert.ok(legendLabels <= count, "legend entries are bounded by the source label count");
+    }
+  }
+});
+
+test("credential and fanout TB diagrams keep labels readable across every crossing edge", () => {
+  const sources = [
+    [
+      "---",
+      "title: Credentials",
+      "---",
+      "graph TB",
+      "U -->|enters credentials| L",
+      "L -->|valid| D",
+      "L -->|invalid| E",
+      "E -->|try again| L",
+      "D -->|logout| U",
+    ].join("\n"),
+    [
+      "graph TB",
+      "U -->|one| A",
+      "U -->|two| B",
+      "U -->|three| C",
+      "U -->|four| D",
+      "U -->|five| E",
+      "U -->|six| F",
+    ].join("\n"),
+  ];
+  for (const source of sources) {
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (rendered.ok) {
+      assertReadableFlowchartLabels(source, rendered.html);
+    }
+  }
+});
+
+test("self-loop labels share placement and collision accounting with regular labels", () => {
+  const sources = [
+    "graph LR\nA -->|loop back| A\nA -->|go| B",
+    "graph LR\nA -->|loop one| A\nA -->|loop two| A\nA -->|go| B",
+    "graph TB\nA -->|loop again| A\nA -->|next| B",
+  ];
+  for (const source of sources) {
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (rendered.ok) {
+      assertReadableFlowchartLabels(source, rendered.html);
+    }
+  }
+});
+
+const labeledIssueSampleSource = (direction: string): string =>
+  [
+    "---",
+    "title: Mint (Scaled)",
+    "---",
+    `graph ${direction}`,
+    "Client -->|e1| DNS",
+    "Client -->|e2| CDN",
+    "Client -->|e3| lb[Load Balancer]",
+    "lb -->|e4| web[Web Server]",
+    "subgraph api",
+    "web -->|e5| accounts[Accounts API]",
+    "web -->|e6| read[Read API]",
+    "memoryCache[Memory Cache]",
+    "end",
+    "accounts -->|e7| queue[Queue]",
+    "queue -->|e8| tes",
+    "subgraph storage",
+    "dbPrimary[(SQL Write Primary)] -.-|e9| dbReplica[(SQL Read Replicas)]",
+    "objectStore[(Object Store)]",
+    "end",
+    "subgraph services",
+    "tes[Transaction Extraction Service] -->|e10| category[Category Service]",
+    "tes -->|e11| budget[Budget Service]",
+    "tes -->|e12| notif[Notification Service]",
+    "end",
+    "tes -->|e13| objectStore",
+    "CDN -->|e14| objectStore",
+    "tes -->|e15| dbPrimary",
+    "accounts -->|e16| dbPrimary",
+    "accounts -->|e17| dbReplica",
+    "read -->|e18| dbReplica",
+    "read -->|e19| memoryCache[Memory Cache]",
+  ].join("\n");
+
+test("all 19 issue-sample edges stay labelled in TB/BT/LR/RL with safe readable bounds", () => {
+  for (const direction of ["TB", "BT", "LR", "RL"]) {
+    const source = labeledIssueSampleSource(direction);
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    assert.equal(rendered.nodeCount, 16);
+    assert.equal(rendered.edgeCount, 19);
+    assertReadableFlowchartLabels(source, rendered.html);
+    assert.equal(/<script\\b/i.test(rendered.html), false);
+    assert.equal(/<foreignObject\\b/i.test(rendered.html), false);
+    assert.ok(
+      (rendered.routingWork ?? 0) <= DOC_MERMAID_MAX_ROUTING_WORK,
+      "labelled case stays within the work budget",
+    );
   }
 });
 
