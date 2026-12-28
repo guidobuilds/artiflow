@@ -367,6 +367,17 @@ const mergeTargetTypes = new Set([
   "orderedList",
 ]);
 
+const childProjectionLength = (child: unknown): number =>
+  isPlainObject(child) && child.type === "text" && typeof child.text === "string" ? child.text.length : 1;
+
+const inlineOffsetAt = (content: readonly unknown[], index: number): number => {
+  let offset = 0;
+  for (let childIndex = 0; childIndex < index; childIndex += 1) {
+    offset += childProjectionLength(content[childIndex]);
+  }
+  return offset;
+};
+
 const executeTabOperation = (state: DocState, anchors: DocAnchor[], op: DocTabOperation): OperationOutcome => {
   switch (op.op) {
     case "insert_nodes": {
@@ -406,20 +417,66 @@ const executeTabOperation = (state: DocState, anchors: DocAnchor[], op: DocTabOp
         return fail({ reason: "invalid_move", pointer: "/node" });
       }
       const sameParent = dest.container === source.parent;
+      const sourceParentId = isTextBlockNode(source.parent) ? nodeIdOf(source.parent) : undefined;
+      const sourceOffset = sourceParentId === undefined ? 0 : inlineOffsetAt(sourceContent, source.index);
+      const movedLength = childProjectionLength(sourceContent[source.index]);
       let insertIndex = dest.index;
       if (sameParent && insertIndex > source.index) insertIndex -= 1;
+      let destinationOffset: number | null = null;
+      let destinationParentId: string | undefined;
+      if (!sameParent) {
+        const destContent = contentOf(dest.container);
+        if (destContent === null) return fail({ reason: "invalid_move", pointer: "/destination" });
+        if (isTextBlockNode(dest.container)) {
+          destinationParentId = nodeIdOf(dest.container);
+          if (destinationParentId !== undefined) destinationOffset = inlineOffsetAt(destContent, dest.index);
+        }
+      }
       const [moved] = sourceContent.splice(source.index, 1);
       const movedNode = moved as DocAnyNode;
       if (sameParent) {
+        if (sourceParentId !== undefined) destinationOffset = inlineOffsetAt(sourceContent, insertIndex);
         sourceContent.splice(insertIndex, 0, movedNode);
       } else {
         const destContent = contentOf(dest.container);
         if (destContent === null) return fail({ reason: "invalid_move", pointer: "/destination" });
         destContent.splice(dest.index, 0, movedNode);
       }
+      let nextAnchors = anchors;
+      if (sameParent && sourceParentId !== undefined && destinationOffset !== null) {
+        nextAnchors = remapAnchorsForRange(nextAnchors, {
+          nodeId: sourceParentId,
+          start: sourceOffset,
+          end: sourceOffset + movedLength,
+          delta: -movedLength,
+        });
+        nextAnchors = remapAnchorsForRange(nextAnchors, {
+          nodeId: sourceParentId,
+          start: destinationOffset,
+          end: destinationOffset,
+          delta: movedLength,
+        });
+      } else {
+        if (sourceParentId !== undefined) {
+          nextAnchors = remapAnchorsForRange(nextAnchors, {
+            nodeId: sourceParentId,
+            start: sourceOffset,
+            end: sourceOffset + movedLength,
+            delta: -movedLength,
+          });
+        }
+        if (destinationParentId !== undefined && destinationOffset !== null) {
+          nextAnchors = remapAnchorsForRange(nextAnchors, {
+            nodeId: destinationParentId,
+            start: destinationOffset,
+            end: destinationOffset,
+            delta: movedLength,
+          });
+        }
+      }
       const movedIds = collectSubtreeNodeIds(movedNode);
       return {
-        anchors,
+        anchors: nextAnchors,
         affectedNodeIds: movedIds,
         movedNodeIds: movedIds,
         dropRemovedAnchors: false,
@@ -508,9 +565,27 @@ const executeTabOperation = (state: DocState, anchors: DocAnchor[], op: DocTabOp
       if (target.parent === null) return fail({ reason: "invalid_arguments", pointer: "/node" });
       const content = contentOf(target.parent);
       if (content === null) return fail({ reason: "invalid_arguments", pointer: "/node" });
+      let removedOffset = 0;
+      for (let index = 0; index < target.index; index += 1) {
+        const child = content[index];
+        removedOffset +=
+          isPlainObject(child) && child.type === "text" && typeof child.text === "string" ? child.text.length : 1;
+      }
       const [removed] = content.splice(target.index, 1);
+      const removedLength =
+        isPlainObject(removed) && removed.type === "text" && typeof removed.text === "string" ? removed.text.length : 1;
+      let nextAnchors = anchors;
+      const parentNodeId = isTextBlockNode(target.parent) ? nodeIdOf(target.parent) : undefined;
+      if (parentNodeId !== undefined) {
+        nextAnchors = remapAnchorsForRange(anchors, {
+          nodeId: parentNodeId,
+          start: removedOffset,
+          end: removedOffset + removedLength,
+          delta: -removedLength,
+        });
+      }
       return {
-        anchors,
+        anchors: nextAnchors,
         affectedNodeIds: collectSubtreeNodeIds(removed),
         movedNodeIds: [],
         dropRemovedAnchors: true,
