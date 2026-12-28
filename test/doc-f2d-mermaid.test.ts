@@ -1731,6 +1731,48 @@ test("whitespace-normalized duplicate node labels disambiguate visibly on nodes 
   assert.ok(rendered.html.includes("Load Balancer (A) → Load Balancer (B):"));
 });
 
+test("hard-wrapped duplicate displayed lines get unique suffixes and matching legend endpoints", () => {
+  const underscoreA = "customer_transaction_extraction_service_primary";
+  const underscoreB = "customer_transaction_extr action_service_primary";
+  const cjkA = "認".repeat(28);
+  const cjkB = `${"認".repeat(14)} ${"認".repeat(14)}`;
+  const cases: Array<{ source: string; rawA: string; rawB: string }> = [
+    {
+      source: ["graph TB", `A[${underscoreA}] -->|one| B[${underscoreB}]`, "A -->|two| B"].join("\n"),
+      rawA: underscoreA,
+      rawB: underscoreB,
+    },
+    {
+      source: ["graph TB", `A[${cjkA}] -->|one| B[${cjkB}]`, "A -->|two| B"].join("\n"),
+      rawA: cjkA,
+      rawB: cjkB,
+    },
+  ];
+  for (const entry of cases) {
+    const rendered = renderDocMermaid(entry.source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    assertReadableFlowchartLabels(entry.source, rendered.html, { requireLegend: true });
+    const nodes = nodeVisibleLinesOf(rendered.html);
+    const nodeA = nodes.find((node) => node.id === "A");
+    const nodeB = nodes.find((node) => node.id === "B");
+    assert.ok(nodeA !== undefined && nodeB !== undefined);
+    const linesA = nodeA.lines.join("\n");
+    const linesB = nodeB.lines.join("\n");
+    assert.notEqual(linesA, linesB, "final visible node lines are unique after hard wrapping");
+    assert.ok(
+      nodeA.lines.some((line) => line.includes("(A)")),
+      "A suffix stays visible after wrapping",
+    );
+    assert.ok(
+      nodeB.lines.some((line) => line.includes("(B)")),
+      "B suffix stays visible after wrapping",
+    );
+    assert.ok(rendered.html.includes(`${entry.rawA} (A)`), "legend endpoint shows the unique A full name");
+    assert.ok(rendered.html.includes(`${entry.rawB} (B)`), "legend endpoint shows the unique B full name");
+  }
+});
+
 test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {
   const nodeCount = 200;
   const edgeCount = 400;

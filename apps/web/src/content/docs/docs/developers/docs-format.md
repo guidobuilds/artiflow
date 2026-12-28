@@ -52,10 +52,12 @@ labels, legends and endpoints, covering narrow and regular Latin, uppercase and 
 digits, narrow punctuation, spaces, at/percent symbols, CJK/Hangul/Kana/fullwidth, Emoji
 Presentation characters and FE0F variation-selector sequences, arrows/dashes and a conservative
 non-ASCII fallback while preserving Latin layout. Duplicate node display names are compared after
-whitespace normalization (trimming and collapsing runs of whitespace) and made collision-safe
-consistently on visible nodes and in legend endpoints (appending visible node ids, and re-resolving
-names that collide with an already-generated name), so labels such as `Load  Balancer` and
-`Load Balancer` visibly receive distinct identifiers. Node display text wraps by grapheme cluster
+whitespace normalization (trimming and collapsing runs of whitespace) and by the rendered line
+signature produced by wrapping, then made collision-safe consistently on visible nodes and in
+legend endpoints (appending visible node ids, and re-resolving names that collide with an
+already-generated name or with the same final wrapped lines), so labels such as `Load  Balancer` and
+`Load Balancer`, hard-wrapped underscore/space variants or 28-character versus 14-space-14 CJK
+strings visibly receive distinct identifiers and matching legend names. Node display text wraps by grapheme cluster
 (keeping FE0F variation selectors with their base and ZWJ emoji sequences intact) without clipping
 into multiple lines within a bounded visual line width; node boxes are sized for the widest wrapped
 line, grow in height to fit every line, and diamond, circle, stadium and other shaped outlines are

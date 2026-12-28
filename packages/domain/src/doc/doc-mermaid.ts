@@ -648,16 +648,21 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
 
 const normalizeNodeLabel = (label: string): string => label.trim().replace(/\s+/g, " ");
 
+const displayedLineSignature = (name: string): string => wrapNodeLabel(name).join("\n");
+
 const canonicalizeNodeLabels = (nodes: FlowNode[]): void => {
   const baseLabels = new Map(nodes.map((node) => [node.id, normalizeNodeLabel(node.label)]));
   const names = new Map(baseLabels);
   for (let pass = 0; pass < nodes.length + 2; pass += 1) {
     const counts = new Map<string, number>();
-    for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    for (const name of names.values()) {
+      const signature = displayedLineSignature(name);
+      counts.set(signature, (counts.get(signature) ?? 0) + 1);
+    }
     let changed = false;
     for (const node of nodes) {
       const current = names.get(node.id) ?? baseLabels.get(node.id) ?? node.label;
-      if ((counts.get(current) ?? 0) > 1) {
+      if ((counts.get(displayedLineSignature(current)) ?? 0) > 1) {
         const next = normalizeNodeLabel(`${baseLabels.get(node.id) ?? node.label} (${node.id})`);
         if (next !== current) {
           names.set(node.id, next);

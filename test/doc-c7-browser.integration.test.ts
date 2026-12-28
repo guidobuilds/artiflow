@@ -1806,6 +1806,26 @@ test(
             expectedNodeTexts: ["Load Balancer (A)", "Load Balancer (B)"],
           },
           {
+            name: "hard-wrap underscore duplicate lines",
+            source: [
+              "graph TB",
+              "A[customer_transaction_extraction_service_primary] -->|one| B[customer_transaction_extr action_service_primary]",
+              "A -->|two| B",
+            ].join("\n"),
+            requireLegend: true,
+            matchingVisibleText: ["(A)", "(B)"],
+          },
+          {
+            name: "hard-wrap CJK space duplicate lines",
+            source: [
+              "graph TB",
+              `A[${"認".repeat(28)}] -->|one| B[${"認".repeat(14)} ${"認".repeat(14)}]`,
+              "A -->|two| B",
+            ].join("\n"),
+            requireLegend: true,
+            matchingVisibleText: ["(A)", "(B)"],
+          },
+          {
             name: "large labelled 200/400",
             source: labeledLargeSource(),
             requireLegend: true,
