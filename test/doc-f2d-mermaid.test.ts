@@ -1621,6 +1621,26 @@ test("wrapped long node names keep distinct visible identifiers matching the leg
   assert.ok(rendered.html.includes(`${base} west`), "legend endpoint shows the west name");
 });
 
+test("hard-wrapped word tails keep a following word on the final wrapped line", () => {
+  const asciiLabel = `${"a".repeat(27)} end`;
+  const cjkLabel = `${"認".repeat(39)} 接続`;
+  const source = `graph TB\nA[${asciiLabel}] --> B[${cjkLabel}]`;
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  const nodes = nodeVisibleLinesOf(rendered.html);
+  const nodeA = nodes.find((node) => node.id === "A");
+  const nodeB = nodes.find((node) => node.id === "B");
+  assert.ok(nodeA !== undefined && nodeB !== undefined);
+  assert.deepEqual(nodeA.lines, ["a".repeat(26), "a end"]);
+  assert.deepEqual(nodeB.lines, ["認".repeat(14), "認".repeat(14), `${"認".repeat(11)} 接続`]);
+  assert.equal(nodeA.lines.join(""), asciiLabel);
+  assert.equal(nodeB.lines.join(""), cjkLabel);
+  for (const line of [...nodeA.lines, ...nodeB.lines]) {
+    assert.ok(testApproxTextWidth(line, 13) <= 192, "wrapped lines stay inside the line width limit");
+  }
+});
+
 test("unbroken CJK names wrap inside rectangle and cylinder boxes without clipping", () => {
   const rectangleName = "認".repeat(40);
   const cylinderName = "庫".repeat(26);
@@ -1898,6 +1918,61 @@ test("200 duplicate 160-char labels canonicalize uniquely inside the work budget
     assert.ok(node.label.length <= 170, `node display label stays bounded (${node.label.length})`);
     assert.ok(node.lines.join(" ").includes(`(${node.id})`), `node ${node.id} shows its unique suffix`);
   }
+});
+
+test("fan-out edges bound repeated long node ids in data-from and data-to", () => {
+  const longId = "x".repeat(60000);
+  const leafIds = Array.from({ length: 199 }, (_, index) => `n${index}`);
+  const leaves = leafIds.join(" & ");
+  const source = `graph TB\n${longId}[hub] --> ${leaves}\n${leaves} --> ${longId}[hub]`;
+  assert.ok(source.length > 122000 && source.length < 131072);
+  const rendered = renderDocSpecializedBlock({ kind: "mermaidBlock", nodeId: id(2), source });
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.kind}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  const html = rendered.html;
+  assert.ok(html.length < 500_000, `fan-out HTML stays bounded (${html.length} chars)`);
+  assert.equal(html.split(longId).length - 1, 1, "the raw long id appears only once, on its node");
+  assert.ok(html.includes(`data-node-id="${longId}"`), "the node keeps its raw identity");
+  assert.equal((html.match(/<g class="doc-mermaid-node"/g) ?? []).length, 200);
+  const compactLongId = `${longId.slice(0, 16)}~1`;
+  const edges = [...html.matchAll(/<g class="doc-mermaid-edge"([^>]*)>/g)].map((match) => {
+    const attributes = match[1] ?? "";
+    return {
+      from: /data-from="([^"]*)"/.exec(attributes)?.[1] ?? "",
+      to: /data-to="([^"]*)"/.exec(attributes)?.[1] ?? "",
+    };
+  });
+  assert.equal(edges.length, 398);
+  const expected = new Map<string, true>();
+  for (const leafId of leafIds) {
+    expected.set(`${compactLongId}|${leafId}`, true);
+    expected.set(`${leafId}|${compactLongId}`, true);
+  }
+  for (const edge of edges) {
+    assert.ok(edge.from.length <= 32 && edge.to.length <= 32, "edge endpoint attributes stay bounded");
+    assert.ok(edge.from !== longId && edge.to !== longId, "edge endpoint attributes never repeat the raw long id");
+    expected.delete(`${edge.from}|${edge.to}`);
+  }
+  assert.equal(expected.size, 0, "every fan-out and fan-in edge keeps its endpoint identity");
+
+  const sharedPrefixA = `${"p".repeat(40)}a`;
+  const sharedPrefixB = `${"p".repeat(40)}b`;
+  const paired = renderDocMermaid(
+    `graph TB\n${sharedPrefixA}[Alpha] --> ${sharedPrefixB}[Beta]\n${sharedPrefixB} --> ${sharedPrefixA}`,
+  );
+  assert.equal(paired.ok, true, paired.ok ? "" : `${paired.error.reason}: ${paired.error.message}`);
+  if (!paired.ok) return;
+  const pairedEdges = [...paired.html.matchAll(/<g class="doc-mermaid-edge"([^>]*)>/g)].map((match) => {
+    const attributes = match[1] ?? "";
+    return {
+      from: /data-from="([^"]*)"/.exec(attributes)?.[1] ?? "",
+      to: /data-to="([^"]*)"/.exec(attributes)?.[1] ?? "",
+    };
+  });
+  assert.deepEqual(pairedEdges, [
+    { from: `${sharedPrefixA.slice(0, 16)}~1`, to: `${sharedPrefixB.slice(0, 16)}~2` },
+    { from: `${sharedPrefixB.slice(0, 16)}~2`, to: `${sharedPrefixA.slice(0, 16)}~1` },
+  ]);
 });
 
 test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {

@@ -1127,7 +1127,8 @@ const wrapNodeLabel = (label: string): string[] => {
         chunk += grapheme;
         chunkWidth += width;
       }
-      if (chunk !== "") lines.push(chunk);
+      current = chunk;
+      currentWidth = chunkWidth;
     }
     flush();
   }
@@ -2355,6 +2356,8 @@ const renderFlowchartSvg = (
   const size = layoutFlowchart(model);
   const routeContext = createRouteContext(model.nodes, DOC_MERMAID_MAX_ROUTING_WORK);
   const byId = new Map(model.nodes.map((node) => [node.id, node]));
+  const displaySuffixes = buildDisplaySuffixes(model.nodes);
+  const boundedId = (id: string): string => displaySuffixes.get(id) ?? id.slice(0, DISPLAY_SUFFIX_ID_LIMIT);
   const groupById = new Map(model.groups.map((group) => [group.id, group]));
   const groupDepth = (group: FlowGroup): number => {
     let depth = 0;
@@ -2417,7 +2420,7 @@ const renderFlowchartSvg = (
     const labelKey = edge.label === null ? null : `L${(labelSequence += 1)}`;
     const labelAttributes =
       labelKey === null ? "" : ` data-label-key="${escapeXml(labelKey)}" data-label="${escapeXml(edge.label ?? "")}"`;
-    const metadata = `data-from="${escapeXml(edge.from)}" data-to="${escapeXml(edge.to)}" data-directed="${edge.directed ? "true" : "false"}" data-dashed="${edge.dashed ? "true" : "false"}" data-thick="${edge.thick ? "true" : "false"}" data-bidirectional="${edge.bidirectional ? "true" : "false"}"${labelAttributes}`;
+    const metadata = `data-from="${escapeXml(boundedId(edge.from))}" data-to="${escapeXml(boundedId(edge.to))}" data-directed="${edge.directed ? "true" : "false"}" data-dashed="${edge.dashed ? "true" : "false"}" data-thick="${edge.thick ? "true" : "false"}" data-bidirectional="${edge.bidirectional ? "true" : "false"}"${labelAttributes}`;
     if (edge.from === edge.to) {
       const startX = from.x + from.width;
       const startY = from.y + from.height / 2;

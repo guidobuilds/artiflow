@@ -59,8 +59,10 @@ already-generated name or with the same final wrapped lines), so labels such as 
 `Load Balancer`, hard-wrapped underscore/space variants or 28-character versus 14-space-14 CJK
 strings visibly receive distinct identifiers and matching legend names. Short node ids are used
 as suffixes; overlong ids use a bounded prefix plus a unique ordinal suffix, so extremely long
-source ids cannot inflate display names, and wrapping measures each grapheme once with cached
-rendered-line signatures so very long labels and duplicate-name cascades stay linear. Node display text wraps by grapheme cluster
+source ids cannot inflate display names or repeated edge endpoint attributes (`data-from` and
+`data-to`), while each node's `data-node-id` retains the raw source id. Wrapping measures each
+grapheme once with cached rendered-line signatures so very long labels and duplicate-name cascades
+stay linear, and keeps a word following an overlong word on the same final wrapped line when it fits. Node display text wraps by grapheme cluster
 (keeping FE0F variation selectors with their base and ZWJ emoji sequences intact) without clipping
 into multiple lines within a bounded visual line width; node boxes are sized for the widest wrapped
 line, grow in height to fit every line, and diamond, circle, stadium and other shaped outlines are
