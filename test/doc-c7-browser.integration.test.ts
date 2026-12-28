@@ -903,6 +903,130 @@ test(
             );
           }
         }
+        for (const labelSource of [
+          "graph TB\nA -->|yes| B",
+          "graph BT\nA -->|yes| B",
+          "graph LR\nA -->|skip when cached| B",
+        ]) {
+          await sourceButton.click();
+          await mermaidSource.fill(labelSource);
+          await waitDraft(database, artifactId, (blockState) => {
+            const block = blockOf(blockState, ids.mermaid);
+            assert.ok(block !== undefined && block.type === "mermaidBlock");
+            assert.equal(block.attrs.source, labelSource);
+          });
+          await diagramButton.click();
+          const labelSvg = mermaidBlock.locator("svg[role='img']");
+          await labelSvg.waitFor({ state: "visible", timeout: 5_000 });
+          const metrics = await labelSvg.evaluate((svgNode) => {
+            type Measured = {
+              getBBox(): { x: number; y: number; width: number; height: number };
+              getAttribute(name: string): string | null;
+              querySelector(selector: string): Measured | null;
+              querySelectorAll(selector: string): ArrayLike<Measured>;
+              textContent: string | null;
+            };
+            const svg = svgNode as unknown as Measured;
+            const viewBox = (svg.getAttribute("viewBox") ?? "").split(" ").map(Number);
+            const label = svg.querySelector(".doc-mermaid-edge-label");
+            if (label === null) return null;
+            const labelBox = label.getBBox();
+            const box = (element: Measured) => {
+              const measured = element.getBBox();
+              return { x: measured.x, y: measured.y, width: measured.width, height: measured.height };
+            };
+            const overlaps = (
+              first: { x: number; y: number; width: number; height: number },
+              second: { x: number; y: number; width: number; height: number },
+            ) =>
+              first.x < second.x + second.width &&
+              first.x + first.width > second.x &&
+              first.y < second.y + second.height &&
+              first.y + first.height > second.y;
+            const segmentHits = (
+              startX: number,
+              startY: number,
+              endX: number,
+              endY: number,
+              rectangle: { x: number; y: number; width: number; height: number },
+            ) => {
+              let low = 0;
+              let high = 1;
+              const dx = endX - startX;
+              const dy = endY - startY;
+              const clip = (origin: number, delta: number, minimum: number, maximum: number) => {
+                if (Math.abs(delta) < 1e-9) return origin > minimum && origin < maximum;
+                const first = (minimum - origin) / delta;
+                const second = (maximum - origin) / delta;
+                low = Math.max(low, Math.min(first, second));
+                high = Math.min(high, Math.max(first, second));
+                return low < high;
+              };
+              if (!clip(startX, dx, rectangle.x, rectangle.x + rectangle.width)) return false;
+              if (!clip(startY, dy, rectangle.y, rectangle.y + rectangle.height)) return false;
+              return low < high;
+            };
+            const nodeOverlaps: number[] = [];
+            const nodes = Array.from(svg.querySelectorAll(".doc-mermaid-node"));
+            for (const node of nodes) {
+              if (overlaps(labelBox, box(node))) nodeOverlaps.push(1);
+            }
+            const titleNode = svg.querySelector(".doc-mermaid-title");
+            const titleOverlap = titleNode !== null && overlaps(labelBox, box(titleNode));
+            let lineIntersect = false;
+            for (const edge of Array.from(svg.querySelectorAll(".doc-mermaid-edge"))) {
+              const line = edge.querySelector("line");
+              if (line !== null) {
+                const x1 = Number(line.getAttribute("x1"));
+                const y1 = Number(line.getAttribute("y1"));
+                const x2 = Number(line.getAttribute("x2"));
+                const y2 = Number(line.getAttribute("y2"));
+                if (segmentHits(x1, y1, x2, y2, labelBox)) lineIntersect = true;
+                continue;
+              }
+              const path = edge.querySelector("path");
+              const data = path?.getAttribute("d") ?? "";
+              const points = [...data.matchAll(/([ML])\s*(-?[0-9.]+)\s+(-?[0-9.]+)/g)].map((match) => ({
+                x: Number(match[2]),
+                y: Number(match[3]),
+              }));
+              for (let index = 0; index + 1 < points.length; index += 1) {
+                if (
+                  segmentHits(points[index]!.x, points[index]!.y, points[index + 1]!.x, points[index + 1]!.y, labelBox)
+                ) {
+                  lineIntersect = true;
+                }
+              }
+            }
+            const labelInside =
+              labelBox.x >= (viewBox[0] ?? 0) &&
+              labelBox.y >= (viewBox[1] ?? 0) &&
+              labelBox.x + labelBox.width <= (viewBox[0] ?? 0) + (viewBox[2] ?? 0) &&
+              labelBox.y + labelBox.height <= (viewBox[1] ?? 0) + (viewBox[3] ?? 0);
+            return {
+              text: label.textContent ?? "",
+              nodeOverlaps: nodeOverlaps.length,
+              titleOverlap,
+              lineIntersect,
+              labelInside,
+            };
+          });
+          assert.ok(metrics !== null, `label metrics are measured for ${labelSource}`);
+          assert.equal(metrics.text.trim(), labelSource.includes("yes") ? "yes" : "skip when cached");
+          assert.equal(metrics.nodeOverlaps, 0, `${labelSource} label avoids node boxes`);
+          assert.equal(metrics.titleOverlap, false, `${labelSource} label avoids title`);
+          assert.equal(metrics.lineIntersect, false, `${labelSource} label is not struck by its edge line`);
+          assert.equal(metrics.labelInside, true, `${labelSource} label stays inside viewBox`);
+        }
+        await sourceButton.click();
+        await mermaidSource.fill(REPORTED_MERMAID_SOURCE);
+        await waitDraft(database, artifactId, (blockState) => {
+          const block = blockOf(blockState, ids.mermaid);
+          assert.ok(block !== undefined && block.type === "mermaidBlock");
+          assert.equal(block.attrs.source, REPORTED_MERMAID_SOURCE);
+        });
+        await diagramButton.click();
+        await mermaidBlock.locator("svg[role='img']").waitFor({ state: "visible", timeout: 5_000 });
         await waitSaved(page);
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });

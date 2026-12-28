@@ -1040,6 +1040,11 @@ const layoutFlowchart = (model: FlowchartModel): { width: number; height: number
   const sizes = new Map<string, { width: number; height: number }>();
   const horizontal = model.direction === "LR" || model.direction === "RL";
   const reversed = model.direction === "RL" || model.direction === "BT";
+  const edgeLabelMaxWidth = model.edges.reduce(
+    (maxWidth, edge) => (edge.label === null ? maxWidth : Math.max(maxWidth, approxTextWidth(edge.label, 12) + 4)),
+    0,
+  );
+  const horizontalLayerGap = horizontal ? Math.max(LAYER_GAP_MAIN, Math.ceil(edgeLabelMaxWidth) + 24) : LAYER_GAP_MAIN;
 
   const childrenFor = (containerId: string | null): FlowItem[] => {
     const items: FlowItem[] = [];
@@ -1173,7 +1178,7 @@ const layoutFlowchart = (model: FlowchartModel): { width: number; height: number
         positions.push({ key: item.key, x: x + (columnWidth - item.width) / 2, y });
         y += item.height + LAYER_GAP_CROSS;
       }
-      x += columnWidth + (layerIndex < layerGroups.length - 1 ? LAYER_GAP_MAIN : 0);
+      x += columnWidth + (layerIndex < layerGroups.length - 1 ? horizontalLayerGap : 0);
     });
     return { width: x, height: tallest, positions };
   };
@@ -1253,16 +1258,13 @@ const layoutFlowchart = (model: FlowchartModel): { width: number; height: number
     }),
     layers,
   );
-  const maxEdgeLabelWidth = model.edges.reduce(
-    (maxWidth, edge) => (edge.label === null ? maxWidth : Math.max(maxWidth, approxTextWidth(edge.label, 12))),
-    0,
-  );
   const selfLoopExtra = model.edges.reduce((maxExtra, edge) => {
     if (edge.from !== edge.to) return maxExtra;
     return Math.max(maxExtra, edge.label === null ? 34 : 40 + approxTextWidth(edge.label, 12));
   }, 0);
-  const leftPadding = Math.max(FLOW_PADDING, Math.ceil(maxEdgeLabelWidth / 2) + 20);
-  const rightPadding = Math.max(leftPadding, Math.ceil(selfLoopExtra) + 12);
+  const labelSidePadding = Math.max(FLOW_PADDING, Math.ceil(edgeLabelMaxWidth) + 24);
+  const leftPadding = labelSidePadding;
+  const rightPadding = Math.max(labelSidePadding, Math.ceil(selfLoopExtra) + 12);
   const titleWidth = model.title === null ? 0 : approxTextWidth(model.title, 16) + 40;
   const contentWidth = arranged.width + leftPadding + rightPadding;
   const width = Math.max(contentWidth, titleWidth, 48);
@@ -1941,7 +1943,7 @@ const placeFlowchartLabel = (
   viewHeight: number,
   forbidden: LabelRect[],
   placed: LabelRect[],
-): { x: number; y: number; rect: LabelRect } => {
+): { x: number; y: number; rect: LabelRect } | null => {
   const points =
     geometry.kind === "straight"
       ? [
@@ -1949,6 +1951,19 @@ const placeFlowchartLabel = (
           { x: geometry.tipX, y: geometry.tipY },
         ]
       : geometry.points;
+  const ownSegments: Array<[RoutePoint, RoutePoint]> = [];
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    ownSegments.push([points[index]!, points[index + 1]!]);
+  }
+  if (geometry.kind === "routed") {
+    const last = points[points.length - 1];
+    if (
+      last !== undefined &&
+      (Math.abs(last.x - geometry.tipX) > ROUTE_EPSILON || Math.abs(last.y - geometry.tipY) > ROUTE_EPSILON)
+    ) {
+      ownSegments.push([last, { x: geometry.tipX, y: geometry.tipY }]);
+    }
+  }
   const mid = points.length > 0 ? routeLabelPoint(points) : { x: 0, y: 0 };
   const candidates: Array<{ baselineX: number; baselineY: number; score: number; order: number }> = [];
   let order = 0;
@@ -1956,7 +1971,7 @@ const placeFlowchartLabel = (
     candidates.push({ baselineX, baselineY, score, order });
     order += 1;
   };
-  const centerOffsets = [12, 16, 20, 24, 30, 36, 44];
+  const centerOffsets = [12, 16, 20, 24, 30, 36, 44, 52, 60, 68, 76, 84, 92, 100];
   const labelWidth = approxTextWidth(text, 12) + 4;
   for (let index = 0; index + 1 < points.length; index += 1) {
     const first = points[index]!;
@@ -1979,10 +1994,9 @@ const placeFlowchartLabel = (
           pushCandidate(point.x, point.y + offset + 4, baseDistance + offset * 0.3);
         }
       } else if (vertical) {
-        pushCandidate(point.x, point.y + 4, baseDistance);
         const sideOffset = labelWidth / 2 + 12;
-        pushCandidate(point.x - sideOffset, point.y + 4, baseDistance + sideOffset * 0.3);
-        pushCandidate(point.x + sideOffset, point.y + 4, baseDistance + sideOffset * 0.3);
+        pushCandidate(point.x - sideOffset, point.y + 4, baseDistance);
+        pushCandidate(point.x + sideOffset, point.y + 4, baseDistance);
       } else {
         const nx = -dy / length;
         const ny = dx / length;
@@ -1994,6 +2008,15 @@ const placeFlowchartLabel = (
     }
   }
   candidates.sort((left, right) => left.score - right.score || left.order - right.order);
+  const segmentHitsLabel = (rect: LabelRect): boolean => {
+    const padded: RouteBox = {
+      x1: rect.x - 2,
+      x2: rect.x + rect.width + 2,
+      y1: rect.y - 2,
+      y2: rect.y + rect.height + 2,
+    };
+    return ownSegments.some(([start, end]) => segmentHitsBox(start.x, start.y, end.x, end.y, padded));
+  };
   for (const candidate of candidates) {
     const rect = labelRectFor(text, candidate.baselineX, candidate.baselineY);
     if (rect.x < 0 || rect.y < 0 || rect.x + rect.width > viewWidth || rect.y + rect.height > viewHeight) {
@@ -2001,14 +2024,11 @@ const placeFlowchartLabel = (
     }
     if (forbidden.some((box) => labelRectsOverlap(rect, box))) continue;
     if (placed.some((box) => labelRectsOverlap(rect, box))) continue;
+    if (segmentHitsLabel(rect)) continue;
     placed.push(rect);
     return { x: candidate.baselineX, y: candidate.baselineY, rect };
   }
-  const fallbackX = mid.x;
-  const fallbackY = mid.y - 8;
-  const fallbackRect = labelRectFor(text, fallbackX, fallbackY);
-  placed.push(fallbackRect);
-  return { x: fallbackX, y: fallbackY, rect: fallbackRect };
+  return null;
 };
 
 const renderFlowchartSvg = (
@@ -2097,9 +2117,11 @@ const renderFlowchartSvg = (
     edgeParts.push(`<g class="doc-mermaid-edge" ${metadata}>${line}${arrow}</g>`);
     if (edge.label !== null) {
       const placement = placeFlowchartLabel(geometry, edge.label, width, height, forbiddenLabelRects, placedLabelRects);
-      edgeParts.push(
-        `<text class="doc-mermaid-edge-label" x="${placement.x.toFixed(1)}" y="${placement.y.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
-      );
+      if (placement !== null) {
+        edgeParts.push(
+          `<text class="doc-mermaid-edge-label" x="${placement.x.toFixed(1)}" y="${placement.y.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
+        );
+      }
     }
   }
   const nodeParts = model.nodes.map(

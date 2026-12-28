@@ -802,6 +802,17 @@ const labelBoxOf = (html: string) => {
   return { x: x - width / 2, y: y - 12, width, height: 16, text };
 };
 
+const labelBoxesOf = (html: string) =>
+  [...html.matchAll(/<text class="doc-mermaid-edge-label" x="(-?[0-9.]+)" y="(-?[0-9.]+)"[^>]*>([^<]*)<\/text>/g)].map(
+    (label) => {
+      const x = Number(label[1]);
+      const y = Number(label[2]);
+      const text = label[3] ?? "";
+      const width = text.length * 9 + 4;
+      return { x: x - width / 2, y: y - 12, width, height: 16, text };
+    },
+  );
+
 const titleBoxOf = (html: string, viewBoxWidth: number, title: string) => {
   const width = title.length * 12 + 4;
   return { x: viewBoxWidth / 2 - width / 2, y: 8, width, height: 20 };
@@ -839,6 +850,87 @@ test("routed edge labels stay clear of the title and node boxes in LR and TB", (
     );
     const textMatch = label.text;
     assert.equal(textMatch.includes("skip when cached"), true);
+  }
+});
+
+test("adjacent LR and RL labels avoid nodes, title, other labels and their own edge lines", () => {
+  const cases: Array<{ source: string; title: string | null; labels: string[] }> = [
+    { source: "graph LR\nA[long]-->|skip when cached|B[long]", title: null, labels: ["skip when cached"] },
+    { source: "graph RL\nA[long]-->|skip when cached|B[long]", title: null, labels: ["skip when cached"] },
+    {
+      source: "graph LR\nA((Start here))-->|skip when cached|B((Finish here))",
+      title: null,
+      labels: ["skip when cached"],
+    },
+    {
+      source: "---\ntitle: Request Flow\n---\ngraph LR\nA -->|request data| B\nB -->|response data| A",
+      title: "Request Flow",
+      labels: ["request data", "response data"],
+    },
+    { source: "graph LR\nA-->|skip when cached|B", title: null, labels: ["skip when cached"] },
+    { source: "graph TB\nA-->|yes|B", title: null, labels: ["yes"] },
+    { source: "graph BT\nA-->|yes|B", title: null, labels: ["yes"] },
+  ];
+  for (const entry of cases) {
+    const rendered = renderDocMermaid(entry.source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    const viewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(rendered.html);
+    assert.ok(viewBox);
+    const width = Number(viewBox[1]);
+    const height = Number(viewBox[2]);
+    const labels = labelBoxesOf(rendered.html);
+    assert.deepEqual(
+      labels.map((label) => label.text).sort(),
+      [...entry.labels].sort(),
+      `all expected labels render for ${entry.source}`,
+    );
+    const nodes = [
+      ...rendered.html.matchAll(
+        /<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*data-x="([0-9.]+)"[^>]*data-y="([0-9.]+)"[^>]*data-width="([0-9.]+)"[^>]*data-height="([0-9.]+)"/g,
+      ),
+    ].map((match) => ({
+      id: match[1] ?? "",
+      x: Number(match[2]),
+      y: Number(match[3]),
+      width: Number(match[4]),
+      height: Number(match[5]),
+    }));
+    assert.ok(nodes.length >= 2);
+    const title = entry.title === null ? null : titleBoxOf(rendered.html, width, entry.title);
+    const edges = edgeRecordsOf(rendered.html);
+    const edgeSegments = edges.flatMap((edge) => edgeSegmentsOf(edge.body));
+    for (const label of labels) {
+      if (title !== null) {
+        assert.equal(boxesOverlap(label, title), false, `${entry.source} label ${label.text} avoids title`);
+      }
+      for (const node of nodes) {
+        assert.equal(boxesOverlap(label, node), false, `${entry.source} label ${label.text} avoids node ${node.id}`);
+      }
+      for (const segment of edgeSegments) {
+        const start = segment[0];
+        const end = segment[1];
+        if (start === undefined || end === undefined) continue;
+        assert.equal(
+          segmentIntersectsBox(start, end, label),
+          false,
+          `${entry.source} label ${label.text} is not struck by an edge line`,
+        );
+      }
+      assert.ok(
+        label.x >= 0 && label.y >= 0 && label.x + label.width <= width && label.y + label.height <= height,
+        `${entry.source} label ${label.text} stays inside viewBox`,
+      );
+    }
+    for (let first = 0; first < labels.length; first += 1) {
+      for (let second = first + 1; second < labels.length; second += 1) {
+        assert.equal(
+          boxesOverlap(labels[first]!, labels[second]!),
+          false,
+          `${entry.source} labels do not overlap each other`,
+        );
+      }
+    }
   }
 });
 

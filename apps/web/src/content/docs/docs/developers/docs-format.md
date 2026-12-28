@@ -40,9 +40,12 @@ not supported and are refused as a syntax error instead of creating a duplicate 
 subgraph and node ids are refused. Edges start at the source box boundary, straight edges stay direct
 unless they would cross another node, and colliding edges are routed around every node box with a
 shared obstacle index and a deterministic per-diagram work budget; when that budget is exhausted,
-remaining colliding edges gracefully fall back to straight segments. Edge labels are placed clear of
-the title and node boxes. The viewBox reserves bounds for the title, group labels, loops, long edge
-labels and routed paths so rendered bounds stay inside.
+remaining colliding edges gracefully fall back to straight segments. Edge labels search collision-free
+positions inside the reserved viewBox, clear of the title, node boxes, group labels, other labels and
+their own edge line; LR and RL layer gaps widen for label width and side padding reserves space for
+vertical-edge labels, and a label is omitted rather than drawn over a node or line when no
+collision-free position fits. The viewBox reserves bounds for the title, group labels, loops, long
+edge labels and routed paths so rendered bounds stay inside.
 Sequence diagrams support participants, actors, messages and notes, with the documented block depth.
 
 A leading YAML frontmatter block is read as top-level bounded plain data, never executed or
