@@ -32,7 +32,7 @@
         "better-auth": "1.7.29",
         "drizzle-kit": "0.31.11",
         "drizzle-orm": "0.45.4",
-        "hono": "4.13.23",
+        "hono": "4.13.26",
         "lib0": "^0.2.120",
         "nodemailer": "10.6.7",
         "oxlint": "^1.96.0",
@@ -67,7 +67,7 @@
         "@modelcontextprotocol/server": "2.6.0",
         "better-auth": "1.7.29",
         "drizzle-orm": "0.45.4",
-        "hono": "4.13.23",
+        "hono": "4.13.26",
         "lib0": "^0.2.120",
         "markdown-it": "^15.0.3",
         "nodemailer": "10.6.7",
@@ -1553,7 +1553,7 @@
 
     "hastscript": ["hastscript@9.0.3", "", { "dependencies": { "@types/hast": "^3.0.0", "comma-separated-tokens": "^2.0.0", "hast-util-parse-selector": "^4.0.0", "property-information": "^7.0.0", "space-separated-tokens": "^2.0.0" } }, "sha512-1ALZXSmCGmW3h8AMz4R4+QKSKFi7sNgXLVwmwB8FYVtl1CwQ3WDkSAEY/d5tp1g/vbQgq2s1WlHgfO3jbw1TsA=="],
 
-    "hono": ["hono@4.13.23", "", {}, "sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg=="],
+    "hono": ["hono@4.13.26", "", {}, "sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ=="],
 
     "hookable": ["hookable@6.1.2", "", {}, "sha512-+abwxtiEA52GCVIsQqut3S/uKTbUwYIp4Pe/vv+6py5XiXBCqMZHg6pA6Y5qhgLSEys0/cYuPbO0z1QFj5ZCmg=="],
 

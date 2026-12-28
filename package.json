@@ -109,7 +109,7 @@
     "better-auth": "1.7.29",
     "drizzle-kit": "0.31.11",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "lib0": "^0.2.120",
     "nodemailer": "10.6.7",
     "oxlint": "^1.96.0",
