@@ -1,5 +1,5 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 
 import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -14,11 +14,46 @@ export function DialogContent({
   className,
   children,
   size,
+  staticOverlay = false,
+  onStaticOverlayPointerDown,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { size?: "sm" | "md" }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  size?: "sm" | "md";
+  staticOverlay?: boolean;
+  onStaticOverlayPointerDown?: () => void;
+}) {
+  useEffect(() => {
+    if (!staticOverlay) return;
+    const root = document.getElementById("root");
+    if (root === null) return;
+    const previous = root.getAttribute("aria-hidden");
+    root.setAttribute("aria-hidden", "true");
+    return () => {
+      if (previous === null) root.removeAttribute("aria-hidden");
+      else root.setAttribute("aria-hidden", previous);
+    };
+  }, [staticOverlay]);
+
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]" />
+      {staticOverlay ? (
+        <div
+          aria-hidden="true"
+          data-state="open"
+          className="fixed inset-0 z-50 bg-overlay pointer-events-auto data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onStaticOverlayPointerDown?.();
+          }}
+        />
+      ) : (
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]" />
+      )}
       <DialogPrimitive.Content
         className={cn(
           "fixed inset-x-0 z-50 mx-auto flex max-h-[86dvh] w-[calc(100%-2rem)] flex-col overflow-hidden rounded-lg border border-line-strong bg-bg-raised shadow-floating",

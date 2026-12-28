@@ -2,15 +2,38 @@ import { Extension, type Editor, type NodeViewRendererProps } from "@tiptap/core
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type NodeView, type ViewMutationRecord } from "@tiptap/pm/view";
+import { createElement, type ComponentType } from "react";
+import { createRoot } from "react-dom/client";
 
-import { DOC_CODE_LANGUAGE_OPTIONS, normalizeDocCodeLanguage, tokenizeDocCode } from "@artiflow/domain/doc-code";
+import { tokenizeDocCode } from "@artiflow/domain/doc-code";
 import { renderDocSpecializedBlock, renderDocSpecializedInline } from "@artiflow/domain/doc-specialized";
 
 import type { DocSourceFocusElement } from "./doc-source-focus.ts";
 
+type CodeBlockToolbarProps = {
+  language: string | null;
+  editable: boolean;
+  wrap: boolean;
+  lineNumbers: boolean;
+  onLanguageChange: (language: string | null) => void;
+  onToggleWrap: () => void;
+  onToggleLineNumbers: () => void;
+  onCopy: () => Promise<boolean>;
+};
+
+let CodeBlockToolbar: ComponentType<CodeBlockToolbarProps> | null = null;
+
+export const registerCodeBlockToolbar = (component: ComponentType<CodeBlockToolbarProps>): void => {
+  CodeBlockToolbar = component;
+};
+
 const highlightKey = new PluginKey("docSpecializedHighlights");
 
+let lastDecorationDoc: ProseMirrorNode | null = null;
+let lastDecorations: DecorationSet = DecorationSet.empty;
+
 const codeDecorations = (doc: ProseMirrorNode): DecorationSet => {
+  if (doc === lastDecorationDoc) return lastDecorations;
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name !== "codeBlock") return true;
@@ -33,7 +56,9 @@ const codeDecorations = (doc: ProseMirrorNode): DecorationSet => {
     }
     return false;
   });
-  return DecorationSet.create(doc, decorations);
+  lastDecorationDoc = doc;
+  lastDecorations = DecorationSet.create(doc, decorations);
+  return lastDecorations;
 };
 
 export const docSpecializedHighlights = Extension.create({
@@ -81,34 +106,6 @@ const bindEditable = (
   };
 };
 
-const optionFor = (language: string): string => {
-  const normalized = normalizeDocCodeLanguage(language);
-  const match = DOC_CODE_LANGUAGE_OPTIONS.find((entry) => entry.id === normalized);
-  return match === undefined ? language : match.label;
-};
-
-const fillLanguageOptions = (select: HTMLSelectElement, current: string | null): void => {
-  select.replaceChildren();
-  const auto = document.createElement("option");
-  auto.value = "";
-  auto.textContent = "Auto";
-  select.append(auto);
-  const known = DOC_CODE_LANGUAGE_OPTIONS.some((entry) => entry.id === current);
-  if (current !== null && current !== "" && !known) {
-    const extra = document.createElement("option");
-    extra.value = current;
-    extra.textContent = `${optionFor(current)} (${current})`;
-    select.append(extra);
-  }
-  for (const entry of DOC_CODE_LANGUAGE_OPTIONS) {
-    const option = document.createElement("option");
-    option.value = entry.id;
-    option.textContent = entry.label;
-    select.append(option);
-  }
-  select.value = current ?? "";
-};
-
 const lineNumbersText = (source: string): string => {
   const count = Math.max(1, source.split("\n").length);
   return Array.from({ length: count }, (_, index) => String(index + 1)).join("\n");
@@ -118,7 +115,8 @@ export const codeBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
   let currentNode = node;
   let wrap = false;
   let lineNumbers = false;
-  let statusTimer: number | null = null;
+  let editable = editor.isEditable;
+  let language: string | null = typeof node.attrs.language === "string" ? node.attrs.language : null;
 
   const dom = document.createElement("div");
   dom.className = "doc-code-block";
@@ -128,37 +126,9 @@ export const codeBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
   const toolbar = document.createElement("div");
   toolbar.className = "doc-code-toolbar";
   toolbar.contentEditable = "false";
-
-  const select = document.createElement("select");
-  select.className = "doc-code-language";
-  select.setAttribute("aria-label", "Code language");
-
-  const wrapButton = document.createElement("button");
-  wrapButton.type = "button";
-  wrapButton.className = "doc-code-control";
-  wrapButton.textContent = "Wrap";
-  wrapButton.setAttribute("aria-label", "Toggle line wrap");
-  wrapButton.setAttribute("aria-pressed", "false");
-
-  const linesButton = document.createElement("button");
-  linesButton.type = "button";
-  linesButton.className = "doc-code-control";
-  linesButton.textContent = "#";
-  linesButton.setAttribute("aria-label", "Toggle line numbers");
-  linesButton.setAttribute("aria-pressed", "false");
-
-  const copyButton = document.createElement("button");
-  copyButton.type = "button";
-  copyButton.className = "doc-code-control";
-  copyButton.textContent = "Copy";
-  copyButton.setAttribute("aria-label", "Copy code");
-
-  const status = document.createElement("span");
-  status.className = "doc-code-status";
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-live", "polite");
-
-  toolbar.append(select, wrapButton, linesButton, copyButton, status);
+  const root = createRoot(toolbar);
+  let destroyed = false;
+  let renderQueued = false;
 
   const body = document.createElement("div");
   body.className = "doc-code-body";
@@ -177,76 +147,90 @@ export const codeBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
   body.append(gutter, pre);
   dom.append(toolbar, body);
 
-  const applyNode = (next: ProseMirrorNode): void => {
-    currentNode = next;
-    const nodeId = typeof next.attrs.nodeId === "string" ? next.attrs.nodeId : "";
-    if (nodeId === "") delete dom.dataset.nodeId;
-    else dom.dataset.nodeId = nodeId;
-    const language = typeof next.attrs.language === "string" ? next.attrs.language : null;
-    if (select.value !== (language ?? "")) fillLanguageOptions(select, language);
-    const source = next.textContent;
-    gutter.textContent = lineNumbersText(source);
-    gutter.hidden = !lineNumbers;
-  };
-
-  const syncControls = (editable: boolean): void => {
-    select.disabled = !editable;
-    wrapButton.disabled = !editable;
-    linesButton.disabled = !editable;
-  };
-
-  const showStatus = (message: string): void => {
-    status.textContent = message;
-    if (statusTimer !== null) window.clearTimeout(statusTimer);
-    statusTimer = window.setTimeout(() => {
-      status.textContent = "";
-      statusTimer = null;
-    }, 3000);
-  };
-
-  const writeClipboard = async (text: string): Promise<void> => {
+  const writeClipboard = async (text: string): Promise<boolean> => {
     if (navigator.clipboard !== undefined && typeof navigator.clipboard.writeText === "function") {
       const written = await navigator.clipboard.writeText(text).then(
         () => true,
         () => false,
       );
-      if (written) return;
+      if (written) return true;
     }
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const helper = document.createElement("textarea");
     helper.value = text;
     helper.setAttribute("readonly", "");
     helper.style.position = "fixed";
     helper.style.opacity = "0";
-    dom.append(helper);
-    helper.select();
-    document.execCommand("copy");
-    helper.remove();
+    document.body.append(helper);
+    try {
+      helper.select();
+      return document.execCommand("copy") === true;
+    } catch {
+      return false;
+    } finally {
+      helper.remove();
+      if (focused !== null && focused.isConnected) focused.focus({ preventScroll: true });
+    }
   };
 
-  select.addEventListener("change", () => {
-    if (!editor.isEditable) return;
-    dispatchAttrs(editor, getPos, { language: select.value === "" ? null : select.value });
-  });
-  wrapButton.addEventListener("click", () => {
-    wrap = !wrap;
-    dom.dataset.wrap = wrap ? "true" : "false";
-    wrapButton.setAttribute("aria-pressed", wrap ? "true" : "false");
-  });
-  linesButton.addEventListener("click", () => {
-    lineNumbers = !lineNumbers;
-    dom.dataset.lineNumbers = lineNumbers ? "true" : "false";
-    linesButton.setAttribute("aria-pressed", lineNumbers ? "true" : "false");
-    gutter.hidden = !lineNumbers;
-  });
-  copyButton.addEventListener("click", () => {
-    const text = currentNode.textContent;
-    void writeClipboard(text).then(
-      () => showStatus("Copied code."),
-      () => showStatus("Copy failed."),
+  const renderToolbar = (): void => {
+    renderQueued = false;
+    if (destroyed || CodeBlockToolbar === null) return;
+    root.render(
+      createElement(CodeBlockToolbar, {
+        language,
+        editable,
+        wrap,
+        lineNumbers,
+        onLanguageChange: (next) => {
+          if (!editor.isEditable) return;
+          dispatchAttrs(editor, getPos, { language: next });
+        },
+        onToggleWrap: () => {
+          if (!editor.isEditable) return;
+          wrap = !wrap;
+          dom.dataset.wrap = wrap ? "true" : "false";
+          scheduleToolbar();
+        },
+        onToggleLineNumbers: () => {
+          if (!editor.isEditable) return;
+          lineNumbers = !lineNumbers;
+          dom.dataset.lineNumbers = lineNumbers ? "true" : "false";
+          gutter.hidden = !lineNumbers;
+          scheduleToolbar();
+        },
+        onCopy: () => writeClipboard(currentNode.textContent),
+      }),
     );
-  });
+  };
 
-  fillLanguageOptions(select, typeof node.attrs.language === "string" ? node.attrs.language : null);
+  const scheduleToolbar = (): void => {
+    if (renderQueued || destroyed) return;
+    renderQueued = true;
+    queueMicrotask(renderToolbar);
+  };
+
+  const applyNode = (next: ProseMirrorNode): void => {
+    currentNode = next;
+    const nodeId = typeof next.attrs.nodeId === "string" ? next.attrs.nodeId : "";
+    if (nodeId === "") delete dom.dataset.nodeId;
+    else dom.dataset.nodeId = nodeId;
+    const nextLanguage = typeof next.attrs.language === "string" ? next.attrs.language : null;
+    const languageChanged = nextLanguage !== language;
+    language = nextLanguage;
+    const source = next.textContent;
+    gutter.textContent = lineNumbersText(source);
+    gutter.hidden = !lineNumbers;
+    if (languageChanged) scheduleToolbar();
+  };
+
+  const syncControls = (nextEditable: boolean): void => {
+    if (editable === nextEditable) return;
+    editable = nextEditable;
+    scheduleToolbar();
+  };
+
+  scheduleToolbar();
   applyNode(node);
   const binding = bindEditable(editor, syncControls);
   editor.on("transaction", binding.sync);
@@ -271,7 +255,8 @@ export const codeBlockNodeView = ({ node, getPos, editor }: NodeViewRendererProp
     },
     destroy() {
       binding.destroy();
-      if (statusTimer !== null) window.clearTimeout(statusTimer);
+      destroyed = true;
+      queueMicrotask(() => root.unmount());
     },
   };
 };
