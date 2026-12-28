@@ -1094,10 +1094,15 @@ export function diffDocStates(
     matches: readonly InlineTextMatch[],
   ): number => {
     if (boundary <= 0) return 0;
-    if (boundary >= targetLength) return currentLength;
+    let previous: InlineTextMatch | null = null;
     for (const match of matches) {
-      if (match.targetIndex >= boundary) return match.currentIndex;
+      if (match.targetIndex >= boundary) {
+        if (previous !== null && previous.targetIndex + 1 === boundary) return previous.currentIndex + 1;
+        return match.currentIndex;
+      }
+      previous = match;
     }
+    if (previous !== null && previous.targetIndex + 1 === boundary) return previous.currentIndex + 1;
     return currentLength;
   };
 

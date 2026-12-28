@@ -1830,6 +1830,7 @@ test("diff avoids quadratic alignment on plain text changes", () => {
 
 test("diff skips unchanged inline matching across many paragraphs", () => {
   const paragraphs: unknown[] = [];
+  const plainParagraphs: unknown[] = [];
   const body = "a".repeat(397) + "A" + "b".repeat(402);
   let next = 1000;
   for (let index = 0; index < 100; index += 1) {
@@ -1844,6 +1845,7 @@ test("diff skips unchanged inline matching across many paragraphs", () => {
         mentionNode(secondMention),
       ]),
     );
+    plainParagraphs.push(rawParagraph(paragraphId, [{ type: "text", text: body }]));
   }
   const before = rawDocState(paragraphs);
   const edited = JSON.parse(JSON.stringify(paragraphs)) as Array<{
@@ -1853,24 +1855,28 @@ test("diff skips unchanged inline matching across many paragraphs", () => {
   const editedParagraph = edited[50]!;
   editedParagraph.content[0]!.text = `Z${editedParagraph.content[0]!.text!.slice(1)}`;
   const after = rawDocState(edited);
+
+  const plainBefore = rawDocState(plainParagraphs);
+  const plainEdited = JSON.parse(JSON.stringify(plainParagraphs)) as Array<{
+    content: Array<{ text?: string }>;
+  }>;
+  plainEdited[50]!.content[0]!.text = `Z${plainEdited[50]!.content[0]!.text!.slice(1)}`;
+  const plainAfter = rawDocState(plainEdited);
+
   diffDocStates(before, after, { tabId: "main" });
-  diffDocStates(before, before, { tabId: "main" });
+  diffDocStates(plainBefore, plainAfter, { tabId: "main" });
   let editedBest = Number.POSITIVE_INFINITY;
-  let unchangedBest = Number.POSITIVE_INFINITY;
+  let plainBest = Number.POSITIVE_INFINITY;
   for (let index = 0; index < 3; index += 1) {
     const editedStarted = performance.now();
     const editedDiff = diffDocStates(before, after, { tabId: "main" });
     editedBest = Math.min(editedBest, performance.now() - editedStarted);
     assert.equal(editedDiff.ok, true, editedDiff.ok ? "" : `${editedDiff.reason} ${editedDiff.detail ?? ""}`);
     if (!editedDiff.ok) return;
-    const unchangedStarted = performance.now();
-    const unchangedDiff = diffDocStates(before, before, { tabId: "main" });
-    unchangedBest = Math.min(unchangedBest, performance.now() - unchangedStarted);
-    assert.equal(
-      unchangedDiff.ok,
-      true,
-      unchangedDiff.ok ? "" : `${unchangedDiff.reason} ${unchangedDiff.detail ?? ""}`,
-    );
+    const plainStarted = performance.now();
+    const plainDiff = diffDocStates(plainBefore, plainAfter, { tabId: "main" });
+    plainBest = Math.min(plainBest, performance.now() - plainStarted);
+    assert.equal(plainDiff.ok, true, plainDiff.ok ? "" : `${plainDiff.reason} ${plainDiff.detail ?? ""}`);
   }
   const finalDiff = diffDocStates(before, after, { tabId: "main" });
   assert.equal(finalDiff.ok, true, finalDiff.ok ? "" : `${finalDiff.reason} ${finalDiff.detail ?? ""}`);
@@ -1880,12 +1886,243 @@ test("diff skips unchanged inline matching across many paragraphs", () => {
   const operation = finalDiff.operations[0];
   assert.ok(operation !== undefined && operation.op === "replace_range");
   assert.equal("nodeId" in operation.target ? operation.target.nodeId : null, editedParagraph.attrs.nodeId);
-  console.log(`doc diff benchmark: 100 paragraphs x 800 chars in ${editedBest.toFixed(1)}ms`);
-  console.log(`doc diff benchmark: 100 unchanged paragraphs x 800 chars in ${unchangedBest.toFixed(1)}ms`);
+  console.log(`doc diff benchmark: edited 100 paragraphs x 800 chars in ${editedBest.toFixed(1)}ms`);
+  console.log(`doc diff benchmark: plain 100 paragraphs x 800 chars in ${plainBest.toFixed(1)}ms`);
   assert.ok(
-    editedBest <= Math.max(unchangedBest * 50, 20),
-    `edited benchmark ${editedBest.toFixed(1)}ms vs unchanged ${unchangedBest.toFixed(1)}ms`,
+    editedBest <= Math.max(plainBest * 10, plainBest + 30),
+    `edited mixed benchmark ${editedBest.toFixed(1)}ms vs plain baseline ${plainBest.toFixed(1)}ms`,
   );
+});
+
+test("diff keeps mention anchors for insertions and deletions before the mention", () => {
+  const mentionId = id(49);
+  const paragraphId = id(111);
+  const before = rawDocState([rawParagraph(paragraphId, [{ type: "text", text: "def" }, mentionNode(mentionId)])]);
+  const deleted = rawDocState([rawParagraph(paragraphId, [{ type: "text", text: "ef" }, mentionNode(mentionId)])]);
+  const inserted = rawDocState([rawParagraph(paragraphId, [{ type: "text", text: "Xdef" }, mentionNode(mentionId)])]);
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const deleteDiff = diffDocStates(before, deleted, { tabId: "main" });
+  assert.equal(deleteDiff.ok, true, deleteDiff.ok ? "" : `${deleteDiff.reason} ${deleteDiff.detail ?? ""}`);
+  if (!deleteDiff.ok) return;
+  assert.equal(deleteDiff.operations.length, 1);
+  const deleteAnchors = [
+    {
+      id: "text",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: paragraphId, start: 1, end: 3 },
+    },
+    mentionAnchor,
+  ];
+  const appliedDelete = applyDocOperations(before, deleteDiff.operations, {
+    tabId: "main",
+    anchors: deleteAnchors,
+  });
+  assert.equal(
+    appliedDelete.ok,
+    true,
+    appliedDelete.ok ? "" : `${appliedDelete.error.reason} ${appliedDelete.error.pointer}`,
+  );
+  if (!appliedDelete.ok) return;
+  assert.equal(docStatesSemanticallyEqual(appliedDelete.value.state, deleted), true);
+  assert.deepEqual(appliedDelete.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: paragraphId,
+    start: 0,
+    end: 2,
+  });
+  assert.deepEqual(appliedDelete.value.anchors[1], mentionAnchor);
+
+  const insertDiff = diffDocStates(before, inserted, { tabId: "main" });
+  assert.equal(insertDiff.ok, true, insertDiff.ok ? "" : `${insertDiff.reason} ${insertDiff.detail ?? ""}`);
+  if (!insertDiff.ok) return;
+  assert.equal(insertDiff.operations.length, 1);
+  const insertAnchors = [
+    {
+      id: "text",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: paragraphId, start: 0, end: 3 },
+    },
+    mentionAnchor,
+  ];
+  const appliedInsert = applyDocOperations(before, insertDiff.operations, {
+    tabId: "main",
+    anchors: insertAnchors,
+  });
+  assert.equal(
+    appliedInsert.ok,
+    true,
+    appliedInsert.ok ? "" : `${appliedInsert.error.reason} ${appliedInsert.error.pointer}`,
+  );
+  if (!appliedInsert.ok) return;
+  assert.equal(docStatesSemanticallyEqual(appliedInsert.value.state, inserted), true);
+  assert.deepEqual(appliedInsert.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: paragraphId,
+    start: 1,
+    end: 4,
+  });
+  assert.deepEqual(appliedInsert.value.anchors[1], mentionAnchor);
+});
+
+test("diff keeps a stationary mention when deleting or replacing the first character after it", () => {
+  const mentionId = id(47);
+  const paragraphId = id(110);
+  const withBreakBefore = rawDocState([
+    rawParagraph(paragraphId, [
+      { type: "text", text: "abc" },
+      hardBreakNode(),
+      mentionNode(mentionId),
+      { type: "text", text: "def" },
+    ]),
+  ]);
+  const withBreakDeleted = rawDocState([
+    rawParagraph(paragraphId, [
+      { type: "text", text: "abc" },
+      hardBreakNode(),
+      mentionNode(mentionId),
+      { type: "text", text: "ef" },
+    ]),
+  ]);
+  const withBreakReplaced = rawDocState([
+    rawParagraph(paragraphId, [
+      { type: "text", text: "abc" },
+      hardBreakNode(),
+      mentionNode(mentionId),
+      { type: "text", text: "Xef" },
+    ]),
+  ]);
+  const withBreakAnchors = [
+    {
+      id: "span",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: paragraphId, start: 0, end: 5 },
+    },
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+  ];
+  for (const next of [withBreakDeleted, withBreakReplaced]) {
+    const diff = diffDocStates(withBreakBefore, next, { tabId: "main" });
+    assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+    if (!diff.ok) return;
+    assert.equal(diff.operations.length, 1, `one range edit with break: ${JSON.stringify(diff.operations)}`);
+    assert.equal(diff.operations[0]?.op, "replace_range");
+    const applied = applyDocOperations(withBreakBefore, diff.operations, {
+      tabId: "main",
+      anchors: withBreakAnchors,
+    });
+    assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+    if (!applied.ok) return;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, next), true);
+    assert.deepEqual(applied.value.anchors, withBreakAnchors);
+  }
+
+  const noBreakBefore = rawDocState([
+    rawParagraph(paragraphId, [mentionNode(mentionId), { type: "text", text: "def" }]),
+  ]);
+  const noBreakDeleted = rawDocState([
+    rawParagraph(paragraphId, [mentionNode(mentionId), { type: "text", text: "ef" }]),
+  ]);
+  const noBreakReplaced = rawDocState([
+    rawParagraph(paragraphId, [mentionNode(mentionId), { type: "text", text: "Xef" }]),
+  ]);
+  const noBreakAnchors = [
+    {
+      id: "span",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: paragraphId, start: 0, end: 1 },
+    },
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+  ];
+  for (const next of [noBreakDeleted, noBreakReplaced]) {
+    const diff = diffDocStates(noBreakBefore, next, { tabId: "main" });
+    assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+    if (!diff.ok) return;
+    assert.equal(diff.operations.length, 1, `one range edit without break: ${JSON.stringify(diff.operations)}`);
+    assert.equal(diff.operations[0]?.op, "replace_range");
+    const applied = applyDocOperations(noBreakBefore, diff.operations, {
+      tabId: "main",
+      anchors: noBreakAnchors,
+    });
+    assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+    if (!applied.ok) return;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, next), true);
+    assert.deepEqual(applied.value.anchors, noBreakAnchors);
+  }
+
+  const adjacentMentionId = id(48);
+  const adjacentBefore = rawDocState([
+    rawParagraph(paragraphId, [
+      { type: "text", text: "abc" },
+      hardBreakNode(),
+      mentionNode(mentionId),
+      mentionNode(adjacentMentionId),
+      { type: "text", text: "def" },
+    ]),
+  ]);
+  const adjacentAfter = rawDocState([
+    rawParagraph(paragraphId, [
+      { type: "text", text: "abc" },
+      hardBreakNode(),
+      mentionNode(mentionId),
+      mentionNode(adjacentMentionId),
+      { type: "text", text: "ef" },
+    ]),
+  ]);
+  const adjacentAnchors = [
+    {
+      id: "span",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: paragraphId, start: 0, end: 6 },
+    },
+    {
+      id: "first",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+    {
+      id: "second",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: adjacentMentionId },
+    },
+  ];
+  const adjacentDiff = diffDocStates(adjacentBefore, adjacentAfter, { tabId: "main" });
+  assert.equal(adjacentDiff.ok, true, adjacentDiff.ok ? "" : `${adjacentDiff.reason} ${adjacentDiff.detail ?? ""}`);
+  if (!adjacentDiff.ok) return;
+  assert.equal(adjacentDiff.operations.length, 1, JSON.stringify(adjacentDiff.operations));
+  assert.equal(adjacentDiff.operations[0]?.op, "replace_range");
+  const adjacentApplied = applyDocOperations(adjacentBefore, adjacentDiff.operations, {
+    tabId: "main",
+    anchors: adjacentAnchors,
+  });
+  assert.equal(
+    adjacentApplied.ok,
+    true,
+    adjacentApplied.ok ? "" : `${adjacentApplied.error.reason} ${adjacentApplied.error.pointer}`,
+  );
+  if (!adjacentApplied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(adjacentApplied.value.state, adjacentAfter), true);
+  assert.deepEqual(adjacentApplied.value.anchors, adjacentAnchors);
 });
 
 test("diff keeps a mention after a hard break when typing at the ends", () => {
