@@ -14,11 +14,29 @@ export function DialogContent({
   className,
   children,
   size,
+  staticOverlay = false,
+  onStaticOverlayPointerDown,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { size?: "sm" | "md" }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  size?: "sm" | "md";
+  staticOverlay?: boolean;
+  onStaticOverlayPointerDown?: () => void;
+}) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]" />
+      {staticOverlay ? (
+        <div
+          aria-hidden="true"
+          data-state="open"
+          className="fixed inset-0 z-50 bg-overlay pointer-events-auto data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            onStaticOverlayPointerDown?.();
+          }}
+        />
+      ) : (
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]" />
+      )}
       <DialogPrimitive.Content
         className={cn(
           "fixed inset-x-0 z-50 mx-auto flex max-h-[86dvh] w-[calc(100%-2rem)] flex-col overflow-hidden rounded-lg border border-line-strong bg-bg-raised shadow-floating",

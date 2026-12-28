@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("code block toolbar renders shared React controls in the defined order with an icon-only copy", () => {
+test("code block toolbar renders shared controls in order and keeps the empty status live region", () => {
   const specialized = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
   const toolbar = read("../apps/dashboard/src/doc/doc-code-toolbar.ts");
   const css = read("../apps/dashboard/src/styles/doc-blocks.css");
@@ -16,11 +16,16 @@ test("code block toolbar renders shared React controls in the defined order with
   assert.match(toolbar, /from "\.\.\/components\/ui\/select\.tsx"/);
   assert.match(toolbar, /from "\.\.\/components\/ui\/icon\.tsx"/);
   assert.match(toolbar, /from "\.\.\/components\/ui\/tooltip\.tsx"/);
+  assert.match(toolbar, /createElement\(\s*TooltipProvider/);
   assert.match(toolbar, /createElement\(Select,[\s\S]*?label: "Code language"/);
   assert.match(toolbar, /options: docCodeLanguageChoices\(language\)/);
   assert.match(toolbar, /disabled: !editable/);
+  assert.match(toolbar, /sheetModal: false/);
   assert.match(toolbar, /role: "status"/);
   assert.match(toolbar, /"aria-live": "polite"/);
+  assert.doesNotMatch(toolbar, /matchMedia/);
+  assert.doesNotMatch(toolbar, /NARROW_QUERY/);
+  assert.doesNotMatch(toolbar, /narrow \?/);
   assert.match(toolbar, /3000/);
   assert.match(toolbar, /clearTimeout/);
   assert.match(toolbar, /useEffect\(\(\) => clearTimers/);
@@ -44,7 +49,6 @@ test("code block toolbar renders shared React controls in the defined order with
   assert.match(toolbar, /createElement\(Icon, \{ name: copied \? "check" : "copy" \}\)/);
   assert.equal(copyButton.includes('"Wrap"') || copyButton.includes('"#"'), false, "Copy button has no visible text");
   assert.match(toolbar, /createElement\(TooltipContent, null, "Copy code"\)/);
-  assert.match(toolbar, /createElement\(\s*TooltipProvider/);
 
   assert.match(specialized, /execCommand\("copy"\) === true/);
   assert.match(specialized, /focused\.focus\(\{ preventScroll: true \}\)/);
@@ -71,6 +75,7 @@ test("code block toolbar renders shared React controls in the defined order with
   assert.match(css, /\.doc-code-toolbar \.doc-code-status \{[\s\S]*?margin-left: auto;/);
   assert.match(css, /\.doc-code-toolbar \.doc-code-status-ok \{[\s\S]*?color: var\(--ins-text\);/);
   assert.match(css, /\.doc-code-toolbar \.doc-code-status-bad \{[\s\S]*?color: var\(--danger-text\);/);
+  assert.doesNotMatch(css, /\.doc-code-toolbar \.doc-code-status:empty\s*\{/);
   assert.match(css, /@media \(max-width: 680px\) \{[\s\S]*?\.doc-code-toolbar \{[\s\S]*?min-height: 57px;/);
   assert.match(
     css,
@@ -86,7 +91,32 @@ test("code block toolbar renders shared React controls in the defined order with
   );
   assert.match(
     css,
-    /@media \(max-width: 680px\) \{[\s\S]*?\.doc-code-toolbar \.doc-code-status \{[\s\S]*?position: absolute;[\s\S]*?bottom: calc\(100% \+ 4px\);/,
+    /@media \(max-width: 680px\) \{[\s\S]*?\.doc-code-toolbar \.doc-code-status:not\(:empty\) \{[\s\S]*?position: absolute;[\s\S]*?bottom: calc\(100% \+ 4px\);/,
   );
   assert.match(css, /\.doc-code-block \{[\s\S]*?overflow: visible;/);
+});
+
+test("copy tooltip is controlled and suppressed during refocus and while status is shown", () => {
+  const toolbar = read("../apps/dashboard/src/doc/doc-code-toolbar.ts");
+
+  assert.match(toolbar, /const \[tooltipOpen, setTooltipOpen\] = useState\(false\)/);
+  assert.match(toolbar, /tooltipSuppressed/);
+  assert.match(toolbar, /open: tooltipOpen/);
+  assert.match(toolbar, /onOpenChange: handleTooltipOpenChange/);
+  assert.match(
+    toolbar,
+    /const copy = useCallback\(\(\) => \{[\s\S]*?tooltipSuppressed\.current = true[\s\S]*?onCopy\(\)/,
+  );
+  assert.match(toolbar, /setStatus\(EMPTY_STATUS\)/);
+});
+
+test("code block pre owns both base and wrapped white-space rules", () => {
+  const css = read("../apps/dashboard/src/styles/doc-blocks.css");
+
+  assert.doesNotMatch(css, /^\.doc-code-pre \{/m);
+  assert.match(css, /\.doc-code-block \.doc-code-pre \{[\s\S]*?white-space: pre;/);
+  assert.match(
+    css,
+    /\.doc-code-block\[data-wrap="true"\] \.doc-code-pre \{[\s\S]*?white-space: pre-wrap;[\s\S]*?overflow-wrap: anywhere;/,
+  );
 });

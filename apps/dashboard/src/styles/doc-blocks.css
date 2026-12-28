@@ -414,7 +414,7 @@
   white-space: pre;
   user-select: none;
 }
-.doc-code-pre {
+.doc-code-block .doc-code-pre {
   margin: 0;
   padding: 10px 12px;
   min-width: 0;
@@ -1100,20 +1100,19 @@
     margin-left: auto;
   }
   .doc-code-toolbar .doc-code-status {
+    margin-left: 0;
+  }
+  .doc-code-toolbar .doc-code-status:not(:empty) {
     position: absolute;
     right: 0;
     bottom: calc(100% + 4px);
-    z-index: 12;
-    margin-left: 0;
+    z-index: 60;
     border-radius: 7px;
     background: var(--fg);
     color: var(--bg);
     padding: 6px 10px;
     font-size: 12.5px;
     line-height: 1.4;
-  }
-  .doc-code-toolbar .doc-code-status:empty {
-    display: none;
   }
 }
 

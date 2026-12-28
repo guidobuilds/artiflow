@@ -11,7 +11,6 @@ type CopyStatusTone = "none" | "ok" | "bad";
 type CopyStatus = { message: string; tone: CopyStatusTone };
 
 const EMPTY_STATUS: CopyStatus = { message: "", tone: "none" };
-const NARROW_QUERY = "(max-width: 680px)";
 
 export type CodeBlockToolbarProps = {
   language: string | null;
@@ -35,10 +34,12 @@ export function CodeBlockToolbar({
   onCopy,
 }: CodeBlockToolbarProps) {
   const [status, setStatus] = useState<CopyStatus>(EMPTY_STATUS);
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(NARROW_QUERY).matches);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
   const clearTimer = useRef<number | null>(null);
   const announceTimer = useRef<number | null>(null);
   const attempt = useRef(0);
+  const tooltipSuppressed = useRef(false);
+  const statusActive = useRef(false);
 
   const clearTimers = useCallback(() => {
     if (clearTimer.current !== null) {
@@ -53,20 +54,12 @@ export function CodeBlockToolbar({
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia(NARROW_QUERY);
-    const update = () => setNarrow(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-
   const announce = useCallback(
     (message: "Copied code." | "Copy failed.", tone: "ok" | "bad") => {
       clearTimers();
       const id = attempt.current + 1;
       attempt.current = id;
+      statusActive.current = true;
       flushSync(() => setStatus({ message: "", tone }));
       announceTimer.current = window.setTimeout(() => {
         announceTimer.current = null;
@@ -76,13 +69,26 @@ export function CodeBlockToolbar({
       clearTimer.current = window.setTimeout(() => {
         clearTimer.current = null;
         if (attempt.current !== id) return;
+        statusActive.current = false;
+        tooltipSuppressed.current = false;
         setStatus(EMPTY_STATUS);
       }, 3000);
     },
     [clearTimers],
   );
 
+  const handleTooltipOpenChange = useCallback((next: boolean) => {
+    if (next) {
+      if (tooltipSuppressed.current || statusActive.current) return;
+      setTooltipOpen(true);
+      return;
+    }
+    setTooltipOpen(false);
+  }, []);
+
   const copy = useCallback(() => {
+    tooltipSuppressed.current = true;
+    setTooltipOpen(false);
     void onCopy().then(
       (copied) => announce(copied ? "Copied code." : "Copy failed.", copied ? "ok" : "bad"),
       () => announce("Copy failed.", "bad"),
@@ -103,6 +109,7 @@ export function CodeBlockToolbar({
       options: docCodeLanguageChoices(language),
       onChange: (value: string) => onLanguageChange(value === "" ? null : value),
       disabled: !editable,
+      sheetModal: false,
     }),
     createElement(
       "button",
@@ -133,13 +140,13 @@ export function CodeBlockToolbar({
       {
         className: `doc-code-status${statusClass}`,
         role: "status",
-        ...(narrow ? {} : { "aria-live": "polite" as const }),
+        "aria-live": "polite",
       },
       status.message,
     ),
     createElement(
       Tooltip,
-      { disableHoverableContent: true },
+      { disableHoverableContent: true, open: tooltipOpen, onOpenChange: handleTooltipOpenChange },
       createElement(TooltipTrigger, {
         asChild: true,
         children: createElement(

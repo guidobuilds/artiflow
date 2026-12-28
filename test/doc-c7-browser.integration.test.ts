@@ -46,8 +46,12 @@ type BrowserElement = {
     height: number;
   };
   focus(): void;
+  blur(): void;
   click(): void;
   addEventListener(type: string, listener: () => void): void;
+  scrollWidth: number;
+  clientWidth: number;
+  value?: string;
 };
 declare const document: {
   querySelector(selector: string): BrowserElement | null;
@@ -73,6 +77,9 @@ declare function getComputedStyle(element: BrowserElement): {
   position: string;
   display: string;
   marginLeft: string;
+  whiteSpace: string;
+  visibility: string;
+  zIndex: string;
 };
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -101,7 +108,9 @@ const ids = {
   after: nodeIdOf(7),
 } as const;
 
-const CODE_SOURCE = 'const x = "<tag>&";\n// note\nfunction double(n: number) {\n  return n * 2;\n}';
+const LONG_CODE_LINE = `const longLine = "${"x".repeat(240)}";`;
+const CODE_SOURCE =
+  'const x = "<tag>&";\n// note\n' + LONG_CODE_LINE + "\nfunction double(n: number) {\n  return n * 2;\n}";
 
 const fixtureState = (): DocState =>
   okState({
@@ -373,8 +382,13 @@ const openEditor = async (input: {
   artifactId: string;
   cookie: string;
   readOnly?: boolean;
+  viewport?: { width: number; height: number };
+  hasTouch?: boolean;
 }): Promise<{ context: BrowserContext; page: Page }> => {
-  const context = await input.browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await input.browser.newContext({
+    viewport: input.viewport ?? { width: 1440, height: 900 },
+    hasTouch: input.hasTouch === true,
+  });
   const separator = input.cookie.indexOf("=");
   await context.addCookies([
     {
@@ -558,6 +572,31 @@ test(
 
         const wrap = page.getByRole("button", { name: "Toggle line wrap" });
         assert.equal(await wrap.getAttribute("aria-pressed"), "false");
+        const codePre = codeBlock.locator(".doc-code-pre");
+        const preMetrics = () =>
+          codePre.evaluate((node) => {
+            const el = node as unknown as BrowserElement;
+            const style = getComputedStyle(el);
+            return { whiteSpace: style.whiteSpace, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+          });
+        const unwrapped = await preMetrics();
+        assert.equal(unwrapped.whiteSpace, "pre", "Wrap off uses pre white-space despite ProseMirror defaults");
+        assert.ok(
+          unwrapped.scrollWidth > unwrapped.clientWidth,
+          "a long code line scrolls horizontally when Wrap is off",
+        );
+        await wrap.click();
+        assert.equal(await wrap.getAttribute("aria-pressed"), "true");
+        assert.equal(await codeBlock.getAttribute("data-wrap"), "true");
+        const wrapped = await preMetrics();
+        assert.equal(wrapped.whiteSpace, "pre-wrap", "Wrap on wraps the code whitespace");
+        assert.ok(wrapped.scrollWidth <= wrapped.clientWidth + 1, "wrapped long code line has no horizontal overflow");
+        await wrap.click();
+        assert.equal(await wrap.getAttribute("aria-pressed"), "false");
+        assert.equal(await codeBlock.getAttribute("data-wrap"), "false");
+        const unwrappedAgain = await preMetrics();
+        assert.equal(unwrappedAgain.whiteSpace, "pre");
+        assert.ok(unwrappedAgain.scrollWidth > unwrappedAgain.clientWidth);
         await wrap.click();
         assert.equal(await wrap.getAttribute("aria-pressed"), "true");
         assert.equal(await codeBlock.getAttribute("data-wrap"), "true");
@@ -845,6 +884,21 @@ test(
         assert.ok(
           Math.abs(mobileCopyBox.x + mobileCopyBox.width - (mobileToolbarBox.x + mobileToolbarBox.width - 8)) <= 2,
         );
+        const mobileStatus = reloadedToolbar.locator('[role="status"]');
+        assert.equal(await mobileStatus.count(), 1, "status live region is rendered before Copy at 390px");
+        assert.equal(await mobileStatus.getAttribute("role"), "status");
+        assert.equal(await mobileStatus.getAttribute("aria-live"), "polite");
+        assert.notEqual(
+          await mobileStatus.evaluate((node) => getComputedStyle(node as unknown as BrowserElement).display),
+          "none",
+          "empty status stays rendered at 390px",
+        );
+        assert.equal(await reloadedToolbar.getByRole("status").count(), 1, "390px accessibility tree exposes status");
+        assert.match(
+          await reloadedToolbar.ariaSnapshot(),
+          /\bstatus\b/,
+          "390px accessibility snapshot exposes status before Copy",
+        );
 
         await mobileCombo.click();
         const sheet = page.getByRole("dialog", { name: "Code language" });
@@ -864,10 +918,17 @@ test(
           ),
           "Code language",
         );
+        await mobileCombo.click();
+        await sheet.waitFor({ state: "visible", timeout: 5_000 });
+        await page.mouse.click(10, 10);
+        await sheet.waitFor({ state: "hidden", timeout: 5_000 });
+        await mobileCombo.click();
+        await sheet.waitFor({ state: "visible", timeout: 5_000 });
+        await page.keyboard.press("Tab");
+        await sheet.waitFor({ state: "hidden", timeout: 5_000 });
 
         await mobileCopy.click();
         await reloadedToolbar.getByText("Copied code.").waitFor({ state: "visible", timeout: 5_000 });
-        const mobileStatus = reloadedToolbar.locator('[role="status"]');
         const mobileStatusBox = await mobileStatus.boundingBox();
         const mobileToolbarAfter = await reloadedToolbar.boundingBox();
         const mobileBodyBox = await reloadedCode.locator(".doc-code-body").boundingBox();
@@ -942,6 +1003,125 @@ test(
           assert.equal(await readerSession.page.evaluate(() => navigator.clipboard.readText()), readerSource);
         } finally {
           await readerSession.context.close();
+        }
+
+        const touchSession = await openEditor({
+          browser,
+          origin: uiUrl,
+          artifactId,
+          cookie,
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+        });
+        try {
+          const touchPage = touchSession.page;
+          const touchBlock = touchPage.locator(`[data-node-id="${ids.code}"]`);
+          await touchBlock.waitFor({ state: "visible", timeout: 10_000 });
+          const touchToolbar = touchBlock.locator(".doc-code-toolbar");
+          const touchStatus = touchToolbar.locator('[role="status"]');
+          const touchCopy = touchToolbar.getByRole("button", { name: "Copy code" });
+          const touchStatusSelector = `[data-node-id="${ids.code}"] .doc-code-toolbar [role="status"]`;
+          assert.equal(await touchStatus.count(), 1);
+          assert.equal(await touchStatus.getAttribute("role"), "status");
+          assert.equal(await touchStatus.getAttribute("aria-live"), "polite");
+          assert.equal(await touchToolbar.getByRole("status").count(), 1);
+          assert.match(await touchToolbar.ariaSnapshot(), /\bstatus\b/);
+          assert.notEqual(
+            await touchStatus.evaluate((node) => getComputedStyle(node as unknown as BrowserElement).display),
+            "none",
+          );
+          const touchSource = await touchBlock.locator("code").first().textContent();
+          await touchPage.evaluate(() => {
+            const doc = document as unknown as {
+              __execResult?: boolean;
+              __copiedText?: string;
+              execCommand(command: string): boolean;
+            };
+            doc.execCommand = (command: string) => {
+              const active = document.activeElement as unknown as BrowserElement | null;
+              doc.__copiedText = active?.value ?? "";
+              return command === "copy" && doc.__execResult === true;
+            };
+            doc.__execResult = true;
+          });
+          await touchPage.evaluate(() => {
+            Object.defineProperty(navigator, "clipboard", {
+              configurable: true,
+              value: {
+                writeText: () => Promise.reject(new Error("denied")),
+                readText: () => Promise.resolve(""),
+              },
+            });
+          });
+          const statusTopmost = async (message: string) => {
+            await touchPage.waitForFunction(
+              ([selector, text]) => document.querySelector(selector)?.textContent === text,
+              [touchStatusSelector, message] as const,
+              { timeout: 5_000 },
+            );
+            const top = await touchStatus.evaluate((node) => {
+              const el = node as unknown as BrowserElement;
+              const rect = el.getBoundingClientRect();
+              const doc = document as unknown as {
+                elementFromPoint(x: number, y: number): BrowserElement | null;
+              };
+              const hit = doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              return {
+                text: el.textContent ?? "",
+                hitRole: hit?.getAttribute("role") ?? null,
+                hitTag: hit?.tagName ?? null,
+                display: getComputedStyle(el).display,
+              };
+            });
+            assert.equal(top.text, message);
+            assert.equal(top.hitRole, "status", `status is topmost for ${message}`);
+            assert.equal(top.hitTag, "SPAN", `status element is topmost for ${message}`);
+            assert.notEqual(top.display, "none");
+            assert.equal(await touchPage.getByRole("tooltip").count(), 0, `tooltip stays hidden for ${message}`);
+          };
+          await touchCopy.tap();
+          await statusTopmost("Copied code.");
+          assert.equal(
+            await touchPage.evaluate(() => {
+              const doc = document as unknown as { __copiedText?: string };
+              return doc.__copiedText ?? "";
+            }),
+            touchSource,
+            "fallback copies the raw source",
+          );
+          assert.equal(await touchCopy.getAttribute("data-copied"), "true");
+          assert.equal(await touchCopy.evaluate((node) => node === document.activeElement), true);
+          await touchPage.evaluate(() => {
+            const doc = document as unknown as { __execResult?: boolean };
+            doc.__execResult = false;
+          });
+          await touchCopy.tap();
+          await statusTopmost("Copy failed.");
+          assert.equal(await touchCopy.getAttribute("data-copied"), "false");
+          assert.equal(await touchCopy.evaluate((node) => node === document.activeElement), true);
+          await touchCopy.evaluate((node) => (node as unknown as BrowserElement).blur());
+          await touchCopy.focus();
+          await touchPage.waitForTimeout(400);
+          assert.equal(
+            await touchPage.getByRole("tooltip").count(),
+            0,
+            "tooltip remains suppressed while status is shown",
+          );
+          await touchPage.waitForFunction(
+            (selector) => document.querySelector(selector)?.textContent === "",
+            touchStatusSelector,
+            { timeout: 5_000 },
+          );
+          assert.equal(await touchStatus.getAttribute("role"), "status");
+          assert.equal(await touchStatus.getAttribute("aria-live"), "polite");
+          assert.equal(await touchToolbar.getByRole("status").count(), 1);
+          await touchCopy.evaluate((node) => (node as unknown as BrowserElement).blur());
+          await touchCopy.focus();
+          const touchTooltip = touchPage.getByRole("tooltip");
+          await touchTooltip.waitFor({ state: "visible", timeout: 1_000 });
+          assert.equal((await touchTooltip.textContent())?.trim(), "Copy code");
+        } finally {
+          await touchSession.context.close();
         }
 
         const failureCopy = reloadedCode.getByRole("button", { name: "Copy code" });
