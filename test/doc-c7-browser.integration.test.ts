@@ -927,6 +927,30 @@ test(
         await sheet.waitFor({ state: "visible", timeout: 5_000 });
         await page.keyboard.press("Tab");
         await sheet.waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(
+          await page.evaluate(
+            () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? null,
+          ),
+          "Toggle line wrap",
+          "Tab from the narrow language sheet advances to Wrap",
+        );
+        await mobileCombo.focus();
+        await page.keyboard.press("Shift+Tab");
+        const previousFocus = await page.evaluate(
+          () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? null,
+        );
+        assert.notEqual(previousFocus, "Code language");
+        await mobileCombo.click();
+        await sheet.waitFor({ state: "visible", timeout: 5_000 });
+        await page.keyboard.press("Shift+Tab");
+        await sheet.waitFor({ state: "hidden", timeout: 5_000 });
+        assert.equal(
+          await page.evaluate(
+            () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? null,
+          ),
+          previousFocus,
+          "Shift+Tab from the narrow language sheet advances backwards",
+        );
 
         const touchBackdrop = await openEditor({
           browser,

@@ -362,7 +362,8 @@ function SelectControl<V extends string>({
       return;
     }
     if (event.key === "Tab") {
-      if (narrow || context === "list") return;
+      const advanceFromTrigger = narrow ? !sheetModal : context !== "list";
+      if (!advanceFromTrigger) return;
       returnFocusRef.current = false;
       triggerRef.current?.focus({ preventScroll: true });
       performClose();
