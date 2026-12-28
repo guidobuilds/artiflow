@@ -1308,7 +1308,7 @@ type EdgeRoute = StraightRoute | RoutedRoute;
 const ROUTE_CLEARANCE = 8;
 const ROUTE_EPSILON = 0.05;
 const ROUTE_BEND_COST = 12;
-const ROUTE_MAX_CELLS = 120000;
+const ROUTE_MAX_CELLS = 200000;
 
 const segmentHitsBox = (startX: number, startY: number, endX: number, endY: number, box: RouteBox): boolean => {
   let low = 0;
