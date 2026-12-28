@@ -648,22 +648,47 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
 
 const normalizeNodeLabel = (label: string): string => label.trim().replace(/\s+/g, " ");
 
-const displayedLineSignature = (name: string): string => wrapNodeLabel(name).join("\n");
+const DISPLAY_SUFFIX_ID_LIMIT = 32;
+const DISPLAY_SUFFIX_PREFIX_LENGTH = 16;
+
+const buildDisplaySuffixes = (nodes: FlowNode[]): Map<string, string> => {
+  const suffixes = new Map<string, string>();
+  let longIdOrdinal = 0;
+  for (const node of nodes) {
+    if (node.id.length <= DISPLAY_SUFFIX_ID_LIMIT) {
+      suffixes.set(node.id, node.id);
+      continue;
+    }
+    longIdOrdinal += 1;
+    suffixes.set(node.id, `${node.id.slice(0, DISPLAY_SUFFIX_PREFIX_LENGTH)}~${longIdOrdinal}`);
+  }
+  return suffixes;
+};
 
 const canonicalizeNodeLabels = (nodes: FlowNode[]): void => {
   const baseLabels = new Map(nodes.map((node) => [node.id, normalizeNodeLabel(node.label)]));
+  const suffixes = buildDisplaySuffixes(nodes);
   const names = new Map(baseLabels);
+  const signatureCache = new Map<string, string>();
+  const signatureOf = (name: string): string => {
+    const cached = signatureCache.get(name);
+    if (cached !== undefined) return cached;
+    const signature = wrapNodeLabel(name).join("\n");
+    signatureCache.set(name, signature);
+    return signature;
+  };
   for (let pass = 0; pass < nodes.length + 2; pass += 1) {
     const counts = new Map<string, number>();
     for (const name of names.values()) {
-      const signature = displayedLineSignature(name);
+      const signature = signatureOf(name);
       counts.set(signature, (counts.get(signature) ?? 0) + 1);
     }
     let changed = false;
     for (const node of nodes) {
       const current = names.get(node.id) ?? baseLabels.get(node.id) ?? node.label;
-      if ((counts.get(displayedLineSignature(current)) ?? 0) > 1) {
-        const next = normalizeNodeLabel(`${baseLabels.get(node.id) ?? node.label} (${node.id})`);
+      if ((counts.get(signatureOf(current)) ?? 0) > 1) {
+        const suffix = suffixes.get(node.id) ?? node.id.slice(0, DISPLAY_SUFFIX_ID_LIMIT);
+        const next = normalizeNodeLabel(`${baseLabels.get(node.id) ?? node.label} (${suffix})`);
         if (next !== current) {
           names.set(node.id, next);
           changed = true;
@@ -1053,6 +1078,8 @@ const NODE_LABEL_LINE_LIMIT = 192;
 
 const wrapNodeLabel = (label: string): string[] => {
   const lines: string[] = [];
+  const spaceWidth = approxTextWidth(" ", 13);
+  const graphemeWidth = (grapheme: string): number => approxTextWidth(grapheme, 13);
   for (const rawLine of label.split(/\r?\n/)) {
     const words = rawLine
       .trim()
@@ -1063,47 +1090,44 @@ const wrapNodeLabel = (label: string): string[] => {
       continue;
     }
     let current = "";
+    let currentWidth = 0;
     const flush = (): void => {
       if (current !== "") {
         lines.push(current);
         current = "";
+        currentWidth = 0;
       }
     };
     for (const word of words) {
-      const candidate = current === "" ? word : `${current} ${word}`;
-      if (approxTextWidth(candidate, 13) <= NODE_LABEL_LINE_LIMIT) {
-        current = candidate;
+      const wordGraphemes = nodeGraphemes(word);
+      const widths = wordGraphemes.map(graphemeWidth);
+      const wordWidth = widths.reduce((total, width) => total + width, 0);
+      if (current !== "" && currentWidth + spaceWidth + wordWidth <= NODE_LABEL_LINE_LIMIT) {
+        current += ` ${word}`;
+        currentWidth += spaceWidth + wordWidth;
+        continue;
+      }
+      if (wordWidth <= NODE_LABEL_LINE_LIMIT) {
+        flush();
+        current = word;
+        currentWidth = wordWidth;
         continue;
       }
       flush();
-      if (approxTextWidth(word, 13) <= NODE_LABEL_LINE_LIMIT) {
-        current = word;
-        continue;
-      }
-      let remaining = word;
-      while (remaining.length > 0) {
-        let chunk = "";
-        let consumed = 0;
-        for (const grapheme of nodeGraphemes(remaining)) {
-          const next = chunk + grapheme;
-          if (chunk.length > 0 && approxTextWidth(next, 13) > NODE_LABEL_LINE_LIMIT) break;
-          chunk = next;
-          consumed += grapheme.length;
-        }
-        if (chunk === "") {
-          const firstGrapheme = nodeGraphemes(remaining)[0] ?? remaining[0] ?? "";
-          chunk = firstGrapheme;
-          consumed = firstGrapheme.length;
-        }
-        const rest = remaining.slice(consumed);
-        if (rest.length === 0 || approxTextWidth(rest, 13) <= NODE_LABEL_LINE_LIMIT) {
+      let chunk = "";
+      let chunkWidth = 0;
+      for (let index = 0; index < wordGraphemes.length; index += 1) {
+        const grapheme = wordGraphemes[index] as string;
+        const width = widths[index] ?? 0;
+        if (chunk !== "" && chunkWidth + width > NODE_LABEL_LINE_LIMIT) {
           lines.push(chunk);
-          current = rest;
-          break;
+          chunk = "";
+          chunkWidth = 0;
         }
-        lines.push(chunk);
-        remaining = rest;
+        chunk += grapheme;
+        chunkWidth += width;
       }
+      if (chunk !== "") lines.push(chunk);
     }
     flush();
   }

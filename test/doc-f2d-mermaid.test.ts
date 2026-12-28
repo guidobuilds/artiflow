@@ -1773,6 +1773,133 @@ test("hard-wrapped duplicate displayed lines get unique suffixes and matching le
   }
 });
 
+test("long node ids and long labels stay bounded with linear wrapping", () => {
+  const id16A = "a".repeat(16000);
+  const id16B = "b".repeat(16000);
+  const id60A = "c".repeat(60000);
+  const id60B = "d".repeat(60000);
+  const spacedLabel = "Payments settlement service production cluster primary region ".repeat(3).slice(0, 160);
+  assert.equal(spacedLabel.length, 160);
+  const asciiUnbroken = "A".repeat(160);
+  const cjkUnbroken = "認".repeat(160);
+  const emojiUnbroken = "🚀".repeat(160);
+  const cases: Array<{
+    name: string;
+    source: string;
+    maxLabelLength: number;
+    expectCompactSuffix: boolean;
+  }> = [
+    {
+      name: "16000-char node ids",
+      source: `graph TB\n${id16A}[x] --> ${id16B}[x]`,
+      maxLabelLength: 64,
+      expectCompactSuffix: true,
+    },
+    {
+      name: "60000-char node ids",
+      source: `graph TB\n${id60A}[x] --> ${id60B}[x]`,
+      maxLabelLength: 64,
+      expectCompactSuffix: true,
+    },
+    {
+      name: "16000-char node ids with 160-char spaced duplicate labels",
+      source: `graph TB\n${id16A}[${spacedLabel}] --> ${id16B}[${spacedLabel}]`,
+      maxLabelLength: 200,
+      expectCompactSuffix: true,
+    },
+    {
+      name: "60000-char node ids with 160-char unbroken duplicate labels",
+      source: `graph TB\n${id60A}[${asciiUnbroken}] --> ${id60B}[${asciiUnbroken}]`,
+      maxLabelLength: 200,
+      expectCompactSuffix: true,
+    },
+    {
+      name: "16000-char node ids with 160-char unbroken CJK duplicate labels",
+      source: `graph TB\n${id16A}[${cjkUnbroken}] --> ${id16B}[${cjkUnbroken}]`,
+      maxLabelLength: 200,
+      expectCompactSuffix: true,
+    },
+    {
+      name: "160-char unbroken ASCII duplicate labels",
+      source: `graph TB\nA[${asciiUnbroken}] --> B[${asciiUnbroken}]`,
+      maxLabelLength: 170,
+      expectCompactSuffix: false,
+    },
+    {
+      name: "160-char unbroken CJK duplicate labels",
+      source: `graph TB\nA[${cjkUnbroken}] --> B[${cjkUnbroken}]`,
+      maxLabelLength: 170,
+      expectCompactSuffix: false,
+    },
+    {
+      name: "160-char unbroken emoji duplicate labels",
+      source: `graph TB\nA[${emojiUnbroken}] --> B[${emojiUnbroken}]`,
+      maxLabelLength: 170,
+      expectCompactSuffix: false,
+    },
+  ];
+  for (const entry of cases) {
+    const startedAt = performance.now();
+    const rendered = renderDocMermaid(entry.source);
+    const elapsed = performance.now() - startedAt;
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    assert.ok(elapsed < 500, `${entry.name} rendered in ${elapsed.toFixed(1)}ms, expected under 500ms`);
+    const nodes = nodeVisibleLinesOf(rendered.html);
+    assert.equal(nodes.length, 2);
+    const displayedLabels = nodes.map((node) => node.label);
+    assert.equal(new Set(displayedLabels).size, 2, `${entry.name} display names are unique`);
+    for (const label of displayedLabels) {
+      assert.ok(
+        [...label].length <= entry.maxLabelLength,
+        `${entry.name} display label is bounded (${[...label].length})`,
+      );
+      if (entry.expectCompactSuffix) {
+        assert.ok(label.includes("~"), `${entry.name} compact suffix includes a stable ordinal`);
+      }
+    }
+    const displayedLines = nodes.map((node) => node.lines.join("\n"));
+    assert.equal(new Set(displayedLines).size, 2, `${entry.name} final visible lines are unique`);
+    for (const node of nodes) {
+      const visible = node.lines.join(" ");
+      if (entry.expectCompactSuffix) {
+        assert.ok(visible.includes("~1") || visible.includes("~2"), `${entry.name} suffix stays visible on node text`);
+      } else {
+        assert.ok(
+          visible.includes("(A)") || visible.includes("(B)"),
+          `${entry.name} suffix stays visible on node text`,
+        );
+      }
+      for (const line of node.lines) {
+        assert.ok(testApproxTextWidth(line, 13) <= 192, `${entry.name} wrapped line stays within the width limit`);
+      }
+    }
+  }
+});
+
+test("200 duplicate 160-char labels canonicalize uniquely inside the work budget", () => {
+  const longLabel = "Payments settlement service production cluster primary region ".repeat(3).slice(0, 160);
+  const source = ["graph TB", ...Array.from({ length: 200 }, (_, index) => `n${index}[${longLabel}]`)].join("\n");
+  const startedAt = performance.now();
+  const rendered = renderDocMermaid(source);
+  const elapsed = performance.now() - startedAt;
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assert.ok(elapsed < 1000, `200 duplicate long labels rendered in ${elapsed.toFixed(1)}ms, expected under 1000ms`);
+  assert.equal(rendered.nodeCount, 200);
+  const nodes = nodeVisibleLinesOf(rendered.html);
+  assert.equal(nodes.length, 200);
+  assert.equal(
+    new Set(nodes.map((node) => node.lines.join("\n"))).size,
+    200,
+    "every node keeps distinct visible lines",
+  );
+  for (const node of nodes) {
+    assert.ok(node.label.length <= 170, `node display label stays bounded (${node.label.length})`);
+    assert.ok(node.lines.join(" ").includes(`(${node.id})`), `node ${node.id} shows its unique suffix`);
+  }
+});
+
 test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {
   const nodeCount = 200;
   const edgeCount = 400;
