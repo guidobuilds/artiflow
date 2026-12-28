@@ -25,6 +25,7 @@ the comment rail.
 - `editor-doc-toolbar-overflow` keeps every formatting action reachable on narrow screens: an overflow button (`Show more formatting` / `Show earlier formatting`) scrolls the pill and keyboard focus brings any control into view.
 - `editor-doc-code-toolbar` gives a code block the shared language dropdown, Wrap and # toggles and an icon-only Copy button with the `Copied code.` / `Copy failed.` status, including its focus, read-only and narrow states.
 - `editor-doc-outline-index` moves complete sections from a heading block menu, jumps to headings, inserts a table of contents with levels and scope, adjusts it in contextual settings, and inserts a stable internal reference to any tab from Insert or slash.
+- `editor-doc-insert-dismissal` closes the Insert block menu on an outside press, another toolbar control or Escape, keeps the outside click's caret and focus, returns Escape focus to Insert, resets the search query and keeps trigger toggling and insertion single, including at touch widths.
 - `editor-doc-chrome` docks tabs at the bottom left and zoom at the bottom right, keeps the document menu beside the auto-sized title on desktop and mobile, renders comments and suggestions as icon buttons with counters, keeps Share and Publish only for owner and editor, and offers one mode selector with descriptions and a check mark (compact on mobile, beside the toolbar).
 - `editor-doc-find` opens a floating find and replace box with ⌘F or Ctrl+F, traverses matches, toggles case sensitivity, replaces the current match or all matches and skips protected blocks.
 - `editor-doc-tabs` creates, renames, reorders, duplicates, deletes and recovers tabs; a deleted tab returns from the Deleted tabs list.
@@ -121,6 +122,18 @@ Preconditions:
 section"`: the block gains an inline reference with `data-ref-target` pointing at the heading node
   id, and clicking the reference jumps to that heading. In a heading's block menu choose
   `menuitem "Move section down"` and the complete section moves while keeping its nested subsections.
+- **Docs Insert menu dismissal.** In a Doc, place the caret in a paragraph and choose
+  `button "Insert"`: `menu "Insert block"` opens with `textbox "Find a block"` focused and Insert
+  reports `aria-expanded="true"`. Fill `Heading 2` in the search, then click a different paragraph:
+  the menu closes, `aria-expanded` returns to `false`, the click places a collapsed caret and focus in
+  that paragraph rather than on Insert, and reopening Insert shows an empty search. Choose
+  `button "Alignment"` while Insert is open: one click closes Insert and opens `menu "Alignment"`.
+  Reopen Insert, filter `Heading 2` and press Escape: the menu closes and focus is on
+  `button "Insert"`. Press Enter to reopen it with empty search, choose `menuitem "Heading 2"`, and
+  confirm one heading is inserted, focus returns to the editor and a reload keeps exactly one H2.
+  In Suggesting mode the disabled Insert trigger (`aria-disabled="true"`) opens no menu. At 390 px and
+  360 px touch-width viewports, open Insert, filter `Heading 2`, then tap a paragraph outside: the menu
+  fits inside the viewport, closes on the first tap and leaves the caret in the tapped paragraph.
 - **Docs tabs duplicate and recovery.** Open the floating tabs button `button "Tabs"` at the bottom
   left. Choose `button "Tab actions: Main"` and `menuitem "Duplicate tab: Main"`; the URL moves to
   `?tab=main-copy` with a fresh copy whose block ids differ from Main. Open `button "Tab actions:
