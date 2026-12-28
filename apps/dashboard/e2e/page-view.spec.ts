@@ -865,14 +865,18 @@ test("a new version that cannot load keeps the box open with the text and error,
   state.failDocument = true;
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Keep me copyable");
-  await expect(page.getByRole("alert")).toContainText("Couldn’t load the new version. Try again");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Couldn’t load the new version. Try again",
+  );
   await expect(page.getByRole("button", { name: /Current: v1/ })).toBeVisible();
   state.failDocumentStatus = 404;
   state.failDocumentError = "revision_not_found";
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Keep me copyable");
   await expect(page.locator(".comment-new-box")).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("Couldn’t load the new version. Try again");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Couldn’t load the new version. Try again",
+  );
   await expect(frame(page).getByText("A seeded HTML page.")).toBeVisible();
   state.failDocument = false;
   await page.getByRole("button", { name: "Send" }).click();
@@ -909,7 +913,9 @@ test("a new empty page or lost comment permission keeps the box open with the re
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Copied from empty");
   await expect(page.locator(".comment-new-box")).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("This page is empty, so there is nothing to comment on.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "This page is empty, so there is nothing to comment on.",
+  );
   await expect(page.locator(".artifact-empty")).toBeVisible();
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -939,7 +945,9 @@ test("a new empty page or lost comment permission keeps the box open with the re
   await expect(page.locator(".comment-new-box")).toBeVisible();
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("You can no longer comment on this page.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "You can no longer comment on this page.",
+  );
   await expect(addCommentButton(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(page.locator(".comment-new-box")).toHaveCount(0);
@@ -1094,7 +1102,9 @@ test("a delayed detail that demotes to reader keeps a copyable blocked box and i
     });
   await page.waitForTimeout(100);
   state.detailRelease?.();
-  await expect(page.getByRole("alert")).toContainText("You can no longer comment on this page.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "You can no longer comment on this page.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Delayed denial");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -1137,7 +1147,9 @@ test("comments denial and HTML denial block the conflict pick with the draft kep
     'id="new-copy"',
   );
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("alert")).toContainText("You can no longer comment on this page.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "You can no longer comment on this page.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Comments denied");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -1158,7 +1170,9 @@ test("comments denial and HTML denial block the conflict pick with the draft kep
     'id="new-copy"',
   );
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("alert")).toContainText("You can no longer comment on this page.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "You can no longer comment on this page.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Html denied");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(addCommentButton(page)).toHaveCount(0);
@@ -1185,7 +1199,9 @@ test("permission loss while conflict choosing is blocked with the text kept, nev
   ).toBeVisible();
   state.access = "reader";
   await refreshDetail(page);
-  await expect(page.getByRole("alert")).toContainText("You can no longer comment on this page.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "You can no longer comment on this page.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Staying draft");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -1334,7 +1350,9 @@ test("a bottom-edge empty conflict stays inside the stage reserve with the reaso
   state.revisionId = "rev-2";
   state.html = `<!doctype html><html><body>${htmlBridgeScript({ nonce: NONCE, pins: [] })}</body></html>`;
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("alert")).toContainText("This page is empty, so there is nothing to comment on.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "This page is empty, so there is nothing to comment on.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Bottom empty draft");
   await expect(page.locator(".artifact-empty")).toBeVisible();
   await expectBoxInsideStageReserve(page);
@@ -1407,7 +1425,9 @@ test("a conflict retry after a failed comments load accepts the already-loaded n
   );
   state.failComments = true;
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("alert")).toContainText("Couldn’t load the new version. Try again");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Couldn’t load the new version. Try again",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Retry loaded target");
   await expect(frame(page).getByText("Loaded target page.")).toBeVisible();
   await expect.poll(() => state.documentCalls.filter((call) => call.revisionNumber === 2).length).toBe(1);
@@ -1487,7 +1507,9 @@ test("a conflict retry after a newer empty revision arrives fetches and blocks o
   );
   state.failComments = true;
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("alert")).toContainText("Couldn’t load the new version. Try again");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Couldn’t load the new version. Try again",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Stale target draft");
   await expect(frame(page).getByText("Second revision page.")).toBeVisible();
   await expect.poll(() => state.documentCalls.filter((call) => call.revisionNumber === 2).length).toBe(1);
@@ -1496,7 +1518,9 @@ test("a conflict retry after a newer empty revision arrives fetches and blocks o
   state.html = `<!doctype html><html><body>${htmlBridgeScript({ nonce: NONCE, pins: [] })}</body></html>`;
   state.failComments = false;
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("alert")).toContainText("This page is empty, so there is nothing to comment on.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "This page is empty, so there is nothing to comment on.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Stale target draft");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -1527,7 +1551,9 @@ test("a conflict validates the refreshed target when a concurrent document respo
   state.revisionId = "rev-3";
   state.html = `<!doctype html><html><body>${htmlBridgeScript({ nonce: NONCE, pins: [] })}</body></html>`;
   state.detailRelease?.();
-  await expect(page.getByRole("alert")).toContainText("This page is empty, so there is nothing to comment on.");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "This page is empty, so there is nothing to comment on.",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Concurrent draft");
   await expect(page.locator(".artifact-empty")).toBeVisible();
   await expect.poll(() => state.documentCalls.filter((call) => call.revisionNumber === 3).length).toBe(1);
@@ -1554,7 +1580,9 @@ test("opening an older revision during a conflict request cancels the plan and k
   await page.getByRole("button", { name: /Version history/ }).click();
   await page.getByRole("button", { name: "View version 1" }).click();
   await expect(page).toHaveURL(/revision=rev-1/);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Route scoped draft");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(frame(page).getByText("A seeded HTML page.")).toBeVisible();
@@ -1562,7 +1590,9 @@ test("opening an older revision during a conflict request cancels the plan and k
   await expect(page.getByRole("button", { name: /Viewing version 1/ })).toBeVisible();
   state.detailRelease?.();
   await page.waitForTimeout(250);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Route scoped draft");
   await expect(frame(page).getByText("A seeded HTML page.")).toBeVisible();
   await expect(frame(page).getByText("Route revision page.")).toHaveCount(0);
@@ -1642,7 +1672,9 @@ test("viewing an older revision before a delayed conflict response keeps the dra
   await page.getByRole("button", { name: /Version history/ }).click();
   await page.getByRole("button", { name: "View version 1" }).click();
   await expect(page).toHaveURL(/revision=rev-1/);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Late 409 history");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -1653,7 +1685,9 @@ test("viewing an older revision before a delayed conflict response keeps the dra
   await expect.poll(() => state.createdInputs.length).toBe(1);
   expect(state.createdInputs[0]).toMatchObject({ body: "Late 409 history", expectedRevisionId: "rev-2" });
   await page.waitForTimeout(250);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Late 409 history");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(frame(page).getByText("First history page.")).toBeVisible();
@@ -1682,7 +1716,9 @@ test("viewing an older revision before Send keeps the unsent draft copyable and 
   await page.getByRole("button", { name: /Version history/ }).click();
   await page.getByRole("button", { name: "View version 1" }).click();
   await expect(page).toHaveURL(/revision=rev-1/);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Unsent history");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await expect(page.locator(".comment-new-box").getByRole("button", { name: "Send" })).toHaveCount(0);
@@ -1804,7 +1840,9 @@ test("returning to the current revision restores an unsent draft on the revision
   await page.getByRole("button", { name: /Version history/ }).click();
   await page.getByRole("button", { name: "View version 1" }).click();
   await expect(page).toHaveURL(/revision=rev-1/);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(page.locator(".comment-new-box textarea")).toHaveValue("Unsent return draft");
   await expect(page.locator(".comment-new-box textarea")).toHaveAttribute("readonly", "");
   await page.getByRole("button", { name: "Back to the current version" }).click();
@@ -1892,7 +1930,9 @@ test("history while conflict comments are in flight leaves the live document ori
   await page.getByRole("button", { name: /Version history/ }).click();
   await page.getByRole("button", { name: "View version 1" }).click();
   await expect(page).toHaveURL(/revision=rev-1/);
-  await expect(page.getByRole("alert")).toContainText("Go back to the current version to comment");
+  await expect(page.locator(".comment-new-box").getByRole("alert")).toContainText(
+    "Go back to the current version to comment",
+  );
   await expect(frame(page).getByText("A seeded HTML page.")).toBeVisible();
   await expect(frame(page).getByText("Second live page.")).toHaveCount(0);
   state.commentsRelease?.();

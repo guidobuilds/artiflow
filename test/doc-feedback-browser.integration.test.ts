@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
 import { chromium, type Page } from "playwright-core";
 
+import { publicResource } from "../apps/api/src/oauth.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 import {
+  callMcp,
+  draftState,
+  earnToken,
   heading,
   nodeIdOf,
   okState,
@@ -24,6 +29,7 @@ const NO_BROWSER = existsSync(chromium.executablePath())
   ? false
   : "Playwright Chromium not installed; browser e2e covers this";
 const SKIP_BROWSER = SKIP || NO_BROWSER;
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
 
 type FeedbackElement = {
   id: string;
@@ -31,6 +37,7 @@ type FeedbackElement = {
   innerText: string | null;
   tagName: string;
   getAttribute: (name: string) => string | null;
+  hasAttribute: (name: string) => boolean;
   getBoundingClientRect: () => {
     top: number;
     bottom: number;
@@ -41,6 +48,10 @@ type FeedbackElement = {
   };
   scrollLeft: number;
   scrollWidth: number;
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  style: { getPropertyValue: (name: string) => string };
   querySelector: <T = FeedbackElement>(selector: string) => T | null;
   querySelectorAll: <T = FeedbackElement>(selector: string) => ArrayLike<T>;
   focus: (options?: { preventScroll?: boolean }) => void;
@@ -67,6 +78,16 @@ declare const window: {
   } | null;
   innerHeight: number;
   innerWidth: number;
+  visualViewport: {
+    width: number;
+    height: number;
+    offsetTop: number;
+    offsetLeft: number;
+    scale: number;
+    addEventListener: (type: string, listener: (event: unknown) => void, capture?: boolean) => void;
+    removeEventListener: (type: string, listener: (event: unknown) => void, capture?: boolean) => void;
+    dispatchEvent: (event: unknown) => boolean;
+  } | null;
   addEventListener: (type: string, listener: (event: unknown) => void, capture?: boolean) => void;
   removeEventListener: (type: string, listener: (event: unknown) => void, capture?: boolean) => void;
   requestAnimationFrame: (callback: () => void) => number;
@@ -80,7 +101,13 @@ declare function getComputedStyle(element: unknown): {
   maxWidth: string;
   backgroundColor: string;
   animationName: string;
+  paddingBottom: string;
+  bottom: string;
+  getPropertyValue: (name: string) => string;
 };
+declare class Event {
+  constructor(type: string);
+}
 declare class MutationObserver {
   constructor(callback: () => void);
   observe(target: unknown, options: Record<string, unknown>): void;
@@ -179,19 +206,19 @@ const clickToolbar = async (page: Page, label: string): Promise<void> => {
   await page.locator(`.doc-toolbar button[aria-label="${label}"]`).first().click();
 };
 
-const dispatchImagePaste = async (page: Page, names: readonly string[]): Promise<void> => {
+const dispatchImagePaste = async (page: Page, names: readonly string[], mime = "image/png"): Promise<void> => {
   await page.evaluate(
-    (fileNames) => {
+    ({ fileNames, type }) => {
       const transfer = new DataTransfer();
       for (const name of fileNames) {
-        transfer.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], name, { type: "image/png" }));
+        transfer.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], name, { type }));
       }
       const target = document.querySelector(".doc-editor-content");
       if (target === null) throw new Error("missing editor");
-      (target as unknown as { focus: () => void }).focus();
+      target.focus();
       target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
     },
-    [...names],
+    { fileNames: [...names], type: mime },
   );
 };
 
@@ -221,6 +248,34 @@ const installAnnouncerProbe = async (page: Page): Promise<void> => {
 
 const announcerEvents = (page: Page): Promise<string[]> =>
   page.evaluate(() => (globalThis as unknown as { __feedbackAnnouncer?: string[] }).__feedbackAnnouncer ?? []);
+
+const waitEditorReady = async (page: Page): Promise<void> => {
+  await page.waitForSelector(".doc-editor-content", { timeout: 20_000 });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="doc-connection"]')?.textContent === "Connected" &&
+      document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
+    null,
+    { timeout: 20_000 },
+  );
+  await page.waitForTimeout(150);
+};
+
+const triggerTitleError = async (page: Page): Promise<void> => {
+  await page.getByLabel("Document title").fill("");
+  await page.keyboard.press("Enter");
+  await page.locator('[data-toast-tone="error"]').first().waitFor({ state: "visible", timeout: 5_000 });
+  await page.waitForTimeout(120);
+};
+
+const dismissAllToasts = async (page: Page): Promise<void> => {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const buttons = page.locator('button[aria-label="Dismiss notification"]');
+    if ((await buttons.count()) === 0) break;
+    await buttons.first().click();
+    await page.waitForTimeout(80);
+  }
+};
 
 const seedDoc = async (
   harness: Awaited<ReturnType<typeof startHarness>>,
@@ -369,7 +424,7 @@ test(
           0,
           "selecting text closes the hint and never opens the link editor",
         );
-        await page.keyboard.press("Meta+k");
+        await page.keyboard.press(`${MOD}+k`);
         await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "visible", timeout: 5_000 });
         await page.keyboard.press("Escape");
         await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "hidden", timeout: 5_000 });
@@ -384,7 +439,7 @@ test(
           beforeModK.to,
           `the caret is collapsed before Mod-K: ${JSON.stringify(beforeModK)}`,
         );
-        await page.keyboard.press("Meta+k");
+        await page.keyboard.press(`${MOD}+k`);
         await waitHint(page, "Select some text before adding a link.");
         assert.equal(await bodyTopOf(page), topBeforeModK, "Mod-K without selection keeps the document top fixed");
         assert.equal((await activeOf(page)).isEditor, true, "Mod-K keeps focus in the text");
@@ -424,7 +479,7 @@ test(
         await page.waitForTimeout(150);
         await placeCaretAtParagraphEnd(page, first);
         const topBeforeSuggestedModK = await bodyTopOf(page);
-        await page.keyboard.press("Meta+k");
+        await page.keyboard.press(`${MOD}+k`);
         await waitHint(page, "Suggesting mode: write in the document to propose a change");
         assert.equal(await page.getByRole("dialog", { name: "Link editor" }).count(), 0);
         assert.equal(await bodyTopOf(page), topBeforeSuggestedModK);
@@ -437,7 +492,7 @@ test(
         await placeCaretAtParagraphEnd(page, first);
         await page.keyboard.press("Shift+Home");
         await waitRangeSelection(page);
-        await page.keyboard.press("Meta+k");
+        await page.keyboard.press(`${MOD}+k`);
         await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "visible", timeout: 5_000 });
         const linkBarTop = await bodyTopOf(page);
         await page.locator("#doc-link-url").fill("not a url");
@@ -675,7 +730,7 @@ test(
         await placeCaretAtParagraphEnd(page, first);
         await page.keyboard.press("Shift+Home");
         await waitRangeSelection(page);
-        await page.keyboard.press("Meta+k");
+        await page.keyboard.press(`${MOD}+k`);
         await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "visible", timeout: 5_000 });
         await page.keyboard.press("Escape");
         await page.getByRole("dialog", { name: "Link editor" }).waitFor({ state: "hidden", timeout: 5_000 });
@@ -946,7 +1001,7 @@ test(
           before.controlRight > before.stripRight || before.controlLeft < before.stripLeft,
           `the Link control starts offscreen (${JSON.stringify(before)})`,
         );
-        await page.keyboard.press("Meta+k");
+        await page.keyboard.press(`${MOD}+k`);
         await waitHint(page, "Select some text before adding a link.");
         await page.waitForFunction(
           () => {
@@ -1003,6 +1058,648 @@ test(
         assert.equal(await page.locator(".doc-hint").count(), 0);
       } finally {
         await mobile.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs mobile last line clearance stays fixed when notifications arrive",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const account = await seedTrustedAccount(harness.database, { name: "Feedback Clearance Owner" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
+      const paragraphIds = Array.from({ length: 14 }, (_, index) => nodeIdOf(1200 + index));
+      const state = okState(
+        rawState(
+          paragraphIds.map((nodeId, index) =>
+            paragraph(
+              nodeId,
+              `Clearance paragraph ${index + 1}. ${"Enough words to wrap across several lines on a narrow phone. ".repeat(3)}`,
+            ),
+          ),
+        ),
+      );
+      const artifactId = await seedArtifact(harness.database.pool, {
+        ownerId: account.userId,
+        editorId: account.userId,
+        state,
+        title: "Feedback clearance",
+      });
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId,
+        cookie,
+        viewport: { width: 390, height: 780 },
+        touch: true,
+      });
+      try {
+        const stagePadding = await page.evaluate(
+          () => getComputedStyle(document.querySelector(".doc-stage")).paddingBottom,
+        );
+        assert.equal(stagePadding, "96px", "mobile reserves permanent bottom clearance for the last line");
+
+        const scrollToEnd = async (): Promise<void> => {
+          await page.evaluate(() => {
+            const scroller = document.querySelector(".doc-editor-scroller");
+            if (scroller === null) throw new Error("missing scroller");
+            scroller.scrollTop = scroller.scrollHeight;
+          });
+          await page.waitForTimeout(120);
+        };
+        const readClearance = (): Promise<{
+          scrollerHeight: number;
+          scrollTop: number;
+          bodyTop: number;
+          scrollerBottom: number;
+          lastBottom: number;
+          card: { top: number; bottom: number } | null;
+          dockTop: number;
+        }> =>
+          page.evaluate(() => {
+            const scroller = document.querySelector(".doc-editor-scroller");
+            const last = document.querySelector(".doc-editor-content > *:last-child");
+            const card = document.querySelector('[data-toast-tone="error"]');
+            const dock = document.querySelector(".doc-tabs-dock");
+            if (scroller === null || last === null || dock === null) throw new Error("missing clearance nodes");
+            const scrollerRect = scroller.getBoundingClientRect();
+            const lastRect = last.getBoundingClientRect();
+            const cardRect = card?.getBoundingClientRect();
+            return {
+              scrollerHeight: scroller.clientHeight,
+              scrollTop: scroller.scrollTop,
+              bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+              scrollerBottom: scrollerRect.bottom,
+              lastBottom: lastRect.bottom,
+              card: cardRect === undefined ? null : { top: cardRect.top, bottom: cardRect.bottom },
+              dockTop: dock.getBoundingClientRect().top,
+            };
+          });
+
+        await scrollToEnd();
+        const before = await readClearance();
+        assert.ok(before.scrollTop > 0, "the fixture scrolls");
+        assert.ok(
+          before.scrollerBottom - before.lastBottom >= 95,
+          `the last line has 96px of permanent scroll clearance (${before.scrollerBottom - before.lastBottom})`,
+        );
+
+        await triggerTitleError(page);
+        const withToast = await readClearance();
+        assert.equal(withToast.scrollerHeight, before.scrollerHeight, "a card never resizes the scroller on arrival");
+        assert.equal(withToast.scrollTop, before.scrollTop, "a card never changes the scroll position on arrival");
+        assert.equal(withToast.bodyTop, before.bodyTop, "a card keeps the document top fixed");
+        assert.equal(withToast.lastBottom, before.lastBottom, "the last line keeps its position when the card arrives");
+        assert.ok(withToast.card !== null, "the error card is visible");
+        assert.ok(
+          withToast.lastBottom <= withToast.card!.top - 8,
+          `the last line scrolls clear of the card (line bottom ${withToast.lastBottom}, card top ${withToast.card!.top})`,
+        );
+        assert.ok(
+          withToast.card!.bottom <= withToast.dockTop - 8,
+          `the card stays clear of the dock (card bottom ${withToast.card!.bottom}, dock top ${withToast.dockTop})`,
+        );
+
+        await dismissAllToasts(page);
+        const after = await readClearance();
+        assert.equal(after.scrollerHeight, before.scrollerHeight, "dismissing a card keeps the scroller height");
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs notifications follow a reduced visual viewport and clean up after leaving the editor",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const seeded = await seedDoc(harness, "Feedback Viewport Owner", "Feedback viewport");
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId: seeded.artifactId,
+        cookie: seeded.cookie,
+        viewport: { width: 390, height: 780 },
+        touch: true,
+      });
+      const cdp = await context.newCDPSession(page);
+      try {
+        await triggerTitleError(page);
+        const baseline = await page.evaluate(() => {
+          const region = document.querySelector("[data-toast-region]");
+          const scroller = document.querySelector(".doc-editor-scroller");
+          const vv = window.visualViewport;
+          if (region === null || scroller === null || vv === null) throw new Error("missing viewport nodes");
+          return {
+            layoutWidth: window.innerWidth,
+            layoutHeight: window.innerHeight,
+            visualHeight: vv.height,
+            visualOffsetTop: vv.offsetTop,
+            visualScale: vv.scale,
+            inset: document.body.style.getPropertyValue("--toast-keyboard-inset"),
+            regionBottom: region.getBoundingClientRect().bottom,
+            cardBottom: document.querySelector('[data-toast-tone="error"]')?.getBoundingClientRect().bottom ?? -1,
+            scrollerHeight: scroller.clientHeight,
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+          };
+        });
+        assert.deepEqual([baseline.layoutWidth, baseline.layoutHeight], [390, 780]);
+        assert.equal(baseline.visualHeight, 780);
+        assert.equal(baseline.inset, "0px");
+        assert.ok(Math.abs(baseline.regionBottom - (780 - 72)) <= 1, `baseline toast sits above the bottom area`);
+
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "390px",
+          null,
+          { timeout: 3_000 },
+        );
+        const reduced = await page.evaluate(() => {
+          const region = document.querySelector("[data-toast-region]");
+          const scroller = document.querySelector(".doc-editor-scroller");
+          const vv = window.visualViewport;
+          if (region === null || scroller === null || vv === null) throw new Error("missing viewport nodes");
+          return {
+            layoutWidth: window.innerWidth,
+            layoutHeight: window.innerHeight,
+            visualHeight: vv.height,
+            visualOffsetTop: vv.offsetTop,
+            visualScale: vv.scale,
+            inset: document.body.style.getPropertyValue("--toast-keyboard-inset"),
+            regionBottom: region.getBoundingClientRect().bottom,
+            cardBottom: document.querySelector('[data-toast-tone="error"]')?.getBoundingClientRect().bottom ?? -1,
+            scrollerHeight: scroller.clientHeight,
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+          };
+        });
+        assert.deepEqual([reduced.layoutWidth, reduced.layoutHeight], [390, 780], "layout viewport stays put");
+        assert.equal(reduced.visualScale, 2, "visual viewport is reduced independently");
+        assert.ok(
+          reduced.visualHeight < 400 && reduced.visualHeight > 380,
+          `reduced visual height ${reduced.visualHeight}`,
+        );
+        assert.equal(reduced.inset, "390px");
+        assert.ok(
+          Math.abs(reduced.regionBottom - (780 - (72 + 390))) <= 1,
+          `toast lifts by the hidden visual height (region bottom ${reduced.regionBottom})`,
+        );
+        assert.ok(
+          Math.abs(reduced.cardBottom - reduced.regionBottom) <= 1,
+          "the card sits on the lifted region bottom",
+        );
+        assert.equal(
+          reduced.scrollerHeight,
+          baseline.scrollerHeight,
+          "keyboard compensation never resizes the scroller",
+        );
+        assert.equal(reduced.bodyTop, baseline.bodyTop, "keyboard compensation never moves the document top");
+
+        await page.evaluate(() => {
+          const vv = window.visualViewport;
+          if (vv === null) throw new Error("missing visualViewport");
+          Object.defineProperty(vv, "offsetTop", { configurable: true, get: () => 40 });
+          vv.dispatchEvent(new Event("scroll"));
+        });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "350px",
+          null,
+          { timeout: 3_000 },
+        );
+        const scrolled = await page.evaluate(() => {
+          const region = document.querySelector("[data-toast-region]");
+          return region?.getBoundingClientRect().bottom ?? -1;
+        });
+        assert.ok(
+          Math.abs(scrolled - (780 - (72 + 350))) <= 1,
+          `visual viewport scroll updates the offset (region bottom ${scrolled})`,
+        );
+        await page.evaluate(() => {
+          const vv = window.visualViewport;
+          if (vv === null) throw new Error("missing visualViewport");
+          delete (vv as unknown as { offsetTop?: number }).offsetTop;
+          vv.dispatchEvent(new Event("scroll"));
+        });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "390px",
+          null,
+          { timeout: 3_000 },
+        );
+
+        await page.setViewportSize({ width: 360, height: 720 });
+        await page.waitForFunction(
+          () =>
+            window.innerHeight === 720 && document.body.style.getPropertyValue("--toast-keyboard-inset") === "360px",
+          null,
+          { timeout: 3_000 },
+        );
+        const resized = await page.evaluate(() => {
+          const region = document.querySelector("[data-toast-region]");
+          return {
+            innerHeight: window.innerHeight,
+            visualHeight: window.visualViewport?.height ?? -1,
+            regionBottom: region?.getBoundingClientRect().bottom ?? -1,
+          };
+        });
+        assert.equal(resized.innerHeight, 720);
+        assert.equal(resized.visualHeight, 360);
+        assert.ok(
+          Math.abs(resized.regionBottom - (720 - (72 + 360))) <= 1,
+          `window resize updates the inset (region bottom ${resized.regionBottom})`,
+        );
+
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "0px",
+          null,
+          { timeout: 3_000 },
+        );
+        await page.setViewportSize({ width: 390, height: 780 });
+        await page.waitForFunction(
+          () => window.innerHeight === 780 && document.body.style.getPropertyValue("--toast-keyboard-inset") === "0px",
+          null,
+          { timeout: 3_000 },
+        );
+
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "390px",
+          null,
+          { timeout: 3_000 },
+        );
+        await page.getByRole("link", { name: "Back to library" }).click();
+        await page.getByRole("heading", { name: "Library" }).waitFor({ state: "visible", timeout: 10_000 });
+        const afterLeave = await page.evaluate(() => ({
+          inset: document.body.style.getPropertyValue("--toast-keyboard-inset"),
+          cards: document.querySelectorAll("[data-toast-tone]").length,
+        }));
+        assert.equal(afterLeave.inset, "", "leaving the editor cleans up the keyboard inset");
+        assert.equal(afterLeave.cards, 0, "leaving the editor clears document notifications");
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.5 });
+        await page.waitForTimeout(150);
+        assert.equal(
+          await page.evaluate(() => document.body.style.getPropertyValue("--toast-keyboard-inset")),
+          "",
+          "the visual viewport listeners are removed after leaving the editor",
+        );
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+
+        await page.goto(`${harness.uiUrl}/edit/${seeded.artifactId}`, { waitUntil: "domcontentloaded" });
+        await waitEditorReady(page);
+        assert.equal(await page.evaluate(() => document.body.style.getPropertyValue("--toast-keyboard-inset")), "0px");
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "390px",
+          null,
+          { timeout: 3_000 },
+        );
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "0px",
+          null,
+          { timeout: 3_000 },
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs live agent indicator keeps stacked notifications clear while preserving the last line",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const account = await seedTrustedAccount(harness.database, { name: "Feedback Agent Owner" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
+      const mcpToken = await earnToken({
+        baseUrl: harness.apiUrl,
+        origin: harness.uiUrl,
+        cookie,
+        scope: "artifacts:read artifacts:write",
+        resource: publicResource({ publicOrigin: harness.uiUrl }),
+      });
+      const outline = [{ label: "Start" }, { label: "Middle" }, { label: "End" }];
+      const started = await callMcp(harness.apiUrl, mcpToken, "artifact_generation_start", {
+        title: "Feedback agent mobile",
+        kind: "doc",
+        outline,
+        idempotencyKey: `feedback-agent-start-${randomUUID()}`,
+      });
+      const artifactId = String(started.artifactId);
+      const sessionId = String(started.sessionId);
+      const reservations = started.reservations as { id: string; label: string }[];
+      assert.equal(reservations.length, outline.length);
+      const initialSeq = (await draftState(harness.database, artifactId)).seq;
+      const delivered = await callMcp(harness.apiUrl, mcpToken, "document_apply", {
+        artifactId,
+        baseSeq: initialSeq,
+        idempotencyKey: `feedback-agent-deliver-${randomUUID()}`,
+        ops: reservations.slice(0, 2).map((reservation, index) => ({
+          op: "replace_markdown",
+          node: { nodeId: reservation.id },
+          markdown: `Agent content ${index + 1}. ${"Long agent paragraph text for mobile scroll clearance. ".repeat(4)}\n`,
+        })),
+        generation: { sessionId },
+      });
+      assert.equal(delivered.error, undefined, JSON.stringify(delivered));
+      const intent = await callMcp(harness.apiUrl, mcpToken, "artifact_generation_update", {
+        artifactId,
+        idempotencyKey: `feedback-agent-intent-${randomUUID()}`,
+        mutation: {
+          kind: "intent",
+          intent: { label: "Feedback work", reservationId: reservations[reservations.length - 1]!.id },
+        },
+      });
+      assert.equal(intent.error, undefined, JSON.stringify(intent));
+
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId,
+        cookie,
+        viewport: { width: 390, height: 780 },
+        touch: true,
+      });
+      try {
+        await page.locator('[data-testid="doc-presence-mcp"]').waitFor({ state: "visible", timeout: 15_000 });
+        await page.waitForFunction(
+          () => {
+            const pill = document.querySelector(".doc-agent-pill");
+            return (
+              pill !== null &&
+              pill.hasAttribute("hidden") === false &&
+              (pill.textContent ?? "").includes("Agent is writing")
+            );
+          },
+          null,
+          { timeout: 15_000 },
+        );
+        const stagePadding = await page.evaluate(
+          () => getComputedStyle(document.querySelector(".doc-stage")).paddingBottom,
+        );
+        assert.equal(stagePadding, "96px");
+        const toastBottomToken = await page.evaluate(() =>
+          getComputedStyle(document.body).getPropertyValue("--toast-bottom").trim(),
+        );
+        assert.equal(toastBottomToken, "126px", "the mobile agent pill lifts the notification offset");
+
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller === null) throw new Error("missing scroller");
+          scroller.scrollTop = scroller.scrollHeight;
+        });
+        await page.waitForTimeout(120);
+        const before = await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          const last = document.querySelector(".doc-editor-content > *:last-child");
+          const pill = document.querySelector(".doc-agent-pill");
+          if (scroller === null || last === null || pill === null) throw new Error("missing agent nodes");
+          return {
+            scrollerHeight: scroller.clientHeight,
+            scrollerBottom: scroller.getBoundingClientRect().bottom,
+            lastBottom: last.getBoundingClientRect().bottom,
+            pillTop: pill.getBoundingClientRect().top,
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+          };
+        });
+        assert.ok(
+          before.scrollerBottom - before.lastBottom >= 95,
+          `agent layout keeps the 96px last-line clearance (${before.scrollerBottom - before.lastBottom})`,
+        );
+
+        await triggerTitleError(page);
+        const single = await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          const card = document.querySelector('[data-toast-tone="error"]');
+          const pill = document.querySelector(".doc-agent-pill");
+          if (scroller === null || card === null || pill === null) throw new Error("missing single-card nodes");
+          return {
+            scrollerHeight: scroller.clientHeight,
+            card: { top: card.getBoundingClientRect().top, bottom: card.getBoundingClientRect().bottom },
+            pillTop: pill.getBoundingClientRect().top,
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+            lastBottom:
+              document.querySelector(".doc-editor-content > *:last-child")?.getBoundingClientRect().bottom ?? -1,
+          };
+        });
+        assert.equal(single.scrollerHeight, before.scrollerHeight, "the live agent layout is not resized on arrival");
+        assert.equal(single.bodyTop, before.bodyTop);
+        assert.equal(single.lastBottom, before.lastBottom);
+        assert.ok(single.card.bottom <= single.pillTop - 8, "the card sits above the live agent pill");
+        assert.ok(single.lastBottom <= single.card.top - 8, "the last line stays clear of the card with the pill live");
+
+        await dispatchImagePaste(page, ["one.svg", "two.svg"], "image/svg+xml");
+        await page.waitForFunction(
+          () =>
+            document.querySelectorAll('[data-toast-tone="error"]').length === 2 &&
+            document.querySelector("[data-toast-more]")?.textContent?.trim() === "+1 more",
+          null,
+          { timeout: 5_000 },
+        );
+        const stacked = await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          const pill = document.querySelector(".doc-agent-pill");
+          const cards = Array.from(document.querySelectorAll('[data-toast-tone="error"]'));
+          const more = document.querySelector("[data-toast-more]");
+          if (scroller === null || pill === null) throw new Error("missing stacked nodes");
+          const bottom = Math.max(
+            ...cards.map((card) => card.getBoundingClientRect().bottom),
+            more?.getBoundingClientRect().bottom ?? 0,
+          );
+          return {
+            scrollerHeight: scroller.clientHeight,
+            cardCount: cards.length,
+            more: more?.textContent?.trim() ?? null,
+            bottom,
+            pillTop: pill.getBoundingClientRect().top,
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+          };
+        });
+        assert.equal(stacked.cardCount, 2);
+        assert.equal(stacked.more, "+1 more");
+        assert.equal(stacked.scrollerHeight, before.scrollerHeight, "stacked cards never resize the live agent layout");
+        assert.equal(stacked.bodyTop, before.bodyTop);
+        assert.ok(stacked.bottom <= stacked.pillTop - 8, "stacked cards and overflow stay above the live agent pill");
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "Docs feedback isolates the image panel shift and exposes F8 discovery and prior-focus return",
+  { skip: SKIP_BROWSER, timeout: 240_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const account = await seedTrustedAccount(harness.database, { name: "Feedback Panel Owner" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, account);
+      const imageId = nodeIdOf(3201);
+      const paragraphId = nodeIdOf(3202);
+      const state = okState(
+        rawState([
+          heading(nodeIdOf(3200), "Image panel isolation", 1),
+          paragraph(paragraphId, "Paragraph after the image."),
+          {
+            type: "image",
+            attrs: {
+              nodeId: imageId,
+              kind: "asset",
+              sha256: "f".repeat(64),
+              alt: "Unavailable image",
+              caption: null,
+              width: null,
+              alignment: "center",
+            },
+          },
+        ]),
+      );
+      const artifactId = await seedArtifact(harness.database.pool, {
+        ownerId: account.userId,
+        editorId: account.userId,
+        state,
+        title: "Feedback image panel",
+      });
+      const { context, page } = await openEditor({
+        browser,
+        origin: harness.uiUrl,
+        artifactId,
+        cookie,
+        viewport: { width: 1440, height: 900 },
+      });
+      try {
+        const baselineTop = await bodyTopOf(page);
+        await page.locator("figure.doc-image-node").click();
+        await page.getByRole("region", { name: "Image settings" }).waitFor({ state: "visible", timeout: 5_000 });
+        await page.waitForTimeout(120);
+        const withPanel = await page.evaluate(() => {
+          const panel = document.querySelector(".doc-image-bar");
+          if (panel === null) throw new Error("missing image panel");
+          return {
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+            panelTop: panel.getBoundingClientRect().top,
+            panelBottom: panel.getBoundingClientRect().bottom,
+            panelHeight: panel.getBoundingClientRect().height,
+          };
+        });
+        const panelShift = withPanel.bodyTop - baselineTop;
+        assert.ok(
+          panelShift >= 164 && panelShift <= 165,
+          `selecting an image opens the existing in-flow panel (shift ${panelShift}px)`,
+        );
+
+        await page.getByLabel("Document title").fill("");
+        await page.keyboard.press("Enter");
+        await page.locator('[data-toast-tone="error"]').waitFor({ state: "visible", timeout: 5_000 });
+        await page.waitForTimeout(120);
+        const withToast = await page.evaluate(() => {
+          const panel = document.querySelector(".doc-image-bar");
+          const card = document.querySelector('[data-toast-tone="error"]');
+          const dock = document.querySelector(".doc-tabs-dock");
+          if (panel === null || card === null || dock === null) throw new Error("missing panel toast nodes");
+          return {
+            bodyTop: document.querySelector(".doc-editor-body")?.getBoundingClientRect().top ?? -1,
+            panelTop: panel.getBoundingClientRect().top,
+            panelBottom: panel.getBoundingClientRect().bottom,
+            panelVisible: panel.getBoundingClientRect().height > 0,
+            card: { top: card.getBoundingClientRect().top, bottom: card.getBoundingClientRect().bottom },
+            dockTop: dock.getBoundingClientRect().top,
+          };
+        });
+        assert.equal(withToast.panelVisible, true, "the image panel stays open while the toast arrives");
+        assert.equal(withToast.panelTop, withPanel.panelTop);
+        assert.equal(withToast.panelBottom, withPanel.panelBottom);
+        assert.equal(
+          withToast.bodyTop,
+          withPanel.bodyTop,
+          "the toast adds no layout shift while the image panel stays open",
+        );
+        assert.ok(
+          withToast.card.bottom <= withToast.dockTop - 8,
+          "the toast stays clear of the dock with the panel open",
+        );
+
+        const cardInfo = await page.evaluate(() => {
+          const card = document.querySelector('[data-toast-tone="error"]');
+          return {
+            id: card?.getAttribute("data-toast-id") ?? "",
+            shortcut: card?.getAttribute("aria-keyshortcuts") ?? "",
+            title: card?.getAttribute("title") ?? "",
+          };
+        });
+        assert.equal(cardInfo.shortcut, "F8", "the card exposes the F8 shortcut through aria-keyshortcuts");
+        assert.ok(cardInfo.title.includes("F8"), `the card exposes an F8 tooltip hint (${cardInfo.title})`);
+
+        await page.keyboard.press("Control+f");
+        const findInput = page.getByLabel("Search text");
+        await findInput.waitFor({ state: "visible", timeout: 5_000 });
+        await findInput.focus();
+        await page.keyboard.press("F8");
+        await page.waitForFunction(
+          (id) => document.activeElement?.closest("[data-toast-id]")?.getAttribute("data-toast-id") === id,
+          cardInfo.id,
+          { timeout: 3_000 },
+        );
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Search text", null, {
+          timeout: 3_000,
+        });
+        assert.equal(await page.locator('[data-toast-tone="error"]').count(), 0, "Escape on the card closes it");
+        assert.equal(
+          await page.getByRole("dialog", { name: "Find and replace" }).isVisible(),
+          true,
+          "Escape from the card returns focus to the prior find input",
+        );
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog", { name: "Find and replace" }).waitFor({ state: "hidden", timeout: 3_000 });
+
+        await page.getByRole("button", { name: "Menu: Feedback image panel" }).click();
+        await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+        const shortcuts = page.getByRole("dialog", { name: "Shortcuts" });
+        await shortcuts.waitFor({ state: "visible", timeout: 5_000 });
+        const shortcutsText = await shortcuts.innerText();
+        assert.ok(shortcutsText.includes("Focus notifications"), "Keyboard shortcuts lists Focus notifications");
+        assert.ok(shortcutsText.includes("F8"), "Keyboard shortcuts lists F8");
+        await page.keyboard.press("Escape");
+        await shortcuts.waitFor({ state: "hidden", timeout: 3_000 });
+
+        await triggerTitleError(page);
+        await page.getByRole("button", { name: "Dismiss notification" }).click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-toast-tone="error"]').length === 0, null, {
+          timeout: 3_000,
+        });
+        assert.equal(
+          await bodyTopOf(page),
+          withPanel.bodyTop,
+          "the image panel keeps its existing shift after the toast closes",
+        );
+      } finally {
+        await context.close();
       }
     } finally {
       await browser.close();

@@ -456,7 +456,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         ref={regionRef}
         data-toast-region=""
-        className="pointer-events-none fixed inset-x-0 bottom-[var(--toast-bottom)] z-60 flex flex-col items-center px-4 transition-transform duration-160 motion-reduce:transition-none"
+        style={{ bottom: "calc(var(--toast-bottom) + var(--toast-keyboard-inset, 0px))" }}
+        className="pointer-events-none fixed inset-x-0 z-60 flex flex-col items-center px-4 transition-transform duration-160 motion-reduce:transition-none"
         onFocusCapture={onFocusCapture}
       >
         <div

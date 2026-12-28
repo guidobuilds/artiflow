@@ -16,7 +16,7 @@
   "test/doc-collab-title.integration.ts": 62,
   "test/doc-collab-typing.integration.ts": 69,
   "test/doc-d3-presence-browser.integration.test.ts": 15,
-  "test/doc-feedback-browser.integration.test.ts": 33,
+  "test/doc-feedback-browser.integration.test.ts": 60,
   "test/doc-notifications.integration.test.ts": 3,
   "test/docs-c3-browser.integration.test.ts": 18,
   "test/docs-c8-navigation-browser.integration.test.ts": 22,

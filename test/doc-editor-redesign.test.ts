@@ -504,7 +504,7 @@ test("the table grid, 400px panel, permission copy, image bar and new copy are w
 });
 
 test("mobile gives the text a 20px margin, keeps the dock in a reserved strip and shows contextual gutter actions", () => {
-  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 28px;/);
+  assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-stage \{[\s\S]*padding: 14px 20px 96px;/);
   assert.match(CSS, /@media \(max-width: 680px\) \{[\s\S]*\.doc-editor-workspace \{[\s\S]*padding-bottom: 60px;/);
   assert.match(
     CSS,

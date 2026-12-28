@@ -92,6 +92,7 @@ import { useDocTableEditing } from "./use-doc-table-editing.ts";
 import { useDocTabs } from "./use-doc-tabs.ts";
 import { useDocTitle } from "./use-doc-title.ts";
 import { useDocUndo } from "./use-doc-undo.ts";
+import { useDocKeyboardInset } from "./use-doc-keyboard-inset.ts";
 import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
@@ -526,6 +527,8 @@ export function DocEditorPage({
     setHint(null);
     setSuggestionStatusState("");
   }, [artifactId, tabId]);
+
+  useDocKeyboardInset();
 
   const { activeHeadingId } = useDocActiveHeading({ editorRef, scrollerRef, localState, currentOutline, editor });
 

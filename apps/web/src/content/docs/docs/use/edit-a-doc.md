@@ -38,7 +38,7 @@ Select one or more blocks, then choose **Protect from MCP edits**. Your agent ca
 
 When an action needs a step first, such as selecting text before adding a link, a hint appears above the control and tells you what to do. Press Escape or choose the close button to dismiss it. The document does not move and your selection stays in place. Selecting text closes the hint without opening the link editor; choose Link again when you are ready.
 
-Errors appear as notifications at the bottom of the editor and stay until you dismiss them or fix the action. Success and progress notifications disappear on their own. Hovering over a notification or focusing inside it pauses its timer. Press F8 to focus the newest error notification, use Tab to move between its buttons, and press Escape to close it and return to the document. Press ? or choose Keyboard shortcuts in the document menu to see the shortcuts.
+Errors appear as notifications at the bottom of the editor and stay until you dismiss them or fix the action. Success and progress notifications disappear on their own. Hovering over a notification or focusing inside it pauses its timer. On a phone, notifications move above the on-screen keyboard and the last line can scroll clear of them without the page moving. Press F8 to focus the newest error notification, use Tab to move between its buttons, and press Escape to close it and return to where you were. Press ? or choose Keyboard shortcuts in the document menu to see the shortcuts.
 
 ## If something goes wrong
 

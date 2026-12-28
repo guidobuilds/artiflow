@@ -21,7 +21,7 @@ the comment rail.
 - `editor-doc-follow` offers Follow for the active agent target, marks that block without focusing it, and cancels following on editor interaction.
 - `editor-doc-concurrent-selection` keeps the local selection anchored by content when another session inserts text before it.
 - `editor-doc-outline` lists every heading (H1–H6) with the active section in a floating, collapsible outline grouped by tab, without shifting the page; below 1280 px it starts folded so it never needs the left margin, and `Show outline` opens it as an overlay.
-- `editor-doc-mobile` gives the text a 20 px touch margin, keeps the tabs dock, contextual block actions and outline toggle in a reserved 60 px bottom strip that never covers text, keeps the last paragraph reachable above it, and reserves an extra strip above the dock while the agent pill is visible.
+- `editor-doc-mobile` gives the text a 20 px touch margin, keeps the tabs dock, contextual block actions and outline toggle in a reserved 60 px bottom strip that never covers text, keeps 96 px of permanent stage bottom clearance so the last line scrolls clear of a notification, reserves an extra strip above the dock while the agent pill is visible, and lifts notifications by the visual viewport keyboard inset without resizing the scroller.
 - `editor-doc-toolbar-overflow` keeps every formatting action reachable on narrow screens: an overflow button (`Show more formatting` / `Show earlier formatting`) scrolls the pill and keyboard focus brings any control into view.
 - `editor-doc-code-toolbar` gives a code block the shared language dropdown, Wrap and # toggles and an icon-only Copy button with the `Copied code.` / `Copy failed.` status, including its focus, read-only and narrow states.
 - `editor-doc-outline-index` moves complete sections from a heading block menu, jumps to headings, inserts a table of contents with levels and scope, adjusts it in contextual settings, and inserts a stable internal reference to any tab from Insert or slash.
@@ -187,11 +187,15 @@ section"`: the block gains an inline reference with `data-ref-target` pointing a
 below` and `Block actions: <label>` in the bottom strip. With a paragraph focused in `Text` style,
   the formatting pill scrolls with `button "Show more formatting"` and `button "Show earlier
 formatting"`; each click reveals the next controls (for example `Bold` fully inside the pill) and
-  focusing a hidden control by keyboard scrolls it into view. Scroll to the end: the last block ends
-  above the scroller bottom (60 px above the viewport bottom) and the `Tabs` dock sits inside that
-  strip. Opening the title menu does not repeat `Show suggestions`, `Show comments` or `New
-comment`. When an agent session is live the bottom pill sits above that strip and the scroller
-  ends above the pill, so neither the last line nor the caret is covered.
+  focusing a hidden control by keyboard scrolls it into view. Scroll to the end: the stage keeps
+  96 px of permanent bottom clearance so the last block stays clear of a notification card, the
+  scroller height does not change when a card arrives, and the `Tabs` dock sits inside the 60 px
+  reserved strip. Opening the title menu does not repeat `Show suggestions`, `Show comments` or
+  `New comment`. When an agent session is live the bottom pill sits above that strip and the
+  scroller ends above the pill, so neither the last line nor the caret is covered; notifications
+  sit above the pill. A reduced visual viewport (for example the on-screen keyboard) lifts the
+  notification region by the hidden visual height without resizing the scroller, and leaving the
+  editor removes the viewport offset.
 - **Library import.** In the library choose `New` and confirm `Import document` is offered. Dispatch a
   `.md` or `.csv` file through the hidden `Import document file` input with `eval`, and confirm the
   browser opens `/edit/<new id>` with the imported text or table and the library lists the new Doc.
