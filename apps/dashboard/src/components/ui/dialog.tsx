@@ -1,5 +1,5 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 
 import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -22,6 +22,18 @@ export function DialogContent({
   staticOverlay?: boolean;
   onStaticOverlayPointerDown?: () => void;
 }) {
+  useEffect(() => {
+    if (!staticOverlay) return;
+    const root = document.getElementById("root");
+    if (root === null) return;
+    const previous = root.getAttribute("aria-hidden");
+    root.setAttribute("aria-hidden", "true");
+    return () => {
+      if (previous === null) root.removeAttribute("aria-hidden");
+      else root.setAttribute("aria-hidden", previous);
+    };
+  }, [staticOverlay]);
+
   return (
     <DialogPrimitive.Portal>
       {staticOverlay ? (
@@ -31,6 +43,11 @@ export function DialogContent({
           className="fixed inset-0 z-50 bg-overlay pointer-events-auto data-[state=open]:animate-[fade-in_140ms_cubic-bezier(.2,.8,.2,1)]"
           onPointerDown={(event) => {
             event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
             onStaticOverlayPointerDown?.();
           }}
         />

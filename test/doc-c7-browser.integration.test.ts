@@ -927,6 +927,88 @@ test(
         await page.keyboard.press("Tab");
         await sheet.waitFor({ state: "hidden", timeout: 5_000 });
 
+        const touchBackdrop = await openEditor({
+          browser,
+          origin: uiUrl,
+          artifactId,
+          cookie,
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+        });
+        try {
+          const touchPage = touchBackdrop.page;
+          const touchBlock = touchPage.locator(`[data-node-id="${ids.code}"]`);
+          await touchBlock.waitFor({ state: "visible", timeout: 10_000 });
+          const touchCombo = touchBlock.getByRole("combobox", { name: "Code language" });
+          const touchWrap = touchBlock.getByRole("button", { name: "Toggle line wrap" });
+          await touchCombo.evaluate((node) =>
+            (node as unknown as { scrollIntoView(options: { block: string }): void }).scrollIntoView({
+              block: "start",
+            }),
+          );
+          await touchPage.waitForTimeout(100);
+          const wrapBox = await touchWrap.boundingBox();
+          assert.ok(wrapBox !== null);
+          const wrapCenter = { x: wrapBox.x + wrapBox.width / 2, y: wrapBox.y + wrapBox.height / 2 };
+          await touchCombo.tap();
+          const touchSheet = touchPage.getByRole("dialog", { name: "Code language" });
+          await touchSheet.waitFor({ state: "visible", timeout: 5_000 });
+          const touchSheetBox = await touchSheet.boundingBox();
+          assert.ok(touchSheetBox !== null);
+          assert.ok(wrapCenter.y < touchSheetBox.y, "Wrap sits behind the sheet backdrop");
+          const hitAtWrap = await touchPage.evaluate(({ x, y }) => {
+            const doc = document as unknown as {
+              elementFromPoint(x: number, y: number): BrowserElement | null;
+            };
+            const hit = doc.elementFromPoint(x, y);
+            return { role: hit?.getAttribute("role") ?? null, ariaHidden: hit?.getAttribute("aria-hidden") ?? null };
+          }, wrapCenter);
+          assert.notEqual(hitAtWrap.role, "dialog", "Wrap coordinates are over the backdrop, not the sheet panel");
+          await touchPage.touchscreen.tap(wrapCenter.x, wrapCenter.y);
+          await touchSheet.waitFor({ state: "hidden", timeout: 5_000 });
+          assert.equal(await touchWrap.getAttribute("aria-pressed"), "false", "backdrop tap over Wrap keeps Wrap off");
+          assert.equal(
+            await touchBlock.getAttribute("data-wrap"),
+            "false",
+            "backdrop tap over Wrap does not change code",
+          );
+
+          const backLink = touchPage.getByRole("link", { name: "Back to library" });
+          const backLinkBox = await backLink.boundingBox();
+          assert.ok(backLinkBox !== null);
+          await touchCombo.tap();
+          await touchSheet.waitFor({ state: "visible", timeout: 5_000 });
+          assert.equal(
+            await touchPage.evaluate(() => document.getElementById("root")?.getAttribute("aria-hidden")),
+            "true",
+            "the sheet hides the app root from assistive technology while open",
+          );
+          assert.equal(
+            (await touchPage.locator("body").ariaSnapshot()).includes("Código, Mermaid y matemáticas"),
+            false,
+            "the sheet hides background document content from the accessibility tree",
+          );
+          await touchPage.touchscreen.tap(
+            backLinkBox.x + backLinkBox.width / 2,
+            backLinkBox.y + backLinkBox.height / 2,
+          );
+          await touchSheet.waitFor({ state: "hidden", timeout: 5_000 });
+          await touchPage.waitForTimeout(200);
+          assert.equal(new URL(touchPage.url()).pathname, `/edit/${artifactId}`, "backdrop tap does not navigate away");
+          assert.equal(
+            await touchPage.evaluate(() => document.getElementById("root")?.getAttribute("aria-hidden")),
+            null,
+            "closing the sheet restores the app root to assistive technology",
+          );
+          assert.equal(
+            (await touchPage.locator("body").ariaSnapshot()).includes("Código, Mermaid y matemáticas"),
+            true,
+            "closing the sheet restores background document content to the accessibility tree",
+          );
+        } finally {
+          await touchBackdrop.context.close();
+        }
+
         await mobileCopy.click();
         await reloadedToolbar.getByText("Copied code.").waitFor({ state: "visible", timeout: 5_000 });
         const mobileStatusBox = await mobileStatus.boundingBox();
