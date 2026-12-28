@@ -17,15 +17,12 @@
     "./write-kind": "./src/write-kind.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "bun check -p tsconfig.json"
   },
   "dependencies": {
     "@artiflow/contracts": "*",
     "@artiflow/domain": "*",
     "@artiflow/mcp-server": "*",
     "@artiflow/sdk": "*"
-  },
-  "devDependencies": {
-    "typescript": "6.0.3"
   }
 }

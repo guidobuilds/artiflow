@@ -8,19 +8,19 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const LINT_EXTENSIONS = new Set([".ts", ".tsx", ".mjs"]);
 const CHUNK_SIZE = 100;
 
-const USAGE = `lint-changed: fail when files added or modified since a base revision have oxlint findings.
+const USAGE = `lint-changed: fail when files added or modified since a base revision have bun lint findings.
 
 Usage: node scripts/lint-changed.mjs [base-ref]   (default HEAD^1; CI passes BASE_SHA)
 
 Every .ts/.tsx/.mjs file the change set adds or modifies (git diff --name-only
---diff-filter=ACM) must be free of oxlint errors AND warnings. Warnings count
-because the oxlint rule set here (.oxlintrc.json) is the anti-slop set: the
+--diff-filter=ACM) must be free of lint errors AND warnings. Warnings count
+because the lint rule set here (.oxlintrc.json) is the anti-slop set: the
 correctness category plus no-debugger, no-new-func, no-var, no-duplicate-imports,
 no-unreachable and no-explicit-any — no stylistic or pedantic-only categories.
 The rest of the repository keeps its tolerated warnings; this gate only judges
 the files a change touches. If a future config change enables categories that
 legacy code violates (stylistic/pedantic), narrow this gate back to errors plus
-the anti-slop rules instead of re-enabling blanket --deny-warnings.`;
+the anti-slop rules instead of re-enabling blanket --max-warnings=0.`;
 
 function git(args) {
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -29,10 +29,6 @@ function git(args) {
     process.exit(1);
   }
   return result.stdout;
-}
-
-function binary(name) {
-  return path.join(root, "node_modules", ".bin", process.platform === "win32" ? `${name}.cmd` : name);
 }
 
 function chunk(values, size) {
@@ -63,17 +59,18 @@ function main() {
     return;
   }
 
-  console.log(`lint-changed: base ${base.slice(0, 10)} — linting ${files.length} changed file(s) with --deny-warnings`);
+  console.log(
+    `lint-changed: base ${base.slice(0, 10)} — linting ${files.length} changed file(s) with --max-warnings=0`,
+  );
 
   let ok = true;
   for (const batch of chunk(files, CHUNK_SIZE)) {
-    const result = spawnSync(binary("oxlint"), ["--deny-warnings", ...batch], {
+    const result = spawnSync("bun", ["lint", "--no-script", "--max-warnings=0", ...batch], {
       cwd: root,
       stdio: "inherit",
-      shell: process.platform === "win32",
     });
     if (result.error) {
-      console.error(`lint-changed: oxlint failed to start: ${result.error.message}`);
+      console.error(`lint-changed: bun lint failed to start: ${result.error.message}`);
       ok = false;
       continue;
     }
@@ -81,7 +78,7 @@ function main() {
   }
 
   if (!ok) {
-    console.error("lint-changed: changed files must be free of oxlint errors and warnings — fix the findings above.");
+    console.error("lint-changed: changed files must be free of lint errors and warnings — fix the findings above.");
     process.exitCode = 1;
     return;
   }

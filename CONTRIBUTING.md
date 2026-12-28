@@ -6,7 +6,7 @@ issue so the document can be fixed.
 
 ## Before you start
 
-- Bun `>=1.4.5` — the only package manager, the test runner and the API
+- Bun `>=1.5.0` — the only package manager, the test runner and the API
   runtime: `bun run dev` starts the API on Bun and the production API image runs
   `bun apps/api/src/server.ts`. `bun.lock` is the single lockfile; do not add
   `package-lock.json`.
@@ -195,8 +195,8 @@ declared fallback when Bun is missing. The script logs the chosen runtime and
 `ps` shows it on the API pid.
 
 The test suites run on `bun test`, on the same runtime as the production API, and
-need Bun 1.4.5 or newer: older versions ignore `--parallel` or fail tests that
-should skip. `bun run test` and `bun run test:integration` check the version first.
+need Bun 1.5.0 or newer, like `bun lint`, which older versions do not have. `bun run
+test`, `test:integration`, `lint`, `typecheck` and `build` check the version first.
 Tests keep importing `node:test` and `node:assert/strict`. When you write or run one:
 
 - Unit files need `--parallel`, which isolates each file. Without it, module mocks
@@ -226,14 +226,14 @@ changes, so the existing codebase can be paid down gradually without a
 repository-wide reformat.
 
 ```sh
-bun run check:changed  # prettier --check + oxlint on files changed vs origin/main
+bun run check:changed  # bun fmt --check + bun lint on files changed vs origin/main
 bun run check:docs     # scripts/check-docs.mjs: artifact-kind and MCP-tool claims, relative links
 bun run check:boundaries # declared import edges between apps and packages
 bun run check:hygiene  # no tracked file matches .gitignore
 bun run check:comments # scripts/check-comments.mjs
 bun run check:effects  # scripts/check-effect-fetches.mjs
 bun run check:budgets  # scripts/check-budgets.mjs: measured metrics against scripts/budgets.json
-bun run format         # rewrite every supported file with prettier
+bun run format         # rewrite every supported file with bun fmt
 bun run lint           # whole repository; warnings are allowed while debt is paid
 ```
 

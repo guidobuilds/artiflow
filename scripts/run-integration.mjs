@@ -64,8 +64,7 @@ function parseArgs(argv) {
 
 const XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
-function skippedTests(reportPath) {
-  const report = readFileSync(reportPath, "utf8");
+function skippedTests(report) {
   const skipped = [];
   for (const match of report.matchAll(/<testcase name="([^"]*)"[^>]*[^/]>\s*<skipped\b/g)) {
     skipped.push(match[1].replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => XML_ENTITIES[entity]));
@@ -98,12 +97,12 @@ function runBunTest(file, reportPath) {
     },
   );
   if (child.error) return { file, problem: `failed to start bun: ${child.error.message}`, skipped: [] };
-  const reported = existsSync(reportPath);
-  const skipped = reported ? skippedTests(reportPath) : [];
+  const report = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : "";
+  const skipped = skippedTests(report);
   if (child.status !== 0) {
     return { file, problem: `test run failed with exit ${child.status ?? child.signal}`, skipped };
   }
-  return { file, problem: reported ? null : "no test ran", skipped };
+  return { file, problem: report.includes("<testcase ") ? null : "no test ran", skipped };
 }
 
 function main(argv) {
