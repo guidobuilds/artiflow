@@ -8,7 +8,6 @@ import { publicResource } from "../apps/api/src/oauth.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 import {
   type BrowserDocument,
-  type BrowserElement,
   callMcp,
   draftBlockTextOf,
   draftState,
@@ -24,6 +23,7 @@ import {
   readHeaderTitle,
   reservationBadgeCenter,
   seedArtifact,
+  selectUntilEditorHolds,
   SKIP_BROWSER,
   startHarness,
   waitDraftBlockText,
@@ -45,10 +45,6 @@ const waitStoredTitleValue = async (read: () => Promise<string>, expected: strin
     current = await read();
   }
   assert.equal(current, expected, `stored artifact title becomes "${expected}"`);
-};
-
-type EditorContent = BrowserElement & {
-  editor: { state: { selection: { from: number; to: number } } };
 };
 
 test(
@@ -102,35 +98,14 @@ test(
       };
       const writesOf = (label: string): number => titleWrites.filter((entry) => entry.page === label).length;
       const clearHeading = async (page: Page): Promise<void> => {
-        const locator = page.locator(`.doc-editor-content [data-node-id="${titleId}"]`);
-        await locator.click();
-        await page.waitForFunction(
-          () => document.activeElement === document.querySelector(".doc-editor-content"),
-          null,
-          { timeout: 5_000 },
-        );
-        const deadline = Date.now() + 5_000;
-        while (true) {
-          await page.keyboard.press("End");
-          await page.keyboard.press("Shift+Home");
-          const selected = await page
-            .waitForFunction(
-              () => {
-                const content = document.querySelector(".doc-editor-content") as EditorContent | null;
-                const heading = content?.querySelectorAll("h1")[0]?.textContent ?? "";
-                const selection = content?.editor.state.selection;
-                return heading !== "" && selection !== undefined && selection.to - selection.from === heading.length;
-              },
-              null,
-              { timeout: 500 },
-            )
-            .then(
-              () => true,
-              () => false,
-            );
-          if (selected) break;
-          assert.ok(Date.now() < deadline, "the editor selects the whole linked H1");
-        }
+        await selectUntilEditorHolds({
+          page,
+          nodeId: titleId,
+          attempt: async () => {
+            await page.keyboard.press("End");
+            await page.keyboard.press("Shift+Home");
+          },
+        });
         await page.keyboard.press("Backspace");
       };
       const owner = await openEditor({ browser, origin: uiUrl, artifactId, cookie: ownerCookie });

@@ -78,6 +78,7 @@ export type BrowserWindow = {
   innerHeight: number;
   getSelection: () => {
     anchorNode: BrowserElement | null;
+    focusNode: BrowserElement | null;
     anchorOffset: number;
     focusOffset: number;
     isCollapsed: boolean;
@@ -96,6 +97,8 @@ export type BrowserWindow = {
   dispatchEvent: (event: unknown) => void;
   requestAnimationFrame: (callback: () => void) => number;
 };
+
+declare const window: BrowserWindow;
 
 export type BrowserMutationObserver = new (callback: () => void) => {
   observe: (target: BrowserElement, options: Record<string, unknown>) => void;
@@ -530,6 +533,107 @@ export const placeCaretAtEnd = async (page: Page, nodeId: string): Promise<void>
   const selector = `.doc-editor-content [data-node-id="${nodeId}"]`;
   await page.locator(selector).first().click();
   await page.keyboard.press("End");
+};
+
+type EditorSelectionState = {
+  nodeText: string | null;
+  domSelection: string;
+  editorSelection: string;
+  domWithinNode: boolean;
+  editorWithinNode: boolean;
+  activeClass: string;
+};
+
+const EDITOR_SELECTION_POLL_MS = 50;
+const EDITOR_SELECTION_ATTEMPT_MS = 500;
+const EDITOR_SELECTION_TIMEOUT_MS = 5_000;
+
+const readEditorSelection = (page: Page, nodeId: string): Promise<EditorSelectionState> =>
+  page.evaluate((id) => {
+    const node = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`);
+    const active = document.activeElement;
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode ?? null;
+    const focus = selection?.focusNode ?? null;
+    const content = document.querySelector(".doc-editor-content") as unknown as {
+      editor?: {
+        state: {
+          selection: { from: number; to: number };
+          doc: {
+            textBetween: (from: number, to: number) => string;
+            descendants: (
+              callback: (
+                node: { attrs?: Record<string, unknown> | null; nodeSize: number },
+                pos: number,
+              ) => boolean | void,
+            ) => void;
+          };
+        };
+      };
+    } | null;
+    const state = content?.editor?.state;
+    const span: { current: { from: number; to: number } | null } = { current: null };
+    state?.doc.descendants((child, pos) => {
+      if (span.current === null && child.attrs?.nodeId === id) {
+        span.current = { from: pos + 1, to: pos + child.nodeSize - 1 };
+        return false;
+      }
+      return true;
+    });
+    return {
+      nodeText: node?.textContent ?? null,
+      domSelection: selection?.toString() ?? "",
+      editorSelection: state !== undefined ? state.doc.textBetween(state.selection.from, state.selection.to) : "",
+      domWithinNode:
+        node !== null && anchor !== null && focus !== null && node.contains(anchor) && node.contains(focus),
+      editorWithinNode:
+        span.current !== null &&
+        state !== undefined &&
+        state.selection.from >= span.current.from &&
+        state.selection.to <= span.current.to,
+      activeClass: typeof active?.className === "string" ? active.className : "",
+    };
+  }, nodeId);
+
+export const selectUntilEditorHolds = async (input: {
+  page: Page;
+  nodeId: string;
+  expected?: string;
+  attempt: () => Promise<void>;
+}): Promise<void> => {
+  const deadline = Date.now() + EDITOR_SELECTION_TIMEOUT_MS;
+  let debug: EditorSelectionState | null = null;
+  for (;;) {
+    await input.page.locator(`.doc-editor-content [data-node-id="${input.nodeId}"]`).first().click();
+    await input.page.waitForFunction(
+      () => document.activeElement === document.querySelector(".doc-editor-content"),
+      null,
+      { timeout: 5_000 },
+    );
+    await input.attempt();
+    const attemptDeadline = Date.now() + EDITOR_SELECTION_ATTEMPT_MS;
+    while (Date.now() < attemptDeadline) {
+      debug = await readEditorSelection(input.page, input.nodeId);
+      const held =
+        input.expected === undefined
+          ? debug.nodeText !== null &&
+            debug.nodeText !== "" &&
+            debug.domSelection === debug.nodeText &&
+            debug.editorSelection === debug.nodeText &&
+            debug.domWithinNode &&
+            debug.editorWithinNode
+          : debug.domSelection === input.expected &&
+            debug.editorSelection === input.expected &&
+            debug.domWithinNode &&
+            debug.editorWithinNode;
+      if (held) return;
+      await input.page.waitForTimeout(EDITOR_SELECTION_POLL_MS);
+    }
+    assert.ok(
+      Date.now() < deadline,
+      `the editor holds the selection ${JSON.stringify(input.expected ?? "the whole block text")} of ${input.nodeId}: ${JSON.stringify(debug)}`,
+    );
+  }
 };
 
 export const typeBurst = async (page: Page, text: string, minDelayMs: number, maxDelayMs: number): Promise<void> => {
