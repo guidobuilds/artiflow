@@ -2950,6 +2950,156 @@ test("diff keeps the mention stationary when the long-text fallback alignment is
   }
 });
 
+test("diff preserves nearby text comments across the fallback cap in both directions", () => {
+  const mentionId = id(62);
+  const paragraphId = id(136);
+  for (const tailLength of [0, 1988, 1989]) {
+    const tail = "z".repeat(tailLength);
+    const before = rawDocState([
+      rawParagraph(paragraphId, [mentionNode(mentionId), { type: "text", text: ` hello world${tail}` }]),
+    ]);
+    const after = rawDocState([
+      rawParagraph(paragraphId, [
+        { type: "text", text: "hello " },
+        mentionNode(mentionId),
+        { type: "text", text: ` world${tail}` },
+      ]),
+    ]);
+    const mentionAnchor: DocAnchor = {
+      id: "mention",
+      type: "comment",
+      tabId: "main",
+      target: { kind: "node", nodeId: mentionId },
+    };
+    const run = (
+      from: DocState,
+      to: DocState,
+      helloStart: number,
+      helloEnd: number,
+      expectedStart: number,
+      expectedEnd: number,
+    ): void => {
+      const anchors: DocAnchor[] = [
+        {
+          id: "hello",
+          type: "comment",
+          tabId: "main",
+          target: { kind: "text", nodeId: paragraphId, start: helloStart, end: helloEnd },
+        },
+        mentionAnchor,
+      ];
+      const expected: DocAnchor[] = [
+        {
+          id: "hello",
+          type: "comment",
+          tabId: "main",
+          target: { kind: "text", nodeId: paragraphId, start: expectedStart, end: expectedEnd },
+        },
+        mentionAnchor,
+      ];
+      const diff = diffDocStates(from, to, { tabId: "main" });
+      assert.equal(diff.ok, true, `tail ${tailLength}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+      if (!diff.ok) return;
+      assert.equal(
+        diff.operations.some((operation) => operation.op === "move_node"),
+        true,
+        `tail ${tailLength}: ${JSON.stringify(diff.operations)}`,
+      );
+      const applied = applyDocOperations(from, diff.operations, { tabId: "main", anchors });
+      assert.equal(
+        applied.ok,
+        true,
+        `tail ${tailLength}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+      );
+      if (!applied.ok) return;
+      assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, `tail ${tailLength}`);
+      assert.deepEqual(applied.value.anchors, expected, `tail ${tailLength}`);
+    };
+    run(before, after, 2, 7, 0, 5);
+    run(after, before, 0, 5, 2, 7);
+  }
+});
+
+test("diff moves a mention inside a long paragraph with end edits and nearby text anchors", () => {
+  const mentionId = id(63);
+  const paragraphId = id(137);
+  const mentionAnchor: DocAnchor = {
+    id: "mention",
+    type: "comment",
+    tabId: "main",
+    target: { kind: "node", nodeId: mentionId },
+  };
+  for (const length of [400, 3008]) {
+    const body = `A${"x".repeat(length - 2)}B`;
+    const splitAt = Math.floor(length / 2);
+    const before = rawDocState([rawParagraph(paragraphId, [mentionNode(mentionId), { type: "text", text: body }])]);
+    const after = rawDocState([
+      rawParagraph(paragraphId, [
+        { type: "text", text: `C${body.slice(1, splitAt)}` },
+        mentionNode(mentionId),
+        { type: "text", text: `${body.slice(splitAt, -1)}D` },
+      ]),
+    ]);
+    const assertDirection = (from: DocState, to: DocState, anchors: DocAnchor[], expected: DocAnchor[]): void => {
+      const diff = diffDocStates(from, to, { tabId: "main" });
+      assert.equal(diff.ok, true, `length ${length}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+      if (!diff.ok) return;
+      assert.equal(
+        diff.operations.some((operation) => operation.op === "move_node"),
+        true,
+        `length ${length}: ${JSON.stringify(diff.operations)}`,
+      );
+      const applied = applyDocOperations(from, diff.operations, { tabId: "main", anchors });
+      assert.equal(
+        applied.ok,
+        true,
+        `length ${length}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+      );
+      if (!applied.ok) return;
+      assert.equal(docStatesSemanticallyEqual(applied.value.state, to), true, `length ${length}`);
+      assert.deepEqual(applied.value.anchors, expected, `length ${length}`);
+    };
+    const leftBefore: DocAnchor = {
+      id: "left",
+      type: "comment",
+      tabId: "main",
+      target: { kind: "text", nodeId: paragraphId, start: 2, end: 5 },
+    };
+    const right: DocAnchor = {
+      id: "right",
+      type: "comment",
+      tabId: "main",
+      target: { kind: "text", nodeId: paragraphId, start: length - 7, end: length - 2 },
+    };
+    const splitBefore: DocAnchor = {
+      id: "split",
+      type: "comment",
+      tabId: "main",
+      target: { kind: "text", nodeId: paragraphId, start: splitAt - 3, end: splitAt },
+    };
+    const leftAfter: DocAnchor = {
+      ...leftBefore,
+      target: { kind: "text", nodeId: paragraphId, start: 1, end: 4 },
+    };
+    const splitAfter: DocAnchor = {
+      ...splitBefore,
+      target: { kind: "text", nodeId: paragraphId, start: splitAt - 4, end: splitAt - 1 },
+    };
+    assertDirection(
+      before,
+      after,
+      [leftBefore, right, splitBefore, mentionAnchor],
+      [leftAfter, right, splitAfter, mentionAnchor],
+    );
+    assertDirection(
+      after,
+      before,
+      [leftAfter, right, splitAfter, mentionAnchor],
+      [leftBefore, right, splitBefore, mentionAnchor],
+    );
+  }
+});
+
 test("diff aligns emoji and grapheme clusters without splitting surrogate pairs", () => {
   const mentionId = id(59);
   const paragraphId = id(134);

@@ -1073,6 +1073,85 @@ export function diffDocStates(
     return index;
   };
 
+  const boundedSparsePairs = (
+    targetCount: number,
+    currentCount: number,
+    equal: (targetRow: number, currentRow: number) => boolean,
+    charge: (amount: number) => void,
+  ): { targetRow: number; currentRow: number }[] | null => {
+    const maxEdits = Math.min(targetCount + currentCount, 64);
+    const workLimit = 250_000;
+    const offset = maxEdits + 1;
+    const size = maxEdits * 2 + 3;
+    const furthest = new Int32Array(size);
+    const trace: Int32Array[] = [];
+    let work = 0;
+    for (let edits = 0; edits <= maxEdits; edits += 1) {
+      trace.push(furthest.slice());
+      for (let diagonal = -edits; diagonal <= edits; diagonal += 2) {
+        work += 1;
+        if (work > workLimit) {
+          charge(work);
+          return null;
+        }
+        let targetRow: number;
+        if (
+          diagonal === -edits ||
+          (diagonal !== edits &&
+            (furthest[diagonal - 1 + offset] as number) < (furthest[diagonal + 1 + offset] as number))
+        ) {
+          targetRow = furthest[diagonal + 1 + offset] as number;
+        } else {
+          targetRow = (furthest[diagonal - 1 + offset] as number) + 1;
+        }
+        let currentRow = targetRow - diagonal;
+        while (targetRow < targetCount && currentRow < currentCount && equal(targetRow, currentRow)) {
+          targetRow += 1;
+          currentRow += 1;
+          work += 1;
+          if (work > workLimit) {
+            charge(work);
+            return null;
+          }
+        }
+        furthest[diagonal + offset] = targetRow;
+        if (targetRow >= targetCount && currentRow >= currentCount) {
+          const pairs: { targetRow: number; currentRow: number }[] = [];
+          let backTarget = targetCount;
+          let backCurrent = currentCount;
+          for (let back = edits; back >= 0; back -= 1) {
+            const previous = trace[back] as Int32Array;
+            const backDiagonal = backTarget - backCurrent;
+            let previousDiagonal: number;
+            if (
+              backDiagonal === -back ||
+              (backDiagonal !== back &&
+                (previous[backDiagonal - 1 + offset] as number) < (previous[backDiagonal + 1 + offset] as number))
+            ) {
+              previousDiagonal = backDiagonal + 1;
+            } else {
+              previousDiagonal = backDiagonal - 1;
+            }
+            const previousTarget = previous[previousDiagonal + offset] as number;
+            const previousCurrent = previousTarget - previousDiagonal;
+            while (backTarget > previousTarget && backCurrent > previousCurrent) {
+              pairs.push({ targetRow: backTarget - 1, currentRow: backCurrent - 1 });
+              backTarget -= 1;
+              backCurrent -= 1;
+            }
+            backTarget = previousTarget;
+            backCurrent = previousCurrent;
+          }
+          pairs.reverse();
+          charge(work);
+          return pairs;
+        }
+      }
+    }
+    charge(work);
+    return null;
+  };
+
   const alignInlineText = (target: string, current: string): InlineTextAlignment => {
     const matches: InlineTextMatch[] = [];
     const targetUnits = splitGraphemesWithOffsets(target);
@@ -1178,9 +1257,60 @@ export function diffDocStates(
         currentEnd: currentUnit.end,
       });
     };
-    for (let index = 0; index < prefixCount; index += 1) pushUnit(index, index);
-    for (let index = 0; index < suffixCount; index += 1) {
-      pushUnit(rows - suffixCount + index, cols - suffixCount + index);
+    const middleRows = rows - prefixCount - suffixCount;
+    const middleCols = cols - prefixCount - suffixCount;
+    const middleCap = 1_000_000;
+    const alignmentContext = 8;
+    if (middleRows > 0 && middleCols > 0 && middleRows * middleCols <= middleCap) {
+      const startTarget = Math.max(0, prefixCount - alignmentContext);
+      const startCurrent = Math.max(0, prefixCount - alignmentContext);
+      const endTarget = Math.min(rows, rows - suffixCount + alignmentContext);
+      const endCurrent = Math.min(cols, cols - suffixCount + alignmentContext);
+      const windowRows = endTarget - startTarget;
+      const windowCols = endCurrent - startCurrent;
+      charge(windowRows * windowCols);
+      const suffix = Array.from({ length: windowRows + 1 }, () => new Uint32Array(windowCols + 1));
+      for (let row = windowRows - 1; row >= 0; row -= 1) {
+        for (let col = windowCols - 1; col >= 0; col -= 1) {
+          suffix[row]![col] = equal(startTarget + row, startCurrent + col)
+            ? 1 + (suffix[row + 1]![col + 1] as number)
+            : Math.max(suffix[row + 1]![col] as number, suffix[row]![col + 1] as number);
+        }
+      }
+      for (let index = 0; index < startTarget; index += 1) pushUnit(index, index);
+      let row = 0;
+      let col = 0;
+      while (row < windowRows && col < windowCols) {
+        if (equal(startTarget + row, startCurrent + col)) {
+          pushUnit(startTarget + row, startCurrent + col);
+          row += 1;
+          col += 1;
+        } else if ((suffix[row + 1]?.[col] as number) >= (suffix[row]?.[col + 1] as number)) {
+          row += 1;
+        } else {
+          col += 1;
+        }
+      }
+      const shift = cols - rows;
+      for (let targetRow = endTarget; targetRow < rows; targetRow += 1) {
+        const currentRow = targetRow + shift;
+        if (currentRow >= 0 && currentRow < cols) pushUnit(targetRow, currentRow);
+      }
+    } else if (middleRows > 0 && middleCols > 0) {
+      const sparse = boundedSparsePairs(rows, cols, equal, charge);
+      if (sparse !== null) {
+        for (const pair of sparse) pushUnit(pair.targetRow, pair.currentRow);
+      } else {
+        for (let index = 0; index < prefixCount; index += 1) pushUnit(index, index);
+        for (let index = 0; index < suffixCount; index += 1) {
+          pushUnit(rows - suffixCount + index, cols - suffixCount + index);
+        }
+      }
+    } else {
+      for (let index = 0; index < prefixCount; index += 1) pushUnit(index, index);
+      for (let index = 0; index < suffixCount; index += 1) {
+        pushUnit(rows - suffixCount + index, cols - suffixCount + index);
+      }
     }
     const score = matches.length;
     const commonPrefix = (targetStart: number, currentStart: number, limit: number): number => {
@@ -1605,6 +1735,102 @@ export function diffDocStates(
       const targetStart = targetUnits[prefix]?.start ?? projectionLength(targetRegionContent);
       const targetEnd = targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetRegionContent);
       if (workStart === workEnd && targetStart === targetEnd) continue;
+      const middleWorkUnits = workUnits.slice(prefix, workUnits.length - suffix);
+      const middleTargetUnits = targetUnits.slice(prefix, targetUnits.length - suffix);
+      let appliedMiddle = false;
+      if (middleWorkUnits.length > 0 && middleTargetUnits.length > 0) {
+        const chargeRegionAlignment = (amount: number): void => {
+          if (options.work !== undefined) {
+            options.work.alignmentCells = (options.work.alignmentCells ?? 0) + amount;
+          }
+        };
+        const middleRows = middleTargetUnits.length;
+        const middleCols = middleWorkUnits.length;
+        let middlePairs: { targetRow: number; currentRow: number }[] | null = null;
+        if (middleRows * middleCols <= 1_000_000) {
+          chargeRegionAlignment(middleRows * middleCols);
+          const middleSuffix = Array.from({ length: middleRows + 1 }, () => new Uint32Array(middleCols + 1));
+          for (let row = middleRows - 1; row >= 0; row -= 1) {
+            for (let col = middleCols - 1; col >= 0; col -= 1) {
+              middleSuffix[row]![col] =
+                middleTargetUnits[row]?.key === middleWorkUnits[col]?.key
+                  ? 1 + (middleSuffix[row + 1]![col + 1] as number)
+                  : Math.max(middleSuffix[row + 1]![col] as number, middleSuffix[row]![col + 1] as number);
+            }
+          }
+          const pairs: { targetRow: number; currentRow: number }[] = [];
+          let row = 0;
+          let col = 0;
+          while (row < middleRows && col < middleCols) {
+            if (middleTargetUnits[row]?.key === middleWorkUnits[col]?.key) {
+              pairs.push({ targetRow: row, currentRow: col });
+              row += 1;
+              col += 1;
+            } else if ((middleSuffix[row + 1]?.[col] as number) >= (middleSuffix[row]?.[col + 1] as number)) {
+              row += 1;
+            } else {
+              col += 1;
+            }
+          }
+          middlePairs = pairs;
+        } else {
+          middlePairs = boundedSparsePairs(
+            middleRows,
+            middleCols,
+            (targetRow, currentRow) => middleTargetUnits[targetRow]?.key === middleWorkUnits[currentRow]?.key,
+            chargeRegionAlignment,
+          );
+        }
+        if (middlePairs !== null && middlePairs.length > 0) {
+          const workMiddleStart = workUnits[prefix]?.start ?? projectionLength(workRegionContent);
+          const workMiddleEnd = workUnits[workUnits.length - suffix]?.start ?? projectionLength(workRegionContent);
+          const targetMiddleStart = targetUnits[prefix]?.start ?? projectionLength(targetRegionContent);
+          const targetMiddleEnd =
+            targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetRegionContent);
+          const edits: { workStart: number; workEnd: number; targetStart: number; targetEnd: number }[] = [];
+          let currentWork = workMiddleStart;
+          let currentTarget = targetMiddleStart;
+          for (const pair of middlePairs) {
+            const targetUnit = middleTargetUnits[pair.targetRow] as InlineUnit;
+            const workUnit = middleWorkUnits[pair.currentRow] as InlineUnit;
+            edits.push({
+              workStart: currentWork,
+              workEnd: workUnit.start,
+              targetStart: currentTarget,
+              targetEnd: targetUnit.start,
+            });
+            currentWork = workUnit.end;
+            currentTarget = targetUnit.end;
+          }
+          edits.push({
+            workStart: currentWork,
+            workEnd: workMiddleEnd,
+            targetStart: currentTarget,
+            targetEnd: targetMiddleEnd,
+          });
+          for (let editIndex = edits.length - 1; editIndex >= 0; editIndex -= 1) {
+            const edit = edits[editIndex] as {
+              workStart: number;
+              workEnd: number;
+              targetStart: number;
+              targetEnd: number;
+            };
+            if (edit.workStart === edit.workEnd && edit.targetStart === edit.targetEnd) continue;
+            const content = sliceInlineProjection(targetRegionContent, edit.targetStart, edit.targetEnd);
+            if (edit.workStart === edit.workEnd && content.length === 0) continue;
+            const replacement = normalizeInlineReplacement(content);
+            apply({
+              op: "replace_range",
+              target: { nodeId: targetId },
+              start: startOffset + edit.workStart,
+              end: startOffset + edit.workEnd,
+              content: replacement,
+            });
+          }
+          appliedMiddle = true;
+        }
+      }
+      if (appliedMiddle) continue;
       const content = sliceInlineProjection(targetRegionContent, targetStart, targetEnd);
       if (workStart === workEnd && content.length === 0) continue;
       const replacement = normalizeInlineReplacement(content);
