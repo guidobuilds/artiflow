@@ -9,6 +9,7 @@ import {
   normalizeDocCodeLanguage,
   tokenizeDocCode,
 } from "@artiflow/domain/doc-code";
+import { docCodeLanguageChoices } from "../apps/dashboard/src/doc/doc-code-language.ts";
 import { DOC_MATH_MAX_BYTES, DOC_MATH_MAX_DEPTH, parseDocLatex, renderDocMath } from "@artiflow/domain/doc-math";
 import { DOC_MERMAID_MAX_EDGES, DOC_MERMAID_MAX_NODES, renderDocMermaid } from "@artiflow/domain/doc-mermaid";
 import {
@@ -146,6 +147,44 @@ test("code language normalization, detection and select options are deterministi
   assert.ok(DOC_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "typescript"));
   assert.ok(DOC_CODE_LANGUAGE_OPTIONS.some((option) => option.id === "python"));
   assert.equal(new Set(DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.id)).size, DOC_CODE_LANGUAGE_OPTIONS.length);
+});
+
+test("code language picker keeps Auto, a stored value and the canonical languages in order", () => {
+  const canonicalIds = DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.id);
+  const canonicalLabels = DOC_CODE_LANGUAGE_OPTIONS.map((option) => option.label);
+  const auto = docCodeLanguageChoices(null);
+  assert.deepEqual(auto[0], { value: "", label: "Auto" });
+  assert.deepEqual(
+    auto.slice(1).map((option) => option.value),
+    canonicalIds,
+  );
+  assert.deepEqual(
+    auto.slice(1).map((option) => option.label),
+    canonicalLabels,
+  );
+  assert.equal(docCodeLanguageChoices("").length, canonicalIds.length + 1);
+  const canonical = docCodeLanguageChoices("typescript");
+  assert.deepEqual(
+    canonical.map((option) => option.value),
+    ["", ...canonicalIds],
+  );
+  const alias = docCodeLanguageChoices("ts");
+  assert.deepEqual(alias[0], { value: "", label: "Auto" });
+  assert.deepEqual(alias[1], { value: "ts", label: "TypeScript (ts)" });
+  assert.deepEqual(
+    alias.slice(2).map((option) => option.value),
+    canonicalIds,
+  );
+  assert.deepEqual(
+    alias.slice(2).map((option) => option.label),
+    canonicalLabels,
+  );
+  const unknown = docCodeLanguageChoices("made-up-language");
+  assert.deepEqual(unknown[1], {
+    value: "made-up-language",
+    label: "made-up-language (made-up-language)",
+  });
+  assert.equal(unknown.length, canonicalIds.length + 2);
 });
 
 test("code rendering enforces size and line limits with typed errors", () => {
