@@ -704,6 +704,216 @@ test("diff moves a surviving atom into the merged paragraph before deleting its 
   assert.deepEqual(applied.value.anchors, [mentionAnchor]);
 });
 
+test("diff matches hard-break deletion with a later text edit using surrounding text context", () => {
+  const before = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "a" },
+      hardBreakNode(),
+      { type: "text", text: "b" },
+      hardBreakNode(),
+      { type: "text", text: "dos" },
+      hardBreakNode(),
+      { type: "text", text: "tres" },
+    ]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "ab" },
+      hardBreakNode(),
+      { type: "text", text: "dos" },
+      hardBreakNode(),
+      { type: "text", text: "tresX" },
+    ]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.deepEqual(
+    diff.operations.filter((op) => op.op === "delete_node"),
+    [{ op: "delete_node", node: { path: [0, 1] } }],
+    "only the first hard break is deleted",
+  );
+  assert.equal(
+    diff.operations.some((op) => op.op === "replace_range" && op.start <= 3 && op.end >= 6),
+    false,
+    "the edit never rewrites the unchanged dos line",
+  );
+  const dosAnchor = {
+    id: "dos",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: id(1), start: 4, end: 7 },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [dosAnchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: id(1),
+    start: 3,
+    end: 6,
+  });
+});
+
+test("diff keeps a surviving mention when it moves to a later paragraph", () => {
+  const mentionId = id(3);
+  const before = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "inicio " }, mentionNode(mentionId), { type: "text", text: " fin" }]),
+    rawParagraph(id(2), [{ type: "text", text: "destino" }]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "inicio  fin" }]),
+    rawParagraph(id(2), [{ type: "text", text: "destino " }, mentionNode(mentionId)]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(
+    diff.operations.some((op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === mentionId),
+    false,
+    "the surviving mention is never deleted",
+  );
+  assert.equal(
+    diff.operations.some(
+      (op) =>
+        op.op === "replace_range" &&
+        op.content.some(
+          (child) => child.type !== "text" && (child as { attrs?: { nodeId?: string } }).attrs?.nodeId === mentionId,
+        ),
+    ),
+    false,
+    "the surviving mention is never reinserted by a range",
+  );
+  assert.equal(
+    diff.operations.some((op) => op.op === "move_node" && "nodeId" in op.node && op.node.nodeId === mentionId),
+    true,
+  );
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [mentionAnchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [mentionAnchor]);
+});
+
+test("diff swaps two mentions with move_node and preserves both node comments", () => {
+  const first = id(3);
+  const second = id(4);
+  const before = rawDocState([
+    rawParagraph(id(1), [mentionNode(first), { type: "text", text: " entre " }, mentionNode(second)]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [mentionNode(second), { type: "text", text: " entre " }, mentionNode(first)]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(
+    diff.operations.some(
+      (op) => op.op === "delete_node" && "nodeId" in op.node && (op.node.nodeId === first || op.node.nodeId === second),
+    ),
+    false,
+    "neither surviving mention is deleted",
+  );
+  assert.equal(
+    diff.operations.some(
+      (op) =>
+        op.op === "replace_range" &&
+        op.content.some(
+          (child) =>
+            child.type !== "text" &&
+            [first, second].includes((child as { attrs?: { nodeId?: string } }).attrs?.nodeId ?? ""),
+        ),
+    ),
+    false,
+    "neither surviving mention is reinserted",
+  );
+  const anchors = [first, second].map((nodeId, index) => ({
+    id: `mention-${index + 1}`,
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId },
+  }));
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, anchors);
+});
+
+test("diff undoes a paragraph join by moving the surviving mention into the new paragraph", () => {
+  const mentionId = id(3);
+  const joined = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "abe " }, mentionNode(mentionId), { type: "text", text: " f" }]),
+  ]);
+  const split = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "abc" }]),
+    rawParagraph(id(2), [{ type: "text", text: "de " }, mentionNode(mentionId), { type: "text", text: " f" }]),
+  ]);
+  const undo = diffDocStates(joined, split, { tabId: "main" });
+  assert.equal(undo.ok, true, undo.ok ? "" : `${undo.reason} ${undo.detail ?? ""}`);
+  if (!undo.ok) return;
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const appliedUndo = applyDocOperations(joined, undo.operations, {
+    tabId: "main",
+    anchors: [mentionAnchor],
+  });
+  assert.equal(appliedUndo.ok, true, appliedUndo.ok ? "" : `${appliedUndo.error.reason} ${appliedUndo.error.pointer}`);
+  if (!appliedUndo.ok) return;
+  assert.equal(docStatesSemanticallyEqual(appliedUndo.value.state, split), true);
+  assert.deepEqual(appliedUndo.value.anchors, [mentionAnchor]);
+  assert.equal(
+    undo.operations.some((op) => op.op === "delete_node" && "nodeId" in op.node && op.node.nodeId === mentionId),
+    false,
+  );
+
+  const redo = diffDocStates(split, joined, { tabId: "main" });
+  assert.equal(redo.ok, true, redo.ok ? "" : `${redo.reason} ${redo.detail ?? ""}`);
+  if (!redo.ok) return;
+  const appliedRedo = applyDocOperations(split, redo.operations, {
+    tabId: "main",
+    anchors: [mentionAnchor],
+  });
+  assert.equal(appliedRedo.ok, true, appliedRedo.ok ? "" : `${appliedRedo.error.reason} ${appliedRedo.error.pointer}`);
+  if (!appliedRedo.ok) return;
+  assert.equal(docStatesSemanticallyEqual(appliedRedo.value.state, joined), true);
+  assert.deepEqual(appliedRedo.value.anchors, [mentionAnchor]);
+});
+
+test("diff handles typing plus Enter before a mention in one batch", () => {
+  const mentionId = id(3);
+  const before = rawDocState([rawParagraph(id(1), [{ type: "text", text: "ab" }, mentionNode(mentionId)])]);
+  const after = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "abX" }]),
+    rawParagraph(id(2), [mentionNode(mentionId)]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [mentionAnchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [mentionAnchor]);
+});
+
 test("diff toggles marks, splits, merges, inserts, deletes and reorders blocks preserving node ids", () => {
   const base = stateOfEditor({
     type: "doc",

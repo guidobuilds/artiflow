@@ -474,3 +474,63 @@ test("deleting an inline object from a delivered heading preserves its public te
   const projected = project(after, provenance);
   assert.deepEqual(textsOf(projected), ["TITULO "]);
 });
+
+test("moving the only mention out of a split delivered block clears ownership before private typing", () => {
+  const MENTION = nodeId(32);
+  const SPLIT = nodeId(19);
+  const initial = stateOf([
+    heading(HEADING, "Doc"),
+    {
+      type: "paragraph",
+      attrs: { nodeId: DELIVERED },
+      content: [{ type: "text", text: "ENTREGADO " }, mention(MENTION)],
+    },
+  ]);
+  const splitState = stateOf([
+    heading(HEADING, "Doc"),
+    paragraph(DELIVERED, "ENTREGADO "),
+    { type: "paragraph", attrs: { nodeId: SPLIT }, content: [mention(MENTION)] },
+  ]);
+  const splitDiff = diffDocStates(initial, splitState, { tabId: "main" });
+  assert.equal(splitDiff.ok, true, splitDiff.ok ? "" : `${splitDiff.reason} ${splitDiff.detail ?? ""}`);
+  if (!splitDiff.ok) return;
+  const splitProvenance = updateDocProvenance({
+    provenance: emptyDocProvenance(),
+    state: initial,
+    tabId: "main",
+    operations: splitDiff.operations,
+  });
+  const moveOps: DocTabOperation[] = [
+    {
+      op: "move_node",
+      node: { nodeId: MENTION },
+      destination: { parent: { nodeId: DELIVERED }, index: 1 },
+    },
+  ];
+  const movedState = applyAll(splitState, moveOps);
+  const movedProvenance = updateDocProvenance({
+    provenance: splitProvenance,
+    state: splitState,
+    tabId: "main",
+    operations: moveOps,
+  });
+  const typeOps: DocTabOperation[] = [
+    {
+      op: "replace_range",
+      target: { nodeId: SPLIT },
+      start: 0,
+      end: 0,
+      content: [{ type: "text", text: "PRIVADO MOVIMIENTO" }],
+    },
+  ];
+  const typedState = applyAll(movedState, typeOps);
+  const typedProvenance = updateDocProvenance({
+    provenance: movedProvenance,
+    state: movedState,
+    tabId: "main",
+    operations: typeOps,
+  });
+  const projected = project(typedState, typedProvenance);
+  assert.equal(JSON.stringify(projected).includes("PRIVADO MOVIMIENTO"), false);
+  assert.ok(textsOf(projected).includes("ENTREGADO "));
+});

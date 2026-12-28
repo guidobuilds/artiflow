@@ -866,17 +866,27 @@ export function diffDocStates(
     return first as LooseNode;
   };
 
-  const stripExistingDescendants = (node: unknown, parentType: string): LooseNode => {
+  const stripExistingDescendants = (node: unknown, parentType: string): LooseNode | null => {
     if (!isRecord(node) || typeof node.type !== "string")
       throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
     const record = node as LooseNode;
     const id = nodeIdOf(record);
     if (id !== undefined && locate(id) !== null) {
+      if (TEXT_BLOCK_TYPES.has(parentType)) return null;
       return placeholderForSlot(parentType);
     }
     const copy: LooseNode = { ...cloneJson(record), type: record.type };
     if (Array.isArray(record.content)) {
-      copy.content = record.content.map((child) => stripExistingDescendants(child, record.type));
+      const children: unknown[] = [];
+      for (const child of record.content) {
+        if (!isRecord(child) || typeof child.type !== "string") {
+          children.push(child);
+          continue;
+        }
+        const stripped = stripExistingDescendants(child, record.type);
+        if (stripped !== null) children.push(stripped);
+      }
+      copy.content = children;
     }
     return copy;
   };
@@ -908,6 +918,69 @@ export function diffDocStates(
     return `anon:${canonicalJsonValue(child)}`;
   };
 
+  const reconcileTargetInlineObjects = (targetNode: LooseNode): void => {
+    const targetId = nodeIdOf(targetNode);
+    if (targetId === undefined) return;
+    const targetInline = nodeContent(targetNode);
+    const targetObjectIds = targetInline
+      .map((child) =>
+        isRecord(child) && typeof child.type === "string" && child.type !== "text"
+          ? nodeIdOf(child as LooseNode)
+          : undefined,
+      )
+      .filter((id): id is string => id !== undefined);
+    for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
+      const childId = targetObjectIds[ordinal] as string;
+      const locatedChild = locate(childId);
+      if (locatedChild === null) continue;
+      let currentParagraph = locate(targetId);
+      if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+      if (locatedChild.parent !== currentParagraph.node) {
+        let destinationIndex: number | null = null;
+        for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
+          const previousLocated = locate(targetObjectIds[previous] as string);
+          if (previousLocated !== null && previousLocated.parent === currentParagraph.node) {
+            destinationIndex = previousLocated.index + 1;
+            break;
+          }
+        }
+        if (destinationIndex === null) {
+          for (let following = ordinal + 1; following < targetObjectIds.length; following += 1) {
+            const followingLocated = locate(targetObjectIds[following] as string);
+            if (followingLocated !== null && followingLocated.parent === currentParagraph.node) {
+              destinationIndex = followingLocated.index;
+              break;
+            }
+          }
+        }
+        if (destinationIndex === null) destinationIndex = nodeContent(currentParagraph.node).length;
+        apply({
+          op: "move_node",
+          node: { nodeId: childId },
+          destination: { parent: { nodeId: targetId }, index: destinationIndex },
+        });
+        currentParagraph = locate(targetId);
+        if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+      }
+      const childNow = locate(childId);
+      if (childNow === null || childNow.parent !== currentParagraph.node) {
+        throw new DiffFailure({ ok: false, reason: "diff_incomplete" });
+      }
+      for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
+        const previousLocated = locate(targetObjectIds[previous] as string);
+        if (previousLocated === null || previousLocated.parent !== currentParagraph.node) continue;
+        if (childNow.index <= previousLocated.index) {
+          apply({
+            op: "move_node",
+            node: { nodeId: childId },
+            destination: { parent: { nodeId: targetId }, index: previousLocated.index + 1 },
+          });
+        }
+        break;
+      }
+    }
+  };
+
   const syncInline = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode) as string;
     let current = locate(targetId);
@@ -931,44 +1004,7 @@ export function diffDocStates(
         apply({ op: "set_attrs", node: { nodeId: childId }, attrs: attrsWithoutNodeId(child.attrs) });
       }
     }
-    const targetObjectIds = targetInline
-      .map((child) =>
-        isRecord(child) && typeof child.type === "string" && child.type !== "text"
-          ? nodeIdOf(child as LooseNode)
-          : undefined,
-      )
-      .filter((id): id is string => id !== undefined);
-    for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
-      const childId = targetObjectIds[ordinal] as string;
-      const locatedChild = locate(childId);
-      if (locatedChild === null) continue;
-      const currentParagraph = locate(targetId);
-      if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
-      if (locatedChild.parent === currentParagraph.node) continue;
-      let destinationIndex: number | null = null;
-      for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
-        const previousLocated = locate(targetObjectIds[previous] as string);
-        if (previousLocated !== null && previousLocated.parent === currentParagraph.node) {
-          destinationIndex = previousLocated.index + 1;
-          break;
-        }
-      }
-      if (destinationIndex === null) {
-        for (let following = ordinal + 1; following < targetObjectIds.length; following += 1) {
-          const followingLocated = locate(targetObjectIds[following] as string);
-          if (followingLocated !== null && followingLocated.parent === currentParagraph.node) {
-            destinationIndex = followingLocated.index;
-            break;
-          }
-        }
-      }
-      if (destinationIndex === null) destinationIndex = nodeContent(currentParagraph.node).length;
-      apply({
-        op: "move_node",
-        node: { nodeId: childId },
-        destination: { parent: { nodeId: targetId }, index: destinationIndex },
-      });
-    }
+    reconcileTargetInlineObjects(targetNode);
     current = locate(targetId);
     if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
     const workInline = nodeContent(current.node);
@@ -1305,17 +1341,23 @@ export function diffDocStates(
           }
         }
         const existingDescendants = collectNodeIds(child).filter((id) => locate(id) !== null);
-        const toInsert = existingDescendants.length > 0 ? stripExistingDescendants(child, "doc") : cloneJson(child);
+        const stripped = existingDescendants.length > 0 ? stripExistingDescendants(child, "doc") : cloneJson(child);
+        if (stripped === null) throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
         apply({
           op: "insert_nodes",
           parent: parentRef,
           index,
-          nodes: [toInsert] as never,
+          nodes: [stripped] as never,
         });
         fixed = true;
         break;
       }
       if (!fixed) break;
+    }
+    for (const child of targetChildren) {
+      if (!isRecord(child) || (child.type !== "paragraph" && child.type !== "heading")) continue;
+      const childId = nodeIdOf(child as LooseNode);
+      if (childId !== undefined && locate(childId) !== null) reconcileTargetInlineObjects(child as LooseNode);
     }
     for (const child of targetChildren) {
       if (!isRecord(child)) throw new DiffFailure({ ok: false, reason: "invalid_target_child" });
@@ -1459,76 +1501,118 @@ const matchInlineObjectSequences = (
     const unitIndex = targetObjects.unitIndexes[ordinal] as number;
     if (unitIndex >= prefix && unitIndex < targetUnits.length - suffix) targetMiddleOrdinals.push(ordinal);
   }
-  const middleMatches = matchObjectSequences(
-    workMiddleOrdinals.map((ordinal) => workKeys[ordinal] as string),
-    targetMiddleOrdinals.map((ordinal) => targetKeys[ordinal] as string),
+  const middleMatches = matchMiddleInlineObjects(
+    workMiddleOrdinals,
+    targetMiddleOrdinals,
+    workKeys,
+    targetKeys,
+    inlineObjectContexts(workInline),
+    inlineObjectContexts(targetInline),
   );
-  for (const pair of middleMatches) {
-    matches.push({
-      left: workMiddleOrdinals[pair.left] as number,
-      right: targetMiddleOrdinals[pair.right] as number,
-    });
-  }
+  for (const pair of middleMatches) matches.push(pair);
   return matches.sort((left, right) => left.left - right.left || left.right - right.right);
 };
 
-const matchObjectSequences = (left: readonly string[], right: readonly string[]): ObjectSequenceMatch[] => {
-  const maxPrefix = Math.min(left.length, right.length);
-  let prefix = 0;
-  while (prefix < maxPrefix && left[prefix] === right[prefix]) prefix += 1;
-  let suffix = 0;
-  const maxSuffix = maxPrefix - prefix;
-  while (suffix < maxSuffix && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]) suffix += 1;
-  const matches: ObjectSequenceMatch[] = [];
-  for (let index = 0; index < prefix; index += 1) matches.push({ left: index, right: index });
-  const leftMiddle = left.slice(prefix, left.length - suffix);
-  const rightMiddle = right.slice(prefix, right.length - suffix);
-  const leftOffset = prefix;
-  const rightOffset = prefix;
-  if (leftMiddle.length > 0 && rightMiddle.length > 0) {
-    if (leftMiddle.length * rightMiddle.length <= 1_000_000) {
-      const rows = leftMiddle.length;
-      const cols = rightMiddle.length;
-      const table = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
-      for (let row = rows - 1; row >= 0; row -= 1) {
-        for (let col = cols - 1; col >= 0; col -= 1) {
-          table[row]![col] =
-            leftMiddle[row] === rightMiddle[col]
-              ? 1 + (table[row + 1]![col + 1] as number)
-              : Math.max(table[row + 1]![col] as number, table[row]![col + 1] as number);
-        }
-      }
-      let row = 0;
-      let col = 0;
-      while (row < rows && col < cols) {
-        if (leftMiddle[row] === rightMiddle[col]) {
-          matches.push({ left: leftOffset + row, right: rightOffset + col });
-          row += 1;
-          col += 1;
-        } else if ((table[row + 1]![col] as number) >= (table[row]![col + 1] as number)) {
-          row += 1;
-        } else {
-          col += 1;
-        }
-      }
-    } else {
-      let col = 0;
-      for (let row = 0; row < leftMiddle.length; row += 1) {
-        let found = col;
-        while (found < rightMiddle.length && rightMiddle[found] !== leftMiddle[row]) found += 1;
-        if (found < rightMiddle.length) {
-          matches.push({ left: leftOffset + row, right: rightOffset + found });
-          col = found + 1;
-        }
-      }
+const inlineObjectContexts = (content: readonly unknown[]): { left: string; right: string }[] => {
+  const segments: string[] = [];
+  let current = "";
+  for (const child of content) {
+    if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+      current += child.text;
+      continue;
+    }
+    if (isRecord(child)) {
+      segments.push(current);
+      current = "";
     }
   }
-  for (let index = 0; index < suffix; index += 1) {
-    matches.push({ left: left.length - suffix + index, right: right.length - suffix + index });
+  segments.push(current);
+  const contexts: { left: string; right: string }[] = [];
+  for (let index = 0; index + 1 < segments.length; index += 1) {
+    contexts.push({ left: segments[index] as string, right: segments[index + 1] as string });
+  }
+  return contexts;
+};
+
+const commonPrefixLength = (left: string, right: string, limit: number): number => {
+  const max = Math.min(left.length, right.length, limit);
+  let matched = 0;
+  while (matched < max && left.charCodeAt(matched) === right.charCodeAt(matched)) matched += 1;
+  return matched;
+};
+
+const commonSuffixLength = (left: string, right: string, limit: number): number => {
+  const max = Math.min(left.length, right.length, limit);
+  let matched = 0;
+  while (matched < max && left.charCodeAt(left.length - 1 - matched) === right.charCodeAt(right.length - 1 - matched))
+    matched += 1;
+  return matched;
+};
+
+const matchMiddleInlineObjects = (
+  workOrdinals: readonly number[],
+  targetOrdinals: readonly number[],
+  workKeys: readonly string[],
+  targetKeys: readonly string[],
+  workContexts: readonly { left: string; right: string }[],
+  targetContexts: readonly { left: string; right: string }[],
+): ObjectSequenceMatch[] => {
+  const pairScore = (row: number, col: number): number => {
+    const workOrdinal = workOrdinals[row] as number;
+    const targetOrdinal = targetOrdinals[col] as number;
+    const key = workKeys[workOrdinal] as string;
+    if (key !== targetKeys[targetOrdinal]) return -1;
+    if (key.startsWith("id:")) return 10_000;
+    const workContext = workContexts[workOrdinal];
+    const targetContext = targetContexts[targetOrdinal];
+    if (workContext === undefined || targetContext === undefined) return 1;
+    const left = commonSuffixLength(workContext.left, targetContext.left, 64);
+    const right = commonPrefixLength(workContext.right, targetContext.right, 64);
+    return 1 + (left + right) * 10;
+  };
+  const rows = workOrdinals.length;
+  const cols = targetOrdinals.length;
+  const matches: ObjectSequenceMatch[] = [];
+  if (rows === 0 || cols === 0) return matches;
+  if (rows * cols <= 1_000_000) {
+    const table = Array.from({ length: rows + 1 }, () => new Float64Array(cols + 1));
+    for (let row = rows - 1; row >= 0; row -= 1) {
+      for (let col = cols - 1; col >= 0; col -= 1) {
+        let best = Math.max(table[row + 1]?.[col] as number, table[row]?.[col + 1] as number);
+        const score = pairScore(row, col);
+        if (score >= 0) {
+          best = Math.max(best, score + ((table[row + 1]?.[col + 1] as number) ?? 0));
+        }
+        (table[row] as Float64Array)[col] = best;
+      }
+    }
+    let row = 0;
+    let col = 0;
+    while (row < rows && col < cols) {
+      const score = pairScore(row, col);
+      if (score >= 0 && (table[row]?.[col] as number) === score + ((table[row + 1]?.[col + 1] as number) ?? 0)) {
+        matches.push({ left: workOrdinals[row] as number, right: targetOrdinals[col] as number });
+        row += 1;
+        col += 1;
+      } else if ((table[row + 1]?.[col] as number) >= (table[row]?.[col + 1] as number)) {
+        row += 1;
+      } else {
+        col += 1;
+      }
+    }
+    return matches;
+  }
+  let col = 0;
+  for (let row = 0; row < rows && col < cols; row += 1) {
+    for (let candidate = col; candidate < cols; candidate += 1) {
+      if (pairScore(row, candidate) < 0) continue;
+      matches.push({ left: workOrdinals[row] as number, right: targetOrdinals[candidate] as number });
+      col = candidate + 1;
+      break;
+    }
   }
   return matches;
 };
-
 const sliceInlineProjection = (content: readonly unknown[], start: number, end: number): Record<string, unknown>[] => {
   if (start >= end) return [];
   const out: Record<string, unknown>[] = [];

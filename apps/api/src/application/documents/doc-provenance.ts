@@ -133,6 +133,21 @@ const resolveLocatedNode = (state: DocState, ref: unknown): LocatedProvenanceNod
   return { node: current as LooseNode, parent, index };
 };
 
+const resolveDestinationParent = (state: DocState, destination: unknown): LooseNode | null => {
+  if (!isRecord(destination)) return null;
+  if ("parent" in destination) {
+    const parent = destination.parent;
+    if (parent === "doc") return state.doc as LooseNode;
+    const parentId = resolveNodeId(state, parent);
+    return parentId === null ? null : findNode(state, parentId);
+  }
+  if ("before" in destination || "after" in destination) {
+    const sibling = resolveLocatedNode(state, "before" in destination ? destination.before : destination.after);
+    return sibling?.parent ?? null;
+  }
+  return null;
+};
+
 const resolveNodeId = (state: DocState, ref: unknown): string | null => {
   if (!isRecord(ref)) return null;
   if (typeof ref.nodeId === "string") return ref.nodeId;
@@ -298,6 +313,34 @@ const applyOperationProvenance = (
       return;
     }
     setNodeSegments(nodes, targetId, merged);
+    return;
+  }
+  if (op.op === "move_node") {
+    const sourceLocated = resolveLocatedNode(before, op.node);
+    if (sourceLocated === null || sourceLocated.parent === null) return;
+    const destinationParent = resolveDestinationParent(before, op.destination);
+    if (destinationParent === null) return;
+    const sourceParent = sourceLocated.parent;
+    const sourceParentId = nodeIdOf(sourceParent);
+    const destinationParentId = nodeIdOf(destinationParent);
+    if (sourceParentId === null || destinationParentId === null) return;
+    if (sourceParentId === destinationParentId) {
+      if (sourceParent.type !== "paragraph" && sourceParent.type !== "heading") return;
+      const parentAfter = findNode(after, sourceParentId);
+      if (parentAfter === null) return;
+      recomputeNodeSegments(nodes, sourceParent, parentAfter, sourceParentId);
+      return;
+    }
+    if (sourceParent.type === "paragraph" || sourceParent.type === "heading") {
+      const sourceAfter = findNode(after, sourceParentId);
+      if (sourceAfter !== null) recomputeNodeSegments(nodes, sourceParent, sourceAfter, sourceParentId);
+    }
+    if (destinationParent.type === "paragraph" || destinationParent.type === "heading") {
+      const destinationAfter = findNode(after, destinationParentId);
+      if (destinationAfter !== null) {
+        recomputeNodeSegments(nodes, destinationParent, destinationAfter, destinationParentId);
+      }
+    }
     return;
   }
   if (op.op === "delete_node") {

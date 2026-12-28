@@ -29,6 +29,7 @@ import {
   type DocTabApplyOptions,
   type DocTabOperation,
 } from "@artiflow/domain/doc-operations";
+import { diffDocStates, docStatesSemanticallyEqual } from "@artiflow/domain/doc-editor";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 
@@ -1485,4 +1486,137 @@ test("validating and applying a Doc resolve limits through the same function", (
     readFileSync(new URL(`../packages/domain/src/${file}`, import.meta.url), "utf8"),
   );
   assert.equal(sources.join("\n").match(/invalid doc limit/g)?.length, 1);
+});
+
+test("inline move_node remaps text anchors in source, destination and same-parent moves", () => {
+  const ids = {
+    destination: nodeIdOf(10),
+    source: nodeIdOf(11),
+    mention: nodeIdOf(12),
+  };
+  const mention = { type: "mention", attrs: { nodeId: ids.mention, label: "María", userId: null } };
+  const moved = okState(
+    rawState([
+      paragraph(ids.destination, [text("abcdefgh")]),
+      paragraph(ids.source, [text("de "), mention, text(" f")]),
+    ]),
+  );
+  const destinationAnchor = textAnchor("destination", "main", ids.destination, 4, 8);
+  const sourceAnchor = textAnchor("source", "main", ids.source, 4, 6);
+  const movedResult = applyOk(
+    clone(moved),
+    [
+      {
+        op: "move_node",
+        node: { nodeId: ids.mention },
+        destination: { parent: { nodeId: ids.destination }, index: 0 },
+      },
+    ],
+    { tabId: "main", anchors: [destinationAnchor, sourceAnchor] },
+  );
+  assert.equal(nodeText(movedResult.state, ids.destination), "\uFFFCabcdefgh");
+  assert.equal(nodeText(movedResult.state, ids.source), "de  f");
+  assert.deepEqual(movedResult.anchors[0]?.target, {
+    kind: "text",
+    nodeId: ids.destination,
+    start: 5,
+    end: 9,
+  });
+  assert.deepEqual(movedResult.anchors[1]?.target, {
+    kind: "text",
+    nodeId: ids.source,
+    start: 3,
+    end: 5,
+  });
+
+  const sameParent = okState(rawState([paragraph(ids.destination, [mention, text("abcdefgh")])]));
+  const sameAnchor = textAnchor("same", "main", ids.destination, 4, 8);
+  const sameResult = applyOk(
+    clone(sameParent),
+    [
+      {
+        op: "move_node",
+        node: { nodeId: ids.mention },
+        destination: { parent: { nodeId: ids.destination }, index: 2 },
+      },
+    ],
+    { tabId: "main", anchors: [sameAnchor] },
+  );
+  assert.equal(nodeText(sameResult.state, ids.destination), "abcdefgh\uFFFC");
+  assert.deepEqual(sameResult.anchors[0]?.target, {
+    kind: "text",
+    nodeId: ids.destination,
+    start: 3,
+    end: 7,
+  });
+});
+
+test("document batch applies inline moves with source and destination anchors and a joined-paragraph diff", () => {
+  const ids = {
+    destination: nodeIdOf(10),
+    source: nodeIdOf(11),
+    mention: nodeIdOf(12),
+  };
+  const mention = { type: "mention", attrs: { nodeId: ids.mention, label: "María", userId: null } };
+  const before = okState(
+    rawState([
+      paragraph(ids.destination, [text("abcdefgh")]),
+      paragraph(ids.source, [text("de "), mention, text(" f")]),
+    ]),
+  );
+  const anchors = [
+    textAnchor("destination", "main", ids.destination, 4, 8),
+    textAnchor("source", "main", ids.source, 4, 6),
+    nodeAnchor("moved", "main", ids.mention),
+  ];
+  const moved = documentOk(
+    deepFreeze({
+      artifactId: "art-inline-move",
+      tabs: [{ tabId: "main", state: before, seq: 1, anchors }],
+      operations: [
+        {
+          kind: "tab_batch",
+          tabId: "main",
+          baseSeq: 1,
+          operations: [
+            {
+              op: "move_node",
+              node: { nodeId: ids.mention },
+              destination: { parent: { nodeId: ids.destination }, index: 0 },
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const movedTab = moved.tabs.find((entry) => entry.tabId === "main");
+  assert.ok(movedTab !== undefined);
+  assert.deepEqual(
+    movedTab.anchors.map((anchor) => anchor.target),
+    [
+      { kind: "text", nodeId: ids.destination, start: 5, end: 9 },
+      { kind: "text", nodeId: ids.source, start: 3, end: 5 },
+      { kind: "node", nodeId: ids.mention },
+    ],
+  );
+
+  const joinBefore = okState(
+    rawState([paragraph(ids.destination, [text("abc")]), paragraph(ids.source, [text("de "), mention, text(" f")])]),
+  );
+  const joinAfter = okState(rawState([paragraph(ids.destination, [text("abe "), mention, text(" f")])]));
+  const diff = diffDocStates(joinBefore, joinAfter, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const joinAnchors = [nodeAnchor("moved", "main", ids.mention), textAnchor("source", "main", ids.source, 4, 6)];
+  const joined = documentOk(
+    deepFreeze({
+      artifactId: "art-inline-join",
+      tabs: [{ tabId: "main", state: joinBefore, seq: 1, anchors: joinAnchors }],
+      operations: [{ kind: "tab_batch", tabId: "main", baseSeq: 1, operations: diff.operations }],
+    }),
+  );
+  const joinedTab = joined.tabs.find((entry) => entry.tabId === "main");
+  assert.ok(joinedTab !== undefined);
+  assert.equal(docStatesSemanticallyEqual(joinedTab.state, joinAfter), true);
+  assert.deepEqual(joinedTab.anchors, [joinAnchors[0]]);
 });
