@@ -101,8 +101,8 @@ test("mermaid and math blocks open their source with the cursor on insert and hi
   const focus = read("../apps/dashboard/src/doc/doc-source-focus.ts");
   assert.match(ui, /docFocusSource = openSource/);
   assert.match(ui, /doc-source-hint/);
-  assert.match(ui, /Write Mermaid source to see the diagram\./);
   assert.match(ui, /Write a formula to see the preview\./);
+  assert.match(ui, /if \(editor\.isEditable && mode === "source"\) return;/);
   assert.match(ui, /dom\.addEventListener\("mousedown"/);
   assert.match(focus, /redirectSourceBlockKey/);
   assert.match(focus, /literal|docFocusSource/);

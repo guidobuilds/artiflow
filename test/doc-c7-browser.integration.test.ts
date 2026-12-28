@@ -503,12 +503,20 @@ test(
         const mermaidSource = mermaidBlock.getByLabel("Mermaid source");
         await mermaidSource.waitFor({ state: "visible", timeout: 5_000 });
         assert.equal(await mermaidSource.inputValue(), "graph TD; A[Inicio] --> B[Fin]");
+        const hiddenPreview = mermaidBlock.locator(".doc-specialized-preview");
+        const previewBeforeSource = await hiddenPreview.innerHTML();
+        assert.equal(await hiddenPreview.isVisible(), false, "source mode hides the preview");
         await mermaidSource.fill("graph TD; A -->");
         await waitDraft(database, artifactId, (state) => {
           const block = blockOf(state, ids.mermaid);
           assert.ok(block !== undefined && block.type === "mermaidBlock");
           assert.equal(block.attrs.source, "graph TD; A -->");
         });
+        assert.equal(
+          await hiddenPreview.innerHTML(),
+          previewBeforeSource,
+          "source mode does not render the hidden preview while typing",
+        );
         await diagramButton.click();
         const merError = mermaidBlock.getByRole("alert");
         await merError.waitFor({ state: "visible", timeout: 5_000 });

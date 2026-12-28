@@ -8,7 +8,7 @@ import {
   renderDocReading,
   renderDocReadingHtml,
 } from "@artiflow/domain/doc-render";
-import { renderDocMermaid } from "@artiflow/domain/doc-mermaid";
+import { DOC_MERMAID_MAX_ROUTING_WORK, renderDocMermaid } from "@artiflow/domain/doc-mermaid";
 import { docSpecializedRenderOptions, renderDocSpecializedBlock } from "@artiflow/domain/doc-specialized";
 import { renderDocumentHtmlForPrint } from "../apps/api/src/adapters/print/document-pdf.ts";
 
@@ -195,6 +195,67 @@ const edgeRecordsOf = (html: string) =>
     body: match[5] ?? "",
   }));
 
+const edgeStartsOnBoxBoundary = (edge: ReturnType<typeof edgeRecordsOf>[number], box: Box): boolean => {
+  const segments = edgeSegmentsOf(edge.body);
+  const start = segments[0]?.[0];
+  if (start === undefined) return false;
+  const tolerance = 0.25;
+  const withinY = start.y >= box.y - tolerance && start.y <= box.y + box.height + tolerance;
+  const withinX = start.x >= box.x - tolerance && start.x <= box.x + box.width + tolerance;
+  const onVertical =
+    (Math.abs(start.x - box.x) <= tolerance || Math.abs(start.x - (box.x + box.width)) <= tolerance) && withinY;
+  const onHorizontal =
+    (Math.abs(start.y - box.y) <= tolerance || Math.abs(start.y - (box.y + box.height)) <= tolerance) && withinX;
+  return onVertical || onHorizontal;
+};
+
+const sharedSegmentsOfEdges = (
+  edges: ReturnType<typeof edgeRecordsOf>,
+): { pairs: number; totalOverlap: number; details: string[] } => {
+  const segments: Array<{ edge: string; from: Point; to: Point }> = [];
+  for (const edge of edges) {
+    for (const segment of edgeSegmentsOf(edge.body)) {
+      const from = segment[0];
+      const to = segment[1];
+      if (from === undefined || to === undefined) continue;
+      segments.push({ edge: `${edge.from}->${edge.to}`, from, to });
+    }
+  }
+  let pairs = 0;
+  let totalOverlap = 0;
+  const details: string[] = [];
+  for (let first = 0; first < segments.length; first += 1) {
+    for (let second = first + 1; second < segments.length; second += 1) {
+      const left = segments[first]!;
+      const right = segments[second]!;
+      if (left.edge === right.edge) continue;
+      const leftHorizontal = Math.abs(left.from.y - left.to.y) < 0.15;
+      const rightHorizontal = Math.abs(right.from.y - right.to.y) < 0.15;
+      const leftVertical = Math.abs(left.from.x - left.to.x) < 0.15;
+      const rightVertical = Math.abs(right.from.x - right.to.x) < 0.15;
+      if (leftHorizontal && rightHorizontal && Math.abs(left.from.y - right.from.y) < 0.15) {
+        const low = Math.max(Math.min(left.from.x, left.to.x), Math.min(right.from.x, right.to.x));
+        const high = Math.min(Math.max(left.from.x, left.to.x), Math.max(right.from.x, right.to.x));
+        if (high - low > 0.5) {
+          pairs += 1;
+          totalOverlap += high - low;
+          details.push(`${left.edge} shares horizontal y=${left.from.y} with ${right.edge}`);
+        }
+      }
+      if (leftVertical && rightVertical && Math.abs(left.from.x - right.from.x) < 0.15) {
+        const low = Math.max(Math.min(left.from.y, left.to.y), Math.min(right.from.y, right.to.y));
+        const high = Math.min(Math.max(left.from.y, left.to.y), Math.max(right.from.y, right.to.y));
+        if (high - low > 0.5) {
+          pairs += 1;
+          totalOverlap += high - low;
+          details.push(`${left.edge} shares vertical x=${left.from.x} with ${right.edge}`);
+        }
+      }
+    }
+  }
+  return { pairs, totalOverlap, details };
+};
+
 test("reported Mint (Scaled) flowchart renders title, groups, cylinders and every edge", () => {
   const rendered = renderDocMermaid(REPORTED_MERMAID_SOURCE);
   assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
@@ -322,6 +383,14 @@ test("reported Mint (Scaled) flowchart renders title, groups, cylinders and ever
       }
     }
   }
+
+  for (const edge of edges) {
+    const fromBox = nodeBoxes.get(edge.from);
+    assert.ok(fromBox !== undefined);
+    assert.ok(edgeStartsOnBoxBoundary(edge, fromBox), `edge ${edge.from} -> ${edge.to} starts on its box boundary`);
+  }
+  const shared = sharedSegmentsOfEdges(edges);
+  assert.equal(shared.pairs, 0, `shared edge segments stay minimized: ${shared.details.join("; ")}`);
 
   const titleMatch =
     /<g class="doc-mermaid-title"[^>]*><text[^>]* x="([0-9.]+)" y="([0-9.]+)"[^>]*>Mint \(Scaled\)<\/text><\/g>/.exec(
@@ -488,8 +557,11 @@ test("quoted frontmatter titles support single and double quotes with safe parsi
     assert.equal(rendered.html.includes("&quot;Q1"), false, "quotes are unquoted from the scalar");
   }
   const unquotedAlias = renderDocMermaid("---\ntitle: Q1 *draft* plan\n---\ngraph TD\nA-->B");
-  assert.equal(unquotedAlias.ok, false, "unquoted alias syntax stays refused");
-  if (!unquotedAlias.ok) assert.equal(unquotedAlias.error.reason, "syntax_error");
+  assert.equal(unquotedAlias.ok, true);
+  if (unquotedAlias.ok) {
+    assert.ok(unquotedAlias.html.includes(">Q1 *draft* plan</text>"));
+    assert.equal(/<script\b/i.test(unquotedAlias.html), false);
+  }
   const unclosed = renderDocMermaid('---\ntitle: "Q1 *draft* plan\n---\ngraph TD\nA-->B');
   assert.equal(unclosed.ok, false);
   if (!unclosed.ok) assert.equal(unclosed.error.reason, "syntax_error");
@@ -591,4 +663,189 @@ test("group count is capped and many empty subgraphs fail boundedly", () => {
     `graph TD\n${Array.from({ length: 30 }, () => "subgraph\nend").join("\n")}\nA-->B`,
   );
   assert.equal(zeroGroups.ok, true, "anonymous empty subgraphs are bounded and renderable");
+});
+
+const PROMPT_COUNTS = [2, 5, 5, 5, 2, 3, 3, 2, 5, 3, 5, 5, 2, 5, 2, 5, 5, 5, 5, 3, 5, 3, 4, 1, 1, 3, 5, 5, 3];
+const PROMPT_EDGE_PAIRS: Array<[number, number]> =
+  "0-1 1-2 1-3 1-4 1-5 1-6 2-7 3-8 7-9 9-10 9-11 9-12 10-13 11-14 12-15 10-16 13-17 14-18 17-19 18-20 19-21 20-22 19-23 21-24 22-25 23-26 21-27 22-28 2-9 0-21 20-27 11-25"
+    .split(" ")
+    .map((pair) => pair.split("-").map(Number) as [number, number]);
+
+const promptSourceOf = () =>
+  [
+    "graph TB",
+    ...PROMPT_COUNTS.map((count, index) => `n${index}[${Array.from({ length: count }, () => "word").join(" ")}]`),
+    ...PROMPT_EDGE_PAIRS.map(([from, to]) => `n${from} --> n${to}`),
+  ].join("\n");
+
+test("prompt flowchart routes n0 to n21 clear of n5 with boundary starts and minimal shared segments", () => {
+  const rendered = renderDocMermaid(promptSourceOf());
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assert.equal(rendered.nodeCount, 29);
+  assert.equal(rendered.edgeCount, 32);
+  const nodeIds = PROMPT_COUNTS.map((_, index) => `n${index}`);
+  const boxes = new Map(nodeIds.map((nodeId) => [nodeId, nodeBoxOf(rendered.html, nodeId)]));
+  const edges = edgeRecordsOf(rendered.html);
+  for (const edge of edges) {
+    const segments = edgeSegmentsOf(edge.body);
+    assert.ok(segments.length > 0);
+    const fromBox = boxes.get(edge.from);
+    assert.ok(fromBox !== undefined);
+    assert.ok(edgeStartsOnBoxBoundary(edge, fromBox), `edge ${edge.from} -> ${edge.to} starts on boundary`);
+    for (const segment of segments) {
+      const start = segment[0];
+      const end = segment[1];
+      if (start === undefined || end === undefined) continue;
+      for (const nodeId of nodeIds) {
+        if (nodeId === edge.from || nodeId === edge.to) continue;
+        const box = boxes.get(nodeId);
+        assert.ok(box !== undefined);
+        assert.equal(
+          segmentIntersectsBox(start, end, box),
+          false,
+          `edge ${edge.from} -> ${edge.to} crosses unrelated ${nodeId}`,
+        );
+      }
+    }
+  }
+  const shared = sharedSegmentsOfEdges(edges);
+  assert.equal(shared.pairs, 0, `prompt shared segments stay minimized: ${shared.details.join("; ")}`);
+  const viewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(rendered.html);
+  assert.ok(viewBox);
+  const width = Number(viewBox[1]);
+  const height = Number(viewBox[2]);
+  for (const nodeId of nodeIds) {
+    const box = boxes.get(nodeId);
+    assert.ok(box !== undefined);
+    assert.ok(
+      box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+      `${nodeId} remains inside viewBox`,
+    );
+  }
+  for (const edge of edges) {
+    for (const segment of edgeSegmentsOf(edge.body)) {
+      for (const point of segment) {
+        assert.ok(point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height);
+      }
+    }
+  }
+});
+
+test("frontmatter comments, R &D titles and plain indicators stay safe", () => {
+  const source = [
+    "---",
+    "# leading comment",
+    "title: R &D # trailing comment",
+    "config:",
+    "  title: Nested Commented # ignored",
+    "---",
+    "graph TD",
+    "A[R &D] --> B",
+  ].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assert.ok(rendered.html.includes(">R &amp;D</text>"), "title keeps R &D with escaped ampersand");
+  assert.equal(rendered.html.includes("trailing comment"), false);
+  assert.equal(rendered.html.includes("Nested Commented"), false);
+  assert.ok(rendered.html.includes('data-label="R &amp;D"'));
+  const quotedHash = renderDocMermaid('---\ntitle: "R &D # not a comment"\n---\ngraph TD\nA --> B');
+  assert.equal(quotedHash.ok, true);
+  if (quotedHash.ok) assert.ok(quotedHash.html.includes(">R &amp;D # not a comment</text>"));
+  const plainStars = renderDocMermaid("---\ntitle: Q1 *draft* plan\n---\ngraph TD\nA --> B");
+  assert.equal(plainStars.ok, true, "mid-scalar indicators become escaped literal text");
+  if (plainStars.ok) assert.ok(plainStars.html.includes(">Q1 *draft* plan</text>"));
+  for (const bad of [
+    "---\ntitle: *alias\n---\ngraph TD\nA-->B",
+    "---\ntitle: &anchor value\n---\ngraph TD\nA-->B",
+    "---\ntitle: !tag value\n---\ngraph TD\nA-->B",
+    "---\ntitle: |\n---\ngraph TD\nA-->B",
+  ]) {
+    const result = renderDocMermaid(bad);
+    assert.equal(result.ok, false, `${bad} stays refused`);
+    if (!result.ok) assert.equal(result.error.reason, "syntax_error");
+  }
+});
+
+test("malformed subgraph brackets are refused while valid brackets render", () => {
+  for (const source of [
+    "graph TD\nsubgraph api [Unclosed\nA-->B\nend",
+    "graph TD\nsubgraph api [Broken] trailing\nA-->B\nend",
+    "graph TD\nsubgraph [NoId]\nA-->B\nend",
+  ]) {
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, false, `${source} is refused`);
+    if (!rendered.ok) assert.equal(rendered.error.reason, "syntax_error");
+  }
+  const valid = renderDocMermaid("graph TD\nsubgraph api [API Layer]\nA-->B\nend");
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.ok(valid.html.includes('data-group-id="api"'));
+    assert.ok(valid.html.includes('data-group-label="API Layer"'));
+  }
+});
+
+test("large routing is deterministic, bounded by the shared work budget and keeps actual bounds", () => {
+  const nodeCount = 200;
+  const edgeCount = 400;
+  const source = [
+    "graph TB",
+    ...Array.from(
+      { length: nodeCount },
+      (_, index) =>
+        `n${index}[${Array.from({ length: PROMPT_COUNTS[index % PROMPT_COUNTS.length] ?? 1 }, () => "word").join(" ")}]`,
+    ),
+    ...Array.from({ length: edgeCount }, (_, index) => {
+      const from = (index * 11) % nodeCount;
+      const next = (from + 1 + ((index * 7) % 18)) % nodeCount;
+      return `n${from} --> n${next === from ? (next + 1) % nodeCount : next}`;
+    }),
+  ].join("\n");
+  const first = renderDocMermaid(source);
+  assert.equal(first.ok, true, first.ok ? "" : `${first.error.reason}: ${first.error.message}`);
+  if (!first.ok) return;
+  assert.equal(first.nodeCount, 200);
+  assert.equal(first.edgeCount, 400);
+  const firstWork = (first as typeof first & { routingWork?: number }).routingWork;
+  const firstFallbacks = (first as typeof first & { routingFallbacks?: number }).routingFallbacks;
+  assert.equal(typeof firstWork, "number", "routing exposes deterministic work count");
+  assert.equal(typeof firstFallbacks, "number");
+  assert.ok((firstFallbacks ?? 0) > 0, "large case exercises the documented graceful fallback");
+  assert.ok((firstWork ?? Number.POSITIVE_INFINITY) > 0);
+  assert.ok(
+    (firstWork ?? Number.POSITIVE_INFINITY) <= DOC_MERMAID_MAX_ROUTING_WORK,
+    "work count stays inside the hard budget",
+  );
+  const second = renderDocMermaid(source);
+  assert.equal(second.ok, true);
+  if (second.ok) {
+    const secondWork = (second as typeof second & { routingWork?: number }).routingWork;
+    const secondFallbacks = (second as typeof second & { routingFallbacks?: number }).routingFallbacks;
+    assert.equal(secondWork, firstWork, "work count is deterministic across renders");
+    assert.equal(secondFallbacks, firstFallbacks);
+  }
+  const viewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(first.html);
+  assert.ok(viewBox);
+  const width = Number(viewBox[1]);
+  const height = Number(viewBox[2]);
+  for (const match of first.html.matchAll(
+    /<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*data-x="([0-9.]+)"[^>]*data-y="([0-9.]+)"[^>]*data-width="([0-9.]+)"[^>]*data-height="([0-9.]+)"/g,
+  )) {
+    const x = Number(match[2]);
+    const y = Number(match[3]);
+    const w = Number(match[4]);
+    const h = Number(match[5]);
+    assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height, `${match[1]} fits inside viewBox`);
+  }
+  for (const edge of edgeRecordsOf(first.html)) {
+    for (const segment of edgeSegmentsOf(edge.body)) {
+      for (const point of segment) {
+        assert.ok(
+          point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height,
+          `${edge.from}->${edge.to} fits inside viewBox`,
+        );
+      }
+    }
+  }
 });

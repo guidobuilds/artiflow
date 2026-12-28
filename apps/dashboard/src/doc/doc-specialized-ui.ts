@@ -369,6 +369,7 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
   };
 
   const renderPreview = (): void => {
+    if (editor.isEditable && mode === "source") return;
     const nodeId = typeof currentNode.attrs.nodeId === "string" ? currentNode.attrs.nodeId : "";
     const source = sourceOf(currentNode);
     if (editor.isEditable && source.trim() === "") {

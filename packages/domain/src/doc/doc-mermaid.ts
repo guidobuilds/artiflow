@@ -4,6 +4,7 @@ export const DOC_MERMAID_MAX_EDGES = 400;
 export const DOC_MERMAID_MAX_DEPTH = 8;
 export const DOC_MERMAID_MAX_GROUPS = 64;
 export const DOC_MERMAID_MAX_LABEL_CHARS = 160;
+export const DOC_MERMAID_MAX_ROUTING_WORK = 400000;
 
 export type DocMermaidErrorReason =
   | "invalid_source"
@@ -45,6 +46,8 @@ export type DocMermaidRenderResult =
       readonly height: number;
       readonly nodeCount: number;
       readonly edgeCount: number;
+      readonly routingWork: number;
+      readonly routingFallbacks: number;
     }
   | { readonly ok: false; readonly error: DocMermaidError };
 
@@ -258,6 +261,40 @@ const validateLabel = (source: string, label: string, limits: Limits, offset: nu
 
 type Frontmatter = { title: string | null; bodyOffset: number };
 
+const stripYamlComment = (raw: string): string => {
+  let quote: string | null = null;
+  let escaped = false;
+  for (let index = 0; index < raw.length; index += 1) {
+    const char = raw[index]!;
+    if (quote !== null) {
+      if (quote === '"' && escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote === '"' && char === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (char === quote) {
+        if (quote === "'" && raw[index + 1] === "'") {
+          index += 1;
+          continue;
+        }
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === "#" && (index === 0 || /\s/.test(raw[index - 1] ?? ""))) {
+      return raw.slice(0, index).trimEnd();
+    }
+  }
+  return raw;
+};
+
 const parseFrontmatterScalar = (source: string, raw: string, offset: number): string => {
   const value = raw.trim();
   if (value.startsWith('"')) {
@@ -312,7 +349,7 @@ const parseFrontmatterScalar = (source: string, raw: string, offset: number): st
     }
     return fail(source, "syntax_error", "Unterminated quoted frontmatter value.", offset);
   }
-  if (/^(?:[!%&*]|[|>])/.test(value) || /(?:^|\s)[!&*]\w/.test(value)) {
+  if (/^(?:[!%&*]|[|>])/.test(value)) {
     fail(source, "syntax_error", "Frontmatter must contain bounded plain data.", offset);
   }
   return value;
@@ -334,13 +371,14 @@ const parseFrontmatter = (source: string, limits: Limits): Frontmatter => {
     const rawLine = (nextEnd === -1 ? source.slice(index) : source.slice(index, nextEnd)).replace(/\r$/, "");
     const lineOffset = index;
     index = nextEnd === -1 ? source.length : nextEnd + 1;
-    const trimmed = rawLine.trim();
+    const uncommented = stripYamlComment(rawLine);
+    const trimmed = uncommented.trim();
     if (trimmed === "---") {
       closed = true;
       break;
     }
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    const leading = rawLine.length - rawLine.trimStart().length;
+    if (trimmed === "") continue;
+    const leading = uncommented.length - uncommented.trimStart().length;
     if (leading > 0) continue;
     const match = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/.exec(trimmed);
     if (match === null) {
@@ -626,7 +664,13 @@ const parseFlowchart = (
         );
       }
       const rest = (subgraph[1] ?? "").trim();
-      const bracketed = rest === "" ? null : /^([A-Za-z0-9_.:-]+)\s*\[(.*)\]$/.exec(rest);
+      const bracketed = rest === "" ? null : /^([A-Za-z0-9_.:-]+)\s*\[([^[\]]*)\]$/.exec(rest);
+      const quoted =
+        rest.length >= 2 &&
+        ((rest.startsWith('"') && rest.endsWith('"')) || (rest.startsWith("'") && rest.endsWith("'")));
+      if (!quoted && (rest.includes("[") || rest.includes("]")) && bracketed === null) {
+        fail(source, "syntax_error", "Malformed subgraph label.", statement.offset);
+      }
       let generated = false;
       let baseId = bracketed === null ? cleanLabel(rest) : (bracketed[1] ?? "");
       let label = bracketed === null ? cleanLabel(rest) : cleanLabel(bracketed[2] ?? "");
@@ -1257,32 +1301,52 @@ const nodeTextSvg = (node: FlowNode): string => {
 const edgeGeometry = (
   from: FlowNode,
   to: FlowNode,
-): { x1: number; y1: number; x2: number; y2: number; tipX: number; tipY: number; base: string } => {
+): { x1: number; y1: number; tipX: number; tipY: number; backX: number; backY: number; base: string } => {
   const fromX = from.x + from.width / 2;
   const fromY = from.y + from.height / 2;
   const toX = to.x + to.width / 2;
   const toY = to.y + to.height / 2;
   const dx = toX - fromX;
   const dy = toY - fromY;
-  const length = Math.hypot(dx, dy) || 1;
-  const ux = dx / length;
-  const uy = dy / length;
-  const startPad = Math.min(from.width, from.height) * 0.34;
-  const endPad = Math.min(to.width, to.height) * 0.48;
-  const x1 = fromX + ux * startPad;
-  const y1 = fromY + uy * startPad;
-  const tipX = toX - ux * endPad;
-  const tipY = toY - uy * endPad;
+  const rawLength = Math.hypot(dx, dy);
+  const ux = rawLength < 1e-9 ? 1 : dx / rawLength;
+  const uy = rawLength < 1e-9 ? 0 : dy / rawLength;
+  const boundaryDistance = (node: FlowNode): number => {
+    const horizontal = Math.abs(ux) < 1e-9 ? Number.POSITIVE_INFINITY : node.width / 2 / Math.abs(ux);
+    const vertical = Math.abs(uy) < 1e-9 ? Number.POSITIVE_INFINITY : node.height / 2 / Math.abs(uy);
+    return Math.min(horizontal, vertical);
+  };
+  const startDistance = boundaryDistance(from);
+  const endDistance = boundaryDistance(to);
+  const x1 = fromX + ux * startDistance;
+  const y1 = fromY + uy * startDistance;
+  const tipX = toX - ux * endDistance;
+  const tipY = toY - uy * endDistance;
   const backX = tipX - ux * 9;
   const backY = tipY - uy * 9;
   const px = -uy;
   const py = ux;
   const base = `${(backX + px * 4.5).toFixed(1)},${(backY + py * 4.5).toFixed(1)} ${(backX - px * 4.5).toFixed(1)},${(backY - py * 4.5).toFixed(1)}`;
-  return { x1, y1, x2: backX, y2: backY, tipX, tipY, base };
+  return { x1, y1, tipX, tipY, backX, backY, base };
 };
-
 type RoutePoint = { x: number; y: number };
 type RouteBox = { x1: number; y1: number; x2: number; y2: number };
+type RouteInterval = { start: number; end: number };
+type RouteWork = { used: number; readonly max: number; fallbacks: number };
+
+type RouteContext = {
+  nodes: FlowNode[];
+  routeBoxes: RouteBox[];
+  directBoxes: RouteBox[];
+  indexById: Map<string, number>;
+  buckets: Map<string, number[]>;
+  cellSize: number;
+  visited: Int32Array;
+  queryStamp: number;
+  usedHorizontal: Map<string, RouteInterval[]>;
+  usedVertical: Map<string, RouteInterval[]>;
+  work: RouteWork;
+};
 
 type StraightRoute = {
   kind: "straight";
@@ -1309,22 +1373,25 @@ const ROUTE_CLEARANCE = 8;
 const ROUTE_EPSILON = 0.05;
 const ROUTE_BEND_COST = 12;
 const ROUTE_MAX_CELLS = 200000;
+const ROUTE_CELL_SIZE = 96;
+const ROUTE_SHARED_SEGMENT_PENALTY = 24;
+const ROUTE_SHARED_MIN_LENGTH = 0.5;
 
 const segmentHitsBox = (startX: number, startY: number, endX: number, endY: number, box: RouteBox): boolean => {
   let low = 0;
   let high = 1;
   const dx = endX - startX;
   const dy = endY - startY;
-  const clip = (origin: number, delta: number, minimum: number, maximum: number): boolean => {
+  const firstCheck = (origin: number, delta: number, minimum: number, maximum: number): boolean => {
     if (Math.abs(delta) < 1e-9) return origin > minimum && origin < maximum;
     const first = (minimum - origin) / delta;
     const second = (maximum - origin) / delta;
-    low = Math.max(low, Math.min(first, second));
-    high = Math.min(high, Math.max(first, second));
+    low = Math.min(first, second) > low ? Math.min(first, second) : low;
+    high = Math.max(first, second) < high ? Math.max(first, second) : high;
     return low < high;
   };
-  if (!clip(startX, dx, box.x1, box.x2)) return false;
-  if (!clip(startY, dy, box.y1, box.y2)) return false;
+  if (!firstCheck(startX, dx, box.x1, box.x2)) return false;
+  if (!firstCheck(startY, dy, box.y1, box.y2)) return false;
   return low < high;
 };
 
@@ -1334,6 +1401,116 @@ const routeBoxOf = (node: FlowNode, clearance: number): RouteBox => ({
   y1: node.y - clearance,
   y2: node.y + node.height + clearance,
 });
+
+const createRouteContext = (nodes: FlowNode[], maxWork: number): RouteContext => {
+  const routeBoxes = nodes.map((node) => routeBoxOf(node, ROUTE_CLEARANCE));
+  const directBoxes = nodes.map((node) => routeBoxOf(node, 1));
+  const buckets = new Map<string, number[]>();
+  for (let index = 0; index < routeBoxes.length; index += 1) {
+    const box = routeBoxes[index]!;
+    const minCellX = Math.floor(box.x1 / ROUTE_CELL_SIZE);
+    const maxCellX = Math.floor(box.x2 / ROUTE_CELL_SIZE);
+    const minCellY = Math.floor(box.y1 / ROUTE_CELL_SIZE);
+    const maxCellY = Math.floor(box.y2 / ROUTE_CELL_SIZE);
+    for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
+      for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
+        const key = `${cellX},${cellY}`;
+        const list = buckets.get(key);
+        if (list === undefined) buckets.set(key, [index]);
+        else list.push(index);
+      }
+    }
+  }
+  return {
+    nodes,
+    routeBoxes,
+    directBoxes,
+    indexById: new Map(nodes.map((node, index) => [node.id, index])),
+    buckets,
+    cellSize: ROUTE_CELL_SIZE,
+    visited: new Int32Array(nodes.length),
+    queryStamp: 0,
+    usedHorizontal: new Map(),
+    usedVertical: new Map(),
+    work: { used: 0, max: maxWork, fallbacks: 0 },
+  };
+};
+
+const chargeRouteWork = (context: RouteContext, units: number): boolean => {
+  if (units <= 0) return true;
+  if (context.work.used + units > context.work.max) return false;
+  context.work.used += units;
+  return true;
+};
+
+const nextRouteStamp = (context: RouteContext): number => {
+  context.queryStamp += 1;
+  if (context.queryStamp > 2_000_000_000) {
+    context.visited.fill(0);
+    context.queryStamp = 1;
+  }
+  return context.queryStamp;
+};
+
+const segmentHitsContextBoxes = (
+  context: RouteContext,
+  boxes: RouteBox[],
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  excludeFirst: number,
+  excludeSecond: number,
+): boolean => {
+  const stamp = nextRouteStamp(context);
+  const check = (index: number): boolean => {
+    if (index === excludeFirst || index === excludeSecond) return false;
+    if (context.visited[index] === stamp) return false;
+    context.visited[index] = stamp;
+    return segmentHitsBox(x1, y1, x2, y2, boxes[index]!);
+  };
+  const cellSize = context.cellSize;
+  if (Math.abs(y1 - y2) < ROUTE_EPSILON) {
+    const row = Math.floor(y1 / cellSize);
+    const minCellX = Math.floor(Math.min(x1, x2) / cellSize);
+    const maxCellX = Math.floor(Math.max(x1, x2) / cellSize);
+    for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
+      const list = context.buckets.get(`${cellX},${row}`);
+      if (list === undefined) continue;
+      for (const index of list) {
+        if (check(index)) return true;
+      }
+    }
+    return false;
+  }
+  if (Math.abs(x1 - x2) < ROUTE_EPSILON) {
+    const column = Math.floor(x1 / cellSize);
+    const minCellY = Math.floor(Math.min(y1, y2) / cellSize);
+    const maxCellY = Math.floor(Math.max(y1, y2) / cellSize);
+    for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
+      const list = context.buckets.get(`${column},${cellY}`);
+      if (list === undefined) continue;
+      for (const index of list) {
+        if (check(index)) return true;
+      }
+    }
+    return false;
+  }
+  const minCellX = Math.floor(Math.min(x1, x2) / cellSize);
+  const maxCellX = Math.floor(Math.max(x1, x2) / cellSize);
+  const minCellY = Math.floor(Math.min(y1, y2) / cellSize);
+  const maxCellY = Math.floor(Math.max(y1, y2) / cellSize);
+  for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
+    for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
+      const list = context.buckets.get(`${cellX},${cellY}`);
+      if (list === undefined) continue;
+      for (const index of list) {
+        if (check(index)) return true;
+      }
+    }
+  }
+  return false;
+};
 
 const simplifyRoute = (points: RoutePoint[]): RoutePoint[] => {
   const result: RoutePoint[] = [];
@@ -1367,60 +1544,64 @@ const simplifyRoute = (points: RoutePoint[]): RoutePoint[] => {
   return result;
 };
 
-const buildGridRoute = (start: RoutePoint, end: RoutePoint, obstacles: RouteBox[]): RoutePoint[] | null => {
-  const xSet = new Set<number>([start.x, end.x]);
-  const ySet = new Set<number>([start.y, end.y]);
-  for (const obstacle of obstacles) {
-    xSet.add(obstacle.x1);
-    xSet.add(obstacle.x2);
-    ySet.add(obstacle.y1);
-    ySet.add(obstacle.y2);
+const routeLineKey = (value: number): string => (Math.round(value * 10) / 10).toFixed(1);
+
+const overlapLength = (intervals: RouteInterval[] | undefined, start: number, end: number): number => {
+  if (intervals === undefined) return 0;
+  const low = Math.min(start, end);
+  const high = Math.max(start, end);
+  let total = 0;
+  for (const interval of intervals) {
+    const overlap = Math.min(high, interval.end) - Math.max(low, interval.start);
+    if (overlap > 0) total += overlap;
   }
-  const xs = [...xSet].sort((left, right) => left - right);
-  const ys = [...ySet].sort((left, right) => left - right);
+  return total;
+};
+
+const addUsedSegment = (
+  intervalsByLine: Map<string, RouteInterval[]>,
+  line: number,
+  start: number,
+  end: number,
+): void => {
+  if (Math.abs(end - start) < ROUTE_SHARED_MIN_LENGTH) return;
+  const key = routeLineKey(line);
+  const list = intervalsByLine.get(key);
+  const interval = { start: Math.min(start, end), end: Math.max(start, end) };
+  if (list === undefined) intervalsByLine.set(key, [interval]);
+  else list.push(interval);
+};
+
+const recordUsedRouteSegments = (context: RouteContext, points: RoutePoint[]): void => {
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    const first = points[index]!;
+    const second = points[index + 1]!;
+    if (Math.abs(first.y - second.y) < ROUTE_EPSILON) {
+      addUsedSegment(context.usedHorizontal, first.y, first.x, second.x);
+    } else if (Math.abs(first.x - second.x) < ROUTE_EPSILON) {
+      addUsedSegment(context.usedVertical, first.x, first.y, second.y);
+    }
+  }
+};
+
+const buildGridRoute = (
+  context: RouteContext,
+  start: RoutePoint,
+  end: RoutePoint,
+  fromIndex: number,
+  toIndex: number,
+  xs: number[],
+  ys: number[],
+): RoutePoint[] | null => {
   const nx = xs.length;
   const ny = ys.length;
   if (nx * ny > ROUTE_MAX_CELLS) return null;
-  const startIx = xs.indexOf(start.x);
-  const endIx = xs.indexOf(end.x);
-  const startIy = ys.indexOf(start.y);
-  const endIy = ys.indexOf(end.y);
-  if (startIx < 0 || endIx < 0 || startIy < 0 || endIy < 0) return null;
-  const pointBlocked = (x: number, y: number): boolean =>
-    obstacles.some(
-      (box) =>
-        x > box.x1 + ROUTE_EPSILON &&
-        x < box.x2 - ROUTE_EPSILON &&
-        y > box.y1 + ROUTE_EPSILON &&
-        y < box.y2 - ROUTE_EPSILON,
-    );
-  const segmentBlocked = (ix1: number, iy1: number, ix2: number, iy2: number): boolean => {
-    const x1 = xs[ix1]!;
-    const x2 = xs[ix2]!;
-    const y1 = ys[iy1]!;
-    const y2 = ys[iy2]!;
-    const horizontal = iy1 === iy2;
-    for (const box of obstacles) {
-      if (horizontal) {
-        if (
-          y1 > box.y1 + ROUTE_EPSILON &&
-          y1 < box.y2 - ROUTE_EPSILON &&
-          Math.max(x1, x2) > box.x1 + ROUTE_EPSILON &&
-          Math.min(x1, x2) < box.x2 - ROUTE_EPSILON
-        ) {
-          return true;
-        }
-      } else if (
-        x1 > box.x1 + ROUTE_EPSILON &&
-        x1 < box.x2 - ROUTE_EPSILON &&
-        Math.max(y1, y2) > box.y1 + ROUTE_EPSILON &&
-        Math.min(y1, y2) < box.y2 - ROUTE_EPSILON
-      ) {
-        return true;
-      }
-    }
-    return false;
-  };
+  if (!chargeRouteWork(context, nx * ny)) return null;
+  const startIndex = xs.indexOf(start.x);
+  const endIndex = xs.indexOf(end.x);
+  const startRow = ys.indexOf(start.y);
+  const endRow = ys.indexOf(end.y);
+  if (startIndex < 0 || endIndex < 0 || startRow < 0 || endRow < 0) return null;
   const totalStates = nx * ny * 3;
   const distances = new Float64Array(totalStates);
   distances.fill(Number.POSITIVE_INFINITY);
@@ -1477,33 +1658,41 @@ const buildGridRoute = (start: RoutePoint, end: RoutePoint, obstacles: RouteBox[
     [0, 1, 1],
     [0, -1, 1],
   ];
-  const startState = (startIy * nx + startIx) * 3 + 2;
+  const startState = (startRow * nx + startIndex) * 3 + 2;
   distances[startState] = 0;
   push(startState, 0);
   let goalState = -1;
   while (heapStates.length > 0) {
+    if (!chargeRouteWork(context, 1)) return null;
     const current = pop();
     if (current.cost !== distances[current.state]) continue;
     const direction = current.state % 3;
     const cell = (current.state - direction) / 3;
-    const iy = Math.floor(cell / nx);
-    const ix = cell - iy * nx;
-    if (ix === endIx && iy === endIy) {
+    const row = Math.floor(cell / nx);
+    const column = cell - row * nx;
+    if (column === endIndex && row === endRow) {
       goalState = current.state;
       break;
     }
     for (const [stepX, stepY, nextDirection] of moves) {
-      const nextIx = ix + stepX;
-      const nextIy = iy + stepY;
-      if (nextIx < 0 || nextIx >= nx || nextIy < 0 || nextIy >= ny) continue;
-      const nextX = xs[nextIx]!;
-      const nextY = ys[nextIy]!;
-      if (pointBlocked(nextX, nextY)) continue;
-      if (segmentBlocked(ix, iy, nextIx, nextIy)) continue;
-      const distance = stepX !== 0 ? Math.abs(nextX - xs[ix]!) : Math.abs(nextY - ys[iy]!);
+      const nextColumn = column + stepX;
+      const nextRow = row + stepY;
+      if (nextColumn < 0 || nextColumn >= nx || nextRow < 0 || nextRow >= ny) continue;
+      const nextX = xs[nextColumn]!;
+      const nextY = ys[nextRow]!;
+      const currentX = xs[column]!;
+      const currentY = ys[row]!;
+      if (segmentHitsContextBoxes(context, context.routeBoxes, currentX, currentY, nextX, nextY, fromIndex, toIndex)) {
+        continue;
+      }
+      const distance = stepX !== 0 ? Math.abs(nextX - currentX) : Math.abs(nextY - currentY);
+      const shared =
+        stepX !== 0
+          ? overlapLength(context.usedHorizontal.get(routeLineKey(currentY)), currentX, nextX)
+          : overlapLength(context.usedVertical.get(routeLineKey(currentX)), currentY, nextY);
       const bend = direction !== 2 && direction !== nextDirection ? ROUTE_BEND_COST : 0;
-      const nextCost = current.cost + distance + bend;
-      const nextState = (nextIy * nx + nextIx) * 3 + nextDirection;
+      const nextCost = current.cost + distance + bend + shared * ROUTE_SHARED_SEGMENT_PENALTY;
+      const nextState = (nextRow * nx + nextColumn) * 3 + nextDirection;
       if (nextCost < distances[nextState]!) {
         distances[nextState] = nextCost;
         parents[nextState] = current.state;
@@ -1511,15 +1700,15 @@ const buildGridRoute = (start: RoutePoint, end: RoutePoint, obstacles: RouteBox[
       }
     }
   }
-  if (goalState === -1) return null;
+  if (goalState < 0) return null;
   const points: RoutePoint[] = [];
   let cursor = goalState;
   while (cursor !== -1) {
     const direction = cursor % 3;
     const cell = (cursor - direction) / 3;
-    const iy = Math.floor(cell / nx);
-    const ix = cell - iy * nx;
-    points.push({ x: xs[ix]!, y: ys[iy]! });
+    const row = Math.floor(cell / nx);
+    const column = cell - row * nx;
+    points.push({ x: xs[column]!, y: ys[row]! });
     cursor = parents[cursor]!;
   }
   points.reverse();
@@ -1560,22 +1749,22 @@ const clipRouteToEndpoints = (
     enterIndex -= 1;
   }
   const enterInside = path[enterIndex]!;
-  const enterPrev = path[enterIndex - 1]!;
+  const enterPrevious = path[enterIndex - 1]!;
   let tipPoint: RoutePoint;
-  if (Math.abs(enterInside.y - enterPrev.y) < ROUTE_EPSILON) {
+  if (Math.abs(enterInside.y - enterPrevious.y) < ROUTE_EPSILON) {
     tipPoint = {
-      x: enterInside.x > enterPrev.x ? to.x : to.x + to.width,
+      x: enterInside.x > enterPrevious.x ? to.x : to.x + to.width,
       y: enterInside.y,
     };
   } else {
     tipPoint = {
       x: enterInside.x,
-      y: enterInside.y > enterPrev.y ? to.y : to.y + to.height,
+      y: enterInside.y > enterPrevious.y ? to.y : to.y + to.height,
     };
   }
-  const length = Math.hypot(enterInside.x - enterPrev.x, enterInside.y - enterPrev.y) || 1;
-  const ux = (enterInside.x - enterPrev.x) / length;
-  const uy = (enterInside.y - enterPrev.y) / length;
+  const length = Math.hypot(enterInside.x - enterPrevious.x, enterInside.y - enterPrevious.y) || 1;
+  const ux = (enterInside.x - enterPrevious.x) / length;
+  const uy = (enterInside.y - enterPrevious.y) / length;
   let lineEnd = tipPoint;
   let base = "";
   if (directed) {
@@ -1594,67 +1783,90 @@ const clipRouteToEndpoints = (
   };
 };
 
-const routeEdgeGeometry = (from: FlowNode, to: FlowNode, directed: boolean, nodes: FlowNode[]): EdgeRoute => {
-  const straight = edgeGeometry(from, to);
-  const directBlocked = nodes.some((node) => {
-    if (node.id === from.id || node.id === to.id) return false;
-    const box: RouteBox = {
-      x1: node.x - 1,
-      x2: node.x + node.width + 1,
-      y1: node.y - 1,
-      y2: node.y + node.height + 1,
-    };
-    return segmentHitsBox(straight.x1, straight.y1, straight.tipX, straight.tipY, box);
-  });
-  if (!directBlocked) {
-    return {
-      kind: "straight",
-      x1: straight.x1,
-      y1: straight.y1,
-      x2: straight.x2,
-      y2: straight.y2,
-      tipX: straight.tipX,
-      tipY: straight.tipY,
-      base: straight.base,
-    };
+const routeHitsAnyNode = (context: RouteContext, points: RoutePoint[], fromIndex: number, toIndex: number): boolean => {
+  for (let pointIndex = 0; pointIndex + 1 < points.length; pointIndex += 1) {
+    const start = points[pointIndex]!;
+    const end = points[pointIndex + 1]!;
+    for (let nodeIndex = 0; nodeIndex < context.directBoxes.length; nodeIndex += 1) {
+      if (nodeIndex === fromIndex || nodeIndex === toIndex) continue;
+      if (segmentHitsBox(start.x, start.y, end.x, end.y, context.directBoxes[nodeIndex]!)) return true;
+    }
   }
+  return false;
+};
+
+const routeEdgeGeometry = (from: FlowNode, to: FlowNode, directed: boolean, context: RouteContext): EdgeRoute => {
+  const fromIndex = context.indexById.get(from.id);
+  const toIndex = context.indexById.get(to.id);
+  const straight = edgeGeometry(from, to);
+  const straightRoute = (): StraightRoute => ({
+    kind: "straight",
+    x1: straight.x1,
+    y1: straight.y1,
+    x2: directed ? straight.backX : straight.tipX,
+    y2: directed ? straight.backY : straight.tipY,
+    tipX: straight.tipX,
+    tipY: straight.tipY,
+    base: straight.base,
+  });
+  if (fromIndex === undefined || toIndex === undefined) return straightRoute();
+  if (!chargeRouteWork(context, context.nodes.length)) {
+    context.work.fallbacks += 1;
+    return straightRoute();
+  }
+  const colliding: number[] = [];
+  for (let nodeIndex = 0; nodeIndex < context.nodes.length; nodeIndex += 1) {
+    if (nodeIndex === fromIndex || nodeIndex === toIndex) continue;
+    if (segmentHitsBox(straight.x1, straight.y1, straight.tipX, straight.tipY, context.directBoxes[nodeIndex]!)) {
+      colliding.push(nodeIndex);
+    }
+  }
+  if (colliding.length === 0) return straightRoute();
   const start: RoutePoint = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
   const end: RoutePoint = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
-  const others = nodes.filter((node) => node.id !== from.id && node.id !== to.id);
   const minX = Math.min(from.x, to.x) - 90;
   const maxX = Math.max(from.x + from.width, to.x + to.width) + 90;
   const minY = Math.min(from.y, to.y) - 90;
   const maxY = Math.max(from.y + from.height, to.y + to.height) + 90;
-  const near = others
-    .filter(
-      (node) =>
-        node.x - ROUTE_CLEARANCE < maxX &&
-        node.x + node.width + ROUTE_CLEARANCE > minX &&
-        node.y - ROUTE_CLEARANCE < maxY &&
-        node.y + node.height + ROUTE_CLEARANCE > minY,
-    )
-    .map((node) => routeBoxOf(node, ROUTE_CLEARANCE));
-  let path = buildGridRoute(start, end, near);
-  if (path === null) {
-    path = buildGridRoute(
-      start,
-      end,
-      others.map((node) => routeBoxOf(node, ROUTE_CLEARANCE)),
-    );
+  const selected = new Set<number>(colliding);
+  for (let nodeIndex = 0; nodeIndex < context.routeBoxes.length; nodeIndex += 1) {
+    if (nodeIndex === fromIndex || nodeIndex === toIndex) continue;
+    const box = context.routeBoxes[nodeIndex]!;
+    if (box.x1 < maxX && box.x2 > minX && box.y1 < maxY && box.y2 > minY) selected.add(nodeIndex);
   }
-  if (path === null || path.length < 2) {
-    return {
-      kind: "straight",
-      x1: straight.x1,
-      y1: straight.y1,
-      x2: straight.x2,
-      y2: straight.y2,
-      tipX: straight.tipX,
-      tipY: straight.tipY,
-      base: straight.base,
-    };
+  const attempt = (indices: number[]): Omit<RoutedRoute, "kind"> | null => {
+    if (!chargeRouteWork(context, indices.length * 2 + 6)) return null;
+    const xsSet = new Set<number>([start.x, end.x]);
+    const ysSet = new Set<number>([start.y, end.y]);
+    for (const index of indices) {
+      const box = context.routeBoxes[index]!;
+      xsSet.add(box.x1);
+      xsSet.add(box.x2);
+      ysSet.add(box.y1);
+      ysSet.add(box.y2);
+    }
+    const xs = [...xsSet].sort((a, b) => a - b);
+    const ys = [...ysSet].sort((a, b) => a - b);
+    const path = buildGridRoute(context, start, end, fromIndex, toIndex, xs, ys);
+    if (path === null || path.length < 2) return null;
+    const clipped = clipRouteToEndpoints(from, to, directed, path);
+    if (clipped.points.length < 2) return null;
+    if (routeHitsAnyNode(context, clipped.points, fromIndex, toIndex)) return null;
+    return clipped;
+  };
+  let clipped = attempt([...selected]);
+  if (clipped === null) {
+    const allIndices: number[] = [];
+    for (let nodeIndex = 0; nodeIndex < context.nodes.length; nodeIndex += 1) {
+      if (nodeIndex !== fromIndex && nodeIndex !== toIndex) allIndices.push(nodeIndex);
+    }
+    clipped = attempt(allIndices);
   }
-  const clipped = clipRouteToEndpoints(from, to, directed, path);
+  if (clipped === null) {
+    context.work.fallbacks += 1;
+    return straightRoute();
+  }
+  recordUsedRouteSegments(context, clipped.points);
   return { kind: "routed", ...clipped };
 };
 
@@ -1671,17 +1883,24 @@ const routeLabelPoint = (points: RoutePoint[]): RoutePoint => {
     const second = points[index + 1]!;
     const length = Math.hypot(second.x - first.x, second.y - first.y);
     if (remaining <= length) {
-      const ratio = length === 0 ? 0 : remaining / length;
-      return { x: first.x + (second.x - first.x) * ratio, y: first.y + (second.y - first.y) * ratio };
+      const remainingLength = length === 0 ? 0 : remaining / length;
+      return {
+        x: first.x + (second.x - first.x) * remainingLength,
+        y: first.y + (second.y - first.y) * remainingLength,
+      };
     }
     remaining -= length;
   }
   return points[points.length - 1]!;
 };
 
-const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: string; width: number; height: number } => {
+const renderFlowchartSvg = (
+  model: FlowchartModel,
+  limits: Limits,
+): { html: string; width: number; height: number; routingWork: number; routingFallbacks: number } => {
   void limits;
   const size = layoutFlowchart(model);
+  const routeContext = createRouteContext(model.nodes, DOC_MERMAID_MAX_ROUTING_WORK);
   const byId = new Map(model.nodes.map((node) => [node.id, node]));
   const groupById = new Map(model.groups.map((group) => [group.id, group]));
   const groupDepth = (group: FlowGroup): number => {
@@ -1724,7 +1943,7 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
       }
       continue;
     }
-    const geometry = routeEdgeGeometry(from, to, edge.directed, model.nodes);
+    const geometry = routeEdgeGeometry(from, to, edge.directed, routeContext);
     const line =
       geometry.kind === "straight"
         ? `<line x1="${geometry.x1.toFixed(1)}" y1="${geometry.y1.toFixed(1)}" x2="${geometry.x2.toFixed(1)}" y2="${geometry.y2.toFixed(1)}" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></line>`
@@ -1755,7 +1974,13 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
       ? ""
       : `<g class="doc-mermaid-title"><text class="doc-mermaid-title-text" x="${(width / 2).toFixed(1)}" y="26" text-anchor="middle" fill="currentColor" font-size="16" font-weight="600" font-family="${LABEL_FONT_FAMILY}">${escapeXml(model.title)}</text></g>`;
   const html = `<svg xmlns="http://www.w3.org/2000/svg" class="doc-mermaid-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Mermaid diagram" data-mermaid-kind="flowchart" data-mermaid-direction="${model.direction}"><title>Mermaid diagram</title><desc>Flowchart diagram with ${model.nodes.length} nodes and ${model.edges.length} edges</desc>${titleParts}<g class="doc-mermaid-groups">${groupParts.join("")}</g><g>${edgeParts.join("")}${nodeParts.join("")}</g></svg>`;
-  return { html, width, height };
+  return {
+    html,
+    width,
+    height,
+    routingWork: routeContext.work.used,
+    routingFallbacks: routeContext.work.fallbacks,
+  };
 };
 
 const layoutSequence = (model: SequenceModel): { width: number; height: number } => {
@@ -1892,6 +2117,8 @@ export function renderDocMermaid(source: string, options: DocMermaidOptions = {}
         height: rendered.height,
         nodeCount: model.nodes.length,
         edgeCount: model.edges.length,
+        routingWork: rendered.routingWork,
+        routingFallbacks: rendered.routingFallbacks,
       };
     }
     const rendered = renderSequenceSvg(model);
@@ -1903,6 +2130,8 @@ export function renderDocMermaid(source: string, options: DocMermaidOptions = {}
       height: rendered.height,
       nodeCount: model.participants.length,
       edgeCount: model.messages.length,
+      routingWork: 0,
+      routingFallbacks: 0,
     };
   } catch (error) {
     if (error instanceof MermaidFailure) return { ok: false, error: error.error };
