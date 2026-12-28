@@ -52,6 +52,16 @@ const sourceFallback = (
   return `<div class="doc-specialized-error" role="alert" data-specialized-state="error" data-error-reason="${escapeHtml(error.reason)}"><p class="doc-specialized-error-message">${escapeHtml(message)}</p><pre class="doc-specialized-source"><code class="language-${kind}">${escapeHtml(source)}</code></pre></div>`;
 };
 
+const mermaidErrorFallback = (error: DocSpecializedError): string => {
+  const position =
+    error.line === undefined
+      ? ""
+      : error.column === undefined
+        ? ` on line ${error.line}`
+        : ` on line ${error.line}, column ${error.column}`;
+  return `<div class="doc-specialized-error" role="alert" data-specialized-state="error" data-error-reason="${escapeHtml(error.reason)}"><p class="doc-specialized-error-message">${escapeHtml(`This diagram has an error${position}.`)}</p></div>`;
+};
+
 export function renderDocSpecializedBlock(
   block: DocReadingSpecializedBlock,
   options: DocSpecializedOptions = {},
@@ -82,7 +92,7 @@ export function renderDocSpecializedBlock(
         column: rendered.error.column,
         ...(rendered.error.limit === undefined ? {} : { limit: rendered.error.limit }),
       };
-      return { ok: false, error, fallbackHtml: sourceFallback("mermaid", block.source, "Mermaid diagram", error) };
+      return { ok: false, error, fallbackHtml: mermaidErrorFallback(error) };
     }
     return {
       ok: true,

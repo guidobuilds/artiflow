@@ -634,5 +634,6 @@ test("notices and block errors stay friendly and the remaining inventory copy is
   const specialized = read("../apps/dashboard/src/doc/doc-specialized-ui.ts");
   assert.equal(specialized.includes("Math error (${"), false);
   assert.match(specialized, /This formula is not complete\./);
-  assert.match(specialized, /This diagram has an error on line \$\{rendered\.error\.line\}\./);
+  assert.match(specialized, /on line \$\{rendered\.error\.line\}, column \$\{rendered\.error\.column\}/);
+  assert.match(specialized, /`This diagram has an error\$\{position\}\.`/);
 });
