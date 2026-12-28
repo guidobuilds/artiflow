@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypes } from "./helpers/strip-types.ts";
 import { afterEach, test } from "node:test";
 
-import { openArtifact } from "../apps/dashboard/src/editor-api.ts";
+import { openArtifact } from "../apps/dashboard/src/lib/editor-api.ts";
 import {
   addNode,
   addScenePage,
@@ -41,7 +41,7 @@ import {
   type SurfaceLayout,
 } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import {
   SCENE_FORMAT_VERSION,
   surfaceLayout as domainSurfaceLayout,
@@ -50,6 +50,7 @@ import {
 } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -1262,7 +1263,7 @@ test("a conflict keeps the local scene, stops writing and surfaces the conflict"
 
 test("the canvas screen wires every required gesture to the scene writer", () => {
   const page = canvasEditorSource();
-  const markdown = source("../apps/dashboard/src/EditorPage.tsx");
+  const markdown = source("../apps/dashboard/src/doc/EditorPage.tsx");
   assert.match(page, /new SceneAutosave\(/);
   assert.match(page, /saveScene\(/);
   assert.match(page, /moveNode\(/);
@@ -1311,7 +1312,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(page, /event\.altKey/);
   assert.match(page, /event\.key === "ArrowUp"/);
   assert.match(page, /event\.key === "ArrowDown"/);
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(css, /\.canvas-layer-row\b/);
   assert.doesNotMatch(css, /\.canvas-inspector\s*\{/, "the floating inspector rule is gone");
   const inspector = source("../apps/dashboard/src/canvas/inspector/InspectorPanel.tsx");
@@ -1320,7 +1321,7 @@ test("the canvas screen wires every required gesture to the scene writer", () =>
   assert.match(css, /\.canvas-marquee\b/);
   assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
   assert.doesNotMatch(page, /replace_scene|add_frame|move_node|update_node/);
-  const status = source("../apps/dashboard/src/artifact-status.ts");
+  const status = source("../apps/dashboard/src/lib/artifact-status.ts");
   assert.match(status, /Your edits are kept here\. Copy them before you reload\./);
   assert.match(status, /This artboard changed on the server\. Your edit was not saved and nothing was overwritten\./);
   assert.equal(page.includes("Someone saved a newer version."), false, "the canvas keeps no strip of its own");
@@ -1370,7 +1371,7 @@ test("the canvas wheel pans the view by default and zooms only with ctrl or cmd"
 
 test("a shift click on the canvas adds to the selection instead of starting a native text selection", () => {
   const page = canvasEditorSource();
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
 
   const startDrag = /const startDrag =[\s\S]*?const onPointerMove/.exec(page)?.[0];
   assert.ok(startDrag, "the node pointer path is still one function");
@@ -1414,11 +1415,11 @@ test("the canvas route is gated by the access gate and leaves the markdown route
   assert.match(router, /<CanvasEditorPage artifactId=/);
   assert.match(router, /<EditorPage artifactId=/);
   assert.doesNotMatch(router, /kind === "canvas"/);
-  const library = source("../apps/dashboard/src/LibraryPage.tsx");
+  const library = source("../apps/dashboard/src/library/LibraryPage.tsx");
   assert.match(library, /openArtifact\(artifact, window\.location\)/);
   assert.doesNotMatch(library, /editsSceneInApp|openCanvas\(/, "the row no longer picks the surface itself");
   assert.doesNotMatch(library, /kind === "canvas"/);
-  const access = source("../apps/dashboard/src/library-access.ts");
+  const access = source("../apps/dashboard/src/lib/library-access.ts");
   assert.match(access, /openSurfaceOf = \(kind: string\): OpenSurface =>/);
   assert.match(access, /editsSceneInApp\(kind\)\s*\?\s*"canvas"/);
   assert.match(access, /presentsSlides\(kind\)\s*\?\s*"deck"/);
@@ -1812,7 +1813,7 @@ test("a selection rectangle over the surface takes the canvas-level nodes it tou
 
 test("the canvas screen draws the canvas-level nodes above every frame on the one node gesture path", () => {
   const page = canvasPage();
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   assert.match(page, /const looseNodes = scene\.nodes \?\? \[\];/, "the canvas level is read once");
   assert.equal(
     (page.match(/nodeMarkup\(node, /g) ?? []).length,

@@ -8,13 +8,13 @@ import { createServer } from "vite";
 import { artifactControlsOf, type ArtifactControlsInput } from "@artiflow/domain/artifact-controls";
 import type { ArtifactAccess } from "@artiflow/domain/comment-permissions";
 
-import { effectiveCommentControl } from "../apps/dashboard/src/view/page-comment-control.ts";
+import { effectiveCommentControl } from "../apps/dashboard/src/html/page-comment-control.ts";
 import {
   PAGE_EMPTY_EDIT_TEXT,
   PAGE_EMPTY_TITLE,
   PAGE_EMPTY_VIEW_TEXT,
   pageEmptyText,
-} from "../apps/dashboard/src/view/page-empty.ts";
+} from "../apps/dashboard/src/html/page-empty.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
 const server = await createServer({
@@ -31,7 +31,7 @@ let emptyModule: Record<string, unknown>;
 let pillModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 try {
-  pageBarModule = await server.ssrLoadModule("/src/view/page-bar.tsx");
+  pageBarModule = await server.ssrLoadModule("/src/html/page-bar.tsx");
   emptyModule = await server.ssrLoadModule("/src/components/chrome/artifact-empty.tsx");
   pillModule = await server.ssrLoadModule("/src/components/chrome/stage-pill.tsx");
   tooltipModule = await server.ssrLoadModule("/src/components/ui/tooltip.tsx");

@@ -2,24 +2,23 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
 import { sceneBytes, validateSceneV2, type Scene } from "@artiflow/domain/scene";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { announcementVisibleTo } from "../apps/api/src/routes/generation-live.ts";
 import type { McpBackend } from "@artiflow/mcp-server/ports";
-import { openDraft } from "../apps/api/src/domain/documents/service.ts";
+import { openDraft } from "../apps/api/src/application/documents/service.ts";
 import {
   announceArtifactEdit,
   clearEditAnnouncement,
   EDIT_UNANNOUNCED_NOTICE,
   readActiveEditAnnouncement,
-} from "../apps/api/src/domain/generation/announcement.ts";
-import { readGenerationLiveSnapshot } from "../apps/api/src/domain/generation/live.ts";
-import { EDIT_ANNOUNCEMENT_TTL_MS } from "../apps/api/src/domain/generation/model.ts";
-import { startGeneration } from "../apps/api/src/domain/generation/service.ts";
-import { createSceneUseCase } from "../apps/api/src/domain/scene/use-case.ts";
+} from "../apps/api/src/application/generation/announcements.ts";
+import { readGenerationLiveSnapshot } from "../apps/api/src/application/generation/live.ts";
+import { EDIT_ANNOUNCEMENT_TTL_MS } from "../apps/api/src/application/generation/model.ts";
+import { startGeneration } from "../apps/api/src/application/generation/service.ts";
+import { createSceneUseCase } from "../apps/api/src/application/scene/use-case.ts";
 import { createWorld, MemoryAnnouncementStore, NOW, OWNER, OTHER } from "./generation-fakes.ts";
 import { createGenerationWorld, scenePortsOf, seedSceneOf } from "./generation-harness.ts";
 
@@ -334,7 +333,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
   });
   assert.equal(announced.announcementId, "ann_scene_apply");
 
-  const first = await useCase.sceneApply({
+  const first = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",
@@ -357,7 +356,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
     "the successful batch clears the announcement",
   );
 
-  const unannounced = await useCase.sceneApply({
+  const unannounced = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",
@@ -370,7 +369,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
   if (!unannounced.ok) return;
   assert.deepEqual(unannounced.value.notices, [EDIT_UNANNOUNCED_NOTICE]);
 
-  const replay = await useCase.sceneApply({
+  const replay = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",
@@ -396,7 +395,7 @@ test("scene_apply announces edit_unannounced softly and clears the announcement 
     },
     now: realNow,
   });
-  const refused = await useCase.sceneApply({
+  const refused = await useCase.deliverScene({
     artifactId: canvas.artifactId,
     ownerId: canvas.ownerId,
     authorKind: "agent",

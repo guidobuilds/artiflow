@@ -1,7 +1,7 @@
 import { keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query";
 
-import type { ManageResult } from "../auth-client.ts";
-import { listComments, type CommentList } from "../comments-api.ts";
+import type { ManageResult } from "../lib/auth-client.ts";
+import { listComments, type CommentList } from "../lib/comments-api.ts";
 import { queryKeys } from "./keys.ts";
 
 export const commentsQuery = (artifactId: string, revisionId: string, tabId?: string) =>

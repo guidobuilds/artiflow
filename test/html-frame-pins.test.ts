@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { bridgePins } from "@artiflow/domain/html-bridge";
-import { draftPinOf, DRAFT_PIN_ID, openPins, type FramePinRow } from "../apps/dashboard/src/html-frame-pins.ts";
+import { draftPinOf, DRAFT_PIN_ID, openPins, type FramePinRow } from "../apps/dashboard/src/html/html-frame-pins.ts";
 import { quoteDigest } from "@artiflow/domain/html-locator";
 
 const anchor = (selector: string) => ({

@@ -41,7 +41,7 @@ const INTEGRATION_SUITES = [
   "test/v1-bearer.integration.ts",
 ];
 const INTEGRATION_EXTRA_FILES = [
-  "apps/dashboard/src/auth-client.ts",
+  "apps/dashboard/src/lib/auth-client.ts",
   "apps/web/src/content/docs/docs/developers/mcp-quickstart.md",
 ];
 const TOOLING = [
@@ -60,8 +60,7 @@ const REQUIRED_SPECIFIERS = [
   "drizzle-orm/node-postgres/migrator",
   "hono",
   "pg",
-  "@modelcontextprotocol/sdk/client/index.js",
-  "@modelcontextprotocol/sdk/client/streamableHttp.js",
+  "@modelcontextprotocol/client",
 ];
 const DUMMY_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const TARGET_ENV = {

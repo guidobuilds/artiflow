@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 
+import type { VersionState } from "@artiflow/domain/version-state";
+import { refusalTopicFor } from "@artiflow/contracts/refusals";
+
 import type { McpClaims } from "./claims.ts";
-import { refusalGuide, refusalTopicId } from "./refusal-guides.ts";
+
+export { versionStateOf, type DraftVersion, type VersionState } from "@artiflow/domain/version-state";
 
 export const WRITE_SCOPE = "artifacts:write";
 
@@ -30,7 +34,7 @@ export const MAX_DOCUMENT_DIFF_ENTRIES = 200;
 export const MAX_OUTLINE_ITEMS = 20;
 export const MAX_OUTLINE_INTENT_CHARS = 200;
 
-export { MAX_SCENE_APPLY_OPS, MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "./scene-tools.ts";
+export { MAX_SCENE_APPLY_OPS, MAX_SCENE_READ_BYTES, MAX_SCENE_READ_NODES } from "@artiflow/contracts/scene-operations";
 
 export const MCP_REQUEST_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
 export const MCP_REQUEST_ENVELOPE_HEADROOM_BYTES = 4_096;
@@ -60,30 +64,12 @@ export const REPLY_CONVENTIONS = [
 
 export type Provenance = { external: string[] };
 
-export type VersionState = {
-  content: "draft" | "published";
-  draftSeq: number;
-  publishedSeq: number;
-  revisionId: string | null;
-  unpublished: boolean;
-};
-
-export type DraftVersion = { draftSeq: number; publishedSeq: number; revisionId: string | null };
-
 export type Recovery = {
   tool: string;
   arguments: Record<string, unknown>;
   nextStep: string;
   resend: false;
 };
-
-export const versionStateOf = (version: DraftVersion & { content: "draft" | "published" }): VersionState => ({
-  content: version.content,
-  draftSeq: version.draftSeq,
-  publishedSeq: version.publishedSeq,
-  revisionId: version.revisionId,
-  unpublished: version.draftSeq > version.publishedSeq,
-});
 
 const pathPresent = (value: unknown, path: string): boolean => {
   if (path === "") return value !== undefined && value !== null;
@@ -127,8 +113,8 @@ export const refusal = (
   recovery?: Recovery,
 ): ToolReply => {
   const payload: Record<string, unknown> = { error, message, ...extra };
-  const guide = refusalGuide(message) ?? refusalGuide(error);
-  if (guide !== undefined) payload.guide = refusalTopicId(guide.code);
+  const guide = refusalTopicFor({ error, message });
+  if (guide !== undefined) payload.guide = guide;
   if (recovery !== undefined) payload.recovery = recovery;
   return { content: [{ type: "text", text: JSON.stringify(payload) }], isError: true };
 };

@@ -9,7 +9,7 @@ import {
   manualArtifactStarter,
   manualArtifactTitle,
 } from "../packages/domain/src/manual-artifacts.ts";
-import { BLANK_ARTBOARD_HTML, readScene } from "../packages/domain/src/scene.ts";
+import { BLANK_ARTBOARD_HTML, readScene } from "../packages/domain/src/scene/scene.ts";
 import { validateDocState } from "@artiflow/domain/doc";
 
 const ids = (...values: string[]): (() => string) => {

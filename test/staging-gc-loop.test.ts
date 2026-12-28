@@ -6,7 +6,7 @@ import {
   STAGING_GC_INTERVAL_MS,
   STAGING_GC_STARTUP_DELAY_MS,
   type StagingSweepResult,
-} from "../apps/api/src/domain/gc.ts";
+} from "../apps/api/src/application/gc.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 
 type SweepCall = { at: number };

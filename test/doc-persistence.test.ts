@@ -18,7 +18,7 @@ import {
   type DocPersistenceStore,
   type DocRequestRecord,
   type DocStoredDraft,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
 
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 

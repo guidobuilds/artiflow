@@ -1,14 +1,14 @@
 import { Hono, type Context } from "hono";
 import { createHash } from "node:crypto";
 
-import { writeArtifact } from "../../domain/commit-flow.ts";
-import { getCurrentState } from "../../domain/commits.ts";
+import { writeArtifact } from "../../application/commit-flow.ts";
+import { getCurrentState } from "../../application/commits.ts";
 import { readPrincipal } from "../../http/principal.ts";
 import { isUuid } from "../../http/index.ts";
 import { MAX_ARTIFACT_BYTES } from "../../adapters/postgres/db/artifact-schema.ts";
 import { v1ArtifactUpdateRequestSchema, type V1ArtifactUpdateResponse } from "@artiflow/contracts/artifacts";
 import type { Database } from "../../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 
 type Options = { database: Database; store: ArtifactStore };
 

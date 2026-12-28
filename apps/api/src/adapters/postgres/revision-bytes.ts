@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import type { StorageResult } from "../storage/driver.ts";
-import type { ArtifactStore, RevisionBytes } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore, RevisionBytes } from "../../application/storage/artifact-store.ts";
 import { artifactRevisions } from "./db/artifact-schema.ts";
 import type { Database } from "./db/client.ts";
 

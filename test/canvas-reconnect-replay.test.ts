@@ -7,7 +7,7 @@ import { moveNode } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { releaseCanvas } from "../apps/dashboard/src/canvas/canvas-retention.ts";
 import { interiorRetryAllowed } from "../apps/dashboard/src/canvas/interior-retention.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import { TAB, draft, failure, flush, saved, scene } from "./helpers/reconnect-fixtures.ts";
 
 const realFetch = globalThis.fetch;

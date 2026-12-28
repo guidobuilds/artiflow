@@ -6,7 +6,7 @@ import {
   planReaderScrollAnchor,
   planReaderScrollTop,
   restoreReaderScroll,
-} from "../apps/dashboard/src/document/doc-reader-scroll.ts";
+} from "../apps/dashboard/src/doc/doc-reader-scroll.ts";
 
 type FakeBlock = {
   id: string;

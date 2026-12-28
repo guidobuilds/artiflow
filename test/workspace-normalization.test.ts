@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { manageRequest, MUTATION_ORIGIN } from "../apps/dashboard/src/auth-client.ts";
+import { manageRequest, MUTATION_ORIGIN } from "../apps/dashboard/src/lib/auth-client.ts";
 import { cn, safeInternalPath } from "../apps/dashboard/src/lib/utils.ts";
 
 test("return-path normalization preserves rejection of every control and whitespace code unit", () => {

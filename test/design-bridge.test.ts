@@ -6,7 +6,7 @@ import {
   DESIGN_BRIDGE_VERSION,
   parseDesignResult,
   parseDesignSubmit,
-} from "../packages/domain/src/design-bridge.ts";
+} from "../packages/domain/src/bridge/design-bridge.ts";
 
 const nonce = "design-nonce";
 const sceneFrame = { id: "scene-iframe" };

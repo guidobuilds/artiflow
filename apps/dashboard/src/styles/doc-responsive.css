@@ -1,0 +1,142 @@
+/* Phase 3: page rhythm, tablet outline default, mobile margins and bottom action strip */
+.doc-stage {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 22px;
+  padding-bottom: 120px;
+}
+[data-doc-suggestions],
+[data-doc-history] {
+  top: 104px;
+  bottom: 0;
+  height: auto;
+  width: min(380px, 100vw);
+}
+@media (max-width: 900px) {
+  .doc-stage {
+    padding-top: 16px;
+  }
+}
+@media (max-width: 680px) {
+  .doc-editor-workspace {
+    padding-bottom: 60px;
+  }
+  .doc-stage {
+    min-height: 0;
+    margin: 0;
+    padding: 14px 20px 28px;
+  }
+  .doc-editor-scroller {
+    height: 100%;
+  }
+  .doc-gutter {
+    position: fixed;
+    top: auto !important;
+    right: 64px;
+    bottom: 12px;
+    left: auto;
+    z-index: 15;
+    gap: 2px;
+    transform: none;
+    border: 1px solid var(--line-strong);
+    border-radius: 13px;
+    background: var(--bg-raised);
+    padding: 2px;
+    box-shadow: var(--shadow-bar);
+  }
+  .doc-gutter-button {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+  .doc-tabs-dock {
+    bottom: 12px;
+    left: 16px;
+  }
+  .doc-outline-open {
+    top: auto;
+    right: 16px;
+    bottom: 12px;
+    left: auto;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+  .doc-outline {
+    top: 8px;
+    max-height: calc(100% - 80px);
+  }
+  [data-doc-suggestions],
+  [data-doc-history],
+  .doc-comments-panel {
+    top: 56px;
+  }
+  .doc-comments-panel {
+    bottom: 64px;
+  }
+}
+
+/* Phase 4: accessible toolbar overflow, live outline threshold and agent pill clearance */
+.doc-toolbar.doc-toolbar-pill {
+  gap: 2px;
+  align-items: center;
+  overflow: visible;
+}
+.doc-toolbar-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+}
+.doc-toolbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+.doc-toolbar-pill .doc-toolbar-nav {
+  display: inline-flex;
+  flex: none;
+  width: 30px;
+  min-width: 30px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+}
+.doc-toolbar-pill .doc-toolbar-nav:hover {
+  background: var(--surface-3);
+}
+.doc-toolbar-pill .doc-toolbar-nav:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 680px) {
+  .doc-toolbar-pill .doc-toolbar-nav {
+    width: 34px;
+    min-width: 34px;
+  }
+  .doc-editor-shell.doc-agent-active .doc-editor-workspace {
+    padding-bottom: 116px;
+  }
+  .doc-editor-shell.doc-agent-active .doc-agent-pill {
+    bottom: 68px;
+  }
+}
+
+/* Below this width the block gutter reaches the left edge, so the outline and its reopen control share the right corner. */
+@media (min-width: 681px) and (max-width: 960px) {
+  .doc-outline,
+  .doc-outline-open {
+    left: auto;
+    right: 16px;
+  }
+}

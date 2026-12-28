@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { signOut, type AuthUser } from "../../auth-client.ts";
-import { administrationEntryVisible } from "../../admin-entry.ts";
-import { buildRevisionTitle, buildVersionLabel, useBuildVersion } from "../../use-build-version.ts";
+import { signOut, type AuthUser } from "../../lib/auth-client.ts";
+import { administrationEntryVisible } from "../../admin/admin-entry.ts";
+import { buildRevisionTitle, buildVersionLabel, useBuildVersion } from "../../lib/use-build-version.ts";
 import { useTheme } from "@/components/app/theme-provider.tsx";
 import { Avatar, UserAvatar } from "@/components/ui/avatar.tsx";
 import { cn } from "@/lib/utils.ts";

@@ -12,14 +12,14 @@ import {
   partitionPlaced,
   placementOf,
   threadOrder,
-} from "../apps/dashboard/src/comment-thread-layout.ts";
+} from "../apps/dashboard/src/components/comments/comment-thread-layout.ts";
 import {
   COMMENTS_VISIBLE_KEY,
   openThreadCount,
   readCommentsVisible,
   visibleThreads,
   writeCommentsVisible,
-} from "../apps/dashboard/src/comment-visibility.ts";
+} from "../apps/dashboard/src/components/comments/comment-visibility.ts";
 
 const at = (id: string, anchorTop: number, height = 100) => ({ id, anchorTop, height });
 

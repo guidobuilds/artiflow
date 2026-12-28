@@ -1,0 +1,9 @@
+{
+  "routes-as-library": [
+    {
+      "file": "scripts/generate-openapi.ts",
+      "imports": "apps/api/src/routes/v1/openapi.ts"
+    }
+  ],
+  "mcp-outside-mcp": []
+}

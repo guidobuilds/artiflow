@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
+import type { GenerationLiveSnapshot } from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   docMcpSessionPresenceOf,
   docPeoplePresenceOf,
   docPresenceScrollTopOf,
   docPresenceTargetId,
-} from "../apps/dashboard/src/document/doc-presence.ts";
+} from "../apps/dashboard/src/doc/doc-presence.ts";
 
 const snapshotOf = (
   input: {

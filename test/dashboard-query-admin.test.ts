@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryObserver } from "@tanstack/react-query";
 
-import { EMPTY_SESSION_READ, applySessionRead, type SessionRow } from "../apps/dashboard/src/sessions-client.ts";
+import {
+  EMPTY_SESSION_READ,
+  applySessionRead,
+  type SessionRow,
+} from "../apps/dashboard/src/account/sessions-client.ts";
 import { createQueryClient } from "../apps/dashboard/src/query/client.ts";
 import { nextHeld } from "../apps/dashboard/src/query/held.ts";
 import { queryKeys } from "../apps/dashboard/src/query/keys.ts";

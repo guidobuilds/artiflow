@@ -16,8 +16,8 @@ import { readDocStructured } from "@artiflow/domain/doc-readers";
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/documents-store.ts";
-import { persistDocDocumentBatch, type DocActor } from "../apps/api/src/domain/documents/doc-persistence.ts";
-import { applyOperations, openDraft, restoreDocument } from "../apps/api/src/domain/documents/service.ts";
+import { persistDocDocumentBatch, type DocActor } from "../apps/api/src/application/documents/doc-persistence.ts";
+import { applyOperations, openDraft, restoreDocument } from "../apps/api/src/application/documents/service.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));

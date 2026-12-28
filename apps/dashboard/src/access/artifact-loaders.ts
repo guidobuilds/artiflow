@@ -4,10 +4,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { canvasOpeningOf } from "../canvas/canvas-opening.ts";
 import { getPublishedScene, getScene } from "../canvas/scene-api.ts";
 import { deckFrameFallsBack, deckSlideOf } from "../deck/deck-slides.ts";
-import { getDocument } from "../editor-api.ts";
+import { getDocument } from "../lib/editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { sessionQueryOptions } from "../query/session.ts";
-import { canvasSearch, deckSearch, parseDeckSearch, presentMigrationOf } from "../route-search.ts";
+import { canvasSearch, deckSearch, parseDeckSearch, presentMigrationOf } from "../lib/route-search.ts";
 
 export const offlineNow = (): boolean =>
   typeof navigator !== "undefined" && (navigator as Navigator & { onLine?: boolean }).onLine === false;

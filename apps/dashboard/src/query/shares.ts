@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { ManageResult } from "../auth-client.ts";
+import type { ManageResult } from "../lib/auth-client.ts";
 import { queryKeys } from "./keys.ts";
 
 export type ShareRows<T> = { kind: "loading" } | { kind: "ready"; rows: T[] } | { kind: "error"; detail: string };

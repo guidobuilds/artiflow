@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { frameNodesOf, type Scene, type SceneV2 } from "@artiflow/domain/scene";
 
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 import { ASSET_CONTENT_TYPES, MAX_ASSET_BYTES, artifactAssets, assets } from "./db/artifact-schema.ts";
 import type { AppDb } from "./db/client.ts";
 

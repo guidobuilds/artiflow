@@ -589,9 +589,9 @@ type ProbedHost = {
 };
 
 test("the reading renderer stays browser-safe and depends only on the schema module", () => {
-  const source = readFileSync(new URL("../packages/domain/src/doc-render.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../packages/domain/src/render/doc-render.ts", import.meta.url), "utf8");
   assert.equal(/from\s+["']node:/.test(source), false, "no node builtin enters the browser path");
-  assert.match(source, /from "\.\/doc\.ts"/);
+  assert.match(source, /from "\.\.\/doc\/doc\.ts"/);
 });
 
 const NO_BROWSER_REASON = existsSync(chromium.executablePath())

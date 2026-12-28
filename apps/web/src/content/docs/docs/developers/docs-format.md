@@ -9,7 +9,7 @@ next:
 ---
 
 A Doc (kind `doc`) stores its draft as a format 2 tree of tabs, typed blocks, attributes and marks.
-`packages/domain/src/doc.ts` owns the schema. Markdown is the interchange format, not the stored form.
+`packages/domain/src/doc/doc.ts` owns the schema. Markdown is the interchange format, not the stored form.
 
 ## Content model
 

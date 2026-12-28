@@ -166,6 +166,38 @@ integration("a foreign Origin is refused by the transport rebinding guard", asyn
   assert.equal(body.error?.code, -32000);
 });
 
+integration("a 2026-07-28 request needs a bearer and answers in JSON next to the earlier revisions", async () => {
+  const request = (authorization?: string) =>
+    harness.request("/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: ACCEPT_BOTH,
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "server/discover",
+        ...(authorization === undefined ? {} : { authorization }),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "server/discover",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { name: "artiflow-integration-test", version: "0.0.0" },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    });
+  assert.equal((await request()).status, 401);
+  const response = await request(`Bearer ${await earnedBearer()}`);
+  assert.equal(response.status, 200);
+  assert.equal((response.headers.get("content-type") ?? "").startsWith("application/json"), true);
+  const body = (await response.json()) as { result?: { supportedVersions?: string[] } };
+  assert.equal(body.result?.supportedVersions?.includes("2026-07-28"), true);
+});
+
 integration("a malformed bearer token gets the RFC 9728 challenge", async () => {
   const response = await harness.request("/mcp", {
     method: "POST",

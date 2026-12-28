@@ -110,14 +110,10 @@ attempt a call:
 - **No recipient-visible metadata.** `GET /api/artifacts/:id` is owner-scoped; recipients use the
   shared listing and the viewer route only.
 
-## Known limits (current deployment)
+## Known limits
 
-- Two legacy artifacts (`first-artifact`, `i5d-disposable-01`) predate UUID validation and cannot be
-  deleted from the dashboard; new artifacts are unaffected.
 - Storage errors on the public path are invisible: every miss, including a storage failure, answers
   the same `404`.
-- Production cookie hardening is not wired (cookies lack the `Secure` flag); the deployment is
-  loopback-local.
 
 ## How to behave
 

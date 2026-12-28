@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { BRIDGE_CHANNEL } from "@artiflow/domain/html-bridge";
 
-import { pageIsEmpty, type EmptyCheckNode } from "../apps/dashboard/src/html-empty-page.ts";
+import { pageIsEmpty, type EmptyCheckNode } from "../apps/dashboard/src/html/html-empty-page.ts";
 
 const NONCE = "nonce-1";
 

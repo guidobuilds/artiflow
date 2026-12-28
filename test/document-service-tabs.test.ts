@@ -19,7 +19,7 @@ import {
   type OperationRecord,
   type TabRecord,
   type TabTrashRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 
 const nodeId = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const stateOf = (texts: string[]): DocState => {

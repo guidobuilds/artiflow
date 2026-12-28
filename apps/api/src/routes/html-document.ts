@@ -8,9 +8,9 @@ import type { HtmlDocumentResponse } from "@artiflow/contracts/document";
 
 import { listComments } from "../adapters/postgres/comments-repo.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
-import { MAIN_TAB_ID } from "../domain/documents/service.ts";
-import { revisionRow } from "../domain/revisions.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
+import { MAIN_TAB_ID } from "../application/documents/service.ts";
+import { revisionRow } from "../application/revisions.ts";
 import { isUuid } from "../http/index.ts";
 import { withDocumentPolicy } from "../viewer/artifact.ts";
 import { bridgePins, viewerCommentsConfig } from "../viewer/comments-data.ts";

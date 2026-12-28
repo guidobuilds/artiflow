@@ -7,6 +7,7 @@ import { diffSceneOperations, type SceneOperation } from "@artiflow/domain/scene
 
 import { BLANK_ARTBOARD_HTML, addArtboardFrame, nextArtboardName } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const source = (path: string): string =>
   readFileSync(new URL(`../apps/dashboard/src/canvas/${path}`, import.meta.url), "utf8");
@@ -162,7 +163,7 @@ test("the stage paints the draft rectangle and offers the empty state button to 
 });
 
 test("the empty state button answers clicks even though the empty state does not", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const empty = /\.canvas-empty \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
   assert.match(empty, /pointer-events: none;/, "the empty state still lets the stage own the press");
   const button = /\.canvas-empty-action \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";

@@ -2,7 +2,7 @@ import type { CommentAuthor, CommentThread, ThreadReply } from "./comment-types.
 import { commentFullTime, commentTimeLabel } from "./comment-time.ts";
 import { CommentField } from "./comment-field.tsx";
 import { CommentQuote } from "./comment-quote.tsx";
-import { nextResolvedState } from "@/comment-visibility.ts";
+import { nextResolvedState } from "@/components/comments/comment-visibility.ts";
 import { UserAvatar } from "@/components/ui/avatar.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { cn } from "@/lib/utils.ts";

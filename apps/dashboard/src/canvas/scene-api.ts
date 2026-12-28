@@ -13,7 +13,7 @@ import {
   type TextStyle,
 } from "@artiflow/domain/scene";
 
-import { manageRequest, type LocationTarget } from "../auth-client.ts";
+import { manageRequest, type LocationTarget } from "../lib/auth-client.ts";
 import { scenePageContent } from "@artiflow/domain/scene-pages";
 import type { CanvasAccess } from "./canvas-access.ts";
 

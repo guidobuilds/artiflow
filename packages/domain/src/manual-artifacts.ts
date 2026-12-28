@@ -1,11 +1,11 @@
-import { createInitialDocState } from "./doc-editor.ts";
+import { createInitialDocState } from "./doc/doc-editor.ts";
 import {
   BLANK_ARTBOARD_HTML,
   SCENE_FORMAT_VERSION,
   type SceneArtboardFrame,
   type ScenePage,
   type SceneV2,
-} from "./scene.ts";
+} from "./scene/scene.ts";
 
 export const MANUAL_ARTIFACT_KINDS = ["doc", "canvas"] as const;
 export type ManualArtifactKind = (typeof MANUAL_ARTIFACT_KINDS)[number];

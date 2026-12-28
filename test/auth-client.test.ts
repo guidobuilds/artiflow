@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { getCapabilities, getSession, signIn, signOut, signUp } from "../apps/dashboard/src/auth-client.ts";
+import { getCapabilities, getSession, signIn, signOut, signUp } from "../apps/dashboard/src/lib/auth-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
@@ -165,7 +165,7 @@ test("sign-out fails when the confirming read is a non-2xx with no body", async 
 });
 
 test("social sign-in posts the provider and callback and follows only a real redirect", async () => {
-  const { socialSignIn } = await import("../apps/dashboard/src/auth-client.ts");
+  const { socialSignIn } = await import("../apps/dashboard/src/lib/auth-client.ts");
   const calls = useFetch(() => json({ redirect: true, url: "https://github.com/login/oauth/authorize?client_id=x" }));
   const result = await socialSignIn("github", "/dashboard?return=x");
   assert.deepEqual(result, { ok: true, url: "https://github.com/login/oauth/authorize?client_id=x" });

@@ -1,7 +1,11 @@
 import { requireMcpAuth } from "@better-auth/mcp";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  createMcpHandler,
+  isLegacyRequest,
+  McpServer,
+  WebStandardStreamableHTTPServerTransport,
+} from "@modelcontextprotocol/server";
+
 import { Hono } from "hono";
 
 import type { createAuth } from "../auth.ts";
@@ -9,9 +13,10 @@ import type { McpBearerVerifier } from "../http/bearer.ts";
 
 export type McpAuth = ReturnType<typeof createAuth>;
 
-import { MCP_SERVER_INFO, toMcpClaims, type McpClaims } from "@artiflow/mcp-server/claims";
+import { tokenClaimsOf } from "../identity/token-claims.ts";
+import { MCP_SERVER_INFO, type McpClaims } from "@artiflow/mcp-server/claims";
 
-export { MCP_SERVER_INFO, toMcpClaims };
+export { MCP_SERVER_INFO };
 export type { McpClaims, McpBearerVerifier };
 
 export type McpBearerOptions = Pick<
@@ -32,7 +37,7 @@ export function createMcpBearerVerifier(auth: McpAuth, options: McpBearerOptions
     requireMcpAuth(
       auth,
       async (verifiedRequest, claims) => {
-        const resolved = toMcpClaims(claims);
+        const resolved = tokenClaimsOf(claims);
         if (isAccountActive !== undefined && (resolved.userId === null || !(await isAccountActive(resolved.userId))))
           return invalidTokenResponse();
         return handler(verifiedRequest, resolved);
@@ -81,21 +86,26 @@ export type McpAppOptions = {
 function createPlaceholderMcpServer(): McpServer {
   const server = new McpServer(MCP_SERVER_INFO);
   server.server.registerCapabilities({ tools: { listChanged: false } });
-  server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  server.server.setRequestHandler("tools/list", () => ({ tools: [] }));
   return server;
 }
 
-async function handleMcpRequest(
-  request: Request,
-  createServer: () => McpServer,
-  options: McpAppOptions,
-): Promise<Response> {
+type RebindingAllowlist = Pick<McpAppOptions, "allowedHosts" | "allowedOrigins">;
+
+function rebindingRefusal(request: Request, options: RebindingAllowlist): Response | undefined {
+  const refused = (message: string) =>
+    Response.json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }, { status: 403 });
+  const host = request.headers.get("host");
+  if (host === null || !options.allowedHosts.includes(host)) return refused(`Invalid Host header: ${host}`);
+  const origin = request.headers.get("origin");
+  if (origin && !options.allowedOrigins.includes(origin)) return refused(`Invalid Origin header: ${origin}`);
+  return undefined;
+}
+
+async function handleInitializedEra(request: Request, createServer: () => McpServer): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
-    enableDnsRebindingProtection: true,
-    allowedHosts: options.allowedHosts,
-    allowedOrigins: options.allowedOrigins,
   });
   const server = createServer();
   await server.connect(transport);
@@ -105,6 +115,26 @@ async function handleMcpRequest(
     await transport.close();
     await server.close();
   }
+}
+
+export async function handleMcpRequest(
+  request: Request,
+  createServer: () => McpServer,
+  options: RebindingAllowlist,
+): Promise<Response> {
+  const refused = rebindingRefusal(request, options);
+  if (refused !== undefined) return refused;
+  if (await isLegacyRequest(request)) return handleInitializedEra(request, createServer);
+  let failure: Error | undefined;
+  const handler = createMcpHandler(createServer, {
+    legacy: "reject",
+    onerror: (error) => {
+      failure = error;
+    },
+  });
+  const response = await handler.fetch(request);
+  if (response.status >= 500) console.error(`[api] unhandled ${failure?.name ?? "non-error"} on /mcp`);
+  return response;
 }
 
 export function createMcpApp(auth: McpAuth, options: McpAppOptions): Hono {

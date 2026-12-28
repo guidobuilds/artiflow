@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { ADMIN_SECTIONS, administrationEntryVisible, readAdminGate } from "../apps/dashboard/src/admin-entry.ts";
+import { ADMIN_SECTIONS, administrationEntryVisible, readAdminGate } from "../apps/dashboard/src/admin/admin-entry.ts";
 import {
   ADMIN_USERS_PAGE_SIZE,
   EMPTY_DIRECTORY,
@@ -29,17 +29,17 @@ import {
   statusLabel,
   type AdminUserList,
   type AdminUserRow,
-} from "../apps/dashboard/src/admin-users-client.ts";
-import { getSession } from "../apps/dashboard/src/auth-client.ts";
+} from "../apps/dashboard/src/admin/admin-users-client.ts";
+import { getSession } from "../apps/dashboard/src/lib/auth-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
 const MUTATION_ORIGIN = "http://127.0.0.1:5173";
 const SRC = "../apps/dashboard/src";
-const USERS_PAGE = `${SRC}/AdminUsersPage.tsx`;
-const ACCESS_PAGE = `${SRC}/AdminAccessPage.tsx`;
-const INVITATIONS_PAGE = `${SRC}/AdminInvitationsPage.tsx`;
-const ADMIN_SHELL = `${SRC}/components/app/admin-shell.tsx`;
+const USERS_PAGE = `${SRC}/admin/AdminUsersPage.tsx`;
+const ACCESS_PAGE = `${SRC}/admin/AdminAccessPage.tsx`;
+const INVITATIONS_PAGE = `${SRC}/admin/AdminInvitationsPage.tsx`;
+const ADMIN_SHELL = `${SRC}/admin/admin-shell.tsx`;
 const ACCOUNT_MENU = `${SRC}/components/app/account-menu.tsx`;
 const ROUTER = `${SRC}/router.tsx`;
 

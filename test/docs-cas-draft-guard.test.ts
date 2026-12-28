@@ -14,8 +14,8 @@ import {
   type CommitFailure,
   type CommitResult,
   type RevisionInput,
-} from "../apps/api/src/domain/commits.ts";
-import { writeArtifact } from "../apps/api/src/domain/commit-flow.ts";
+} from "../apps/api/src/application/commits.ts";
+import { writeArtifact } from "../apps/api/src/application/commit-flow.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 

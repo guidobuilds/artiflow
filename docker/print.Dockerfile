@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM oven/bun:1.4.5 AS build
 WORKDIR /app
-COPY package.json ./source-package.json
+COPY apps/api/package.json ./source-package.json
 COPY apps/api/src/adapters/print ./apps/api/src/adapters/print
 RUN bun -e 'const pkg = await Bun.file("/app/source-package.json").json(); const version = pkg.dependencies?.["playwright-core"]; if (!version) throw new Error("missing playwright-core dependency"); await Bun.write("/app/package.json", JSON.stringify({ name: "artiflow-print", private: true, type: "module", dependencies: { "playwright-core": version } }, null, 2) + "\n");' \
   && bun install --production \

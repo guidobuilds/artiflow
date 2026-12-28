@@ -14,9 +14,9 @@ import { createDatabase, type Database } from "../apps/api/src/adapters/postgres
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
 import { createStorage, type Storage } from "../apps/api/src/adapters/storage/client.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
-import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
+import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { accessPage, NOT_FOUND_PAGE } from "../apps/api/src/viewer/html.ts";

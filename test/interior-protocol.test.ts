@@ -27,8 +27,8 @@ import {
   parseInteriorMessage,
   type InteriorNode,
   type InteriorSnapshot,
-} from "../packages/domain/src/interior-protocol.ts";
-import { interiorDigestOf } from "../packages/domain/src/interior-edit.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
+import { interiorDigestOf } from "../packages/domain/src/html/interior-edit.ts";
 
 const nonce = "nonce-1";
 

@@ -1,5 +1,5 @@
 import { designComponentsOf, designTokensOf, type DesignSystem } from "@artiflow/domain/design-system";
-import { contentHash } from "@artiflow/domain/document-operations";
+import { contentHash } from "@artiflow/domain/content-hash";
 import { frameHtmlOf, frameSourceOf, type SceneFrame } from "@artiflow/domain/scene";
 
 import { fetchArtboardPick, type ArtboardPick } from "./artboard-source.ts";

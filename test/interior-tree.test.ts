@@ -20,7 +20,7 @@ import {
   type InteriorNode,
   type InteriorSnapshot,
   type InteriorTruncation,
-} from "../packages/domain/src/interior-protocol.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
 
 const node = (path: readonly number[], overrides: Partial<InteriorNode> = {}): InteriorNode => ({
   id: interiorPathIdOf(path),

@@ -12,7 +12,7 @@ import {
   interiorParentIdOf,
   interiorSiblingMoveOf,
   interiorSubtreeHeightOf,
-} from "../packages/domain/src/interior-move.ts";
+} from "../packages/domain/src/html/interior-move.ts";
 import {
   INTERIOR_CHANNEL,
   INTERIOR_MAX_DEPTH,
@@ -22,8 +22,8 @@ import {
   interiorSnapshotIsValid,
   type InteriorNode,
   type InteriorSnapshot,
-} from "../packages/domain/src/interior-protocol.ts";
-import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { createFakeFrame, runBridge, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const node = (

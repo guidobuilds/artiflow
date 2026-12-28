@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../apps/dashboard/src/document/doc-pin-options.ts";
+import { DOC_CURRENT_VERSION, docPinOptionsOf } from "../apps/dashboard/src/doc/doc-pin-options.ts";
 import {
   forgetRevealedLinkUrl,
   rememberRevealedLinkUrl,
   revealedLinkUrlOf,
-} from "../apps/dashboard/src/share-link-memory.ts";
+} from "../apps/dashboard/src/share/share-link-memory.ts";
 import { markdownViewerPage } from "../apps/api/src/viewer/views/markdown.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -120,14 +121,19 @@ test("a recipient page renders the Download menu only when the delivery allows d
 });
 
 test("the Docs editor offers Publish and the share dialog wires named versions and snapshots", () => {
-  const header = source("../apps/dashboard/src/document/doc-editor-ui.tsx");
-  const page = source("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
+  const header = source("../apps/dashboard/src/doc/doc-header.tsx");
+  const page = docEditorSource();
+  const content = source("../apps/dashboard/src/share/shareable-content.ts");
+  const newDelivery = source("../apps/dashboard/src/share/new-delivery.ts");
+  const deliveryEdit = source("../apps/dashboard/src/share/delivery-edit.ts");
+  const confirmations = source("../apps/dashboard/src/share/link-confirmations.ts");
   assert.match(header, /label="Publish"/);
   assert.match(page, /publishDocTab\(artifactId, tabId\)/);
   assert.match(page, /Published version \$\{result\.revisionNumber\}\./);
-  assert.match(share, /docPinOptionsOf\(docHistoryEntries, dayOf\)/);
-  assert.match(share, /snapshotDocPinnedVersion\(artifactId/);
-  assert.match(share, /docVersion/);
-  assert.match(share, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
+  assert.match(content, /docPinOptionsOf\(docHistoryEntries, dayOf\)/);
+  assert.match(newDelivery, /snapshotDocPinnedVersion\(artifactId/);
+  assert.match(deliveryEdit, /snapshotDocPinnedVersion\(artifactId/);
+  assert.match(newDelivery, /docVersion/);
+  assert.match(newDelivery, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
+  assert.match(confirmations, /rememberRevealedLinkUrl\(artifactId, result\.value\.linkId, result\.value\.url\)/);
 });

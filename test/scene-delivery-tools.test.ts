@@ -3,7 +3,9 @@ import { test } from "node:test";
 
 import { SCENE_FORMAT_VERSION, canonicalScene, type Scene } from "@artiflow/domain/scene";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
-import { sceneOp, sceneOutlineOf, sceneReadOf, type SceneToolPorts } from "@artiflow/mcp-server/scene-tools";
+import { sceneOp } from "@artiflow/contracts/scene-operations";
+import type { SceneReadPorts } from "../apps/api/src/application/scene/port.ts";
+import { sceneOutlineOf, sceneReadOf } from "../apps/api/src/application/scene/read.ts";
 
 const ARTIFACT_ID = "artifact-delivery";
 const REVISION_ID = "revision-delivery";
@@ -21,13 +23,12 @@ const sceneOf = (extra: Record<string, unknown> = {}): Scene =>
     ...extra,
   }) as Scene;
 
-const portsOf = (scene: Scene, seq = 7): SceneToolPorts =>
+const portsOf = (scene: Scene, seq = 7): SceneReadPorts =>
   ({
     selectReadRevision: async () => ({ id: REVISION_ID, kind: "canvas", deletedAt: null }),
-    documentDraft: async () => ({ ok: true, value: { text: canonicalScene(scene), seq } }),
+    readDraft: async () => ({ ok: true, value: { text: canonicalScene(scene), seq } }),
     artboardStates: async () => [],
-    sceneApply: async () => ({ ok: false, failure: { kind: "error", reason: "unused" } }),
-  }) as unknown as SceneToolPorts;
+  }) as unknown as SceneReadPorts;
 
 test("the outline answers each frame mark, the handoff and the tally", async () => {
   const outcome = await sceneOutlineOf(portsOf(sceneOf({ delivery: { startFrameId: "promo", notes: "Two ways" } })), {

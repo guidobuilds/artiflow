@@ -7,7 +7,7 @@ import {
   docOutboxKey,
   loadDocSyncIdentity,
   type BrowserStorageLike,
-} from "../apps/dashboard/src/document/doc-local-storage.ts";
+} from "../apps/dashboard/src/doc/doc-local-storage.ts";
 
 const memoryStorage = (): BrowserStorageLike & { data: Map<string, string> } => {
   const data = new Map<string, string>();

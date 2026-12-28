@@ -19,7 +19,7 @@ const fakeStorage = (value: string | null) => {
 };
 
 test("a stored theme is validated; junk storage is ignored, never trusted", async () => {
-  const { parseStoredTheme } = await import("../apps/dashboard/src/theme.ts");
+  const { parseStoredTheme } = await import("../apps/dashboard/src/lib/theme.ts");
   assert.equal(parseStoredTheme("light"), "light");
   assert.equal(parseStoredTheme("dark"), "dark");
   assert.equal(parseStoredTheme("blue"), null);
@@ -28,7 +28,7 @@ test("a stored theme is validated; junk storage is ignored, never trusted", asyn
 });
 
 test("the initial theme is the stored choice, else the OS preference, else dark", async () => {
-  const { resolveInitialTheme } = await import("../apps/dashboard/src/theme.ts");
+  const { resolveInitialTheme } = await import("../apps/dashboard/src/lib/theme.ts");
   fakeStorage("light");
   assert.equal(resolveInitialTheme(), "light");
   fakeStorage("blue");
@@ -42,7 +42,7 @@ test("the initial theme is the stored choice, else the OS preference, else dark"
 });
 
 test("applying a theme writes exactly one data-theme value", async () => {
-  const { applyTheme } = await import("../apps/dashboard/src/theme.ts");
+  const { applyTheme } = await import("../apps/dashboard/src/lib/theme.ts");
   const attrs: Record<string, string | undefined> = {};
   (globalThis as { document?: unknown }).document = {
     documentElement: { dataset: attrs },

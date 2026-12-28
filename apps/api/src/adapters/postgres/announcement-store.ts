@@ -1,7 +1,11 @@
 import { and, eq } from "drizzle-orm";
 
-import type { EditAnnouncementRecord, EditAnnouncementTarget, GenerationKind } from "../../domain/generation/model.ts";
-import type { EditAnnouncementStore } from "../../domain/generation/store.ts";
+import type {
+  EditAnnouncementRecord,
+  EditAnnouncementTarget,
+  GenerationKind,
+} from "../../application/generation/model.ts";
+import type { EditAnnouncementStore } from "../../application/generation/store.ts";
 import { artifactEditAnnouncements } from "./db/artifact-schema.ts";
 import type { Database } from "./db/client.ts";
 

@@ -9,7 +9,7 @@ import {
   designRequestTargetMoved,
   parseArtboardSelection,
   type DesignRequestStatusEvidence,
-} from "../packages/domain/src/design-request.ts";
+} from "../packages/domain/src/bridge/design-request.ts";
 
 const selection = {
   selector: 'button[data-testid="cta"]',

@@ -24,15 +24,15 @@ import {
   sessionRefusalMessage,
   sessionsRevokedNotice,
   type SessionRow,
-} from "../apps/dashboard/src/sessions-client.ts";
+} from "../apps/dashboard/src/account/sessions-client.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
 const MUTATION_ORIGIN = "http://127.0.0.1:5173";
 const SRC = "../apps/dashboard/src";
-const ACCOUNT_PAGE = `${SRC}/AccountPage.tsx`;
-const SESSION_ROWS = `${SRC}/components/app/session-rows.tsx`;
-const CLIENT = `${SRC}/sessions-client.ts`;
+const ACCOUNT_PAGE = `${SRC}/account/AccountPage.tsx`;
+const SESSION_ROWS = `${SRC}/account/session-rows.tsx`;
+const CLIENT = `${SRC}/account/sessions-client.ts`;
 const CHROME_MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const FIREFOX_WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0";

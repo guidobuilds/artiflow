@@ -18,7 +18,7 @@ import {
   type DocPersistValue,
   type DocPersistenceStore,
   type DocRequestRecord,
-} from "../domain/documents/doc-persistence.ts";
+} from "../application/documents/doc-persistence.ts";
 
 export type DocSyncTransport = {
   readonly userId: string;

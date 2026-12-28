@@ -37,7 +37,7 @@ const recordOf = (value) => (typeof value === "object" && value !== null ? value
 
 async function invitation(email) {
   const { spawnSync } = await import("node:child_process");
-  const result = spawnSync("bun", ["run", "--silent", "user:invite", email], {
+  const result = spawnSync("bun", ["--no-env-file", "apps/api/src/commands/invite.ts", email], {
     cwd: process.cwd(),
     encoding: "utf8",
     timeout: 60_000,
@@ -201,8 +201,7 @@ async function accessToken(cookie, credentials) {
 async function commitHtmlPage(cookie, credentials, title, html) {
   await ensureClient(cookie, credentials);
   const bearer = await accessToken(cookie, credentials);
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const { Client, StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client");
   const client = new Client({ name: "artiflow-e2e-seed", version: "0.1.0" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(MCP_ENDPOINT), {

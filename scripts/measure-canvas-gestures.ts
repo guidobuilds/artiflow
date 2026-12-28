@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { SCENE_FORMAT_VERSION, type Scene, type SceneFrame } from "@artiflow/domain/scene";
 
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import { moveFrame, surfaceLayout } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { SceneGesture } from "../apps/dashboard/src/canvas/scene-gesture.ts";

@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { editsDocumentInApp } from "@artiflow/domain/kinds";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import {
@@ -18,9 +18,10 @@ import {
   type DocumentStore,
   type TabRecord,
   type TabTrashRecord,
-} from "../domain/documents/service.ts";
+} from "../application/documents/service.ts";
 import type { createAuth } from "../auth.ts";
-import { docGateFor, editingSession, requireEditor, type DocRow } from "./editing.ts";
+import type { DocRow } from "../adapters/postgres/document-access.ts";
+import { docGateFor, editingSession, requireEditor } from "../http/document-gate.ts";
 
 export type TabsOptions = {
   database: Database;

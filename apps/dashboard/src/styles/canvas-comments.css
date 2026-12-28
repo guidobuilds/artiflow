@@ -1,0 +1,148 @@
+.canvas-comments {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+.canvas-comments-catcher {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.canvas-comment-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.canvas-comment-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50% 50% 50% 4px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font:
+    600 12px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: 0 0;
+  transform: scale(var(--canvas-interior-inverse, 1)) translate(-50%, -50%);
+}
+.canvas-comment-pin[data-changed="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.canvas-comment-pin[data-active="true"] {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.canvas-comment-dock {
+  position: absolute;
+  z-index: 11;
+  pointer-events: auto;
+}
+.scene-comment-pin {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--scene-pin-bg);
+  color: var(--scene-pin-fg);
+  font:
+    600 11px/1 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-frame .scene-comment-pin,
+.canvas-play-artboard .scene-comment-pin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50% 50% 50% 4px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font:
+    600 12px/1 system-ui,
+    sans-serif;
+  box-shadow: var(--shadow-bar);
+  transform-origin: 0 0;
+  transform: scale(var(--canvas-interior-inverse, 1)) translate(-50%, -50%);
+}
+.scene-comment-pin:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.scene-comment-marker {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.scene-comment-catcher {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: color-mix(in srgb, #ff6a2b 8%, transparent);
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.scene-comment-pin[data-active="true"] {
+  box-shadow: 0 0 0 2px var(--fg);
+}
+.scene-comment-notice {
+  position: absolute;
+  left: 12px;
+  bottom: 64px;
+  z-index: 6;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: 12px;
+}
+.comment-new-box {
+  box-sizing: border-box;
+  width: 270px;
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-bar);
+}
+.comment-new-box-page {
+  max-height: max(0px, calc(100% - 88px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.canvas-comment-notice {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  margin: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent-text);
+  font:
+    500 11px/1.3 system-ui,
+    sans-serif;
+  transform: scale(var(--canvas-interior-inverse, 1));
+  transform-origin: 0 100%;
+}

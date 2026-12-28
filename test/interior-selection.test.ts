@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INTERIOR_CHANNEL, INTERIOR_VERSION, type InteriorHitTest } from "../packages/domain/src/interior-protocol.ts";
-import { interiorTextEmptyStateOf } from "../packages/domain/src/interior-text.ts";
+import {
+  INTERIOR_CHANNEL,
+  INTERIOR_VERSION,
+  type InteriorHitTest,
+} from "../packages/domain/src/html/interior-protocol.ts";
+import { interiorTextEmptyStateOf } from "../packages/domain/src/html/interior-text.ts";
 import {
   INTERIOR_ELEMENT_PROPERTIES,
   INTERIOR_HOVER_INTERVAL_MS,

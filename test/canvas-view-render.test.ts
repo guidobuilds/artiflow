@@ -84,6 +84,8 @@ let shimPagesModule: Record<string, unknown>;
 let shimTooltipModule: Record<string, unknown>;
 let pageModule: Record<string, unknown>;
 let commentsModule: Record<string, unknown>;
+let framePinsModule: Record<string, unknown>;
+let pinDraftsModule: Record<string, unknown>;
 let toastModule: Record<string, unknown>;
 let tooltipModule: Record<string, unknown>;
 try {
@@ -95,6 +97,8 @@ try {
   overlayModule = await server.ssrLoadModule("/src/canvas/stage/SelectionOverlay.tsx");
   pageModule = await server.ssrLoadModule("/src/canvas/CanvasEditorPage.tsx");
   commentsModule = await server.ssrLoadModule("/src/canvas/scene-comments.tsx");
+  framePinsModule = await server.ssrLoadModule("/src/canvas/scene-frame-pins.tsx");
+  pinDraftsModule = await server.ssrLoadModule("/src/canvas/scene-pin-drafts.ts");
   interiorModule = await server.ssrLoadModule("/src/canvas/interior-comments.tsx");
   stagePillModule = await server.ssrLoadModule("/src/components/chrome/stage-pill.tsx");
   toastModule = await server.ssrLoadModule("/src/components/ui/toast.tsx");
@@ -141,8 +145,8 @@ const ShimPagesPanel = shimPagesModule.PagesPanel as ComponentType<Record<string
 const ShimTooltipProvider = shimTooltipModule.TooltipProvider as ComponentType<{ children?: ReactNode }>;
 const CanvasLoading = pageModule.CanvasLoading as ComponentType<Record<string, unknown>>;
 const SceneComments = commentsModule.SceneComments as ComponentType<{ value: unknown; children?: ReactNode }>;
-const FrameScenePins = commentsModule.FrameScenePins as ComponentType<Record<string, unknown>>;
-const sceneFrameDraftAt = commentsModule.sceneFrameDraftAt as (input: {
+const FrameScenePins = framePinsModule.FrameScenePins as ComponentType<Record<string, unknown>>;
+const sceneFrameDraftAt = pinDraftsModule.sceneFrameDraftAt as (input: {
   pins: Record<string, unknown>;
   frame: SceneFrame;
   point: { readonly x: number; readonly y: number };
@@ -1387,7 +1391,11 @@ import { act, createElement, useEffect, useMemo, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { interiorNodesOf } from "@artiflow/domain/interior-anchors";
-import { SceneComments, SceneCommentChrome, SceneCommentDock, FrameScenePins, useSceneComments } from "/src/canvas/scene-comments.tsx";
+import { SceneComments } from "/src/canvas/scene-comments.tsx";
+import { SceneCommentChrome } from "/src/canvas/scene-comment-chrome.tsx";
+import { SceneCommentDock } from "/src/canvas/scene-comment-dock.tsx";
+import { FrameScenePins } from "/src/canvas/scene-frame-pins.tsx";
+import { useSceneComments } from "/src/canvas/hooks/useSceneComments.ts";
 import { InteriorCommentLayer } from "/src/canvas/interior-comments.tsx";
 import { canvasPickNoticeShownOf } from "/src/canvas/interior-comments.ts";
 import { TooltipProvider } from "/src/components/ui/tooltip.tsx";
@@ -2091,7 +2099,8 @@ import { act, createElement, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { surfaceLayout } from "@artiflow/domain/scene";
-import { SceneComments, useSceneComments } from "/src/canvas/scene-comments.tsx";
+import { SceneComments } from "/src/canvas/scene-comments.tsx";
+import { useSceneComments } from "/src/canvas/hooks/useSceneComments.ts";
 import { canvasControlsOf, canvasTopControlsOf } from "/src/canvas/canvas-access.ts";
 import { artboardPreviewKeyOf } from "/src/canvas/artboard-preview.ts";
 import { useInteriorSession } from "/src/canvas/hooks/useInteriorSession.ts";

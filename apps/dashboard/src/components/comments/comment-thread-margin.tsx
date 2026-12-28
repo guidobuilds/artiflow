@@ -21,14 +21,14 @@ import {
   placementOf,
   threadOrder,
   type ThreadPlacement,
-} from "@/comment-thread-layout.ts";
-import { parseThreadHash, resolveDeepLink, threadHashUrl } from "@/comment-thread-navigation.ts";
+} from "@/components/comments/comment-thread-layout.ts";
+import { parseThreadHash, resolveDeepLink, threadHashUrl } from "@/components/comments/comment-thread-navigation.ts";
 import {
   browserCommentStorage,
   readCommentsVisible,
   visibleThreads,
   writeCommentsVisible,
-} from "@/comment-visibility.ts";
+} from "@/components/comments/comment-visibility.ts";
 import { CommentThreadCard, authorName } from "./comment-thread-card.tsx";
 import type { CommentThread, CommentThreadsStatus, ThreadReply } from "./comment-types.ts";
 

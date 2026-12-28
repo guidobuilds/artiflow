@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/interior-protocol.ts";
-import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { createFakeFrame, runBridge, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-inline-target";

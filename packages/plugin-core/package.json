@@ -22,7 +22,8 @@
   "dependencies": {
     "@artiflow/contracts": "*",
     "@artiflow/domain": "*",
-    "@artiflow/mcp-server": "*"
+    "@artiflow/mcp-server": "*",
+    "@artiflow/sdk": "*"
   },
   "devDependencies": {
     "typescript": "6.0.3"

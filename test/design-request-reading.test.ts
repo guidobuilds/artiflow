@@ -9,7 +9,7 @@ import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 

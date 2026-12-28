@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { escapeAttribute, wrapperPage, type ViewerRefresh } from "../apps/api/src/viewer/html.ts";
-import { draftFlagOf, publishDraftFlag, republishedSince } from "../apps/dashboard/src/viewer-thread-sync.ts";
+import { draftFlagOf, publishDraftFlag, republishedSince } from "../apps/dashboard/src/html/viewer-thread-sync.ts";
 
 const META = "/api/artifacts/abc";
 const REFRESH: ViewerRefresh = { plan: { kind: "reload", metaUrl: META }, revisionNumber: 3, sha256: "aaa" };

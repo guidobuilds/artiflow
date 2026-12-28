@@ -24,11 +24,14 @@ import { parseDocumentFormatVersion, readRevisionBytes } from "@artiflow/domain/
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
-import { MAIN_TAB_ID, type TabRecord } from "../domain/documents/service.ts";
-import { revisionRow } from "../domain/revisions.ts";
-import { docGateFor, editingSession, maxBytes, type DocRow, type EditingOptions } from "./editing.ts";
-import { deliverableAsset } from "./assets.ts";
-import { publicDocumentOf, readGenerationPlanForTab } from "./public-access.ts";
+import { MAIN_TAB_ID, type TabRecord } from "../application/documents/service.ts";
+import { revisionRow } from "../application/revisions.ts";
+import type { DocRow } from "../adapters/postgres/document-access.ts";
+import { docGateFor, editingSession, maxBytes } from "../http/document-gate.ts";
+import type { EditingOptions } from "./editing.ts";
+import { deliverableAsset } from "../adapters/postgres/asset-access.ts";
+import { readGenerationPlanForTab } from "../adapters/postgres/public-links.ts";
+import { publicDocumentOf } from "../application/public-links/projection.ts";
 
 const READ_ACCESS = new Set(["owner", "editor", "reader"]);
 

@@ -6,7 +6,7 @@ import {
   type StorageDriver,
   type StorageErrorKind,
 } from "../../apps/api/src/adapters/storage/driver.ts";
-import { ArtifactStore } from "../../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../../apps/api/src/application/storage/artifact-store.ts";
 
 export type StoredObject = { bytes: Uint8Array<ArrayBuffer>; contentType: string; lastModified: Date };
 

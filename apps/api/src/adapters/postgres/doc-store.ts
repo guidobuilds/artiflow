@@ -45,16 +45,16 @@ import type {
   DocSuggestionRecord,
   DocVersionRow,
   DocVersionSummaryRow,
-} from "../../domain/documents/doc-persistence.ts";
-import { normalizeDocProvenance } from "../../domain/documents/doc-provenance.ts";
+} from "../../application/documents/doc-persistence.ts";
+import { normalizeDocProvenance } from "../../application/documents/doc-provenance.ts";
 import { anchoredComments, setCommentAnchor } from "./comments-repo.ts";
-import { retargetDocCommentAnchor } from "../../domain/comments/doc-comment-support.ts";
+import { retargetDocCommentAnchor } from "../../application/comments/doc-comment-support.ts";
 import { user } from "./db/schema.ts";
 import {
   DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT,
   DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX,
   DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN,
-} from "../../domain/documents/constants.ts";
+} from "../../application/documents/constants.ts";
 import {
   buildAnchorMap,
   validateAnchors,

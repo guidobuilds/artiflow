@@ -201,7 +201,7 @@ test("the page comment panel reports loading, error, empty and ready", async () 
   assert.equal(commentPanelStatus({ data: failure, isError: false }), "error");
   assert.equal(commentPanelStatus({ data: list, isError: false }), "empty");
   assert.equal(commentPanelStatus({ data: one, isError: false }), "ready");
-  const page = readFileSync(new URL("../apps/dashboard/src/view/HtmlViewPage.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../apps/dashboard/src/html/HtmlViewPage.tsx", import.meta.url), "utf8");
   assert.match(page, /status=\{commentPanelStatus\(comments\)\}/);
   assert.match(page, /onRetry=\{\(\) => \{\s*void comments\.refetch\(\);\s*\}\}/);
 });

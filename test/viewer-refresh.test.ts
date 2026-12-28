@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { newRevisionStorageKey } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { newRevisionStorageKey } from "../apps/api/src/application/storage/artifact-store.ts";
 import { seededStore } from "./helpers/storage-fakes.ts";
 import { plainScriptBodies } from "./helpers/html-scan.ts";
 import { createShareViewerApp } from "../apps/api/src/routes/sharing.ts";

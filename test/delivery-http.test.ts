@@ -12,7 +12,7 @@ import type {
   DraftRecord,
   OperationRecord,
   SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 

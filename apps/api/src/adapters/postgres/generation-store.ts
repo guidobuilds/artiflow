@@ -11,7 +11,7 @@ import {
   type GenerationSessionRecord,
   type GenerationShareable,
   type GenerationStatus,
-} from "../../domain/generation/model.ts";
+} from "../../application/generation/model.ts";
 import type {
   GenerationBatchClaim,
   GenerationBatchRecord,
@@ -24,7 +24,7 @@ import type {
   GenerationSessionMutationInput,
   GenerationSessionOutcome,
   GenerationStore,
-} from "../../domain/generation/store.ts";
+} from "../../application/generation/store.ts";
 import { artifacts, generationBatches, generationRequestKeys, generationSessions } from "./db/artifact-schema.ts";
 import type { AppTx, Database } from "./db/client.ts";
 

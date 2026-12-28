@@ -17,7 +17,7 @@ import {
   docStateBlockHoldsPlaceholder,
   type DocReservationInfo,
   docOutlineWithReservationLabels,
-} from "../apps/dashboard/src/document/doc-reservations.ts";
+} from "../apps/dashboard/src/doc/doc-reservations.ts";
 
 const nodeIdAttribute = { default: null };
 const Doc = Node.create({

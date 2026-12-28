@@ -8,7 +8,7 @@ import {
   ArtifactStore,
   newRevisionStorageKey,
   stagingStorageKey,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import {
   REVISION_GC_GRACE_MS,
   REVISION_GC_MAX_KEYS_PER_RUN,
@@ -16,7 +16,7 @@ import {
   type ExistingRevisionKeysFn,
   type ListRevisionsFn,
   type RevisionSweepResult,
-} from "../apps/api/src/domain/gc.ts";
+} from "../apps/api/src/application/gc.ts";
 import { MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const HOUR_MS = 3_600_000;

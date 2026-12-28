@@ -124,11 +124,31 @@ test("an unstarted comment query reads as empty instead of a permanent skeleton"
 });
 
 test("the share dialog and the comment column query by artifact and invalidate after a write", () => {
-  const share = source("../apps/dashboard/src/ShareModal.tsx");
-  assert.match(share, /queryKey: queryKeys\.artifact\.shares\(artifactId\)/);
-  assert.match(share, /queryKey: queryKeys\.artifact\.links\(artifactId\)/);
-  assert.match(share, /invalidateShareList\(client, artifactId\)/);
-  assert.match(share, /invalidateLinkList\(client, artifactId\)/);
+  const content = source("../apps/dashboard/src/share/share-content.tsx");
+  const people = source("../apps/dashboard/src/share/share-people.ts");
+  const publicLink = source("../apps/dashboard/src/share/public-link.ts");
+  assert.match(people, /queryKey: queryKeys\.artifact\.shares\(artifactId\)/);
+  assert.match(content, /queryKey: queryKeys\.artifact\.links\(artifactId\)/);
+  assert.match(people, /invalidateShareList\(client, artifactId\)/);
+  assert.match(publicLink, /invalidateLinkList\(client, artifactId\)/);
+  const share = [
+    "ShareModal.tsx",
+    "delivery-edit.ts",
+    "invite-row.tsx",
+    "link-confirmations.ts",
+    "link-delivery.ts",
+    "new-delivery.ts",
+    "public-link.ts",
+    "share-content.tsx",
+    "share-focus.ts",
+    "share-frame.ts",
+    "share-people.ts",
+    "share-roles.ts",
+    "share-window.tsx",
+    "shareable-content.ts",
+  ]
+    .map((name) => source(`../apps/dashboard/src/share/${name}`))
+    .join("\n");
   assert.doesNotMatch(share, /loadShares|loadLinks|setShares|setLinks/);
   const column = source("../apps/dashboard/src/components/comments/use-artifact-comments.ts");
   assert.match(
@@ -143,7 +163,7 @@ test("the share dialog and the comment column query by artifact and invalidate a
     "a disabled query is empty, not loading",
   );
   assert.doesNotMatch(column, /listComments\(/);
-  const comments = source("../apps/dashboard/src/document/doc-comments.tsx");
+  const comments = source("../apps/dashboard/src/doc/doc-comments.tsx");
   assert.match(comments, /useArtifactComments\(\{/, "the column takes its data from the hook, not its own query");
   assert.doesNotMatch(comments, /commentsQuery\(|invalidateComments\(/, "one cache entry, one invalidation site");
 });

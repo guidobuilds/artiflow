@@ -15,7 +15,7 @@ import { commentsOnTab } from "@artiflow/domain/comment-tabs";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 
 import { commentDocument, listComments } from "../adapters/postgres/comments-repo.ts";
-import { MAIN_TAB_ID } from "../domain/documents/service.ts";
+import { MAIN_TAB_ID } from "../application/documents/service.ts";
 import type { AppDb } from "../adapters/postgres/db/client.ts";
 import { viewerCommentsAssets } from "./assets.ts";
 import { artboardIdentitiesOf } from "./render-scene.ts";

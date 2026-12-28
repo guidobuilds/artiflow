@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { DocState } from "@artiflow/domain/doc";
-import { insertBlockAfter, insertIndexAfter } from "../apps/dashboard/src/document/doc-actions.ts";
+import { insertBlockAfter, insertIndexAfter } from "../apps/dashboard/src/doc/doc-actions.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -53,9 +54,9 @@ test("inserting an index always lands an editable paragraph below it and returns
       (explicit.value.doc.content as Array<{ attrs?: { nodeId?: string } }>)[3]?.attrs?.nodeId,
     );
 
-  const actions = read("../apps/dashboard/src/document/doc-actions.ts");
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const extensions = read("../apps/dashboard/src/document/doc-extensions.ts");
+  const actions = read("../apps/dashboard/src/doc/doc-actions.ts");
+  const page = docEditorSource();
+  const extensions = read("../apps/dashboard/src/doc/doc-extensions.ts");
   assert.match(actions, /if \(kind === "index"\) \{\s*return insertIndexAfter\(/);
   assert.match(page, /isIndexBlockNode\(node\)/);
   assert.match(page, /nearestEditableTextblock\(/);

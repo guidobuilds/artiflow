@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { deriveDocSyncView } from "../apps/dashboard/src/document/doc-sync-state.ts";
-import { DocLocalDraftStore } from "../apps/dashboard/src/document/doc-draft-storage.ts";
-import {
-  DocSyncCoordinator,
-  type DocCoordinatorTransport,
-} from "../apps/dashboard/src/document/doc-sync-coordinator.ts";
-import { DocLocalOutbox, docOutboxKey } from "../apps/dashboard/src/document/doc-local-storage.ts";
+import { deriveDocSyncView } from "../apps/dashboard/src/doc/doc-sync-state.ts";
+import { DocLocalDraftStore } from "../apps/dashboard/src/doc/doc-draft-storage.ts";
+import { DocSyncCoordinator, type DocCoordinatorTransport } from "../apps/dashboard/src/doc/doc-sync-coordinator.ts";
+import { DocLocalOutbox, docOutboxKey } from "../apps/dashboard/src/doc/doc-local-storage.ts";
 import type { DocSyncAck, DocSyncOutboxEntry } from "@artiflow/contracts/document-sync";
 import type { DocState } from "@artiflow/domain/doc";
 import type { DocYStateRead } from "@artiflow/domain/doc-sync";

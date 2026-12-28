@@ -3,9 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ArtifactControls } from "@artiflow/domain/artifact-controls";
 
-import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
-import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
-import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
+import { designStatus, type ArtifactStatusAction } from "../lib/artifact-status.ts";
+import { useAgentStatusPhase } from "../components/chrome/agent-presence.tsx";
+import { artifactRoleOf, getArtifactDetail } from "../lib/editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { fetchArtboardPick } from "./artboard-source.ts";
 import { artboardPreviewKeyOf, designSystemSignatureOf } from "./artboard-preview.ts";
@@ -28,13 +28,13 @@ import { useAgentFollow, useCanvasAgent, useCanvasLive, useStageBusy } from "./h
 import { agentAbsorptionOf, withAddedFrames } from "./canvas-live.ts";
 import { withdrawReservation } from "./canvas-agent-api.ts";
 import { interiorWriteNoticeOf } from "./interior-write.ts";
-import { isPhaseLive } from "../generation-presence.ts";
+import { isPhaseLive } from "../lib/generation-presence.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import { getScene, locateNode, type SceneDraft } from "./scene-api.ts";
 import { resolveReconnect } from "./scene-reconnect-coordinator.ts";
 import type { SceneRefetchAnswer } from "./scene-reconcile.ts";
 import { frameArtboardModeOf, frameHtmlOf, type Scene, type SceneNode } from "@artiflow/domain/scene";
-import type { CanvasRoute } from "../route-search.ts";
+import type { CanvasRoute } from "../lib/route-search.ts";
 import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 
 const AGENT_ABSORB_RETRY_MS = 300;

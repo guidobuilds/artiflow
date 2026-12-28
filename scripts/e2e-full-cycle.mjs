@@ -5,8 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { ensureFixtureSession } from "./fixture-accounts.mjs";
 
@@ -159,7 +158,7 @@ const report = () =>
 
 const { loadConfig } = await import("../apps/api/src/config.ts");
 const { createStorageBackend } = await import("../apps/api/src/adapters/storage/select.ts");
-const { STAGING_KEY_PREFIX } = await import("../apps/api/src/domain/storage/artifact-store.ts");
+const { STAGING_KEY_PREFIX } = await import("../apps/api/src/application/storage/artifact-store.ts");
 const { Pool } = await import("pg");
 const backend = createStorageBackend(loadConfig(process.env).storage);
 const { driver, store } = backend;

@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 
-import type { ArtifactShortcut } from "@/artifact-shortcuts.ts";
+import type { ArtifactShortcut } from "@/lib/artifact-shortcuts.ts";
 import { ArtifactPopover } from "@/components/chrome/artifact-popover.tsx";
 
 export function ArtifactShortcutsWindow({

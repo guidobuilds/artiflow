@@ -7,7 +7,7 @@ import {
   REVISION_GC_STARTUP_DELAY_MS,
   startRevisionGcLoop,
   type RevisionSweepResult,
-} from "../apps/api/src/domain/gc.ts";
+} from "../apps/api/src/application/gc.ts";
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 
 const DAY_MS = 24 * 60 * 60_000;

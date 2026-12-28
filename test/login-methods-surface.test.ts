@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { getCapabilities, signIn, type Capabilities } from "../apps/dashboard/src/auth-client.ts";
+import { getCapabilities, signIn, type Capabilities } from "../apps/dashboard/src/lib/auth-client.ts";
 import {
   EMERGENCY_COPY,
   EMERGENCY_REACHABLE,
@@ -10,12 +10,12 @@ import {
   FALLBACK_PATH,
   METHODS_UNAVAILABLE,
   loginSurface,
-} from "../apps/dashboard/src/login-methods.ts";
-import { providerLabel, providerMark } from "../apps/dashboard/src/provider-marks.ts";
+} from "../apps/dashboard/src/auth/login-methods.ts";
+import { providerLabel, providerMark } from "../apps/dashboard/src/lib/provider-marks.ts";
 
 type Call = { url: string; init: RequestInit };
 const realFetch = globalThis.fetch;
-const SCREEN = "../apps/dashboard/src/AuthScreen.tsx";
+const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
 const MARK = "../apps/dashboard/src/components/ui/provider-mark.tsx";
 const ORDINARY_REJECTION = "That email and password did not match an account.";
 

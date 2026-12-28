@@ -24,7 +24,7 @@ import {
 
 import { getScene, saveScene } from "../apps/dashboard/src/canvas/scene-api.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
 const HOME_HTML = '<!doctype html><html><body><h1 id="hero">Home</h1></body></html>';

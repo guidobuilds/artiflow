@@ -5,7 +5,7 @@ import {
   DOCUMENT_AUTOMATIC_VERSION_LIMIT_DEFAULT,
   DOCUMENT_AUTOMATIC_VERSION_LIMIT_MAX,
   DOCUMENT_AUTOMATIC_VERSION_LIMIT_MIN,
-} from "./domain/documents/constants.ts";
+} from "./application/documents/constants.ts";
 
 export type NodeEnv = "development" | "production" | "test";
 

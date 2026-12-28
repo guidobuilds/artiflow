@@ -1,11 +1,11 @@
 import { Hono, type Context } from "hono";
 
-import { refusalGuide, refusalTopicId } from "@artiflow/mcp-server/refusal-guides";
-import type { DocRefusalBody, DocSuggestionHandlers } from "@artiflow/mcp-server/doc-tools";
+import { refusalTopicFor } from "@artiflow/contracts/refusals";
+import type { DocRefusalBody, DocSuggestionHandlers } from "@artiflow/domain/doc-handlers";
 
 import type { Database } from "../adapters/postgres/db/client.ts";
 import type { createAuth } from "../auth.ts";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import { cookieMutationGuard, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 
@@ -49,12 +49,12 @@ const statusOf = (refusal: DocRefusalBody): number => {
 };
 
 const refused = (c: Context, refusal: DocRefusalBody, artifactId: string): Response => {
-  const guide = refusalGuide(refusal.message) ?? refusalGuide(refusal.error);
+  const guide = refusalTopicFor(refusal);
   return c.json(
     {
       ...refusal,
       artifactId,
-      ...(guide === undefined ? {} : { guide: refusalTopicId(guide.code) }),
+      ...(guide === undefined ? {} : { guide }),
     },
     statusOf(refusal) as 400 | 401 | 403 | 404 | 409 | 413 | 500 | 503,
   );

@@ -20,7 +20,7 @@ import {
   commentNotificationDrafts,
   recordDocNotifications,
   shareNotificationDrafts,
-} from "../apps/api/src/domain/notifications/notifications.ts";
+} from "../apps/api/src/application/notifications/notifications.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount, type TrustedAccount } from "./helpers/trusted-accounts.ts";
 

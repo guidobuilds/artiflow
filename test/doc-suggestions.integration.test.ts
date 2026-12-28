@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
@@ -16,8 +16,8 @@ import type { McpBackend } from "@artiflow/mcp-server/ports";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
-import { createDocSuggestionHandlers } from "../apps/api/src/domain/documents/doc-suggestions.ts";
-import { persistDocDocumentBatch, type DocActor } from "../apps/api/src/domain/documents/doc-persistence.ts";
+import { createDocSuggestionHandlers } from "../apps/api/src/application/documents/doc-suggestions.ts";
+import { persistDocDocumentBatch, type DocActor } from "../apps/api/src/application/documents/doc-persistence.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";

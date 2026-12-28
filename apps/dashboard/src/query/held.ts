@@ -1,7 +1,7 @@
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { AdminGate } from "../admin-entry.ts";
+import type { AdminGate } from "../admin/admin-entry.ts";
 
 export function nextHeld<TResult, TRead>(
   held: TRead,

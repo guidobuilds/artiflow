@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 
 import type { Scene, SceneNode } from "@artiflow/domain/scene";
 
-import { useActiveAnnouncement, useGenerationLive } from "@/components/editor/agent-presence.tsx";
-import type { LiveConnectionState } from "../../generation-connection.ts";
+import { useActiveAnnouncement, useGenerationLive } from "@/components/chrome/agent-presence.tsx";
+import type { LiveConnectionState } from "../../lib/generation-connection.ts";
 import {
   agentTargetOf,
   followManual,
@@ -16,7 +16,7 @@ import {
   type FollowDecision,
   type FollowMode,
   type FollowState,
-} from "../../generation-presence.ts";
+} from "../../lib/generation-presence.ts";
 import {
   announcementPageOf,
   boxCenterPan,

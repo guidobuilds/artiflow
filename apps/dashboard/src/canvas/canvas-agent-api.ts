@@ -1,5 +1,5 @@
-import { manageRequest, type ManageResult } from "../auth-client.ts";
-import { parseGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../generation-live.ts";
+import { manageRequest, type ManageResult } from "../lib/auth-client.ts";
+import { parseGenerationLiveSnapshot, type GenerationLiveSnapshot } from "../lib/generation-live.ts";
 
 export const withdrawReservationPath = (artifactId: string): string =>
   `/api/artifacts/${encodeURIComponent(artifactId)}/generation/withdraw`;

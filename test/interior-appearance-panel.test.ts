@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 
-import { INTERIOR_APPEARANCE_DEFAULT, type InteriorAppearance } from "../packages/domain/src/interior-appearance.ts";
-import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
+import {
+  INTERIOR_APPEARANCE_DEFAULT,
+  type InteriorAppearance,
+} from "../packages/domain/src/bridge/interior-appearance.ts";
+import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/html/interior-protocol.ts";
 import {
   interiorAppearancePanelMarkup,
   interiorColorHexOf,

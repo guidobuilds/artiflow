@@ -21,7 +21,7 @@ import {
   moveBlocksToIndex,
   setBlocksType,
   stateNodeIds,
-} from "../apps/dashboard/src/document/doc-actions.ts";
+} from "../apps/dashboard/src/doc/doc-actions.ts";
 
 const id = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
 const loose = (value: unknown): Record<string, unknown> => value as Record<string, unknown>;

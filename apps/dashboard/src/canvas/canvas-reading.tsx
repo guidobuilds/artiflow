@@ -4,14 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip.tsx";
 import { frameArtboardModeOf, type Scene } from "@artiflow/domain/scene";
 
-import { designStatus, type ArtifactStatusAction } from "../artifact-status.ts";
-import { useAgentStatusPhase } from "../components/editor/agent-presence.tsx";
-import { artifactRoleOf, getArtifactDetail } from "../editor-api.ts";
-import { isPhaseLive } from "../generation-presence.ts";
+import { designStatus, type ArtifactStatusAction } from "../lib/artifact-status.ts";
+import { useAgentStatusPhase } from "../components/chrome/agent-presence.tsx";
+import { artifactRoleOf, getArtifactDetail } from "../lib/editor-api.ts";
+import { isPhaseLive } from "../lib/generation-presence.ts";
 import { queryKeys } from "../query/keys.ts";
 import { useOnline } from "../lib/use-online.ts";
 
-import type { CanvasRoute } from "../route-search.ts";
+import type { CanvasRoute } from "../lib/route-search.ts";
 import { compareActive } from "../revisions/version-compare-model.ts";
 import type { ArtifactPanelController } from "@/components/chrome/use-artifact-panel.ts";
 import { canvasActionsOf } from "./canvas-actions.ts";

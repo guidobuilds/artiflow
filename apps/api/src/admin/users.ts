@@ -12,7 +12,7 @@ import {
 
 import { account, session, user } from "../adapters/postgres/db/schema.ts";
 import type { AppDb, AppTx } from "../adapters/postgres/db/client.ts";
-import type { UserRole } from "../identity/roles.ts";
+import { ADMINISTRATOR_ROLE, type UserRole } from "../identity/roles.ts";
 import { canonicalizeEmail, isEmailAddress } from "../invites/token.ts";
 import { recordAdminEvent } from "../logging/admin-events.ts";
 
@@ -199,4 +199,40 @@ export async function updateAdminUser(input: UpdateAdminUserInput): Promise<Admi
     if (isUniqueViolation(error)) throw new AdminUserEditError("email_in_use");
     throw error;
   }
+}
+
+export async function listAdministrators(db: AppDb) {
+  return db
+    .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+    .from(user)
+    .where(eq(user.role, ADMINISTRATOR_ROLE))
+    .orderBy(asc(user.email));
+}
+
+export async function changeUserRole(
+  db: AppDb,
+  input: { subjectId: string; role: UserRole; actorId: string; actorRole: UserRole; requestId: string | undefined },
+) {
+  return db.transaction(async (tx) => {
+    const rows = await tx.select({ role: user.role }).from(user).where(eq(user.id, input.subjectId)).limit(1);
+    const current = rows[0];
+    if (current === undefined) return { kind: "missing" as const };
+    if (current.role === input.role) return { kind: "unchanged" as const, id: input.subjectId, role: current.role };
+    const updated = await tx
+      .update(user)
+      .set({ role: input.role, updatedAt: new Date() })
+      .where(eq(user.id, input.subjectId))
+      .returning({ id: user.id, role: user.role });
+    const subject = updated[0];
+    if (subject === undefined) return { kind: "missing" as const };
+    recordAdminEvent({
+      event: subject.role === ADMINISTRATOR_ROLE ? "role.granted" : "role.revoked",
+      actorId: input.actorId,
+      actorRole: input.actorRole,
+      subjectId: subject.id,
+      outcome: "applied",
+      requestId: input.requestId,
+    });
+    return { kind: "changed" as const, id: subject.id, role: subject.role };
+  });
 }

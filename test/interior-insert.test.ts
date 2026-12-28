@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { interiorBridgeBody } from "../packages/domain/src/interior-bridge.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
 import {
   INTERIOR_INSERT_KINDS,
   encodeInteriorInsertCommand,
@@ -14,8 +14,8 @@ import {
   encodeInteriorStructureCommand,
   interiorStructureCommandOf,
   interiorStructureReplyIsValid,
-} from "../packages/domain/src/interior-insert.ts";
-import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/interior-protocol.ts";
+} from "../packages/domain/src/bridge/interior-insert.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
 import { createFakeFrame, runBridge, type FakeElement, type FakeFrame, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-insert-bridge";

@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 import { InspectorPanel } from "./InspectorPanel.tsx";
 import { ARTBOARD_EXPORT_SCALES, type ArtboardExportScale } from "../artboard-export.ts";
-import { canvasSearch } from "../../route-search.ts";
+import { canvasSearch } from "../../lib/route-search.ts";
 
 const SECTION_TITLE = "mt-[18px] mb-2 text-[13px] font-semibold";
 const VALUE = "flex h-[34px] items-center gap-2 rounded-[8px] bg-surface px-2.5 text-[13px] font-mono text-fg";

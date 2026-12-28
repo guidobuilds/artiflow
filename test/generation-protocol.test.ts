@@ -4,19 +4,19 @@ import { test } from "node:test";
 
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 import type { SceneOperation } from "@artiflow/domain/scene-operations";
-import { applyOperations, openDraft } from "../apps/api/src/domain/documents/service.ts";
+import { applyOperations, openDraft } from "../apps/api/src/application/documents/service.ts";
 import {
   deliverGenerationScene,
   type GenerationDeliveryFailure,
   type GenerationDeliveryResult,
   type GenerationDeliveryValue,
-} from "../apps/api/src/domain/generation/delivery.ts";
+} from "../apps/api/src/application/generation/scene-delivery.ts";
 import {
   startGeneration,
   updateGeneration,
   type GenerationUpdateValue,
-} from "../apps/api/src/domain/generation/service.ts";
-import type { GenerationResult, GenerationSnapshot } from "../apps/api/src/domain/generation/model.ts";
+} from "../apps/api/src/application/generation/service.ts";
+import type { GenerationResult, GenerationSnapshot } from "../apps/api/src/application/generation/model.ts";
 import { requiredScope } from "../apps/api/src/routes/v1/scopes.ts";
 import { NOW, OWNER, createWorld, type World } from "./generation-fakes.ts";
 

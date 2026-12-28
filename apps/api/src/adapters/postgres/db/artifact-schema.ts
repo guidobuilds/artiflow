@@ -42,7 +42,7 @@ import {
   DOCUMENT_VERSION_ACTIONS,
   DOCUMENT_VERSION_KINDS,
   DOCUMENT_VERSION_NAME_MAX_CHARS,
-} from "../../../domain/documents/constants.ts";
+} from "../../../application/documents/constants.ts";
 import { user } from "./schema.ts";
 
 export const MAX_ARTIFACT_BYTES = 16_777_216;

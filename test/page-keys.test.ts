@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { pageKeyAction, type PageKeyEvent, type PageKeyOptions } from "../apps/dashboard/src/view/page-keys.ts";
+import { pageKeyAction, type PageKeyEvent, type PageKeyOptions } from "../apps/dashboard/src/html/page-keys.ts";
 
 const key = (value: string, patch: Partial<PageKeyEvent> = {}): PageKeyEvent => ({
   key: value,

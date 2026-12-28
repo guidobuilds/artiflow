@@ -11,12 +11,13 @@ import {
   reactToComment,
   relinkComment,
   updateComment,
-} from "../apps/dashboard/src/comments-api.ts";
+} from "../apps/dashboard/src/lib/comments-api.ts";
 import {
   docAnchorAtSelection,
   docImageAssetOf,
   docImageRegionAnchor,
-} from "../apps/dashboard/src/document/doc-comment-anchors.ts";
+} from "../apps/dashboard/src/doc/doc-comment-anchors.ts";
+import { docEditorSource } from "./helpers/doc-source.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 const nodeIdOf = (value: number): string => `n_${value.toString(16).padStart(32, "0")}`;
@@ -294,11 +295,11 @@ test("comment client parses doc anchors, thread metadata and sends extended muta
 });
 
 test("the doc editor mounts the isolated comments module with the expected user controls", () => {
-  const page = read("../apps/dashboard/src/document/doc-editor-page.tsx");
-  const component = read("../apps/dashboard/src/document/doc-comments.tsx");
-  const anchors = read("../apps/dashboard/src/document/doc-comment-anchors.ts");
-  const picker = read("../apps/dashboard/src/document/doc-image-region.tsx");
-  const ui = read("../apps/dashboard/src/document/doc-editor-ui.tsx");
+  const page = docEditorSource();
+  const component = read("../apps/dashboard/src/doc/doc-comments.tsx");
+  const anchors = read("../apps/dashboard/src/doc/doc-comment-anchors.ts");
+  const picker = read("../apps/dashboard/src/doc/doc-image-region.tsx");
+  const dialogs = read("../apps/dashboard/src/doc/doc-insert-dialogs.tsx");
   assert.match(page, /import \{[^}]*\bDocComments\b[^}]*\} from "\.\/doc-comments\.tsx"/);
   assert.match(page, /<DocComments/);
   assert.match(page, /commentLocked=\{localPermissionLost \|\| embed\}/);
@@ -329,6 +330,6 @@ test("the doc editor mounts the isolated comments module with the expected user 
   assert.match(page, /<DocImageDialog/);
   assert.match(page, /insertImageBlockAfter\(/);
   assert.match(page, /uploadDocImage\(/);
-  assert.match(ui, /aria-label="Insert image"/);
-  assert.match(ui, /aria-label="Image file"/);
+  assert.match(dialogs, /aria-label="Insert image"/);
+  assert.match(dialogs, /aria-label="Image file"/);
 });

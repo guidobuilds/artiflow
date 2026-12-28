@@ -1,0 +1,141 @@
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-raised: var(--bg-raised);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-disabled: var(--fg-disabled);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
+  --color-accent-wash: var(--accent-wash);
+  --color-guide: var(--guide);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-overlay: var(--overlay);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 24px;
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-floating: 0 18px 44px -14px rgba(0, 0, 0, 0.75);
+  --shadow-bar: var(--shadow-bar);
+  --shadow-pop: var(--shadow-pop);
+  --color-avatar-a: var(--avatar-a);
+  --color-avatar-a-fg: var(--avatar-a-fg);
+  --color-avatar-b: var(--avatar-b);
+  --color-avatar-b-fg: var(--avatar-b-fg);
+
+  --animate-pop-in: pop-in 150ms var(--ease);
+  --animate-fade-in: fade-in 140ms var(--ease);
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+:root {
+  --toast-bottom: 20px;
+}
+
+body:has([data-artifact-frame]) {
+  --toast-bottom: 84px;
+}
+
+@media (min-width: 681px) {
+  body:has([data-artifact-frame][data-panel="true"]) [data-toast-region] {
+    transform: translateX(-160px);
+  }
+}
+
+@media (max-width: 680px) {
+  body:has([data-artifact-frame]) {
+    --toast-bottom: 90px;
+  }
+}
+
+@layer base {
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply bg-bg text-fg;
+    font-size: 14px;
+    line-height: 1.5;
+    margin: 0;
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .display {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+
+  .caps {
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.onboarding-step-body {
+  padding: 28px;
+}
+
+@media (max-width: 760px) {
+  .onboarding-step-body {
+    padding: 16px;
+  }
+
+  .topbar-logo > span {
+    display: none;
+  }
+}
+
+[role="dialog"] .onboarding-step-body {
+  padding: 22px;
+}

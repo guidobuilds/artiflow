@@ -7,7 +7,7 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-import { ACCESS_REASONS, accessScreenOf } from "../packages/domain/src/artifact-access.ts";
+import { ACCESS_REASONS, accessScreenOf } from "../packages/domain/src/access/artifact-access.ts";
 
 const configFile = fileURLToPath(new URL("../apps/dashboard/vite.config.ts", import.meta.url));
 const server = await createServer({
@@ -143,13 +143,32 @@ test("screen behavior keeps focus, title, sign out and online retry wired", () =
   assert.doesNotMatch(gate, /return <AccessScreen reason="login"/);
   assert.equal((gate.match(/\n  return \(/g) ?? []).length, 1, "the gate has one return after its hooks");
 
-  const pages = ["EditorPage.tsx", "view/HtmlViewPage.tsx", "deck/DeckPage.tsx", "canvas/CanvasEditorPage.tsx"];
-  for (const page of pages) {
-    const text = source(`../apps/dashboard/src/${page}`);
-    assert.match(text, /useLastGood\(/, `${page} uses one last-good hook`);
-    assert.match(text, /AccessFailureScreen/, `${page} uses one failure screen component`);
+  const pages = [
+    { screen: "doc/EditorPage.tsx" },
+    {
+      screen: "html/HtmlViewPage.tsx",
+      lastGood: "html/use-page-document.ts",
+      files: [
+        "html/HtmlViewPage.tsx",
+        "html/html-notice.tsx",
+        "html/html-refresh.ts",
+        "html/use-page-conflict.ts",
+        "html/use-page-document.ts",
+        "html/use-page-draft.ts",
+        "html/use-page-keys.ts",
+        "html/use-page-shortcuts.ts",
+        "html/use-page-zoom.ts",
+      ],
+    },
+    { screen: "deck/DeckPage.tsx" },
+    { screen: "canvas/CanvasEditorPage.tsx" },
+  ];
+  for (const { screen: page, lastGood = page, files = [page] } of pages) {
+    const read = (file: string) => source(`../apps/dashboard/src/${file}`);
+    assert.match(read(lastGood), /useLastGood\(/, `${page} uses one last-good hook`);
+    assert.match(read(page), /AccessFailureScreen/, `${page} uses one failure screen component`);
     assert.doesNotMatch(
-      text,
+      files.map(read).join("\n"),
       /(?:const|let)\s+last(?:Detail|Published|Loaded|Document)\s*=\s*useRef/,
       `${page} keeps no hand-rolled ref`,
     );
@@ -161,12 +180,13 @@ test("screen behavior keeps focus, title, sign out and online retry wired", () =
   const utils = source("../apps/dashboard/src/lib/utils.ts");
   assert.match(utils, /export \{ safeInternalPath \} from "@artiflow\/domain\/artifact-access";/);
   assert.doesNotMatch(utils, /export function safeInternalPath/);
-  const guards = source("../apps/dashboard/src/route-guards.ts");
+  const guards = source("../apps/dashboard/src/auth/route-guards.ts");
   assert.match(guards, /import \{ loginReturnHref, safeInternalPath \} from "@artiflow\/domain\/artifact-access";/);
   assert.doesNotMatch(guards, /\/login\?return=/);
   assert.doesNotMatch(screen, /safeInternalPath|loginHrefFor/);
   const sharing = source("../apps/api/src/routes/sharing.ts");
-  assert.match(sharing, /export function publicLinkState\(/);
+  assert.doesNotMatch(sharing, /function publicLinkState\(/);
+  assert.match(source("../apps/api/src/application/public-links/link.ts"), /export function publicLinkState\(/);
   assert.doesNotMatch(sharing, /async function sharePageRow/);
 });
 

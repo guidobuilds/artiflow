@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { parseThreadHash, threadHashUrl } from "../../comment-thread-navigation.ts";
-import { readCommentsVisible, writeCommentsVisible, type CommentStorage } from "../../comment-visibility.ts";
+import { parseThreadHash, threadHashUrl } from "../comments/comment-thread-navigation.ts";
+import { readCommentsVisible, writeCommentsVisible, type CommentStorage } from "../comments/comment-visibility.ts";
 
 export type ArtifactPanelName = "comments" | "history" | "suggestions" | "inspector";
 export type ArtifactPanelState = ArtifactPanelName | null;

@@ -12,8 +12,8 @@ import {
   interiorTextOf,
   interiorSnapshotIsValid,
   type InteriorNode,
-} from "../packages/domain/src/interior-protocol.ts";
-import { interiorBridgeBody, interiorBridgeScript } from "../packages/domain/src/interior-bridge.ts";
+} from "../packages/domain/src/html/interior-protocol.ts";
+import { interiorBridgeBody, interiorBridgeScript } from "../packages/domain/src/bridge/interior-bridge.ts";
 import { DEFAULT_FAKE_RECT, createFakeFrame, runBridge, type FakeSpec } from "./helpers/interior-dom.ts";
 
 const nonce = "nonce-bridge";

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { ADMIN_SECTIONS, adminSectionLabel, adminSectionPath } from "../apps/dashboard/src/admin-entry.ts";
+import { ADMIN_SECTIONS, adminSectionLabel, adminSectionPath } from "../apps/dashboard/src/admin/admin-entry.ts";
 
 const UI = "../apps/dashboard/src/components/ui";
-const ADMIN_SHELL = "../apps/dashboard/src/components/app/admin-shell.tsx";
+const ADMIN_SHELL = "../apps/dashboard/src/admin/admin-shell.tsx";
 
 const read = (path: string): string => {
   const file = new URL(path, import.meta.url);

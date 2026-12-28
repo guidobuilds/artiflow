@@ -12,7 +12,7 @@ import { validateDocState } from "@artiflow/domain/doc";
 import { docStateToEditorJson } from "@artiflow/domain/doc-editor";
 import { ConfigError, loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
+import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
 import {
   createManualArtifactsApp,
   type ManualArtifactWriteInput,

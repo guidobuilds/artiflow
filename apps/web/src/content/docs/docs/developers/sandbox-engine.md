@@ -14,10 +14,10 @@ sanitizer; the isolation is the frame sandbox plus the content security policy.
 
 ## The write
 
-The agent path is the `artifact_write` tool in `packages/mcp-server/src/server.ts` with `kind: "html"`,
+The agent path is the `artifact_write` tool in `packages/mcp-server/src/tools/uploads.ts` with `kind: "html"`,
 or with no kind because `DEFAULT_ARTIFACT_KIND` is `html` in `packages/domain/src/kinds.ts`. The HTTP
 path is `POST /api/v1/artifacts` in `apps/api/src/routes/v1/create.ts`. Both call `writeArtifact` in
-`apps/api/src/domain/commit-flow.ts`.
+`apps/api/src/application/commit-flow.ts`.
 
 `writeArtifact` applies these checks before it stores anything:
 
@@ -35,15 +35,15 @@ artifact cap.
 ## Storage
 
 `writeArtifact` computes the SHA-256, creates a key with `newRevisionStorageKey`, and calls
-`ArtifactStore.putRevisionAtKey` in `apps/api/src/domain/storage/artifact-store.ts`. The store verifies
+`ArtifactStore.putRevisionAtKey` in `apps/api/src/application/storage/artifact-store.ts`. The store verifies
 the digest, rejects an empty payload, applies the size cap, and calls the active driver's `put`.
 
 - The object key is `artifacts/<uuid>`.
 - The content type passed to the driver is `text/html; charset=utf-8`.
 - The row is inserted afterwards by `createArtifactWithRevision` in
-  `apps/api/src/domain/commits.ts`, in a transaction that also sets `currentRevisionId`.
+  `apps/api/src/application/commits.ts`, in a transaction that also sets `currentRevisionId`.
 - An object whose row never commits is removed later by `startRevisionGcLoop` in
-  `apps/api/src/domain/gc.ts`.
+  `apps/api/src/application/gc.ts`.
 
 The HTML bytes are therefore the same bytes in storage and on read. A Page is not a rendered snapshot
 and does not depend on the dashboard build.
@@ -53,7 +53,7 @@ and does not depend on the dashboard build.
 The signed-in entry point is `GET /artifact/:id` in `apps/api/src/routes/library.ts`. Without a
 session, a browser request that accepts `text/html` receives the **Sign in to open this** screen with
 status `401`; other clients keep the JSON `401`. With a session it redirects an HTML Page to
-`/view/<id>`, which is the React surface in `apps/dashboard/src/view/HtmlViewPage.tsx`, once the
+`/view/<id>`, which is the React surface in `apps/dashboard/src/html/HtmlViewPage.tsx`, once the
 artifact and any pinned revision exist. A missing artifact, denied access, a missing version and a
 server failure answer the shared error screens with their statuses. With a bearer token, or with
 `?embed=1`, it serves the server-rendered page instead.
@@ -66,7 +66,7 @@ The server path uses `htmlView` in `apps/api/src/viewer/views/html.ts`:
 - The response carries `VIEWER_CSP` through `VIEWER_HEADERS`.
 
 The dashboard path fetches `/api/artifacts/:id/document` through `getHtmlDocument` in
-`apps/dashboard/src/html-document-api.ts`. That endpoint is `htmlDocumentResponse` in
+`apps/dashboard/src/html/html-document-api.ts`. That endpoint is `htmlDocumentResponse` in
 `apps/api/src/routes/html-document.ts`. It prepends the document policy with `withDocumentPolicy` and
 appends the comment bridge script with `htmlBridgeScript`. The React surface then mounts the returned
 HTML in an iframe with `HTML_FRAME_SANDBOX = "allow-scripts"` and `referrerPolicy: "no-referrer"`.
@@ -116,14 +116,14 @@ resource missing. Inline scripts and inline styles do run, because `script-src` 
 
 HTML comments anchor to an element or to a point on the page; `KIND_CAPABILITIES` in
 `packages/domain/src/kinds.ts` declares `element` and `page-point` for this kind. In the dashboard view
-the comment bridge is `apps/dashboard/src/html-frame-bridge.ts` and the frame renderer is
-`apps/dashboard/src/html-frame-comments.tsx`. On the server, `htmlDocumentResponse` appends
+the comment bridge is `apps/dashboard/src/html/html-frame-bridge.ts` and the frame renderer is
+`apps/dashboard/src/html/html-frame-comments.tsx`. On the server, `htmlDocumentResponse` appends
 `htmlBridgeScript` with a per-request nonce and the pins from `bridgePins`.
 
 ## Freshness
 
 An open Page polls its metadata every 8 seconds (`HTML_REFRESH_MS` in
-`apps/dashboard/src/html-refresh.ts` for the app surface, and `INTERVAL_MS` in `viewerRefreshScript` for
+`apps/dashboard/src/html/html-refresh.ts` for the app surface, and `INTERVAL_MS` in `viewerRefreshScript` for
 the server-rendered page). A changed revision number or SHA-256 reloads the page. A pinned revision
 does not poll. If a comment draft has text, the app surface defers the reload until the draft is sent or
 cancelled.

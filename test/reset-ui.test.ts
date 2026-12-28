@@ -7,20 +7,20 @@ const read = (path: string): string => {
   assert.ok(existsSync(file), `missing ${path}: T3 has not created it yet`);
   return readFileSync(file, "utf8");
 };
-const RESET = "../apps/dashboard/src/ResetPage.tsx";
+const RESET = "../apps/dashboard/src/auth/ResetPage.tsx";
 const ROUTER = "../apps/dashboard/src/router.tsx";
-const CLIENT = "../apps/dashboard/src/auth-client.ts";
-const SCREEN = "../apps/dashboard/src/AuthScreen.tsx";
+const CLIENT = "../apps/dashboard/src/lib/auth-client.ts";
+const SCREEN = "../apps/dashboard/src/auth/AuthScreen.tsx";
 
 test("the reset page is routed from /reset-password and its fragment, before the 404 fallback", () => {
   const router = read(ROUTER);
-  assert.match(router, /from "\.\/ResetPage\.tsx"/);
+  assert.match(router, /from "\.\/auth\/ResetPage\.tsx"/);
   assert.match(router, /path: "\/reset-password"/);
   assert.match(router, /hash=\{fragmentOf\(location\.hash\)\}/);
   assert.match(router, /component: ResetRoute/, "the reset page keeps its own route");
   assert.match(router, /notFoundComponent: NotFoundPage/, "unknown paths still render the not-found page");
   assert.match(router, /path: "\/register"/);
-  assert.match(router, /from "\.\/RegisterPage\.tsx"/);
+  assert.match(router, /from "\.\/auth\/RegisterPage\.tsx"/);
 });
 
 test("the reset page reads the fragment token once and previews it before showing the form", () => {

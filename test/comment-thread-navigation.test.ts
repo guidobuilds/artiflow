@@ -7,7 +7,7 @@ import {
   parseThreadHash,
   resolveDeepLink,
   threadHashUrl,
-} from "../apps/dashboard/src/comment-thread-navigation.ts";
+} from "../apps/dashboard/src/components/comments/comment-thread-navigation.ts";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -41,7 +41,7 @@ test("a thread id round-trips through the hash whatever characters it carries", 
 
 test("the rail keeps no J/K stepping and no keybindings of its own", () => {
   const margin = read("../apps/dashboard/src/components/comments/comment-thread-margin.tsx");
-  const navigation = read("../apps/dashboard/src/comment-thread-navigation.ts");
+  const navigation = read("../apps/dashboard/src/components/comments/comment-thread-navigation.ts");
   for (const gone of ["shortcutFor", "stepThread", "isEditableTarget", "isChromeTarget"])
     assert.equal(navigation.includes(gone), false, `${gone} belonged to the removed rail navigation`);
   assert.equal(margin.includes("comment-thread-pills"), false, "thread pills no longer live in a fixed-width column");

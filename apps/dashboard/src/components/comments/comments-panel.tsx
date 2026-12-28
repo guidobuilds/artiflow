@@ -4,7 +4,7 @@ import { ArtifactPanel } from "@/components/chrome/artifact-panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ToolbarButton } from "@/components/ui/toolbar.tsx";
 import { useOptionalToast } from "@/components/ui/toast.tsx";
-import { parseThreadHash, resolveDeepLink, threadHashUrl } from "@/comment-thread-navigation.ts";
+import { parseThreadHash, resolveDeepLink, threadHashUrl } from "@/components/comments/comment-thread-navigation.ts";
 import { commentErrorMessage } from "./comment-errors.ts";
 import { CommentCard } from "./comment-card.tsx";
 import { CommentField } from "./comment-field.tsx";

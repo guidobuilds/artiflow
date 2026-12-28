@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { validateDocState } from "@artiflow/domain/doc";
-import { getDocument, isDocDocument } from "../apps/dashboard/src/editor-api.ts";
+import { getDocument, isDocDocument } from "../apps/dashboard/src/lib/editor-api.ts";
 
 const docNode = {
   type: "doc",

@@ -28,6 +28,7 @@ import {
   scenePinThreadKeyOf,
   scenePinWireOf,
 } from "../apps/dashboard/src/canvas/scene-pin-bridge.ts";
+import { sceneCommentSource } from "./helpers/canvas-source.ts";
 
 const scene = (frames: Scene["frames"], nodes?: Scene["nodes"]): Scene =>
   ({
@@ -701,15 +702,21 @@ test("a new scene pin lands on the same point the old viewer would draw", () => 
 test("a reader cannot create, reply or resolve a scene thread", () => {
   assert.deepEqual(sceneCommentPermission(false), { create: false, reply: false, resolve: false });
   assert.deepEqual(sceneCommentPermission(true), { create: true, reply: true, resolve: true });
-  const layer = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
-  const panel = readFileSync(new URL("../apps/dashboard/src/canvas/scene-comments.tsx", import.meta.url), "utf8");
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const layer = read("../apps/dashboard/src/canvas/hooks/useSceneComments.ts");
+  const pins = read("../apps/dashboard/src/canvas/scene-frame-pins.tsx");
+  const panel = read("../apps/dashboard/src/canvas/scene-comments-panel.tsx");
   assert.ok(layer.includes("sceneCommentPermission(comments.canComment)"));
-  assert.ok(layer.includes("pins.permission.create"));
+  assert.ok(pins.includes("pins.permission.create"));
   assert.ok(panel.includes("pins.permission.reply ? (thread, body) => pins.reply(thread.id, body) : undefined"));
   assert.ok(
     panel.includes(
       "pins.permission.resolve ? (thread, resolved) => pins.resolveThread(thread.id, resolved) : undefined",
     ),
   );
-  assert.equal(layer.includes("commentLocked: true"), false, "scene comments follow the API, not the edit lock");
+  assert.equal(
+    sceneCommentSource().includes("commentLocked: true"),
+    false,
+    "scene comments follow the API, not the edit lock",
+  );
 });

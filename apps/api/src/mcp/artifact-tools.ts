@@ -10,16 +10,16 @@ import { markdownViewerPage } from "../viewer/views/markdown.ts";
 import { renderDocReading } from "@artiflow/domain/doc-render";
 import { readRevisionBytes } from "@artiflow/domain/doc-readers";
 import { docSpecializedRenderOptions } from "@artiflow/domain/doc-specialized";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import type {
   DocApplyHandler,
   DocHistoryHandlers,
+  DocReadHandler,
   DocSuggestionHandlers,
-  DocWriteTransport,
-} from "@artiflow/mcp-server/doc-tools";
+} from "@artiflow/domain/doc-handlers";
 import { createPrintClient, type HtmlPdfPrinter } from "../adapters/print/client.ts";
 import { dataUrlOf, pdfFailureOf, renderDocumentPdf } from "../adapters/print/document-pdf.ts";
-import { deliverableAsset } from "../routes/assets.ts";
+import { deliverableAsset } from "../adapters/postgres/asset-access.ts";
 
 export { ARTIFACT_VIEWER_RESOURCE_URI } from "@artiflow/mcp-server/constants";
 
@@ -30,7 +30,7 @@ export function createArtifactTools(options: {
   publicOrigin?: string;
   requireScope?: string;
   readScope?: string;
-  docWrite?: DocWriteTransport;
+  docRead?: DocReadHandler;
   docApply?: DocApplyHandler;
   docHistory?: DocHistoryHandlers;
   docSuggestions?: DocSuggestionHandlers;
@@ -43,7 +43,7 @@ export function createArtifactTools(options: {
     publicOrigin,
     requireScope,
     readScope,
-    docWrite,
+    docRead,
     docApply,
     docHistory,
     docSuggestions,
@@ -78,7 +78,7 @@ export function createArtifactTools(options: {
     backend,
     requireScope,
     readScope,
-    ...(docWrite === undefined ? {} : { docWrite }),
+    ...(docRead === undefined ? {} : { docRead }),
     ...(docApply === undefined ? {} : { docApply }),
     ...(docHistory === undefined ? {} : { docHistory }),
     ...(docSuggestions === undefined ? {} : { docSuggestions }),

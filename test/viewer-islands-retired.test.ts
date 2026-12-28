@@ -47,19 +47,19 @@ test("the shared page still mounts the comments island read-only", () => {
 });
 
 test("the frame transport still serves the in-app viewer, whose writes the page supplies", () => {
-  const transport = read(`${SRC}/html-frame-transport.ts`);
+  const transport = read(`${SRC}/html/html-frame-transport.ts`);
   assert.match(transport, /export type HtmlFrameReader = \{\n  reload: /, "reading is never optional");
   assert.match(transport, /export type HtmlFrameWriter = \{/);
   for (const member of ["create", "reply", "resolve", "remove"]) {
     assert.match(transport, new RegExp(`^  ${member}:`, "m"), `${member} is typed, not optional`);
   }
   assert.match(transport, /export type HtmlFrameTransport = HtmlFrameReader & Partial<HtmlFrameWriter>/);
-  const comments = read(`${SRC}/html-frame-comments.tsx`);
+  const comments = read(`${SRC}/html/html-frame-comments.tsx`);
   assert.match(comments, /const writer = useMemo<HtmlFrameWriter \| null>\(/, "the writer is narrowed once");
   assert.match(comments, /const next = await transport\.reload\(\);/, "a page that cannot write still reads");
   assert.match(comments, /canComment && writer !== null/, "no writer, no resolve, reply or delete control");
   assert.doesNotMatch(comments, /\w+!\s*[,)(]/, "no non-null assertion stands in for the narrowed writer");
-  const view = read(`${SRC}/view/HtmlViewPage.tsx`);
+  const view = read(`${SRC}/html/HtmlViewPage.tsx`);
   assert.match(view, /useHtmlFrameComments\(\{/, "the signed-in viewer draws over the shared frame logic");
   assert.match(view, /transport: frameTransport,/, "the signed-in viewer still supplies every write");
 });

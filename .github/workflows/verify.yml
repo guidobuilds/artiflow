@@ -19,6 +19,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: classify changes
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Classify the changed paths
+        id: classify
+        run: node scripts/classify-ci-changes.mjs
+
   verify:
     name: verify
     if: ${{ !github.event.pull_request.draft }}
@@ -77,9 +94,6 @@ jobs:
       - name: Effect fetches
         run: bun run check:effects
 
-      - name: Audit dependencies
-        run: bun run audit
-
       - name: Check changed files
         if: github.event_name == 'pull_request'
         env:
@@ -98,17 +112,7 @@ jobs:
       - name: Build plugin bundles
         run: npm run build:plugin
 
-      - name: Test (affected)
-        if: >-
-          github.event_name == 'pull_request' ||
-          github.event_name == 'workflow_dispatch'
-        env:
-          BASE_SHA: >-
-            ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/run-affected-tests.mjs "$BASE_SHA"
-
-      - name: Test (full)
-        if: github.event_name == 'push' || github.event_name == 'workflow_call'
+      - name: Test
         run: bun run test
 
       - name: Web site
@@ -116,6 +120,9 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      - name: Audit dependencies
+        run: bun run audit
 
   opencode-plugin:
     name: opencode plugin packaging
@@ -216,11 +223,18 @@ jobs:
       - name: Budgets
         run: bun run check:budgets
 
-  integration:
-    name: integration
-    if: ${{ !github.event.pull_request.draft }}
+  integration-shard:
+    name: integration (${{ matrix.shard }})
+    needs: changes
+    if: >-
+      ${{ !cancelled() && !github.event.pull_request.draft &&
+      needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -266,7 +280,9 @@ jobs:
           apps/api/src/adapters/postgres/db/migrate.ts
 
       - name: Integration tests
-        run: bun run test:integration
+        run: bun run test:integration --shard "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}
 
       - name: Stop integration services
         if: always()
@@ -274,11 +290,29 @@ jobs:
           docker compose -f docker-compose.yml
           -f .github/docker-compose.ci.yml down --volumes
 
+  integration:
+    name: integration
+    needs: [changes, integration-shard]
+    if: ${{ always() && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard, or a documentation-only skip
+        env:
+          RESULT: ${{ needs.integration-shard.result }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        run: |
+          echo "shards=$RESULT classification=$CHANGES docs_only=$DOCS_ONLY"
+          test "$RESULT" = success ||
+            test "$RESULT/$CHANGES/$DOCS_ONLY" = skipped/success/true
+
   images:
     name: docker images
+    needs: changes
     if: >-
-      ${{ github.event_name == 'pull_request' &&
-      !github.event.pull_request.draft }}
+      ${{ !cancelled() && !github.event.pull_request.draft &&
+      needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -317,6 +351,14 @@ jobs:
           cache-from: type=gha,scope=print
           cache-to: type=gha,mode=max,scope=print
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
       - name: Verify print runtime
         run: >-
           node scripts/verify-print-runtime.mjs
@@ -335,7 +377,9 @@ jobs:
 
   e2e:
     name: e2e (dashboard, Playwright)
-    if: ${{ !github.event.pull_request.draft }}
+    needs: changes
+    # A matrix job skipped here never reports its two required check names, so the steps skip instead.
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -343,91 +387,40 @@ jobs:
       matrix:
         shard: [1/2, 2/2]
     steps:
+      - name: Documentation-only change
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo "Only documentation changed, so the dashboard e2e suite does not run."
+
       - name: Checkout
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/checkout@v7
 
       - name: Setup Bun
+        if: needs.changes.outputs.docs_only != 'true'
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
 
       - name: Setup Node
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
 
       - name: Install
+        if: needs.changes.outputs.docs_only != 'true'
         run: bun install --frozen-lockfile
 
       - name: Install Playwright browsers
+        if: needs.changes.outputs.docs_only != 'true'
         run: bunx playwright install --with-deps chromium
         working-directory: apps/dashboard
 
-      - name: Start PostgreSQL
-        run: |
-          docker pull postgres:16-alpine
-          docker compose up -d --wait postgres
-
-      - name: Create the e2e role and database
-        run: |
-          PSQL="docker compose exec -T postgres psql \
-            -U artiflow_test -d artiflow"
-          $PSQL -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE artiflow_e2e LOGIN PASSWORD \
-            'artiflow_e2e_local_only';"
-          $PSQL -v ON_ERROR_STOP=1 \
-            -c "CREATE DATABASE artiflow_e2e OWNER artiflow_e2e;"
-
-      - name: Write the e2e environment
-        run: |
-          mkdir -p .runtime/e2e-storage
-          cat > .runtime/e2e.env <<ENV
-          NODE_ENV=development
-          DATABASE_URL=postgres://artiflow_e2e:artiflow_e2e_local_only@127.0.0.1:54329/artiflow_e2e
-          ARTIFLOW_STORAGE_DRIVER=local
-          ARTIFLOW_STORAGE_LOCAL_ROOT=$PWD/.runtime/e2e-storage
-          ARTIFLOW_AUTH_SECRET=artiflow-e2e-ci-only-not-a-production-secret
-          ARTIFLOW_DEMO_AUTH=1
-          ARTIFLOW_PUBLIC_ORIGIN=http://127.0.0.1:4173
-          ARTIFLOW_API_HOST=127.0.0.1
-          ARTIFLOW_API_PORT=8787
-          ENV
-
-      - name: Migrate
-        run: >-
-          node --env-file=.runtime/e2e.env
-          apps/api/src/adapters/postgres/db/migrate.ts
-
-      - name: Start the API
-        run: |
-          node --env-file=.runtime/e2e.env apps/api/src/server.ts \
-            > .runtime/e2e-api.log 2>&1 &
-          node scripts/wait-e2e-api.mjs
-
-      - name: Seed the e2e fixtures
-        run: node --env-file=.runtime/e2e.env scripts/seed-e2e.mjs
-        env:
-          ARTIFLOW_PUBLIC_ORIGIN: http://127.0.0.1:4173
-
-      - name: Build the dashboard
-        run: bun run build
-
       - name: Dashboard e2e
-        run: |
-          set -a
-          source ../../.runtime/e2e-ids.env
-          set +a
-          bunx playwright test --shard="$SHARD"
-        working-directory: apps/dashboard
+        if: needs.changes.outputs.docs_only != 'true'
+        run: node scripts/run-e2e.mjs --shard "$SHARD"
         env:
-          CI: "true"
           SHARD: ${{ matrix.shard }}
-          ARTIFLOW_API_ORIGIN: http://127.0.0.1:8787
-          ARTIFLOW_PUBLIC_ORIGIN: http://127.0.0.1:4173
-
-      - name: Stop the API
-        if: always()
-        run: pkill -f "apps/api/src/server.ts" || true
 
       - name: Upload traces and screenshots
         if: ${{ failure() }}

@@ -13,7 +13,7 @@ const server = await createServer({
 
 let statusModule: Record<string, unknown>;
 try {
-  statusModule = await server.ssrLoadModule("/src/artifact-status.ts");
+  statusModule = await server.ssrLoadModule("/src/lib/artifact-status.ts");
 } catch (error) {
   await server.close();
   throw error;

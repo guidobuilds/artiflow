@@ -8,8 +8,8 @@ import {
   sceneLinkGap,
   sceneViewHref,
   SCENE_LINK_FRAME_MAX_LENGTH,
-} from "../packages/domain/src/scene-link.ts";
-import { readScene } from "../packages/domain/src/scene.ts";
+} from "../packages/domain/src/scene/scene-link.ts";
+import { readScene } from "../packages/domain/src/scene/scene.ts";
 import { missingTargetPage } from "../apps/api/src/viewer/chrome/theme.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");

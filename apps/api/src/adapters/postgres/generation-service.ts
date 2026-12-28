@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { DOC_FORMAT_VERSION, canonicalDocBytes, validateDocState, type DocState } from "@artiflow/domain/doc";
 import { buildAnchorMap } from "@artiflow/domain/doc-operations";
 
-import { writeArtifact } from "../../domain/commit-flow.ts";
+import { writeArtifact } from "../../application/commit-flow.ts";
 import { drizzleDocumentStore } from "./documents-store.ts";
 import {
   getGeneration,
@@ -19,9 +19,9 @@ import {
   type ReadGenerationInput,
   type StartGenerationInput,
   type UpdateGenerationInput,
-} from "../../domain/generation/service.ts";
-import type { GenerationResult, GenerationSnapshot } from "../../domain/generation/model.ts";
-import { newRevisionStorageKey, type ArtifactStore } from "../../domain/storage/artifact-store.ts";
+} from "../../application/generation/service.ts";
+import type { GenerationResult, GenerationSnapshot } from "../../application/generation/model.ts";
+import { newRevisionStorageKey, type ArtifactStore } from "../../application/storage/artifact-store.ts";
 import {
   artifacts,
   artifactRevisions,

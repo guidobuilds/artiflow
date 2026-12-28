@@ -1,7 +1,7 @@
 import { canonicalScene, type Scene } from "@artiflow/domain/scene";
 
-import type { ManageResult } from "../auth-client.ts";
-import { AUTOSAVE_MS } from "../autosave.ts";
+import type { ManageResult } from "../lib/auth-client.ts";
+import { AUTOSAVE_MS } from "./autosave.ts";
 import type { SavedScene, ScenePublishState } from "./scene-api.ts";
 
 export type UncertainResolution = "none" | "settled" | "refused" | "unresolved";

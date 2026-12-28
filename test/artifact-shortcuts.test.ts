@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { artifactControlsOf } from "@artiflow/domain/artifact-controls";
 
-import { artifactShortcuts } from "../apps/dashboard/src/artifact-shortcuts.ts";
+import { artifactShortcuts } from "../apps/dashboard/src/lib/artifact-shortcuts.ts";
 
 const labels = (kind: "doc" | "canvas" | "html" | "deck", active: boolean) =>
   artifactShortcuts(

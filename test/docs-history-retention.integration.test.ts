@@ -12,12 +12,12 @@ import { buildAnchorMap, type DocDocumentOperation } from "@artiflow/domain/doc-
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createDocSyncAuthority } from "../apps/api/src/collab/doc-sync.ts";
-import { createDocHistoryHandlers } from "../apps/api/src/domain/documents/doc-history.ts";
+import { createDocHistoryHandlers } from "../apps/api/src/application/documents/doc-history.ts";
 import {
   createDocNamedVersion,
   persistDocDocumentBatch,
   type DocActor,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { stageHistoryMigrations, removeStagedHistoryMigrations } from "./helpers/docs-history-migrations.ts";
 

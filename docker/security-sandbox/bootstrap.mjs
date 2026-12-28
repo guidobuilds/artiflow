@@ -9,7 +9,7 @@ const EXIT_ISOLATION = 10;
 const EXIT_SPAWN = 11;
 const EXIT_INCOMPLETE = 12;
 const INTEGRATION_FIXTURES = [
-  "apps/dashboard/src/auth-client.ts",
+  "apps/dashboard/src/lib/auth-client.ts",
   "apps/web/src/content/docs/docs/developers/mcp-quickstart.md",
 ];
 const SUITE_PATH = /^test\/[A-Za-z0-9._-]+\.(test|integration)\.ts$/;

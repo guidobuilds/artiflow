@@ -25,7 +25,8 @@ import {
 import type { createAuth } from "../auth.ts";
 import { MAX_COMMENT_BODY, MAX_COMMENT_QUOTE } from "../adapters/postgres/db/artifact-schema.ts";
 import { artifactPermissions } from "@artiflow/domain/comment-permissions";
-import { cookieMutationGuard, isUuid, Rollback } from "../http/index.ts";
+import { Rollback } from "../application/rollback.ts";
+import { cookieMutationGuard, isUuid } from "../http/index.ts";
 import { readPrincipal } from "../http/principal.ts";
 import {
   commentAnchorSchema,
@@ -33,7 +34,7 @@ import {
   type CommentListResponse,
   type CommentMutationResponse,
 } from "@artiflow/contracts/comments";
-import type { ArtifactStore } from "../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../application/storage/artifact-store.ts";
 import {
   acceptsSceneAnchors,
   anchorKindAllowed,
@@ -73,11 +74,17 @@ import {
   normalizeDocReadReceipts,
   removeDocCommentAnchor,
   setDocCommentAnchorResolved,
-} from "../domain/comments/doc-comment-support.ts";
+} from "../application/comments/doc-comment-support.ts";
 import type { Scene, SceneV2 } from "@artiflow/domain/scene";
 import { drizzleDocumentStore } from "../adapters/postgres/documents-store.ts";
-import { commentNotificationDrafts, recordDocNotifications } from "../domain/notifications/notifications.ts";
-import { isTabId, MAIN_TAB_ID, openDraft, type DocumentStore, type TabRecord } from "../domain/documents/service.ts";
+import { commentNotificationDrafts, recordDocNotifications } from "../application/notifications/notifications.ts";
+import {
+  isTabId,
+  MAIN_TAB_ID,
+  openDraft,
+  type DocumentStore,
+  type TabRecord,
+} from "../application/documents/service.ts";
 import { interiorAnchorNeedsRedactionOf, interiorAnchorRefusalOf } from "@artiflow/domain/interior-anchors";
 import { artboardIdentitiesOf } from "../viewer/render-scene.ts";
 import { commentTabOf, storedCommentTab } from "@artiflow/domain/comment-tabs";

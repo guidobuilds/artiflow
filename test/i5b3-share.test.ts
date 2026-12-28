@@ -11,12 +11,12 @@ import { escapeIdentifier, Pool } from "pg";
 
 import { importDocument } from "@artiflow/domain/document-import";
 
-import { commitUpload } from "../apps/api/src/domain/commit-flow.ts";
-import { createDocArtifact } from "../apps/api/src/domain/documents/doc-create.ts";
-import { markArtifactDeleted } from "../apps/api/src/domain/commits.ts";
+import { commitUpload } from "../apps/api/src/application/commit-flow.ts";
+import { createDocArtifact } from "../apps/api/src/application/documents/doc-create.ts";
+import { markArtifactDeleted } from "../apps/api/src/application/commits.ts";
 import { S3Driver } from "../apps/api/src/adapters/storage/s3-driver.ts";
-import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
-import { createUpload, putChunk } from "../apps/api/src/domain/staging.ts";
+import { ARTIFACT_KEY_PREFIX, ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
+import { createUpload, putChunk } from "../apps/api/src/application/staging.ts";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";

@@ -3,8 +3,8 @@ import { test } from "node:test";
 
 import { QueryClient } from "@tanstack/react-query";
 
-import type { CommentList, CommentThread } from "../apps/dashboard/src/comments-api.ts";
-import { htmlViewTransport, type HtmlViewCommentsApi } from "../apps/dashboard/src/view/html-view-transport.ts";
+import type { CommentList, CommentThread } from "../apps/dashboard/src/lib/comments-api.ts";
+import { htmlViewTransport, type HtmlViewCommentsApi } from "../apps/dashboard/src/html/html-view-transport.ts";
 
 const ARTIFACT = "4d1c9b2e-7a3f-4e8b-9c0d-1f2a3b4c5d6e";
 const REVISION = "8e7f6a5b-4c3d-4b2a-9f1e-0d9c8b7a6f5e";

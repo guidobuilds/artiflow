@@ -10,7 +10,8 @@ import { escapeIdentifier, Pool } from "pg";
 import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
-import { canReadArtifact, createSharingApp } from "../apps/api/src/routes/sharing.ts";
+import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
+import { canReadArtifact } from "../apps/api/src/adapters/postgres/artifact-access.ts";
 import { trustedSession } from "./helpers/trusted-accounts.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));

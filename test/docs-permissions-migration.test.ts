@@ -21,7 +21,7 @@ import {
   readDocRequestAuthorized,
   updateDocProtectedNodes,
   type DocActor,
-} from "../apps/api/src/domain/documents/doc-persistence.ts";
+} from "../apps/api/src/application/documents/doc-persistence.ts";
 import { deriveDocActorFromPayload } from "../apps/api/src/identity/doc-actor.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));

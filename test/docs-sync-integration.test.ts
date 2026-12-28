@@ -11,7 +11,7 @@ import OriginWebSocket from "ws";
 
 import { validateDocState, docDigest, type DocParagraphNode, type DocState } from "@artiflow/domain/doc";
 import { buildAnchorMap, type DocDocumentOperation } from "@artiflow/domain/doc-operations";
-import { updateDocProtectedNodes, type DocActor } from "../apps/api/src/domain/documents/doc-persistence.ts";
+import { updateDocProtectedNodes, type DocActor } from "../apps/api/src/application/documents/doc-persistence.ts";
 
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
@@ -28,7 +28,7 @@ import {
   createDocSyncClient,
   type DocSyncClient,
   type DocSyncOutboxStorage,
-} from "../apps/dashboard/src/doc-sync-client.ts";
+} from "../apps/dashboard/src/doc/doc-sync-client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const MIGRATIONS = new URL("../drizzle", import.meta.url).pathname;

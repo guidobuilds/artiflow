@@ -13,8 +13,8 @@ import { Hono } from "hono";
 
 import { createDatabase } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
-import { deleteArtifact } from "../apps/api/src/domain/deletion.ts";
-import { persistDocDocumentBatch } from "../apps/api/src/domain/documents/doc-persistence.ts";
+import { deleteArtifact } from "../apps/api/src/application/deletion.ts";
+import { persistDocDocumentBatch } from "../apps/api/src/application/documents/doc-persistence.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 import { createSharingApp } from "../apps/api/src/routes/sharing.ts";
@@ -23,6 +23,7 @@ import { createLibraryApp } from "../apps/api/src/routes/library.ts";
 import { createGenerationV1App } from "../apps/api/src/routes/v1/generation.ts";
 import { createDocV1App } from "../apps/api/src/routes/v1/doc.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
+import { docReadHandler, plainDocApply } from "./helpers/doc-handlers.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const DATABASE_URL = process.env.DATABASE_URL ?? "";
@@ -525,13 +526,12 @@ test(
             });
 
             const backend = createMcpBackend(surfaceDatabase, legacyStore);
-            assert.ok(backend.generationGet);
-            const mcpGeneration = await backend.generationGet({ ownerId: user, artifactId: oldV2 });
+            assert.ok(backend.generation);
+            const mcpGeneration = await backend.generation.get({ ownerId: user, artifactId: oldV2 });
             assert.equal(mcpGeneration.ok, false);
             if (!mcpGeneration.ok)
               assert.deepEqual([mcpGeneration.kind, mcpGeneration.reason], ["not_found", "generation_not_found"]);
-            assert.ok(backend.generationUpdate);
-            const mcpCancel = await backend.generationUpdate({
+            const mcpCancel = await backend.generation.update({
               ownerId: user,
               artifactId: oldV2,
               idempotencyKey: "legacy-cancel",
@@ -542,7 +542,10 @@ test(
               assert.deepEqual([mcpCancel.kind, mcpCancel.reason], ["not_found", "generation_not_found"]);
 
             const docApp = new Hono();
-            docApp.route("/", createDocV1App({ database: surfaceDatabase, store: legacyStore }));
+            docApp.route(
+              "/",
+              createDocV1App({ docRead: docReadHandler(surfaceDatabase, "api"), docApply: plainDocApply() }),
+            );
             const docReadResponse = await docApp.request(`/api/artifacts/${oldV2}/document/read`, {
               headers: {
                 "x-artiflow-principal": JSON.stringify({ userId: user, scopes: ["artifacts:read"] }),

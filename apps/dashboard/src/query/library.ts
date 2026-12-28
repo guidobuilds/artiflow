@@ -8,7 +8,7 @@ import {
   type LibraryResult,
   type SharedArtifactSummary,
   type SharedLibraryResult,
-} from "../auth-client.ts";
+} from "../lib/auth-client.ts";
 import { queryKeys } from "./keys.ts";
 
 const polling = {

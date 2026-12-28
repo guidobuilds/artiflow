@@ -11,6 +11,7 @@ import {
 } from "../apps/dashboard/src/canvas/artboard-interaction.ts";
 import { DISMISS_LEVEL } from "../apps/dashboard/src/components/ui/dismiss-stack.ts";
 import { canvasCommentSource, canvasEditorSource, canvasTreeSource } from "./helpers/canvas-source.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -29,7 +30,7 @@ const cardSource = (): string => {
 };
 
 const cssBlock = (selector: string): string => {
-  const css = source("../apps/dashboard/src/styles/globals.css");
+  const css = dashboardCss();
   const start = css.indexOf(`${selector} {`);
   assert.ok(start >= 0, `the canvas styles ${selector}`);
   return css.slice(start, css.indexOf("}", start));

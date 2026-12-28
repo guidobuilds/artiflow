@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+
 import { serve } from "@hono/node-server";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -16,7 +16,7 @@ import { createAuth, createAuthApp } from "../apps/api/src/auth.ts";
 import { createDatabase, type Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { artifactShares, documentVersions } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { loadConfig } from "../apps/api/src/config.ts";
-import { createDocArtifact, initialDocStateForTitle } from "../apps/api/src/domain/documents/doc-create.ts";
+import { createDocArtifact, initialDocStateForTitle } from "../apps/api/src/application/documents/doc-create.ts";
 import { createEditingApp } from "../apps/api/src/routes/editing.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";

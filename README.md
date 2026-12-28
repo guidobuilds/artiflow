@@ -88,7 +88,7 @@ The site in [`apps/web`](apps/web/README.md) is the guide for using and hosting 
 
 The tool and kind contracts are the code:
 [`packages/domain/src/kinds.ts`](packages/domain/src/kinds.ts) and
-[`packages/mcp-server/src/server.ts`](packages/mcp-server/src/server.ts), with the narrative reference
+[`packages/mcp-server/src/tools/`](packages/mcp-server/src/tools/), with the narrative reference
 at [MCP tools](https://artiflow.dev/docs/developers/mcp-tools-artifacts/). Copy those, not a count from prose.
 
 ## Contributing

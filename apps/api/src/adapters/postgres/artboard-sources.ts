@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 
-import type { ArtifactStore } from "../../domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../../application/storage/artifact-store.ts";
 import type { ArtboardReadDeps, SourceArtifactRow } from "../../viewer/artboards.ts";
 import { readableArtifactPredicate } from "./artifact-access.ts";
 import { artifactRevisions, artifacts } from "./db/artifact-schema.ts";

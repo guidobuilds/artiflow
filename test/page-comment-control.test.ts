@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { effectiveCommentControl } from "../apps/dashboard/src/view/page-comment-control.ts";
+import { effectiveCommentControl } from "../apps/dashboard/src/html/page-comment-control.ts";
 
 const ENABLED = { kind: "enabled" } as const;
 const ABSENT = { kind: "absent" } as const;

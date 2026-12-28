@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { defaultParseSearch, defaultStringifySearch } from "@tanstack/router-core";
 
-import { parseConsentSearch } from "../apps/dashboard/src/auth-client.ts";
+import { parseConsentSearch } from "../apps/dashboard/src/lib/auth-client.ts";
 
 const ROUTER = "../apps/dashboard/src/router.tsx";
 const LOADERS = "../apps/dashboard/src/access/artifact-loaders.ts";
@@ -123,7 +123,7 @@ test("the consent and login screens forward the raw signed oauth query", () => {
 
 test("an unknown path still renders the not-found page", () => {
   const router = read(ROUTER);
-  assert.match(router, /import NotFoundPage from "\.\/NotFoundPage\.tsx";/);
+  assert.match(router, /import NotFoundPage from "\.\/components\/app\/NotFoundPage\.tsx";/);
   assert.match(router, /notFoundComponent: NotFoundPage/);
   assert.doesNotMatch(read(MAIN), /NotFoundPage/);
 });
@@ -160,7 +160,7 @@ test("nothing dehydrates or hydrates the query cache", () => {
 test("the detail routes prefetch their read on intent", () => {
   const router = read(ROUTER);
   const loaders = read(LOADERS);
-  assert.match(loaders, /import \{ getDocument \} from "\.\.\/editor-api\.ts";/);
+  assert.match(loaders, /import \{ getDocument \} from "\.\.\/lib\/editor-api\.ts";/);
   assert.match(loaders, /import \{ getPublishedScene, getScene \} from "\.\.\/canvas\/scene-api\.ts";/);
   assert.match(router, /defaultPreload: "intent"/);
   assert.match(

@@ -7,9 +7,9 @@ import {
   applyArtboardOps,
   artboardOpsFailureOf,
   type ArtboardOp,
-} from "../packages/domain/src/artboard-ops.ts";
-import { artboardDigestOf, parseArtboardDocument } from "../packages/domain/src/artboard-serialize.ts";
-import { interiorInsertMarkupOf } from "../packages/domain/src/interior-insert.ts";
+} from "../packages/domain/src/scene/artboard-ops.ts";
+import { artboardDigestOf, parseArtboardDocument } from "../packages/domain/src/scene/artboard-serialize.ts";
+import { interiorInsertMarkupOf } from "../packages/domain/src/bridge/interior-insert.ts";
 
 const html = [
   "<!doctype html>",

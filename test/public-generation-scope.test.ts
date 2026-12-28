@@ -8,7 +8,7 @@ import { Hono } from "hono";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { createGenerationLiveApp, type GenerationLiveOptions } from "../apps/api/src/routes/generation-live.ts";
-import { hashLinkToken } from "../apps/api/src/routes/sharing.ts";
+import { hashLinkToken } from "../apps/api/src/application/public-links/link.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";

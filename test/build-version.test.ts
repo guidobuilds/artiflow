@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildRevisionTitle, buildVersionLabel } from "../apps/dashboard/src/use-build-version.ts";
+import { buildRevisionTitle, buildVersionLabel } from "../apps/dashboard/src/lib/use-build-version.ts";
 
 test("a build label names the product, the version and the short revision", () => {
   assert.equal(buildVersionLabel({ version: "0.4.1", revision: "abc1234def5678" }), "Artiflow 0.4.1 · abc1234");

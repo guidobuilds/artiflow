@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/domain/documents/constants.ts";
+import { DOCUMENT_FORMAT_VERSION } from "../apps/api/src/application/documents/constants.ts";
 import { SCENE_FORMAT_VERSION, canonicalScene, readScene } from "@artiflow/domain/scene";
 
-import { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import {
   MAIN_TAB_ID,
   type ArtifactDocumentState,
@@ -13,7 +13,7 @@ import {
   type DraftRecord,
   type OperationRecord,
   type SnapshotRecord,
-} from "../apps/api/src/domain/documents/service.ts";
+} from "../apps/api/src/application/documents/service.ts";
 import {
   generationFailure,
   type GenerationFailure,
@@ -21,7 +21,7 @@ import {
   type GenerationResult,
   type GenerationSessionRecord,
   type GenerationSnapshot,
-} from "../apps/api/src/domain/generation/model.ts";
+} from "../apps/api/src/application/generation/model.ts";
 import {
   startGeneration,
   updateGeneration,
@@ -32,7 +32,7 @@ import {
   type GenerationUpdateValue,
   type StartGenerationInput,
   type UpdateGenerationInput,
-} from "../apps/api/src/domain/generation/service.ts";
+} from "../apps/api/src/application/generation/service.ts";
 import type {
   GenerationBatchClaim,
   GenerationBatchRecord,
@@ -44,7 +44,7 @@ import type {
   GenerationSessionMutationInput,
   GenerationSessionOutcome,
   GenerationStore,
-} from "../apps/api/src/domain/generation/store.ts";
+} from "../apps/api/src/application/generation/store.ts";
 import { memoryDriver, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const OWNER = "owner-a";

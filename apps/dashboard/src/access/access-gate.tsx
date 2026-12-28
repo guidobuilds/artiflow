@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { accessFailureOf, type AccessReason } from "@artiflow/domain/artifact-access";
 import { useOnline } from "@/lib/use-online.ts";
-import { getArtifactDetail } from "../editor-api.ts";
+import { getArtifactDetail } from "../lib/editor-api.ts";
 import { queryKeys } from "../query/keys.ts";
 import { sessionQueryOptions } from "../query/session.ts";
 import { getArtifactAccess } from "./access-api.ts";

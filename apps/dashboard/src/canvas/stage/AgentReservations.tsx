@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 
-import type { GenerationPhase } from "../../generation-presence.ts";
+import type { GenerationPhase } from "../../lib/generation-presence.ts";
 import type { CanvasReservation } from "../canvas-live.ts";
 
 export type CanvasAgentView = {

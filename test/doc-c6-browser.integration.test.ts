@@ -23,9 +23,10 @@ import { drizzleDocumentStore } from "../apps/api/src/adapters/postgres/document
 import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts";
 import { createRooms, type Rooms } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, createSessionAuthorizer } from "../apps/api/src/collab/socket.ts";
-import { wrapDocPersistenceMetadata } from "../apps/api/src/domain/documents/doc-tool-transport.ts";
+import { wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
+import { selectUntilEditorHolds } from "./helpers/doc-collab-browser.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -343,7 +344,15 @@ test(
         await paragraph.click();
         await page.keyboard.press("End");
         await page.keyboard.type(" marcado");
-        for (let index = 0; index < 7; index += 1) await page.keyboard.press("Shift+ArrowLeft");
+        await selectUntilEditorHolds({
+          page,
+          nodeId: nodeIdOf(2),
+          expected: "marcado",
+          attempt: async () => {
+            await page.keyboard.press("End");
+            for (let index = 0; index < 7; index += 1) await page.keyboard.press("Shift+ArrowLeft");
+          },
+        });
         await page.getByRole("button", { name: "Underline", exact: true }).click();
         await formattingMenuItem(page, "Highlight");
         await formattingMenuItem(page, "Subscript");

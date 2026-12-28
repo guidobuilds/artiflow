@@ -13,7 +13,7 @@ import {
   parseCanvasSearch,
   parseDeckSearch,
   presentMigrationOf,
-} from "../apps/dashboard/src/route-search.ts";
+} from "../apps/dashboard/src/lib/route-search.ts";
 import type { SceneFrame } from "@artiflow/domain/scene";
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");

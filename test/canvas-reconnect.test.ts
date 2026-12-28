@@ -11,7 +11,7 @@ import {
   interiorChannelSettled,
 } from "../apps/dashboard/src/canvas/interior-retention.ts";
 import { canvasHoldsUnconfirmed, releaseCanvas } from "../apps/dashboard/src/canvas/canvas-retention.ts";
-import { AUTOSAVE_MS } from "../apps/dashboard/src/autosave.ts";
+import { AUTOSAVE_MS } from "../apps/dashboard/src/canvas/autosave.ts";
 import { TAB, draft, failure, flush, keptWriter, saved, scene, textBatch } from "./helpers/reconnect-fixtures.ts";
 import { canvasEditorSource } from "./helpers/canvas-source.ts";
 
@@ -154,7 +154,7 @@ test("the canvas screen reuses the retained writer and reconciles a query answer
   assert.match(page, /retainedWriter\(/, "the screen asks the tab for the writer it already has");
   assert.match(page, /\.reattach\(/, "a remounted screen reattaches its state to the retained writer");
   assert.match(page, /resolveReconnect\(/, "every query answer goes through the reconnect coordinator");
-  const status = readFileSync(new URL("../apps/dashboard/src/artifact-status.ts", import.meta.url), "utf8");
+  const status = readFileSync(new URL("../apps/dashboard/src/lib/artifact-status.ts", import.meta.url), "utf8");
   assert.match(status, /Keep in this tab/, "a newer remote head offers keeping the local work");
   assert.match(status, /Load from server/, "a newer remote head offers loading the server version");
   assert.match(page, /keep: keepLocal,/, "the screen wires keeping the local work");

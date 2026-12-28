@@ -10,7 +10,7 @@ import {
   ArtifactStore,
   isRevisionStorageKey,
   newRevisionStorageKey,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 
 const ENV_READY = Boolean(

@@ -17,7 +17,7 @@ import {
   type ElementLike,
   type ParentCommand,
   type Structure,
-} from "../packages/domain/src/html-bridge.ts";
+} from "../packages/domain/src/bridge/html-bridge.ts";
 import { htmlBridgeScript } from "../apps/api/src/viewer/html-bridge-script.ts";
 import * as commentsData from "../apps/api/src/viewer/comments-data.ts";
 import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
@@ -25,7 +25,7 @@ import { viewerCommentsConfig } from "../apps/api/src/viewer/comments-data.ts";
 const nonce = "nonce-1";
 const frame = { id: "frame" };
 const envelope = { channel: BRIDGE_CHANNEL, version: BRIDGE_VERSION, nonce };
-const protocolSource = readFileSync(new URL("../packages/domain/src/html-bridge.ts", import.meta.url), "utf8");
+const protocolSource = readFileSync(new URL("../packages/domain/src/bridge/html-bridge.ts", import.meta.url), "utf8");
 type DeclaredPin = Extract<ParentCommand, { type: "pins" }>["pins"][number];
 
 const validate = (raw: unknown, overrides: Partial<{ source: unknown; nonce: string }> = {}) =>
@@ -234,7 +234,10 @@ test("the pin command declares exactly the fields the projection emits", () => {
   );
   assert.equal(/stalePixels/.test(commentsData.bridgePins.toString()), false, "the projection derives nothing");
   const island = readFileSync(new URL("../apps/dashboard/src/viewer-comments.tsx", import.meta.url), "utf8");
-  const frameComments = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
+  const frameComments = readFileSync(
+    new URL("../apps/dashboard/src/html/html-frame-comments.tsx", import.meta.url),
+    "utf8",
+  );
   assert.equal(/stalePixels/.test(island + frameComments), false, "and the island adds nothing on the way out");
   const body = htmlBridgeScript({ nonce, pins: projected });
   assert.equal(
@@ -248,7 +251,7 @@ test("the pin command declares exactly the fields the projection emits", () => {
 
 test("one pin projection serves both sides of the bridge, and neither keeps a copy", () => {
   assert.equal(commentsData.bridgePins, bridgePins, "the api-side export is the protocol function itself, not a copy");
-  const protocol = readFileSync(new URL("../packages/domain/src/html-bridge.ts", import.meta.url), "utf8");
+  const protocol = readFileSync(new URL("../packages/domain/src/bridge/html-bridge.ts", import.meta.url), "utf8");
   assert.equal(
     [...protocol.matchAll(/export const bridgePins\b/g)].length,
     1,
@@ -264,7 +267,7 @@ test("one pin projection serves both sides of the bridge, and neither keeps a co
   assert.equal(/bridgePins = \(/.test(comments), false, "the api layer defines no projection of its own");
   const prepare = readFileSync(new URL("../apps/api/src/viewer/prepare.ts", import.meta.url), "utf8");
   assert.match(prepare, /pins: bridgePins\(config\.threads\)/, "the served page takes its pins from that one function");
-  const island = readFileSync(new URL("../apps/dashboard/src/html-frame-comments.tsx", import.meta.url), "utf8");
+  const island = readFileSync(new URL("../apps/dashboard/src/html/html-frame-comments.tsx", import.meta.url), "utf8");
   assert.match(
     island,
     /import \{[^}]*\bbridgePins\b[^}]*\} from "@artiflow\/domain\/html-bridge";/,

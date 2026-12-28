@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+
 import { ARTIFACT_TOOL_NAMES } from "@artiflow/contracts/artifacts";
 import {
   MAX_MCP_ASSET_BYTES,
@@ -27,7 +27,7 @@ import { createArtifactTools } from "../apps/api/src/mcp/artifact-tools.ts";
 import { createMcpBackend } from "../apps/api/src/mcp/backend.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
 import { jsonPayloadOf } from "./mcp-reply.ts";
-import type { ArtifactStore } from "../apps/api/src/domain/storage/artifact-store.ts";
+import type { ArtifactStore } from "../apps/api/src/application/storage/artifact-store.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";

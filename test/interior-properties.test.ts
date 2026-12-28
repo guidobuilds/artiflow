@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 
-import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/interior-protocol.ts";
+import type { InteriorNode, InteriorSnapshot } from "../packages/domain/src/html/interior-protocol.ts";
 import {
   INTERIOR_PROPERTIES_ALIGNS,
   INTERIOR_PROPERTIES_DIRECTIONS,

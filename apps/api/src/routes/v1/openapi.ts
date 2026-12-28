@@ -37,7 +37,7 @@ import {
   updateShareRoleRequestSchema,
   updateShareRoleResponseSchema,
 } from "@artiflow/contracts/shares";
-import { sceneApplyInput } from "@artiflow/mcp-server/scene-tools";
+import { sceneApplyInput } from "@artiflow/contracts/scene-operations";
 import {
   docApplyInput,
   docDecideInput,
@@ -46,12 +46,12 @@ import {
   docSuggestInput,
   docSuggestionsInput,
   docVersionCreateInput,
-} from "@artiflow/mcp-server/doc-tools";
+} from "@artiflow/contracts/doc-operations";
 import {
   documentApplyRequestSchema,
   generationStartInputSchema,
   generationUpdateInputSchema,
-} from "@artiflow/mcp-server/generation-tools";
+} from "@artiflow/contracts/generation";
 
 import { API_V1_RULES } from "./scopes.ts";
 

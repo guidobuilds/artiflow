@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { deleteArtifact } from "@/auth-client.ts";
+import { deleteArtifact } from "@/lib/auth-client.ts";
 import { ArtifactPopover, ArtifactWindowActions, ArtifactWindowButton } from "@/components/chrome/artifact-popover.tsx";
 import { invalidateLibrary } from "@/query/library.ts";
 

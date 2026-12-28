@@ -3,7 +3,7 @@ import type { ControlState } from "@artiflow/domain/artifact-controls";
 
 import { ActionBar, type BarAction } from "@/components/chrome/action-bar.tsx";
 import type { BarItem } from "@/components/chrome/action-bar-items.ts";
-import { PAGE_ZOOM_DEFAULT, nextPageZoom } from "@/document-page.ts";
+import { PAGE_ZOOM_DEFAULT, nextPageZoom } from "@/lib/document-page.ts";
 
 import { pageZoomBarItems } from "./page-zoom-bar-items.ts";
 

@@ -22,17 +22,18 @@ import {
 import { nextCanvasOpening } from "../apps/dashboard/src/canvas/canvas-opening.ts";
 import { SceneAutosave } from "../apps/dashboard/src/canvas/scene-autosave.ts";
 import { moveFrame, surfaceLayout } from "../apps/dashboard/src/canvas/scene-api.ts";
-import type { GenerationLiveSnapshot } from "../apps/dashboard/src/generation-live.ts";
+import type { GenerationLiveSnapshot } from "../apps/dashboard/src/lib/generation-live.ts";
 import {
   agentTargetOf,
   EDIT_ANNOUNCEMENT_TTL_MS,
   generationPhaseLabel,
   generationPhaseOf,
-} from "../apps/dashboard/src/generation-presence.ts";
+} from "../apps/dashboard/src/lib/generation-presence.ts";
 import { SHARE_CANVAS_LIVE_SCRIPT } from "../apps/api/src/viewer/share-canvas-live-script.ts";
 import { canvasControllerScript } from "../apps/api/src/viewer/views/canvas-controller.ts";
 import { canvasLiveControllerScript } from "../apps/api/src/viewer/views/canvas-live-controller.ts";
 import { renderSceneDocumentAndFrames } from "../apps/api/src/viewer/views/scene.ts";
+import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 const NOW = "2026-12-01T10:00:00.000Z";
 
@@ -333,7 +334,7 @@ test("the live scripts parse and check who sends each message", () => {
 });
 
 test("reduced motion stops every canvas presence animation", () => {
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const reduced = css.split("@media (prefers-reduced-motion: reduce)").slice(1).join("\n");
   assert.match(reduced, /\.canvas-reservation/);
   assert.match(reduced, /\.canvas-agent-cursor/);
@@ -438,7 +439,7 @@ test("an explicit canvas announcement takes the active highlight and cursor from
 
 test("the canvas renders announcement outlines above frames and lets pointers through", () => {
   const stage = readFileSync(new URL("../apps/dashboard/src/canvas/stage/CanvasStage.tsx", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../apps/dashboard/src/styles/globals.css", import.meta.url), "utf8");
+  const css = dashboardCss();
   const framesAt = stage.indexOf("frames.map(");
   const announcementAt = stage.indexOf("agent={announcementAgent}");
   assert.ok(framesAt >= 0 && announcementAt > framesAt, "the announcement layer renders after the frames");

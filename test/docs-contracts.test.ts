@@ -21,7 +21,7 @@ import {
   docReadInput,
   docSuggestInput,
   docSuggestionsInput,
-} from "../packages/mcp-server/src/doc-tools.ts";
+} from "../packages/mcp-server/src/tools/doc-inputs.ts";
 import { toolDefinitions } from "../plugins/opencode/src/tool-definitions.ts";
 import { buildOpenApiDocument } from "../apps/api/src/routes/v1/openapi.ts";
 

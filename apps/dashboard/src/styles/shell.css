@@ -1,0 +1,76 @@
+.caret {
+  display: inline-block;
+  width: 0.52em;
+  height: 0.95em;
+  margin-left: 0.08em;
+  vertical-align: -0.08em;
+  background: var(--accent);
+  animation: caret-blink 1.1s steps(1) infinite;
+}
+
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+.scope-side,
+.scope-feature {
+  background: var(--scope-bg);
+  color: var(--scope-fg);
+  --bg: var(--scope-bg);
+  --bg-raised: color-mix(in srgb, var(--scope-fg) 7%, var(--scope-bg));
+  --surface: color-mix(in srgb, var(--scope-fg) 7%, transparent);
+  --surface-2: color-mix(in srgb, var(--scope-fg) 14%, transparent);
+  --surface-3: color-mix(in srgb, var(--scope-fg) 20%, transparent);
+  --line: var(--scope-line);
+  --line-strong: color-mix(in srgb, var(--scope-fg) 30%, transparent);
+  --fg: var(--scope-fg);
+  --fg-muted: var(--scope-muted);
+  --fg-subtle: var(--scope-subtle);
+  --accent-text: var(--scope-accent-text);
+  --hover: color-mix(in srgb, var(--scope-fg) 6%, transparent);
+  --selected: color-mix(in srgb, var(--scope-fg) 12%, transparent);
+}
+
+.scope-side {
+  --scope-bg: var(--side-bg);
+  --scope-fg: var(--side-fg);
+  --scope-muted: var(--side-muted);
+  --scope-subtle: var(--side-subtle);
+  --scope-line: var(--side-line);
+  --scope-accent-text: var(--side-accent-text);
+}
+
+.scope-feature {
+  --scope-bg: var(--feat-bg);
+  --scope-fg: var(--feat-fg);
+  --scope-muted: var(--feat-muted);
+  --scope-subtle: var(--feat-subtle);
+  --scope-line: var(--feat-line);
+  --scope-accent-text: var(--feat-accent-text);
+}
+
+.tile-mix > :nth-child(even) .file-tile {
+  --scope-bg: var(--feat-bg);
+  --scope-fg: var(--feat-fg);
+  --scope-muted: var(--feat-muted);
+  --scope-subtle: var(--feat-subtle);
+  --scope-line: var(--feat-line);
+  --scope-accent-text: var(--feat-accent-text);
+  background: var(--scope-bg);
+  color: var(--scope-fg);
+  --fg-muted: var(--scope-muted);
+  --fg-subtle: var(--scope-subtle);
+  border-color: var(--scope-line);
+}

@@ -9,7 +9,7 @@ import { FIXTURE_PAGE } from "./scene-fixtures.ts";
 
 import type { Database } from "../apps/api/src/adapters/postgres/db/client.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
-import type { DocumentStore } from "../apps/api/src/domain/documents/service.ts";
+import type { DocumentStore } from "../apps/api/src/application/documents/service.ts";
 import { createCommentsApp } from "../apps/api/src/routes/comments.ts";
 
 const DESIGN_ID = "11111111-1111-4111-8111-111111111111";

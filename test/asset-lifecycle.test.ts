@@ -16,8 +16,8 @@ import {
   type AssetSweepResult,
   type DropAssetRowFn,
   type ListAssetsFn,
-} from "../apps/api/src/domain/gc.ts";
-import { deleteArtifact } from "../apps/api/src/domain/deletion.ts";
+} from "../apps/api/src/application/gc.ts";
+import { deleteArtifact } from "../apps/api/src/application/deletion.ts";
 import {
   artifactAssets,
   artifactRevisions,
@@ -32,7 +32,7 @@ import {
   ArtifactStore,
   assetStorageKey,
   stagingStorageKey,
-} from "../apps/api/src/domain/storage/artifact-store.ts";
+} from "../apps/api/src/application/storage/artifact-store.ts";
 import { createAssetsApp, type AssetsOptions } from "../apps/api/src/routes/assets.ts";
 
 const ORIGIN = "http://127.0.0.1:5173";

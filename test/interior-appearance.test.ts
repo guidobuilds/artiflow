@@ -15,7 +15,7 @@ import {
   interiorInlineDeclarationsOf,
   interiorStylePatchIsValid,
   type InteriorAppearance,
-} from "../packages/domain/src/interior-appearance.ts";
+} from "../packages/domain/src/bridge/interior-appearance.ts";
 
 const nonce = "nonce-appearance";
 const body = interiorAppearanceBridgeBody({ nonce });

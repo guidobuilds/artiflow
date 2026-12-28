@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const dialog = read("../apps/dashboard/src/ConnectDialog.tsx");
+const dialog = read("../apps/dashboard/src/components/app/ConnectDialog.tsx");
 const mcpPage = read("../apps/web/src/content/docs/docs/use/connect-your-agent.md");
 const opencodePage = read("../apps/web/src/content/docs/docs/developers/opencode-plugin.md");
 const ORIGIN = "https://artifacts.example.com";
