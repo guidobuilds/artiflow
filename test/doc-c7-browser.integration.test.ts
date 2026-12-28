@@ -64,6 +64,37 @@ const ids = {
 
 const CODE_SOURCE = 'const x = "<tag>&";\n// note\nfunction double(n: number) {\n  return n * 2;\n}';
 
+const REPORTED_MERMAID_SOURCE = [
+  "---",
+  "title: Mint (Scaled)",
+  "---",
+  "graph TB",
+  "Client --> DNS & CDN & lb[Load Balancer]",
+  "lb --> web[Web Server]",
+  "subgraph api",
+  "web --> accounts[Accounts API] & read[Read API]",
+  "memoryCache[Memory Cache]",
+  "end",
+  "",
+  "accounts --> queue[Queue] --> tes",
+  "",
+  "",
+  "subgraph storage",
+  "dbPrimary[(SQL Write Primary)] -.- dbReplica[(SQL Read Replicas)]",
+  "objectStore[(Object Store)]",
+  "end",
+  "",
+  "subgraph services",
+  "tes[Transaction Extraction Service] --> category[Category Service] & budget[Budget Service] & notif[Notification Service]",
+  "end",
+  "",
+  "tes --> objectStore",
+  "CDN --> objectStore",
+  "tes --> dbPrimary",
+  "accounts --> dbPrimary & dbReplica",
+  "read --> dbReplica & memoryCache[Memory Cache]",
+].join("\n");
+
 const fixtureState = (): DocState =>
   okState({
     formatVersion: 2,
@@ -482,9 +513,11 @@ test(
         const merError = mermaidBlock.getByRole("alert");
         await merError.waitFor({ state: "visible", timeout: 5_000 });
         const merErrorText = (await merError.textContent()) ?? "";
-        assert.match(merErrorText.toLowerCase(), /diagram has an error/);
-        assert.equal(await mermaidBlock.locator("script").count(), 0, "error fallback escapes untrusted source");
-        assert.ok(merErrorText.includes("graph TD; A -->"));
+        assert.match(merErrorText, /This diagram has an error on line 1, column [0-9]+\./);
+        assert.equal(await mermaidBlock.locator("script").count(), 0, "error fallback has no unsafe markup");
+        assert.equal(merErrorText.includes("graph TD"), false, "error preview does not echo source");
+        assert.equal(merErrorText.includes("A -->"), false, "error preview does not echo offending tokens");
+        assert.equal(await mermaidBlock.locator("pre").count(), 0, "error preview has no source block");
 
         await sourceButton.click();
         await mermaidSource.fill('graph LR; A[<script>alert(1)</script>] --> B[Fin]; click A "javascript:alert(1)"');
@@ -495,6 +528,163 @@ test(
         assert.equal(await mermaidBlock.locator("[href]").count(), 0);
         assert.ok((await escapedSvg.innerHTML()).includes("&lt;script&gt;"));
         assert.ok((await escapedSvg.innerHTML()).includes("javascript:") === false);
+
+        await sourceButton.click();
+        await mermaidSource.fill(REPORTED_MERMAID_SOURCE);
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.mermaid);
+          assert.ok(block !== undefined && block.type === "mermaidBlock");
+          assert.equal(block.attrs.source, REPORTED_MERMAID_SOURCE);
+        });
+        await diagramButton.click();
+        const reportedSvg = mermaidBlock.locator("svg[role='img']");
+        await reportedSvg.waitFor({ state: "visible", timeout: 5_000 });
+        const reportedText = ((await reportedSvg.textContent()) ?? "").replace(/\s+/g, "");
+        for (const expectedText of [
+          "Mint (Scaled)",
+          "api",
+          "storage",
+          "services",
+          "DNS",
+          "CDN",
+          "Load Balancer",
+          "Accounts API",
+          "Read API",
+          "Memory Cache",
+          "Queue",
+          "Transaction Extraction Service",
+          "Category Service",
+          "Budget Service",
+          "Notification Service",
+          "SQL Write Primary",
+          "SQL Read Replicas",
+          "Object Store",
+        ]) {
+          assert.ok(
+            reportedText.includes(expectedText.replace(/\s+/g, "")),
+            `rendered diagram contains ${expectedText}`,
+          );
+        }
+        assert.equal(await reportedSvg.locator(".doc-mermaid-group").count(), 3);
+        assert.equal(await reportedSvg.locator(".doc-mermaid-node").count(), 16);
+        assert.equal(await reportedSvg.locator(".doc-mermaid-edge").count(), 19);
+        assert.equal(await reportedSvg.locator(".doc-mermaid-edge[data-from='Client']").count(), 3);
+        assert.equal(await reportedSvg.locator(".doc-mermaid-edge[data-from='accounts']").count(), 3);
+        assert.equal(await reportedSvg.locator(".doc-mermaid-edge[data-from='queue'][data-to='tes']").count(), 1);
+        assert.equal(await reportedSvg.locator(".doc-mermaid-edge[data-from='tes'][data-to='objectStore']").count(), 1);
+        const sqlLink = reportedSvg.locator(
+          ".doc-mermaid-edge[data-from='dbPrimary'][data-to='dbReplica'][data-directed='false'][data-dashed='true']",
+        );
+        assert.equal(await sqlLink.count(), 1, "dotted undirected SQL link is rendered");
+        assert.equal(await sqlLink.locator("polygon").count(), 0);
+        const cylinder = reportedSvg.locator(".doc-mermaid-node[data-node-id='dbPrimary']");
+        assert.equal(await cylinder.getAttribute("data-shape"), "cylinder");
+        assert.equal(await cylinder.locator("path").count(), 1);
+        assert.equal(await cylinder.locator("ellipse").count(), 1);
+
+        const svgBox = await reportedSvg.boundingBox();
+        assert.ok(svgBox !== null, "reported svg has a box");
+        const titleBox = await reportedSvg.locator(".doc-mermaid-title").boundingBox();
+        assert.ok(titleBox !== null, "title has a visible box");
+        assert.ok(titleBox.x >= svgBox.x - 1 && titleBox.y >= svgBox.y - 1, "title is not clipped at top-left");
+        assert.ok(
+          titleBox.x + titleBox.width <= svgBox.x + svgBox.width + 1 &&
+            titleBox.y + titleBox.height <= svgBox.y + svgBox.height + 1,
+          "title is not clipped at bottom-right",
+        );
+        const groupMembers: Record<string, string[]> = {
+          api: ["web", "accounts", "read", "memoryCache"],
+          storage: ["dbPrimary", "dbReplica", "objectStore"],
+          services: ["tes", "category", "budget", "notif"],
+        };
+        for (const [groupId, members] of Object.entries(groupMembers)) {
+          const group = reportedSvg.locator(`.doc-mermaid-group[data-group-id='${groupId}']`);
+          assert.equal(await group.count(), 1);
+          assert.equal(await group.getAttribute("data-group-label"), groupId);
+          const groupBox = await group.locator("rect").boundingBox();
+          const labelBox = await group.locator("text").boundingBox();
+          assert.ok(groupBox !== null && labelBox !== null, `${groupId} boundary and label are visible`);
+          assert.ok(
+            groupBox.x >= svgBox.x - 1 &&
+              groupBox.y >= svgBox.y - 1 &&
+              groupBox.x + groupBox.width <= svgBox.x + svgBox.width + 1 &&
+              groupBox.y + groupBox.height <= svgBox.y + svgBox.height + 1,
+            `${groupId} boundary is not clipped`,
+          );
+          assert.ok(
+            labelBox.x >= groupBox.x - 1 &&
+              labelBox.y >= groupBox.y - 1 &&
+              labelBox.x + labelBox.width <= groupBox.x + groupBox.width + 1 &&
+              labelBox.y + labelBox.height <= groupBox.y + groupBox.height + 1,
+            `${groupId} label stays inside its boundary`,
+          );
+          for (const member of members) {
+            const nodeBox = await reportedSvg.locator(`.doc-mermaid-node[data-node-id='${member}']`).boundingBox();
+            assert.ok(nodeBox !== null, `${member} is visible`);
+            assert.ok(
+              nodeBox.x >= groupBox.x - 1 &&
+                nodeBox.y >= groupBox.y - 1 &&
+                nodeBox.x + nodeBox.width <= groupBox.x + groupBox.width + 1 &&
+                nodeBox.y + nodeBox.height <= groupBox.y + groupBox.height + 1,
+              `${member} stays inside ${groupId}`,
+            );
+            assert.ok(
+              nodeBox.x >= svgBox.x - 1 &&
+                nodeBox.y >= svgBox.y - 1 &&
+                nodeBox.x + nodeBox.width <= svgBox.x + svgBox.width + 1 &&
+                nodeBox.y + nodeBox.height <= svgBox.y + svgBox.height + 1,
+              `${member} is not clipped`,
+            );
+          }
+        }
+        await waitSaved(page);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await page.waitForFunction(
+          () =>
+            document.querySelector('[data-testid="doc-connection"]')?.textContent === "Connected" &&
+            document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
+          null,
+          { timeout: 20_000 },
+        );
+        const reloadedReported = page.locator(`[data-node-id="${ids.mermaid}"]`);
+        const reloadedReportedSvg = reloadedReported.locator("svg[role='img']");
+        await reloadedReportedSvg.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok(
+          (await reloadedReportedSvg.textContent())?.includes("Mint (Scaled)"),
+          "reported diagram survives reload",
+        );
+        assert.equal(await reloadedReportedSvg.locator(".doc-mermaid-group").count(), 3);
+        assert.equal(await reloadedReportedSvg.locator(".doc-mermaid-node").count(), 16);
+        assert.equal(await reloadedReportedSvg.locator(".doc-mermaid-edge").count(), 19);
+        await reloadedReported.getByRole("button", { name: "Mermaid source view" }).click();
+        const reloadedSource = reloadedReported.getByLabel("Mermaid source");
+        await reloadedSource.waitFor({ state: "visible", timeout: 5_000 });
+        await reloadedSource.fill("graph TB\nClient -->");
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.mermaid);
+          assert.ok(block !== undefined && block.type === "mermaidBlock");
+          assert.equal(block.attrs.source, "graph TB\nClient -->");
+        });
+        await reloadedReported.getByRole("button", { name: "Mermaid diagram view" }).click();
+        const reloadedError = reloadedReported.getByRole("alert");
+        await reloadedError.waitFor({ state: "visible", timeout: 5_000 });
+        const reloadedErrorText = (await reloadedError.textContent()) ?? "";
+        assert.match(reloadedErrorText, /This diagram has an error on line 2, column [0-9]+\./);
+        assert.equal(reloadedErrorText.includes("Client"), false, "line error never echoes source");
+        assert.equal(await reloadedReported.locator("pre").count(), 0, "error preview never shows a source block");
+        await reloadedReported.getByRole("button", { name: "Mermaid source view" }).click();
+        await reloadedSource.fill(REPORTED_MERMAID_SOURCE);
+        await waitDraft(database, artifactId, (state) => {
+          const block = blockOf(state, ids.mermaid);
+          assert.ok(block !== undefined && block.type === "mermaidBlock");
+          assert.equal(block.attrs.source, REPORTED_MERMAID_SOURCE);
+        });
+        await reloadedReported.getByRole("button", { name: "Mermaid diagram view" }).click();
+        const fixedSvg = reloadedReported.locator("svg[role='img']");
+        await fixedSvg.waitFor({ state: "visible", timeout: 5_000 });
+        assert.ok((await fixedSvg.textContent())?.includes("Mint (Scaled)"), "fixing source restores the diagram");
+        assert.equal(await fixedSvg.locator(".doc-mermaid-group").count(), 3);
 
         const mathBlock = page.locator(`[data-node-id="${ids.math}"]`);
         await mathBlock.waitFor({ state: "visible", timeout: 10_000 });
@@ -569,7 +759,7 @@ test(
         const current = await draftState(database, artifactId);
         const mermaidBlockNow = blockOf(current.state, ids.mermaid);
         assert.ok(mermaidBlockNow !== undefined && mermaidBlockNow.type === "mermaidBlock");
-        assert.ok(mermaidBlockNow.attrs.source.includes("<script>"));
+        assert.ok(mermaidBlockNow.attrs.source.includes("Mint (Scaled)"));
 
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });

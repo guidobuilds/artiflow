@@ -25,6 +25,24 @@ SHA-256, dividers and inserted indexes. Inline nodes are text with marks (`bold`
 `ABS`; Mermaid supports flowchart and sequence diagrams; math accepts the bounded LaTeX subset the
 renderer supports. Limits live in `DOC_V2_LIMITS` .
 
+## Mermaid subset
+
+Mermaid blocks render static, escaped SVG for flowcharts and sequence diagrams. A flowchart starts
+with `graph` or `flowchart` and an optional direction (`TD`, `TB`, `LR`, `RL`, `BT`). It supports
+node labels and shapes (`[...]`, `(...)`, `{...}`, `([...])`, `[[...]]`, `((...))`, `[(...)]` as a
+cylinder), `&` node lists, chained arrows, edge labels and directed, undirected, dotted and thick
+links (`-->`, `---`, `-.->`, `-.-`, `==>`, `===`). `subgraph` boundaries may be nested and labelled,
+with their nodes laid out inside and cross-boundary links drawn between them; `end` closes a group.
+Sequence diagrams support participants, actors, messages and notes, with the documented block depth.
+
+A leading YAML frontmatter block is read as bounded plain data, never executed or evaluated: a
+`title` string such as `Mint (Scaled)` becomes the visible diagram title, while YAML tags, anchors,
+directives and malformed lines are refused. Labels, titles and group names are escaped, and scripts,
+external links and click directives never reach the SVG. Parse failures keep the original source
+line and column; the preview error shows only a clear message with that position and never echoes the
+source, offending tokens or a source block. Edit mode keeps the original text so the author can fix
+it and return to preview.
+
 ## Limits
 
 | Limit                  | Value                                                                |

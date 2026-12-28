@@ -300,10 +300,13 @@ const renderBlockInto = (
   const messageNode = container.querySelector(".doc-specialized-error-message");
   if (messageNode === null) return;
   if (kind === "mermaidBlock") {
-    messageNode.textContent =
+    const position =
       rendered.error.line === undefined
-        ? "This diagram has an error."
-        : `This diagram has an error on line ${rendered.error.line}.`;
+        ? ""
+        : rendered.error.column === undefined
+          ? ` on line ${rendered.error.line}`
+          : ` on line ${rendered.error.line}, column ${rendered.error.column}`;
+    messageNode.textContent = `This diagram has an error${position}.`;
     return;
   }
   messageNode.textContent = formulaIncomplete(rendered.error.reason, source)

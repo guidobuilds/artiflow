@@ -61,6 +61,17 @@ type FlowNode = {
   height: number;
   x: number;
   y: number;
+  groupId: string | null;
+};
+
+type FlowGroup = {
+  id: string;
+  label: string;
+  parentId: string | null;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
 };
 
 type FlowEdge = {
@@ -74,9 +85,11 @@ type FlowEdge = {
 
 type FlowchartModel = {
   kind: "flowchart";
+  title: string | null;
   direction: "TD" | "TB" | "LR" | "RL" | "BT";
   nodes: FlowNode[];
   edges: FlowEdge[];
+  groups: FlowGroup[];
 };
 
 type SequenceParticipant = { id: string; label: string; x: number; width: number };
@@ -94,6 +107,7 @@ type SequenceNote = { over: string[]; side: "over" | "left" | "right"; text: str
 
 type SequenceModel = {
   kind: "sequence";
+  title: string | null;
   participants: SequenceParticipant[];
   messages: SequenceMessage[];
   notes: SequenceNote[];
@@ -147,16 +161,12 @@ const fail = (
   });
 };
 
-const splitStatements = (source: string): Statement[] => {
+const splitStatements = (source: string, startOffset = 0): Statement[] => {
   const statements: Statement[] = [];
-  let line = 1;
-  let lineStart = 0;
-  let index = 0;
+  let index = startOffset;
   while (index < source.length) {
     const char = source[index] as string;
     if (char === "\n") {
-      line += 1;
-      lineStart = index + 1;
       index += 1;
       continue;
     }
@@ -206,8 +216,6 @@ const splitStatements = (source: string): Statement[] => {
       const leading = source.slice(start, index).length - source.slice(start, index).trimStart().length;
       const statementStart = start + leading;
       const position = positionOf(source, statementStart);
-      void line;
-      void lineStart;
       statements.push({
         text: source.slice(statementStart, index).trimEnd(),
         offset: statementStart,
@@ -239,7 +247,55 @@ const validateLabel = (source: string, label: string, limits: Limits, offset: nu
   return label;
 };
 
-type ChainParseResult = { nodeId: string; node: FlowNode; nextIndex: number; explicitLabel: boolean };
+type Frontmatter = { title: string | null; bodyOffset: number };
+
+const parseFrontmatter = (source: string, limits: Limits): Frontmatter => {
+  const firstLineEnd = source.indexOf("\n");
+  const firstLine = (firstLineEnd === -1 ? source : source.slice(0, firstLineEnd)).replace(/\r$/, "");
+  if (firstLine.trim() !== "---") return { title: null, bodyOffset: 0 };
+  if (firstLineEnd === -1) {
+    fail(source, "syntax_error", "Unterminated frontmatter.", source.length);
+  }
+  let index = firstLineEnd + 1;
+  let title: string | null = null;
+  let closed = false;
+  while (index <= source.length) {
+    if (index >= source.length) break;
+    const nextEnd = source.indexOf("\n", index);
+    const rawLine = (nextEnd === -1 ? source.slice(index) : source.slice(index, nextEnd)).replace(/\r$/, "");
+    const lineOffset = index;
+    index = nextEnd === -1 ? source.length : nextEnd + 1;
+    const trimmed = rawLine.trim();
+    if (trimmed === "---") {
+      closed = true;
+      break;
+    }
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const leading = rawLine.length - rawLine.trimStart().length;
+    const match = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/.exec(trimmed);
+    if (match === null) {
+      return fail(source, "syntax_error", "Malformed frontmatter line.", lineOffset + leading);
+    }
+    const key = match[1] ?? "";
+    const value = (match[2] ?? "").trim();
+    if (/^(?:[!%&*]|[|>])/.test(value) || /(?:^|\s)[!&*]\w/.test(value)) {
+      fail(source, "syntax_error", "Frontmatter must contain bounded plain data.", lineOffset + leading);
+    }
+    if (key === "title") {
+      title = validateLabel(source, cleanLabel(value), limits, lineOffset + leading);
+    }
+  }
+  if (!closed) fail(source, "syntax_error", "Unterminated frontmatter.", source.length);
+  return { title, bodyOffset: index };
+};
+
+type ChainParseResult = {
+  nodeId: string;
+  node: FlowNode;
+  nextIndex: number;
+  explicitLabel: boolean;
+  offset: number;
+};
 
 const parseNodeExpression = (
   source: string,
@@ -247,6 +303,7 @@ const parseNodeExpression = (
   cursor: number,
   nodes: Map<string, FlowNode>,
   limits: Limits,
+  currentGroupId: string | null = null,
 ): ChainParseResult => {
   const text = statement.text;
   const skip = (from: number): number => {
@@ -274,7 +331,7 @@ const parseNodeExpression = (
     { open: "((", close: "))", shape: "circle", double: true },
     { open: "([", close: "])", shape: "stadium" },
     { open: "[[", close: "]]", shape: "subroutine" },
-    { open: "[(", close: ")]", shape: "stadium" },
+    { open: "[(", close: ")]", shape: "cylinder" },
     { open: "{{", close: "}}", shape: "hexagon" },
     { open: "[", close: "]", shape: "rect" },
     { open: "(", close: ")", shape: "round" },
@@ -314,15 +371,58 @@ const parseNodeExpression = (
       height: 0,
       x: 0,
       y: 0,
+      groupId: currentGroupId,
     };
     nodes.set(id, node);
-    return { nodeId: id, node, nextIndex: index, explicitLabel: label !== null };
+    return {
+      nodeId: id,
+      node,
+      nextIndex: index,
+      explicitLabel: label !== null,
+      offset: statement.offset + idStart,
+    };
   }
   if (label !== null) {
     existing.label = validateLabel(source, label, limits, statement.offset + idStart);
     existing.shape = shape;
   }
-  return { nodeId: id, node: existing, nextIndex: index, explicitLabel: label !== null };
+  if (currentGroupId !== null && existing.groupId === null) existing.groupId = currentGroupId;
+  return {
+    nodeId: id,
+    node: existing,
+    nextIndex: index,
+    explicitLabel: label !== null,
+    offset: statement.offset + idStart,
+  };
+};
+
+type GroupParseResult = { nodeIds: string[]; nextIndex: number; offset: number };
+
+const parseNodeGroup = (
+  source: string,
+  statement: Statement,
+  cursor: number,
+  nodes: Map<string, FlowNode>,
+  limits: Limits,
+  currentGroupId: string | null,
+): GroupParseResult => {
+  const text = statement.text;
+  const nodeIds: string[] = [];
+  let offset = statement.offset + cursor;
+  let index = cursor;
+  while (true) {
+    const parsed = parseNodeExpression(source, statement, index, nodes, limits, currentGroupId);
+    if (nodeIds.length === 0) offset = parsed.offset;
+    nodeIds.push(parsed.nodeId);
+    index = parsed.nextIndex;
+    let probe = index;
+    while (probe < text.length && /\s/.test(text[probe] as string)) probe += 1;
+    if (text[probe] === "&") {
+      index = probe + 1;
+      continue;
+    }
+    return { nodeIds, nextIndex: index, offset };
+  }
 };
 
 type Arrow = { label: string | null; dashed: boolean; thick: boolean; directed: boolean; nextIndex: number };
@@ -338,17 +438,27 @@ const parseArrow = (source: string, statement: Statement, cursor: number, limits
   let directed = true;
   let label: string | null = null;
   const dottedArrow = /^-\.+->/.exec(text.slice(index));
+  const dottedPlain = /^-\.+-/.exec(text.slice(index));
   const dashArrow = /^-{2,}>/.exec(text.slice(index));
   const dashPlain = /^-{3,}/.exec(text.slice(index));
   const thickArrow = /^={2,}>/.exec(text.slice(index));
+  const thickPlain = /^={3,}/.exec(text.slice(index));
   if (text.startsWith("<-->", index)) {
     index += 4;
   } else if (dottedArrow !== null) {
     dashed = true;
     index += dottedArrow[0].length;
+  } else if (dottedPlain !== null) {
+    dashed = true;
+    directed = false;
+    index += dottedPlain[0].length;
   } else if (thickArrow !== null) {
     thick = true;
     index += thickArrow[0].length;
+  } else if (thickPlain !== null) {
+    thick = true;
+    directed = false;
+    index += thickPlain[0].length;
   } else if (dashArrow !== null) {
     index += dashArrow[0].length;
   } else if (dashPlain !== null) {
@@ -402,16 +512,41 @@ const parseFlowchart = (
   statements: Statement[],
   direction: "TD" | "TB" | "LR" | "RL" | "BT",
   limits: Limits,
+  title: string | null,
 ): FlowchartModel => {
   const nodes = new Map<string, FlowNode>();
   const edges: FlowEdge[] = [];
-  let depth = 0;
+  const groups: FlowGroup[] = [];
+  const groupStack: string[] = [];
+  let groupSequence = 0;
   for (const statement of statements.slice(1)) {
     const text = statement.text.trim();
     if (text === "") continue;
-    if (text.startsWith("subgraph")) {
-      depth += 1;
-      if (depth > limits.maxDepth) {
+    const subgraph = /^subgraph(?:\s+(.+))?$/.exec(text);
+    if (subgraph !== null) {
+      const rest = (subgraph[1] ?? "").trim();
+      if (rest === "") fail(source, "syntax_error", "Expected a subgraph name.", statement.offset);
+      const bracketed = /^([A-Za-z0-9_.:-]+)\s*\[(.*)\]$/.exec(rest);
+      const baseId = bracketed === null ? cleanLabel(rest) : (bracketed[1] as string);
+      const label = bracketed === null ? cleanLabel(rest) : cleanLabel(bracketed[2] as string);
+      if (baseId === "") fail(source, "syntax_error", "Expected a subgraph name.", statement.offset);
+      let id = baseId;
+      while (groups.some((group) => group.id === id)) {
+        groupSequence += 1;
+        id = `${baseId}#${groupSequence}`;
+      }
+      const validated = validateLabel(source, label === "" ? baseId : label, limits, statement.offset);
+      groups.push({
+        id,
+        label: validated,
+        parentId: groupStack.at(-1) ?? null,
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+      });
+      groupStack.push(id);
+      if (groupStack.length > limits.maxDepth) {
         fail(
           source,
           "too_deep",
@@ -423,8 +558,8 @@ const parseFlowchart = (
       continue;
     }
     if (text === "end") {
-      if (depth === 0) fail(source, "syntax_error", "Unexpected end of subgraph.", statement.offset);
-      depth -= 1;
+      if (groupStack.length === 0) fail(source, "syntax_error", "Unexpected end of subgraph.", statement.offset);
+      groupStack.pop();
       continue;
     }
     if (text.startsWith("direction ")) continue;
@@ -437,9 +572,10 @@ const parseFlowchart = (
     ) {
       continue;
     }
+    const currentGroupId = groupStack.at(-1) ?? null;
     let cursor = 0;
-    let first = parseNodeExpression(source, statement, cursor, nodes, limits);
-    cursor = first.nextIndex;
+    let left = parseNodeGroup(source, statement, cursor, nodes, limits, currentGroupId);
+    cursor = left.nextIndex;
     while (true) {
       let probe = cursor;
       while (probe < statement.text.length && /\s/.test(statement.text[probe] as string)) probe += 1;
@@ -449,46 +585,47 @@ const parseFlowchart = (
         return fail(
           source,
           "syntax_error",
-          `Unexpected token ${JSON.stringify(statement.text[probe])} after node ${first.nodeId}.`,
+          `Unexpected token ${JSON.stringify(statement.text[probe])} after node ${left.nodeIds.at(-1) ?? ""}.`,
           statement.offset + probe,
         );
       }
       cursor = arrow.nextIndex;
-      const targetProbe = (() => {
-        let index = cursor;
-        while (index < statement.text.length && /\s/.test(statement.text[index] as string)) index += 1;
-        return index;
-      })();
+      let targetProbe = cursor;
+      while (targetProbe < statement.text.length && /\s/.test(statement.text[targetProbe] as string)) targetProbe += 1;
       if (targetProbe >= statement.text.length) {
         fail(source, "syntax_error", "Expected a node after the edge arrow.", statement.offset + cursor);
       }
-      const target = parseNodeExpression(source, statement, cursor, nodes, limits);
-      if (edges.length + 1 > limits.maxEdges) {
-        fail(
-          source,
-          "too_many_edges",
-          `Diagram exceeds ${limits.maxEdges} edges.`,
-          statement.offset + cursor,
-          limits.maxEdges,
-        );
+      const target = parseNodeGroup(source, statement, cursor, nodes, limits, currentGroupId);
+      const additions = left.nodeIds.length * target.nodeIds.length;
+      if (edges.length + additions > limits.maxEdges) {
+        fail(source, "too_many_edges", `Diagram exceeds ${limits.maxEdges} edges.`, target.offset, limits.maxEdges);
       }
-      edges.push({
-        from: first.nodeId,
-        to: target.nodeId,
-        label: arrow.label,
-        dashed: arrow.dashed,
-        thick: arrow.thick,
-        directed: arrow.directed,
-      });
-      first = target;
+      for (const from of left.nodeIds) {
+        for (const to of target.nodeIds) {
+          edges.push({
+            from,
+            to,
+            label: arrow.label,
+            dashed: arrow.dashed,
+            thick: arrow.thick,
+            directed: arrow.directed,
+          });
+        }
+      }
+      left = target;
       cursor = target.nextIndex;
     }
   }
-  if (depth !== 0) fail(source, "syntax_error", "A subgraph is not closed with end.", source.length);
-  return { kind: "flowchart", direction, nodes: [...nodes.values()], edges };
+  if (groupStack.length !== 0) fail(source, "syntax_error", "A subgraph is not closed with end.", source.length);
+  return { kind: "flowchart", title, direction, nodes: [...nodes.values()], edges, groups };
 };
 
-const parseSequence = (source: string, statements: Statement[], limits: Limits): SequenceModel => {
+const parseSequence = (
+  source: string,
+  statements: Statement[],
+  limits: Limits,
+  title: string | null,
+): SequenceModel => {
   const participants = new Map<string, SequenceParticipant>();
   const messages: SequenceMessage[] = [];
   const notes: SequenceNote[] = [];
@@ -585,7 +722,7 @@ const parseSequence = (source: string, statements: Statement[], limits: Limits):
     fail(source, "syntax_error", `Unsupported sequence statement: ${text.slice(0, 40)}`, statement.offset);
   }
   if (depth !== 0) fail(source, "syntax_error", "A sequence block is not closed with end.", source.length);
-  return { kind: "sequence", participants: [...participants.values()], messages, notes };
+  return { kind: "sequence", title, participants: [...participants.values()], messages, notes };
 };
 
 const parseDiagram = (source: string, limits: Limits): DiagramModel => {
@@ -594,19 +731,29 @@ const parseDiagram = (source: string, limits: Limits): DiagramModel => {
     fail(source, "too_long", `Diagram exceeds ${limits.maxBytes} bytes.`, limits.maxBytes, limits.maxBytes);
   }
   if (source.trim().length === 0) fail(source, "invalid_source", "Diagram source is empty.", 0);
-  const statements = splitStatements(source);
-  if (statements.length === 0) fail(source, "invalid_source", "Diagram source is empty.", 0);
+  const frontmatter = parseFrontmatter(source, limits);
+  const statements = splitStatements(source, frontmatter.bodyOffset);
+  if (statements.length === 0) {
+    fail(
+      source,
+      "invalid_source",
+      "Diagram source is empty.",
+      Math.max(0, Math.min(frontmatter.bodyOffset, source.length)),
+    );
+  }
   const first = statements[0] as Statement;
   const header = /^(graph|flowchart)(?:\s+(TD|TB|LR|RL|BT))?$/.exec(first.text.trim());
   if (header !== null) {
     const direction = (header[2] as "TD" | "TB" | "LR" | "RL" | "BT" | undefined) ?? "TD";
-    const model = parseFlowchart(source, statements, direction, limits);
+    const model = parseFlowchart(source, statements, direction, limits, frontmatter.title);
     if (model.edges.length > limits.maxEdges) {
       fail(source, "too_many_edges", `Diagram exceeds ${limits.maxEdges} edges.`, first.offset, limits.maxEdges);
     }
     return model;
   }
-  if (first.text.trim() === "sequenceDiagram") return parseSequence(source, statements, limits);
+  if (first.text.trim() === "sequenceDiagram") {
+    return parseSequence(source, statements, limits, frontmatter.title);
+  }
   const word = /^[A-Za-z][A-Za-z0-9-]*/.exec(first.text.trim())?.[0] ?? "";
   const knownUnsupported = new Set([
     "classDiagram",
@@ -682,98 +829,258 @@ const sizeFlowNode = (node: FlowNode): void => {
     height = diameter;
   } else if (node.shape === "hexagon") {
     width = Math.max(width + 28, 110);
+  } else if (node.shape === "cylinder") {
+    width = Math.max(104, Math.min(300, width + 10));
+    height = Math.max(56, height + 16);
   }
   node.width = width;
   node.height = height;
 };
 
+const FLOW_PADDING = 24;
+const FLOW_TITLE_BAND = 40;
+const GROUP_TITLE_BAND = 30;
+const GROUP_PAD_X = 16;
+const GROUP_PAD_BOTTOM = 16;
+const LAYER_GAP_MAIN = 64;
+const LAYER_GAP_CROSS = 32;
+const LABEL_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+
+type FlowItem = { kind: "node" | "group"; id: string; key: string };
+type SizedItem = { key: string; width: number; height: number };
+type ArrangedItems = { width: number; height: number; positions: Array<{ key: string; x: number; y: number }> };
+
 const layoutFlowchart = (model: FlowchartModel): { width: number; height: number } => {
-  for (const node of model.nodes) sizeFlowNode(node);
-  const adjacency = new Map<string, string[]>();
-  const indegree = new Map<string, number>();
-  for (const node of model.nodes) {
-    adjacency.set(node.id, []);
-    indegree.set(node.id, 0);
-  }
-  for (const edge of model.edges) {
-    if (edge.from === edge.to) continue;
-    const targets = adjacency.get(edge.from);
-    if (targets === undefined) continue;
-    if (targets.includes(edge.to)) continue;
-    targets.push(edge.to);
-    indegree.set(edge.to, (indegree.get(edge.to) ?? 0) + 1);
-  }
-  const queue = model.nodes.filter((node) => (indegree.get(node.id) ?? 0) === 0).map((node) => node.id);
-  const topo: string[] = [];
-  while (queue.length > 0) {
-    const current = queue.shift() as string;
-    topo.push(current);
-    for (const next of adjacency.get(current) ?? []) {
-      indegree.set(next, (indegree.get(next) ?? 0) - 1);
-      if ((indegree.get(next) ?? 0) === 0) queue.push(next);
-    }
-  }
-  for (const node of model.nodes) {
-    if (!topo.includes(node.id)) topo.push(node.id);
-  }
-  const topoPosition = new Map(topo.map((id, index) => [id, index]));
-  const layers = new Map<string, number>(model.nodes.map((node) => [node.id, 0]));
-  for (const id of topo) {
-    const baseLayer = layers.get(id) ?? 0;
-    for (const next of adjacency.get(id) ?? []) {
-      if ((topoPosition.get(next) ?? -1) <= (topoPosition.get(id) ?? -1)) continue;
-      layers.set(next, Math.max(layers.get(next) ?? 0, baseLayer + 1));
-    }
-  }
-  const maxLayer = Math.max(0, ...layers.values());
-  const layerGroups: FlowNode[][] = Array.from({ length: maxLayer + 1 }, () => []);
-  for (const node of model.nodes) layerGroups[layers.get(node.id) ?? 0]?.push(node);
+  const nodeById = new Map(model.nodes.map((node) => [node.id, node]));
+  const groupById = new Map(model.groups.map((group) => [group.id, group]));
+  const sizes = new Map<string, { width: number; height: number }>();
   const horizontal = model.direction === "LR" || model.direction === "RL";
-  const gapMain = 64;
-  const gapCross = 32;
-  const padding = 24;
-  if (!horizontal) {
-    const rowWidths = layerGroups.map((group) =>
-      group.reduce((total, node, index) => total + node.width + (index > 0 ? gapCross : 0), 0),
-    );
-    const widestRow = Math.max(0, ...rowWidths);
-    let y = padding;
-    layerGroups.forEach((group, layerIndex) => {
-      const rowWidth = rowWidths[layerIndex] ?? 0;
-      let x = padding + (widestRow - rowWidth) / 2;
-      const layerHeight = Math.max(0, ...group.map((node) => node.height));
-      for (const node of group) {
-        node.x = x;
-        node.y = y + (layerHeight - node.height) / 2;
-        x += node.width + gapCross;
-      }
-      y += layerHeight + gapMain;
-    });
-    return {
-      width: widestRow + padding * 2,
-      height: Math.max(padding * 2 + 42, y - gapMain + padding),
-    };
-  }
-  const columnHeights = layerGroups.map((group) =>
-    group.reduce((total, node, index) => total + node.height + (index > 0 ? gapCross : 0), 0),
-  );
-  const tallestColumn = Math.max(0, ...columnHeights);
-  let x = padding;
-  layerGroups.forEach((group, layerIndex) => {
-    const columnHeight = columnHeights[layerIndex] ?? 0;
-    let y = padding + (tallestColumn - columnHeight) / 2;
-    const layerWidth = Math.max(0, ...group.map((node) => node.width));
-    for (const node of group) {
-      node.x = x + (layerWidth - node.width) / 2;
-      node.y = y;
-      y += node.height + gapCross;
+  const reversed = model.direction === "RL" || model.direction === "BT";
+
+  const childrenFor = (containerId: string | null): FlowItem[] => {
+    const items: FlowItem[] = [];
+    for (const node of model.nodes) {
+      if (node.groupId === containerId) items.push({ kind: "node", id: node.id, key: `n:${node.id}` });
     }
-    x += layerWidth + gapMain;
-  });
-  return {
-    width: Math.max(padding * 2 + 84, x - gapMain + padding),
-    height: tallestColumn + padding * 2,
+    for (const group of model.groups) {
+      if (group.parentId === containerId) items.push({ kind: "group", id: group.id, key: `g:${group.id}` });
+    }
+    return items;
   };
+
+  const nearestItemKey = (nodeId: string, containerId: string | null): string | null => {
+    const node = nodeById.get(nodeId);
+    if (node === undefined) return null;
+    let current = node.groupId;
+    if (containerId === null) {
+      if (current === null) return `n:${nodeId}`;
+      let guard = 0;
+      while (current !== null && guard <= model.groups.length + 1) {
+        const group = groupById.get(current);
+        if (group === undefined) return null;
+        if (group.parentId === null) return `g:${current}`;
+        current = group.parentId;
+        guard += 1;
+      }
+      return null;
+    }
+    if (current === containerId) return `n:${nodeId}`;
+    if (current === null) return null;
+    let guard = 0;
+    while (current !== null && guard <= model.groups.length + 1) {
+      const group = groupById.get(current);
+      if (group === undefined) return null;
+      if (group.parentId === containerId) return `g:${current}`;
+      if (group.parentId === null) return null;
+      current = group.parentId;
+      guard += 1;
+    }
+    return null;
+  };
+
+  const itemEdges = (items: FlowItem[], containerId: string | null): Array<{ from: string; to: string }> => {
+    const keys = new Set(items.map((item) => item.key));
+    const pairs: Array<{ from: string; to: string }> = [];
+    for (const edge of model.edges) {
+      const from = nearestItemKey(edge.from, containerId);
+      const to = nearestItemKey(edge.to, containerId);
+      if (from === null || to === null || from === to) continue;
+      if (!keys.has(from) || !keys.has(to)) continue;
+      pairs.push({ from, to });
+    }
+    return pairs;
+  };
+
+  const layersFor = (items: FlowItem[], pairs: Array<{ from: string; to: string }>): Map<string, number> => {
+    const keys = items.map((item) => item.key);
+    const adjacency = new Map<string, string[]>(keys.map((key) => [key, []]));
+    const indegree = new Map<string, number>(keys.map((key) => [key, 0]));
+    for (const pair of pairs) {
+      const targets = adjacency.get(pair.from);
+      if (targets === undefined || targets.includes(pair.to)) continue;
+      targets.push(pair.to);
+      indegree.set(pair.to, (indegree.get(pair.to) ?? 0) + 1);
+    }
+    const queue = keys.filter((key) => (indegree.get(key) ?? 0) === 0);
+    const topo: string[] = [];
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      topo.push(current);
+      for (const next of adjacency.get(current) ?? []) {
+        indegree.set(next, (indegree.get(next) ?? 0) - 1);
+        if ((indegree.get(next) ?? 0) === 0) queue.push(next);
+      }
+    }
+    const inTopo = new Set(topo);
+    for (const key of keys) {
+      if (!inTopo.has(key)) topo.push(key);
+    }
+    const position = new Map(topo.map((key, index) => [key, index]));
+    const layers = new Map<string, number>(keys.map((key) => [key, 0]));
+    for (const key of topo) {
+      const base = layers.get(key) ?? 0;
+      for (const next of adjacency.get(key) ?? []) {
+        if ((position.get(next) ?? -1) <= (position.get(key) ?? -1)) continue;
+        layers.set(next, Math.max(layers.get(next) ?? 0, base + 1));
+      }
+    }
+    return layers;
+  };
+
+  const arrange = (items: SizedItem[], layers: Map<string, number>): ArrangedItems => {
+    if (items.length === 0) return { width: 0, height: 0, positions: [] };
+    const rawMax = Math.max(0, ...items.map((item) => layers.get(item.key) ?? 0));
+    const maxLayer = rawMax;
+    const layerGroups: SizedItem[][] = Array.from({ length: maxLayer + 1 }, () => []);
+    for (const item of items) {
+      const layer = layers.get(item.key) ?? 0;
+      const displayLayer = reversed ? maxLayer - layer : layer;
+      layerGroups[displayLayer]?.push(item);
+    }
+    const positions: Array<{ key: string; x: number; y: number }> = [];
+    if (!horizontal) {
+      const rowWidths = layerGroups.map((group) =>
+        group.reduce((total, item, index) => total + item.width + (index > 0 ? LAYER_GAP_CROSS : 0), 0),
+      );
+      const widest = Math.max(0, ...rowWidths);
+      let y = 0;
+      layerGroups.forEach((group, layerIndex) => {
+        const rowWidth = rowWidths[layerIndex] ?? 0;
+        const rowHeight = Math.max(0, ...group.map((item) => item.height));
+        let x = (widest - rowWidth) / 2;
+        for (const item of group) {
+          positions.push({ key: item.key, x, y: y + (rowHeight - item.height) / 2 });
+          x += item.width + LAYER_GAP_CROSS;
+        }
+        y += rowHeight + (layerIndex < layerGroups.length - 1 ? LAYER_GAP_MAIN : 0);
+      });
+      return { width: widest, height: y, positions };
+    }
+    const columnHeights = layerGroups.map((group) =>
+      group.reduce((total, item, index) => total + item.height + (index > 0 ? LAYER_GAP_CROSS : 0), 0),
+    );
+    const tallest = Math.max(0, ...columnHeights);
+    let x = 0;
+    layerGroups.forEach((group, layerIndex) => {
+      const columnHeight = columnHeights[layerIndex] ?? 0;
+      const columnWidth = Math.max(0, ...group.map((item) => item.width));
+      let y = (tallest - columnHeight) / 2;
+      for (const item of group) {
+        positions.push({ key: item.key, x: x + (columnWidth - item.width) / 2, y });
+        y += item.height + LAYER_GAP_CROSS;
+      }
+      x += columnWidth + (layerIndex < layerGroups.length - 1 ? LAYER_GAP_MAIN : 0);
+    });
+    return { width: x, height: tallest, positions };
+  };
+
+  const measure = (item: FlowItem): { width: number; height: number } => {
+    const cached = sizes.get(item.key);
+    if (cached !== undefined) return cached;
+    let size: { width: number; height: number };
+    if (item.kind === "node") {
+      const node = nodeById.get(item.id);
+      if (node === undefined) throw new Error(`Missing flowchart node ${item.id}`);
+      sizeFlowNode(node);
+      size = { width: node.width, height: node.height };
+    } else {
+      const group = groupById.get(item.id);
+      if (group === undefined) throw new Error(`Missing flowchart group ${item.id}`);
+      const children = childrenFor(group.id);
+      const childSizes = children.map((child) => measure(child));
+      const layers = layersFor(children, itemEdges(children, group.id));
+      const arranged = arrange(
+        children.map((child, index) => {
+          const childSize = childSizes[index] as { width: number; height: number };
+          return { key: child.key, width: childSize.width, height: childSize.height };
+        }),
+        layers,
+      );
+      const labelWidth = [...group.label].length * 7.5 + 24;
+      size = {
+        width: Math.max(arranged.width + GROUP_PAD_X * 2, labelWidth),
+        height: arranged.height + GROUP_TITLE_BAND + GROUP_PAD_BOTTOM,
+      };
+    }
+    sizes.set(item.key, size);
+    return size;
+  };
+
+  const place = (item: FlowItem, x: number, y: number): void => {
+    if (item.kind === "node") {
+      const node = nodeById.get(item.id);
+      if (node === undefined) return;
+      node.x = x;
+      node.y = y;
+      return;
+    }
+    const group = groupById.get(item.id);
+    if (group === undefined) return;
+    const size = measure(item);
+    group.x = x;
+    group.y = y;
+    group.width = size.width;
+    group.height = size.height;
+    const children = childrenFor(group.id);
+    const childSizes = children.map((child) => measure(child));
+    const layers = layersFor(children, itemEdges(children, group.id));
+    const arranged = arrange(
+      children.map((child, index) => {
+        const childSize = childSizes[index] as { width: number; height: number };
+        return { key: child.key, width: childSize.width, height: childSize.height };
+      }),
+      layers,
+    );
+    const byKey = new Map(children.map((child) => [child.key, child]));
+    for (const position of arranged.positions) {
+      const child = byKey.get(position.key);
+      if (child === undefined) continue;
+      place(child, x + GROUP_PAD_X + position.x, y + GROUP_TITLE_BAND + position.y);
+    }
+  };
+
+  const items = childrenFor(null);
+  const itemSizes = items.map((item) => measure(item));
+  const layers = layersFor(items, itemEdges(items, null));
+  const arranged = arrange(
+    items.map((item, index) => {
+      const itemSize = itemSizes[index] as { width: number; height: number };
+      return { key: item.key, width: itemSize.width, height: itemSize.height };
+    }),
+    layers,
+  );
+  const titleWidth = model.title === null ? 0 : [...model.title].length * 9 + 40;
+  const width = Math.max(arranged.width + FLOW_PADDING * 2, titleWidth, 48);
+  const contentY = model.title === null ? FLOW_PADDING : FLOW_TITLE_BAND;
+  const height = contentY + arranged.height + FLOW_PADDING;
+  const contentX = (width - arranged.width) / 2;
+  const byKey = new Map(items.map((item) => [item.key, item]));
+  for (const position of arranged.positions) {
+    const item = byKey.get(position.key);
+    if (item === undefined) continue;
+    place(item, contentX + position.x, contentY + position.y);
+  }
+  return { width: Math.max(1, width), height: Math.max(1, height) };
 };
 
 const shapeSvg = (node: FlowNode): string => {
@@ -795,6 +1102,14 @@ const shapeSvg = (node: FlowNode): string => {
       return `<polygon points="${(x + 14).toFixed(1)},${y.toFixed(1)} ${(x + width - 14).toFixed(1)},${y.toFixed(1)} ${(x + width).toFixed(1)},${cy.toFixed(1)} ${(x + width - 14).toFixed(1)},${(y + height).toFixed(1)} ${(x + 14).toFixed(1)},${(y + height).toFixed(1)} ${x.toFixed(1)},${cy.toFixed(1)}" ${style}></polygon>`;
     case "circle":
       return `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${(width / 2).toFixed(1)}" ry="${(height / 2).toFixed(1)}" ${style}></ellipse>`;
+    case "cylinder": {
+      const radiusY = Math.min(9, height / 4);
+      const radiusX = width / 2;
+      const top = y + radiusY;
+      const bottom = y + height - radiusY;
+      const body = `M${x.toFixed(1)} ${top.toFixed(1)} A${radiusX.toFixed(1)} ${radiusY.toFixed(1)} 0 0 1 ${(x + width).toFixed(1)} ${top.toFixed(1)} L${(x + width).toFixed(1)} ${bottom.toFixed(1)} A${radiusX.toFixed(1)} ${radiusY.toFixed(1)} 0 0 1 ${x.toFixed(1)} ${bottom.toFixed(1)} Z`;
+      return `<path d="${body}" ${style}></path><ellipse cx="${cx.toFixed(1)}" cy="${top.toFixed(1)}" rx="${radiusX.toFixed(1)}" ry="${radiusY.toFixed(1)}" fill="none" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5"></ellipse>`;
+    }
     case "asymmetric":
       return `<polygon points="${x.toFixed(1)},${y.toFixed(1)} ${(x + width).toFixed(1)},${y.toFixed(1)} ${(x + width).toFixed(1)},${(y + height).toFixed(1)} ${x.toFixed(1)},${(y + height).toFixed(1)} ${(x + 18).toFixed(1)},${cy.toFixed(1)}" ${style}></polygon>`;
     default:
@@ -845,6 +1160,22 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
   void limits;
   const size = layoutFlowchart(model);
   const byId = new Map(model.nodes.map((node) => [node.id, node]));
+  const groupById = new Map(model.groups.map((group) => [group.id, group]));
+  const groupDepth = (group: FlowGroup): number => {
+    let depth = 0;
+    let parent = group.parentId;
+    while (parent !== null && depth <= model.groups.length) {
+      depth += 1;
+      parent = groupById.get(parent)?.parentId ?? null;
+    }
+    return depth;
+  };
+  const groupParts = [...model.groups]
+    .sort((left, right) => groupDepth(left) - groupDepth(right))
+    .map(
+      (group) =>
+        `<g class="doc-mermaid-group" data-group-id="${escapeXml(group.id)}" data-group-label="${escapeXml(group.label)}"><rect class="doc-mermaid-group-boundary" x="${group.x.toFixed(1)}" y="${group.y.toFixed(1)}" width="${group.width.toFixed(1)}" height="${group.height.toFixed(1)}" rx="8" fill="currentColor" fill-opacity="0.025" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.5"></rect><text class="doc-mermaid-group-label" x="${(group.x + 12).toFixed(1)}" y="${(group.y + 19).toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-weight="600" font-family="${LABEL_FONT_FAMILY}">${escapeXml(group.label)}</text></g>`,
+    );
   const edgeParts: string[] = [];
   for (const edge of model.edges) {
     const from = byId.get(edge.from);
@@ -852,16 +1183,20 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
     if (from === undefined || to === undefined) continue;
     const strokeWidth = edge.thick ? 3 : 1.5;
     const dash = edge.dashed ? ' stroke-dasharray="6 4"' : "";
+    const metadata = `data-from="${escapeXml(edge.from)}" data-to="${escapeXml(edge.to)}" data-directed="${edge.directed ? "true" : "false"}" data-dashed="${edge.dashed ? "true" : "false"}" data-thick="${edge.thick ? "true" : "false"}"`;
     if (edge.from === edge.to) {
       const startX = from.x + from.width;
       const startY = from.y + from.height / 2;
       const loop = `M${startX.toFixed(1)} ${(startY - 10).toFixed(1)} C${(startX + 34).toFixed(1)} ${(startY - 28).toFixed(1)} ${(startX + 34).toFixed(1)} ${(startY + 28).toFixed(1)} ${startX.toFixed(1)} ${(startY + 10).toFixed(1)}`;
+      const arrow = edge.directed
+        ? `<polygon points="${startX.toFixed(1)},${(startY + 10).toFixed(1)} ${(startX - 7).toFixed(1)},${(startY + 4).toFixed(1)} ${(startX + 2).toFixed(1)},${(startY + 1).toFixed(1)}" fill="currentColor" fill-opacity="0.75"></polygon>`
+        : "";
       edgeParts.push(
-        `<g class="doc-mermaid-edge"><path d="${loop}" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></path><polygon points="${startX.toFixed(1)},${(startY + 10).toFixed(1)} ${(startX - 7).toFixed(1)},${(startY + 4).toFixed(1)} ${(startX + 2).toFixed(1)},${(startY + 1).toFixed(1)}" fill="currentColor" fill-opacity="0.75"></polygon></g>`,
+        `<g class="doc-mermaid-edge" ${metadata}><path d="${loop}" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></path>${arrow}</g>`,
       );
       if (edge.label !== null) {
         edgeParts.push(
-          `<text class="doc-mermaid-edge-label" x="${(startX + 40).toFixed(1)}" y="${(startY - 14).toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${escapeXml(edge.label)}</text>`,
+          `<text class="doc-mermaid-edge-label" x="${(startX + 40).toFixed(1)}" y="${(startY - 14).toFixed(1)}" text-anchor="start" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
         );
       }
       continue;
@@ -871,26 +1206,32 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
     const arrow = edge.directed
       ? `<polygon points="${geometry.tipX.toFixed(1)},${geometry.tipY.toFixed(1)} ${geometry.base}" fill="currentColor" fill-opacity="0.75"></polygon>`
       : "";
-    edgeParts.push(`<g class="doc-mermaid-edge">${line}${arrow}</g>`);
+    edgeParts.push(`<g class="doc-mermaid-edge" ${metadata}>${line}${arrow}</g>`);
     if (edge.label !== null) {
       const midX = (geometry.x1 + geometry.x2) / 2;
       const midY = (geometry.y1 + geometry.y2) / 2 - 8;
       edgeParts.push(
-        `<text class="doc-mermaid-edge-label" x="${midX.toFixed(1)}" y="${midY.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${escapeXml(edge.label)}</text>`,
+        `<text class="doc-mermaid-edge-label" x="${midX.toFixed(1)}" y="${midY.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
       );
     }
   }
   const nodeParts = model.nodes.map(
-    (node, index) => `<g class="doc-mermaid-node" data-node-index="${index}">${shapeSvg(node)}${nodeTextSvg(node)}</g>`,
+    (node, index) =>
+      `<g class="doc-mermaid-node" data-node-id="${escapeXml(node.id)}" data-label="${escapeXml(node.label)}" data-shape="${node.shape}" data-x="${node.x.toFixed(1)}" data-y="${node.y.toFixed(1)}" data-width="${node.width.toFixed(1)}" data-height="${node.height.toFixed(1)}" data-node-index="${index}">${shapeSvg(node)}${nodeTextSvg(node)}</g>`,
   );
   const width = Math.max(1, Math.round(size.width));
   const height = Math.max(1, Math.round(size.height));
-  const html = `<svg xmlns="http://www.w3.org/2000/svg" class="doc-mermaid-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Mermaid diagram" data-mermaid-kind="flowchart" data-mermaid-direction="${model.direction}"><title>Mermaid diagram</title><desc>Flowchart diagram with ${model.nodes.length} nodes and ${model.edges.length} edges</desc><g>${edgeParts.join("")}${nodeParts.join("")}</g></svg>`;
+  const titleParts =
+    model.title === null
+      ? ""
+      : `<g class="doc-mermaid-title"><text class="doc-mermaid-title-text" x="${(width / 2).toFixed(1)}" y="26" text-anchor="middle" fill="currentColor" font-size="16" font-weight="600" font-family="${LABEL_FONT_FAMILY}">${escapeXml(model.title)}</text></g>`;
+  const html = `<svg xmlns="http://www.w3.org/2000/svg" class="doc-mermaid-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Mermaid diagram" data-mermaid-kind="flowchart" data-mermaid-direction="${model.direction}"><title>Mermaid diagram</title><desc>Flowchart diagram with ${model.nodes.length} nodes and ${model.edges.length} edges</desc>${titleParts}<g class="doc-mermaid-groups">${groupParts.join("")}</g><g>${edgeParts.join("")}${nodeParts.join("")}</g></svg>`;
   return { html, width, height };
 };
 
 const layoutSequence = (model: SequenceModel): { width: number; height: number } => {
   const padding = 24;
+  const titleOffset = model.title === null ? 0 : 26;
   let x = padding + 30;
   for (const participant of model.participants) {
     const lines = wrapLabel(participant.label, 28, 2);
@@ -899,8 +1240,9 @@ const layoutSequence = (model: SequenceModel): { width: number; height: number }
     participant.x = x + participant.width / 2;
     x += participant.width + 56;
   }
-  const width = Math.max(240, x - 56 + padding + 30);
-  let y = 78;
+  const titleWidth = model.title === null ? 0 : [...model.title].length * 9 + 40;
+  const width = Math.max(240, x - 56 + padding + 30, titleWidth);
+  let y = 78 + titleOffset;
   for (const message of model.messages) {
     message.y = y;
     y += 46;
@@ -909,23 +1251,24 @@ const layoutSequence = (model: SequenceModel): { width: number; height: number }
     note.y = y - 12;
     y += 44;
   }
-  return { width: Math.round(width), height: Math.max(150, Math.round(y + 20)) };
+  return { width: Math.round(width), height: Math.max(150 + titleOffset, Math.round(y + 20)) };
 };
 
 const renderSequenceSvg = (model: SequenceModel): { html: string; width: number; height: number } => {
   const size = layoutSequence(model);
   const byId = new Map(model.participants.map((participant) => [participant.id, participant]));
   const parts: string[] = [];
+  const titleOffset = model.title === null ? 0 : 26;
   for (const participant of model.participants) {
     parts.push(
-      `<line class="doc-mermaid-lifeline" x1="${participant.x.toFixed(1)}" y1="52" x2="${participant.x.toFixed(1)}" y2="${(size.height - 18).toFixed(1)}" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="5 5"></line>`,
+      `<line class="doc-mermaid-lifeline" x1="${participant.x.toFixed(1)}" y1="${(52 + titleOffset).toFixed(1)}" x2="${participant.x.toFixed(1)}" y2="${(size.height - 18).toFixed(1)}" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="5 5"></line>`,
     );
     parts.push(
-      `<rect x="${(participant.x - participant.width / 2).toFixed(1)}" y="14" width="${participant.width.toFixed(1)}" height="38" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5"></rect>`,
+      `<rect x="${(participant.x - participant.width / 2).toFixed(1)}" y="${(14 + titleOffset).toFixed(1)}" width="${participant.width.toFixed(1)}" height="38" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.5"></rect>`,
     );
     const label = participant.label.length > 32 ? `${participant.label.slice(0, 31)}…` : participant.label;
     parts.push(
-      `<text x="${participant.x.toFixed(1)}" y="38" text-anchor="middle" fill="currentColor" font-size="13" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${escapeXml(label)}</text>`,
+      `<text x="${participant.x.toFixed(1)}" y="${(38 + titleOffset).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="13" font-family="${LABEL_FONT_FAMILY}">${escapeXml(label)}</text>`,
     );
   }
   for (const note of model.notes) {
@@ -991,7 +1334,11 @@ const renderSequenceSvg = (model: SequenceModel): { html: string; width: number;
       `<text x="${midX.toFixed(1)}" y="${(message.y - 8).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">${escapeXml(message.text)}</text>`,
     );
   }
-  const html = `<svg xmlns="http://www.w3.org/2000/svg" class="doc-mermaid-svg" viewBox="0 0 ${size.width} ${size.height}" width="${size.width}" height="${size.height}" role="img" aria-label="Mermaid diagram" data-mermaid-kind="sequence"><title>Mermaid diagram</title><desc>Sequence diagram with ${model.participants.length} participants and ${model.messages.length} messages</desc><g>${parts.join("")}</g></svg>`;
+  const titleParts =
+    model.title === null
+      ? ""
+      : `<g class="doc-mermaid-title"><text class="doc-mermaid-title-text" x="${(size.width / 2).toFixed(1)}" y="24" text-anchor="middle" fill="currentColor" font-size="16" font-weight="600" font-family="${LABEL_FONT_FAMILY}">${escapeXml(model.title)}</text></g>`;
+  const html = `<svg xmlns="http://www.w3.org/2000/svg" class="doc-mermaid-svg" viewBox="0 0 ${size.width} ${size.height}" width="${size.width}" height="${size.height}" role="img" aria-label="Mermaid diagram" data-mermaid-kind="sequence"><title>Mermaid diagram</title><desc>Sequence diagram with ${model.participants.length} participants and ${model.messages.length} messages</desc>${titleParts}<g>${parts.join("")}</g></svg>`;
   return { html, width: size.width, height: size.height };
 };
 
