@@ -35,16 +35,50 @@ const READY = Boolean(DATABASE_URL && process.env.ARTIFLOW_AUTH_SECRET);
 const SKIP = READY ? false : "DATABASE_URL or ARTIFLOW_AUTH_SECRET missing; run with --env-file=.env.local";
 const SKIP_BROWSER = SKIP || !existsSync(chromium.executablePath()) ? "Playwright Chromium missing" : false;
 
+type TestRect = {
+  x: number;
+  y: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
 type TestElement = {
   textContent: string | null;
   getAttribute(name: string): string | null;
   focus(): void;
+  blur(): void;
   dispatchEvent(event: Event): boolean;
+  getBoundingClientRect(): TestRect;
+  dataset: Record<string, string | undefined>;
+  classList: { contains(token: string): boolean };
+  style: { width: string };
+  contains(node: unknown): boolean;
+  closest(selector: string): TestElement | null;
+  scrollTop: number;
+};
+type TestGradient = { addColorStop(stop: number, color: string): void };
+type TestPainter = {
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): TestGradient;
+  fillStyle: string | TestGradient;
+  fillRect(x: number, y: number, width: number, height: number): void;
+};
+type TestCanvas = {
+  width: number;
+  height: number;
+  getContext(context: "2d"): TestPainter | null;
+  toDataURL(type: string): string;
 };
 declare const document: {
   querySelector(selector: string): TestElement | null;
   querySelectorAll(selector: string): ArrayLike<TestElement>;
+  activeElement: TestElement | null;
+  createElement(tag: string): TestCanvas;
 };
+declare function requestAnimationFrame(callback: () => void): number;
+declare function getComputedStyle(element: unknown): { fontSize: string; visibility: string };
 declare class DataTransfer {
   readonly items: { add(file: File): void };
   setData(type: string, data: string): void;
@@ -255,8 +289,13 @@ const openPage = async (input: {
   cookie: string;
   path: string;
   installClipboardPermission?: boolean;
+  viewport?: { width: number; height: number };
+  hasTouch?: boolean;
 }): Promise<{ context: BrowserContext; page: Page }> => {
-  const context = await input.browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await input.browser.newContext({
+    viewport: input.viewport ?? { width: 1440, height: 900 },
+    hasTouch: input.hasTouch ?? false,
+  });
   if (input.installClipboardPermission === true) {
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(input.uiUrl).origin });
   }
@@ -335,12 +374,13 @@ const paragraphOf = (state: DocState, nodeId: string) => {
   return node;
 };
 
-const waitConnectedSaved = async (page: Page): Promise<void> => {
+const waitConnectedSaved = async (page: Page, readOnly = false): Promise<void> => {
   await page.waitForFunction(
-    () =>
-      document.querySelector('[data-testid="doc-connection"]')?.textContent === "Connected" &&
+    (readOnlyView) =>
+      document.querySelector('[data-testid="doc-connection"]')?.textContent ===
+        (readOnlyView ? "Read-only" : "Connected") &&
       document.querySelector('[data-testid="doc-save"]')?.textContent === "Saved",
-    null,
+    readOnly,
     { timeout: 20_000 },
   );
 };
@@ -487,6 +527,739 @@ const alignTo = async (page: Page, alignment: "left" | "center" | "right"): Prom
   await page.getByRole("menuitem", { name: `Align ${label}`, exact: true }).click();
 };
 
+type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
+
+const boxOf = async (page: Page, selector: string): Promise<Box> => {
+  const box = await page.evaluate((target) => {
+    const element = document.querySelector(target);
+    if (element === null) return null;
+    const measured = element.getBoundingClientRect();
+    return {
+      left: measured.left,
+      top: measured.top,
+      right: measured.right,
+      bottom: measured.bottom,
+      width: measured.width,
+      height: measured.height,
+    };
+  }, selector);
+  assert.ok(box !== null, `missing box for ${selector}`);
+  return box;
+};
+
+const blockTopsOf = (page: Page): Promise<Record<string, number>> =>
+  page.evaluate(() => {
+    const entries: Array<[string, number]> = [];
+    const elements = document.querySelectorAll("[data-node-id]");
+    for (let index = 0; index < elements.length; index += 1) {
+      const element = elements[index];
+      if (element !== undefined) entries.push([element.dataset.nodeId ?? "", element.getBoundingClientRect().top]);
+    }
+    return Object.fromEntries(entries);
+  });
+
+const settleFrames = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+
+const canvasPng = async (page: Page, width: number, height: number): Promise<Buffer> => {
+  const dataUrl = await page.evaluate(
+    ({ targetWidth, targetHeight }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const painter = canvas.getContext("2d");
+      if (painter === null) throw new Error("missing 2d context");
+      const sky = painter.createLinearGradient(0, 0, 0, targetHeight);
+      sky.addColorStop(0, "#cfe3d6");
+      sky.addColorStop(0.55, "#8fb39d");
+      sky.addColorStop(1, "#5d8a9a");
+      painter.fillStyle = sky;
+      painter.fillRect(0, 0, targetWidth, targetHeight);
+      painter.fillStyle = "#13241b";
+      painter.fillRect(0, targetHeight - 8, targetWidth, 8);
+      return canvas.toDataURL("image/png");
+    },
+    { targetWidth: width, targetHeight: height },
+  );
+  const encoded = dataUrl.split(",")[1];
+  assert.ok(encoded !== undefined);
+  return Buffer.from(encoded, "base64");
+};
+
+const detailsDialog = (page: Page) => page.getByRole("dialog", { name: "Image details", exact: true });
+
+const waitActiveLabel = async (page: Page, label: string): Promise<void> => {
+  await page.waitForFunction((expected) => document.activeElement?.getAttribute("aria-label") === expected, label, {
+    timeout: 2_000,
+  });
+};
+
+const clickImageFrame = async (page: Page, imageId: string): Promise<void> => {
+  const selector = `figure[data-node-id="${imageId}"] .doc-image-frame`;
+  const frame = await boxOf(page, selector);
+  const scroller = await boxOf(page, ".doc-editor-scroller");
+  const x = frame.left + frame.width / 2;
+  const y = Math.min(Math.max(frame.top + 30, scroller.top + 60), Math.min(frame.bottom - 10, scroller.bottom - 60));
+  await page.mouse.click(x, y);
+};
+
+const optionsFixture = (): DocState =>
+  okState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: nodeIdOf(101), level: 1 },
+          content: [{ type: "text", text: "Image options proof" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: nodeIdOf(102) },
+          content: [{ type: "text", text: "The paragraph above the image stays in place." }],
+        },
+        { type: "paragraph", attrs: { nodeId: nodeIdOf(103) }, content: [] },
+        ...Array.from({ length: 24 }, (_, index) => ({
+          type: "paragraph",
+          attrs: { nodeId: nodeIdOf(200 + index) },
+          content: [
+            {
+              type: "text",
+              text: `Paragraph ${index + 1} after the image fills a line so the document stays tall while it scrolls.`,
+            },
+          ],
+        })),
+      ],
+    },
+  });
+
+test(
+  "Doc image options float beside the image with shared controls, keyboard, permissions and persistence",
+  { skip: SKIP_BROWSER, timeout: 300_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch({ args: ["--remote-debugging-port=0"] });
+    try {
+      const { uiUrl, database } = harness;
+      const owner = await seedTrustedAccount(database, { name: "Options Owner" });
+      const commenter = await seedTrustedAccount(database, { name: "Options Commenter" });
+      const reader = await seedTrustedAccount(database, { name: "Options Reader" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, owner);
+      const commenterCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, commenter);
+      const readerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, reader);
+      const artifactId = await seedDocArtifact(database.pool, {
+        ownerId: owner.userId,
+        title: "Image options proof",
+        state: optionsFixture(),
+      });
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'commenter')`,
+        [artifactId, commenter.userId, owner.userId],
+      );
+      await database.pool.query(
+        `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+        [artifactId, reader.userId, owner.userId],
+      );
+      const desktop = await openPage({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        path: `/edit/${artifactId}`,
+        installClipboardPermission: true,
+      });
+      try {
+        const page = desktop.page;
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page);
+        const png = await canvasPng(page, 640, 1000);
+        await page.locator(`[data-node-id="${nodeIdOf(103)}"]`).click();
+        await page.getByRole("button", { name: "Image", exact: true }).click();
+        const insertDialog = page.getByRole("dialog", { name: "Insert image" });
+        await insertDialog
+          .getByLabel("Image file")
+          .setInputFiles({ name: "tall.png", mimeType: "image/png", buffer: png });
+        await insertDialog.getByLabel("Alt text").fill("Footbridge over the river");
+        await insertDialog.getByLabel("Caption").fill("The footbridge, looking north");
+        await insertDialog.getByRole("button", { name: "Insert image", exact: true }).click();
+        await insertDialog.waitFor({ state: "hidden", timeout: 8_000 });
+        const withImage = await waitDraft(database, artifactId, (state) => {
+          assert.equal(imagesOf(state).length, 1);
+        });
+        const imageNode = imagesOf(withImage)[0] as ImageNode;
+        const imageId = imageNode.attrs.nodeId;
+        await page.waitForFunction(
+          (id) =>
+            document.querySelector(`figure[data-node-id="${id}"]`)?.getAttribute("data-image-state") === "authorized",
+          imageId,
+          { timeout: 8_000 },
+        );
+        await page.locator(`[data-node-id="${nodeIdOf(102)}"]`).click();
+        let topsBefore = await blockTopsOf(page);
+        await clickImageFrame(page, imageId);
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        await settleFrames(page);
+        const activeAfterSelect = await page.evaluate(() => {
+          const active = document.activeElement;
+          return active !== null && active.closest(".doc-editor-content") !== null;
+        });
+        assert.equal(activeAfterSelect, true, "selecting an image keeps focus in the editor");
+        assert.equal(await detailsDialog(page).count(), 0, "details starts closed");
+        assert.equal(await page.getByRole("button", { name: "Comment on image" }).count(), 1);
+        assert.equal(await page.getByRole("button", { name: "More image actions" }).count(), 1);
+        assert.deepEqual(await blockTopsOf(page), topsBefore, "selecting the image moves no text");
+        const frameAbove = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        const scrollerDesktop = await boxOf(page, ".doc-editor-scroller");
+        const barAbove = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        assert.ok(
+          Math.abs(barAbove.top - (frameAbove.top - 12 - barAbove.height)) <= 1.5,
+          "bar sits 12px above the frame",
+        );
+        assert.ok(Math.abs(barAbove.left - frameAbove.left) <= 1.5, "bar aligns with the frame left edge");
+        assert.ok(barAbove.top >= scrollerDesktop.top + 7.5 && barAbove.bottom <= scrollerDesktop.bottom - 7.5);
+        assert.equal(Math.round(barAbove.height), 40);
+
+        const alignRight = page.getByRole("button", { name: "Align image right" });
+        await alignRight.click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.alignment, "right");
+        });
+        assert.equal(
+          await alignRight.evaluate((element) => document.activeElement === element),
+          true,
+          "align keeps focus on its button",
+        );
+        assert.deepEqual(await blockTopsOf(page), topsBefore, "aligning moves no text");
+
+        const detailsButton = page.getByRole("button", { name: "Image details", exact: true });
+        await detailsButton.click();
+        const details = detailsDialog(page);
+        await details.waitFor({ state: "visible", timeout: 5_000 });
+        await waitActiveLabel(page, "Image alt text");
+        const altFocused = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+        assert.equal(altFocused, "Image alt text");
+        assert.equal(await details.getByLabel("Image alt text").inputValue(), "Footbridge over the river");
+        assert.equal(await details.getByLabel("Image caption").inputValue(), "The footbridge, looking north");
+        assert.equal(await details.getByLabel("Image link", { exact: true }).inputValue(), "");
+        assert.equal(await details.getByLabel("Image width").getAttribute("placeholder"), "Auto");
+        assert.deepEqual(await blockTopsOf(page), topsBefore, "opening details moves no text");
+        const detailsBox = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
+        const frameAligned = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        const figureAligned = await boxOf(page, `figure[data-node-id="${imageId}"]`);
+        assert.ok(detailsBox.width <= 320.5 && detailsBox.width >= 280, "details is at most 320px wide");
+        assert.ok(detailsBox.left >= scrollerDesktop.left + 7.5 && detailsBox.right <= scrollerDesktop.right - 7.5);
+        assert.ok(
+          Math.abs(detailsBox.left - (frameAligned.right + 12)) <= 1.5 ||
+            detailsBox.top >= figureAligned.bottom + 11.5 ||
+            detailsBox.bottom <= frameAligned.top - 11.5,
+          "details sits beside, below or above the image without covering it",
+        );
+        await details.getByLabel("Image alt text").fill("Draft alt text");
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden", timeout: 3_000 });
+        await waitActiveLabel(page, "Image details");
+        await detailsButton.click();
+        await details.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await details.getByLabel("Image alt text").inputValue(), "Draft alt text");
+        await details.getByLabel("Image alt text").fill("Alt from bar");
+        await details.getByLabel("Image caption").fill("Caption from bar");
+        await details.getByLabel("Image link", { exact: true }).fill("https://example.test/bar");
+        await details.getByRole("button", { name: "Apply image details" }).click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.alt, "Alt from bar");
+          assert.equal(node?.attrs.caption, "Caption from bar");
+          assert.equal(node?.attrs.link, "https://example.test/bar");
+        });
+        await settleFrames(page);
+        assert.deepEqual(await blockTopsOf(page), topsBefore, "applying image details moves no text");
+        await details.getByLabel("Image width").fill("160");
+        await details.getByRole("button", { name: "Apply width" }).click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.width, 160);
+        });
+        await detailsButton.click();
+        await details.waitFor({ state: "hidden", timeout: 3_000 });
+        await settleFrames(page);
+        topsBefore = await blockTopsOf(page);
+
+        await settleFrames(page);
+        const frameSmall = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        const scrollerBox = await boxOf(page, ".doc-editor-scroller");
+        await page.evaluate(
+          (targetTop) => {
+            const scroller = document.querySelector(".doc-editor-scroller");
+            if (scroller === null) return;
+            scroller.scrollTop = targetTop;
+          },
+          Math.max(0, frameSmall.top - scrollerBox.top - 20),
+        );
+        await settleFrames(page);
+        const frameNearTop = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        const figureNearTop = await boxOf(page, `figure[data-node-id="${imageId}"]`);
+        const barBelow = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        assert.ok(frameNearTop.top >= scrollerBox.top + 18 && frameNearTop.top <= scrollerBox.top + 24);
+        assert.ok(
+          Math.abs(barBelow.top - (figureNearTop.bottom + 12)) <= 1.5,
+          "bar moves below the figure when above lacks room",
+        );
+        assert.ok(barBelow.top >= scrollerBox.top + 7.5 && barBelow.bottom <= scrollerBox.bottom - 7.5);
+        const topsScrolled = await blockTopsOf(page);
+
+        const more = page.getByRole("button", { name: "More image actions" });
+        await more.click();
+        const menu = page.getByRole("menu", { name: "More image actions", exact: true });
+        await menu.waitFor({ state: "visible", timeout: 3_000 });
+        assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
+          "Open full size",
+          "Copy image link",
+          "Download image",
+        ]);
+        assert.deepEqual(await blockTopsOf(page), topsScrolled, "opening More moves no text");
+        const menuBox = await boxOf(page, '[role="menu"][aria-label="More image actions"]');
+        const barForMenu = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        assert.ok(menuBox.top >= barForMenu.bottom, "More opens down when the bar is below");
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden", timeout: 3_000 });
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "More image actions",
+          null,
+          { timeout: 1_000 },
+        );
+
+        await more.click();
+        await menu.getByRole("menuitem", { name: "Copy image link" }).click();
+        const toastRegion = page.locator("[data-toast-region]");
+        await toastRegion.getByText("Image link copied.").waitFor({ state: "visible", timeout: 3_000 });
+        assert.equal(await page.locator(".doc-notice").count(), 0, "copy feedback stays out of flow");
+        assert.deepEqual(await blockTopsOf(page), topsScrolled, "copy feedback moves no text");
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: { writeText: () => Promise.reject(new Error("denied")) },
+          });
+        });
+        await more.click();
+        await menu.getByRole("menuitem", { name: "Copy image link" }).click();
+        await toastRegion
+          .getByText("The image link could not be copied.")
+          .waitFor({ state: "visible", timeout: 3_000 });
+        assert.equal(await toastRegion.locator('[data-toast-tone="error"]').count(), 1);
+        assert.equal(
+          await toastRegion.locator('svg path[d="m5 12.5 4.5 4.5L19 7.5"]').count(),
+          0,
+          "failure toast has no check icon",
+        );
+        assert.deepEqual(await blockTopsOf(page), topsScrolled, "failed copy feedback moves no text");
+        await more.click();
+        await menu.getByRole("menuitem", { name: "Download image" }).click();
+        await toastRegion.getByText("Image downloaded.").waitFor({ state: "visible", timeout: 5_000 });
+        assert.deepEqual(await blockTopsOf(page), topsScrolled, "download feedback moves no text");
+        await page.route("**/asset/**", (route) => route.abort());
+        await more.click();
+        await menu.getByRole("menuitem", { name: "Download image" }).click();
+        await toastRegion.getByText("The image could not be downloaded.").waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await toastRegion.locator('[data-toast-tone="error"]').count(), 1);
+        await page.unroute("**/asset/**");
+
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller === null) return;
+          scroller.scrollTop = 0;
+        });
+        await settleFrames(page);
+        await detailsButton.click();
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        await details.getByLabel("Image width").fill("640");
+        await details.getByRole("button", { name: "Apply width" }).click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.width, 640);
+        });
+        await detailsButton.click();
+        await settleFrames(page);
+        const tallFrame = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        const tallScroller = await boxOf(page, ".doc-editor-scroller");
+        const frameOffset = tallFrame.top - tallScroller.top;
+        await page.evaluate(
+          (nextTop) => {
+            const scroller = document.querySelector(".doc-editor-scroller");
+            if (scroller !== null) scroller.scrollTop = nextTop;
+          },
+          Math.max(0, frameOffset + 100),
+        );
+        await settleFrames(page);
+        const pinnedFrame = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        const pinnedScroller = await boxOf(page, ".doc-editor-scroller");
+        const pinnedBar = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        assert.ok(
+          pinnedFrame.top < pinnedScroller.top && pinnedFrame.bottom > pinnedScroller.bottom,
+          "tall image spans the scroller",
+        );
+        assert.ok(
+          Math.abs(pinnedBar.top - (pinnedScroller.top + 8)) <= 1.5,
+          "pinned bar sits 8px inside the scroller top",
+        );
+        assert.equal(Math.round(pinnedBar.height), 40);
+        const overlapTop = Math.max(pinnedBar.top, pinnedFrame.top);
+        const overlapBottom = Math.min(pinnedBar.bottom, pinnedFrame.bottom);
+        assert.ok(overlapBottom - overlapTop <= 40.5, "pinned bar covers at most its own height");
+        await page.evaluate(() => {
+          document.activeElement?.blur();
+        });
+        await settleFrames(page);
+        await page.evaluate((nextTop) => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller !== null) scroller.scrollTop = nextTop;
+        }, frameOffset + 1400);
+        await settleFrames(page);
+        const hiddenBar = await page.locator('[role="toolbar"][aria-label="Image settings"]').evaluate((element) => {
+          const computed = getComputedStyle(element);
+          const measured = (element as TestElement).getBoundingClientRect();
+          return { visibility: computed.visibility, bottom: measured.bottom, top: measured.top };
+        });
+        assert.equal(hiddenBar.visibility, "hidden", "bar hides when the image leaves view");
+        const stillSelected = await page.evaluate(
+          (id) => document.querySelector(`figure[data-node-id="${id}"]`)?.classList.contains("is-selected"),
+          imageId,
+        );
+        assert.equal(stillSelected, true, "hiding the bar keeps the image selected");
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller !== null) scroller.scrollTop = 0;
+        });
+        await settleFrames(page);
+        await bar.waitFor({ state: "visible", timeout: 3_000 });
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page);
+        const persisted = page.locator(`figure[data-node-id="${imageId}"]`);
+        await persisted.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await persisted.locator("figcaption").innerText(), "Caption from bar");
+        assert.equal(await persisted.locator("img").getAttribute("alt"), "Alt from bar");
+        assert.equal(await persisted.locator("a.doc-image-anchor").getAttribute("href"), "https://example.test/bar");
+        assert.equal(await persisted.getAttribute("data-alignment"), "right");
+        assert.equal(
+          await persisted.locator(".doc-image-frame").evaluate((element) => (element as TestElement).style.width),
+          "640px",
+        );
+
+        await clickImageFrame(page, imageId);
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        const focusInEditor = await page.evaluate(() => {
+          const active = document.activeElement;
+          return active !== null && active.closest(".doc-editor-content") !== null;
+        });
+        assert.equal(focusInEditor, true);
+        await page.keyboard.press("Shift+Tab");
+        const focusInBar = await page.evaluate(() => {
+          const active = document.activeElement;
+          const barElement = document.querySelector('[role="toolbar"][aria-label="Image settings"]');
+          return active !== null && barElement !== null && barElement.contains(active)
+            ? active.getAttribute("aria-label")
+            : null;
+        });
+        assert.equal(focusInBar, "More image actions");
+        await page.keyboard.press("ArrowRight");
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Align image left");
+        await page.keyboard.press("ArrowLeft");
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          "More image actions",
+        );
+        await page.keyboard.press("Escape");
+        const escapeBack = await page.evaluate(() => {
+          const active = document.activeElement;
+          const editor = document.querySelector(".doc-editor-content");
+          return active !== null && editor !== null && editor.contains(active);
+        });
+        assert.equal(escapeBack, true, "Escape on the bar returns to the document");
+        const selectedAfterEscape = await page.evaluate(
+          (id) => document.querySelector(`figure[data-node-id="${id}"]`)?.classList.contains("is-selected"),
+          imageId,
+        );
+        assert.equal(selectedAfterEscape, true);
+        await page.keyboard.press("Shift+Tab");
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        await waitActiveLabel(page, "Image alt text");
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden", timeout: 3_000 });
+        await waitActiveLabel(page, "Image details");
+
+        await page.getByRole("button", { name: "Mode: Editing", exact: true }).click();
+        await page.getByRole("menuitemradio", { name: /Viewing/ }).click();
+        await page
+          .getByRole("button", { name: "Mode: Viewing", exact: true })
+          .waitFor({ state: "visible", timeout: 3_000 });
+        await clickImageFrame(page, imageId);
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(
+          await page.getByRole("button", { name: "Align image left" }).getAttribute("aria-disabled"),
+          "true",
+        );
+        assert.equal(await page.getByRole("button", { name: "Replace image" }).getAttribute("aria-disabled"), "true");
+        assert.equal(await page.getByRole("button", { name: "Remove image" }).getAttribute("aria-disabled"), "true");
+        const blockedAlign = page.getByRole("button", { name: "Align image left" });
+        await blockedAlign.focus();
+        const reasonTooltip = page.getByRole("tooltip");
+        await reasonTooltip.waitFor({ state: "visible", timeout: 3_000 });
+        assert.match((await reasonTooltip.textContent()) ?? "", /Switch to Editing to change the document/);
+        assert.equal(await page.getByRole("button", { name: "Comment on image" }).getAttribute("aria-disabled"), null);
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        assert.equal(await details.getByLabel("Image alt text").isDisabled(), true);
+        assert.match(await details.innerText(), /Switch to Editing to change the document/);
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden", timeout: 3_000 });
+        const moreViewing = page.getByRole("button", { name: "More image actions" });
+        await moreViewing.click();
+        await menu.waitFor({ state: "visible", timeout: 3_000 });
+        assert.equal(await menu.getByRole("menuitem").count(), 3);
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Mode: Viewing", exact: true }).click();
+        await page.getByRole("menuitemradio", { name: /Editing/ }).click();
+        await page
+          .getByRole("button", { name: "Mode: Editing", exact: true })
+          .waitFor({ state: "visible", timeout: 3_000 });
+        await page.getByRole("button", { name: "Mode: Editing", exact: true }).click();
+        await page.getByRole("menuitemradio", { name: /Suggesting/ }).click();
+        await page
+          .getByRole("button", { name: "Mode: Suggesting", exact: true })
+          .waitFor({ state: "visible", timeout: 3_000 });
+        await clickImageFrame(page, imageId);
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await page.getByRole("button", { name: "Replace image" }).getAttribute("aria-disabled"), "true");
+        await blockedAlign.focus();
+        await reasonTooltip.waitFor({ state: "visible", timeout: 3_000 });
+        assert.match((await reasonTooltip.textContent()) ?? "", /Suggesting mode/);
+        await page.getByRole("button", { name: "Mode: Suggesting", exact: true }).click();
+        await page.getByRole("menuitemradio", { name: /Editing/ }).click();
+        await page
+          .getByRole("button", { name: "Mode: Editing", exact: true })
+          .waitFor({ state: "visible", timeout: 3_000 });
+        await clickImageFrame(page, imageId);
+        await detailsButton.click();
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        await details.getByLabel("Image link", { exact: true }).fill("");
+        await details.getByRole("button", { name: "Apply image details" }).click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.link ?? null, null);
+        });
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden", timeout: 3_000 });
+      } finally {
+        await desktop.context.close();
+      }
+
+      const phone = await openPage({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        path: `/edit/${artifactId}`,
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+      });
+      try {
+        const page = phone.page;
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page);
+        const persisted = page.locator("figure.doc-image-node").first();
+        const imageId = await persisted.getAttribute("data-node-id");
+        assert.ok(imageId !== null);
+        await clickImageFrame(page, imageId);
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        await settleFrames(page);
+        const phoneBar = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        const phoneScroller = await boxOf(page, ".doc-editor-scroller");
+        assert.equal(Math.round(phoneBar.height), 52);
+        assert.ok(phoneBar.left >= phoneScroller.left + 7.5 && phoneBar.right <= phoneScroller.right - 7.5);
+        assert.ok(phoneBar.width <= 310.5, "phone bar collapses to one alignment menu and icon-only details");
+        assert.equal(await page.getByRole("button", { name: "Align image left" }).count(), 0);
+        const alignmentTrigger = page.getByRole("button", { name: /Image alignment:/ });
+        assert.equal(await alignmentTrigger.count(), 1);
+        for (const buttonName of [
+          "Replace image",
+          "Comment on image",
+          "Remove image",
+          "More image actions",
+          "Image details",
+        ]) {
+          const box = await page.getByRole("button", { name: buttonName, exact: true }).boundingBox();
+          assert.ok(box !== null && box.height >= 43.5, `${buttonName} is a 44px touch target`);
+        }
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        const details = detailsDialog(page);
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        const phoneDetails = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
+        assert.ok(phoneDetails.width <= 320.5);
+        assert.ok(phoneDetails.left >= phoneScroller.left + 7.5 && phoneDetails.right <= phoneScroller.right - 7.5);
+        assert.ok(phoneDetails.bottom <= phoneScroller.bottom - 7.5);
+        const altInput = details.getByLabel("Image alt text");
+        assert.ok(
+          (await altInput.boundingBox())?.height !== undefined && (await altInput.boundingBox())!.height >= 43.5,
+        );
+        assert.equal(await altInput.evaluate((element) => getComputedStyle(element).fontSize), "16px");
+        await waitActiveLabel(page, "Image alt text");
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden", timeout: 3_000 });
+        await alignmentTrigger.click();
+        const alignmentMenu = page.getByRole("menu", { name: "Image alignment", exact: true });
+        await alignmentMenu.waitFor({ state: "visible", timeout: 3_000 });
+        const alignCenter = alignmentMenu.getByRole("menuitemradio", { name: "Align image center" });
+        const centerBox = await alignCenter.boundingBox();
+        assert.ok(centerBox !== null && centerBox.height >= 43.5, "alignment menu rows are 44px high on touch");
+        await alignCenter.click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.alignment, "center");
+        });
+        await page.getByRole("button", { name: "More image actions" }).click();
+        const menu = page.getByRole("menu", { name: "More image actions", exact: true });
+        await menu.waitFor({ state: "visible", timeout: 3_000 });
+        for (const item of await menu.getByRole("menuitem").all()) {
+          const box = await item.boundingBox();
+          assert.ok(box !== null && box.height >= 43.5, "More menu rows are 44px high on touch");
+        }
+        await page.keyboard.press("Escape");
+        await alignmentTrigger.click();
+        await alignmentMenu.waitFor({ state: "visible", timeout: 3_000 });
+        await alignmentMenu.getByRole("menuitemradio", { name: "Align image right" }).click();
+        await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.equal(node?.attrs.alignment, "right");
+        });
+      } finally {
+        await phone.context.close();
+      }
+
+      const tablet = await openPage({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        path: `/edit/${artifactId}`,
+        viewport: { width: 820, height: 1180 },
+        hasTouch: true,
+      });
+      try {
+        const page = tablet.page;
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page);
+        const figure = page.locator("figure.doc-image-node").first();
+        const tabletImageId = await figure.getAttribute("data-node-id");
+        assert.ok(tabletImageId !== null);
+        await clickImageFrame(page, tabletImageId);
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        await settleFrames(page);
+        const tabletBar = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        const tabletScroller = await boxOf(page, ".doc-editor-scroller");
+        assert.equal(Math.round(tabletBar.height), 52);
+        assert.ok(tabletBar.width <= 430);
+        assert.ok(tabletBar.left >= tabletScroller.left + 7.5 && tabletBar.right <= tabletScroller.right - 7.5);
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        const details = detailsDialog(page);
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        const tabletDetails = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
+        assert.ok(tabletDetails.left >= tabletScroller.left + 7.5 && tabletDetails.right <= tabletScroller.right - 7.5);
+        assert.ok(tabletDetails.bottom <= tabletScroller.bottom - 7.5);
+      } finally {
+        await tablet.context.close();
+      }
+
+      const commenterView = await openPage({
+        browser,
+        uiUrl,
+        cookie: commenterCookie,
+        path: `/edit/${artifactId}`,
+      });
+      try {
+        const page = commenterView.page;
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page, true);
+        const figure = page.locator("figure.doc-image-node").first();
+        const commenterImageId = await figure.getAttribute("data-node-id");
+        assert.ok(commenterImageId !== null);
+        await clickImageFrame(page, commenterImageId);
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await page.getByRole("button", { name: "Replace image" }).getAttribute("aria-disabled"), "true");
+        const comment = page.getByRole("button", { name: "Comment on image", exact: true });
+        assert.equal(await comment.getAttribute("aria-disabled"), null);
+        await comment.click();
+        const panel = page.locator("[data-doc-comments]");
+        await panel.waitFor({ state: "visible", timeout: 5_000 });
+        const draft = panel.getByRole("textbox", { name: "New comment" });
+        await draft.waitFor({ state: "visible", timeout: 5_000 });
+        assert.equal(await draft.evaluate((element) => document.activeElement === element), true);
+        assert.match(await panel.innerText(), /Image/);
+      } finally {
+        await commenterView.context.close();
+      }
+
+      const readerView = await openPage({
+        browser,
+        uiUrl,
+        cookie: readerCookie,
+        path: `/edit/${artifactId}`,
+      });
+      try {
+        const page = readerView.page;
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page, true);
+        const figure = page.locator("figure.doc-image-node").first();
+        const readerImageId = await figure.getAttribute("data-node-id");
+        assert.ok(readerImageId !== null);
+        await clickImageFrame(page, readerImageId);
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        const comment = page.getByRole("button", { name: "Comment on image", exact: true });
+        await page.waitForFunction(
+          () =>
+            document.querySelector('button[aria-label="Comment on image"]')?.getAttribute("aria-disabled") === "true",
+          null,
+          { timeout: 10_000 },
+        );
+        await comment.focus();
+        const tooltip = page.getByRole("tooltip");
+        await tooltip.waitFor({ state: "visible", timeout: 3_000 });
+        assert.match((await tooltip.textContent()) ?? "", /You cannot comment on this document/);
+        assert.equal(
+          await page.getByRole("button", { name: "More image actions" }).getAttribute("aria-disabled"),
+          null,
+        );
+        await page.getByRole("button", { name: "More image actions" }).click();
+        await page
+          .getByRole("menu", { name: "More image actions", exact: true })
+          .waitFor({ state: "visible", timeout: 3_000 });
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        const details = detailsDialog(page);
+        await details.waitFor({ state: "visible", timeout: 3_000 });
+        assert.equal(await details.getByLabel("Image alt text").isDisabled(), true);
+      } finally {
+        await readerView.context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
 test(
   "Doc images insert from file, clipboard, drop and authorized assets, resize, replace, align and export",
   { skip: SKIP_BROWSER, timeout: 300_000 },
@@ -563,9 +1336,9 @@ test(
         const secondImage = imagesOf(withSecond)[1] as ImageNode;
 
         await page.locator(`figure[data-node-id="${secondImage.attrs.nodeId}"] .doc-image-frame`).click();
-        const panel = page.getByRole("region", { name: "Image settings" });
-        await panel.waitFor({ state: "visible", timeout: 5_000 });
-        await panel.getByRole("button", { name: "Replace image", exact: false }).last().click();
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        await bar.getByRole("button", { name: "Replace image", exact: true }).click();
         const replaceDialog = page.getByRole("dialog", { name: "Replace image" });
         await replaceDialog.waitFor({ state: "visible", timeout: 5_000 });
         await replaceDialog.getByLabel("Image file").setInputFiles({
@@ -589,6 +1362,9 @@ test(
         });
         assert.ok(replaced);
 
+        await bar.getByRole("button", { name: "Image details", exact: true }).click();
+        const panel = detailsDialog(page);
+        await panel.waitFor({ state: "visible", timeout: 5_000 });
         await panel.getByLabel("Image alt text").fill("Alt editada");
         await panel.getByLabel("Image caption").fill("Pie editado");
         await panel.getByLabel("Image link", { exact: true }).fill("https://example.test/nuevo");
@@ -606,6 +1382,8 @@ test(
           const node = imagesOf(state).find((entry) => entry.attrs.nodeId === secondImage.attrs.nodeId);
           assert.equal(node?.attrs.width, 320);
         });
+        await page.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden", timeout: 3_000 });
         const handle = page.locator(`figure[data-node-id="${secondImage.attrs.nodeId}"] .doc-image-resize-handle`);
         await handle.waitFor({ state: "visible", timeout: 5_000 });
         await handle.focus();

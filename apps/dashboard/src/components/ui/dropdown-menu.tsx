@@ -27,6 +27,7 @@ type MenuSize = "sm" | "lg";
 
 type MenuConfig = {
   size: MenuSize;
+  touch: boolean;
   portalContainer?: HTMLElement | null;
   submenuOpen: boolean;
   setSubmenuOpen: (open: boolean) => void;
@@ -35,6 +36,7 @@ type MenuConfig = {
 
 const MenuConfigContext = createContext<MenuConfig>({
   size: "sm",
+  touch: false,
   submenuOpen: false,
   setSubmenuOpen: () => {},
   submenuTriggerRef: { current: null },
@@ -51,6 +53,7 @@ export function DropdownMenu({
   alignOffset = 0,
   avoidCollisions = true,
   size = "sm",
+  touch = false,
   portalContainer,
   returnFocus,
   shouldReturnFocus,
@@ -68,6 +71,7 @@ export function DropdownMenu({
   alignOffset?: number;
   avoidCollisions?: boolean;
   size?: MenuSize;
+  touch?: boolean;
   portalContainer?: HTMLElement | null;
   returnFocus?: RefObject<HTMLElement | null>;
   shouldReturnFocus?: () => boolean;
@@ -122,12 +126,15 @@ export function DropdownMenu({
       )
     : trigger;
   return (
-    <MenuConfigContext.Provider value={{ size, portalContainer, submenuOpen, setSubmenuOpen, submenuTriggerRef }}>
+    <MenuConfigContext.Provider
+      value={{ size, touch, portalContainer, submenuOpen, setSubmenuOpen, submenuTriggerRef }}
+    >
       <MenuPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
         <MenuPrimitive.Trigger asChild>{trackedTrigger}</MenuPrimitive.Trigger>
         <MenuPrimitive.Portal container={portalContainer ?? undefined}>
           <MenuPrimitive.Content
             aria-label={label}
+            aria-labelledby={undefined}
             side={side}
             align={align}
             sideOffset={sideOffset}
@@ -179,7 +186,7 @@ export function DropdownMenu({
   );
 }
 
-const itemClass = (danger: boolean, size: MenuSize) =>
+const itemClass = (danger: boolean, size: MenuSize, touch: boolean) =>
   size === "lg"
     ? cn(
         "flex h-[38px] w-full cursor-pointer items-center gap-[10px] rounded-[8px] px-[10px] text-[14px] outline-none select-none",
@@ -190,7 +197,8 @@ const itemClass = (danger: boolean, size: MenuSize) =>
         danger ? "text-danger-text" : "text-fg",
       )
     : cn(
-        "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 text-[13px] outline-none select-none",
+        "flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 outline-none select-none",
+        touch ? "h-11 text-[14px]" : "h-8 text-[13px]",
         "data-[highlighted]:bg-hover data-[disabled]:cursor-default data-[disabled]:text-fg-subtle",
         danger ? "text-danger-text" : "text-fg",
       );
@@ -212,11 +220,11 @@ export function DropdownMenuItem({
   onSelect?: () => void;
   children: ReactNode;
 }) {
-  const { size } = useContext(MenuConfigContext);
+  const { size, touch } = useContext(MenuConfigContext);
   const blocked = disabled === true || disabledReason !== undefined;
   const item = (
     <MenuPrimitive.Item
-      className={itemClass(danger, size)}
+      className={itemClass(danger, size, touch)}
       {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
       onSelect={(event) => {
@@ -273,11 +281,11 @@ export function DropdownMenuCheckboxItem({
   onSelect: () => void;
   children: ReactNode;
 }) {
-  const { size } = useContext(MenuConfigContext);
+  const { size, touch } = useContext(MenuConfigContext);
   const blocked = disabled === true || disabledReason !== undefined;
   const item = (
     <MenuPrimitive.CheckboxItem
-      className={itemClass(false, size)}
+      className={itemClass(false, size, touch)}
       checked={checked}
       aria-checked={checked}
       {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
@@ -349,14 +357,14 @@ export function DropdownMenuRadioItem({
   onSelect?: () => void;
   children: ReactNode;
 }) {
-  const { size } = useContext(MenuConfigContext);
+  const { size, touch } = useContext(MenuConfigContext);
   const blocked = disabled === true || disabledReason !== undefined;
   const twoLine = description !== undefined;
   const item = (
     <MenuPrimitive.RadioItem
       value={value}
       className={cn(
-        itemClass(false, size),
+        itemClass(false, size, touch),
         twoLine && "h-auto min-h-[48px] items-center gap-3 py-1.5 pr-2.5 pl-2.5",
         twoLine && size === "lg" && blocked && "text-fg-disabled",
       )}
@@ -440,14 +448,14 @@ export function DropdownMenuSubTrigger({
   disabledReason?: string;
   children: ReactNode;
 }) {
-  const { size, submenuTriggerRef } = useContext(MenuConfigContext);
+  const { size, touch, submenuTriggerRef } = useContext(MenuConfigContext);
   const blocked = disabled === true || disabledReason !== undefined;
   const item = (
     <MenuPrimitive.SubTrigger
       ref={(node) => {
         submenuTriggerRef.current = node;
       }}
-      className={itemClass(false, size)}
+      className={itemClass(false, size, touch)}
       {...(disabledReason === undefined ? {} : { "aria-disabled": true })}
       disabled={disabled === true}
     >

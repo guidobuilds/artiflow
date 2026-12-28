@@ -47,7 +47,8 @@ import {
   setTextAlignment,
   updateImageBlock,
 } from "./doc-image-actions.ts";
-import { DocImageDialog, DocImagePanel } from "./doc-image-ui.tsx";
+import { DocImageBar } from "./doc-image-bar.tsx";
+import { DocImageDialog } from "./doc-image-ui.tsx";
 import { DocInsertTableDialog } from "./doc-insert-dialogs.tsx";
 import { DocMentionMenu } from "./doc-mention-menu.tsx";
 import { DocModeSelector, type DocModeValue } from "./doc-mode-selector.tsx";
@@ -94,6 +95,7 @@ import { useDocUndo } from "./use-doc-undo.ts";
 import { ArtifactShortcutsWindow } from "@/components/chrome/artifact-shortcuts-window.tsx";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu.tsx";
 import { Icon } from "@/components/ui/icon.tsx";
+import { useToast } from "@/components/ui/toast.tsx";
 import { Toolbar, ToolbarButton } from "@/components/ui/toolbar.tsx";
 
 const headingNodeIdOf = (state: DocState, nodeId: string | null): string | null => {
@@ -158,6 +160,7 @@ export function DocEditorPage({
   readerRefresh = false,
 }: DocEditorPageProps) {
   const session = useSession();
+  const { toast } = useToast();
   const browserOnline = useOnline();
   const touchInput = useTouchInput();
   const compact = useNarrowViewport();
@@ -246,6 +249,13 @@ export function DocEditorPage({
   });
   const commentsRef = useRef<DocCommentsHandle | null>(null);
   const suggestionsRef = useRef<DocSuggestionsHandle | null>(null);
+  const [commentsCanWrite, setCommentsCanWrite] = useState(false);
+  const onCommentsStateChange = useCallback(
+    (state: { visible: boolean; openCount: number; canWrite: boolean }): void => {
+      setCommentsCanWrite(state.canWrite);
+    },
+    [],
+  );
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   const changeZoom = useCallback((next: number): void => {
@@ -848,7 +858,7 @@ export function DocEditorPage({
         : null;
   const alignmentDisabledReason =
     disabledReason ?? (activeAlignment === null ? "Place the cursor in text or select an image" : undefined);
-  const applyAlignment = (alignment: "left" | "center" | "right"): void => {
+  const applyAlignment = (alignment: "left" | "center" | "right", restoreFocus = true): void => {
     if (!editableNow) return;
     if (activeImageNode !== null) {
       runAction(
@@ -856,7 +866,7 @@ export function DocEditorPage({
           updateImageBlock(state, activeImageNode.attrs.nodeId, {
             alignment: alignment === "left" ? null : alignment,
           }),
-        { restoreFocus: true },
+        { restoreFocus },
       );
       return;
     }
@@ -1044,6 +1054,7 @@ export function DocEditorPage({
               documentSeq={coordinatorSnapshot.serverSeq}
               currentUserId={sessionUser?.id ?? null}
               onNotice={setNotice}
+              onStateChange={onCommentsStateChange}
               layout="inline"
             />
             <DocSuggestions
@@ -1209,66 +1220,6 @@ export function DocEditorPage({
             returnFocus={editorFocusRef}
           />
         </div>
-      ) : null}
-      {activeImageNode !== null ? (
-        <DocImagePanel
-          artifactId={artifactId}
-          image={{
-            nodeId: activeImageNode.attrs.nodeId,
-            sha256: activeImageNode.attrs.sha256,
-            alt: activeImageNode.attrs.alt,
-            caption: activeImageNode.attrs.caption,
-            width: activeImageNode.attrs.width,
-            alignment: activeImageNode.attrs.alignment,
-            link: activeImageNode.attrs.link ?? null,
-          }}
-          disabledReason={disabledReason}
-          onApply={(details) => {
-            const result = runAction(
-              (state) =>
-                updateImageBlock(state, activeImageNode.attrs.nodeId, {
-                  alt: details.alt,
-                  caption: details.caption,
-                  link: details.link,
-                }),
-              { restoreFocus: false },
-            );
-            return result === null || result.ok ? null : result.reason;
-          }}
-          onWidth={(width) => {
-            runAction((state) => updateImageBlock(state, activeImageNode.attrs.nodeId, { width }), {
-              restoreFocus: false,
-            });
-          }}
-          onAlign={(alignment) => applyAlignment(alignment)}
-          onReplace={() => setImageDialog({ mode: "replace", nodeId: activeImageNode.attrs.nodeId })}
-          onRemove={() => {
-            runAction((state) => deleteBlocks(state, [activeImageNode.attrs.nodeId]), { restoreFocus: false });
-          }}
-          onOpen={() => {
-            if (activeImageUrl === "") return;
-            const target = new URL(activeImageUrl, window.location.origin);
-            if (target.origin !== window.location.origin) return;
-            const anchor = document.createElement("a");
-            anchor.href = target.pathname + target.search;
-            anchor.target = "_blank";
-            anchor.rel = "noopener noreferrer";
-            anchor.click();
-          }}
-          onCopyLink={() => {
-            if (activeImageUrl === "") return;
-            const absolute = new URL(activeImageUrl, window.location.origin).toString();
-            if (navigator.clipboard?.writeText === undefined) {
-              setNotice("The image link could not be copied.");
-              return;
-            }
-            void navigator.clipboard.writeText(absolute).then(
-              () => setNotice("Image link copied."),
-              () => setNotice("The image link could not be copied."),
-            );
-          }}
-          onDownload={downloadActiveImage}
-        />
       ) : null}
       {linkOpen && !readOnlyView ? (
         <div role="dialog" aria-label="Link editor" className="doc-link-bar">
@@ -1575,6 +1526,77 @@ export function DocEditorPage({
                     </DropdownMenuItem>
                   </DropdownMenu>
                 </div>
+              ) : null}
+              {activeImageNode !== null ? (
+                <DocImageBar
+                  key={activeImageNode.attrs.nodeId}
+                  image={{
+                    nodeId: activeImageNode.attrs.nodeId,
+                    sha256: activeImageNode.attrs.sha256,
+                    alt: activeImageNode.attrs.alt,
+                    caption: activeImageNode.attrs.caption,
+                    width: activeImageNode.attrs.width,
+                    alignment: activeImageNode.attrs.alignment,
+                    link: activeImageNode.attrs.link ?? null,
+                  }}
+                  scrollerRef={scrollerRef}
+                  stageRef={stageRef}
+                  layoutSignal={localState}
+                  zoom={zoom}
+                  touch={touchInput}
+                  disabledReason={disabledReason}
+                  commentDisabledReason={commentsCanWrite ? undefined : "You cannot comment on this document"}
+                  onApply={(details) => {
+                    const result = runAction(
+                      (state) =>
+                        updateImageBlock(state, activeImageNode.attrs.nodeId, {
+                          alt: details.alt,
+                          caption: details.caption,
+                          link: details.link,
+                        }),
+                      { restoreFocus: false },
+                    );
+                    return result === null || result.ok ? null : result.reason;
+                  }}
+                  onWidth={(width) => {
+                    runAction((state) => updateImageBlock(state, activeImageNode.attrs.nodeId, { width }), {
+                      restoreFocus: false,
+                    });
+                  }}
+                  onAlign={(alignment) => applyAlignment(alignment, false)}
+                  onReplace={() => setImageDialog({ mode: "replace", nodeId: activeImageNode.attrs.nodeId })}
+                  onComment={() => commentsRef.current?.startDraft()}
+                  onRemove={() => {
+                    runAction((state) => deleteBlocks(state, [activeImageNode.attrs.nodeId]), { restoreFocus: true });
+                  }}
+                  onOpen={() => {
+                    if (activeImageUrl === "") return;
+                    const target = new URL(activeImageUrl, window.location.origin);
+                    if (target.origin !== window.location.origin) return;
+                    const anchor = document.createElement("a");
+                    anchor.href = target.pathname + target.search;
+                    anchor.target = "_blank";
+                    anchor.rel = "noopener noreferrer";
+                    anchor.click();
+                  }}
+                  onCopyLink={() => {
+                    if (activeImageUrl === "") return;
+                    const absolute = new URL(activeImageUrl, window.location.origin).toString();
+                    if (navigator.clipboard?.writeText === undefined) {
+                      toast("The image link could not be copied.", { tone: "error" });
+                      return;
+                    }
+                    void navigator.clipboard.writeText(absolute).then(
+                      () => toast("Image link copied."),
+                      () => toast("The image link could not be copied.", { tone: "error" }),
+                    );
+                  }}
+                  onDownload={downloadActiveImage}
+                  focusDocument={() => {
+                    const currentEditor = editorRef.current;
+                    if (currentEditor !== null && !currentEditor.isDestroyed) currentEditor.view.focus();
+                  }}
+                />
               ) : null}
               {editor === null ? (
                 <p className="text-[14px] text-fg-muted">Loading editor…</p>

@@ -26,7 +26,7 @@ Choose **Table data** when the table needs to do some work. There you can name e
 
 ## Images
 
-Choose **Image**. You can upload a file from your computer or give the web address of a picture. Add alt text, which describes the picture for people who cannot see it. Select the image later to add a caption, resize, align, replace or remove it.
+Choose **Image**. You can upload a file from your computer or give the web address of a picture. Add alt text, which describes the picture for people who cannot see it. Select the image later to open a compact bar beside it. The bar stays with the image while you scroll and keeps every action close: align, **Details** for alt text, caption, link and exact width, **Replace**, **Comment** and **Remove**, plus **More** for opening the full image, copying its link or downloading it. On touch screens the controls are larger, and on narrow screens alignment moves into one menu.
 
 ## Diagrams and formulas
 

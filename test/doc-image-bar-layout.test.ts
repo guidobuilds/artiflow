@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  DOC_IMAGE_BAR_GAP,
+  DOC_IMAGE_BAR_INSET,
+  DOC_IMAGE_DETAILS_GAP,
+  placeDocImageBar,
+  placeDocImageDetails,
+  type DocImageRect,
+} from "../apps/dashboard/src/doc/doc-image-bar-layout.ts";
+
+const rect = (left: number, top: number, right: number, bottom: number): DocImageRect => ({
+  left,
+  top,
+  right,
+  bottom,
+});
+const scroller = rect(0, 100, 800, 700);
+const bar = { width: 344, height: 40 };
+
+test("the image bar sits 12px above the frame, moves below the figure when above lacks room, and pins 8px inside the scroller top", () => {
+  const frame = rect(120, 300, 520, 500);
+  const figure = rect(120, 300, 520, 524);
+  const above = placeDocImageBar({ scroller, frame, figure, bar, keepVisible: false });
+  assert.equal(above.hidden, false);
+  assert.equal(above.mode, "above");
+  assert.equal(above.top, frame.top - DOC_IMAGE_BAR_GAP - bar.height);
+  assert.equal(above.left, frame.left);
+
+  const nearTop = rect(120, 130, 520, 330);
+  const nearTopFigure = rect(120, 130, 520, 354);
+  const below = placeDocImageBar({ scroller, frame: nearTop, figure: nearTopFigure, bar, keepVisible: false });
+  assert.equal(below.hidden, false);
+  assert.equal(below.mode, "below");
+  assert.equal(below.top, nearTopFigure.bottom + DOC_IMAGE_BAR_GAP);
+
+  const tall = rect(120, 80, 520, 760);
+  const tallFigure = rect(120, 80, 520, 784);
+  const pinned = placeDocImageBar({ scroller, frame: tall, figure: tallFigure, bar, keepVisible: false });
+  assert.equal(pinned.hidden, false);
+  assert.equal(pinned.mode, "pinned");
+  assert.equal(pinned.top, scroller.top + DOC_IMAGE_BAR_INSET);
+});
+
+test("the image bar clamps left inside the scroller and hides only when fully outside without focus or open panels", () => {
+  const leftOfScroller = rect(-40, 300, 240, 500);
+  const leftPlaced = placeDocImageBar({
+    scroller,
+    frame: leftOfScroller,
+    figure: leftOfScroller,
+    bar,
+    keepVisible: false,
+  });
+  assert.equal(leftPlaced.left, scroller.left + DOC_IMAGE_BAR_INSET);
+
+  const rightOfScroller = rect(760, 300, 1000, 500);
+  const rightPlaced = placeDocImageBar({
+    scroller,
+    frame: rightOfScroller,
+    figure: rightOfScroller,
+    bar,
+    keepVisible: false,
+  });
+  assert.equal(rightPlaced.left, scroller.right - DOC_IMAGE_BAR_INSET - bar.width);
+
+  const aboveScroller = rect(120, 20, 520, 80);
+  const hidden = placeDocImageBar({
+    scroller,
+    frame: aboveScroller,
+    figure: aboveScroller,
+    bar,
+    keepVisible: false,
+  });
+  assert.equal(hidden.hidden, true);
+
+  const kept = placeDocImageBar({
+    scroller,
+    frame: aboveScroller,
+    figure: aboveScroller,
+    bar,
+    keepVisible: true,
+  });
+  assert.equal(kept.hidden, false);
+  assert.equal(kept.mode, "pinned");
+  assert.equal(kept.top, scroller.top + DOC_IMAGE_BAR_INSET);
+});
+
+test("Details prefers right, then below the figure or bar, then above, and clamps inside the scroller", () => {
+  const frame = rect(120, 250, 320, 450);
+  const figure = rect(120, 250, 320, 474);
+  const panel = { width: 320, height: 300 };
+  const right = placeDocImageDetails({
+    scroller,
+    frame,
+    figure,
+    bar: { mode: "above", top: figure.top - DOC_IMAGE_BAR_GAP - 40, height: 40 },
+    panel,
+  });
+  assert.equal(right.side, "right");
+  assert.equal(right.left, frame.right + DOC_IMAGE_BAR_GAP);
+  assert.equal(right.top, frame.top);
+  assert.equal(right.maxHeight, null);
+  assert.equal(right.overImage, false);
+
+  const wideFrame = rect(0, 250, 740, 450);
+  const wideFigure = rect(0, 250, 740, 474);
+  const below = placeDocImageDetails({
+    scroller,
+    frame: wideFrame,
+    figure: wideFigure,
+    bar: { mode: "above", top: wideFigure.top - DOC_IMAGE_BAR_GAP - 40, height: 40 },
+    panel,
+  });
+  assert.equal(below.side, "bottom");
+  assert.equal(below.left, scroller.left + DOC_IMAGE_BAR_INSET);
+  assert.equal(below.top, wideFigure.bottom + DOC_IMAGE_BAR_GAP);
+
+  const nearBottom = rect(0, 500, 740, 690);
+  const nearBottomFigure = rect(0, 500, 740, 714);
+  const above = placeDocImageDetails({
+    scroller,
+    frame: nearBottom,
+    figure: nearBottomFigure,
+    bar: { mode: "below", top: nearBottomFigure.bottom + DOC_IMAGE_BAR_GAP, height: 40 },
+    panel,
+  });
+  assert.equal(above.side, "top");
+  assert.equal(above.top, nearBottom.top - DOC_IMAGE_BAR_GAP - panel.height);
+  assert.equal(above.overImage, false);
+
+  const shortScroller = rect(0, 100, 800, 420);
+  const tallFrame = rect(0, 80, 740, 400);
+  const tallFigure = rect(0, 80, 740, 424);
+  const scrolled = placeDocImageDetails({
+    scroller: shortScroller,
+    frame: tallFrame,
+    figure: tallFigure,
+    bar: { mode: "pinned", top: shortScroller.top + DOC_IMAGE_BAR_INSET, height: 40 },
+    panel,
+  });
+  assert.equal(scrolled.side, "bottom");
+  assert.equal(scrolled.top, shortScroller.top + DOC_IMAGE_BAR_INSET + 40 + DOC_IMAGE_DETAILS_GAP);
+  assert.equal(scrolled.maxHeight, shortScroller.bottom - DOC_IMAGE_BAR_INSET - scrolled.top);
+  assert.equal(scrolled.scrolls, true);
+  assert.equal(scrolled.overImage, true);
+});
+
+test("Details below a below-mode bar keeps a 6px gap from the bar", () => {
+  const frame = rect(0, 120, 700, 160);
+  const figure = rect(0, 120, 700, 180);
+  const placed = placeDocImageDetails({
+    scroller: rect(0, 100, 800, 700),
+    frame,
+    figure,
+    bar: { mode: "below", top: 192, height: 40 },
+    panel: { width: 320, height: 100 },
+  });
+  assert.equal(placed.side, "bottom");
+  assert.equal(placed.top, 192 + 40 + DOC_IMAGE_DETAILS_GAP);
+});
