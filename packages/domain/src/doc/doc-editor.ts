@@ -1079,29 +1079,22 @@ export function diffDocStates(
     const currentUnits = splitGraphemesWithOffsets(current);
     const rows = targetUnits.length;
     const cols = currentUnits.length;
-    if (options.work !== undefined) {
-      options.work.alignmentCells = (options.work.alignmentCells ?? 0) + rows * cols;
-    }
     if (rows === 0 || cols === 0) {
       return { matches, score: 0, sideScore: () => 0 };
     }
+    const charge = (cells: number): void => {
+      if (options.work !== undefined) options.work.alignmentCells = (options.work.alignmentCells ?? 0) + cells;
+    };
     const equal = (row: number, col: number): boolean =>
       (targetUnits[row] as InlineGrapheme).value === (currentUnits[col] as InlineGrapheme).value;
     if (rows * cols <= 4_000_000) {
+      charge(rows * cols);
       const suffix = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
       for (let row = rows - 1; row >= 0; row -= 1) {
         for (let col = cols - 1; col >= 0; col -= 1) {
           suffix[row]![col] = equal(row, col)
             ? 1 + (suffix[row + 1]![col + 1] as number)
             : Math.max(suffix[row + 1]![col] as number, suffix[row]![col + 1] as number);
-        }
-      }
-      const prefix = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
-      for (let row = 1; row <= rows; row += 1) {
-        for (let col = 1; col <= cols; col += 1) {
-          prefix[row]![col] = equal(row - 1, col - 1)
-            ? 1 + (prefix[row - 1]![col - 1] as number)
-            : Math.max(prefix[row - 1]![col] as number, prefix[row]![col - 1] as number);
         }
       }
       let row = 0;
@@ -1125,25 +1118,56 @@ export function diffDocStates(
         }
       }
       const score = suffix[0]?.[0] as number;
+      let prefix: Uint32Array[] | null = null;
+      const ensurePrefix = (): Uint32Array[] => {
+        if (prefix !== null) return prefix;
+        charge(rows * cols);
+        const table = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
+        for (let prefixRow = 1; prefixRow <= rows; prefixRow += 1) {
+          for (let prefixCol = 1; prefixCol <= cols; prefixCol += 1) {
+            table[prefixRow]![prefixCol] = equal(prefixRow - 1, prefixCol - 1)
+              ? 1 + (table[prefixRow - 1]![prefixCol - 1] as number)
+              : Math.max(table[prefixRow - 1]![prefixCol] as number, table[prefixRow]![prefixCol - 1] as number);
+          }
+        }
+        prefix = table;
+        return table;
+      };
+      const sideCache = new Map<string, number>();
       return {
         matches,
         score,
         sideScore: (targetBoundary: number, currentOffset: number): number => {
           const targetIndex = graphemeIndexAtOffset(targetUnits, targetBoundary);
           const currentIndex = graphemeIndexAtOffset(currentUnits, currentOffset);
-          return (
-            ((prefix[targetIndex]?.[currentIndex] as number) ?? 0) +
-            ((suffix[targetIndex]?.[currentIndex] as number) ?? 0)
-          );
+          const key = `${targetIndex}:${currentIndex}`;
+          const cached = sideCache.get(key);
+          if (cached !== undefined) return cached;
+          const prefixTable = ensurePrefix();
+          const value =
+            ((prefixTable[targetIndex]?.[currentIndex] as number) ?? 0) +
+            ((suffix[targetIndex]?.[currentIndex] as number) ?? 0);
+          sideCache.set(key, value);
+          return value;
         },
       };
     }
+    let scanned = 0;
     let prefixCount = 0;
     const maxPrefix = Math.min(rows, cols);
-    while (prefixCount < maxPrefix && equal(prefixCount, prefixCount)) prefixCount += 1;
+    while (prefixCount < maxPrefix) {
+      scanned += 1;
+      if (!equal(prefixCount, prefixCount)) break;
+      prefixCount += 1;
+    }
     let suffixCount = 0;
     const maxSuffix = maxPrefix - prefixCount;
-    while (suffixCount < maxSuffix && equal(rows - 1 - suffixCount, cols - 1 - suffixCount)) suffixCount += 1;
+    while (suffixCount < maxSuffix) {
+      scanned += 1;
+      if (!equal(rows - 1 - suffixCount, cols - 1 - suffixCount)) break;
+      suffixCount += 1;
+    }
+    charge(scanned);
     const pushUnit = (targetRow: number, currentCol: number): void => {
       const targetUnit = targetUnits[targetRow] as InlineGrapheme;
       const currentUnit = currentUnits[currentCol] as InlineGrapheme;
@@ -1159,24 +1183,48 @@ export function diffDocStates(
       pushUnit(rows - suffixCount + index, cols - suffixCount + index);
     }
     const score = matches.length;
-    const targetSuffixStart = rows - suffixCount;
-    const currentSuffixStart = cols - suffixCount;
+    const commonPrefix = (targetStart: number, currentStart: number, limit: number): number => {
+      let count = 0;
+      while (count < limit) {
+        scanned += 1;
+        if (!equal(targetStart + count, currentStart + count)) break;
+        count += 1;
+      }
+      return count;
+    };
+    const commonSuffix = (targetEnd: number, currentEnd: number, limit: number): number => {
+      let count = 0;
+      while (count < limit) {
+        scanned += 1;
+        if (!equal(targetEnd - 1 - count, currentEnd - 1 - count)) break;
+        count += 1;
+      }
+      return count;
+    };
+    const sideCache = new Map<string, number>();
     return {
       matches,
       score,
       sideScore: (targetBoundary: number, currentOffset: number): number => {
         const targetIndex = graphemeIndexAtOffset(targetUnits, targetBoundary);
         const currentIndex = graphemeIndexAtOffset(currentUnits, currentOffset);
-        const left = Math.min(targetIndex, currentIndex, prefixCount);
-        const right =
-          targetIndex >= targetSuffixStart && currentIndex >= currentSuffixStart
-            ? Math.min(rows - targetIndex, cols - currentIndex, suffixCount)
-            : 0;
-        return left + right;
+        const key = `${targetIndex}:${currentIndex}`;
+        const cached = sideCache.get(key);
+        if (cached !== undefined) return cached;
+        scanned = 0;
+        const leftMax = Math.min(targetIndex, currentIndex);
+        const leftPrefix = commonPrefix(0, 0, leftMax);
+        const leftSuffix = commonSuffix(targetIndex, currentIndex, leftMax - leftPrefix);
+        const rightMax = Math.min(rows - targetIndex, cols - currentIndex);
+        const rightPrefix = commonPrefix(targetIndex, currentIndex, rightMax);
+        const rightSuffix = commonSuffix(rows, cols, rightMax - rightPrefix);
+        const value = leftPrefix + leftSuffix + rightPrefix + rightSuffix;
+        charge(scanned);
+        sideCache.set(key, value);
+        return value;
       },
     };
   };
-
   const boundaryToCurrentOffset = (
     boundary: number,
     currentLength: number,
