@@ -128,6 +128,73 @@ const nodeBoxOf = (html: string, nodeId: string) => {
   return { x: attr("x"), y: attr("y"), width: attr("width"), height: attr("height"), tag };
 };
 
+type Box = { x: number; y: number; width: number; height: number };
+type Point = { x: number; y: number };
+
+const boxesOverlap = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+const edgeSegmentsOf = (body: string): Point[][] => {
+  const pathData = /<path[^>]*\bd="([^"]+)"[^>]*>/.exec(body)?.[1];
+  if (pathData !== undefined) {
+    const points: Point[] = [];
+    for (const match of pathData.matchAll(/([ML])\s*(-?[0-9.]+)\s+(-?[0-9.]+)/g)) {
+      points.push({ x: Number(match[2]), y: Number(match[3]) });
+    }
+    const segments: Point[][] = [];
+    for (let index = 0; index + 1 < points.length; index += 1) {
+      segments.push([points[index]!, points[index + 1]!]);
+    }
+    return segments;
+  }
+  const line = /<line[^>]*\bx1="(-?[0-9.]+)"\s+y1="(-?[0-9.]+)"\s+x2="(-?[0-9.]+)"\s+y2="(-?[0-9.]+)"/.exec(body);
+  if (line !== null) {
+    return [
+      [
+        { x: Number(line[1]), y: Number(line[2]) },
+        { x: Number(line[3]), y: Number(line[4]) },
+      ],
+    ];
+  }
+  return [];
+};
+
+const segmentIntersectsBox = (start: Point, end: Point, box: Box): boolean => {
+  const epsilon = 0.05;
+  const left = box.x + epsilon;
+  const right = box.x + box.width - epsilon;
+  const top = box.y + epsilon;
+  const bottom = box.y + box.height - epsilon;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  let low = 0;
+  let high = 1;
+  const clip = (origin: number, delta: number, minimum: number, maximum: number): boolean => {
+    if (Math.abs(delta) < 1e-9) return origin > minimum && origin < maximum;
+    const first = (minimum - origin) / delta;
+    const second = (maximum - origin) / delta;
+    low = Math.max(low, Math.min(first, second));
+    high = Math.min(high, Math.max(first, second));
+    return low < high;
+  };
+  if (!clip(start.x, dx, left, right)) return false;
+  if (!clip(start.y, dy, top, bottom)) return false;
+  return low < high;
+};
+
+const edgeRecordsOf = (html: string) =>
+  [
+    ...html.matchAll(
+      /<g class="doc-mermaid-edge" data-from="([^"]+)" data-to="([^"]+)" data-directed="(true|false)" data-dashed="(true|false)"[^>]*>(.*?)<\/g>/gs,
+    ),
+  ].map((match) => ({
+    from: match[1] ?? "",
+    to: match[2] ?? "",
+    directed: match[3] === "true",
+    dashed: match[4] === "true",
+    body: match[5] ?? "",
+  }));
+
 test("reported Mint (Scaled) flowchart renders title, groups, cylinders and every edge", () => {
   const rendered = renderDocMermaid(REPORTED_MERMAID_SOURCE);
   assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
@@ -178,9 +245,11 @@ test("reported Mint (Scaled) flowchart renders title, groups, cylinders and ever
       assert.ok(node.y + node.height <= gy + gh, `${member} sits inside ${groupId}`);
     }
     for (const other of nodeIds.filter((nodeId) => !members.includes(nodeId))) {
+      const otherBox = nodeBoxOf(rendered.html, other);
       assert.equal(
-        other === "Client" ? rendered.html.includes(`data-group-id="${groupId}" data-node-id="${other}"`) : false,
+        boxesOverlap({ x: gx, y: gy, width: gw, height: gh }, otherBox),
         false,
+        `nonmember ${other} stays outside ${groupId}`,
       );
     }
   }
@@ -193,17 +262,7 @@ test("reported Mint (Scaled) flowchart renders title, groups, cylinders and ever
   assert.ok(cylinderMarkup.includes("<ellipse "), "cylinder renders an elliptical cap");
   assert.equal(cylinderMarkup.includes("<rect "), false, "cylinder does not fall back to a rectangle");
 
-  const edges = [
-    ...rendered.html.matchAll(
-      /<g class="doc-mermaid-edge" data-from="([^"]+)" data-to="([^"]+)" data-directed="(true|false)" data-dashed="(true|false)"[^>]*>(.*?)<\/g>/gs,
-    ),
-  ].map((match) => ({
-    from: match[1] ?? "",
-    to: match[2] ?? "",
-    directed: match[3] === "true",
-    dashed: match[4] === "true",
-    body: match[5] ?? "",
-  }));
+  const edges = edgeRecordsOf(rendered.html);
   assert.equal(edges.length, 19, "all expanded edges are rendered");
   const expectedEdges: Array<[string, string, boolean, boolean]> = [
     ["Client", "DNS", true, false],
@@ -242,6 +301,27 @@ test("reported Mint (Scaled) flowchart renders title, groups, cylinders and ever
   assert.equal(edges.filter((edge) => edge.from === "tes").length, 5, "services hub keeps all five directed edges");
   assert.equal(edges.filter((edge) => edge.from === "accounts").length, 3, "accounts fan-out is complete");
   assert.equal(edges.filter((edge) => edge.from === "read").length, 2, "read fan-out is complete");
+
+  const nodeBoxes = new Map(nodeIds.map((nodeId) => [nodeId, nodeBoxOf(rendered.html, nodeId)]));
+  for (const edge of edges) {
+    const segments = edgeSegmentsOf(edge.body);
+    assert.ok(segments.length > 0, `edge ${edge.from} -> ${edge.to} has drawable geometry`);
+    for (const segment of segments) {
+      const start = segment[0];
+      const end = segment[1];
+      if (start === undefined || end === undefined) continue;
+      for (const nodeId of nodeIds) {
+        if (nodeId === edge.from || nodeId === edge.to) continue;
+        const box = nodeBoxes.get(nodeId);
+        assert.ok(box !== undefined);
+        assert.equal(
+          segmentIntersectsBox(start, end, box),
+          false,
+          `edge ${edge.from} -> ${edge.to} does not cross unrelated node ${nodeId}`,
+        );
+      }
+    }
+  }
 
   const titleMatch =
     /<g class="doc-mermaid-title"[^>]*><text[^>]* x="([0-9.]+)" y="([0-9.]+)"[^>]*>Mint \(Scaled\)<\/text><\/g>/.exec(
@@ -322,5 +402,193 @@ test("frontmatter bounds, escaping and original line/column offsets stay safe", 
     assert.ok(nested.html.includes('data-group-id="inner"'));
     assert.ok(nested.html.includes("Outer Group"));
     assert.ok(nested.html.includes("Inner Group"));
+    const outer = groupRectOf(nested.html, "outer");
+    const inner = groupRectOf(nested.html, "inner");
+    const outerBox = { x: outer[0], y: outer[1], width: outer[2], height: outer[3] };
+    const innerBox = { x: inner[0], y: inner[1], width: inner[2], height: inner[3] };
+    assert.ok(
+      innerBox.x >= outerBox.x &&
+        innerBox.y >= outerBox.y &&
+        innerBox.x + innerBox.width <= outerBox.x + outerBox.width &&
+        innerBox.y + innerBox.height <= outerBox.y + outerBox.height,
+      "inner group boundary stays inside outer group boundary",
+    );
+    const contains = (box: Box, node: Box): boolean =>
+      node.x >= box.x &&
+      node.y >= box.y &&
+      node.x + node.width <= box.x + box.width &&
+      node.y + node.height <= box.y + box.height;
+    const nodeA = nodeBoxOf(nested.html, "A");
+    const nodeB = nodeBoxOf(nested.html, "B");
+    const nodeC = nodeBoxOf(nested.html, "C");
+    assert.equal(contains(innerBox, nodeA), false, "outer-only node A is not inside inner");
+    for (const node of [nodeA, nodeB, nodeC]) assert.ok(contains(outerBox, node), "all nested nodes stay inside outer");
+    for (const node of [nodeB, nodeC])
+      assert.ok(contains(innerBox, node), "nodes referenced in inner stay inside inner");
   }
+  const nestedRef = renderDocMermaid(
+    "graph TD\nsubgraph outer [Outer]\nsubgraph inner [Inner]\nB-->C\nend\nC-->D\nend",
+  );
+  assert.equal(nestedRef.ok, true);
+  if (nestedRef.ok) {
+    const outer = groupRectOf(nestedRef.html, "outer");
+    const inner = groupRectOf(nestedRef.html, "inner");
+    const outerBox = { x: outer[0], y: outer[1], width: outer[2], height: outer[3] };
+    const innerBox = { x: inner[0], y: inner[1], width: inner[2], height: inner[3] };
+    const contains = (box: Box, node: Box): boolean =>
+      node.x >= box.x &&
+      node.y >= box.y &&
+      node.x + node.width <= box.x + box.width &&
+      node.y + node.height <= box.y + box.height;
+    const nodeB = nodeBoxOf(nestedRef.html, "B");
+    const nodeC = nodeBoxOf(nestedRef.html, "C");
+    const nodeD = nodeBoxOf(nestedRef.html, "D");
+    for (const node of [nodeB, nodeC])
+      assert.ok(contains(innerBox, node), "outer reference does not move inner nodes out");
+    assert.equal(contains(innerBox, nodeD), false, "outer-only node D stays outside inner");
+    for (const node of [nodeB, nodeC, nodeD]) assert.ok(contains(outerBox, node), "all nested nodes stay inside outer");
+  }
+});
+
+test("anonymous and empty-quoted subgraphs get generated identities", () => {
+  const rendered = renderDocMermaid('graph TD\nsubgraph\nA-->B\nend\nsubgraph ""\nC-->D\nend');
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  const ids = [...rendered.html.matchAll(/data-group-id="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(ids.length, 2);
+  assert.equal(ids[0] === ids[1], false, "generated subgraph identities are unique");
+  for (const id of ids) assert.ok((id ?? "").length > 0, "generated subgraph identity is non-empty");
+  for (const [nodeId, groupIndex] of [
+    ["A", 0],
+    ["B", 0],
+    ["C", 1],
+    ["D", 1],
+  ] as Array<[string, number]>) {
+    const htmlId = ids[groupIndex];
+    assert.ok(htmlId !== undefined);
+    const rect = groupRectOf(rendered.html, htmlId);
+    const node = nodeBoxOf(rendered.html, nodeId);
+    assert.ok(
+      !boxesOverlap({ x: rect[0], y: rect[1], width: rect[2], height: rect[3] }, { x: 0, y: 0, width: 0, height: 0 }),
+    );
+    const [gx, gy, gw, gh] = rect;
+    assert.ok(node.x >= gx && node.y >= gy && node.x + node.width <= gx + gw && node.y + node.height <= gy + gh);
+  }
+});
+
+test("quoted frontmatter titles support single and double quotes with safe parsing", () => {
+  for (const source of [
+    '---\ntitle: "Q1 *draft* plan"\n---\ngraph TD\nA-->B',
+    "---\ntitle: 'Q1 *draft* plan'\n---\ngraph TD\nA-->B",
+  ]) {
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+    if (!rendered.ok) continue;
+    assert.ok(rendered.html.includes(">Q1 *draft* plan</title>") || rendered.html.includes(">Q1 *draft* plan</text>"));
+    assert.equal(rendered.html.includes("&quot;Q1"), false, "quotes are unquoted from the scalar");
+  }
+  const unquotedAlias = renderDocMermaid("---\ntitle: Q1 *draft* plan\n---\ngraph TD\nA-->B");
+  assert.equal(unquotedAlias.ok, false, "unquoted alias syntax stays refused");
+  if (!unquotedAlias.ok) assert.equal(unquotedAlias.error.reason, "syntax_error");
+  const unclosed = renderDocMermaid('---\ntitle: "Q1 *draft* plan\n---\ngraph TD\nA-->B');
+  assert.equal(unclosed.ok, false);
+  if (!unclosed.ok) assert.equal(unclosed.error.reason, "syntax_error");
+  const unsupportedTag = renderDocMermaid('---\ntitle: "<script>alert(1)</script>"\n---\ngraph TD\nA-->B');
+  assert.equal(unsupportedTag.ok, true);
+  if (unsupportedTag.ok) {
+    assert.equal(/<script\b/i.test(unsupportedTag.html), false);
+    assert.ok(unsupportedTag.html.includes("&lt;script&gt;"));
+  }
+});
+
+test("nested config.title never overrides the top-level frontmatter title", () => {
+  const source = [
+    "---",
+    "title: Top Level",
+    "config:",
+    "  title: Nested Block",
+    "  theme: dark",
+    "---",
+    "graph TD",
+    "A-->B",
+  ].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assert.ok(rendered.html.includes(">Top Level</text>"));
+  assert.equal(rendered.html.includes("Nested Block"), false);
+  const nestedOnly = renderDocMermaid("---\nconfig:\n  title: Only Nested\n---\ngraph TD\nA-->B");
+  assert.equal(nestedOnly.ok, true);
+  if (nestedOnly.ok) {
+    assert.equal(nestedOnly.html.includes("doc-mermaid-title"), false);
+    assert.equal(nestedOnly.html.includes("Only Nested"), false);
+  }
+});
+
+test("loop paths and long edge labels stay inside the reserved viewBox", () => {
+  const looped = renderDocMermaid("graph TD\nA-->B\nB -->|a very long loop label that would otherwise clip| B");
+  assert.equal(looped.ok, true, looped.ok ? "" : `${looped.error.reason}: ${looped.error.message}`);
+  if (!looped.ok) return;
+  const viewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(looped.html);
+  assert.ok(viewBox);
+  const width = Number(viewBox[1]);
+  const height = Number(viewBox[2]);
+  const loopBody =
+    /<g class="doc-mermaid-edge" data-from="B" data-to="B"[^>]*>(.*?)<\/g>/s.exec(looped.html)?.[1] ?? "";
+  const loopPath = /<path[^>]*\bd="([^"]+)"/.exec(loopBody)?.[1] ?? "";
+  const loopPoints = [...loopPath.matchAll(/(-?[0-9.]+)\s+(-?[0-9.]+)/g)].map((match) => ({
+    x: Number(match[1]),
+    y: Number(match[2]),
+  }));
+  assert.ok(loopPoints.length > 0);
+  for (const point of loopPoints) {
+    assert.ok(point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height, "loop path stays inside viewBox");
+  }
+  const loopLabel = /<text class="doc-mermaid-edge-label" x="([0-9.]+)"[^>]*>(.*?)<\/text>/.exec(looped.html);
+  assert.ok(loopLabel, "loop label is rendered");
+  const loopLabelX = Number(loopLabel[1]);
+  const loopLabelText = loopLabel[2] ?? "";
+  assert.ok(loopLabelX + loopLabelText.length * 7.5 <= width, "loop label stays inside viewBox");
+
+  const longEdge = renderDocMermaid(
+    "graph TD\nA[Start] -->|this is an extremely long edge label for width reservation checks| B[End]",
+  );
+  assert.equal(longEdge.ok, true, longEdge.ok ? "" : `${longEdge.error.reason}: ${longEdge.error.message}`);
+  if (!longEdge.ok) return;
+  const longViewBox = /viewBox="0 0 ([0-9]+) ([0-9]+)"/.exec(longEdge.html);
+  assert.ok(longViewBox);
+  const longWidth = Number(longViewBox[1]);
+  const label = /<text class="doc-mermaid-edge-label" x="([0-9.]+)"[^>]*>(.*?)<\/text>/.exec(longEdge.html);
+  assert.ok(label, "long edge label is rendered");
+  const labelX = Number(label[1]);
+  const labelText = label[2] ?? "";
+  const half = (labelText.length * 7.5) / 2;
+  assert.ok(labelX - half >= 0, "long edge label is not clipped on the left");
+  assert.ok(labelX + half <= longWidth, "long edge label is not clipped on the right");
+});
+
+test("links to a subgraph id and colliding subgraph ids are refused without duplicate nodes", () => {
+  for (const source of ["graph TD\nsubgraph api\nA-->B\nend\napi --> A", "graph TD\nA-->B\nsubgraph A\nC\nend"]) {
+    const rendered = renderDocMermaid(source);
+    assert.equal(rendered.ok, false, `${source} is refused instead of creating a duplicate node`);
+    if (!rendered.ok) assert.equal(rendered.error.reason, "syntax_error");
+  }
+  const valid = renderDocMermaid("graph TD\nsubgraph api\nweb-->accounts\nend\naccounts-->queue");
+  assert.equal(valid.ok, true);
+  if (valid.ok) assert.equal(valid.nodeCount, 3);
+});
+
+test("group count is capped and many empty subgraphs fail boundedly", () => {
+  const groups = Array.from({ length: 65 }, (_, index) => `subgraph g${index}\nend`).join("\n");
+  const rendered = renderDocMermaid(`graph TD\n${groups}\nA-->B`);
+  assert.equal(rendered.ok, false);
+  if (!rendered.ok) assert.equal(rendered.error.reason, "too_many_groups");
+  const accepted = renderDocMermaid(
+    `graph TD\n${Array.from({ length: 64 }, (_, index) => `subgraph g${index}\nend`).join("\n")}\nA-->B`,
+  );
+  assert.equal(accepted.ok, true);
+  const zeroGroups = renderDocMermaid(
+    `graph TD\n${Array.from({ length: 30 }, () => "subgraph\nend").join("\n")}\nA-->B`,
+  );
+  assert.equal(zeroGroups.ok, true, "anonymous empty subgraphs are bounded and renderable");
 });

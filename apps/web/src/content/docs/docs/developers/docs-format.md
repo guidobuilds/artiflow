@@ -31,28 +31,33 @@ Mermaid blocks render static, escaped SVG for flowcharts and sequence diagrams. 
 with `graph` or `flowchart` and an optional direction (`TD`, `TB`, `LR`, `RL`, `BT`). It supports
 node labels and shapes (`[...]`, `(...)`, `{...}`, `([...])`, `[[...]]`, `((...))`, `[(...)]` as a
 cylinder), `&` node lists, chained arrows, edge labels and directed, undirected, dotted and thick
-links (`-->`, `---`, `-.->`, `-.-`, `==>`, `===`). `subgraph` boundaries may be nested and labelled,
-with their nodes laid out inside and cross-boundary links drawn between them; `end` closes a group.
+links (`-->`, `---`, `-.->`, `-.-`, `==>`, `===`). `subgraph` boundaries may be nested and labelled
+(`subgraph api` or `subgraph api [Label]`), with their nodes laid out inside and cross-boundary links
+drawn between them; bare `subgraph` and `subgraph ""` receive generated identities, and `end` closes
+a group. Links whose endpoint is a subgraph id are not supported and are refused as a syntax error
+instead of creating a duplicate node. Edges are routed around unrelated nodes so lines do not cross
+node boxes, and the viewBox reserves space for the title, group labels, loops and long edge labels.
 Sequence diagrams support participants, actors, messages and notes, with the documented block depth.
 
-A leading YAML frontmatter block is read as bounded plain data, never executed or evaluated: a
-`title` string such as `Mint (Scaled)` becomes the visible diagram title, while YAML tags, anchors,
-directives and malformed lines are refused. Labels, titles and group names are escaped, and scripts,
-external links and click directives never reach the SVG. Parse failures keep the original source
-line and column; the preview error shows only a clear message with that position and never echoes the
-source, offending tokens or a source block. Edit mode keeps the original text so the author can fix
-it and return to preview.
+A leading YAML frontmatter block is read as top-level bounded plain data, never executed or
+evaluated: a top-level `title` string such as `Mint (Scaled)`, including safely quoted single- or
+double-quoted scalars, becomes the visible diagram title, while nested `config.title` entries never
+override it. Malformed lines, YAML tags, anchors, directives and unquoted alias syntax are refused.
+Labels, titles and group names are escaped, and scripts, external links and click directives never
+reach the SVG. Parse failures keep the original source line and column; the preview error shows only
+a clear message with that position and never echoes the source, offending tokens or a source block.
+Edit mode keeps the original text so the author can fix it and return to preview.
 
 ## Limits
 
-| Limit                  | Value                                                                |
-| ---------------------- | -------------------------------------------------------------------- |
-| Document               | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes        |
-| Tables                 | 64 per document, 500 rows, 32 columns                                |
-| Formula                | 512 characters, 128 tokens, 32 nested levels                         |
-| Code or Mermaid source | 131,072 bytes; Mermaid 200 nodes or participants, 400 edges, depth 8 |
-| Math source            | 8,192 bytes, 32 nested levels, 512 nodes                             |
-| Images                 | 256 per document, 2,097,152 bytes each, width 1 to 8,192 pixels      |
+| Limit                  | Value                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| Document               | 25,000 nodes, depth 32, 4,194,304 bytes, 1,048,576 text bytes                      |
+| Tables                 | 64 per document, 500 rows, 32 columns                                              |
+| Formula                | 512 characters, 128 tokens, 32 nested levels                                       |
+| Code or Mermaid source | 131,072 bytes; Mermaid 64 subgraphs, 200 nodes or participants, 400 edges, depth 8 |
+| Math source            | 8,192 bytes, 32 nested levels, 512 nodes                                           |
+| Images                 | 256 per document, 2,097,152 bytes each, width 1 to 8,192 pixels                    |
 
 ## Markdown projection
 

@@ -2,6 +2,7 @@ export const DOC_MERMAID_MAX_BYTES = 131_072;
 export const DOC_MERMAID_MAX_NODES = 200;
 export const DOC_MERMAID_MAX_EDGES = 400;
 export const DOC_MERMAID_MAX_DEPTH = 8;
+export const DOC_MERMAID_MAX_GROUPS = 64;
 export const DOC_MERMAID_MAX_LABEL_CHARS = 160;
 
 export type DocMermaidErrorReason =
@@ -9,6 +10,7 @@ export type DocMermaidErrorReason =
   | "too_long"
   | "too_many_nodes"
   | "too_many_edges"
+  | "too_many_groups"
   | "too_deep"
   | "unsupported_diagram"
   | "syntax_error"
@@ -30,6 +32,7 @@ export type DocMermaidOptions = {
   readonly maxNodes?: number;
   readonly maxEdges?: number;
   readonly maxDepth?: number;
+  readonly maxGroups?: number;
   readonly maxLabelChars?: number;
 };
 
@@ -50,6 +53,7 @@ type Limits = {
   readonly maxNodes: number;
   readonly maxEdges: number;
   readonly maxDepth: number;
+  readonly maxGroups: number;
   readonly maxLabelChars: number;
 };
 
@@ -228,11 +232,16 @@ const splitStatements = (source: string, startOffset = 0): Statement[] => {
   return statements;
 };
 
-const cleanLabel = (raw: string): string =>
-  raw
-    .trim()
-    .replace(/^"(.*)"$/s, "$1")
-    .replaceAll('\\"', '"');
+const cleanLabel = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replaceAll('\\"', '"');
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replaceAll("''", "'");
+  }
+  return trimmed.replaceAll('\\"', '"');
+};
 
 const validateLabel = (source: string, label: string, limits: Limits, offset: number): string => {
   if ([...label].length > limits.maxLabelChars) {
@@ -248,6 +257,66 @@ const validateLabel = (source: string, label: string, limits: Limits, offset: nu
 };
 
 type Frontmatter = { title: string | null; bodyOffset: number };
+
+const parseFrontmatterScalar = (source: string, raw: string, offset: number): string => {
+  const value = raw.trim();
+  if (value.startsWith('"')) {
+    let result = "";
+    let index = 1;
+    let escaped = false;
+    while (index < value.length) {
+      const char = value[index] as string;
+      if (escaped) {
+        if (char === '"' || char === "\\") result += char;
+        else if (char === "n") result += "\n";
+        else if (char === "t") result += "\t";
+        else fail(source, "syntax_error", "Unsupported quoted frontmatter escape.", offset);
+        escaped = false;
+        index += 1;
+        continue;
+      }
+      if (char === "\\") {
+        escaped = true;
+        index += 1;
+        continue;
+      }
+      if (char === '"') {
+        if (index !== value.length - 1) {
+          fail(source, "syntax_error", "Unexpected text after quoted frontmatter value.", offset);
+        }
+        return result;
+      }
+      result += char;
+      index += 1;
+    }
+    return fail(source, "syntax_error", "Unterminated quoted frontmatter value.", offset);
+  }
+  if (value.startsWith("'")) {
+    let result = "";
+    let index = 1;
+    while (index < value.length) {
+      const char = value[index] as string;
+      if (char === "'") {
+        if (value[index + 1] === "'") {
+          result += "'";
+          index += 2;
+          continue;
+        }
+        if (index !== value.length - 1) {
+          fail(source, "syntax_error", "Unexpected text after quoted frontmatter value.", offset);
+        }
+        return result;
+      }
+      result += char;
+      index += 1;
+    }
+    return fail(source, "syntax_error", "Unterminated quoted frontmatter value.", offset);
+  }
+  if (/^(?:[!%&*]|[|>])/.test(value) || /(?:^|\s)[!&*]\w/.test(value)) {
+    fail(source, "syntax_error", "Frontmatter must contain bounded plain data.", offset);
+  }
+  return value;
+};
 
 const parseFrontmatter = (source: string, limits: Limits): Frontmatter => {
   const firstLineEnd = source.indexOf("\n");
@@ -272,17 +341,16 @@ const parseFrontmatter = (source: string, limits: Limits): Frontmatter => {
     }
     if (trimmed === "" || trimmed.startsWith("#")) continue;
     const leading = rawLine.length - rawLine.trimStart().length;
+    if (leading > 0) continue;
     const match = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/.exec(trimmed);
     if (match === null) {
       return fail(source, "syntax_error", "Malformed frontmatter line.", lineOffset + leading);
     }
     const key = match[1] ?? "";
-    const value = (match[2] ?? "").trim();
-    if (/^(?:[!%&*]|[|>])/.test(value) || /(?:^|\s)[!&*]\w/.test(value)) {
-      fail(source, "syntax_error", "Frontmatter must contain bounded plain data.", lineOffset + leading);
-    }
+    const rawValue = match[2] ?? "";
+    const value = parseFrontmatterScalar(source, rawValue, lineOffset + leading);
     if (key === "title") {
-      title = validateLabel(source, cleanLabel(value), limits, lineOffset + leading);
+      title = validateLabel(source, value, limits, lineOffset + leading);
     }
   }
   if (!closed) fail(source, "syntax_error", "Unterminated frontmatter.", source.length);
@@ -304,6 +372,8 @@ const parseNodeExpression = (
   nodes: Map<string, FlowNode>,
   limits: Limits,
   currentGroupId: string | null = null,
+  groupIds: ReadonlySet<string> = new Set(),
+  groupParents: ReadonlyMap<string, string | null> = new Map(),
 ): ChainParseResult => {
   const text = statement.text;
   const skip = (from: number): number => {
@@ -323,6 +393,9 @@ const parseNodeExpression = (
     index += 1;
   }
   const id = text.slice(idStart, index);
+  if (groupIds.has(id)) {
+    fail(source, "syntax_error", `Links to subgraph ${id} are not supported.`, statement.offset + idStart);
+  }
   index = skip(index);
   let shape = "rect";
   let label: string | null = null;
@@ -386,7 +459,22 @@ const parseNodeExpression = (
     existing.label = validateLabel(source, label, limits, statement.offset + idStart);
     existing.shape = shape;
   }
-  if (currentGroupId !== null && existing.groupId === null) existing.groupId = currentGroupId;
+  if (currentGroupId !== null && existing.groupId !== currentGroupId) {
+    if (existing.groupId === null) {
+      existing.groupId = currentGroupId;
+    } else {
+      let cursor: string | null = currentGroupId;
+      let deeper = false;
+      while (cursor !== null) {
+        if (cursor === existing.groupId) {
+          deeper = true;
+          break;
+        }
+        cursor = groupParents.get(cursor) ?? null;
+      }
+      if (deeper) existing.groupId = currentGroupId;
+    }
+  }
   return {
     nodeId: id,
     node: existing,
@@ -405,13 +493,15 @@ const parseNodeGroup = (
   nodes: Map<string, FlowNode>,
   limits: Limits,
   currentGroupId: string | null,
+  groupIds: ReadonlySet<string>,
+  groupParents: ReadonlyMap<string, string | null>,
 ): GroupParseResult => {
   const text = statement.text;
   const nodeIds: string[] = [];
   let offset = statement.offset + cursor;
   let index = cursor;
   while (true) {
-    const parsed = parseNodeExpression(source, statement, index, nodes, limits, currentGroupId);
+    const parsed = parseNodeExpression(source, statement, index, nodes, limits, currentGroupId, groupIds, groupParents);
     if (nodeIds.length === 0) offset = parsed.offset;
     nodeIds.push(parsed.nodeId);
     index = parsed.nextIndex;
@@ -517,6 +607,8 @@ const parseFlowchart = (
   const nodes = new Map<string, FlowNode>();
   const edges: FlowEdge[] = [];
   const groups: FlowGroup[] = [];
+  const groupIds = new Set<string>();
+  const groupParents = new Map<string, string | null>();
   const groupStack: string[] = [];
   let groupSequence = 0;
   for (const statement of statements.slice(1)) {
@@ -524,27 +616,47 @@ const parseFlowchart = (
     if (text === "") continue;
     const subgraph = /^subgraph(?:\s+(.+))?$/.exec(text);
     if (subgraph !== null) {
-      const rest = (subgraph[1] ?? "").trim();
-      if (rest === "") fail(source, "syntax_error", "Expected a subgraph name.", statement.offset);
-      const bracketed = /^([A-Za-z0-9_.:-]+)\s*\[(.*)\]$/.exec(rest);
-      const baseId = bracketed === null ? cleanLabel(rest) : (bracketed[1] as string);
-      const label = bracketed === null ? cleanLabel(rest) : cleanLabel(bracketed[2] as string);
-      if (baseId === "") fail(source, "syntax_error", "Expected a subgraph name.", statement.offset);
-      let id = baseId;
-      while (groups.some((group) => group.id === id)) {
-        groupSequence += 1;
-        id = `${baseId}#${groupSequence}`;
+      if (groups.length + 1 > limits.maxGroups) {
+        fail(
+          source,
+          "too_many_groups",
+          `Diagram exceeds ${limits.maxGroups} subgraphs.`,
+          statement.offset,
+          limits.maxGroups,
+        );
       }
-      const validated = validateLabel(source, label === "" ? baseId : label, limits, statement.offset);
+      const rest = (subgraph[1] ?? "").trim();
+      const bracketed = rest === "" ? null : /^([A-Za-z0-9_.:-]+)\s*\[(.*)\]$/.exec(rest);
+      let generated = false;
+      let baseId = bracketed === null ? cleanLabel(rest) : (bracketed[1] ?? "");
+      let label = bracketed === null ? cleanLabel(rest) : cleanLabel(bracketed[2] ?? "");
+      if (baseId === "") {
+        generated = true;
+        groupSequence += 1;
+        baseId = `subgraph-${groupSequence}`;
+      }
+      if (!generated && nodes.has(baseId)) {
+        fail(source, "syntax_error", `Subgraph ${baseId} collides with a node id.`, statement.offset);
+      }
+      let id = baseId;
+      while (groups.some((group) => group.id === id) || (generated && nodes.has(id))) {
+        groupSequence += 1;
+        id = generated ? `subgraph-${groupSequence}` : `${baseId}#${groupSequence}`;
+      }
+      if (label === "") label = id;
+      const validated = validateLabel(source, label, limits, statement.offset);
+      const parentId = groupStack.at(-1) ?? null;
       groups.push({
         id,
         label: validated,
-        parentId: groupStack.at(-1) ?? null,
+        parentId,
         width: 0,
         height: 0,
         x: 0,
         y: 0,
       });
+      groupIds.add(id);
+      groupParents.set(id, parentId);
       groupStack.push(id);
       if (groupStack.length > limits.maxDepth) {
         fail(
@@ -574,7 +686,7 @@ const parseFlowchart = (
     }
     const currentGroupId = groupStack.at(-1) ?? null;
     let cursor = 0;
-    let left = parseNodeGroup(source, statement, cursor, nodes, limits, currentGroupId);
+    let left = parseNodeGroup(source, statement, cursor, nodes, limits, currentGroupId, groupIds, groupParents);
     cursor = left.nextIndex;
     while (true) {
       let probe = cursor;
@@ -595,7 +707,7 @@ const parseFlowchart = (
       if (targetProbe >= statement.text.length) {
         fail(source, "syntax_error", "Expected a node after the edge arrow.", statement.offset + cursor);
       }
-      const target = parseNodeGroup(source, statement, cursor, nodes, limits, currentGroupId);
+      const target = parseNodeGroup(source, statement, cursor, nodes, limits, currentGroupId, groupIds, groupParents);
       const additions = left.nodeIds.length * target.nodeIds.length;
       if (edges.length + additions > limits.maxEdges) {
         fail(source, "too_many_edges", `Diagram exceeds ${limits.maxEdges} edges.`, target.offset, limits.maxEdges);
@@ -845,6 +957,7 @@ const GROUP_PAD_BOTTOM = 16;
 const LAYER_GAP_MAIN = 64;
 const LAYER_GAP_CROSS = 32;
 const LABEL_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+const approxTextWidth = (text: string, fontSize: number): number => [...text].length * fontSize * 0.75;
 
 type FlowItem = { kind: "node" | "group"; id: string; key: string };
 type SizedItem = { key: string; width: number; height: number };
@@ -1016,7 +1129,7 @@ const layoutFlowchart = (model: FlowchartModel): { width: number; height: number
         }),
         layers,
       );
-      const labelWidth = [...group.label].length * 7.5 + 24;
+      const labelWidth = approxTextWidth(group.label, 12) + 24;
       size = {
         width: Math.max(arranged.width + GROUP_PAD_X * 2, labelWidth),
         height: arranged.height + GROUP_TITLE_BAND + GROUP_PAD_BOTTOM,
@@ -1069,11 +1182,23 @@ const layoutFlowchart = (model: FlowchartModel): { width: number; height: number
     }),
     layers,
   );
-  const titleWidth = model.title === null ? 0 : [...model.title].length * 9 + 40;
-  const width = Math.max(arranged.width + FLOW_PADDING * 2, titleWidth, 48);
+  const maxEdgeLabelWidth = model.edges.reduce(
+    (maxWidth, edge) => (edge.label === null ? maxWidth : Math.max(maxWidth, approxTextWidth(edge.label, 12))),
+    0,
+  );
+  const selfLoopExtra = model.edges.reduce((maxExtra, edge) => {
+    if (edge.from !== edge.to) return maxExtra;
+    return Math.max(maxExtra, edge.label === null ? 34 : 40 + approxTextWidth(edge.label, 12));
+  }, 0);
+  const leftPadding = Math.max(FLOW_PADDING, Math.ceil(maxEdgeLabelWidth / 2) + 20);
+  const rightPadding = Math.max(leftPadding, Math.ceil(selfLoopExtra) + 12);
+  const titleWidth = model.title === null ? 0 : approxTextWidth(model.title, 16) + 40;
+  const contentWidth = arranged.width + leftPadding + rightPadding;
+  const width = Math.max(contentWidth, titleWidth, 48);
+  const extraWidth = width - contentWidth;
   const contentY = model.title === null ? FLOW_PADDING : FLOW_TITLE_BAND;
   const height = contentY + arranged.height + FLOW_PADDING;
-  const contentX = (width - arranged.width) / 2;
+  const contentX = leftPadding + extraWidth / 2;
   const byKey = new Map(items.map((item) => [item.key, item]));
   for (const position of arranged.positions) {
     const item = byKey.get(position.key);
@@ -1156,6 +1281,404 @@ const edgeGeometry = (
   return { x1, y1, x2: backX, y2: backY, tipX, tipY, base };
 };
 
+type RoutePoint = { x: number; y: number };
+type RouteBox = { x1: number; y1: number; x2: number; y2: number };
+
+type StraightRoute = {
+  kind: "straight";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  tipX: number;
+  tipY: number;
+  base: string;
+};
+
+type RoutedRoute = {
+  kind: "routed";
+  points: RoutePoint[];
+  tipX: number;
+  tipY: number;
+  base: string;
+};
+
+type EdgeRoute = StraightRoute | RoutedRoute;
+
+const ROUTE_CLEARANCE = 8;
+const ROUTE_EPSILON = 0.05;
+const ROUTE_BEND_COST = 12;
+const ROUTE_MAX_CELLS = 120000;
+
+const segmentHitsBox = (startX: number, startY: number, endX: number, endY: number, box: RouteBox): boolean => {
+  let low = 0;
+  let high = 1;
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const clip = (origin: number, delta: number, minimum: number, maximum: number): boolean => {
+    if (Math.abs(delta) < 1e-9) return origin > minimum && origin < maximum;
+    const first = (minimum - origin) / delta;
+    const second = (maximum - origin) / delta;
+    low = Math.max(low, Math.min(first, second));
+    high = Math.min(high, Math.max(first, second));
+    return low < high;
+  };
+  if (!clip(startX, dx, box.x1, box.x2)) return false;
+  if (!clip(startY, dy, box.y1, box.y2)) return false;
+  return low < high;
+};
+
+const routeBoxOf = (node: FlowNode, clearance: number): RouteBox => ({
+  x1: node.x - clearance,
+  x2: node.x + node.width + clearance,
+  y1: node.y - clearance,
+  y2: node.y + node.height + clearance,
+});
+
+const simplifyRoute = (points: RoutePoint[]): RoutePoint[] => {
+  const result: RoutePoint[] = [];
+  for (const point of points) {
+    const last = result[result.length - 1];
+    if (
+      last !== undefined &&
+      Math.abs(last.x - point.x) < ROUTE_EPSILON &&
+      Math.abs(last.y - point.y) < ROUTE_EPSILON
+    ) {
+      continue;
+    }
+    while (result.length >= 2) {
+      const first = result[result.length - 2]!;
+      const middle = result[result.length - 1]!;
+      const sameX =
+        Math.abs(first.x - middle.x) < ROUTE_EPSILON &&
+        Math.abs(middle.x - point.x) < ROUTE_EPSILON &&
+        middle.y >= Math.min(first.y, point.y) - ROUTE_EPSILON &&
+        middle.y <= Math.max(first.y, point.y) + ROUTE_EPSILON;
+      const sameY =
+        Math.abs(first.y - middle.y) < ROUTE_EPSILON &&
+        Math.abs(middle.y - point.y) < ROUTE_EPSILON &&
+        middle.x >= Math.min(first.x, point.x) - ROUTE_EPSILON &&
+        middle.x <= Math.max(first.x, point.x) + ROUTE_EPSILON;
+      if (!sameX && !sameY) break;
+      result.pop();
+    }
+    result.push(point);
+  }
+  return result;
+};
+
+const buildGridRoute = (start: RoutePoint, end: RoutePoint, obstacles: RouteBox[]): RoutePoint[] | null => {
+  const xSet = new Set<number>([start.x, end.x]);
+  const ySet = new Set<number>([start.y, end.y]);
+  for (const obstacle of obstacles) {
+    xSet.add(obstacle.x1);
+    xSet.add(obstacle.x2);
+    ySet.add(obstacle.y1);
+    ySet.add(obstacle.y2);
+  }
+  const xs = [...xSet].sort((left, right) => left - right);
+  const ys = [...ySet].sort((left, right) => left - right);
+  const nx = xs.length;
+  const ny = ys.length;
+  if (nx * ny > ROUTE_MAX_CELLS) return null;
+  const startIx = xs.indexOf(start.x);
+  const endIx = xs.indexOf(end.x);
+  const startIy = ys.indexOf(start.y);
+  const endIy = ys.indexOf(end.y);
+  if (startIx < 0 || endIx < 0 || startIy < 0 || endIy < 0) return null;
+  const pointBlocked = (x: number, y: number): boolean =>
+    obstacles.some(
+      (box) =>
+        x > box.x1 + ROUTE_EPSILON &&
+        x < box.x2 - ROUTE_EPSILON &&
+        y > box.y1 + ROUTE_EPSILON &&
+        y < box.y2 - ROUTE_EPSILON,
+    );
+  const segmentBlocked = (ix1: number, iy1: number, ix2: number, iy2: number): boolean => {
+    const x1 = xs[ix1]!;
+    const x2 = xs[ix2]!;
+    const y1 = ys[iy1]!;
+    const y2 = ys[iy2]!;
+    const horizontal = iy1 === iy2;
+    for (const box of obstacles) {
+      if (horizontal) {
+        if (
+          y1 > box.y1 + ROUTE_EPSILON &&
+          y1 < box.y2 - ROUTE_EPSILON &&
+          Math.max(x1, x2) > box.x1 + ROUTE_EPSILON &&
+          Math.min(x1, x2) < box.x2 - ROUTE_EPSILON
+        ) {
+          return true;
+        }
+      } else if (
+        x1 > box.x1 + ROUTE_EPSILON &&
+        x1 < box.x2 - ROUTE_EPSILON &&
+        Math.max(y1, y2) > box.y1 + ROUTE_EPSILON &&
+        Math.min(y1, y2) < box.y2 - ROUTE_EPSILON
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const totalStates = nx * ny * 3;
+  const distances = new Float64Array(totalStates);
+  distances.fill(Number.POSITIVE_INFINITY);
+  const parents = new Int32Array(totalStates);
+  parents.fill(-1);
+  const heapStates: number[] = [];
+  const heapCosts: number[] = [];
+  const push = (state: number, cost: number): void => {
+    heapStates.push(state);
+    heapCosts.push(cost);
+    let index = heapStates.length - 1;
+    while (index > 0) {
+      const parentIndex = (index - 1) >> 1;
+      if (heapCosts[parentIndex]! <= heapCosts[index]!) break;
+      const stateSwap = heapStates[parentIndex]!;
+      const costSwap = heapCosts[parentIndex]!;
+      heapStates[parentIndex] = heapStates[index]!;
+      heapCosts[parentIndex] = heapCosts[index]!;
+      heapStates[index] = stateSwap;
+      heapCosts[index] = costSwap;
+      index = parentIndex;
+    }
+  };
+  const pop = (): { state: number; cost: number } => {
+    const state = heapStates[0]!;
+    const cost = heapCosts[0]!;
+    const lastState = heapStates.pop()!;
+    const lastCost = heapCosts.pop()!;
+    if (heapStates.length > 0) {
+      heapStates[0] = lastState;
+      heapCosts[0] = lastCost;
+      let index = 0;
+      while (true) {
+        const left = index * 2 + 1;
+        const right = left + 1;
+        let smallest = index;
+        if (left < heapStates.length && heapCosts[left]! < heapCosts[smallest]!) smallest = left;
+        if (right < heapStates.length && heapCosts[right]! < heapCosts[smallest]!) smallest = right;
+        if (smallest === index) break;
+        const stateSwap = heapStates[index]!;
+        const costSwap = heapCosts[index]!;
+        heapStates[index] = heapStates[smallest]!;
+        heapCosts[index] = heapCosts[smallest]!;
+        heapStates[smallest] = stateSwap;
+        heapCosts[smallest] = costSwap;
+        index = smallest;
+      }
+    }
+    return { state, cost };
+  };
+  const moves: Array<[number, number, number]> = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 1],
+    [0, -1, 1],
+  ];
+  const startState = (startIy * nx + startIx) * 3 + 2;
+  distances[startState] = 0;
+  push(startState, 0);
+  let goalState = -1;
+  while (heapStates.length > 0) {
+    const current = pop();
+    if (current.cost !== distances[current.state]) continue;
+    const direction = current.state % 3;
+    const cell = (current.state - direction) / 3;
+    const iy = Math.floor(cell / nx);
+    const ix = cell - iy * nx;
+    if (ix === endIx && iy === endIy) {
+      goalState = current.state;
+      break;
+    }
+    for (const [stepX, stepY, nextDirection] of moves) {
+      const nextIx = ix + stepX;
+      const nextIy = iy + stepY;
+      if (nextIx < 0 || nextIx >= nx || nextIy < 0 || nextIy >= ny) continue;
+      const nextX = xs[nextIx]!;
+      const nextY = ys[nextIy]!;
+      if (pointBlocked(nextX, nextY)) continue;
+      if (segmentBlocked(ix, iy, nextIx, nextIy)) continue;
+      const distance = stepX !== 0 ? Math.abs(nextX - xs[ix]!) : Math.abs(nextY - ys[iy]!);
+      const bend = direction !== 2 && direction !== nextDirection ? ROUTE_BEND_COST : 0;
+      const nextCost = current.cost + distance + bend;
+      const nextState = (nextIy * nx + nextIx) * 3 + nextDirection;
+      if (nextCost < distances[nextState]!) {
+        distances[nextState] = nextCost;
+        parents[nextState] = current.state;
+        push(nextState, nextCost);
+      }
+    }
+  }
+  if (goalState === -1) return null;
+  const points: RoutePoint[] = [];
+  let cursor = goalState;
+  while (cursor !== -1) {
+    const direction = cursor % 3;
+    const cell = (cursor - direction) / 3;
+    const iy = Math.floor(cell / nx);
+    const ix = cell - iy * nx;
+    points.push({ x: xs[ix]!, y: ys[iy]! });
+    cursor = parents[cursor]!;
+  }
+  points.reverse();
+  return simplifyRoute(points);
+};
+
+const clipRouteToEndpoints = (
+  from: FlowNode,
+  to: FlowNode,
+  directed: boolean,
+  path: RoutePoint[],
+): Omit<RoutedRoute, "kind"> => {
+  const inside = (node: FlowNode, point: RoutePoint): boolean =>
+    point.x > node.x + ROUTE_EPSILON &&
+    point.x < node.x + node.width - ROUTE_EPSILON &&
+    point.y > node.y + ROUTE_EPSILON &&
+    point.y < node.y + node.height - ROUTE_EPSILON;
+  let exitIndex = 0;
+  while (exitIndex + 1 < path.length && inside(from, path[exitIndex + 1]!)) {
+    exitIndex += 1;
+  }
+  const exitInside = path[exitIndex]!;
+  const exitNext = path[exitIndex + 1]!;
+  let startPoint: RoutePoint;
+  if (Math.abs(exitNext.y - exitInside.y) < ROUTE_EPSILON) {
+    startPoint = {
+      x: exitNext.x > exitInside.x ? from.x + from.width : from.x,
+      y: exitInside.y,
+    };
+  } else {
+    startPoint = {
+      x: exitInside.x,
+      y: exitNext.y > exitInside.y ? from.y + from.height : from.y,
+    };
+  }
+  let enterIndex = path.length - 1;
+  while (enterIndex - 1 >= 0 && inside(to, path[enterIndex - 1]!)) {
+    enterIndex -= 1;
+  }
+  const enterInside = path[enterIndex]!;
+  const enterPrev = path[enterIndex - 1]!;
+  let tipPoint: RoutePoint;
+  if (Math.abs(enterInside.y - enterPrev.y) < ROUTE_EPSILON) {
+    tipPoint = {
+      x: enterInside.x > enterPrev.x ? to.x : to.x + to.width,
+      y: enterInside.y,
+    };
+  } else {
+    tipPoint = {
+      x: enterInside.x,
+      y: enterInside.y > enterPrev.y ? to.y : to.y + to.height,
+    };
+  }
+  const length = Math.hypot(enterInside.x - enterPrev.x, enterInside.y - enterPrev.y) || 1;
+  const ux = (enterInside.x - enterPrev.x) / length;
+  const uy = (enterInside.y - enterPrev.y) / length;
+  let lineEnd = tipPoint;
+  let base = "";
+  if (directed) {
+    const back = { x: tipPoint.x - ux * 9, y: tipPoint.y - uy * 9 };
+    lineEnd = back;
+    const px = -uy;
+    const py = ux;
+    base = `${(back.x + px * 4.5).toFixed(1)},${(back.y + py * 4.5).toFixed(1)} ${(back.x - px * 4.5).toFixed(1)},${(back.y - py * 4.5).toFixed(1)}`;
+  }
+  const middle = path.slice(exitIndex + 1, enterIndex).filter((point) => !inside(from, point) && !inside(to, point));
+  return {
+    points: simplifyRoute([startPoint, ...middle, lineEnd]),
+    tipX: tipPoint.x,
+    tipY: tipPoint.y,
+    base,
+  };
+};
+
+const routeEdgeGeometry = (from: FlowNode, to: FlowNode, directed: boolean, nodes: FlowNode[]): EdgeRoute => {
+  const straight = edgeGeometry(from, to);
+  const directBlocked = nodes.some((node) => {
+    if (node.id === from.id || node.id === to.id) return false;
+    const box: RouteBox = {
+      x1: node.x - 1,
+      x2: node.x + node.width + 1,
+      y1: node.y - 1,
+      y2: node.y + node.height + 1,
+    };
+    return segmentHitsBox(straight.x1, straight.y1, straight.tipX, straight.tipY, box);
+  });
+  if (!directBlocked) {
+    return {
+      kind: "straight",
+      x1: straight.x1,
+      y1: straight.y1,
+      x2: straight.x2,
+      y2: straight.y2,
+      tipX: straight.tipX,
+      tipY: straight.tipY,
+      base: straight.base,
+    };
+  }
+  const start: RoutePoint = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  const end: RoutePoint = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+  const others = nodes.filter((node) => node.id !== from.id && node.id !== to.id);
+  const minX = Math.min(from.x, to.x) - 90;
+  const maxX = Math.max(from.x + from.width, to.x + to.width) + 90;
+  const minY = Math.min(from.y, to.y) - 90;
+  const maxY = Math.max(from.y + from.height, to.y + to.height) + 90;
+  const near = others
+    .filter(
+      (node) =>
+        node.x - ROUTE_CLEARANCE < maxX &&
+        node.x + node.width + ROUTE_CLEARANCE > minX &&
+        node.y - ROUTE_CLEARANCE < maxY &&
+        node.y + node.height + ROUTE_CLEARANCE > minY,
+    )
+    .map((node) => routeBoxOf(node, ROUTE_CLEARANCE));
+  let path = buildGridRoute(start, end, near);
+  if (path === null) {
+    path = buildGridRoute(
+      start,
+      end,
+      others.map((node) => routeBoxOf(node, ROUTE_CLEARANCE)),
+    );
+  }
+  if (path === null || path.length < 2) {
+    return {
+      kind: "straight",
+      x1: straight.x1,
+      y1: straight.y1,
+      x2: straight.x2,
+      y2: straight.y2,
+      tipX: straight.tipX,
+      tipY: straight.tipY,
+      base: straight.base,
+    };
+  }
+  const clipped = clipRouteToEndpoints(from, to, directed, path);
+  return { kind: "routed", ...clipped };
+};
+
+const routeLabelPoint = (points: RoutePoint[]): RoutePoint => {
+  if (points.length === 0) return { x: 0, y: 0 };
+  let total = 0;
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    total += Math.hypot(points[index + 1]!.x - points[index]!.x, points[index + 1]!.y - points[index]!.y);
+  }
+  if (total === 0) return points[0]!;
+  let remaining = total / 2;
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    const first = points[index]!;
+    const second = points[index + 1]!;
+    const length = Math.hypot(second.x - first.x, second.y - first.y);
+    if (remaining <= length) {
+      const ratio = length === 0 ? 0 : remaining / length;
+      return { x: first.x + (second.x - first.x) * ratio, y: first.y + (second.y - first.y) * ratio };
+    }
+    remaining -= length;
+  }
+  return points[points.length - 1]!;
+};
+
 const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: string; width: number; height: number } => {
   void limits;
   const size = layoutFlowchart(model);
@@ -1201,17 +1724,23 @@ const renderFlowchartSvg = (model: FlowchartModel, limits: Limits): { html: stri
       }
       continue;
     }
-    const geometry = edgeGeometry(from, to);
-    const line = `<line x1="${geometry.x1.toFixed(1)}" y1="${geometry.y1.toFixed(1)}" x2="${geometry.x2.toFixed(1)}" y2="${geometry.y2.toFixed(1)}" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></line>`;
+    const geometry = routeEdgeGeometry(from, to, edge.directed, model.nodes);
+    const line =
+      geometry.kind === "straight"
+        ? `<line x1="${geometry.x1.toFixed(1)}" y1="${geometry.y1.toFixed(1)}" x2="${geometry.x2.toFixed(1)}" y2="${geometry.y2.toFixed(1)}" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></line>`
+        : `<path d="${geometry.points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ")}" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="${strokeWidth}"${dash}></path>`;
     const arrow = edge.directed
       ? `<polygon points="${geometry.tipX.toFixed(1)},${geometry.tipY.toFixed(1)} ${geometry.base}" fill="currentColor" fill-opacity="0.75"></polygon>`
       : "";
     edgeParts.push(`<g class="doc-mermaid-edge" ${metadata}>${line}${arrow}</g>`);
     if (edge.label !== null) {
-      const midX = (geometry.x1 + geometry.x2) / 2;
-      const midY = (geometry.y1 + geometry.y2) / 2 - 8;
+      const labelPoint =
+        geometry.kind === "straight"
+          ? { x: (geometry.x1 + geometry.x2) / 2, y: (geometry.y1 + geometry.y2) / 2 }
+          : routeLabelPoint(geometry.points);
+      const midY = labelPoint.y - 8;
       edgeParts.push(
-        `<text class="doc-mermaid-edge-label" x="${midX.toFixed(1)}" y="${midY.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
+        `<text class="doc-mermaid-edge-label" x="${labelPoint.x.toFixed(1)}" y="${midY.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="12" font-family="${LABEL_FONT_FAMILY}">${escapeXml(edge.label)}</text>`,
       );
     }
   }
@@ -1240,7 +1769,7 @@ const layoutSequence = (model: SequenceModel): { width: number; height: number }
     participant.x = x + participant.width / 2;
     x += participant.width + 56;
   }
-  const titleWidth = model.title === null ? 0 : [...model.title].length * 9 + 40;
+  const titleWidth = model.title === null ? 0 : approxTextWidth(model.title, 16) + 40;
   const width = Math.max(240, x - 56 + padding + 30, titleWidth);
   let y = 78 + titleOffset;
   for (const message of model.messages) {
@@ -1348,6 +1877,7 @@ export function renderDocMermaid(source: string, options: DocMermaidOptions = {}
     maxNodes: options.maxNodes ?? DOC_MERMAID_MAX_NODES,
     maxEdges: options.maxEdges ?? DOC_MERMAID_MAX_EDGES,
     maxDepth: options.maxDepth ?? DOC_MERMAID_MAX_DEPTH,
+    maxGroups: options.maxGroups ?? DOC_MERMAID_MAX_GROUPS,
     maxLabelChars: options.maxLabelChars ?? DOC_MERMAID_MAX_LABEL_CHARS,
   };
   try {
