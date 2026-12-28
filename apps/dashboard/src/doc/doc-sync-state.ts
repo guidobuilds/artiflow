@@ -6,6 +6,7 @@ export type DocSyncViewInput = {
   connection: DocServerConnection;
   localPending: boolean;
   queuedPending: boolean;
+  quietPending?: boolean;
   hasConflict: boolean;
   rejected: boolean;
   preparationFailed?: boolean;
@@ -53,7 +54,7 @@ export function deriveDocSyncView(input: DocSyncViewInput): DocSyncView {
           ? pending
             ? "Unsaved changes"
             : "Saved"
-          : pending
+          : pending || input.quietPending === true
             ? "Saving…"
             : "Saved";
   const announcement = offline

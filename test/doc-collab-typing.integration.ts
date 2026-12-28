@@ -498,7 +498,8 @@ test(
       });
       await placeCaretAtEnd(statusPage.page, nodeIdOf(32));
       await statusPage.page.clock.pauseAt(Date.now() + 60_000);
-      for (const character of "abcdefghijklmnopqrstuvwxyz1") {
+      const typed = "abcdefghijklmnopqrstuvwxyz".repeat(4) + "abcdefgh";
+      for (const character of typed) {
         await statusPage.page.keyboard.type(character);
         await statusPage.page.clock.runFor(90);
         await statusPage.page.waitForTimeout(90);
@@ -510,16 +511,14 @@ test(
         const host = globalThis as unknown as { __c1aStatusLog?: { save: string[]; live: string[] } };
         return host.__c1aStatusLog ?? { save: [], live: [] };
       });
-      assert.equal(
-        log.save.filter((value) => value === "Saving…" || value === "Saved").length <= 4,
-        true,
-        `save label did not churn: ${JSON.stringify(log.save)}`,
-      );
+      assert.deepEqual(log.save, ["Saving…", "Saved"], "continuous typing shows Saving until it stops and is saved");
       assert.equal(
         log.live.some((value) => value.includes("Saving")),
         false,
         `normal typing did not announce Saving in aria-live: ${JSON.stringify(log.live)}`,
       );
+      const storedStatus = await draftState(database, statusId);
+      assert.deepEqual(paragraphTexts(storedStatus.state), [`Status: ${typed}`]);
       await statusPage.context.close();
 
       const controlsState = okState(
