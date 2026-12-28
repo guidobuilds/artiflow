@@ -1858,7 +1858,7 @@ test("diff skips unchanged inline matching across many paragraphs", () => {
   const editedParagraph = edited[50]!;
   editedParagraph.content[0]!.text = `Z${editedParagraph.content[0]!.text!.slice(1)}`;
   const after = rawDocState(edited);
-  const work = { inlineUnits: 0 };
+  const work = { inlineUnits: 0, sequenceUnits: 0, alignmentCells: 0 };
   const started = performance.now();
   const diff = diffDocStates(before, after, { tabId: "main", work });
   const elapsed = performance.now() - started;
@@ -1870,10 +1870,11 @@ test("diff skips unchanged inline matching across many paragraphs", () => {
   assert.ok(operation !== undefined && operation.op === "replace_range");
   assert.equal("nodeId" in operation.target ? operation.target.nodeId : null, editedParagraph.attrs.nodeId);
   console.log(`doc diff benchmark: edited 100 paragraphs x 800 chars in ${elapsed.toFixed(1)}ms`);
-  assert.ok(
-    work.inlineUnits > 0 && work.inlineUnits < 10_000,
-    `unchanged paragraphs must be skipped: measured ${work.inlineUnits} inline units`,
+  const totalWork = work.inlineUnits + (work.sequenceUnits ?? 0) + (work.alignmentCells ?? 0);
+  console.log(
+    `doc diff work: inlineUnits=${work.inlineUnits} sequenceUnits=${work.sequenceUnits} alignmentCells=${work.alignmentCells}`,
   );
+  assert.ok(totalWork > 0 && totalWork < 20_000, `unchanged paragraphs must be skipped: measured ${totalWork} work`);
 });
 
 test("diff keeps mention anchors for insertions and deletions before the mention", () => {
@@ -2568,4 +2569,124 @@ test("diff deletes text immediately before a mention with one range edit and int
     7,
     8,
   );
+});
+
+test("diff keeps a mention stationary across two-sided edits in one save", () => {
+  const mentionId = id(52);
+  const secondMentionId = id(53);
+  const paragraphId = id(130);
+  const assertTwoSided = (
+    name: string,
+    beforeContent: unknown[],
+    afterContent: unknown[],
+    anchors: DocAnchor[],
+    expectedAnchors: DocAnchor[],
+  ): void => {
+    const before = rawDocState([rawParagraph(paragraphId, beforeContent)]);
+    const after = rawDocState([rawParagraph(paragraphId, afterContent)]);
+    const diff = diffDocStates(before, after, { tabId: "main" });
+    assert.equal(diff.ok, true, `${name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) return;
+    assert.equal(
+      diff.operations.some((operation) => operation.op === "move_node"),
+      false,
+      `${name}: ${JSON.stringify(diff.operations)}`,
+    );
+    assert.equal(
+      diff.operations.every((operation) => operation.op === "replace_range"),
+      true,
+      `${name}: ${JSON.stringify(diff.operations)}`,
+    );
+    const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+    assert.equal(applied.ok, true, `${name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`);
+    if (!applied.ok) return;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true, name);
+    assert.deepEqual(applied.value.anchors, expectedAnchors, name);
+  };
+  const span = (start: number, end: number, suffix = 0): DocAnchor => ({
+    id: `span-${suffix}`,
+    type: "comment",
+    tabId: "main",
+    target: { kind: "text", nodeId: paragraphId, start, end },
+  });
+  const node = (nodeId: string, suffix = 0): DocAnchor => ({
+    id: `node-${suffix}`,
+    type: "comment",
+    tabId: "main",
+    target: { kind: "node", nodeId },
+  });
+
+  assertTwoSided(
+    "edits both sides",
+    [{ type: "text", text: "abc" }, mentionNode(mentionId), { type: "text", text: "defghi" }],
+    [{ type: "text", text: "ab" }, mentionNode(mentionId), { type: "text", text: "defgh" }],
+    [span(3, 6), node(mentionId)],
+    [span(2, 5), node(mentionId)],
+  );
+  assertTwoSided(
+    "delete before and insert after",
+    [{ type: "text", text: "abc" }, mentionNode(mentionId)],
+    [{ type: "text", text: "ab" }, mentionNode(mentionId), { type: "text", text: "x" }],
+    [span(3, 4), node(mentionId)],
+    [span(2, 3), node(mentionId)],
+  );
+  assertTwoSided(
+    "repeated text both sides",
+    [{ type: "text", text: "abcc" }, mentionNode(mentionId), { type: "text", text: "deffghi" }],
+    [{ type: "text", text: "abc" }, mentionNode(mentionId), { type: "text", text: "deffgh" }],
+    [span(4, 8), node(mentionId)],
+    [span(3, 7), node(mentionId)],
+  );
+  assertTwoSided(
+    "break after mention both sides",
+    [{ type: "text", text: "abc" }, mentionNode(mentionId), hardBreakNode(), { type: "text", text: "defghi" }],
+    [{ type: "text", text: "ab" }, mentionNode(mentionId), hardBreakNode(), { type: "text", text: "defgh" }],
+    [span(3, 8), node(mentionId)],
+    [span(2, 7), node(mentionId)],
+  );
+  assertTwoSided(
+    "adjacent mentions both sides",
+    [
+      { type: "text", text: "abc" },
+      mentionNode(mentionId),
+      mentionNode(secondMentionId),
+      { type: "text", text: "defghi" },
+    ],
+    [
+      { type: "text", text: "ab" },
+      mentionNode(mentionId),
+      mentionNode(secondMentionId),
+      { type: "text", text: "defgh" },
+    ],
+    [span(4, 8), node(secondMentionId)],
+    [span(3, 7), node(secondMentionId)],
+  );
+});
+
+test("diff still moves a mention when edits touch both sides of the paragraph", () => {
+  const mentionId = id(54);
+  const paragraphId = id(131);
+  const before = rawDocState([
+    rawParagraph(paragraphId, [{ type: "text", text: "abc" }, mentionNode(mentionId), { type: "text", text: "def" }]),
+  ]);
+  const after = rawDocState([rawParagraph(paragraphId, [{ type: "text", text: "abdef" }, mentionNode(mentionId)])]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(
+    diff.operations.some((operation) => operation.op === "move_node"),
+    true,
+    JSON.stringify(diff.operations),
+  );
+  const anchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: mentionId },
+  };
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: [anchor] });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, [anchor]);
 });

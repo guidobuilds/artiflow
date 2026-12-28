@@ -795,7 +795,11 @@ const mergeOperationForPair = (
 export function diffDocStates(
   previous: DocState,
   next: DocState,
-  options: { tabId?: string; maxOperations?: number; work?: { inlineUnits: number } } = {},
+  options: {
+    tabId?: string;
+    maxOperations?: number;
+    work?: { inlineUnits: number; sequenceUnits?: number; alignmentCells?: number };
+  } = {},
 ): DocDiffResult {
   const targetCheck = validateDocState(next);
   if (!targetCheck.ok) return { ok: false, reason: targetCheck.error.reason, detail: targetCheck.error.pointer };
@@ -1049,6 +1053,9 @@ export function diffDocStates(
     const matches: InlineTextMatch[] = [];
     const rows = target.length;
     const cols = current.length;
+    if (options.work !== undefined) {
+      options.work.alignmentCells = (options.work.alignmentCells ?? 0) + rows * cols;
+    }
     if (rows === 0 || cols === 0) return matches;
     if (rows * cols <= 4_000_000) {
       const table = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
@@ -1110,6 +1117,26 @@ export function diffDocStates(
     return currentLength;
   };
 
+  const boundaryToCurrentInterval = (
+    boundary: number,
+    currentLength: number,
+    matches: readonly InlineTextMatch[],
+  ): { start: number; end: number } => {
+    let previous: InlineTextMatch | null = null;
+    let next: InlineTextMatch | null = null;
+    for (const match of matches) {
+      if (match.targetIndex < boundary) {
+        previous = match;
+      } else {
+        next = match;
+        break;
+      }
+    }
+    const start = previous === null ? 0 : previous.currentIndex + 1;
+    const end = next === null ? currentLength : next.currentIndex;
+    return start <= end ? { start, end } : { start: end, end: start };
+  };
+
   type TextInsertionPoint = { childIndex: number; splitProjectionOffset?: number };
 
   const textOffsetInsertion = (content: readonly unknown[], textOffset: number): TextInsertionPoint => {
@@ -1141,6 +1168,19 @@ export function diffDocStates(
     return { childIndex: content.length };
   };
 
+  const inlineAlignmentOffsetBefore = (content: readonly unknown[], index: number): number => {
+    let offset = 0;
+    for (let childIndex = 0; childIndex < index; childIndex += 1) {
+      const child = content[childIndex];
+      if (isRecord(child) && child.type === "text" && typeof child.text === "string") {
+        offset += child.text.length;
+      } else if (isRecord(child) && typeof child.type === "string" && nodeIdOf(child as LooseNode) === undefined) {
+        offset += 1;
+      }
+    }
+    return offset;
+  };
+
   const inlineSequenceKeys = (content: readonly unknown[]): { keys: string[]; objectUnitIndexes: number[] } => {
     const keys: string[] = [];
     const objectUnitIndexes: number[] = [];
@@ -1160,6 +1200,9 @@ export function diffDocStates(
         continue;
       }
       keys.push(`raw:${canonicalJsonValue(child)}`);
+    }
+    if (options.work !== undefined) {
+      options.work.sequenceUnits = (options.work.sequenceUnits ?? 0) + keys.length;
     }
     return { keys, objectUnitIndexes };
   };
@@ -1233,7 +1276,13 @@ export function diffDocStates(
       let currentParagraph = locate(targetId);
       if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
       const contentNow = nodeContent(currentParagraph.node);
-      const desiredOffset = boundaryToCurrentOffset(targetBoundaries[ordinal] as number, initialText.length, matches);
+      const targetBoundary = targetBoundaries[ordinal] as number;
+      if (locatedChild.parent === currentParagraph.node) {
+        const interval = boundaryToCurrentInterval(targetBoundary, initialText.length, matches);
+        const currentOffset = inlineAlignmentOffsetBefore(contentNow, locatedChild.index);
+        if (currentOffset >= interval.start && currentOffset <= interval.end) continue;
+      }
+      const desiredOffset = boundaryToCurrentOffset(targetBoundary, initialText.length, matches);
       let placement = textOffsetInsertion(contentNow, desiredOffset);
       if (placement.splitProjectionOffset !== undefined) {
         apply({
