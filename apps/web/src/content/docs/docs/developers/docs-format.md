@@ -49,15 +49,21 @@ two-to-ten pixel ambiguity margin or farther than 26 px from their own edge are 
 layer gaps widen for label width and side padding reserves space for vertical-edge labels. Width and
 bounds use one conservative per-character-class text measure for layout, placement, backings, node
 labels, legends and endpoints, covering narrow and regular Latin, uppercase and wide W/M glyphs,
-digits, punctuation, spaces, CJK/Hangul/Kana/fullwidth, arrows/dashes and emoji while preserving
-Latin layout. Duplicate node display names are made collision-safe consistently on visible nodes and
-in legend endpoints (appending visible node ids, and re-resolving names that collide with an
-already-generated name) and nodes are sized for their full display names. When no valid inline
-position fits, or coincident/opposite edges make ownership ambiguous, the label is kept readable in a
-bounded keyed legend that grows the reserved viewBox. Each legend row shows its key, visible
-endpoints built from the collision-safe displayed node names, a directed, bidirectional or undirected
-separator as appropriate (bidirectional links are not misstated as one-way in the legend), and the
-full label; rows are sized for full endpoint and label content and all names stay escaped. Every
+digits, narrow punctuation, spaces, at/percent symbols, CJK/Hangul/Kana/fullwidth, Emoji
+Presentation characters and FE0F variation-selector sequences, arrows/dashes and a conservative
+non-ASCII fallback while preserving Latin layout. Duplicate node display names are made
+collision-safe consistently on visible nodes and in legend endpoints (appending visible node ids,
+and re-resolving names that collide with an already-generated name). Node display text wraps without
+clipping into multiple lines within a bounded visual line width; node boxes are sized for the widest
+wrapped line and grow in height to fit every line, including long Latin names with visible suffixes
+and unbroken CJK words, so the actually displayed text stays unique and matching identifiers remain
+visible on nodes and in legend endpoints. When no valid inline position fits, or coincident/opposite
+edges make ownership ambiguous, the label is kept readable in a bounded keyed legend that grows the
+reserved viewBox. Each legend row shows its key, visible endpoints built from the collision-safe
+displayed node names, a directed, bidirectional or undirected separator as appropriate
+(bidirectional links are not misstated as one-way in the legend), and the full label; rows, endpoint
+slots and opaque backings are sized conservatively for the full rendered endpoint and label glyphs
+and all names stay escaped. Every
 source edge label, including duplicates, remains visible. The viewBox reserves bounds for the title,
 group labels, loops, long edge labels, routed paths and the legend so rendered bounds stay inside.
 The dashboard preview keeps Mermaid SVGs at native width inside its horizontal scroll area so wide

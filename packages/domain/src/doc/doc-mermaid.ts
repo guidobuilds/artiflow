@@ -1034,10 +1034,71 @@ const wrapLabel = (label: string, maxChars = 24, maxLines = 3): string[] => {
   return clipped;
 };
 
+const NODE_LABEL_LINE_LIMIT = 192;
+
+const wrapNodeLabel = (label: string): string[] => {
+  const lines: string[] = [];
+  for (const rawLine of label.split(/\r?\n/)) {
+    const words = rawLine
+      .trim()
+      .split(/\s+/)
+      .filter((word) => word.length > 0);
+    if (words.length === 0) {
+      lines.push("");
+      continue;
+    }
+    let current = "";
+    const flush = (): void => {
+      if (current !== "") {
+        lines.push(current);
+        current = "";
+      }
+    };
+    for (const word of words) {
+      const candidate = current === "" ? word : `${current} ${word}`;
+      if (approxTextWidth(candidate, 13) <= NODE_LABEL_LINE_LIMIT) {
+        current = candidate;
+        continue;
+      }
+      flush();
+      if (approxTextWidth(word, 13) <= NODE_LABEL_LINE_LIMIT) {
+        current = word;
+        continue;
+      }
+      let remaining = word;
+      while (remaining.length > 0) {
+        let chunk = "";
+        let consumed = 0;
+        for (const character of remaining) {
+          const next = chunk + character;
+          if (chunk.length > 0 && approxTextWidth(next, 13) > NODE_LABEL_LINE_LIMIT) break;
+          chunk = next;
+          consumed += character.length;
+        }
+        if (chunk === "") {
+          const firstCharacter = [...remaining][0] ?? remaining[0] ?? "";
+          chunk = firstCharacter;
+          consumed = firstCharacter.length;
+        }
+        const rest = remaining.slice(consumed);
+        if (rest.length === 0 || approxTextWidth(rest, 13) <= NODE_LABEL_LINE_LIMIT) {
+          lines.push(chunk);
+          current = rest;
+          break;
+        }
+        lines.push(chunk);
+        remaining = rest;
+      }
+    }
+    flush();
+  }
+  return lines.length > 0 ? lines : [label];
+};
+
 const sizeFlowNode = (node: FlowNode): void => {
-  const lines = wrapLabel(node.label);
+  const lines = wrapNodeLabel(node.label);
   const longest = lines.reduce((maximum, line) => Math.max(maximum, approxTextWidth(line, 13)), 1);
-  let width = Math.max(84, Math.min(480, longest + 34));
+  let width = Math.max(84, longest + 34);
   let height = Math.max(42, lines.length * 17 + 24);
   if (node.shape === "diamond") {
     width = Math.max(width + 26, 110);
@@ -1064,7 +1125,46 @@ const GROUP_PAD_BOTTOM = 16;
 const LAYER_GAP_MAIN = 64;
 const LAYER_GAP_CROSS = 32;
 const LABEL_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-const charWidthFactor = (codePoint: number): number => {
+const isEmojiPresentation = (codePoint: number): boolean => {
+  if (codePoint >= 0x1f000 && codePoint <= 0x1faff) return true;
+  return (
+    (codePoint >= 0x231a && codePoint <= 0x231b) ||
+    (codePoint >= 0x23e9 && codePoint <= 0x23ec) ||
+    codePoint === 0x23f0 ||
+    codePoint === 0x23f3 ||
+    (codePoint >= 0x25fd && codePoint <= 0x25fe) ||
+    (codePoint >= 0x2614 && codePoint <= 0x2615) ||
+    (codePoint >= 0x2648 && codePoint <= 0x2653) ||
+    codePoint === 0x267f ||
+    codePoint === 0x2693 ||
+    codePoint === 0x26a1 ||
+    (codePoint >= 0x26aa && codePoint <= 0x26ab) ||
+    (codePoint >= 0x26bd && codePoint <= 0x26be) ||
+    (codePoint >= 0x26c4 && codePoint <= 0x26c5) ||
+    codePoint === 0x26ce ||
+    codePoint === 0x26d4 ||
+    codePoint === 0x26ea ||
+    (codePoint >= 0x26f2 && codePoint <= 0x26f3) ||
+    codePoint === 0x26f5 ||
+    codePoint === 0x26fa ||
+    codePoint === 0x26fd ||
+    codePoint === 0x2705 ||
+    (codePoint >= 0x270a && codePoint <= 0x270b) ||
+    codePoint === 0x2728 ||
+    codePoint === 0x274c ||
+    codePoint === 0x274e ||
+    (codePoint >= 0x2753 && codePoint <= 0x2755) ||
+    codePoint === 0x2757 ||
+    (codePoint >= 0x2795 && codePoint <= 0x2797) ||
+    codePoint === 0x27b0 ||
+    codePoint === 0x27bf ||
+    (codePoint >= 0x2b1b && codePoint <= 0x2b1c) ||
+    codePoint === 0x2b50 ||
+    codePoint === 0x2b55
+  );
+};
+
+const charWidthFactor = (codePoint: number, followingCodePoint: number | null): number => {
   if (codePoint === 0) return 0;
   if (
     codePoint === 0x200d ||
@@ -1077,7 +1177,7 @@ const charWidthFactor = (codePoint: number): number => {
   ) {
     return 0;
   }
-  if (codePoint >= 0x1f000 && codePoint <= 0x1faff) return 1.4;
+  if (isEmojiPresentation(codePoint) || followingCodePoint === 0xfe0f) return 1.4;
   if (
     (codePoint >= 0x2e80 && codePoint <= 0xa4cf) ||
     (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
@@ -1097,17 +1197,24 @@ const charWidthFactor = (codePoint: number): number => {
     const character = String.fromCharCode(codePoint);
     if (character === " ") return 0.36;
     if (character === "W" || character === "w" || character === "M" || character === "m") return 1.0;
+    if (character === "@" || character === "%") return 1.0;
     if (codePoint >= 65 && codePoint <= 90) return 0.82;
     if (codePoint >= 97 && codePoint <= 122) return 0.55;
     if ("il.,:;'\"!|[]()/\\".includes(character)) return 0.45;
     if (codePoint >= 48 && codePoint <= 57) return 0.72;
     return 0.75;
   }
-  return 0.9;
+  return 1.05;
 };
 
-const approxTextWidth = (text: string, fontSize: number): number =>
-  [...text].reduce((total, character) => total + charWidthFactor(character.codePointAt(0) ?? 0) * fontSize, 0);
+const approxTextWidth = (text: string, fontSize: number): number => {
+  const characters = [...text];
+  return characters.reduce((total, character, index) => {
+    const next = characters[index + 1];
+    const nextCodePoint = next === undefined ? null : (next.codePointAt(0) ?? null);
+    return total + charWidthFactor(character.codePointAt(0) ?? 0, nextCodePoint) * fontSize;
+  }, 0);
+};
 
 type FlowItem = { kind: "node" | "group"; id: string; key: string };
 type SizedItem = { key: string; width: number; height: number };
@@ -1395,7 +1502,7 @@ const shapeSvg = (node: FlowNode): string => {
 };
 
 const nodeTextSvg = (node: FlowNode): string => {
-  const lines = wrapLabel(node.label);
+  const lines = wrapNodeLabel(node.label);
   const cx = node.x + node.width / 2;
   const startY = node.y + node.height / 2 - ((lines.length - 1) * 17) / 2;
   const tspans = lines

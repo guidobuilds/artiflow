@@ -870,7 +870,46 @@ test("malformed subgraph brackets are refused while valid brackets render", () =
   }
 });
 
-const testCharWidthFactor = (codePoint: number): number => {
+const testIsEmojiPresentation = (codePoint: number): boolean => {
+  if (codePoint >= 0x1f000 && codePoint <= 0x1faff) return true;
+  return (
+    (codePoint >= 0x231a && codePoint <= 0x231b) ||
+    (codePoint >= 0x23e9 && codePoint <= 0x23ec) ||
+    codePoint === 0x23f0 ||
+    codePoint === 0x23f3 ||
+    (codePoint >= 0x25fd && codePoint <= 0x25fe) ||
+    (codePoint >= 0x2614 && codePoint <= 0x2615) ||
+    (codePoint >= 0x2648 && codePoint <= 0x2653) ||
+    codePoint === 0x267f ||
+    codePoint === 0x2693 ||
+    codePoint === 0x26a1 ||
+    (codePoint >= 0x26aa && codePoint <= 0x26ab) ||
+    (codePoint >= 0x26bd && codePoint <= 0x26be) ||
+    (codePoint >= 0x26c4 && codePoint <= 0x26c5) ||
+    codePoint === 0x26ce ||
+    codePoint === 0x26d4 ||
+    codePoint === 0x26ea ||
+    (codePoint >= 0x26f2 && codePoint <= 0x26f3) ||
+    codePoint === 0x26f5 ||
+    codePoint === 0x26fa ||
+    codePoint === 0x26fd ||
+    codePoint === 0x2705 ||
+    (codePoint >= 0x270a && codePoint <= 0x270b) ||
+    codePoint === 0x2728 ||
+    codePoint === 0x274c ||
+    codePoint === 0x274e ||
+    (codePoint >= 0x2753 && codePoint <= 0x2755) ||
+    codePoint === 0x2757 ||
+    (codePoint >= 0x2795 && codePoint <= 0x2797) ||
+    codePoint === 0x27b0 ||
+    codePoint === 0x27bf ||
+    (codePoint >= 0x2b1b && codePoint <= 0x2b1c) ||
+    codePoint === 0x2b50 ||
+    codePoint === 0x2b55
+  );
+};
+
+const testCharWidthFactor = (codePoint: number, followingCodePoint: number | null): number => {
   if (codePoint === 0) return 0;
   if (
     codePoint === 0x200d ||
@@ -883,7 +922,7 @@ const testCharWidthFactor = (codePoint: number): number => {
   ) {
     return 0;
   }
-  if (codePoint >= 0x1f000 && codePoint <= 0x1faff) return 1.4;
+  if (testIsEmojiPresentation(codePoint) || followingCodePoint === 0xfe0f) return 1.4;
   if (
     (codePoint >= 0x2e80 && codePoint <= 0xa4cf) ||
     (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
@@ -901,17 +940,24 @@ const testCharWidthFactor = (codePoint: number): number => {
     const character = String.fromCharCode(codePoint);
     if (character === " ") return 0.36;
     if (character === "W" || character === "w" || character === "M" || character === "m") return 1.0;
+    if (character === "@" || character === "%") return 1.0;
     if (codePoint >= 65 && codePoint <= 90) return 0.82;
     if (codePoint >= 97 && codePoint <= 122) return 0.55;
     if ("il.,:;'\"!|[]()/\\".includes(character)) return 0.45;
     if (codePoint >= 48 && codePoint <= 57) return 0.72;
     return 0.75;
   }
-  return 0.9;
+  return 1.05;
 };
 
-const testApproxTextWidth = (text: string, fontSize: number): number =>
-  [...text].reduce((total, character) => total + testCharWidthFactor(character.codePointAt(0) ?? 0) * fontSize, 0);
+const testApproxTextWidth = (text: string, fontSize: number): number => {
+  const characters = [...text];
+  return characters.reduce((total, character, index) => {
+    const next = characters[index + 1];
+    const nextCodePoint = next === undefined ? null : (next.codePointAt(0) ?? null);
+    return total + testCharWidthFactor(character.codePointAt(0) ?? 0, nextCodePoint) * fontSize;
+  }, 0);
+};
 
 const testLabelTextWidth = (text: string): number => testApproxTextWidth(text, 12) + 4;
 
@@ -1442,6 +1488,16 @@ test("wide CJK, capital and emoji labels fit inline backings, endpoints, nodes a
       requireLegend: true,
       nodeNames: ["🚀 入口", "🎯 出口"],
     },
+    { source: "graph LR\nA -->|✅✅✅✅✅✅| B", nodeNames: ["A", "B"] },
+    { source: "graph LR\nA -->|⭐⭐⭐⭐⭐| B", nodeNames: ["A", "B"] },
+    { source: "graph LR\nA -->|⚠️⚠️⚠️⚠️| B", nodeNames: ["A", "B"] },
+    { source: "graph LR\nA -->|@@@@%%%%| B", nodeNames: ["A", "B"] },
+    { source: "graph LR\nA -->|ШЩЖЮШЩЖЮ| B", nodeNames: ["A", "B"] },
+    {
+      source: "graph TB\nA[✅✅✅✅✅✅] -->|⚠️⚠️⚠️⚠️| B[⭐⭐⭐⭐⭐]\nA -->|@@@@%%%%| B\nA -->|ШЩЖЮШЩЖЮ| B",
+      requireLegend: true,
+      nodeNames: ["✅✅✅✅✅✅", "⭐⭐⭐⭐⭐"],
+    },
   ];
   for (const entry of cases) {
     const rendered = renderDocMermaid(entry.source);
@@ -1512,6 +1568,79 @@ test("bidirectional legend rows do not misstate direction", () => {
   );
   assert.ok(endpoints.length > 0);
   for (const endpoint of endpoints) assert.equal(endpoint, "A ↔ B:");
+});
+
+const nodeVisibleLinesOf = (html: string) =>
+  [...html.matchAll(/<g class="doc-mermaid-node" data-node-id="([^"]+)"[^>]*>(.*?)<\/g>/gs)].map((match) => ({
+    id: match[1] ?? "",
+    label: decodeXmlText(/data-label="([^"]*)"/.exec(match[0])?.[1] ?? ""),
+    lines: [...(match[2] ?? "").matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((tspan) =>
+      decodeXmlText(tspan[1] ?? ""),
+    ),
+  }));
+
+test("wrapped long node names keep distinct visible identifiers matching the legend", () => {
+  const base = "Payments settlement service production cluster primary region";
+  const source = [
+    "graph TB",
+    `A[${base}] -->|one| B[${base}]`,
+    "A -->|two| B",
+    `C[${base} east] -->|three| D[${base} west]`,
+    "C -->|four| D",
+  ].join("\n");
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assertReadableFlowchartLabels(source, rendered.html, { requireLegend: true });
+  const nodes = nodeVisibleLinesOf(rendered.html);
+  assert.equal(nodes.length, 4);
+  const displayed = nodes.map((node) => node.lines.join(" "));
+  assert.equal(new Set(displayed).size, nodes.length, "displayed wrapped node text is unique");
+  assert.ok(
+    displayed.some((text) => text.includes("(A)")),
+    "A identifier remains visible after wrapping",
+  );
+  assert.ok(
+    displayed.some((text) => text.includes("(B)")),
+    "B identifier remains visible after wrapping",
+  );
+  assert.ok(
+    displayed.some((text) => text.includes(" east")),
+    "east suffix remains visible",
+  );
+  assert.ok(
+    displayed.some((text) => text.includes(" west")),
+    "west suffix remains visible",
+  );
+  for (const node of nodes) {
+    assert.equal(node.lines.join(" "), node.label, "wrapping preserves the full displayed name and suffix");
+  }
+  assert.ok(rendered.html.includes(`${base} (A)`), "legend endpoint shows the full unique A name");
+  assert.ok(rendered.html.includes(`${base} (B)`), "legend endpoint shows the full unique B name");
+  assert.ok(rendered.html.includes(`${base} east`), "legend endpoint shows the east name");
+  assert.ok(rendered.html.includes(`${base} west`), "legend endpoint shows the west name");
+});
+
+test("unbroken CJK names wrap inside rectangle and cylinder boxes without clipping", () => {
+  const rectangleName = "認".repeat(40);
+  const cylinderName = "庫".repeat(26);
+  const source = `graph TB\nA[${rectangleName}] -->|接続| B[(${cylinderName})]`;
+  const rendered = renderDocMermaid(source);
+  assert.equal(rendered.ok, true, rendered.ok ? "" : `${rendered.error.reason}: ${rendered.error.message}`);
+  if (!rendered.ok) return;
+  assertReadableFlowchartLabels(source, rendered.html);
+  const nodes = nodeVisibleLinesOf(rendered.html);
+  const rectangle = nodes.find((node) => node.id === "A");
+  const cylinder = nodes.find((node) => node.id === "B");
+  assert.ok(rectangle !== undefined && cylinder !== undefined);
+  assert.equal(rectangle.lines.join(""), rectangleName, "all 40 unbroken CJK characters remain visible");
+  assert.equal(cylinder.lines.join(""), cylinderName, "all 26 unbroken CJK characters remain visible");
+  assert.ok(rectangle.lines.length > 1, "long CJK rectangle label wraps");
+  assert.ok(cylinder.lines.length > 1, "long CJK cylinder label wraps");
+  for (const line of [...rectangle.lines, ...cylinder.lines]) {
+    assert.ok(testApproxTextWidth(line, 13) <= 192, "wrapped lines stay inside the line width limit");
+  }
+  assert.ok(rendered.html.includes('data-shape="cylinder"'));
 });
 
 test("large 200-node/400-edge labelled graph keeps every label readable within the work budget", () => {

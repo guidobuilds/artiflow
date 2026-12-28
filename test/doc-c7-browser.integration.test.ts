@@ -214,7 +214,7 @@ type MermaidEdgeInfo = {
   bidirectional: boolean;
   label: string;
 };
-type MermaidNodeInfo = { id: string; label: string; visibleText: string };
+type MermaidNodeInfo = { id: string; label: string; visibleText: string; lines: string[] };
 
 type MermaidLabelMetrics = {
   texts: string[];
@@ -239,6 +239,7 @@ type MermaidLabelMetrics = {
   minLabelScreenHeight: number;
   backingCoverageProblems: number;
   nodeTextOverflows: number;
+  nodeVisibleTextsUnique: boolean;
 };
 
 const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabelMetrics | null> =>
@@ -321,11 +322,16 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
     }));
     const nodeElements = Array.from(svg.querySelectorAll(".doc-mermaid-node"));
     const nodeBoxes = nodeElements.map(box);
-    const nodeLabels: MermaidNodeInfo[] = nodeElements.map((node) => ({
-      id: node.getAttribute("data-node-id") ?? "",
-      label: node.getAttribute("data-label") ?? "",
-      visibleText: (node.querySelector("text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
-    }));
+    const nodeLabels: MermaidNodeInfo[] = nodeElements.map((node) => {
+      const lines = Array.from(node.querySelectorAll("tspan")).map((tspan) => tspan.textContent ?? "");
+      const fallbackText = (node.querySelector("text")?.textContent ?? "").replace(/\s+/g, " ").trim();
+      return {
+        id: node.getAttribute("data-node-id") ?? "",
+        label: node.getAttribute("data-label") ?? "",
+        visibleText: lines.length > 0 ? lines.join("\n") : fallbackText,
+        lines,
+      };
+    });
     const titleElement = svg.querySelector(".doc-mermaid-title");
     const titleBox = titleElement ? box(titleElement) : null;
     const segments: Segment[] = [];
@@ -543,6 +549,7 @@ const measureMermaidLabels = (page: Page, selector: string): Promise<MermaidLabe
       minLabelScreenHeight: screenHeights.length > 0 ? Math.min(...screenHeights) : 0,
       backingCoverageProblems,
       nodeTextOverflows,
+      nodeVisibleTextsUnique: new Set(nodeLabels.map((node) => node.lines.join("\n"))).size === nodeLabels.length,
     };
   }, selector);
 
@@ -550,7 +557,14 @@ const assertMermaidLabelMetrics = (
   metrics: MermaidLabelMetrics | null,
   source: string,
   name: string,
-  options: { requireLegend?: boolean; minScreenHeight?: number; expectedNodeTexts?: string[] } = {},
+  options: {
+    requireLegend?: boolean;
+    requireAllInline?: boolean;
+    minScreenHeight?: number;
+    expectedNodeTexts?: string[];
+    nodeTextJoined?: string[];
+    matchingVisibleText?: string[];
+  } = {},
 ): void => {
   assert.ok(metrics !== null, `${name} metrics are measurable`);
   if (metrics === null) return;
@@ -572,6 +586,7 @@ const assertMermaidLabelMetrics = (
   assert.ok(metrics.legendItemCount <= expectedLabels.length, `${name} legend entries stay bounded`);
   assert.equal(metrics.backingCoverageProblems, 0, `${name} backings cover rendered label text`);
   assert.equal(metrics.nodeTextOverflows, 0, `${name} node names stay inside node boxes`);
+  assert.equal(metrics.nodeVisibleTextsUnique, true, `${name} visibly displayed node text stays unique`);
   const labelCounts = new Map<string, number>();
   for (const node of metrics.nodeLabels) labelCounts.set(node.label, (labelCounts.get(node.label) ?? 0) + 1);
   const displayName = (id: string): string => {
@@ -606,6 +621,25 @@ const assertMermaidLabelMetrics = (
       [...options.expectedNodeTexts].sort(),
       `${name} visible node text matches collision-safe display names`,
     );
+  }
+  if (options.nodeTextJoined !== undefined) {
+    const joined = metrics.nodeLabels.map((node) => node.lines.join("")).sort();
+    assert.deepEqual(joined, [...options.nodeTextJoined].sort(), `${name} wrapped node text keeps every character`);
+  }
+  if (options.matchingVisibleText !== undefined) {
+    for (const text of options.matchingVisibleText) {
+      assert.ok(
+        metrics.nodeLabels.some((node) => node.lines.join(" ").includes(text)),
+        `${name} visible node text includes ${text}`,
+      );
+      assert.ok(
+        metrics.legendRows.some((row) => row.visibleText.includes(text)),
+        `${name} legend text includes matching ${text}`,
+      );
+    }
+  }
+  if (options.requireAllInline === true) {
+    assert.equal(metrics.legendItemCount, 0, `${name} keeps all labels inline`);
   }
 };
 
@@ -1489,6 +1523,9 @@ test(
           requireLegend?: boolean;
           minScreenHeight?: number;
           expectedNodeTexts?: string[];
+          nodeTextJoined?: string[];
+          matchingVisibleText?: string[];
+          requireAllInline?: boolean;
         }> = [
           {
             name: "titled last no",
@@ -1634,6 +1671,59 @@ test(
             source: ["graph TB", ...Array.from({ length: 4 }, (_, index) => `A <-->|b${index + 1}| B`)].join("\n"),
             requireLegend: true,
             expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "exact glyphs inline check",
+            source: "graph LR\nA -->|✅✅✅✅✅✅| B",
+            requireAllInline: true,
+            expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "exact stars inline",
+            source: "graph LR\nA -->|⭐⭐⭐⭐⭐| B",
+            requireAllInline: true,
+            expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "exact warning FE0F inline",
+            source: "graph LR\nA -->|⚠️⚠️⚠️⚠️| B",
+            requireAllInline: true,
+            expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "exact at percent inline",
+            source: "graph LR\nA -->|@@@@%%%%| B",
+            requireAllInline: true,
+            expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "wide Cyrillic capitals inline",
+            source: "graph LR\nA -->|ШЩЖЮШЩЖЮ| B",
+            requireAllInline: true,
+            expectedNodeTexts: ["A", "B"],
+          },
+          {
+            name: "exact glyph legend endpoints",
+            source: "graph TB\nA[✅✅✅✅✅✅] -->|⚠️⚠️⚠️⚠️| B[⭐⭐⭐⭐⭐]\nA -->|@@@@%%%%| B\nA -->|ШЩЖЮШЩЖЮ| B",
+            requireLegend: true,
+            expectedNodeTexts: ["✅✅✅✅✅✅", "⭐⭐⭐⭐⭐"],
+          },
+          {
+            name: "long duplicate names and east west",
+            source: [
+              "graph TB",
+              "A[Payments settlement service production cluster primary region] -->|one| B[Payments settlement service production cluster primary region]",
+              "A -->|two| B",
+              "C[Payments settlement service production cluster primary region east] -->|three| D[Payments settlement service production cluster primary region west]",
+              "C -->|four| D",
+            ].join("\n"),
+            requireLegend: true,
+            matchingVisibleText: ["(A)", "(B)", "east", "west"],
+          },
+          {
+            name: "unbroken CJK rectangle and cylinder",
+            source: `graph TB\nA[${"認".repeat(40)}] -->|接続| B[(${"庫".repeat(26)})]`,
+            nodeTextJoined: ["認".repeat(40), "庫".repeat(26)],
           },
           {
             name: "large labelled 200/400",
