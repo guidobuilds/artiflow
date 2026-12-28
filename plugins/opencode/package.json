@@ -59,15 +59,15 @@
     "@artiflow/plugin-core": "*",
     "@artiflow/sdk": "*",
     "@opencode/plugin": "2.5.1",
-    "effect": "4.1.0",
+    "effect": "4.1.7",
     "esbuild": "^0.28.0",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vite-plugin-solid": "^2.11.17",
     "solid-js": "^1.9.19",
     "electron": "^45.8.2",
     "typescript": "6.0.3",
     "@types/node": "^24.19.5",
     "@artiflow/contracts": "*",
-    "@opencode/schema": "2.4.5"
+    "@opencode/schema": "2.6.7"
   }
 }
