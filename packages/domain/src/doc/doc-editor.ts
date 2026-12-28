@@ -49,6 +49,7 @@ const BLOCK_TYPES_WITH_CONTENT = new Set([
 ]);
 
 const TEXT_BLOCK_TYPES = new Set(["paragraph", "heading"]);
+const INLINE_NODE_TYPES = new Set(["text", "mathInline", "internalRef", "date", "mention", "localSelect", "hardBreak"]);
 const CONTAINER_SLOT_TYPES = new Set(["doc", "blockquote", "listItem", "taskItem", "tableCell", "tableHeader"]);
 const LIST_SLOT_TYPES = new Set(["bulletList", "orderedList"]);
 const TASK_LIST_SLOT_TYPES = new Set(["taskList"]);
@@ -918,6 +919,28 @@ export function diffDocStates(
     return `anon:${canonicalJsonValue(child)}`;
   };
 
+  const sameInlineContent = (leftContent: readonly unknown[], rightContent: readonly unknown[]): boolean => {
+    if (leftContent.length !== rightContent.length) return false;
+    for (let index = 0; index < leftContent.length; index += 1) {
+      const left = leftContent[index];
+      const right = rightContent[index];
+      if (!isRecord(left) || !isRecord(right)) {
+        if (canonicalJsonValue(left) !== canonicalJsonValue(right)) return false;
+        continue;
+      }
+      if (left.type !== right.type) return false;
+      if (left.type === "text") {
+        if (left.text !== right.text) return false;
+        const leftMarks = Array.isArray(left.marks) ? (left.marks as DocMark[]) : undefined;
+        const rightMarks = Array.isArray(right.marks) ? (right.marks as DocMark[]) : undefined;
+        if (marksSignature(leftMarks) !== marksSignature(rightMarks)) return false;
+        continue;
+      }
+      if (canonicalJsonValue(left) !== canonicalJsonValue(right)) return false;
+    }
+    return true;
+  };
+
   const convertTargetTextBlock = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode);
     if (targetId === undefined) return;
@@ -926,7 +949,13 @@ export function diffDocStates(
     if (current === null || current.node.type === targetNode.type) return;
     if (current.parent === null) return;
     const replacement = cloneJson(targetNode) as LooseNode;
-    if (Array.isArray(replacement.content)) {
+    const currentContent = nodeContent(current.node);
+    const preserveCurrentContent = currentContent.every(
+      (child) => isRecord(child) && typeof child.type === "string" && INLINE_NODE_TYPES.has(child.type),
+    );
+    if (preserveCurrentContent) {
+      replacement.content = cloneJson(currentContent);
+    } else if (Array.isArray(replacement.content)) {
       const kept = replacement.content.filter((child) => {
         if (!isRecord(child) || child.type === "text") return true;
         const childId = nodeIdOf(child as LooseNode);
@@ -939,7 +968,7 @@ export function diffDocStates(
           .map((child) => (isRecord(child) ? nodeIdOf(child as LooseNode) : undefined))
           .filter((childId): childId is string => childId !== undefined),
       );
-      const outgoing = nodeContent(current.node).filter((child) => {
+      const outgoing = currentContent.filter((child) => {
         if (!isRecord(child) || typeof child.type !== "string" || child.type === "text") return false;
         const childId = nodeIdOf(child as LooseNode);
         return childId !== undefined && targetIds.has(childId) && !keptIds.has(childId);
@@ -1048,11 +1077,17 @@ export function diffDocStates(
     const targetId = nodeIdOf(targetNode);
     if (targetId === undefined) return;
     const targetInline = nodeContent(targetNode);
+    const hasTargetObjects = targetInline.some(
+      (child) =>
+        isRecord(child) &&
+        typeof child.type === "string" &&
+        child.type !== "text" &&
+        nodeIdOf(child as LooseNode) !== undefined,
+    );
+    if (!hasTargetObjects) return;
     const initialParagraph = locate(targetId);
     if (initialParagraph === null || initialParagraph.node.type !== targetNode.type) return;
-    if (sameNormalizedContent(initialParagraph.node, nodeContent(initialParagraph.node), targetNode, targetInline)) {
-      return;
-    }
+    if (sameInlineContent(nodeContent(initialParagraph.node), targetInline)) return;
     const targetObjectIds: string[] = [];
     const targetBoundaries: number[] = [];
     let targetText = "";
@@ -1067,6 +1102,7 @@ export function diffDocStates(
       targetObjectIds.push(childId);
       targetBoundaries.push(targetText.length);
     }
+    if (targetObjectIds.length === 0) return;
     const initialText = inlineTextContent(nodeContent(initialParagraph.node));
     const matches = alignInlineText(targetText, initialText);
     for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
@@ -1124,7 +1160,7 @@ export function diffDocStates(
     let current = locate(targetId);
     if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
     const targetInline = nodeContent(targetNode);
-    if (sameNormalizedContent(current.node, nodeContent(current.node), targetNode, targetInline)) return;
+    if (sameInlineContent(nodeContent(current.node), targetInline)) return;
     for (const targetChild of targetInline) {
       if (!isRecord(targetChild) || targetChild.type === "text") continue;
       const child = targetChild as LooseNode;
@@ -1159,12 +1195,15 @@ export function diffDocStates(
         isRecord(child) && typeof child.type === "string" && child.type !== "text" ? (child as LooseNode) : null,
       )
       .filter((entry): entry is LooseNode => entry !== null);
-    const matches = matchInlineObjectSequences(
-      workInline,
-      targetInline,
-      workObjects.map((entry) => inlineObjectKey(entry.child)),
-      targetObjects.map(inlineObjectKey),
-    );
+    const matches =
+      workObjects.length === 0 && targetObjects.length === 0
+        ? []
+        : matchInlineObjectSequences(
+            workInline,
+            targetInline,
+            workObjects.map((entry) => inlineObjectKey(entry.child)),
+            targetObjects.map(inlineObjectKey),
+          );
     const matchedWork = new Set(matches.map((pair) => pair.left));
     const matchedTarget = new Set(matches.map((pair) => pair.right));
 

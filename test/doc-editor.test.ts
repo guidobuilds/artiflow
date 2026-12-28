@@ -1677,6 +1677,131 @@ test("diff converts a heading to a paragraph without dropping an outgoing mentio
   assert.deepEqual(applied.value.anchors, anchors);
 });
 
+test("diff preserves text comments after converting outgoing heading mentions to a paragraph", () => {
+  const mentionId = id(41);
+  const headingId = id(92);
+  const before = rawDocState([
+    {
+      type: "heading",
+      attrs: { nodeId: headingId, level: 1 },
+      content: [mentionNode(mentionId), { type: "text", text: "hello" }],
+    },
+  ]);
+  const after = rawDocState([
+    rawParagraph(headingId, [{ type: "text", text: "hello" }]),
+    { type: "heading", attrs: { nodeId: id(93), level: 1 }, content: [mentionNode(mentionId)] },
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchors = [
+    {
+      id: "hello",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: headingId, start: 1, end: 6 },
+    },
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+  ];
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: headingId,
+    start: 0,
+    end: 5,
+  });
+  assert.deepEqual(applied.value.anchors[1], anchors[1]);
+});
+
+test("diff preserves text comments when an outgoing mention sits between heading text", () => {
+  const mentionId = id(42);
+  const headingId = id(94);
+  const before = rawDocState([
+    {
+      type: "heading",
+      attrs: { nodeId: headingId, level: 1 },
+      content: [{ type: "text", text: "ab " }, mentionNode(mentionId), { type: "text", text: " hello" }],
+    },
+  ]);
+  const after = rawDocState([
+    rawParagraph(headingId, [
+      { type: "text", text: "ab " },
+      { type: "text", text: " hello" },
+    ]),
+    { type: "heading", attrs: { nodeId: id(95), level: 1 }, content: [mentionNode(mentionId)] },
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchors = [
+    {
+      id: "hello",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: headingId, start: 5, end: 10 },
+    },
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+  ];
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: headingId,
+    start: 4,
+    end: 9,
+  });
+  assert.deepEqual(applied.value.anchors[1], anchors[1]);
+});
+
+test("diff avoids quadratic alignment on plain text changes", () => {
+  const singleBody = "a".repeat(949) + "A" + "b".repeat(950);
+  const singleBefore = rawDocState([rawParagraph(id(1), [{ type: "text", text: singleBody }])]);
+  const singleAfter = rawDocState([rawParagraph(id(1), [{ type: "text", text: `Z${singleBody.slice(1)}` }])]);
+  const singleStarted = performance.now();
+  const singleDiff = diffDocStates(singleBefore, singleAfter, { tabId: "main" });
+  const singleElapsed = performance.now() - singleStarted;
+  assert.equal(singleDiff.ok, true, singleDiff.ok ? "" : `${singleDiff.reason} ${singleDiff.detail ?? ""}`);
+  if (!singleDiff.ok) return;
+  assert.equal(singleDiff.operations.length, 1);
+  console.log(`doc plain diff benchmark: single 1900-char edit in ${singleElapsed.toFixed(1)}ms`);
+  assert.ok(singleElapsed < 15, `single 1900-char plain edit took ${singleElapsed.toFixed(1)}ms`);
+
+  const body = "a".repeat(397) + "A" + "b".repeat(402);
+  const paragraphs: unknown[] = [];
+  for (let index = 0; index < 100; index += 1) {
+    paragraphs.push(rawParagraph(id(2000 + index), [{ type: "text", text: body }]));
+  }
+  const before = rawDocState(paragraphs);
+  const changed = JSON.parse(JSON.stringify(paragraphs)) as Array<{
+    content: Array<{ text?: string }>;
+  }>;
+  for (const paragraph of changed) paragraph.content[0]!.text = `Z${paragraph.content[0]!.text!.slice(1)}`;
+  const after = rawDocState(changed);
+  const bulkStarted = performance.now();
+  const bulkDiff = diffDocStates(before, after, { tabId: "main" });
+  const bulkElapsed = performance.now() - bulkStarted;
+  assert.equal(bulkDiff.ok, true, bulkDiff.ok ? "" : `${bulkDiff.reason} ${bulkDiff.detail ?? ""}`);
+  if (!bulkDiff.ok) return;
+  assert.equal(bulkDiff.operations.length, 100);
+  console.log(`doc plain diff benchmark: 100 changed 800-char paragraphs in ${bulkElapsed.toFixed(1)}ms`);
+  assert.ok(bulkElapsed < 300, `100 changed 800-char plain paragraphs took ${bulkElapsed.toFixed(1)}ms`);
+});
+
 test("diff skips unchanged inline matching across many paragraphs", () => {
   const paragraphs: unknown[] = [];
   const body = "a".repeat(397) + "A" + "b".repeat(402);
