@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 
 import {
   DropdownMenu,
@@ -10,6 +10,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar.tsx";
 import { clampImageWidth, DOC_IMAGE_MAX_WIDTH, DOC_IMAGE_MIN_WIDTH } from "./doc-image-actions.ts";
 import {
+  intersectDocImageRects,
   placeDocImageBar,
   placeDocImageDetails,
   type DocImagePlacementMode,
@@ -134,6 +135,7 @@ export function DocImageBar({
   layoutRef.current = layout;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [alignmentOpen, setAlignmentOpen] = useState(false);
   const locked = disabledReason !== undefined;
   const [alt, setAlt] = useState(image.alt);
   const [caption, setCaption] = useState(image.caption ?? "");
@@ -142,22 +144,77 @@ export function DocImageBar({
   const [error, setError] = useState("");
   const altInputRef = useRef<HTMLInputElement | null>(null);
   const detailsContentRef = useRef<HTMLDivElement | null>(null);
+  const detailsObserverRef = useRef<ResizeObserver | null>(null);
+  const dirtyRef = useRef({ alt: false, caption: false, link: false, width: false });
   const [detailsSize, setDetailsSize] = useState<DocImageSize>(() => ({
     width: typeof window === "undefined" ? 320 : Math.min(320, window.innerWidth - 16),
-    height: 360,
+    height: 0,
   }));
   const identityRef = useRef(`${image.nodeId}:${image.sha256}`);
 
   useEffect(() => {
     const identity = `${image.nodeId}:${image.sha256}`;
-    if (identityRef.current === identity) return;
-    identityRef.current = identity;
-    setAlt(image.alt);
-    setCaption(image.caption ?? "");
-    setLink(image.link ?? "");
-    setWidth(image.width === null ? "" : String(image.width));
-    setError("");
+    if (identityRef.current !== identity) {
+      identityRef.current = identity;
+      dirtyRef.current = { alt: false, caption: false, link: false, width: false };
+      setAlt(image.alt);
+      setCaption(image.caption ?? "");
+      setLink(image.link ?? "");
+      setWidth(image.width === null ? "" : String(image.width));
+      setError("");
+      return;
+    }
+    const dirty = dirtyRef.current;
+    if (!dirty.alt) setAlt((current) => (current === image.alt ? current : image.alt));
+    if (!dirty.caption) {
+      const next = image.caption ?? "";
+      setCaption((current) => (current === next ? current : next));
+    }
+    if (!dirty.link) {
+      const next = image.link ?? "";
+      setLink((current) => (current === next ? current : next));
+    }
+    if (!dirty.width) {
+      const next = image.width === null ? "" : String(image.width);
+      setWidth((current) => (current === next ? current : next));
+    }
   }, [image.nodeId, image.sha256, image.alt, image.caption, image.link, image.width]);
+
+  useEffect(() => {
+    if (!narrow) setAlignmentOpen(false);
+  }, [narrow]);
+
+  const setDetailsContentRef = useCallback((node: HTMLDivElement | null) => {
+    detailsContentRef.current = node;
+    detailsObserverRef.current?.disconnect();
+    detailsObserverRef.current = null;
+    if (node === null) return;
+    const measure = () => {
+      const parent = node.parentElement;
+      if (parent === null) return;
+      const rect = node.getBoundingClientRect();
+      const parentRect = parent.getBoundingClientRect();
+      const style = window.getComputedStyle(parent);
+      const extraY = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth].reduce(
+        (total, value) => total + (Number.parseFloat(value) || 0),
+        0,
+      );
+      const nextWidth = Math.round(parentRect.width * 100) / 100;
+      const nextHeight = Math.round((rect.height + extraY) * 100) / 100;
+      if (nextWidth <= 0 || nextHeight <= 0) return;
+      setDetailsSize((current) =>
+        Math.abs(current.width - nextWidth) < 0.5 && Math.abs(current.height - nextHeight) < 0.5
+          ? current
+          : { width: nextWidth, height: nextHeight },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      detailsObserverRef.current = observer;
+    }
+  }, []);
 
   const computeLayout = useCallback(() => {
     const scroller = scrollerRef.current;
@@ -167,7 +224,17 @@ export function DocImageBar({
     const figureElement = stage.querySelector<HTMLElement>(`figure.doc-image-node[data-node-id="${image.nodeId}"]`);
     const frameElement = figureElement?.querySelector<HTMLElement>(".doc-image-frame") ?? null;
     if (figureElement === null || frameElement === null) return;
-    const scrollerBox = rectOf(scroller.getBoundingClientRect());
+    const viewport = window.visualViewport;
+    const viewportBox: DocImageRect =
+      viewport === null || viewport === undefined
+        ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+        : {
+            left: viewport.offsetLeft,
+            top: viewport.offsetTop,
+            right: viewport.offsetLeft + viewport.width,
+            bottom: viewport.offsetTop + viewport.height,
+          };
+    const scrollerBox = intersectDocImageRects(rectOf(scroller.getBoundingClientRect()), viewportBox);
     const stageBox = rectOf(stage.getBoundingClientRect());
     const frameBox = rectOf(frameElement.getBoundingClientRect());
     const figureBox = rectOf(figureElement.getBoundingClientRect());
@@ -175,7 +242,8 @@ export function DocImageBar({
     const barWidth = barBox.right - barBox.left || barSizeRef.current.width;
     const barHeight = barBox.bottom - barBox.top || barSizeRef.current.height;
     barSizeRef.current = { width: barWidth, height: barHeight };
-    const keepVisible = detailsOpen || moreOpen || barElement.contains(document.activeElement);
+    const keepVisible =
+      detailsOpen || moreOpen || (narrow && alignmentOpen) || barElement.contains(document.activeElement);
     const placed = placeDocImageBar({
       scroller: scrollerBox,
       frame: frameBox,
@@ -197,7 +265,7 @@ export function DocImageBar({
       frame: frameBox,
       figure: figureBox,
     });
-  }, [detailsOpen, image.nodeId, moreOpen, scrollerRef, stageRef]);
+  }, [alignmentOpen, detailsOpen, image.nodeId, moreOpen, narrow, scrollerRef, stageRef]);
 
   const scheduleLayout = useCallback(() => {
     if (frameRequestRef.current !== null) return;
@@ -241,33 +309,11 @@ export function DocImageBar({
         window.cancelAnimationFrame(frameRequestRef.current);
         frameRequestRef.current = null;
       }
+      detailsObserverRef.current?.disconnect();
+      detailsObserverRef.current = null;
     },
     [],
   );
-
-  const measureDetails = useCallback(() => {
-    const content = detailsContentRef.current?.parentElement;
-    if (content === null || content === undefined) return;
-    const measured = content.getBoundingClientRect();
-    const nextWidth = Math.round(measured.width * 100) / 100;
-    const nextHeight = Math.round(measured.height * 100) / 100;
-    if (nextWidth <= 0 || nextHeight <= 0) return;
-    setDetailsSize((current) =>
-      Math.abs(current.width - nextWidth) < 0.5 && Math.abs(current.height - nextHeight) < 0.5
-        ? current
-        : { width: nextWidth, height: nextHeight },
-    );
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!detailsOpen) return;
-    measureDetails();
-    const content = detailsContentRef.current?.parentElement;
-    if (content === null || content === undefined) return;
-    const observer = new ResizeObserver(measureDetails);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [detailsOpen, measureDetails]);
 
   const detailsPlacement = useMemo(() => {
     if (!detailsOpen || !layout.ready) return null;
@@ -322,14 +368,24 @@ export function DocImageBar({
       caption: caption.trim() === "" ? null : caption.trim(),
       link: link.trim() === "" ? null : link,
     });
-    setError(result === null ? "" : "The image details could not be saved.");
+    if (result === null) {
+      dirtyRef.current.alt = false;
+      dirtyRef.current.caption = false;
+      dirtyRef.current.link = false;
+      setError("");
+      return;
+    }
+    setError("The image details could not be saved.");
   };
 
   const applyWidth = (): void => {
     if (locked) return;
     const raw = width.trim();
     if (raw === "") {
+      setWidth("");
+      dirtyRef.current.width = false;
       onWidth(null);
+      setError("");
       return;
     }
     const parsed = Number(raw);
@@ -339,13 +395,14 @@ export function DocImageBar({
     }
     const clamped = clampImageWidth(parsed);
     setWidth(String(clamped));
+    dirtyRef.current.width = false;
     onWidth(clamped);
     setError("");
   };
 
   const detailsContent =
     detailsPlacement === null ? null : (
-      <div ref={detailsContentRef} className="doc-image-details-body" data-touch={touch ? "true" : undefined}>
+      <div ref={setDetailsContentRef} className="doc-image-details-body" data-touch={touch ? "true" : undefined}>
         {locked ? <p className="doc-image-details-reason">{disabledReason}</p> : null}
         <label className="doc-image-details-field" htmlFor={`${idPrefix}-alt`}>
           <span>Alt text</span>
@@ -358,7 +415,10 @@ export function DocImageBar({
             value={alt}
             disabled={locked}
             aria-disabled={locked || undefined}
-            onChange={(event) => setAlt(event.target.value)}
+            onChange={(event) => {
+              dirtyRef.current.alt = true;
+              setAlt(event.target.value);
+            }}
           />
         </label>
         <label className="doc-image-details-field" htmlFor={`${idPrefix}-caption`}>
@@ -370,7 +430,10 @@ export function DocImageBar({
             value={caption}
             disabled={locked}
             aria-disabled={locked || undefined}
-            onChange={(event) => setCaption(event.target.value)}
+            onChange={(event) => {
+              dirtyRef.current.caption = true;
+              setCaption(event.target.value);
+            }}
           />
         </label>
         <label className="doc-image-details-field" htmlFor={`${idPrefix}-link`}>
@@ -383,7 +446,10 @@ export function DocImageBar({
             value={link}
             disabled={locked}
             aria-disabled={locked || undefined}
-            onChange={(event) => setLink(event.target.value)}
+            onChange={(event) => {
+              dirtyRef.current.link = true;
+              setLink(event.target.value);
+            }}
           />
         </label>
         {error === "" ? null : (
@@ -408,7 +474,10 @@ export function DocImageBar({
               value={width}
               disabled={locked}
               aria-disabled={locked || undefined}
-              onChange={(event) => setWidth(event.target.value)}
+              onChange={(event) => {
+                dirtyRef.current.width = true;
+                setWidth(event.target.value);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
@@ -455,6 +524,8 @@ export function DocImageBar({
           align="start"
           returnFocus={alignButtonRef}
           touch={touch}
+          open={alignmentOpen}
+          onOpenChange={setAlignmentOpen}
           trigger={
             <ToolbarButton
               ref={alignButtonRef}
@@ -509,9 +580,11 @@ export function DocImageBar({
         returnFocus={detailsButtonRef}
         className="doc-image-details w-[min(320px,calc(100vw-16px))] p-2.5"
         style={
-          detailsPlacement?.maxHeight === null || detailsPlacement === null
-            ? undefined
-            : { maxHeight: `${detailsPlacement.maxHeight}px`, overflowY: "auto" }
+          detailsSize.height === 0
+            ? { visibility: "hidden" }
+            : detailsPlacement?.maxHeight === null || detailsPlacement === null
+              ? undefined
+              : { maxHeight: `${detailsPlacement.maxHeight}px`, overflowY: "auto" }
         }
         onOpenAutoFocus={(event) => {
           if (!locked && altInputRef.current !== null) {

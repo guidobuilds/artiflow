@@ -5,6 +5,8 @@ import {
   DOC_IMAGE_BAR_GAP,
   DOC_IMAGE_BAR_INSET,
   DOC_IMAGE_DETAILS_GAP,
+  DOC_IMAGE_DETAILS_MIN_HEIGHT,
+  intersectDocImageRects,
   placeDocImageBar,
   placeDocImageDetails,
   type DocImageRect,
@@ -158,4 +160,47 @@ test("Details below a below-mode bar keeps a 6px gap from the bar", () => {
   });
   assert.equal(placed.side, "bottom");
   assert.equal(placed.top, 192 + 40 + DOC_IMAGE_DETAILS_GAP);
+});
+
+test("Details requires a usable minimum height before choosing constrained above or below space, otherwise it falls back below the bar over the image", () => {
+  const scroller = rect(0, 98, 1280, 800);
+  const frame = rect(348, 215.39, 988, 1115.39);
+  const figure = rect(292, 215.39, 988, 1155.39);
+  const bar = { mode: "above" as const, top: 163.39, height: 40 };
+  const panel = { width: 320, height: 304 };
+  const placed = placeDocImageDetails({ scroller, frame, figure, bar, panel });
+  assert.equal(placed.side, "bottom");
+  assert.equal(placed.top, bar.top + bar.height + DOC_IMAGE_DETAILS_GAP);
+  assert.equal(placed.maxHeight, scroller.bottom - DOC_IMAGE_BAR_INSET - placed.top);
+  assert.ok((placed.maxHeight ?? 0) >= panel.height);
+  assert.equal(placed.overImage, true);
+
+  const smallAboveOnly = placeDocImageDetails({
+    scroller: rect(0, 100, 1280, 900),
+    frame: rect(0, 300, 1000, 600),
+    figure: rect(0, 300, 1000, 640),
+    bar: { mode: "above", top: 246, height: 40 },
+    panel: { width: 320, height: 304 },
+  });
+  assert.equal(smallAboveOnly.side, "bottom");
+  assert.ok((smallAboveOnly.maxHeight ?? 0) >= DOC_IMAGE_DETAILS_MIN_HEIGHT);
+  assert.ok(smallAboveOnly.scrolls);
+
+  const usableAbove = placeDocImageDetails({
+    scroller: rect(0, 100, 1280, 900),
+    frame: rect(0, 700, 1000, 800),
+    figure: rect(0, 700, 1000, 840),
+    bar: { mode: "below", top: 852, height: 40 },
+    panel: { width: 320, height: 304 },
+  });
+  assert.equal(usableAbove.side, "top");
+  assert.equal(usableAbove.scrolls, false);
+  assert.equal(usableAbove.maxHeight, null);
+});
+
+test("intersectDocImageRects clips the scroller to the visual viewport", () => {
+  const clipped = intersectDocImageRects(rect(0, 98, 390, 784), rect(0, 0, 390, 480));
+  assert.deepEqual(clipped, rect(0, 98, 390, 480));
+  const offset = intersectDocImageRects(rect(0, 98, 390, 784), rect(10, 40, 400, 520));
+  assert.deepEqual(offset, rect(10, 98, 390, 520));
 });

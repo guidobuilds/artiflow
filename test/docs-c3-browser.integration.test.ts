@@ -25,6 +25,7 @@ import { postgresDocStore } from "../apps/api/src/adapters/postgres/doc-store.ts
 import { createRooms, type Rooms } from "../apps/api/src/collab/rooms.ts";
 import { attachCollabServer, createSessionAuthorizer } from "../apps/api/src/collab/socket.ts";
 import { wrapDocPersistenceMetadata } from "../apps/api/src/application/doc/transport.ts";
+import { DOC_IMAGE_DETAILS_MIN_HEIGHT } from "../apps/dashboard/src/doc/doc-image-bar-layout.ts";
 import { memoryStore, type MemoryDriver } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 
@@ -58,6 +59,7 @@ type TestElement = {
   contains(node: unknown): boolean;
   closest(selector: string): TestElement | null;
   scrollTop: number;
+  value?: string;
 };
 type TestGradient = { addColorStop(stop: number, color: string): void };
 type TestPainter = {
@@ -76,6 +78,19 @@ declare const document: {
   querySelectorAll(selector: string): ArrayLike<TestElement>;
   activeElement: TestElement | null;
   createElement(tag: string): TestCanvas;
+};
+declare const window: {
+  innerWidth: number;
+  innerHeight: number;
+  visualViewport?: {
+    offsetLeft: number;
+    offsetTop: number;
+    width: number;
+    height: number;
+    addEventListener(type: string, listener: () => void): void;
+    removeEventListener(type: string, listener: () => void): void;
+  } | null;
+  dispatchEvent(event: Event): boolean;
 };
 declare function requestAnimationFrame(callback: () => void): number;
 declare function getComputedStyle(element: unknown): { fontSize: string; visibility: string };
@@ -755,21 +770,97 @@ test(
         const detailsBox = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
         const frameAligned = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
         const figureAligned = await boxOf(page, `figure[data-node-id="${imageId}"]`);
+        const detailsBar = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
         assert.ok(detailsBox.width <= 320.5 && detailsBox.width >= 280, "details is at most 320px wide");
         assert.ok(detailsBox.left >= scrollerDesktop.left + 7.5 && detailsBox.right <= scrollerDesktop.right - 7.5);
+        assert.ok(detailsBox.top >= scrollerDesktop.top + 7.5 && detailsBox.bottom <= scrollerDesktop.bottom - 7.5);
+        assert.ok(
+          detailsBox.height >= DOC_IMAGE_DETAILS_MIN_HEIGHT - 0.5,
+          `details is at least ${DOC_IMAGE_DETAILS_MIN_HEIGHT}px high so a complete field is usable`,
+        );
         assert.ok(
           Math.abs(detailsBox.left - (frameAligned.right + 12)) <= 1.5 ||
             detailsBox.top >= figureAligned.bottom + 11.5 ||
-            detailsBox.bottom <= frameAligned.top - 11.5,
-          "details sits beside, below or above the image without covering it",
+            detailsBox.bottom <= frameAligned.top - 11.5 ||
+            detailsBox.top >= detailsBar.bottom + 5.5,
+          "details sits beside, below or above the image, or below the bar over the image with usable height",
         );
+        const applyDetailsBox = await details
+          .getByRole("button", { name: "Apply image details", exact: true })
+          .boundingBox();
+        assert.ok(applyDetailsBox !== null && applyDetailsBox.height >= 31.5, "Apply image details is 32px high");
+
         await details.getByLabel("Image alt text").fill("Draft alt text");
         await page.keyboard.press("Escape");
         await details.waitFor({ state: "hidden", timeout: 3_000 });
         await waitActiveLabel(page, "Image details");
+
+        const resizeHandle = page.locator(`figure[data-node-id="${imageId}"] .doc-image-resize-handle`);
+        await resizeHandle.focus();
+        await page.keyboard.press("ArrowRight");
+        const resizedState = await waitDraft(database, artifactId, (state) => {
+          const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+          assert.ok(node !== undefined);
+          assert.ok((node.attrs.width ?? 0) > 640);
+        });
+        const resizedWidth = imagesOf(resizedState).find((entry) => entry.attrs.nodeId === imageId)?.attrs.width ?? 0;
+        assert.ok(resizedWidth > 640, "resize changes the stored width");
+        await page.waitForFunction(
+          ({ id, expected }) =>
+            document.querySelector(`figure[data-node-id="${id}"] .doc-image-frame`)?.style.width === expected,
+          { id: imageId, expected: `${resizedWidth}px` },
+          { timeout: 2_000 },
+        );
+        await settleFrames(page);
+        topsBefore = await blockTopsOf(page);
+
         await detailsButton.click();
         await details.waitFor({ state: "visible", timeout: 5_000 });
+        await page.waitForFunction(
+          (expected) => document.querySelector('input[aria-label="Image width"]')?.value === expected,
+          String(resizedWidth),
+          { timeout: 2_000 },
+        );
         assert.equal(await details.getByLabel("Image alt text").inputValue(), "Draft alt text");
+        assert.equal(await details.getByLabel("Image width").inputValue(), String(resizedWidth));
+
+        const remote = await openPage({
+          browser,
+          uiUrl,
+          cookie: ownerCookie,
+          path: `/edit/${artifactId}`,
+        });
+        try {
+          const remotePage = remote.page;
+          await remotePage.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+          await waitConnectedSaved(remotePage);
+          await clickImageFrame(remotePage, imageId);
+          await remotePage.getByRole("button", { name: "Image details", exact: true }).click();
+          const remoteDetails = detailsDialog(remotePage);
+          await remoteDetails.waitFor({ state: "visible", timeout: 3_000 });
+          await remoteDetails.getByLabel("Image caption").fill("Remote caption edit");
+          await remoteDetails.getByRole("button", { name: "Apply image details", exact: true }).click();
+          await waitDraft(database, artifactId, (state) => {
+            const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+            assert.equal(node?.attrs.caption, "Remote caption edit");
+          });
+          await page.waitForFunction(
+            () => document.querySelector('input[aria-label="Image caption"]')?.value === "Remote caption edit",
+            null,
+            { timeout: 5_000 },
+          );
+          assert.equal(await details.getByLabel("Image alt text").inputValue(), "Draft alt text");
+          assert.equal(await details.getByLabel("Image caption").inputValue(), "Remote caption edit");
+          await details.getByRole("button", { name: "Apply image details", exact: true }).click();
+          await waitDraft(database, artifactId, (state) => {
+            const node = imagesOf(state).find((entry) => entry.attrs.nodeId === imageId);
+            assert.equal(node?.attrs.alt, "Draft alt text");
+            assert.equal(node?.attrs.caption, "Remote caption edit");
+          });
+        } finally {
+          await remote.context.close();
+        }
+
         await details.getByLabel("Image alt text").fill("Alt from bar");
         await details.getByLabel("Image caption").fill("Caption from bar");
         await details.getByLabel("Image link", { exact: true }).fill("https://example.test/bar");
@@ -793,6 +884,10 @@ test(
         await settleFrames(page);
         topsBefore = await blockTopsOf(page);
 
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller !== null) scroller.scrollTop = 0;
+        });
         await settleFrames(page);
         const frameSmall = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
         const scrollerBox = await boxOf(page, ".doc-editor-scroller");
@@ -1108,16 +1203,69 @@ test(
         assert.ok(phoneDetails.width <= 320.5);
         assert.ok(phoneDetails.left >= phoneScroller.left + 7.5 && phoneDetails.right <= phoneScroller.right - 7.5);
         assert.ok(phoneDetails.bottom <= phoneScroller.bottom - 7.5);
+        assert.ok(
+          phoneDetails.height >= DOC_IMAGE_DETAILS_MIN_HEIGHT - 0.5,
+          `phone details is at least ${DOC_IMAGE_DETAILS_MIN_HEIGHT}px high so a complete field is usable`,
+        );
         const altInput = details.getByLabel("Image alt text");
         assert.ok(
           (await altInput.boundingBox())?.height !== undefined && (await altInput.boundingBox())!.height >= 43.5,
         );
         assert.equal(await altInput.evaluate((element) => getComputedStyle(element).fontSize), "16px");
         await waitActiveLabel(page, "Image alt text");
+        await page.evaluate(() => {
+          const fakeViewport = {
+            offsetLeft: 0,
+            offsetTop: 0,
+            width: 390,
+            height: 480,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          };
+          Object.defineProperty(window, "visualViewport", { configurable: true, value: fakeViewport });
+          window.dispatchEvent(new Event("resize"));
+        });
+        await settleFrames(page);
+        await page.waitForTimeout(250);
+        const shrunkDetails = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
+        assert.ok(shrunkDetails.bottom <= 480 - 7.5, "details stays above a keyboard-shrunk visual viewport");
+        assert.ok(
+          shrunkDetails.height >= DOC_IMAGE_DETAILS_MIN_HEIGHT - 0.5,
+          "details keeps a usable height in the keyboard-shrunk viewport",
+        );
+        await page.evaluate(() => {
+          const viewport = window.visualViewport;
+          if (viewport !== null && viewport !== undefined) viewport.height = 844;
+          window.dispatchEvent(new Event("resize"));
+        });
+        await settleFrames(page);
         await page.keyboard.press("Escape");
         await details.waitFor({ state: "hidden", timeout: 3_000 });
         await alignmentTrigger.click();
         const alignmentMenu = page.getByRole("menu", { name: "Image alignment", exact: true });
+        await alignmentMenu.waitFor({ state: "visible", timeout: 3_000 });
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller !== null) scroller.scrollTop = 5000;
+        });
+        await settleFrames(page);
+        const offscreenFrame = await boxOf(page, `figure[data-node-id="${imageId}"] .doc-image-frame`);
+        assert.ok(
+          offscreenFrame.bottom <= phoneScroller.top,
+          "image leaves the scroller while the alignment menu is open",
+        );
+        const barShownWithAlignment = await page
+          .locator('[role="toolbar"][aria-label="Image settings"]')
+          .evaluate((element) => getComputedStyle(element).visibility);
+        assert.equal(barShownWithAlignment, "visible", "bar stays visible while the alignment menu is open");
+        await page.keyboard.press("Escape");
+        await alignmentMenu.waitFor({ state: "hidden", timeout: 3_000 });
+        await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller !== null) scroller.scrollTop = 0;
+        });
+        await settleFrames(page);
+        await alignmentTrigger.click();
         await alignmentMenu.waitFor({ state: "visible", timeout: 3_000 });
         const alignCenter = alignmentMenu.getByRole("menuitemradio", { name: "Align image center" });
         const centerBox = await alignCenter.boundingBox();
@@ -1176,6 +1324,10 @@ test(
         const tabletDetails = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
         assert.ok(tabletDetails.left >= tabletScroller.left + 7.5 && tabletDetails.right <= tabletScroller.right - 7.5);
         assert.ok(tabletDetails.bottom <= tabletScroller.bottom - 7.5);
+        assert.ok(
+          tabletDetails.height >= DOC_IMAGE_DETAILS_MIN_HEIGHT - 0.5,
+          `tablet details is at least ${DOC_IMAGE_DETAILS_MIN_HEIGHT}px high so a complete field is usable`,
+        );
       } finally {
         await tablet.context.close();
       }

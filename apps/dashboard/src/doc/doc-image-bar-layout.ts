@@ -33,8 +33,17 @@ export type DocImageDetailsPlacement = {
 export const DOC_IMAGE_BAR_INSET = 8;
 export const DOC_IMAGE_BAR_GAP = 12;
 export const DOC_IMAGE_DETAILS_GAP = 6;
+export const DOC_IMAGE_DETAILS_MIN_HEIGHT = 160;
 
 const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
+
+export function intersectDocImageRects(first: DocImageRect, second: DocImageRect): DocImageRect {
+  const left = Math.max(first.left, second.left);
+  const top = Math.max(first.top, second.top);
+  const right = Math.max(left, Math.min(first.right, second.right));
+  const bottom = Math.max(top, Math.min(first.bottom, second.bottom));
+  return { left, top, right, bottom };
+}
 
 export function placeDocImageBar(input: {
   scroller: DocImageRect;
@@ -122,7 +131,7 @@ export function placeDocImageDetails(input: {
   }
   const belowSpace = ceiling - Math.max(belowTop, floor);
   const aboveSpace = Math.max(0, aboveBottom - floor);
-  if (belowSpace >= aboveSpace && belowSpace > 0) {
+  if (belowSpace >= DOC_IMAGE_DETAILS_MIN_HEIGHT && belowSpace >= aboveSpace) {
     const left = xFor(frame.left);
     const top = Math.max(belowTop, floor);
     const maxHeight = Math.max(0, ceiling - top);
@@ -131,11 +140,11 @@ export function placeDocImageDetails(input: {
       left,
       top,
       maxHeight,
-      scrolls: true,
+      scrolls: panel.height > maxHeight,
       overImage: overlapsFrame(left, top, width, Math.min(height, maxHeight), frame),
     };
   }
-  if (aboveSpace > 0) {
+  if (aboveSpace >= DOC_IMAGE_DETAILS_MIN_HEIGHT) {
     const left = xFor(frame.left);
     const maxHeight = aboveSpace;
     const renderedHeight = Math.min(panel.height, maxHeight);
@@ -157,7 +166,7 @@ export function placeDocImageDetails(input: {
     left,
     top: fallbackTop,
     maxHeight: fallbackHeight,
-    scrolls: true,
+    scrolls: panel.height > fallbackHeight,
     overImage: overlapsFrame(left, fallbackTop, width, Math.min(height, fallbackHeight), frame),
   };
 }
