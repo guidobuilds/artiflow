@@ -178,96 +178,11 @@
   padding: 8px 12px;
 }
 .doc-image-bar {
-  position: relative;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--bg-raised);
-  padding: 6px 8px;
-  box-shadow: var(--shadow-bar);
-}
-.doc-image-bar-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-}
-.doc-image-bar-thumb {
-  height: 34px;
-  width: 34px;
-  margin-right: 6px;
-  border-radius: 7px;
-  object-fit: cover;
-  background: var(--surface);
-}
-.doc-image-bar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-}
-.doc-image-bar-button {
-  display: inline-flex;
-  height: 32px;
-  width: 32px;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-}
-.doc-image-bar-button:hover {
-  background: var(--surface-3);
-}
-.doc-image-bar-button:disabled {
-  color: var(--fg-disabled);
-  cursor: not-allowed;
-}
-.doc-image-bar-button.is-active {
-  background: var(--accent-wash);
-  color: var(--accent-text);
-}
-.doc-image-bar-button.is-danger:hover {
-  color: var(--danger-text);
-}
-.doc-image-bar-button:focus-visible,
-.doc-image-bar-details:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.doc-image-bar-sep {
-  width: 1px;
-  height: 20px;
-  margin: 0 4px;
-  background: var(--line);
-}
-.doc-image-bar-details {
-  display: inline-flex;
-  height: 32px;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  padding: 0 8px;
-  font-size: 12.5px;
-  color: var(--fg);
-  cursor: pointer;
-}
-.doc-image-bar-details:hover {
-  background: var(--surface-3);
-}
-.doc-image-bar-details-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
+  position: absolute;
+  z-index: 15;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  background-color: var(--bg-raised);
 }
 .doc-table-grid {
   display: grid;

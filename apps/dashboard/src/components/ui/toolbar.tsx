@@ -5,7 +5,7 @@ import { withoutActivationHandlers } from "@/components/ui/toolbar-activation.ts
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
-export type ToolbarButtonSize = "sm" | "md";
+export type ToolbarButtonSize = "sm" | "md" | "touch";
 export type ToolbarButtonTone = "default" | "danger" | "hot" | "exit";
 export type ToolbarTooltipSideValue = "top" | "bottom";
 export type ToolbarTooltipAlign = "start" | "center" | "end";
@@ -15,6 +15,7 @@ export const ToolbarTooltipSide = createContext<ToolbarTooltipSideValue | undefi
 const SIZE: Record<ToolbarButtonSize, string> = {
   sm: "h-8 min-w-8 rounded-md px-1.5",
   md: "h-9 min-w-9 rounded-md px-2",
+  touch: "h-11 min-w-11 rounded-md px-2",
 };
 
 const TONE: Record<ToolbarButtonTone, string> = {
@@ -153,6 +154,7 @@ export function Toolbar({
   className,
   onKeyDown,
   children,
+  ref: elementRef,
   ...props
 }: ComponentProps<"div"> & {
   label: string;
@@ -165,6 +167,7 @@ export function Toolbar({
     <ToolbarTooltipSide.Provider value={side}>
       <div
         {...props}
+        ref={elementRef}
         role="toolbar"
         aria-label={label}
         className={cn(

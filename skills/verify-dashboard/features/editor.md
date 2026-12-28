@@ -27,6 +27,7 @@ the comment rail.
 - `editor-doc-mermaid-preview` renders Mermaid flowchart and sequence blocks in edit preview, keeps source in edit mode, shows visible endpoint legend fallback for dense/ambiguous labels, and reports error-only line and column messages.
 - `editor-doc-outline-index` moves complete sections from a heading block menu, jumps to headings, inserts a table of contents with levels and scope, adjusts it in contextual settings, and inserts a stable internal reference to any tab from Insert or slash.
 - `editor-doc-insert-dismissal` closes the Insert block menu on an outside press, another toolbar control or Escape, keeps the outside click's caret and focus, returns Escape focus to Insert, resets the search query and keeps trigger toggling and insertion single, including at touch widths.
+- `editor-doc-image-options` places the selected image's options in a compact floating bar above the image or below the figure, pins it inside the scroller over a tall image only when neither fits, keeps text still, opens alt text, caption, link and width on demand in Details with a usable minimum height or a scrollable fallback on the larger side of the bar over the image, resyncs untouched drafts on resize and remote edits while preserving dirty drafts, puts Open full size, Copy image link and Download image in More, reports copy and download feedback in the toast, keeps focus, touch sizes and separate comment permissions, adapts alignment and Details at narrow widths, and clips placement to the visual viewport.
 - `editor-doc-chrome` docks tabs at the bottom left and zoom at the bottom right, keeps the document menu beside the auto-sized title on desktop and mobile, renders comments and suggestions as icon buttons with counters, keeps Share and Publish only for owner and editor, and offers one mode selector with descriptions and a check mark (compact on mobile, beside the toolbar).
 - `editor-doc-find` opens a floating find and replace box with ⌘F or Ctrl+F, traverses matches, toggles case sensitivity, replaces the current match or all matches and skips protected blocks.
 - `editor-doc-tabs` creates, renames, reorders, duplicates, deletes and recovers tabs; a deleted tab returns from the Deleted tabs list.
@@ -53,6 +54,7 @@ the comment rail.
 - On a Docs document, choose **History** in the top bar to open **Version history**, save a named version, filter entries and restore a scope.
 - On a Docs document, choose **Publish** in the top bar to freeze the current tab as a published revision.
 - On a Docs document, choose **Show suggestions** beside the comments control to open the **Suggestions** panel, group the list and accept, reject or withdraw suggestions.
+- Select an image in a Docs document to open the floating `Image settings` bar beside it; **Details** edits alt text, caption, link and width and **More** offers open, copy link and download.
 
 ## Driving it with verify-dashboard
 
@@ -197,6 +199,25 @@ comment`. When an agent session is live the bottom pill sits above that strip an
   browser opens `/edit/<new id>` with the imported text or table and the library lists the new Doc.
 - **Docs Mermaid labels and legend.** With the instance started, run `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, resolve `Synthetic Docs`, open `/edit/<Synthetic Docs id>`, click the last paragraph and choose `button "Insert"` then `menuitem "Mermaid diagram"`. Fill the Mermaid source with a titled graph, including dense parallel labels, wide CJK/emoji/Cyrillic labels, long wrapped duplicate names with whitespace normalization, FE0F/ZWJ emoji grapheme names, unbroken CJK rectangle/cylinder names and long diamond/circle/stadium names, click `button "Mermaid diagram view"`, and confirm `.doc-mermaid-block svg[role='img']` is visible with every source label present, inline labels clear of nodes/title/other labels/edge lines, and fallback rows showing key, visible endpoints and full labels inside the viewBox. Switch the mode menu to `menuitemradio "Viewing"` after a live source edit and confirm the latest source renders; then switch back to Editing, enter invalid source, click diagram view, confirm the error-only line/column alert has no source or tokens, fix in source mode and confirm the diagram returns. Capture `aria` and `shot` evidence (`editor-mermaid-preview`), reload to confirm persistence, and re-run `seed-doc-fixture.mjs` to restore the fixture.
 - **Docs code block toolbar.** With the instance started, run `node --env-file=.env.local scripts/seed-doc-fixture.mjs`, resolve `Synthetic Docs` with `node scripts/verify-dashboard.mjs id "Synthetic Docs"`, and open `/edit/<Synthetic Docs id>`. Click the first paragraph, choose `button "Insert"` and `menuitem "Code block"`, wait for `.doc-code-toolbar`, then open `combobox "Code language"` and choose `option "Python"`: the trigger reads `Python` and a reload keeps it. `button "Toggle line wrap"` and `button "Toggle line numbers"` toggle `aria-pressed` and the block's `data-wrap` / `data-line-numbers`. `button "Copy code"` is icon-only and copies the raw source, showing `Copied code.` for three seconds; focusing it shows the `Copy code` tooltip. At 390 px the toolbar is 57 px high with 44 px controls, the language menu opens as `dialog "Code language"` with 44 px rows, and the copy status floats above the copy button without covering code. Capture `node scripts/verify-dashboard.mjs aria editor-doc-code-toolbar` and `node scripts/verify-dashboard.mjs shot editor-doc-code-toolbar`. Re-run `seed-doc-fixture.mjs` to restore the fixture.
+- **Docs image options.** Precondition: a Doc with an image is open at `/edit/<id>`; insert one with
+  `button "Image"` and a PNG if needed. Click the image's `.doc-image-frame`: `toolbar "Image settings"`
+  appears `12px` above the frame with height `40`, paragraph tops do not move, focus stays in the editor,
+  and `dialog "Image details"` is closed. `button "Align image right"` presses and keeps focus; reload
+  keeps `data-alignment="right"`. `button "Image details"` opens `dialog "Image details"` with
+  `textbox "Image alt text"` focused; edit alt text, caption, link and `Image width`, use
+  `button "Apply image details"` and `button "Apply width"`, reload to confirm the figure and width, and
+  press Escape to return focus to `button "Image details"`. `button "More image actions"` lists
+  `Open full size`, `Copy image link` and `Download image`; copying shows `Image link copied.` in the toast
+  region with no `.doc-notice`, and Escape returns focus to More. Scroll so the image top is inside the
+  scroller: the bar moves below the figure; scroll a tall image through the scroller: the bar pins `8px`
+  inside its top and covers at most the bar height; scroll the image fully away: the bar is hidden while
+  the image stays selected. Shift+Tab from the editor reaches More, Left and Right wrap, Escape returns to
+  the editor. At 390px touch and 820px touch the bar is `52px` high, fields are `16px` text and `44px`
+  high, menu rows are `44px` high, and 390px collapses alignment to `button "Image alignment: <alignment>"`
+  and Details to an icon. A commenter sees enabled `button "Comment on image"`, which opens `textbox "New comment"`;
+  a reader sees it disabled with `You cannot comment on this document`; both see disabled Align, Replace,
+  Remove and Details fields with the viewing reason, and More still works. Delete the image or restore the
+  fixture afterwards.
 - **Proof.** Run `node scripts/verify-dashboard.mjs aria editor-release-notes` and
   `node scripts/verify-dashboard.mjs shot editor-release-notes`.
 

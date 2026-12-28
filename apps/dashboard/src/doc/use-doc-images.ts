@@ -2,6 +2,8 @@ import { type Dispatch, type RefObject, type SetStateAction, useCallback, useSta
 
 import type { DocState } from "@artiflow/domain/doc";
 
+import { useToast } from "@/components/ui/toast.tsx";
+
 import type { BlockActionResult } from "./doc-actions.ts";
 import { docImageNodeOf, insertImageBlockAfter, updateImageBlock } from "./doc-image-actions.ts";
 import { docAssetUrl, importDocImageUrl, uploadDocImage } from "./doc-image-api.ts";
@@ -29,6 +31,7 @@ export function useDocImages({
   setNotice,
   runAction,
 }: DocImagesInput) {
+  const { toast } = useToast();
   const [imageDialog, setImageDialog] = useState<
     { mode: "insert"; afterId: string | null } | { mode: "replace"; nodeId: string } | null
   >(null);
@@ -92,7 +95,7 @@ export function useDocImages({
       try {
         const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
         if (!response.ok) {
-          setNotice("The image could not be downloaded.");
+          toast("The image could not be downloaded.", { tone: "error" });
           return;
         }
         const blob = await response.blob();
@@ -105,9 +108,9 @@ export function useDocImages({
         anchor.click();
         anchor.remove();
         URL.revokeObjectURL(objectUrl);
-        setNotice("Image downloaded.");
+        toast("Image downloaded.");
       } catch {
-        setNotice("The image could not be downloaded.");
+        toast("The image could not be downloaded.", { tone: "error" });
       }
     })();
   };

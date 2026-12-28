@@ -34,8 +34,6 @@ export function TooltipContent({
         sideOffset={offset}
         onEscapeKeyDown={(event) => {
           onEscapeKeyDown?.(event);
-          event.stopPropagation();
-          event.stopImmediatePropagation();
         }}
         className={cn(
           "z-50 max-w-[240px] rounded-[7px] bg-fg px-2.5 py-1.5 text-[12.5px] leading-[1.4] font-normal whitespace-pre-line text-bg",
