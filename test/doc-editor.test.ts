@@ -2690,3 +2690,333 @@ test("diff still moves a mention when edits touch both sides of the paragraph", 
   assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
   assert.deepEqual(applied.value.anchors, [anchor]);
 });
+
+test("diff reorders mentions without duplicate ids or range failures", () => {
+  const first = id(55);
+  const second = id(56);
+  const third = id(57);
+  const paragraphId = id(132);
+  const cases: Array<{ name: string; before: unknown[]; after: unknown[] }> = [
+    {
+      name: "swap around text",
+      before: [{ type: "text", text: "a" }, mentionNode(first), mentionNode(second), { type: "text", text: "b" }],
+      after: [{ type: "text", text: "a" }, mentionNode(second), mentionNode(first), { type: "text", text: "b" }],
+    },
+    {
+      name: "swap adjacent mentions",
+      before: [mentionNode(first), mentionNode(second)],
+      after: [mentionNode(second), mentionNode(first)],
+    },
+    {
+      name: "swap with replaced intervening text",
+      before: [mentionNode(first), { type: "text", text: "x" }, mentionNode(second)],
+      after: [mentionNode(second), { type: "text", text: "y" }, mentionNode(first)],
+    },
+    {
+      name: "reverse three mentions",
+      before: [mentionNode(first), { type: "text", text: "x" }, mentionNode(second), mentionNode(third)],
+      after: [mentionNode(third), mentionNode(second), { type: "text", text: "y" }, mentionNode(first)],
+    },
+  ];
+  for (const entry of cases) {
+    const before = rawDocState([rawParagraph(paragraphId, entry.before)]);
+    const after = rawDocState([rawParagraph(paragraphId, entry.after)]);
+    const anchors: DocAnchor[] = [first, second, third].map((nodeId, index) => ({
+      id: `mention-${index}`,
+      type: "comment",
+      tabId: "main",
+      target: { kind: "node", nodeId },
+    }));
+    const present = new Set(
+      entry.after
+        .map((child) => (loose(child).attrs as { nodeId?: string } | undefined)?.nodeId)
+        .filter((nodeId): nodeId is string => nodeId !== undefined),
+    );
+    const relevantAnchors = anchors.filter((anchor) => present.has(anchor.target.nodeId));
+    const diff = diffDocStates(before, after, { tabId: "main" });
+    assert.equal(diff.ok, true, `${entry.name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) continue;
+    const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: relevantAnchors });
+    assert.equal(
+      applied.ok,
+      true,
+      `${entry.name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+    );
+    if (!applied.ok) continue;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true, entry.name);
+    assert.deepEqual(applied.value.anchors, relevantAnchors, entry.name);
+  }
+});
+
+test("diff keeps ordered mentions stationary when separate side matches tie global alignment", () => {
+  const mentionId = id(58);
+  const paragraphId = id(133);
+  const cases = [
+    {
+      name: "ambiguous space",
+      before: [{ type: "text", text: "hi " }, mentionNode(mentionId), { type: "text", text: " bob" }],
+      after: [{ type: "text", text: "hi" }, mentionNode(mentionId), { type: "text", text: " bobs" }],
+      anchors: [
+        {
+          id: "bob",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 5, end: 8 },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+      expected: [
+        {
+          id: "bob",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 4, end: 7 },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+    },
+    {
+      name: "repeated spaces and letters",
+      before: [{ type: "text", text: "aa  " }, mentionNode(mentionId), { type: "text", text: " bb" }],
+      after: [{ type: "text", text: "aa " }, mentionNode(mentionId), { type: "text", text: " bbb" }],
+      anchors: [
+        {
+          id: "bb",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 6, end: 8 },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+      expected: [
+        {
+          id: "bb",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 5, end: 7 },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+    },
+  ];
+  for (const entry of cases) {
+    const before = rawDocState([rawParagraph(paragraphId, entry.before)]);
+    const after = rawDocState([rawParagraph(paragraphId, entry.after)]);
+    const diff = diffDocStates(before, after, { tabId: "main" });
+    assert.equal(diff.ok, true, `${entry.name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) continue;
+    assert.equal(
+      diff.operations.some((operation) => operation.op === "move_node"),
+      false,
+      `${entry.name}: ${JSON.stringify(diff.operations)}`,
+    );
+    const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: entry.anchors });
+    assert.equal(
+      applied.ok,
+      true,
+      `${entry.name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+    );
+    if (!applied.ok) continue;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true, entry.name);
+    assert.deepEqual(applied.value.anchors, entry.expected, entry.name);
+  }
+});
+
+test("diff aligns emoji and grapheme clusters without splitting surrogate pairs", () => {
+  const mentionId = id(59);
+  const paragraphId = id(134);
+  const emoji = "😀";
+  const family = "👩‍👩‍👧‍👦";
+  const cases = [
+    {
+      name: "emoji before and after mention",
+      beforeContent: [mentionNode(mentionId), { type: "text", text: emoji }],
+      afterContent: [{ type: "text", text: "👍" }, mentionNode(mentionId), { type: "text", text: `${emoji}a` }],
+      anchors: [
+        {
+          id: "emoji",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 1, end: 3 },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+      expected: [
+        {
+          id: "emoji",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 3, end: 5 },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+    },
+    {
+      name: "family grapheme cluster",
+      beforeContent: [mentionNode(mentionId), { type: "text", text: family }],
+      afterContent: [{ type: "text", text: "X" }, mentionNode(mentionId), { type: "text", text: `${family}Y` }],
+      anchors: [
+        {
+          id: "family",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 1, end: 1 + family.length },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+      expected: [
+        {
+          id: "family",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "text" as const, nodeId: paragraphId, start: 2, end: 2 + family.length },
+        },
+        {
+          id: "mention",
+          type: "comment" as const,
+          tabId: "main",
+          target: { kind: "node" as const, nodeId: mentionId },
+        },
+      ],
+    },
+  ];
+  for (const entry of cases) {
+    const before = rawDocState([rawParagraph(paragraphId, entry.beforeContent)]);
+    const after = rawDocState([rawParagraph(paragraphId, entry.afterContent)]);
+    const diff = diffDocStates(before, after, { tabId: "main" });
+    assert.equal(diff.ok, true, `${entry.name}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) continue;
+    const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors: entry.anchors });
+    assert.equal(
+      applied.ok,
+      true,
+      `${entry.name}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+    );
+    if (!applied.ok) continue;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true, entry.name);
+    assert.deepEqual(applied.value.anchors, entry.expected, entry.name);
+  }
+});
+
+test("seeded randomized inline diffs replay exact targets and anchors", () => {
+  let seed = 0x347c0de;
+  const random = (): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  const shuffle = <T>(values: T[]): T[] => {
+    const copy = [...values];
+    for (let index = copy.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(random() * (index + 1));
+      [copy[index], copy[swapIndex]] = [copy[swapIndex] as T, copy[index] as T];
+    }
+    return copy;
+  };
+  const textTokens = ["a", "b", "x", " ", "  ", "😀", "👍", "👩‍👩‍👧‍👦", "e\u0301"];
+  const randomText = (): string => {
+    const count = Math.floor(random() * 4);
+    let text = "";
+    for (let index = 0; index < count; index += 1) {
+      text += textTokens[Math.floor(random() * textTokens.length)] as string;
+    }
+    return text;
+  };
+  const buildContent = (mentionIds: readonly string[]): unknown[] => {
+    const content: unknown[] = [{ type: "text", text: "KEEP " }];
+    for (const mentionId of mentionIds) {
+      const text = randomText();
+      if (text !== "") content.push({ type: "text", text });
+      if (random() < 0.25) content.push(hardBreakNode());
+      content.push(mentionNode(mentionId));
+      if (random() < 0.25) content.push(hardBreakNode());
+    }
+    const tail = randomText();
+    if (tail !== "") content.push({ type: "text", text: tail });
+    return content;
+  };
+  for (let caseIndex = 0; caseIndex < 120; caseIndex += 1) {
+    const mentionCount = 1 + Math.floor(random() * 3);
+    const mentionIds = Array.from({ length: mentionCount }, (_, index) => id(500 + caseIndex * 3 + index));
+    const beforeOrder = shuffle(mentionIds);
+    const afterOrder = shuffle(mentionIds);
+    if (random() < 0.5 && afterOrder.length >= 2) {
+      const swapAt = Math.floor(random() * (afterOrder.length - 1));
+      [afterOrder[swapAt], afterOrder[swapAt + 1]] = [afterOrder[swapAt + 1] as string, afterOrder[swapAt] as string];
+    }
+    const paragraphId = id(5000 + caseIndex);
+    const before = rawDocState([rawParagraph(paragraphId, buildContent(beforeOrder))]);
+    const after = rawDocState([rawParagraph(paragraphId, buildContent(afterOrder))]);
+    const anchors: DocAnchor[] = [
+      {
+        id: `keep-${caseIndex}`,
+        type: "comment",
+        tabId: "main",
+        target: { kind: "text", nodeId: paragraphId, start: 0, end: 4 },
+      },
+      ...mentionIds.map((nodeId, index) => ({
+        id: `mention-${caseIndex}-${index}`,
+        type: "comment" as const,
+        tabId: "main",
+        target: { kind: "node" as const, nodeId },
+      })),
+    ];
+    const diff = diffDocStates(before, after, { tabId: "main" });
+    assert.equal(diff.ok, true, `case ${caseIndex}: ${diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`}`);
+    if (!diff.ok) continue;
+    if (diff.operations.length === 0) {
+      assert.equal(docStatesSemanticallyEqual(before, after), true, `case ${caseIndex} empty diff target`);
+      assert.deepEqual(
+        validateAnchors(anchors, after, { tabId: "main" }),
+        anchors,
+        `case ${caseIndex} empty diff anchors`,
+      );
+      continue;
+    }
+    const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+    assert.equal(
+      applied.ok,
+      true,
+      `case ${caseIndex}: ${applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`}`,
+    );
+    if (!applied.ok) continue;
+    assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true, `case ${caseIndex} target state`);
+    assert.deepEqual(applied.value.anchors, anchors, `case ${caseIndex} anchors`);
+  }
+});

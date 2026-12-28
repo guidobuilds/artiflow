@@ -1047,58 +1047,136 @@ export function diffDocStates(
     return text;
   };
 
-  type InlineTextMatch = { targetIndex: number; currentIndex: number };
+  type InlineGrapheme = { readonly value: string; readonly start: number; readonly end: number };
+  type InlineTextMatch = { targetIndex: number; targetEnd: number; currentIndex: number; currentEnd: number };
+  type InlineTextAlignment = {
+    matches: InlineTextMatch[];
+    score: number;
+    sideScore: (targetBoundary: number, currentOffset: number) => number;
+  };
 
-  const alignInlineText = (target: string, current: string): InlineTextMatch[] => {
+  const splitGraphemesWithOffsets = (text: string): InlineGrapheme[] => {
+    const units: InlineGrapheme[] = [];
+    let offset = 0;
+    for (const value of splitGraphemes(text)) {
+      const start = offset;
+      const end = start + value.length;
+      units.push({ value, start, end });
+      offset = end;
+    }
+    return units;
+  };
+
+  const graphemeIndexAtOffset = (units: readonly InlineGrapheme[], offset: number): number => {
+    let index = 0;
+    while (index < units.length && (units[index] as InlineGrapheme).end <= offset) index += 1;
+    return index;
+  };
+
+  const alignInlineText = (target: string, current: string): InlineTextAlignment => {
     const matches: InlineTextMatch[] = [];
-    const rows = target.length;
-    const cols = current.length;
+    const targetUnits = splitGraphemesWithOffsets(target);
+    const currentUnits = splitGraphemesWithOffsets(current);
+    const rows = targetUnits.length;
+    const cols = currentUnits.length;
     if (options.work !== undefined) {
       options.work.alignmentCells = (options.work.alignmentCells ?? 0) + rows * cols;
     }
-    if (rows === 0 || cols === 0) return matches;
+    if (rows === 0 || cols === 0) {
+      return { matches, score: 0, sideScore: () => 0 };
+    }
+    const equal = (row: number, col: number): boolean =>
+      (targetUnits[row] as InlineGrapheme).value === (currentUnits[col] as InlineGrapheme).value;
     if (rows * cols <= 4_000_000) {
-      const table = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
+      const suffix = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
       for (let row = rows - 1; row >= 0; row -= 1) {
         for (let col = cols - 1; col >= 0; col -= 1) {
-          table[row]![col] =
-            target[row] === current[col]
-              ? 1 + (table[row + 1]![col + 1] as number)
-              : Math.max(table[row + 1]![col] as number, table[row]![col + 1] as number);
+          suffix[row]![col] = equal(row, col)
+            ? 1 + (suffix[row + 1]![col + 1] as number)
+            : Math.max(suffix[row + 1]![col] as number, suffix[row]![col + 1] as number);
+        }
+      }
+      const prefix = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
+      for (let row = 1; row <= rows; row += 1) {
+        for (let col = 1; col <= cols; col += 1) {
+          prefix[row]![col] = equal(row - 1, col - 1)
+            ? 1 + (prefix[row - 1]![col - 1] as number)
+            : Math.max(prefix[row - 1]![col] as number, prefix[row]![col - 1] as number);
         }
       }
       let row = 0;
       let col = 0;
       while (row < rows && col < cols) {
-        if (target[row] === current[col]) {
-          matches.push({ targetIndex: row, currentIndex: col });
+        if (equal(row, col)) {
+          const targetUnit = targetUnits[row] as InlineGrapheme;
+          const currentUnit = currentUnits[col] as InlineGrapheme;
+          matches.push({
+            targetIndex: targetUnit.start,
+            targetEnd: targetUnit.end,
+            currentIndex: currentUnit.start,
+            currentEnd: currentUnit.end,
+          });
           row += 1;
           col += 1;
-        } else if ((table[row + 1]?.[col] as number) >= (table[row]?.[col + 1] as number)) {
+        } else if ((suffix[row + 1]?.[col] as number) >= (suffix[row]?.[col + 1] as number)) {
           row += 1;
         } else {
           col += 1;
         }
       }
-      return matches;
+      const score = suffix[0]?.[0] as number;
+      return {
+        matches,
+        score,
+        sideScore: (targetBoundary: number, currentOffset: number): number => {
+          const targetIndex = graphemeIndexAtOffset(targetUnits, targetBoundary);
+          const currentIndex = graphemeIndexAtOffset(currentUnits, currentOffset);
+          return (
+            ((prefix[targetIndex]?.[currentIndex] as number) ?? 0) +
+            ((suffix[targetIndex]?.[currentIndex] as number) ?? 0)
+          );
+        },
+      };
     }
-    let prefix = 0;
+    let prefixCount = 0;
     const maxPrefix = Math.min(rows, cols);
-    while (prefix < maxPrefix && target[prefix] === current[prefix]) prefix += 1;
-    for (let index = 0; index < prefix; index += 1) {
-      matches.push({ targetIndex: index, currentIndex: index });
-    }
-    let suffix = 0;
-    const maxSuffix = maxPrefix - prefix;
-    while (suffix < maxSuffix && target[rows - 1 - suffix] === current[cols - 1 - suffix]) suffix += 1;
-    for (let offset = 0; offset < suffix; offset += 1) {
+    while (prefixCount < maxPrefix && equal(prefixCount, prefixCount)) prefixCount += 1;
+    let suffixCount = 0;
+    const maxSuffix = maxPrefix - prefixCount;
+    while (suffixCount < maxSuffix && equal(rows - 1 - suffixCount, cols - 1 - suffixCount)) suffixCount += 1;
+    const pushUnit = (targetRow: number, currentCol: number): void => {
+      const targetUnit = targetUnits[targetRow] as InlineGrapheme;
+      const currentUnit = currentUnits[currentCol] as InlineGrapheme;
       matches.push({
-        targetIndex: rows - suffix + offset,
-        currentIndex: cols - suffix + offset,
+        targetIndex: targetUnit.start,
+        targetEnd: targetUnit.end,
+        currentIndex: currentUnit.start,
+        currentEnd: currentUnit.end,
       });
+    };
+    for (let index = 0; index < prefixCount; index += 1) pushUnit(index, index);
+    for (let index = 0; index < suffixCount; index += 1) {
+      pushUnit(rows - suffixCount + index, cols - suffixCount + index);
     }
-    return matches;
+    const score = matches.length;
+    const targetSuffixStart = rows - suffixCount;
+    const currentSuffixStart = cols - suffixCount;
+    return {
+      matches,
+      score,
+      sideScore: (targetBoundary: number, currentOffset: number): number => {
+        const targetIndex = graphemeIndexAtOffset(targetUnits, targetBoundary);
+        const currentIndex = graphemeIndexAtOffset(currentUnits, currentOffset);
+        const left = Math.min(targetIndex, currentIndex, prefixCount);
+        const right =
+          targetIndex >= targetSuffixStart && currentIndex >= currentSuffixStart
+            ? Math.min(rows - targetIndex, cols - currentIndex, suffixCount)
+            : 0;
+        return left + right;
+      },
+    };
   };
+
   const boundaryToCurrentOffset = (
     boundary: number,
     currentLength: number,
@@ -1108,12 +1186,12 @@ export function diffDocStates(
     let previous: InlineTextMatch | null = null;
     for (const match of matches) {
       if (match.targetIndex >= boundary) {
-        if (previous !== null && previous.targetIndex + 1 === boundary) return previous.currentIndex + 1;
+        if (previous !== null && previous.targetEnd === boundary) return previous.currentEnd;
         return match.currentIndex;
       }
       previous = match;
     }
-    if (previous !== null && previous.targetIndex + 1 === boundary) return previous.currentIndex + 1;
+    if (previous !== null && previous.targetEnd === boundary) return previous.currentEnd;
     return currentLength;
   };
 
@@ -1132,11 +1210,10 @@ export function diffDocStates(
         break;
       }
     }
-    const start = previous === null ? 0 : previous.currentIndex + 1;
+    const start = previous === null ? 0 : previous.currentEnd;
     const end = next === null ? currentLength : next.currentIndex;
     return start <= end ? { start, end } : { start: end, end: start };
   };
-
   type TextInsertionPoint = { childIndex: number; splitProjectionOffset?: number };
 
   const textOffsetInsertion = (content: readonly unknown[], textOffset: number): TextInsertionPoint => {
@@ -1267,7 +1344,8 @@ export function diffDocStates(
     }
     if (stationaryOrdinals.size === targetObjectIds.length) return;
     const initialText = inlineTextContent(nodeContent(initialParagraph.node));
-    const matches = alignInlineText(targetText, initialText);
+    const alignment = alignInlineText(targetText, initialText);
+    const matches = alignment.matches;
     for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
       if (stationaryOrdinals.has(ordinal)) continue;
       const childId = targetObjectIds[ordinal] as string;
@@ -1277,10 +1355,19 @@ export function diffDocStates(
       if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
       const contentNow = nodeContent(currentParagraph.node);
       const targetBoundary = targetBoundaries[ordinal] as number;
-      if (locatedChild.parent === currentParagraph.node) {
+      let ordered = true;
+      for (let previous = ordinal - 1; previous >= 0; previous -= 1) {
+        const previousLocated = locate(targetObjectIds[previous] as string);
+        if (previousLocated !== null && previousLocated.parent === currentParagraph.node) {
+          ordered = previousLocated.index < locatedChild.index;
+          break;
+        }
+      }
+      if (locatedChild.parent === currentParagraph.node && ordered) {
         const interval = boundaryToCurrentInterval(targetBoundary, initialText.length, matches);
         const currentOffset = inlineAlignmentOffsetBefore(contentNow, locatedChild.index);
         if (currentOffset >= interval.start && currentOffset <= interval.end) continue;
+        if (alignment.sideScore(targetBoundary, currentOffset) >= alignment.score) continue;
       }
       const desiredOffset = boundaryToCurrentOffset(targetBoundary, initialText.length, matches);
       let placement = textOffsetInsertion(contentNow, desiredOffset);
