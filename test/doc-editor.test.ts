@@ -1638,3 +1638,80 @@ test("diff converts a code block to a paragraph before moving an incoming mentio
   assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
   assert.deepEqual(applied.value.anchors, [anchor]);
 });
+
+test("diff converts a heading to a paragraph without dropping an outgoing mention anchor", () => {
+  const mentionId = id(40);
+  const headingId = id(90);
+  const before = rawDocState([
+    {
+      type: "heading",
+      attrs: { nodeId: headingId, level: 1 },
+      content: [{ type: "text", text: "ab " }, mentionNode(mentionId)],
+    },
+  ]);
+  const after = rawDocState([
+    rawParagraph(headingId, [{ type: "text", text: "ab " }]),
+    { type: "heading", attrs: { nodeId: id(91), level: 1 }, content: [mentionNode(mentionId)] },
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  const anchors = [
+    {
+      id: "mention",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "node" as const, nodeId: mentionId },
+    },
+    {
+      id: "heading-text",
+      type: "comment" as const,
+      tabId: "main",
+      target: { kind: "text" as const, nodeId: headingId, start: 0, end: 2 },
+    },
+  ];
+  const applied = applyDocOperations(before, diff.operations, { tabId: "main", anchors });
+  assert.equal(applied.ok, true, applied.ok ? "" : `${applied.error.reason} ${applied.error.pointer}`);
+  if (!applied.ok) return;
+  assert.equal(docStatesSemanticallyEqual(applied.value.state, after), true);
+  assert.deepEqual(applied.value.anchors, anchors);
+});
+
+test("diff skips unchanged inline matching across many paragraphs", () => {
+  const paragraphs: unknown[] = [];
+  const body = "a".repeat(397) + "A" + "b".repeat(402);
+  let next = 1000;
+  for (let index = 0; index < 100; index += 1) {
+    const paragraphId = id(next++);
+    const firstMention = id(next++);
+    const secondMention = id(next++);
+    paragraphs.push(
+      rawParagraph(paragraphId, [
+        { type: "text", text: body.slice(0, 400) },
+        mentionNode(firstMention),
+        { type: "text", text: body.slice(400) },
+        mentionNode(secondMention),
+      ]),
+    );
+  }
+  const before = rawDocState(paragraphs);
+  const edited = JSON.parse(JSON.stringify(paragraphs)) as Array<{
+    attrs: { nodeId: string };
+    content: Array<{ type: string; text?: string }>;
+  }>;
+  const editedParagraph = edited[50]!;
+  editedParagraph.content[0]!.text = `Z${editedParagraph.content[0]!.text!.slice(1)}`;
+  const after = rawDocState(edited);
+  const started = performance.now();
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  const elapsed = performance.now() - started;
+  assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
+  if (!diff.ok) return;
+  assert.equal(diff.state.doc.content.length, 100);
+  assert.equal(diff.operations.length, 1);
+  const operation = diff.operations[0];
+  assert.ok(operation !== undefined && operation.op === "replace_range");
+  assert.equal("nodeId" in operation.target ? operation.target.nodeId : null, editedParagraph.attrs.nodeId);
+  console.log(`doc diff benchmark: 100 paragraphs x 800 chars in ${elapsed.toFixed(1)}ms`);
+  assert.ok(elapsed < 250, `100-paragraph diff took ${elapsed.toFixed(1)}ms`);
+});

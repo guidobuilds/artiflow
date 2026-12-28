@@ -927,13 +927,24 @@ export function diffDocStates(
     if (current.parent === null) return;
     const replacement = cloneJson(targetNode) as LooseNode;
     if (Array.isArray(replacement.content)) {
-      replacement.content = replacement.content.filter((child) => {
+      const kept = replacement.content.filter((child) => {
         if (!isRecord(child) || child.type === "text") return true;
         const childId = nodeIdOf(child as LooseNode);
         if (childId === undefined) return true;
         const locatedChild = locate(childId);
         return locatedChild === null || locatedChild.parent === current.node;
       });
+      const keptIds = new Set(
+        kept
+          .map((child) => (isRecord(child) ? nodeIdOf(child as LooseNode) : undefined))
+          .filter((childId): childId is string => childId !== undefined),
+      );
+      const outgoing = nodeContent(current.node).filter((child) => {
+        if (!isRecord(child) || typeof child.type !== "string" || child.type === "text") return false;
+        const childId = nodeIdOf(child as LooseNode);
+        return childId !== undefined && targetIds.has(childId) && !keptIds.has(childId);
+      });
+      replacement.content = [...kept, ...outgoing.map((child) => cloneJson(child))];
     }
     apply({ op: "replace_node", node: { nodeId: targetId }, replacement: replacement as never });
   };
@@ -1037,6 +1048,11 @@ export function diffDocStates(
     const targetId = nodeIdOf(targetNode);
     if (targetId === undefined) return;
     const targetInline = nodeContent(targetNode);
+    const initialParagraph = locate(targetId);
+    if (initialParagraph === null || initialParagraph.node.type !== targetNode.type) return;
+    if (sameNormalizedContent(initialParagraph.node, nodeContent(initialParagraph.node), targetNode, targetInline)) {
+      return;
+    }
     const targetObjectIds: string[] = [];
     const targetBoundaries: number[] = [];
     let targetText = "";
@@ -1051,6 +1067,8 @@ export function diffDocStates(
       targetObjectIds.push(childId);
       targetBoundaries.push(targetText.length);
     }
+    const initialText = inlineTextContent(nodeContent(initialParagraph.node));
+    const matches = alignInlineText(targetText, initialText);
     for (let ordinal = 0; ordinal < targetObjectIds.length; ordinal += 1) {
       const childId = targetObjectIds[ordinal] as string;
       const locatedChild = locate(childId);
@@ -1058,12 +1076,10 @@ export function diffDocStates(
       let currentParagraph = locate(targetId);
       if (currentParagraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
       const contentNow = nodeContent(currentParagraph.node);
-      const currentText = inlineTextContent(contentNow);
-      const matches = alignInlineText(targetText, currentText);
       const desiredOffset = boundaryToCurrentOffset(
         targetBoundaries[ordinal] as number,
         targetText.length,
-        currentText.length,
+        initialText.length,
         matches,
       );
       let placement = textOffsetInsertion(contentNow, desiredOffset);
@@ -1108,6 +1124,7 @@ export function diffDocStates(
     let current = locate(targetId);
     if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
     const targetInline = nodeContent(targetNode);
+    if (sameNormalizedContent(current.node, nodeContent(current.node), targetNode, targetInline)) return;
     for (const targetChild of targetInline) {
       if (!isRecord(targetChild) || targetChild.type === "text") continue;
       const child = targetChild as LooseNode;
