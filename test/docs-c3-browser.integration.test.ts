@@ -1159,6 +1159,87 @@ test(
         await desktop.context.close();
       }
 
+      const belowArtifactId = await seedDocArtifact(database.pool, {
+        ownerId: owner.userId,
+        title: "Below fallback proof",
+        state: optionsFixture(),
+      });
+      const belowFallback = await openPage({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        path: `/edit/${belowArtifactId}`,
+        viewport: { width: 1280, height: 800 },
+      });
+      try {
+        const page = belowFallback.page;
+        await page.waitForSelector(".doc-editor-content", { timeout: 10_000 });
+        await waitConnectedSaved(page);
+        const belowPng = await canvasPng(page, 696, 580);
+        await page.locator(`[data-node-id="${nodeIdOf(103)}"]`).click();
+        await page.getByRole("button", { name: "Image", exact: true }).click();
+        const insertDialog = page.getByRole("dialog", { name: "Insert image" });
+        await insertDialog.waitFor({ state: "visible", timeout: 5_000 });
+        await insertDialog
+          .getByLabel("Image file")
+          .setInputFiles({ name: "below.png", mimeType: "image/png", buffer: belowPng });
+        await insertDialog.getByLabel("Alt text").fill("Below fallback image");
+        await insertDialog.getByRole("button", { name: "Insert image", exact: true }).click();
+        await insertDialog.waitFor({ state: "hidden", timeout: 8_000 });
+        const withBelow = await waitDraft(database, belowArtifactId, (state) => {
+          assert.equal(imagesOf(state).length, 1);
+        });
+        const belowImage = imagesOf(withBelow)[0] as ImageNode;
+        const belowImageId = belowImage.attrs.nodeId;
+        await page.waitForFunction(
+          (id) =>
+            document.querySelector(`figure[data-node-id="${id}"]`)?.getAttribute("data-image-state") === "authorized",
+          belowImageId,
+          { timeout: 8_000 },
+        );
+        await clickImageFrame(page, belowImageId);
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5_000 });
+        const initialFrame = await boxOf(page, `figure[data-node-id="${belowImageId}"] .doc-image-frame`);
+        const initialScroller = await boxOf(page, ".doc-editor-scroller");
+        const targetTop = initialFrame.top - initialScroller.top - 48;
+        assert.ok(targetTop >= 0, "the below-mode image can be scrolled near the scroller bottom");
+        await page.evaluate((top) => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller !== null) scroller.scrollTop = top;
+        }, targetTop);
+        await settleFrames(page);
+        await page.waitForTimeout(250);
+        const belowScroller = await boxOf(page, ".doc-editor-scroller");
+        const belowFrame = await boxOf(page, `figure[data-node-id="${belowImageId}"] .doc-image-frame`);
+        const belowFigure = await boxOf(page, `figure[data-node-id="${belowImageId}"]`);
+        const belowBar = await boxOf(page, '[role="toolbar"][aria-label="Image settings"]');
+        assert.ok(belowFrame.top >= belowScroller.top + 46 && belowFrame.top <= belowScroller.top + 50);
+        assert.ok(belowBar.top > belowFrame.top, "bar is in below mode near the scroller bottom");
+        assert.ok(Math.abs(belowBar.top - (belowFigure.bottom + 12)) <= 1.5, "below bar sits 12px under the figure");
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        const details = detailsDialog(page);
+        await details.waitFor({ state: "visible", timeout: 5_000 });
+        await page.waitForTimeout(250);
+        const belowDetails = await boxOf(page, '[role="dialog"][aria-label="Image details"]');
+        assert.ok(belowDetails.width <= 320.5 && belowDetails.width >= 280, "below-mode details width");
+        assert.ok(
+          belowDetails.height >= DOC_IMAGE_DETAILS_MIN_HEIGHT - 0.5,
+          "below-mode near-bottom Details keeps a usable height instead of a 1px sliver",
+        );
+        assert.ok(
+          belowDetails.top >= belowScroller.top + 7.5 && belowDetails.bottom <= belowScroller.bottom - 7.5,
+          "below-mode Details stays inside the scroller",
+        );
+        assert.ok(belowDetails.bottom <= belowBar.top - 5.5, "below-mode near-bottom Details falls back above the bar");
+        assert.ok(
+          belowDetails.top < belowFrame.bottom && belowDetails.bottom > belowFrame.top,
+          "the usable fallback temporarily covers the image",
+        );
+      } finally {
+        await belowFallback.context.close();
+      }
+
       const phone = await openPage({
         browser,
         uiUrl,

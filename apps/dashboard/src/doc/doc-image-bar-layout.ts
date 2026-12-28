@@ -158,15 +158,30 @@ export function placeDocImageDetails(input: {
       overImage: overlapsFrame(left, top, width, renderedHeight, frame),
     };
   }
-  const fallbackTop = clamp(bar.top + bar.height + DOC_IMAGE_DETAILS_GAP, floor, Math.max(floor, ceiling - 1));
-  const fallbackHeight = Math.max(0, ceiling - fallbackTop);
+  const spaceAboveBar = bar.top - DOC_IMAGE_DETAILS_GAP - floor;
+  const spaceBelowBar = ceiling - (bar.top + bar.height) - DOC_IMAGE_DETAILS_GAP;
   const left = xFor(frame.left);
+  if (spaceAboveBar >= spaceBelowBar && spaceAboveBar > 0) {
+    const maxHeight = spaceAboveBar;
+    const renderedHeight = Math.min(panel.height, maxHeight);
+    const top = bar.top - DOC_IMAGE_DETAILS_GAP - renderedHeight;
+    return {
+      side: "top",
+      left,
+      top,
+      maxHeight,
+      scrolls: panel.height > maxHeight,
+      overImage: overlapsFrame(left, top, width, renderedHeight, frame),
+    };
+  }
+  const top = Math.min(Math.max(bar.top + bar.height + DOC_IMAGE_DETAILS_GAP, floor), Math.max(floor, ceiling - 1));
+  const maxHeight = Math.max(0, ceiling - top);
   return {
     side: "bottom",
     left,
-    top: fallbackTop,
-    maxHeight: fallbackHeight,
-    scrolls: panel.height > fallbackHeight,
-    overImage: overlapsFrame(left, fallbackTop, width, Math.min(height, fallbackHeight), frame),
+    top,
+    maxHeight,
+    scrolls: panel.height > maxHeight,
+    overImage: overlapsFrame(left, top, width, Math.min(height, maxHeight), frame),
   };
 }

@@ -162,7 +162,7 @@ test("Details below a below-mode bar keeps a 6px gap from the bar", () => {
   assert.equal(placed.top, 192 + 40 + DOC_IMAGE_DETAILS_GAP);
 });
 
-test("Details requires a usable minimum height before choosing constrained above or below space, otherwise it falls back below the bar over the image", () => {
+test("Details requires a usable minimum height before choosing constrained above or below space, otherwise it falls back to the larger side around the bar over the image", () => {
   const scroller = rect(0, 98, 1280, 800);
   const frame = rect(348, 215.39, 988, 1115.39);
   const figure = rect(292, 215.39, 988, 1155.39);
@@ -183,6 +183,8 @@ test("Details requires a usable minimum height before choosing constrained above
     panel: { width: 320, height: 304 },
   });
   assert.equal(smallAboveOnly.side, "bottom");
+  assert.equal(smallAboveOnly.top, 640 + DOC_IMAGE_BAR_GAP);
+  assert.equal(smallAboveOnly.maxHeight, 900 - DOC_IMAGE_BAR_INSET - smallAboveOnly.top);
   assert.ok((smallAboveOnly.maxHeight ?? 0) >= DOC_IMAGE_DETAILS_MIN_HEIGHT);
   assert.ok(smallAboveOnly.scrolls);
 
@@ -203,4 +205,31 @@ test("intersectDocImageRects clips the scroller to the visual viewport", () => {
   assert.deepEqual(clipped, rect(0, 98, 390, 480));
   const offset = intersectDocImageRects(rect(0, 98, 390, 784), rect(10, 40, 400, 520));
   assert.deepEqual(offset, rect(10, 98, 390, 520));
+});
+test("a below-mode bar near the scroller bottom falls back above the bar with usable space instead of a 1px sliver", () => {
+  const scroller = rect(0, 98, 1280, 800);
+  const frame = rect(292, 154, 988, 734);
+  const figure = rect(292, 154, 988, 734);
+  const bar = { mode: "below" as const, top: 746, height: 40 };
+  const panel = { width: 320, height: 304 };
+  const placed = placeDocImageDetails({ scroller, frame, figure, bar, panel });
+  assert.equal(placed.side, "top");
+  assert.equal(placed.maxHeight, bar.top - DOC_IMAGE_DETAILS_GAP - (scroller.top + DOC_IMAGE_BAR_INSET));
+  assert.ok((placed.maxHeight ?? 0) >= DOC_IMAGE_DETAILS_MIN_HEIGHT);
+  assert.equal(placed.top, bar.top - DOC_IMAGE_DETAILS_GAP - panel.height);
+  assert.equal(placed.scrolls, false);
+  assert.equal(placed.overImage, true);
+});
+
+test("a keyboard-shrunk 480px viewport fallback picks the larger space around the bar", () => {
+  const scroller = rect(0, 102, 390, 480);
+  const frame = rect(20, 100, 380, 600);
+  const figure = rect(20, 100, 380, 640);
+  const bar = { mode: "above" as const, top: 265, height: 52 };
+  const panel = { width: 320, height: 370 };
+  const placed = placeDocImageDetails({ scroller, frame, figure, bar, panel });
+  assert.equal(placed.side, "top");
+  assert.equal(placed.maxHeight, 149);
+  assert.equal(placed.top, 102 + DOC_IMAGE_BAR_INSET);
+  assert.equal(placed.scrolls, true);
 });
