@@ -285,10 +285,13 @@ const renderBlockInto = (
   const messageNode = container.querySelector(".doc-specialized-error-message");
   if (messageNode === null) return;
   if (kind === "mermaidBlock") {
-    messageNode.textContent =
+    const position =
       rendered.error.line === undefined
-        ? "This diagram has an error."
-        : `This diagram has an error on line ${rendered.error.line}.`;
+        ? ""
+        : rendered.error.column === undefined
+          ? ` on line ${rendered.error.line}`
+          : ` on line ${rendered.error.line}, column ${rendered.error.column}`;
+    messageNode.textContent = `This diagram has an error${position}.`;
     return;
   }
   messageNode.textContent = formulaIncomplete(rendered.error.reason, source)
@@ -343,14 +346,17 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
   const syncMode = (): void => {
     const editable = editor.isEditable;
     const showPreview = mode === "diagram" || !editable;
+    const becameVisible = showPreview && preview.hidden;
     preview.hidden = !showPreview;
     editorWrap.hidden = !editable || mode !== "source";
     toolbar.hidden = !editable;
     diagramButton.setAttribute("aria-pressed", mode === "diagram" ? "true" : "false");
     sourceButton.setAttribute("aria-pressed", mode === "source" ? "true" : "false");
+    if (becameVisible) renderPreview();
   };
 
   const renderPreview = (): void => {
+    if (editor.isEditable && mode === "source") return;
     const nodeId = typeof currentNode.attrs.nodeId === "string" ? currentNode.attrs.nodeId : "";
     const source = sourceOf(currentNode);
     if (editor.isEditable && source.trim() === "") {
@@ -423,7 +429,6 @@ export const mermaidBlockNodeView = ({ node, getPos, editor }: NodeViewRendererP
 
   diagramButton.addEventListener("click", () => {
     mode = "diagram";
-    renderPreview();
     syncMode();
   });
   sourceButton.addEventListener("click", () => {

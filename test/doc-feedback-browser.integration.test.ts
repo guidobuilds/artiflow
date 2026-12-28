@@ -71,6 +71,8 @@ declare const document: {
   removeEventListener: (type: string, listener: (event: unknown) => void, capture?: boolean) => void;
 };
 declare const window: {
+  history: { pushState: (data: unknown, title: string, url: string) => void };
+  dispatchEvent: (event: Event) => boolean;
   getSelection: () => {
     toString: () => string;
     anchorNode: FeedbackElement | null;
@@ -1203,11 +1205,6 @@ test(
         viewport: { width: 390, height: 780 },
         touch: true,
       });
-      await page.goto(`${harness.uiUrl}/library`, { waitUntil: "domcontentloaded" });
-      await page.getByRole("heading", { name: "Library" }).waitFor({ state: "visible", timeout: 10_000 });
-      await page.getByText("Feedback viewport", { exact: true }).first().click();
-      await page.waitForURL(new RegExp(`/edit/${seeded.artifactId}`), { timeout: 10_000 });
-      await waitEditorReady(page);
       const cdp = await context.newCDPSession(page);
       try {
         await triggerTitleError(page);
@@ -1355,7 +1352,10 @@ test(
         await page.evaluate(() => {
           (globalThis as unknown as { __feedbackMarker?: string }).__feedbackMarker = "in-app-navigation";
         });
-        await page.goBack();
+        await page.evaluate(() => {
+          window.history.pushState({}, "", "/library");
+          window.dispatchEvent(new Event("popstate"));
+        });
         await page.getByRole("heading", { name: "Library" }).waitFor({ state: "visible", timeout: 10_000 });
         const afterLeave = await page.evaluate(() => ({
           marker: (globalThis as unknown as { __feedbackMarker?: string }).__feedbackMarker ?? null,
@@ -1378,7 +1378,7 @@ test(
         );
         await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
 
-        await page.goForward();
+        await page.goBack();
         await page.waitForURL(new RegExp(`/edit/${seeded.artifactId}`), { timeout: 10_000 });
         await waitEditorReady(page);
         assert.equal(
@@ -1386,7 +1386,12 @@ test(
           "in-app-navigation",
           "returning to the editor stays in the same app page",
         );
-        assert.equal(await page.evaluate(() => document.body.style.getPropertyValue("--toast-keyboard-inset")), "0px");
+        await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+        await page.waitForFunction(
+          () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "0px",
+          null,
+          { timeout: 3_000 },
+        );
         await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
         await page.waitForFunction(
           () => document.body.style.getPropertyValue("--toast-keyboard-inset") === "390px",
@@ -1578,7 +1583,7 @@ test(
 );
 
 test(
-  "Docs feedback isolates the image panel shift and exposes F8 discovery and prior-focus return",
+  "Docs feedback preserves floating image panel placement and exposes F8 discovery and prior-focus return",
   { skip: SKIP_BROWSER, timeout: 240_000 },
   async () => {
     const harness = await startHarness();
@@ -1622,7 +1627,7 @@ test(
       try {
         const baselineTop = await bodyTopOf(page);
         await page.locator("figure.doc-image-node").click();
-        await page.getByRole("region", { name: "Image settings" }).waitFor({ state: "visible", timeout: 5_000 });
+        await page.getByRole("toolbar", { name: "Image settings" }).waitFor({ state: "visible", timeout: 5_000 });
         await page.waitForTimeout(120);
         const withPanel = await page.evaluate(() => {
           const panel = document.querySelector(".doc-image-bar");
@@ -1634,11 +1639,7 @@ test(
             panelHeight: panel.getBoundingClientRect().height,
           };
         });
-        const panelShift = withPanel.bodyTop - baselineTop;
-        assert.ok(
-          panelShift >= 164 && panelShift <= 165,
-          `selecting an image opens the existing in-flow panel (shift ${panelShift}px)`,
-        );
+        assert.equal(withPanel.bodyTop, baselineTop, "the floating image bar does not shift the document");
 
         await page.getByLabel("Document title").fill("");
         await page.keyboard.press("Enter");
@@ -1720,13 +1721,10 @@ test(
         await page.waitForFunction(() => document.querySelectorAll('[data-toast-tone="error"]').length === 0, null, {
           timeout: 3_000,
         });
-        assert.equal(
-          await bodyTopOf(page),
-          withPanel.bodyTop,
-          "the image panel keeps its existing shift after the toast closes",
-        );
+        assert.equal(await bodyTopOf(page), withPanel.bodyTop, "the image panel stays in place after the toast closes");
 
-        const imageLink = page.getByLabel("Image link");
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        const imageLink = page.getByRole("textbox", { name: "Image link", exact: true });
         await imageLink.fill("javascript:alert(1)");
         await page.getByRole("button", { name: "Apply image details" }).click();
         await page
@@ -1825,7 +1823,7 @@ test(
             body: JSON.stringify({ error: "too_large" }),
           });
         });
-        await dispatchImagePaste(page, ["stale.svg"], "image/svg+xml");
+        await dispatchImagePaste(page, ["stale.png"]);
         await page.locator('[data-toast-tone="progress"]').first().waitFor({ state: "visible", timeout: 5_000 });
         while (uploadGate.release === null) await page.waitForTimeout(20);
         await page.getByRole("button", { name: "Tabs", exact: true }).click();

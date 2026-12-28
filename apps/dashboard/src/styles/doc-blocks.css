@@ -476,6 +476,9 @@
   max-width: 100%;
   height: auto;
 }
+.doc-specialized-preview .doc-mermaid-svg {
+  max-width: none;
+}
 .doc-source-editor {
   padding: 8px 12px;
 }

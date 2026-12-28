@@ -1,5 +1,5 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { useCallback, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useCallback, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
 import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
@@ -28,6 +28,7 @@ type PopoverBaseProps = {
   onOpenAutoFocus?: (event: Event) => void;
   onCloseAutoFocus?: (event: Event) => void;
   className?: string;
+  style?: CSSProperties;
   children: ReactNode;
 };
 
@@ -61,6 +62,7 @@ export function Popover({
   onOpenAutoFocus,
   onCloseAutoFocus,
   className,
+  style,
   children,
 }: PopoverBaseProps & PopoverTargetProps) {
   const [innerOpen, setInnerOpen] = useState(false);
@@ -93,6 +95,7 @@ export function Popover({
           alignOffset={alignOffset}
           avoidCollisions={avoidCollisions}
           collisionPadding={8}
+          style={style}
           className={cn(floatingSurfaceClass, "p-2.5", className)}
           onEscapeKeyDown={(event) => event.preventDefault()}
           onOpenAutoFocus={onOpenAutoFocus}
