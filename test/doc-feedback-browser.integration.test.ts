@@ -736,7 +736,8 @@ test(
         await page.getByRole("dialog", { name: "Find and replace" }).waitFor({ state: "hidden", timeout: 5_000 });
         assert.equal(await errorVisible.count(), 1, "Escape with an error visible still closes find");
 
-        await placeCaretAtParagraphEnd(page, first);
+        const second = page.locator(`.doc-editor-content [data-node-id="${seeded.paragraphIds[1]}"]`);
+        await placeCaretAtParagraphEnd(page, second);
         await page.keyboard.press("Shift+Home");
         await waitRangeSelection(page);
         await page.keyboard.press(`${MOD}+k`);
