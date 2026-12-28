@@ -82,6 +82,12 @@ export type BrowserWindow = {
     anchorOffset: number;
     focusOffset: number;
     isCollapsed: boolean;
+    rangeCount: number;
+    getRangeAt: (index: number) => {
+      collapsed: boolean;
+      startContainer: BrowserElement;
+      endContainer: BrowserElement;
+    };
     toString: () => string;
     removeAllRanges: () => void;
     addRange: (range: unknown) => void;

@@ -373,12 +373,7 @@ export function DocToolbar({
             onMouseDown={stop}
             onClick={() => onInsertImage?.()}
           />
-          <DocInsertMenu
-            disabledReason={disabledReason}
-            onInsert={onInsert}
-            onInsertImage={onInsertImage}
-            returnFocus={returnFocus}
-          />
+          <DocInsertMenu disabledReason={disabledReason} onInsert={onInsert} onInsertImage={onInsertImage} />
         </div>
       </div>
       {toolbarNav.right ? (
