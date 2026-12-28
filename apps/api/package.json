@@ -23,7 +23,7 @@
     "hono": "4.13.23",
     "lib0": "^0.2.120",
     "markdown-it": "^15.1.1",
-    "nodemailer": "10.6.8",
+    "nodemailer": "11.2.1",
     "pg": "8.23.1",
     "playwright-core": "1.66.1",
     "ws": "8.23.4",
