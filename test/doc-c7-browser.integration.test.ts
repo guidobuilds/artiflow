@@ -55,6 +55,7 @@ type BrowserElement = {
 };
 declare const document: {
   querySelector(selector: string): BrowserElement | null;
+  getElementById(id: string): BrowserElement | null;
   querySelectorAll(selector: string): ArrayLike<BrowserElement>;
   activeElement: BrowserElement | null;
   documentElement: BrowserElement & { dataset: { theme?: string } };
