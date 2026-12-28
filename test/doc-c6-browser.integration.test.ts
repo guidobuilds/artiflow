@@ -13,7 +13,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { escapeIdentifier, Pool } from "pg";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
-import { buildAnchorMap } from "@artiflow/domain/doc-operations";
+import { buildAnchorMap, type DocAnchor } from "@artiflow/domain/doc-operations";
 import { validateDocState, type DocState } from "@artiflow/domain/doc";
 import { createApiApp } from "../apps/api/src/app.ts";
 import { createAuthHolder } from "../apps/api/src/auth-holder.ts";
@@ -78,6 +78,65 @@ const seedDoc = () =>
     },
   });
 
+const mentionDeleteDoc = () =>
+  okState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: nodeIdOf(1), level: 1 },
+          content: [{ type: "text", text: "Mention deletion" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: nodeIdOf(2) },
+          content: [{ type: "text", text: "inicio centro fin" }],
+        },
+      ],
+    },
+  });
+
+const nestedMentionDoc = () =>
+  okState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: nodeIdOf(1), level: 1 },
+          content: [{ type: "text", text: "Nested mention split" }],
+        },
+        {
+          type: "bulletList",
+          attrs: { nodeId: nodeIdOf(10) },
+          content: [
+            {
+              type: "listItem",
+              attrs: { nodeId: nodeIdOf(11) },
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { nodeId: nodeIdOf(12) },
+                  content: [
+                    { type: "text", text: "ab " },
+                    { type: "mention", attrs: { nodeId: nodeIdOf(30), label: "María", userId: null } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
     const probe = net.createServer();
@@ -104,8 +163,9 @@ const waitForHttp = async (url: string, timeoutMs = 30_000): Promise<void> => {
 
 const seedDocArtifact = async (
   pool: Pool,
-  input: { ownerId: string; state: DocState; title: string },
+  input: { ownerId: string; state: DocState; title: string; anchors?: DocAnchor[] },
 ): Promise<string> => {
+  const anchors = input.anchors ?? [];
   const artifactId = randomUUID();
   const revisionId = randomUUID();
   await pool.query(`insert into artifacts ("id", "ownerId", "title", "kind") values ($1, $2, $3, 'doc')`, [
@@ -129,8 +189,8 @@ const seedDocArtifact = async (
   );
   await pool.query(
     `insert into "documentDrafts" ("artifactId", "tabId", "seq", "formatVersion", "state", "anchors", "anchorMap", "protectedNodes")
-     values ($1, 'main', 0, 2, $2::jsonb, '[]'::jsonb, $3::jsonb, '[]'::jsonb)`,
-    [artifactId, JSON.stringify(input.state), JSON.stringify(buildAnchorMap([]))],
+     values ($1, 'main', 0, 2, $2::jsonb, $3::jsonb, $4::jsonb, '[]'::jsonb)`,
+    [artifactId, JSON.stringify(input.state), JSON.stringify(anchors), JSON.stringify(buildAnchorMap(anchors))],
   );
   return artifactId;
 };
@@ -289,6 +349,48 @@ const readDraftState = async (pool: Pool, artifactId: string): Promise<DocState>
   const state = rows.rows[0]?.state;
   assert.ok(state, "the draft state exists");
   return okState(state);
+};
+
+const docNodeInlineText = (state: DocState, nodeId: string): string => {
+  const find = (node: unknown): Record<string, unknown> | null => {
+    if (typeof node !== "object" || node === null) return null;
+    const record = node as Record<string, unknown>;
+    const attrs = record.attrs as Record<string, unknown> | undefined;
+    if (attrs?.nodeId === nodeId) return record;
+    if (Array.isArray(record.content)) {
+      for (const child of record.content) {
+        const found = find(child);
+        if (found !== null) return found;
+      }
+    }
+    return null;
+  };
+  const found = find(state.doc);
+  if (found === null || !Array.isArray(found.content)) return "";
+  return found.content
+    .map((child) => {
+      const record = child as Record<string, unknown>;
+      if (record.type === "text") return String(record.text ?? "");
+      if (record.type === "hardBreak") return "\n";
+      return "\uFFFC";
+    })
+    .join("");
+};
+
+const readDraftAnchors = async (pool: Pool, artifactId: string): Promise<DocAnchor[]> => {
+  const rows = await pool.query<{ anchors: DocAnchor[] }>(
+    `select anchors from "documentDrafts" where "artifactId" = $1 and "tabId" = 'main'`,
+    [artifactId],
+  );
+  return rows.rows[0]?.anchors ?? [];
+};
+
+const paragraphInlineText = (state: DocState, nodeId: string): string => {
+  const paragraph = state.doc.content.find((node) => node.attrs.nodeId === nodeId);
+  if (paragraph === undefined || paragraph.type !== "paragraph") return "";
+  return paragraph.content
+    .map((child) => (child.type === "text" ? child.text : child.type === "hardBreak" ? "\n" : "\uFFFC"))
+    .join("");
 };
 
 const formattingMenuItem = async (page: Page, label: string): Promise<void> => {
@@ -559,6 +661,197 @@ test(
           signal: AbortSignal.timeout(10_000),
         });
         assert.equal(deniedArtifact.ok, false);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C6 browser: deleting mentions with Backspace or Delete saves and persists without surrounding text loss",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const owner = await seedTrustedAccount(harness.database, { name: "C6 Delete Owner" });
+      const mentioned = await seedTrustedAccount(harness.database, { name: "María" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, owner);
+      const artifactId = await seedDocArtifact(harness.database.pool, {
+        ownerId: owner.userId,
+        title: "C6 mention deletion",
+        state: mentionDeleteDoc(),
+      });
+      const { context, page } = await openPage({
+        browser,
+        uiUrl: harness.uiUrl,
+        cookie,
+        pathname: `/edit/${artifactId}`,
+      });
+      try {
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page);
+        const placeAfterInicio = async (): Promise<void> => {
+          await selectUntilEditorHolds({
+            page,
+            nodeId: nodeIdOf(2),
+            expected: "inicio ",
+            attempt: async () => {
+              await page.keyboard.press("Home");
+              for (let index = 0; index < 7; index += 1) await page.keyboard.press("Shift+ArrowRight");
+            },
+          });
+          await page.evaluate(() => {
+            const selection = window.getSelection() as { collapseToEnd(): void } | null;
+            selection?.collapseToEnd();
+          });
+          await page.waitForFunction(
+            () => {
+              const content = document.querySelector(".doc-editor-content") as unknown as {
+                editor: { state: { selection: { empty: boolean; $from: { parentOffset: number } } } };
+              };
+              const selection = content.editor.state.selection;
+              return selection.empty && selection.$from.parentOffset === 7;
+            },
+            null,
+            { timeout: 5000 },
+          );
+        };
+        await placeAfterInicio();
+        await insertMenuItem(page, "Mention");
+        const firstDialog = page.getByRole("dialog", { name: "Insert mention" });
+        await firstDialog.waitFor({ state: "visible", timeout: 5000 });
+        await firstDialog.getByLabel("Mention name").fill("Primera");
+        await firstDialog.getByLabel("Mention user reference").fill(mentioned.userId);
+        await firstDialog.getByRole("button", { name: "Insert mention" }).click();
+        await page.waitForSelector('.doc-mention input[aria-label="Mention name"]', { timeout: 5000 });
+        await waitSaved(page);
+        for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
+        await insertMenuItem(page, "Mention");
+        const secondDialog = page.getByRole("dialog", { name: "Insert mention" });
+        await secondDialog.waitFor({ state: "visible", timeout: 5000 });
+        await secondDialog.getByLabel("Mention name").fill("Segunda");
+        await secondDialog.getByLabel("Mention user reference").fill(mentioned.userId);
+        await secondDialog.getByRole("button", { name: "Insert mention" }).click();
+        await page.waitForFunction(() => document.querySelectorAll(".doc-mention").length === 2, null, {
+          timeout: 5000,
+        });
+        await waitSaved(page);
+        let saved = await readDraftState(harness.database.pool, artifactId);
+        let savedJson = JSON.stringify(saved);
+        assert.equal(savedJson.includes('"label":"Primera"'), true);
+        assert.equal(savedJson.includes('"label":"Segunda"'), true);
+        assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio \uFFFCcentro \uFFFCfin");
+
+        await page.keyboard.press("Backspace");
+        await waitSaved(page);
+        saved = await readDraftState(harness.database.pool, artifactId);
+        savedJson = JSON.stringify(saved);
+        assert.equal(savedJson.includes('"label":"Primera"'), true, "the first mention stays after Backspace");
+        assert.equal(savedJson.includes('"label":"Segunda"'), false, "Backspace deletes the second mention");
+        assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio \uFFFCcentro fin");
+
+        await placeAfterInicio();
+        await page.keyboard.press("Delete");
+        await waitSaved(page);
+        saved = await readDraftState(harness.database.pool, artifactId);
+        savedJson = JSON.stringify(saved);
+        assert.equal(savedJson.includes('"type":"mention"'), false, "Delete removes the remaining mention");
+        assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio centro fin");
+        assert.equal(await page.locator('[data-testid="doc-save"]').textContent(), "Saved");
+        assert.equal(await page.getByText("The last change could not be saved").count(), 0);
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page);
+        await page.waitForFunction(() => document.querySelectorAll(".doc-mention").length === 0, null, {
+          timeout: 5000,
+        });
+        const reloadedText = await page.locator(".doc-editor-content").innerText();
+        assert.equal(reloadedText.includes("inicio"), true);
+        assert.equal(reloadedText.includes("centro"), true);
+        assert.equal(reloadedText.includes("fin"), true);
+        assert.equal(await page.locator(".doc-mention").count(), 0);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C6 browser: typing and Enter before a mention inside a list keeps the mention and comment anchors",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const owner = await seedTrustedAccount(harness.database, { name: "C6 Nested Owner" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, owner);
+      const anchors: DocAnchor[] = [
+        {
+          id: "mention-comment",
+          type: "comment",
+          tabId: "main",
+          target: { kind: "node", nodeId: nodeIdOf(30) },
+        },
+        {
+          id: "ab-comment",
+          type: "comment",
+          tabId: "main",
+          target: { kind: "text", nodeId: nodeIdOf(12), start: 0, end: 2 },
+        },
+      ];
+      const artifactId = await seedDocArtifact(harness.database.pool, {
+        ownerId: owner.userId,
+        title: "C6 nested mention split",
+        state: nestedMentionDoc(),
+        anchors,
+      });
+      const { context, page } = await openPage({
+        browser,
+        uiUrl: harness.uiUrl,
+        cookie,
+        pathname: `/edit/${artifactId}`,
+      });
+      try {
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page);
+        const paragraph = page.locator(`.doc-editor-content [data-node-id="${nodeIdOf(12)}"]`).first();
+        await paragraph.click();
+        await page.keyboard.press("Home");
+        for (let index = 0; index < 3; index += 1) await page.keyboard.press("ArrowRight");
+        await page.keyboard.type("X");
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content ul li").length >= 2, null, {
+          timeout: 5000,
+        });
+        await waitSaved(page);
+        assert.equal(await page.locator('[data-testid="doc-save"]').textContent(), "Saved");
+        assert.equal(await page.getByText("The last change could not be saved").count(), 0);
+        const saved = await readDraftState(harness.database.pool, artifactId);
+        const savedJson = JSON.stringify(saved);
+        assert.equal((savedJson.match(/"type":"mention"/g) ?? []).length, 1);
+        assert.equal(savedJson.includes('"label":"María"'), true);
+        assert.equal(docNodeInlineText(saved, nodeIdOf(12)), "ab X");
+        const savedAnchors = await readDraftAnchors(harness.database.pool, artifactId);
+        assert.deepEqual(savedAnchors.map((anchor) => anchor.id).sort(), ["ab-comment", "mention-comment"]);
+        assert.equal(savedAnchors.find((anchor) => anchor.id === "mention-comment")?.target.nodeId, nodeIdOf(30));
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page);
+        assert.equal(await page.locator(".doc-mention").count(), 1);
+        assert.equal(await page.locator('.doc-mention input[aria-label="Mention name"]').inputValue(), "María");
+        assert.equal((await page.locator(".doc-editor-content ul li").count()) >= 2, true);
+        assert.equal(await page.getByText("The last change could not be saved").count(), 0);
       } finally {
         await context.close();
       }
