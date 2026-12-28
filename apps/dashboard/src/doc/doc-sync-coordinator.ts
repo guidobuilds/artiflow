@@ -44,6 +44,7 @@ export type DocCoordinatorSnapshot = {
   hasConflict: boolean;
   localPending: boolean;
   queuedPending: boolean;
+  quietPending: boolean;
   rejected: boolean;
   rejectedReason: string | null;
   preparationError: string | null;
@@ -96,6 +97,7 @@ export class DocSyncCoordinator {
   private preparationError: string | null = null;
   private connection: DocServerConnection = "connecting";
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
+  private quietPeriodTimer: ReturnType<typeof setTimeout> | null = null;
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
   private disposed = false;
@@ -140,6 +142,7 @@ export class DocSyncCoordinator {
       hasConflict: this.conflicts.length > 0,
       localPending,
       queuedPending,
+      quietPending: this.quietPeriodTimer !== null,
       rejected: this.rejected,
       rejectedReason: this.rejectedReason,
       preparationError: this.preparationError,
@@ -199,6 +202,7 @@ export class DocSyncCoordinator {
   dispose(): void {
     this.disposed = true;
     this.clearTimers();
+    this.clearQuietPeriod();
   }
 
   handleConnection(status: DocServerConnection): void {
@@ -299,6 +303,7 @@ export class DocSyncCoordinator {
     this.rejected = false;
     this.rejectedReason = null;
     this.localHold = true;
+    this.scheduleQuietPeriod();
     this.scheduleFlush();
     this.syncDraftStorage();
     this.onChange();
@@ -340,7 +345,10 @@ export class DocSyncCoordinator {
 
   flushNow(quiet = true): void {
     if (this.disposed) return;
+    const hadQuietPeriod = this.quietPeriodTimer !== null;
+    this.clearQuietPeriod();
     this.runFlush(quiet ? "manual" : "max");
+    if (hadQuietPeriod) this.onChange();
   }
 
   private validState(state: DocState): boolean {
@@ -356,6 +364,20 @@ export class DocSyncCoordinator {
       clearTimeout(this.maxTimer);
       this.maxTimer = null;
     }
+  }
+
+  private scheduleQuietPeriod(): void {
+    if (this.quietPeriodTimer !== null) clearTimeout(this.quietPeriodTimer);
+    this.quietPeriodTimer = setTimeout(() => {
+      this.quietPeriodTimer = null;
+      this.onChange();
+    }, this.quietDelayMs);
+  }
+
+  private clearQuietPeriod(): void {
+    if (this.quietPeriodTimer === null) return;
+    clearTimeout(this.quietPeriodTimer);
+    this.quietPeriodTimer = null;
   }
 
   private scheduleFlush(): void {
