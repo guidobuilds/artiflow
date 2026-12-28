@@ -12,7 +12,7 @@ Run the checks that match your change before you push.
 
 ## Tests and checks
 
-The suites run on `bun test` and need Bun 1.4.5 or newer; `bun run test` and `bun run test:integration`
+The suites run on `bun test` and need Bun 1.5.0 or newer; `bun run test` and `bun run test:integration`
 check the version first. To run one file, pass a path that starts with `./` and raise Bun's 5-second
 limit: `bun test --timeout 60000 ./test/web-docs.test.ts`.
 
@@ -27,7 +27,7 @@ limit: `bun test --timeout 60000 ./test/web-docs.test.ts`.
 | `bun run build`               | Docs fact and link check, boundary check, comment check, dashboard effect-fetch check, dashboard production build and API type check.                                                                                                                                                                                               |
 | `bun run check:boundaries`    | Import boundaries between apps, packages and tests.                                                                                                                                                                                                                                                                                 |
 | `bun run check:hygiene`       | Fails when a tracked file matches `.gitignore`.                                                                                                                                                                                                                                                                                     |
-| `bun run check:changed`       | Prettier and oxlint on the files changed against `origin/main`. Pass a base ref to compare elsewhere.                                                                                                                                                                                                                               |
+| `bun run check:changed`       | `bun fmt --check` and `bun lint` on the files changed against `origin/main`. Pass a base ref to compare elsewhere.                                                                                                                                                                                                                  |
 | `bun run check:docs`          | Relative links in the scanned docs resolve, and those docs do not state a tool count or a kind list that contradicts `packages/mcp-server/src/tools/` and `packages/domain/src/kinds.ts`.                                                                                                                                           |
 | `bun run check:comments`      | `scripts/check-comments.mjs` decides which source comments are allowed. `--changed <base>` limits it to the files changed since that ref, as the pre-push hook does.                                                                                                                                                                |
 | `bun run check:print-runtime` | Checks the print compose policy, builds disposable print and API images, runs the sandboxed print service and client with the production limits, verifies printing, limits, cleanup, unavailability and sandbox fail-closed behavior, then removes its containers, volumes and images. Needs Docker; no host mounts or credentials. |

@@ -13,7 +13,7 @@
     "e2e:report": "playwright show-report",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "bun check -p tsconfig.json"
   },
   "dependencies": {
     "@artiflow/contracts": "*",
@@ -47,7 +47,6 @@
     "@vitejs/plugin-react": "6.3.1",
     "retouche-dev": "^0.1.4",
     "tailwindcss": "^4.3.3",
-    "typescript": "6.0.3",
     "vite": "8.4.1"
   }
 }

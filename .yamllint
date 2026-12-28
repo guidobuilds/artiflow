@@ -1,5 +1,5 @@
 # YAML lint for the editor tooling (pi-lens/yamllint). CI does not run
-# yamllint; the limit matches the prettier print width.
+# yamllint; the limit matches the bun fmt print width.
 extends: default
 
 rules:

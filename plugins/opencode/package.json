@@ -41,7 +41,7 @@
     "build:server": "node scripts/build-server.mjs",
     "prepack": "node scripts/pack-plugin.mjs verify",
     "prepublishOnly": "npm run build && npm run build:server",
-    "typecheck": "tsc -p . --noEmit"
+    "typecheck": "bun check -p ."
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.2.7",
@@ -65,7 +65,6 @@
     "vite-plugin-solid": "^2.11.17",
     "solid-js": "^1.9.19",
     "electron": "^45.6.1",
-    "typescript": "6.0.3",
     "@types/node": "^24.19.4",
     "@artiflow/contracts": "*",
     "@opencode/schema": "2.4.5"

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1.4.5 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 COPY apps/api/package.json ./source-package.json
 COPY apps/api/src/adapters/print ./apps/api/src/adapters/print

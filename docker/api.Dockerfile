@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1.4.5 AS deps
+FROM oven/bun:1.5.0 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/api/package.json ./apps/api/
@@ -9,7 +9,7 @@ COPY plugins/opencode/package.json ./plugins/opencode/
 COPY packages ./packages
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.5 AS dashboard
+FROM oven/bun:1.5.0 AS dashboard
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/api/package.json ./apps/api/
@@ -23,7 +23,7 @@ COPY brand ./brand
 COPY apps/dashboard ./apps/dashboard
 RUN bun run --filter '@artiflow/dashboard' build
 
-FROM oven/bun:1.4.5 AS runtime
+FROM oven/bun:1.5.0 AS runtime
 ARG ARTIFLOW_VERSION=dev
 ARG ARTIFLOW_GIT_SHA=unknown
 LABEL org.opencontainers.image.title="Artiflow API" \

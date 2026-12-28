@@ -23,7 +23,7 @@ You still create the database and edit `DATABASE_URL` yourself. It worked when t
 
 | Tool          | Version                                         | Used for                                           |
 | ------------- | ----------------------------------------------- | -------------------------------------------------- |
-| Bun           | `>=1.4.5`                                       | Package manager, test runner, the API runtime      |
+| Bun           | `>=1.5.0`                                       | Package manager, test runner, the API runtime      |
 | Node.js       | `>=24.0.0` (verified on v24.17.0)               | Vite dev server, repository scripts                |
 | PostgreSQL 16 | External                                        | Metadata and tests that need a database            |
 | Storage       | A local directory by default, a bucket for `s3` | Artifact bytes                                     |
