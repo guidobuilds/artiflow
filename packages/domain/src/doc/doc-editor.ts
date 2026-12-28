@@ -902,6 +902,12 @@ export function diffDocStates(
     apply({ op: "delete_node", node: { nodeId } });
   };
 
+  const inlineObjectKey = (child: LooseNode): string => {
+    const childId = nodeIdOf(child);
+    if (childId !== undefined) return `id:${childId}:${child.type}`;
+    return `anon:${canonicalJsonValue(child)}`;
+  };
+
   const syncInline = (targetNode: LooseNode): void => {
     const targetId = nodeIdOf(targetNode) as string;
     let current = locate(targetId);
@@ -913,7 +919,11 @@ export function diffDocStates(
       const childId = nodeIdOf(child);
       if (childId === undefined) continue;
       const locatedChild = locate(childId);
-      if (locatedChild === null || locatedChild.node.type !== child.type) continue;
+      if (locatedChild === null) continue;
+      if (locatedChild.node.type !== child.type) {
+        apply({ op: "replace_node", node: { nodeId: childId }, replacement: cloneJson(child) as never });
+        continue;
+      }
       if (
         canonicalJsonValue(attrsWithoutNodeId(locatedChild.node.attrs)) !==
         canonicalJsonValue(attrsWithoutNodeId(child.attrs))
@@ -924,33 +934,129 @@ export function diffDocStates(
     current = locate(targetId);
     if (current === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
     const workInline = nodeContent(current.node);
-    const workUnits = inlineUnits(workInline);
-    const targetUnits = inlineUnits(targetInline);
-    const maxPrefix = Math.min(workUnits.length, targetUnits.length);
-    let prefix = 0;
-    while (prefix < maxPrefix && workUnits[prefix]?.key === targetUnits[prefix]?.key) prefix += 1;
-    let suffix = 0;
-    const maxSuffix = Math.min(workUnits.length, targetUnits.length) - prefix;
-    while (
-      suffix < maxSuffix &&
-      workUnits[workUnits.length - 1 - suffix]?.key === targetUnits[targetUnits.length - 1 - suffix]?.key
-    )
-      suffix += 1;
-    const workStart = workUnits[prefix]?.start ?? projectionLength(workInline);
-    const workEnd = workUnits[workUnits.length - suffix]?.start ?? projectionLength(workInline);
-    const targetStart = targetUnits[prefix]?.start ?? projectionLength(targetInline);
-    const targetEnd = targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetInline);
-    if (workStart === workEnd && targetStart === targetEnd) return;
-    const content = sliceInlineProjection(targetInline, targetStart, targetEnd);
-    if (workStart === workEnd && content.length === 0) return;
-    const replacement = normalizeInlineReplacement(content);
-    apply({
-      op: "replace_range",
-      target: { nodeId: targetId },
-      start: workStart,
-      end: workEnd,
-      content: replacement,
-    });
+    const workObjects = workInline
+      .map((child) =>
+        isRecord(child) && typeof child.type === "string" && child.type !== "text"
+          ? { child: child as LooseNode, id: nodeIdOf(child) }
+          : null,
+      )
+      .filter((entry): entry is { child: LooseNode; id: string | undefined } => entry !== null);
+    const targetObjects = targetInline
+      .map((child) =>
+        isRecord(child) && typeof child.type === "string" && child.type !== "text" ? (child as LooseNode) : null,
+      )
+      .filter((entry): entry is LooseNode => entry !== null);
+    const matches = matchObjectSequences(
+      workObjects.map((entry) => inlineObjectKey(entry.child)),
+      targetObjects.map(inlineObjectKey),
+    );
+    const matchedWork = new Set(matches.map((pair) => pair.left));
+    const matchedTarget = new Set(matches.map((pair) => pair.right));
+
+    for (let index = 0; index < workObjects.length; index += 1) {
+      const entry = workObjects[index] as { child: LooseNode; id: string | undefined };
+      if (matchedWork.has(index) || entry.id === undefined) continue;
+      apply({ op: "delete_node", node: { nodeId: entry.id } });
+    }
+    const remainingObjects = workObjects
+      .map((entry, index) => ({ id: entry.id, matched: matchedWork.has(index) }))
+      .filter((entry) => !(entry.id !== undefined && !entry.matched));
+    for (;;) {
+      const unmatched = remainingObjects.findIndex((entry) => !entry.matched);
+      if (unmatched < 0) break;
+      const paragraph = locate(targetId);
+      if (paragraph === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+      const objectChildIndexes: number[] = [];
+      for (let childIndex = 0; childIndex < nodeContent(paragraph.node).length; childIndex += 1) {
+        const child = nodeContent(paragraph.node)[childIndex];
+        if (isRecord(child) && typeof child.type === "string" && child.type !== "text") {
+          objectChildIndexes.push(childIndex);
+        }
+      }
+      const childIndex = objectChildIndexes[unmatched];
+      if (childIndex === undefined) throw new DiffFailure({ ok: false, reason: "diff_incomplete" });
+      apply({ op: "delete_node", node: { path: [...paragraph.path, childIndex] } });
+      remainingObjects.splice(unmatched, 1);
+    }
+    if (remainingObjects.length !== matches.length || remainingObjects.some((entry) => !entry.matched)) {
+      throw new DiffFailure({ ok: false, reason: "diff_incomplete" });
+    }
+
+    const targetRegions: unknown[][] = [[]];
+    let targetObjectOrdinal = 0;
+    for (const child of targetInline) {
+      if (!isRecord(child)) continue;
+      if (child.type === "text") {
+        (targetRegions[targetRegions.length - 1] as unknown[]).push(child);
+        continue;
+      }
+      if (matchedTarget.has(targetObjectOrdinal)) {
+        targetRegions.push([]);
+      } else {
+        (targetRegions[targetRegions.length - 1] as unknown[]).push(child);
+      }
+      targetObjectOrdinal += 1;
+    }
+    if (targetRegions.length !== matches.length + 1) {
+      throw new DiffFailure({ ok: false, reason: "diff_incomplete" });
+    }
+
+    for (let regionIndex = matches.length; regionIndex >= 0; regionIndex -= 1) {
+      const located = locate(targetId);
+      if (located === null) throw new DiffFailure({ ok: false, reason: "node_missing", detail: targetId });
+      const contentNow = nodeContent(located.node);
+      const objectOffsets: { start: number; end: number }[] = [];
+      let totalOffset = 0;
+      for (const child of contentNow) {
+        const isText = isRecord(child) && child.type === "text" && typeof child.text === "string";
+        const length = isText ? (child.text as string).length : 1;
+        if (!isText) objectOffsets.push({ start: totalOffset, end: totalOffset + length });
+        totalOffset += length;
+      }
+      const startOffset = regionIndex === 0 ? 0 : (objectOffsets[regionIndex - 1]?.end ?? totalOffset);
+      const endOffset =
+        regionIndex === matches.length ? totalOffset : (objectOffsets[regionIndex]?.start ?? totalOffset);
+      const workRegionContent: unknown[] = [];
+      let cursor = 0;
+      for (const child of contentNow) {
+        const isText = isRecord(child) && child.type === "text" && typeof child.text === "string";
+        const length = isText ? (child.text as string).length : 1;
+        const childStart = cursor;
+        const childEnd = cursor + length;
+        if (isText && childStart >= startOffset && childEnd <= endOffset && length > 0) {
+          workRegionContent.push(child);
+        }
+        cursor = childEnd;
+      }
+      const targetRegionContent = targetRegions[regionIndex] as unknown[];
+      const workUnits = inlineUnits(workRegionContent);
+      const targetUnits = inlineUnits(targetRegionContent);
+      const maxPrefix = Math.min(workUnits.length, targetUnits.length);
+      let prefix = 0;
+      while (prefix < maxPrefix && workUnits[prefix]?.key === targetUnits[prefix]?.key) prefix += 1;
+      let suffix = 0;
+      const maxSuffix = Math.min(workUnits.length, targetUnits.length) - prefix;
+      while (
+        suffix < maxSuffix &&
+        workUnits[workUnits.length - 1 - suffix]?.key === targetUnits[targetUnits.length - 1 - suffix]?.key
+      )
+        suffix += 1;
+      const workStart = workUnits[prefix]?.start ?? projectionLength(workRegionContent);
+      const workEnd = workUnits[workUnits.length - suffix]?.start ?? projectionLength(workRegionContent);
+      const targetStart = targetUnits[prefix]?.start ?? projectionLength(targetRegionContent);
+      const targetEnd = targetUnits[targetUnits.length - suffix]?.start ?? projectionLength(targetRegionContent);
+      if (workStart === workEnd && targetStart === targetEnd) continue;
+      const content = sliceInlineProjection(targetRegionContent, targetStart, targetEnd);
+      if (workStart === workEnd && content.length === 0) continue;
+      const replacement = normalizeInlineReplacement(content);
+      apply({
+        op: "replace_range",
+        target: { nodeId: targetId },
+        start: startOffset + workStart,
+        end: startOffset + workEnd,
+        content: replacement,
+      });
+    }
   };
 
   const syncNode = (targetNode: LooseNode): void => {
@@ -1259,6 +1365,65 @@ const inlineUnits = (content: readonly unknown[]): InlineUnit[] => {
     offset += 1;
   }
   return units;
+};
+
+type ObjectSequenceMatch = { left: number; right: number };
+
+const matchObjectSequences = (left: readonly string[], right: readonly string[]): ObjectSequenceMatch[] => {
+  const maxPrefix = Math.min(left.length, right.length);
+  let prefix = 0;
+  while (prefix < maxPrefix && left[prefix] === right[prefix]) prefix += 1;
+  let suffix = 0;
+  const maxSuffix = maxPrefix - prefix;
+  while (suffix < maxSuffix && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]) suffix += 1;
+  const matches: ObjectSequenceMatch[] = [];
+  for (let index = 0; index < prefix; index += 1) matches.push({ left: index, right: index });
+  const leftMiddle = left.slice(prefix, left.length - suffix);
+  const rightMiddle = right.slice(prefix, right.length - suffix);
+  const leftOffset = prefix;
+  const rightOffset = prefix;
+  if (leftMiddle.length > 0 && rightMiddle.length > 0) {
+    if (leftMiddle.length * rightMiddle.length <= 1_000_000) {
+      const rows = leftMiddle.length;
+      const cols = rightMiddle.length;
+      const table = Array.from({ length: rows + 1 }, () => new Uint32Array(cols + 1));
+      for (let row = rows - 1; row >= 0; row -= 1) {
+        for (let col = cols - 1; col >= 0; col -= 1) {
+          table[row]![col] =
+            leftMiddle[row] === rightMiddle[col]
+              ? 1 + (table[row + 1]![col + 1] as number)
+              : Math.max(table[row + 1]![col] as number, table[row]![col + 1] as number);
+        }
+      }
+      let row = 0;
+      let col = 0;
+      while (row < rows && col < cols) {
+        if (leftMiddle[row] === rightMiddle[col]) {
+          matches.push({ left: leftOffset + row, right: rightOffset + col });
+          row += 1;
+          col += 1;
+        } else if ((table[row + 1]![col] as number) >= (table[row]![col + 1] as number)) {
+          row += 1;
+        } else {
+          col += 1;
+        }
+      }
+    } else {
+      let col = 0;
+      for (let row = 0; row < leftMiddle.length; row += 1) {
+        let found = col;
+        while (found < rightMiddle.length && rightMiddle[found] !== leftMiddle[row]) found += 1;
+        if (found < rightMiddle.length) {
+          matches.push({ left: leftOffset + row, right: rightOffset + found });
+          col = found + 1;
+        }
+      }
+    }
+  }
+  for (let index = 0; index < suffix; index += 1) {
+    matches.push({ left: left.length - suffix + index, right: right.length - suffix + index });
+  }
+  return matches;
 };
 
 const sliceInlineProjection = (content: readonly unknown[], start: number, end: number): Record<string, unknown>[] => {

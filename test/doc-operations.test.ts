@@ -494,6 +494,10 @@ test("range replace and marks handle offsets, Unicode boundaries and anchor shif
     { op: "format_range", target: { nodeId: richBase.ids.richParagraph }, start: 0, end: 12, mode: "set", marks: [] },
   ]);
   assert.equal(objectError.reason, "range_hits_object");
+  const replaceAcrossObject = applyErr(clone(richBase.state), [
+    { op: "replace_range", target: { nodeId: richBase.ids.richParagraph }, start: 0, end: 12, content: [text("x")] },
+  ]);
+  assert.equal(replaceAcrossObject.reason, "range_hits_object", "direct text ranges still reject inline objects");
 });
 
 test("split and merge remap anchors, text offsets and internal references", () => {

@@ -78,6 +78,28 @@ const seedDoc = () =>
     },
   });
 
+const mentionDeleteDoc = () =>
+  okState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: {
+      type: "doc",
+      attrs: { schemaVersion: 1 },
+      content: [
+        {
+          type: "heading",
+          attrs: { nodeId: nodeIdOf(1), level: 1 },
+          content: [{ type: "text", text: "Mention deletion" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { nodeId: nodeIdOf(2) },
+          content: [{ type: "text", text: "inicio centro fin" }],
+        },
+      ],
+    },
+  });
+
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
     const probe = net.createServer();
@@ -289,6 +311,14 @@ const readDraftState = async (pool: Pool, artifactId: string): Promise<DocState>
   const state = rows.rows[0]?.state;
   assert.ok(state, "the draft state exists");
   return okState(state);
+};
+
+const paragraphInlineText = (state: DocState, nodeId: string): string => {
+  const paragraph = state.doc.content.find((node) => node.attrs.nodeId === nodeId);
+  if (paragraph === undefined || paragraph.type !== "paragraph") return "";
+  return paragraph.content
+    .map((child) => (child.type === "text" ? child.text : child.type === "hardBreak" ? "\n" : "\uFFFC"))
+    .join("");
 };
 
 const formattingMenuItem = async (page: Page, label: string): Promise<void> => {
@@ -559,6 +589,99 @@ test(
           signal: AbortSignal.timeout(10_000),
         });
         assert.equal(deniedArtifact.ok, false);
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C6 browser: deleting mentions with Backspace or Delete saves and persists without surrounding text loss",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const owner = await seedTrustedAccount(harness.database, { name: "C6 Delete Owner" });
+      const mentioned = await seedTrustedAccount(harness.database, { name: "María" });
+      const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, owner);
+      const artifactId = await seedDocArtifact(harness.database.pool, {
+        ownerId: owner.userId,
+        title: "C6 mention deletion",
+        state: mentionDeleteDoc(),
+      });
+      const { context, page } = await openPage({
+        browser,
+        uiUrl: harness.uiUrl,
+        cookie,
+        pathname: `/edit/${artifactId}`,
+      });
+      try {
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page);
+        const paragraph = page.locator(`.doc-editor-content [data-node-id="${nodeIdOf(2)}"]`).first();
+        await paragraph.click();
+        await page.keyboard.press("Home");
+        for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
+        await insertMenuItem(page, "Mention");
+        const firstDialog = page.getByRole("dialog", { name: "Insert mention" });
+        await firstDialog.waitFor({ state: "visible", timeout: 5000 });
+        await firstDialog.getByLabel("Mention name").fill("Primera");
+        await firstDialog.getByLabel("Mention user reference").fill(mentioned.userId);
+        await firstDialog.getByRole("button", { name: "Insert mention" }).click();
+        await page.waitForSelector('.doc-mention input[aria-label="Mention name"]', { timeout: 5000 });
+        await waitSaved(page);
+        for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
+        await insertMenuItem(page, "Mention");
+        const secondDialog = page.getByRole("dialog", { name: "Insert mention" });
+        await secondDialog.waitFor({ state: "visible", timeout: 5000 });
+        await secondDialog.getByLabel("Mention name").fill("Segunda");
+        await secondDialog.getByLabel("Mention user reference").fill(mentioned.userId);
+        await secondDialog.getByRole("button", { name: "Insert mention" }).click();
+        await page.waitForFunction(() => document.querySelectorAll(".doc-mention").length === 2, null, {
+          timeout: 5000,
+        });
+        await waitSaved(page);
+        let saved = await readDraftState(harness.database.pool, artifactId);
+        let savedJson = JSON.stringify(saved);
+        assert.equal(savedJson.includes('"label":"Primera"'), true);
+        assert.equal(savedJson.includes('"label":"Segunda"'), true);
+
+        await page.keyboard.press("Backspace");
+        await waitSaved(page);
+        saved = await readDraftState(harness.database.pool, artifactId);
+        savedJson = JSON.stringify(saved);
+        assert.equal(savedJson.includes('"label":"Primera"'), true, "the first mention stays after Backspace");
+        assert.equal(savedJson.includes('"label":"Segunda"'), false, "Backspace deletes the second mention");
+        assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio \uFFFCcentro fin");
+
+        await paragraph.click();
+        await page.keyboard.press("Home");
+        for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("Delete");
+        await waitSaved(page);
+        saved = await readDraftState(harness.database.pool, artifactId);
+        savedJson = JSON.stringify(saved);
+        assert.equal(savedJson.includes('"type":"mention"'), false, "Delete removes the remaining mention");
+        assert.equal(paragraphInlineText(saved, nodeIdOf(2)), "inicio centro fin");
+        assert.equal(await page.locator('[data-testid="doc-save"]').textContent(), "Saved");
+        assert.equal(await page.getByText("The last change could not be saved").count(), 0);
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
+        await waitSaved(page);
+        await page.waitForFunction(() => document.querySelectorAll(".doc-mention").length === 0, null, {
+          timeout: 5000,
+        });
+        const reloadedText = await page.locator(".doc-editor-content").innerText();
+        assert.equal(reloadedText.includes("inicio"), true);
+        assert.equal(reloadedText.includes("centro"), true);
+        assert.equal(reloadedText.includes("fin"), true);
+        assert.equal(await page.locator(".doc-mention").count(), 0);
       } finally {
         await context.close();
       }

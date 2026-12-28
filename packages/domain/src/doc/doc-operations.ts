@@ -508,9 +508,27 @@ const executeTabOperation = (state: DocState, anchors: DocAnchor[], op: DocTabOp
       if (target.parent === null) return fail({ reason: "invalid_arguments", pointer: "/node" });
       const content = contentOf(target.parent);
       if (content === null) return fail({ reason: "invalid_arguments", pointer: "/node" });
+      let removedOffset = 0;
+      for (let index = 0; index < target.index; index += 1) {
+        const child = content[index];
+        removedOffset +=
+          isPlainObject(child) && child.type === "text" && typeof child.text === "string" ? child.text.length : 1;
+      }
       const [removed] = content.splice(target.index, 1);
+      const removedLength =
+        isPlainObject(removed) && removed.type === "text" && typeof removed.text === "string" ? removed.text.length : 1;
+      let nextAnchors = anchors;
+      const parentNodeId = isTextBlockNode(target.parent) ? nodeIdOf(target.parent) : undefined;
+      if (parentNodeId !== undefined) {
+        nextAnchors = remapAnchorsForRange(anchors, {
+          nodeId: parentNodeId,
+          start: removedOffset,
+          end: removedOffset + removedLength,
+          delta: -removedLength,
+        });
+      }
       return {
-        anchors,
+        anchors: nextAnchors,
         affectedNodeIds: collectSubtreeNodeIds(removed),
         movedNodeIds: [],
         dropRemovedAnchors: true,

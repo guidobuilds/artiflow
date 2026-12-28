@@ -44,6 +44,56 @@ const paragraph = (nodeId: string, text: string): DocEditorJson["content"][numbe
   content: text === "" ? [] : [{ type: "text", text }],
 });
 
+const rawDocState = (content: unknown[]): DocState => {
+  const result = validateDocState({
+    formatVersion: 2,
+    kind: "doc",
+    doc: { type: "doc", attrs: { schemaVersion: 1 }, content },
+  });
+  assert.equal(result.ok, true, result.ok ? "" : `${result.error.reason} at ${result.error.pointer}`);
+  if (!result.ok) throw new Error("unreachable");
+  return result.value;
+};
+
+const rawParagraph = (nodeId: string, content: unknown[]) => ({
+  type: "paragraph",
+  attrs: { nodeId },
+  content,
+});
+
+const mentionNode = (nodeId: string, attrs: Record<string, unknown> = {}) => ({
+  type: "mention",
+  attrs: { nodeId, label: "María", userId: "user-maria", ...attrs },
+});
+
+const dateNode = (nodeId: string, attrs: Record<string, unknown> = {}) => ({
+  type: "date",
+  attrs: { nodeId, start: "2026-03-15", end: "2026-03-20", ...attrs },
+});
+
+const localSelectNode = (nodeId: string, attrs: Record<string, unknown> = {}) => ({
+  type: "localSelect",
+  attrs: {
+    nodeId,
+    options: ["Pendiente", "Completado"],
+    values: ["Pendiente"],
+    multiple: false,
+    ...attrs,
+  },
+});
+
+const mathInlineNode = (nodeId: string, attrs: Record<string, unknown> = {}) => ({
+  type: "mathInline",
+  attrs: { nodeId, source: "x^2", ...attrs },
+});
+
+const internalRefNode = (nodeId: string, attrs: Record<string, unknown> = {}) => ({
+  type: "internalRef",
+  attrs: { nodeId, targetNodeId: id(99), label: "Sección", ...attrs },
+});
+
+const hardBreakNode = () => ({ type: "hardBreak" });
+
 const diffAndApply = (previous: DocState, next: DocState): { operations: DocTabOperation[]; state: DocState } => {
   const diff = diffDocStates(previous, next, { tabId: "main" });
   assert.equal(diff.ok, true, diff.ok ? "" : `${diff.reason} ${diff.detail ?? ""}`);
@@ -253,6 +303,269 @@ test("diff edits text with grapheme boundaries for composed and emoji text", () 
     assert.equal(replace.start, 12);
     assert.equal(replace.end, 13);
   }
+});
+
+test("diff deletes inline objects with delete_node instead of range replacement", () => {
+  const objects = [
+    { name: "mention", node: mentionNode(id(2)), nodeId: id(2) },
+    { name: "date", node: dateNode(id(3)), nodeId: id(3) },
+    { name: "localSelect", node: localSelectNode(id(4)), nodeId: id(4) },
+    { name: "mathInline", node: mathInlineNode(id(5)), nodeId: id(5) },
+    { name: "internalRef", node: internalRefNode(id(6)), nodeId: id(6) },
+    { name: "hardBreak", node: hardBreakNode(), nodeId: undefined },
+  ] as const;
+  for (const entry of objects) {
+    const before = rawDocState([
+      rawParagraph(id(1), [{ type: "text", text: "antes " }, entry.node, { type: "text", text: " después" }]),
+    ]);
+    const after = rawDocState([rawParagraph(id(1), [{ type: "text", text: "antes  después" }])]);
+    const { operations } = diffAndApply(before, after);
+    const deletes = operations.filter((op) => op.op === "delete_node");
+    assert.equal(deletes.length, 1, `${entry.name} is removed with one delete_node`);
+    assert.equal(
+      operations.some((op) => op.op === "replace_node"),
+      false,
+      `${entry.name} needs no block rewrite`,
+    );
+    const deletion = deletes[0];
+    assert.ok(deletion !== undefined && deletion.op === "delete_node");
+    if (entry.nodeId === undefined) {
+      assert.deepEqual(deletion.node, { path: [0, 1] }, "anonymous object is deleted by its current path");
+    } else {
+      assert.deepEqual(deletion.node, { nodeId: entry.nodeId });
+    }
+
+    const aloneBefore = rawDocState([rawParagraph(id(1), [entry.node])]);
+    const aloneAfter = rawDocState([rawParagraph(id(1), [])]);
+    const alone = diffAndApply(aloneBefore, aloneAfter);
+    assert.equal(alone.operations.length, 1, `${entry.name} alone is one operation`);
+    assert.equal(alone.operations[0]?.op, "delete_node");
+  }
+
+  const nestedBefore = rawDocState([
+    {
+      type: "blockquote",
+      attrs: { nodeId: id(20) },
+      content: [rawParagraph(id(21), [{ type: "text", text: "a" }, hardBreakNode(), { type: "text", text: "b" }])],
+    },
+  ]);
+  const nestedAfter = rawDocState([
+    {
+      type: "blockquote",
+      attrs: { nodeId: id(20) },
+      content: [rawParagraph(id(21), [{ type: "text", text: "ab" }])],
+    },
+  ]);
+  const nested = diffAndApply(nestedBefore, nestedAfter);
+  assert.deepEqual(nested.operations, [{ op: "delete_node", node: { path: [0, 0, 1] } }]);
+});
+
+test("diff splits inline text edits around surviving objects and keeps attrs and marks", () => {
+  const before = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "Antes " }, mentionNode(id(2)), { type: "text", text: " después" }]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "ANTES ", marks: [{ type: "bold" }] },
+      mentionNode(id(2), { label: "María López" }),
+      { type: "text", text: " DESPUÉS", marks: [{ type: "bold" }, { type: "italic" }] },
+    ]),
+  ]);
+  const { operations, state } = diffAndApply(before, after);
+  assert.deepEqual(
+    operations.filter((op) => op.op === "replace_node"),
+    [],
+  );
+  assert.deepEqual(
+    operations.filter((op) => op.op === "set_attrs").map((op) => op.op === "set_attrs" && op.node),
+    [{ nodeId: id(2) }],
+  );
+  const replacements = operations.filter((op) => op.op === "replace_range");
+  assert.equal(replacements.length, 2, "text on each side of the mention is its own precise edit");
+  const mentionStart = "Antes ".length;
+  for (const op of replacements) {
+    if (op.op !== "replace_range") continue;
+    assert.equal(
+      op.end <= mentionStart || op.start >= mentionStart + 1,
+      true,
+      `replace_range ${op.start}:${op.end} must not cover the surviving mention`,
+    );
+  }
+  const paragraph = loose(state.doc.content[0]);
+  const content = paragraph.content as unknown[];
+  assert.equal(loose(loose(content[1]).attrs).nodeId, id(2));
+  assert.equal(loose(loose(content[1]).attrs).label, "María López");
+  assert.deepEqual(loose(content[2]).marks, [{ type: "bold" }, { type: "italic" }]);
+});
+
+test("diff handles mixed text, multiple object deletions, insertion and undo replay", () => {
+  const before = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "a " },
+      mentionNode(id(2)),
+      { type: "text", text: " b " },
+      dateNode(id(3)),
+      mathInlineNode(id(4)),
+      { type: "text", text: " c" },
+    ]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [
+      { type: "text", text: "A " },
+      mentionNode(id(2), { label: "Ana", userId: null }),
+      { type: "text", text: " C" },
+      localSelectNode(id(5)),
+    ]),
+  ]);
+  const { operations } = diffAndApply(before, after);
+  assert.equal(
+    operations.some((op) => op.op === "replace_node"),
+    false,
+  );
+  assert.deepEqual(
+    operations
+      .filter((op) => op.op === "delete_node")
+      .map((op) => (op.op === "delete_node" ? op.node : null))
+      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+    [{ nodeId: id(3) }, { nodeId: id(4) }].sort((left, right) =>
+      JSON.stringify(left).localeCompare(JSON.stringify(right)),
+    ),
+  );
+  const undo = diffAndApply(after, before);
+  assert.equal(
+    undo.operations.some((op) => op.op === "replace_node"),
+    false,
+  );
+  const redo = diffAndApply(undo.state, after);
+  assert.equal(docStatesSemanticallyEqual(redo.state, after), true);
+});
+
+test("diff inserts inline objects as precise range insertions", () => {
+  const before = rawDocState([rawParagraph(id(1), [{ type: "text", text: "hola mundo" }])]);
+  const after = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "hola " }, mentionNode(id(2)), { type: "text", text: "mundo" }]),
+  ]);
+  const { operations } = diffAndApply(before, after);
+  assert.equal(operations.length, 1);
+  const insertion = operations[0];
+  assert.ok(insertion !== undefined && insertion.op === "replace_range");
+  assert.equal(insertion.start, 5);
+  assert.equal(insertion.end, 5);
+  assert.equal(insertion.content.length, 1);
+  assert.equal(insertion.content[0]?.type, "mention");
+
+  const adjacentBefore = rawDocState([rawParagraph(id(1), [mentionNode(id(2))])]);
+  const adjacentAfter = rawDocState([rawParagraph(id(1), [mentionNode(id(2)), localSelectNode(id(3))])]);
+  const adjacent = diffAndApply(adjacentBefore, adjacentAfter);
+  assert.equal(adjacent.operations.length, 1);
+  assert.equal(adjacent.operations[0]?.op, "replace_range");
+  assert.equal(
+    adjacent.operations.some((op) => op.op === "replace_node"),
+    false,
+  );
+});
+
+test("diff preserves anchors across inline edits and drops anchors of deleted objects", () => {
+  const before = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "A " }, mentionNode(id(2)), { type: "text", text: " fin" }]),
+  ]);
+  const after = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "AA " }, mentionNode(id(2)), { type: "text", text: " fin" }]),
+  ]);
+  const diff = diffDocStates(before, after, { tabId: "main" });
+  assert.equal(diff.ok, true, diff.ok ? "" : diff.reason);
+  if (!diff.ok) return;
+  const mentionAnchor = {
+    id: "mention",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: id(2) },
+  };
+  const paragraphAnchor = {
+    id: "paragraph",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "node" as const, nodeId: id(1) },
+  };
+  const textAnchor = {
+    id: "tail",
+    type: "suggestion" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: id(1), start: 3, end: 7 },
+  };
+  const applied = applyDocOperations(before, diff.operations, {
+    tabId: "main",
+    anchors: [mentionAnchor, paragraphAnchor, textAnchor],
+  });
+  assert.equal(applied.ok, true, applied.ok ? "" : applied.error.reason);
+  if (!applied.ok) return;
+  assert.deepEqual(applied.value.anchors[0], mentionAnchor);
+  assert.deepEqual(applied.value.anchors[1], paragraphAnchor);
+  assert.deepEqual(applied.value.anchors[2]?.target, { kind: "text", nodeId: id(1), start: 4, end: 8 });
+
+  const removed = rawDocState([rawParagraph(id(1), [{ type: "text", text: "A  fin" }])]);
+  const removal = diffDocStates(before, removed, { tabId: "main" });
+  assert.equal(removal.ok, true, removal.ok ? "" : removal.reason);
+  if (!removal.ok) return;
+  const keptTextAnchor = {
+    id: "head",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: id(1), start: 0, end: 2 },
+  };
+  const shiftedTextAnchor = {
+    id: "tail",
+    type: "suggestion" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: id(1), start: 3, end: 7 },
+  };
+  const appliedRemoval = applyDocOperations(before, removal.operations, {
+    tabId: "main",
+    anchors: [mentionAnchor, paragraphAnchor, keptTextAnchor, shiftedTextAnchor],
+  });
+  assert.equal(appliedRemoval.ok, true, appliedRemoval.ok ? "" : appliedRemoval.error.reason);
+  if (!appliedRemoval.ok) return;
+  assert.deepEqual(
+    appliedRemoval.value.anchors.map((anchor) => anchor.id),
+    ["paragraph", "head", "tail"],
+  );
+  assert.deepEqual(appliedRemoval.value.anchors[1], keptTextAnchor);
+  assert.deepEqual(appliedRemoval.value.anchors[2]?.target, {
+    kind: "text",
+    nodeId: id(1),
+    start: 2,
+    end: 6,
+  });
+  assert.equal(
+    appliedRemoval.value.anchorChanges.removed.some((anchor) => anchor.id === "mention"),
+    true,
+  );
+
+  const breakBefore = rawDocState([
+    rawParagraph(id(1), [{ type: "text", text: "a" }, hardBreakNode(), { type: "text", text: "fin" }]),
+  ]);
+  const breakAfter = rawDocState([rawParagraph(id(1), [{ type: "text", text: "afin" }])]);
+  const breakDiff = diffDocStates(breakBefore, breakAfter, { tabId: "main" });
+  assert.equal(breakDiff.ok, true, breakDiff.ok ? "" : breakDiff.reason);
+  if (!breakDiff.ok) return;
+  const breakTextAnchor = {
+    id: "break-tail",
+    type: "comment" as const,
+    tabId: "main",
+    target: { kind: "text" as const, nodeId: id(1), start: 2, end: 5 },
+  };
+  const appliedBreak = applyDocOperations(breakBefore, breakDiff.operations, {
+    tabId: "main",
+    anchors: [breakTextAnchor],
+  });
+  assert.equal(appliedBreak.ok, true, appliedBreak.ok ? "" : appliedBreak.error.reason);
+  if (!appliedBreak.ok) return;
+  assert.deepEqual(appliedBreak.value.anchors[0]?.target, {
+    kind: "text",
+    nodeId: id(1),
+    start: 1,
+    end: 4,
+  });
 });
 
 test("diff toggles marks, splits, merges, inserts, deletes and reorders blocks preserving node ids", () => {
