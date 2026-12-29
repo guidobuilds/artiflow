@@ -7,6 +7,8 @@ import {
   INTERIOR_MAX_DEPTH,
   INTERIOR_MAX_NODES,
   INTERIOR_FAILURES,
+  INTERIOR_NAMING_MAX_LENGTH,
+  INTERIOR_NAMING_TEXT_LIMIT,
   INTERIOR_TEXT_LIMIT,
   encodeInteriorCommand,
   interiorAncestorsOf,
@@ -25,6 +27,7 @@ import {
   interiorStylesOf,
   interiorTextOf,
   parseInteriorMessage,
+  type InteriorNaming,
   type InteriorNode,
   type InteriorSnapshot,
 } from "../packages/domain/src/html/interior-protocol.ts";
@@ -381,6 +384,84 @@ test("a patch command needs a node, a digest and allowed operations", () => {
   assert.equal(rejected({ ops: [{ kind: "attribute", name: "class", value: "x" }] }), false);
   assert.equal(rejected({ limits: { maxNodes: 4 } }), false);
   assert.equal(rejected({ x: 4 }), false);
+});
+
+test("a node may carry valid bounded naming data and the snapshot remains valid", () => {
+  const naming: InteriorNaming = {
+    label: "View order",
+    text: "View order",
+    role: "button",
+    name: "Confirm",
+    hidden: true,
+    inputType: "text",
+    hasText: true,
+    assistive: true,
+  };
+  const root = { ...node("0"), naming };
+  assert.equal(interiorSnapshotIsValid(snapshotOf(root)), true);
+  assert.equal(interiorSnapshotIsValid(snapshotOf(node("0"))), true);
+  const withNaming = interiorNodeBytesOf(root);
+  const withoutNaming = interiorNodeBytesOf(node("0"));
+  assert.ok(withNaming > withoutNaming, "naming bytes are measured on the wire");
+  assert.equal(
+    withNaming,
+    interiorByteLength(
+      JSON.stringify({
+        id: root.id,
+        tag: root.tag,
+        role: root.role,
+        box: root.box,
+        text: root.text,
+        styles: root.styles,
+        inline: root.inline,
+        naming,
+      }),
+    ),
+  );
+});
+
+test("unknown, ill-typed or oversized naming data rejects the whole snapshot", () => {
+  const bad = (naming: unknown): boolean =>
+    interiorSnapshotIsValid(snapshotOf({ ...node("0"), naming } as InteriorNode));
+  assert.equal(bad({ unknown: "x" }), false);
+  assert.equal(bad({ label: 7 }), false);
+  assert.equal(bad({ label: "x".repeat(INTERIOR_NAMING_MAX_LENGTH + 1) }), false);
+  assert.equal(bad({ label: "😀".repeat(INTERIOR_NAMING_TEXT_LIMIT + 2) }), false);
+  assert.equal(bad({ hidden: "yes" }), false);
+  assert.equal(bad({ hasText: 1 }), false);
+  assert.equal(bad({ role: "region" }), false);
+  assert.equal(bad({ role: "group" }), false);
+  assert.equal(bad({ inputType: "x".repeat(33) }), false);
+  assert.equal(bad({ label: "a".repeat(INTERIOR_NAMING_TEXT_LIMIT) + "…" }), true);
+  assert.equal(bad({ label: "😀".repeat(INTERIOR_NAMING_TEXT_LIMIT) + "…" }), true);
+  assert.equal(bad(null), false);
+});
+
+test("clamping keeps naming data and cuts names on the protocol limits", () => {
+  const original: InteriorNode = {
+    ...node("0", [node("0/0")]),
+    naming: {
+      label: "x".repeat(200),
+      text: "  Hello   there  ",
+      name: "Explicit",
+      role: "button",
+      hidden: true,
+      hasText: true,
+    },
+  };
+  const clamped = interiorClampSnapshot(snapshotOf(original), { maxNodes: 10 });
+  assert.equal(clamped.snapshot.root.naming?.label, `${"x".repeat(INTERIOR_NAMING_TEXT_LIMIT)}…`);
+  assert.equal(clamped.snapshot.root.naming?.text, "Hello there");
+  assert.equal(clamped.snapshot.root.naming?.name, "Explicit");
+  assert.equal(clamped.snapshot.root.naming?.role, "button");
+  assert.equal(clamped.snapshot.root.naming?.hidden, true);
+  assert.equal(clamped.snapshot.root.naming?.hasText, true);
+  assert.equal(clamped.snapshot.bytes, interiorNodeBytesOf(clamped.snapshot.root) + interiorNodeBytesOf(node("0/0")));
+  const invalidRole = interiorClampSnapshot(
+    snapshotOf({ ...node("0"), naming: { label: "Name", role: "region" as InteriorNaming["role"] } }),
+  );
+  assert.equal(invalidRole.snapshot.root.naming?.label, "Name");
+  assert.equal(invalidRole.snapshot.root.naming?.role, undefined);
 });
 
 test("a patch result carries the node, the new digest and whether it changed", () => {

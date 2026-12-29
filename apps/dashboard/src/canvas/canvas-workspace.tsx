@@ -536,6 +536,15 @@ export function CanvasWorkspace({
     };
   }, [commentDraftOpen, topControls]);
   const interiorLayersShown = interiorKey !== null && interior.interiorSnapshot !== null;
+  const interiorArtboardFrame = interior.artboardFrame ?? frame;
+  const interiorArtboardName = interiorArtboardFrame?.name ?? "";
+  const interiorArtboardSelected =
+    interiorSelection === null && artboardSelected !== null && artboardSelected === (interiorArtboardFrame?.id ?? null);
+  const selectInteriorArtboard = useCallback(() => {
+    if (interiorArtboardFrame === null) return;
+    propertyEdits.flush();
+    selectArtboard(interiorArtboardFrame.id);
+  }, [interiorArtboardFrame, propertyEdits, selectArtboard]);
   const { marqueeStart, marqueeDragged } = gestures;
   const clearSelection = useCallback(() => {
     endTextEdit();
@@ -851,6 +860,9 @@ export function CanvasWorkspace({
         interiorSnapshot={interior.interiorSnapshot}
         interiorSelection={interior.interiorSelection}
         interiorView={interior.interiorView}
+        artboardName={interiorArtboardName}
+        artboardSelected={interiorArtboardSelected}
+        onSelectArtboard={selectInteriorArtboard}
         requestInteriorMove={interior.requestInteriorMove}
         setInteriorMoveRefusal={interior.setInteriorMoveRefusal}
         setInteriorSelection={interior.setInteriorSelection}

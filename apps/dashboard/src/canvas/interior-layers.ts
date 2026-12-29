@@ -1,4 +1,4 @@
-import { createElement, useMemo, useState, type ReactElement } from "react";
+import { createElement, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import type { InteriorSnapshot } from "@artiflow/domain/interior-protocol";
 import {
   interiorMoveTargetOf,
@@ -6,6 +6,9 @@ import {
   type InteriorMoveFailure,
   type InteriorMoveRequest,
 } from "@artiflow/domain/interior-move";
+import { Icon } from "@/components/ui/icon.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+
 import {
   INTERIOR_CHEVRON_GLYPH,
   INTERIOR_LINK_GLYPH,
@@ -14,29 +17,140 @@ import {
   INTERIOR_TREE_ROOT,
   INTERIOR_TREE_UNAVAILABLE,
   interiorTreeDropPlacementOf,
+  interiorTreeFocusAfterOf,
+  interiorTreeFocusStepOf,
   interiorTreeLimitNext,
   interiorTreeReveal,
   interiorTreeRowAcceptsChildrenOf,
   interiorTreeToggle,
+  interiorTreeTypeSearchOf,
   interiorTreeViewOf,
   type InteriorTreeDrop,
   type InteriorTreeRow,
   type InteriorTreeView,
 } from "./interior-tree.ts";
 
+const INTERIOR_TREE_KEY_SEARCH_MS = 500;
+
+export type InteriorTreeKeyEvent = {
+  readonly key: string;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly altKey?: boolean;
+  readonly preventDefault?: () => void;
+  readonly stopPropagation?: () => void;
+};
+
+export type InteriorTreeSearch = {
+  readonly query: string;
+  readonly at: number;
+};
+
+export type InteriorTreeKeyAction = {
+  readonly handled: boolean;
+  readonly focusId: string | null;
+  readonly openId: string | null;
+  readonly closeId: string | null;
+  readonly selectId: string | null;
+  readonly selectArtboard: boolean;
+  readonly search: InteriorTreeSearch;
+};
+
+export const interiorTreeIndentOf = (depth: number): number =>
+  4 + Math.min(Math.max(0, depth), 5) * 12 + Math.max(0, depth - 5) * 4;
+
+export const interiorTreeKeyActionOf = (input: {
+  readonly event: InteriorTreeKeyEvent;
+  readonly rows: readonly InteriorTreeRow[];
+  readonly focusedId: string | null;
+  readonly search: InteriorTreeSearch;
+  readonly now: number;
+}): InteriorTreeKeyAction => {
+  const event = input.event;
+  const key = String(event.key ?? "");
+  const idle: InteriorTreeKeyAction = {
+    handled: false,
+    focusId: null,
+    openId: null,
+    closeId: null,
+    selectId: null,
+    selectArtboard: false,
+    search: input.search,
+  };
+  if (event.ctrlKey === true || event.metaKey === true || event.altKey === true) return idle;
+  if (key === "" || key === "Escape" || key === "Delete" || key === "Backspace") return idle;
+  const row = input.rows.find((entry) => entry.id === input.focusedId) ?? null;
+  const handled = (
+    patch: Partial<{
+      readonly focusId: string | null;
+      readonly openId: string | null;
+      readonly closeId: string | null;
+      readonly selectId: string | null;
+      readonly selectArtboard: boolean;
+      readonly search: InteriorTreeSearch;
+    }> = {},
+  ): InteriorTreeKeyAction => {
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    return { ...idle, handled: true, ...patch };
+  };
+  if (key === "ArrowDown") {
+    return handled({ focusId: interiorTreeFocusStepOf(input.rows, input.focusedId, "next") });
+  }
+  if (key === "ArrowUp") {
+    return handled({ focusId: interiorTreeFocusStepOf(input.rows, input.focusedId, "previous") });
+  }
+  if (key === "Home") return handled({ focusId: interiorTreeFocusStepOf(input.rows, input.focusedId, "first") });
+  if (key === "End") return handled({ focusId: interiorTreeFocusStepOf(input.rows, input.focusedId, "last") });
+  if (key === "ArrowRight") {
+    if (row !== null && row.branch && !row.expanded) return handled({ openId: row.id });
+    if (row !== null && row.branch && row.expanded) {
+      const child = input.rows.find((entry) => entry.parentId === row.id);
+      return handled({ focusId: child?.id ?? null });
+    }
+    return handled();
+  }
+  if (key === "ArrowLeft") {
+    if (row !== null && row.branch && row.expanded && !row.forcedOpen) return handled({ closeId: row.id });
+    if (row !== null && row.parentId !== null) return handled({ focusId: row.parentId });
+    return handled();
+  }
+  if (key === "Enter" || key === " " || key === "Spacebar") {
+    if (row?.artboard === true) return handled({ selectArtboard: true });
+    return handled({ selectId: row?.id ?? input.focusedId });
+  }
+  if (key.length === 1) {
+    const previous = input.now - input.search.at > INTERIOR_TREE_KEY_SEARCH_MS ? "" : input.search.query;
+    const query = `${previous}${key}`;
+    const search: InteriorTreeSearch = { query, at: input.now };
+    const match = interiorTreeTypeSearchOf(input.rows, input.focusedId, query, previous !== "");
+    return handled({ focusId: match, search });
+  }
+  return idle;
+};
+
 export type InteriorLayersProps = {
   readonly snapshot: InteriorSnapshot | null;
   readonly selectedNodeId: string | null;
+  readonly artboardName?: string;
+  readonly artboardSelected?: boolean;
   readonly onSelectNode: (id: string) => void;
+  readonly onSelectArtboard?: () => void;
   readonly onMoveNode?: (request: InteriorMoveRequest) => void;
   readonly onMoveRefusal?: (failure: InteriorMoveFailure) => void;
 };
 
 export type InteriorLayersMarkupProps = {
   readonly view: InteriorTreeView;
+  readonly focusedId?: string | null;
+  readonly treeRef?: RefObject<unknown>;
   readonly onToggle: (id: string) => void;
   readonly onSelect: (id: string) => void;
+  readonly onSelectArtboard?: () => void;
   readonly onShowMore: () => void;
+  readonly onFocusRow?: (id: string) => void;
+  readonly onKeyDownRow?: (event: InteriorTreeKeyEvent, row: InteriorTreeRow) => void;
+  readonly onBlurTree?: (event: { readonly relatedTarget?: unknown }) => void;
   readonly dragging?: string | null;
   readonly drop?: InteriorTreeDrop | null;
   readonly onRowDragStart?: (id: string) => void;
@@ -80,7 +194,24 @@ const dropPlacementOf = (
 
 const rowDropHandlers = (row: InteriorTreeRow, props: InteriorLayersMarkupProps): Record<string, unknown> => {
   if (props.onRowDragStart === undefined) return {};
+  const handlers: Record<string, unknown> = {
+    onDragOver: (event: {
+      preventDefault(): void;
+      clientY: number;
+      currentTarget: { getBoundingClientRect(): { top: number; height: number } };
+    }) => {
+      event.preventDefault();
+      props.onRowDragOver?.(row.id, row.artboard ? "inside" : dropPlacementOf(event, row));
+    },
+    onDrop: (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      props.onRowDrop?.(row.artboard ? props.view.bodyId : row.id);
+    },
+    onDragEnd: () => props.onRowDragEnd?.(),
+  };
+  if (row.artboard) return handlers;
   return {
+    ...handlers,
     draggable: true,
     onDragStart: (event: { dataTransfer?: { setData(type: string, value: string): void; effectAllowed: string } }) => {
       if (event.dataTransfer !== undefined) {
@@ -89,78 +220,111 @@ const rowDropHandlers = (row: InteriorTreeRow, props: InteriorLayersMarkupProps)
       }
       props.onRowDragStart?.(row.id);
     },
-    onDragOver: (event: {
-      preventDefault(): void;
-      clientY: number;
-      currentTarget: { getBoundingClientRect(): { top: number; height: number } };
-    }) => {
-      event.preventDefault();
-      props.onRowDragOver?.(row.id, dropPlacementOf(event, row));
-    },
-    onDrop: (event: { preventDefault(): void }) => {
-      event.preventDefault();
-      props.onRowDrop?.(row.id);
-    },
-    onDragEnd: () => props.onRowDragEnd?.(),
   };
 };
 
-const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps): ReactElement =>
-  createElement(
+const rowElement = (row: InteriorTreeRow, props: InteriorLayersMarkupProps, tabStopId: string | null): ReactElement => {
+  const chevron = row.branch
+    ? createElement(
+        "span",
+        {
+          className: "canvas-interior-toggle",
+          "aria-hidden": "true",
+          onClick: (event?: { stopPropagation?: () => void }) => {
+            event?.stopPropagation?.();
+            props.onToggle(row.id);
+          },
+        },
+        glyph("chev", INTERIOR_CHEVRON_GLYPH, "canvas-interior-chev"),
+      )
+    : createElement("span", {
+        className: "canvas-interior-toggle canvas-interior-toggle-empty",
+        "aria-hidden": "true",
+      });
+  const icon = row.artboard
+    ? createElement(Icon, { name: "artboard", className: "canvas-interior-glyph" })
+    : glyph("role", INTERIOR_ROLE_GLYPH[row.role], "canvas-interior-glyph");
+  const label = row.artboard
+    ? createElement(
+        "span",
+        { className: "canvas-interior-label" },
+        createElement("bdi", { className: "canvas-interior-name" }, row.name ?? "Artboard"),
+      )
+    : createElement(
+        "span",
+        { className: "canvas-interior-label" },
+        createElement("span", { className: "canvas-interior-type" }, row.word),
+        row.name === null
+          ? null
+          : createElement(
+              "span",
+              { className: "canvas-interior-named" },
+              createElement("span", { className: "canvas-interior-quote", "aria-hidden": "true" }, "“"),
+              createElement("bdi", { className: "canvas-interior-name" }, row.name),
+              createElement("span", { className: "canvas-interior-quote", "aria-hidden": "true" }, "”"),
+            ),
+        row.number === null ? null : createElement("span", { className: "canvas-interior-number" }, String(row.number)),
+      );
+  const content = createElement(
+    "div",
+    { className: "canvas-interior-row", style: { paddingLeft: interiorTreeIndentOf(row.depth) } },
+    chevron,
+    icon,
+    label,
+    row.link ? glyph("link", INTERIOR_LINK_GLYPH, "canvas-interior-link") : null,
+  );
+  const item = createElement(
     "li",
     {
-      key: row.id,
       role: "treeitem",
       "aria-level": row.depth + 1,
       "aria-expanded": row.branch ? row.expanded : undefined,
       "aria-selected": row.selected,
+      "aria-label": row.accessibleName,
       "data-node-id": row.id,
       "data-role": row.role,
+      "data-type": row.type,
       "data-link": row.link ? "true" : "false",
+      "data-hidden": row.hidden ? "true" : undefined,
       "data-selected": row.selected ? "true" : "false",
       "data-dragging": props.dragging === row.id ? "true" : undefined,
       "data-drop":
         props.drop !== null && props.drop !== undefined && props.drop.id === row.id ? props.drop.placement : undefined,
-      className: `canvas-interior-item${row.selected ? " canvas-interior-item-selected" : ""}`,
+      tabIndex: row.id === tabStopId ? 0 : -1,
+      className: `canvas-interior-item${row.selected ? " canvas-interior-item-selected" : ""}${row.hidden ? " canvas-interior-item-hidden" : ""}`,
+      onClick: () => {
+        if (row.artboard) {
+          if (props.onSelectArtboard !== undefined) props.onSelectArtboard();
+          else props.onSelect(row.id);
+          return;
+        }
+        props.onSelect(row.id);
+      },
+      onFocus: () => props.onFocusRow?.(row.id),
+      onKeyDown: (event: InteriorTreeKeyEvent) => props.onKeyDownRow?.(event, row),
       ...rowDropHandlers(row, props),
     },
+    content,
+  );
+  return createElement(
+    Tooltip,
+    { key: row.id, disableHoverableContent: true },
+    createElement(TooltipTrigger, { asChild: true }, item),
     createElement(
-      "div",
-      { className: "canvas-interior-row", style: { paddingLeft: 4 + row.depth * 12 } },
-      row.branch
-        ? createElement(
-            "button",
-            {
-              type: "button",
-              className: "canvas-interior-toggle",
-              "aria-expanded": row.expanded,
-              "aria-label": `${row.expanded ? "Collapse" : "Expand"} ${row.label}`,
-              onClick: () => props.onToggle(row.id),
-            },
-            glyph("chev", INTERIOR_CHEVRON_GLYPH, "canvas-interior-chev"),
-          )
-        : createElement("span", {
-            className: "canvas-interior-toggle canvas-interior-toggle-empty",
-            "aria-hidden": "true",
-          }),
-      createElement(
-        "button",
-        {
-          type: "button",
-          className: "canvas-interior-select",
-          title: row.title,
-          "aria-label": `${row.role} ${row.label}`,
-          onClick: () => props.onSelect(row.id),
-        },
-        glyph("role", INTERIOR_ROLE_GLYPH[row.role], "canvas-interior-glyph"),
-        createElement("span", { className: "canvas-interior-label" }, row.label),
-        row.link ? glyph("link", INTERIOR_LINK_GLYPH, "canvas-interior-link") : null,
-      ),
+      TooltipContent,
+      { side: "right", className: "canvas-interior-tooltip" },
+      row.name ?? row.word,
+      createElement("h3", { className: "canvas-interior-tooltip-tag" }, row.tag),
     ),
   );
+};
 
 export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactElement => {
   const { view } = props;
+  const focusedId = props.focusedId;
+  const visibleFocused =
+    focusedId !== null && focusedId !== undefined && view.rows.some((row) => row.id === focusedId) ? focusedId : null;
+  const tabStopId = visibleFocused ?? view.rows.find((row) => row.selected)?.id ?? view.rows[0]?.id ?? null;
   return createElement(
     "section",
     {
@@ -178,8 +342,14 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
     view.available
       ? createElement(
           "ul",
-          { role: "tree", "aria-label": "Element layers", className: "canvas-interior-tree" },
-          view.rows.map((row) => rowElement(row, props)),
+          {
+            role: "tree",
+            "aria-label": "Element layers",
+            className: "canvas-interior-tree",
+            ref: props.treeRef as never,
+            onBlur: (event: { relatedTarget?: unknown }) => props.onBlurTree?.(event),
+          },
+          view.rows.map((row) => rowElement(row, props, tabStopId)),
         )
       : createElement("p", { className: "canvas-interior-empty", role: "status" }, INTERIOR_TREE_UNAVAILABLE),
     view.footer === null ? null : createElement("p", { className: "canvas-interior-footer" }, view.footer),
@@ -196,7 +366,10 @@ export const interiorLayersMarkup = (props: InteriorLayersMarkupProps): ReactEle
 export function InteriorLayers({
   snapshot,
   selectedNodeId,
+  artboardName,
+  artboardSelected,
   onSelectNode,
+  onSelectArtboard,
   onMoveNode,
   onMoveRefusal,
 }: InteriorLayersProps): ReactElement {
@@ -204,37 +377,101 @@ export function InteriorLayers({
   const [limit, setLimit] = useState(INTERIOR_TREE_LIMIT);
   const [dragging, setDragging] = useState<string | null>(null);
   const [drop, setDrop] = useState<InteriorTreeDrop | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const treeRef = useRef<unknown>(null);
+  const focusInsideRef = useRef(false);
+  const searchRef = useRef<InteriorTreeSearch>({ query: "", at: 0 });
   const view = useMemo(
-    () => interiorTreeViewOf({ snapshot, expanded, selected: selectedNodeId, limit }),
-    [snapshot, expanded, selectedNodeId, limit],
+    () =>
+      interiorTreeViewOf({
+        snapshot,
+        expanded,
+        selected: selectedNodeId,
+        artboardName,
+        artboardSelected,
+        limit,
+      }),
+    [snapshot, expanded, selectedNodeId, artboardName, artboardSelected, limit],
   );
+  const previousRowsRef = useRef<readonly InteriorTreeRow[]>(view.rows);
+  const focusRowDom = (id: string, preventScroll: boolean): void => {
+    const root = treeRef.current as {
+      readonly querySelectorAll?: (selector: string) => ArrayLike<unknown>;
+    } | null;
+    if (root === null || root === undefined || typeof root.querySelectorAll !== "function") return;
+    const elements = Array.from(root.querySelectorAll('[role="treeitem"]'));
+    for (const entry of elements) {
+      const target = entry as {
+        readonly getAttribute?: (name: string) => string | null;
+        readonly focus?: (options?: { readonly preventScroll?: boolean }) => void;
+      };
+      if (target.getAttribute?.("data-node-id") === id && typeof target.focus === "function") {
+        target.focus({ preventScroll });
+        return;
+      }
+    }
+  };
+  useLayoutEffect(() => {
+    const previous = previousRowsRef.current;
+    previousRowsRef.current = view.rows;
+    if (focusedId === null) return;
+    if (view.rows.some((row) => row.id === focusedId)) return;
+    const target = interiorTreeFocusAfterOf({
+      previousRows: previous,
+      nextRows: view.rows,
+      focusedId,
+    });
+    if (target === null) {
+      setFocusedId(null);
+      return;
+    }
+    setFocusedId(target);
+    if (!focusInsideRef.current) return;
+    focusRowDom(target, true);
+  }, [view.rows, focusedId]);
   const reset = (): void => {
     setDragging(null);
     setDrop(null);
   };
+  const selectRow = (row: InteriorTreeRow): void => {
+    if (row.artboard) {
+      if (onSelectArtboard !== undefined) onSelectArtboard();
+      else onSelectNode(row.id);
+      return;
+    }
+    onSelectNode(row.id);
+  };
+  const onKeyDownRow = (event: InteriorTreeKeyEvent, row: InteriorTreeRow): void => {
+    const action = interiorTreeKeyActionOf({
+      event,
+      rows: view.rows,
+      focusedId: row.id,
+      search: searchRef.current,
+      now: Date.now(),
+    });
+    searchRef.current = action.search;
+    if (!action.handled) return;
+    if (action.openId !== null) {
+      const openId = action.openId;
+      setExpanded((current) => [...new Set([...interiorTreeReveal(openId), ...current, openId])]);
+    }
+    if (action.closeId !== null) {
+      const closeId = action.closeId;
+      setExpanded((current) => current.filter((id) => id !== closeId));
+    }
+    if (action.selectArtboard) selectRow(row);
+    else if (action.selectId !== null) onSelectNode(action.selectId);
+    if (action.focusId !== null) {
+      focusInsideRef.current = true;
+      setFocusedId(action.focusId);
+      focusRowDom(action.focusId, false);
+    }
+  };
   return interiorLayersMarkup({
     dragging,
     drop,
-    onRowDragStart: onMoveNode === undefined ? undefined : (id) => setDragging(id),
-    onRowDragOver: onMoveNode === undefined ? undefined : (id, placement) => setDrop({ id, placement }),
-    onRowDragEnd: onMoveNode === undefined ? undefined : reset,
-    onRowDrop:
-      onMoveNode === undefined
-        ? undefined
-        : (id) => {
-            const source = dragging;
-            const placement = drop !== null && drop.id === id ? drop.placement : null;
-            reset();
-            if (source === null || placement === null || snapshot === null) return;
-            const resolved = interiorMoveTargetOf({ snapshot, nodeId: source, targetId: id, placement });
-            if (!resolved.ok) {
-              if (resolved.failure !== "unchanged" && resolved.failure !== "same-node")
-                onMoveRefusal?.(resolved.failure);
-              return;
-            }
-            onMoveNode(resolved.request);
-          },
-    view,
+    focusedId,
+    treeRef,
     onToggle: (id) => {
       if (expanded.includes(id)) {
         setExpanded(interiorTreeToggle(expanded, id));
@@ -243,6 +480,44 @@ export function InteriorLayers({
       setExpanded([...new Set([...interiorTreeReveal(id), ...expanded, id])]);
     },
     onSelect: (id) => onSelectNode(id),
+    onSelectArtboard,
+    onFocusRow: (id) => {
+      focusInsideRef.current = true;
+      setFocusedId(id);
+    },
+    onBlurTree: (event) => {
+      const next = event.relatedTarget;
+      const root = treeRef.current as { readonly contains?: (node: unknown) => boolean } | null;
+      const inside =
+        next !== null &&
+        next !== undefined &&
+        root !== null &&
+        root !== undefined &&
+        typeof root.contains === "function" &&
+        root.contains(next);
+      if (!inside) focusInsideRef.current = false;
+    },
+    onKeyDownRow,
     onShowMore: () => setLimit(interiorTreeLimitNext(limit)),
+    onRowDragStart: onMoveNode === undefined ? undefined : (id) => setDragging(id),
+    onRowDragOver: onMoveNode === undefined ? undefined : (id, placement) => setDrop({ id, placement }),
+    onRowDragEnd: onMoveNode === undefined ? undefined : reset,
+    onRowDrop:
+      onMoveNode === undefined
+        ? undefined
+        : (targetId) => {
+            const source = dragging;
+            const placement = drop !== null ? drop.placement : null;
+            reset();
+            if (source === null || placement === null || snapshot === null) return;
+            const resolved = interiorMoveTargetOf({ snapshot, nodeId: source, targetId, placement });
+            if (!resolved.ok) {
+              if (resolved.failure !== "unchanged" && resolved.failure !== "same-node")
+                onMoveRefusal?.(resolved.failure);
+              return;
+            }
+            onMoveNode(resolved.request);
+          },
+    view,
   });
 }

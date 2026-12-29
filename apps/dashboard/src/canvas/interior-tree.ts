@@ -5,7 +5,15 @@ import {
   type InteriorSnapshot,
   type InteriorTruncation,
 } from "@artiflow/domain/interior-protocol";
+import {
+  interiorDisplayedTreeOf,
+  type InteriorDisplayedRow,
+  type InteriorDisplayedTree,
+  type InteriorLayerType,
+} from "@artiflow/domain/interior-names";
 import { interiorDropPlacementOf, type InteriorDropPlacement } from "@artiflow/domain/interior-move";
+
+import { INTERIOR_TYPE_WORD } from "./interior-layer-name.ts";
 
 export const INTERIOR_TREE_ROOT = "0";
 export const INTERIOR_TREE_LIMIT = 300;
@@ -30,12 +38,20 @@ export type InteriorTreeRow = {
   readonly depth: number;
   readonly tag: string;
   readonly role: InteriorRole;
-  readonly label: string;
-  readonly title: string;
+  readonly type: InteriorLayerType;
+  readonly word: string;
+  readonly name: string | null;
+  readonly number: number | null;
+  readonly total: number;
+  readonly hidden: boolean;
   readonly link: boolean;
   readonly branch: boolean;
   readonly expanded: boolean;
+  readonly forcedOpen: boolean;
   readonly selected: boolean;
+  readonly artboard: boolean;
+  readonly parentId: string | null;
+  readonly accessibleName: string;
   readonly children: number;
 };
 
@@ -47,24 +63,49 @@ export type InteriorTreeView = {
   readonly more: number;
   readonly truncation: readonly InteriorTruncation[];
   readonly footer: string | null;
+  readonly bodyId: string;
 };
-
-const collapseWhitespace = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 export const interiorTreeCountOf = (node: InteriorNode): number =>
   1 + node.children.reduce((total, child) => total + interiorTreeCountOf(child), 0);
 
-export const interiorTreeLabelOf = (
-  node: Pick<InteriorNode, "tag" | "text"> & { readonly children?: readonly unknown[] },
-): string => {
-  const text = collapseWhitespace(node.text);
-  if ((node.children?.length ?? 0) > 0) return `<${node.tag}>`;
-  return text === "" ? `<${node.tag}>` : text;
+const collapseWhitespace = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+const wordOf = (row: InteriorDisplayedRow): string => {
+  if (row.type === "artboard") return INTERIOR_TYPE_WORD.artboard;
+  const base = INTERIOR_TYPE_WORD[row.type];
+  return row.hidden ? `Hidden ${base.toLowerCase()}` : base;
 };
 
-export const interiorTreeTitleOf = (node: Pick<InteriorNode, "tag" | "text">): string => {
-  const text = collapseWhitespace(node.text);
-  return text === "" ? node.tag : `${node.tag}: ${text}`;
+const displayedTreeCache = new WeakMap<
+  InteriorSnapshot,
+  { readonly key: string; readonly tree: InteriorDisplayedTree }
+>();
+const realNodesCache = new WeakMap<InteriorSnapshot, ReadonlyMap<string, InteriorNode>>();
+
+export const interiorDisplayedTreeForOf = (
+  snapshot: InteriorSnapshot,
+  selected: string | null,
+): InteriorDisplayedTree => {
+  const key = selected ?? "";
+  const known = displayedTreeCache.get(snapshot);
+  if (known !== undefined && known.key === key) return known.tree;
+  const tree = interiorDisplayedTreeOf({ root: snapshot.root, selected });
+  displayedTreeCache.set(snapshot, { key, tree });
+  return tree;
+};
+
+const realNodesOf = (snapshot: InteriorSnapshot): ReadonlyMap<string, InteriorNode> => {
+  const known = realNodesCache.get(snapshot);
+  if (known !== undefined) return known;
+  const nodes = new Map<string, InteriorNode>();
+  const walk = (node: InteriorNode): void => {
+    nodes.set(node.id, node);
+    for (const child of node.children) walk(child);
+  };
+  walk(snapshot.root);
+  realNodesCache.set(snapshot, nodes);
+  return nodes;
 };
 
 const unavailableView: InteriorTreeView = {
@@ -75,45 +116,86 @@ const unavailableView: InteriorTreeView = {
   more: 0,
   truncation: [],
   footer: null,
+  bodyId: "",
+};
+
+const nameOfArtboard = (artboardName: string | undefined): string | null => {
+  if (artboardName === undefined) return null;
+  const trimmed = collapseWhitespace(artboardName);
+  return trimmed === "" ? null : trimmed;
+};
+
+export const interiorTreeAccessibleNameOf = (row: {
+  readonly artboard: boolean;
+  readonly word: string;
+  readonly name: string | null;
+  readonly number: number | null;
+  readonly total: number;
+}): string => {
+  if (row.artboard) return row.name ?? "Artboard";
+  const base = row.name === null ? row.word : `${row.word} ${row.name}`;
+  return row.number === null ? base : `${base}, ${row.number} of ${row.total}`;
 };
 
 export function interiorTreeViewOf(input: {
   readonly snapshot: InteriorSnapshot | null;
   readonly expanded?: readonly string[];
   readonly selected?: string | null;
+  readonly artboardName?: string;
+  readonly artboardSelected?: boolean;
   readonly limit?: number;
 }): InteriorTreeView {
   const snapshot = input.snapshot;
   if (snapshot === null) return unavailableView;
-  const limit = Math.max(1, Math.floor(input.limit ?? INTERIOR_TREE_LIMIT));
-  const open = new Set(input.expanded ?? [INTERIOR_TREE_ROOT]);
   const selected = input.selected ?? null;
-  const ordered: { node: InteriorNode; depth: number }[] = [];
-  const stack: { node: InteriorNode; depth: number }[] = [{ node: snapshot.root, depth: 0 }];
-  while (stack.length > 0) {
-    const entry = stack.pop();
-    if (entry === undefined) break;
-    ordered.push(entry);
-    if (!open.has(entry.node.id)) continue;
-    for (let index = entry.node.children.length - 1; index >= 0; index -= 1) {
-      const child = entry.node.children[index];
-      if (child !== undefined) stack.push({ node: child, depth: entry.depth + 1 });
-    }
-  }
-  const rows: InteriorTreeRow[] = ordered.slice(0, limit).map(({ node, depth }) => ({
-    id: node.id,
-    depth,
-    tag: node.tag,
-    role: node.role,
-    label: interiorTreeLabelOf(node),
-    title: interiorTreeTitleOf(node),
-    link: node.tag === "a",
-    branch: node.children.length > 0,
-    expanded: node.children.length > 0 && open.has(node.id),
-    selected: node.id === selected,
-    children: node.children.length,
-  }));
-  const total = Math.max(snapshot.nodes, ordered.length);
+  const displayed = interiorDisplayedTreeForOf(snapshot, selected);
+  const realNodes = realNodesOf(snapshot);
+  const open = new Set(input.expanded ?? [INTERIOR_TREE_ROOT]);
+  const limit = Math.max(1, Math.floor(input.limit ?? INTERIOR_TREE_LIMIT));
+  const artboardName = nameOfArtboard(input.artboardName);
+  const ordered: InteriorTreeRow[] = [];
+  const visit = (row: InteriorDisplayedRow, depth: number, parentId: string | null): void => {
+    const artboard = row.type === "artboard";
+    const word = wordOf(row);
+    const name = artboard ? artboardName : row.name;
+    const number = row.number;
+    const expanded = row.branch && (open.has(row.id) || row.forcedOpen);
+    const real = realNodes.get(row.id);
+    const body = realNodes.get(displayed.bodyId);
+    const role: InteriorRole = real?.role ?? "column";
+    const tag = real?.tag ?? "";
+    const selectedHere = artboard
+      ? selected === null
+        ? input.artboardSelected === true
+        : selected === displayed.artboardId || selected === displayed.bodyId
+      : selected === row.id;
+    ordered.push({
+      id: row.id,
+      depth,
+      tag,
+      role,
+      type: row.type,
+      word,
+      name,
+      number,
+      total: row.total,
+      hidden: row.hidden,
+      link: row.type === "link",
+      branch: row.branch,
+      expanded,
+      forcedOpen: row.forcedOpen,
+      selected: selectedHere,
+      artboard,
+      parentId,
+      accessibleName: interiorTreeAccessibleNameOf({ artboard, word, name, number, total: row.total }),
+      children: artboard && body !== undefined ? body.children.length : (real?.children.length ?? 0),
+    });
+    if (!expanded) return;
+    for (const child of row.children) visit(child, depth + 1, row.id);
+  };
+  visit(displayed.root, 0, null);
+  const rows = ordered.slice(0, limit);
+  const total = displayed.count;
   const hidden = Math.max(0, total - rows.length);
   return {
     available: true,
@@ -123,6 +205,7 @@ export function interiorTreeViewOf(input: {
     more: Math.max(0, ordered.length - rows.length),
     truncation: snapshot.truncation,
     footer: hidden > 0 ? `… ${hidden} more not shown` : null,
+    bodyId: displayed.bodyId,
   };
 }
 
@@ -132,6 +215,60 @@ export const interiorTreeToggle = (expanded: readonly string[], id: string): rea
 export const interiorTreeReveal = (id: string): readonly string[] => interiorAncestorsOf(id);
 
 export const interiorTreeLimitNext = (limit: number): number => Math.max(1, Math.floor(limit)) + INTERIOR_TREE_STEP;
+
+export const interiorTreeFocusStepOf = (
+  rows: readonly Pick<InteriorTreeRow, "id">[],
+  focusedId: string | null,
+  target: "next" | "previous" | "first" | "last",
+): string | null => {
+  if (rows.length === 0) return null;
+  if (target === "first") return rows[0]?.id ?? null;
+  if (target === "last") return rows[rows.length - 1]?.id ?? null;
+  const at = rows.findIndex((row) => row.id === focusedId);
+  if (at < 0) return rows[0]?.id ?? null;
+  const next = target === "next" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
+  return rows[next]?.id ?? null;
+};
+
+export const interiorTreeTypeSearchOf = (
+  rows: readonly Pick<InteriorTreeRow, "id" | "name" | "word">[],
+  focusedId: string | null,
+  query: string,
+  includeFocused = false,
+): string | null => {
+  const needle = query.toLowerCase();
+  if (needle === "" || rows.length === 0) return null;
+  const at = rows.findIndex((row) => row.id === focusedId);
+  const start = at < 0 ? 0 : includeFocused ? at : at + 1;
+  for (let offset = 0; offset < rows.length; offset += 1) {
+    const row = rows[(start + offset) % rows.length];
+    if (row === undefined) continue;
+    const candidates = [row.name ?? "", row.word].map((value) => value.toLowerCase());
+    if (candidates.some((value) => value.startsWith(needle))) return row.id;
+  }
+  return null;
+};
+
+export const interiorTreeFocusAfterOf = (input: {
+  readonly previousRows: readonly Pick<InteriorTreeRow, "id" | "parentId">[];
+  readonly nextRows: readonly Pick<InteriorTreeRow, "id" | "parentId">[];
+  readonly focusedId: string | null;
+}): string | null => {
+  if (input.focusedId === null) return null;
+  if (input.nextRows.some((row) => row.id === input.focusedId)) return input.focusedId;
+  const child = input.previousRows.find(
+    (row) => row.parentId === input.focusedId && input.nextRows.some((next) => next.id === row.id),
+  );
+  if (child !== undefined) return child.id;
+  let current = input.previousRows.find((row) => row.id === input.focusedId);
+  const seen = new Set<string>();
+  while (current !== undefined && current.parentId !== null && !seen.has(current.id)) {
+    seen.add(current.id);
+    if (input.nextRows.some((row) => row.id === current?.parentId)) return current.parentId;
+    current = input.previousRows.find((row) => row.id === current?.parentId);
+  }
+  return input.nextRows[0]?.id ?? null;
+};
 
 export type InteriorTreeDrop = {
   readonly id: string;

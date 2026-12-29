@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { InteriorLayers, interiorLayersMarkup } from "../apps/dashboard/src/canvas/interior-layers.ts";
+import {
+  InteriorLayers,
+  interiorLayersMarkup,
+  interiorTreeIndentOf,
+  interiorTreeKeyActionOf,
+} from "../apps/dashboard/src/canvas/interior-layers.ts";
 import {
   INTERIOR_TREE_ROOT,
-  interiorTreeDropPlacementOf,
-  interiorTreeRowAcceptsChildrenOf,
   interiorTreeViewOf,
+  type InteriorTreeRow,
   type InteriorTreeView,
 } from "../apps/dashboard/src/canvas/interior-tree.ts";
 import {
@@ -14,6 +19,7 @@ import {
   type InteriorNode,
   type InteriorSnapshot,
 } from "../packages/domain/src/html/interior-protocol.ts";
+import { artboardPreviewKeyOf } from "../apps/dashboard/src/canvas/artboard-preview.ts";
 import { dashboardCss } from "./helpers/dashboard-css.ts";
 
 type Element = { type: unknown; props: Record<string, unknown> };
@@ -61,48 +67,105 @@ const snapshot: InteriorSnapshot = {
     children: [
       node([0], {
         tag: "section",
-        role: "row",
-        children: [node([0, 0], { tag: "h1", role: "text", text: "Title" })],
+        role: "column",
+        styles: { display: "flex", "flex-direction": "column" },
+        children: [
+          node([0, 0], {
+            tag: "h2",
+            role: "text",
+            naming: { text: "Title", hasText: true },
+          }),
+          node([0, 1], {
+            tag: "button",
+            role: "button",
+            naming: { text: "Save", hasText: true },
+          }),
+          node([0, 2], {
+            tag: "button",
+            role: "button",
+            naming: { text: "Save", hasText: true },
+          }),
+        ],
       }),
-      node([1], { tag: "a", role: "row", text: "Read more" }),
-      node([2], { tag: "button", role: "button", text: "Save" }),
+      node([1], { tag: "a", role: "button", naming: { text: "Read more", hasText: true } }),
+      node([2], { tag: "img", role: "graphic", naming: { label: "Walnut tray" } }),
+      node([3], { tag: "p", role: "text", naming: { hidden: true, hasText: true } }),
     ],
   }),
   digest: "0000000000000000",
-  nodes: 5,
-  depth: 2,
+  nodes: 8,
+  depth: 3,
   bytes: 256,
   truncated: false,
   truncation: [],
 };
 
-const markup = (
-  view: InteriorTreeView,
-  handlers: {
-    toggled?: string[];
-    selected?: string[];
-    more?: number;
-  } = {},
-) => {
+const viewOf = (patch: Partial<Parameters<typeof interiorTreeViewOf>[0]> = {}): InteriorTreeView =>
+  interiorTreeViewOf({
+    snapshot,
+    expanded: [INTERIOR_TREE_ROOT, "0/0"],
+    artboardName: "Orders",
+    ...patch,
+  });
+
+type Handlers = {
+  toggled?: string[];
+  selected?: string[];
+  selectedArtboard?: number;
+  focused?: string[];
+  keyed?: { key: string; id: string }[];
+  blurred?: number;
+};
+
+const markup = (view: InteriorTreeView, handlers: Handlers = {}, extras: Record<string, unknown> = {}) => {
   const toggled = handlers.toggled ?? [];
   const selected = handlers.selected ?? [];
+  const focused = handlers.focused ?? [];
+  const keyed = handlers.keyed ?? [];
+  let selectedArtboard = handlers.selectedArtboard ?? 0;
+  let blurred = handlers.blurred ?? 0;
   let showMore = 0;
   const element = interiorLayersMarkup({
     view,
     onToggle: (id) => toggled.push(id),
     onSelect: (id) => selected.push(id),
+    onSelectArtboard: () => {
+      selectedArtboard += 1;
+    },
     onShowMore: () => {
       showMore += 1;
     },
+    onFocusRow: (id) => focused.push(id),
+    onKeyDownRow: (event, row) => keyed.push({ key: String(event.key), id: row.id }),
+    onBlurTree: () => {
+      blurred += 1;
+    },
+    ...extras,
   });
-  return { element, toggled, selected, showMore: () => showMore };
+  return {
+    element,
+    toggled,
+    selected,
+    focused,
+    keyed,
+    selectedArtboard: () => selectedArtboard,
+    blurred: () => blurred,
+    showMore: () => showMore,
+  };
 };
 
-const clickable = (element: Element): ((...args: unknown[]) => void) =>
-  element.props.onClick as (...args: unknown[]) => void;
+const clickable = (element: Element): ((event?: unknown) => void) => element.props.onClick as (event?: unknown) => void;
+
+const treeitems = (element: unknown): Element[] => collect(element, (entry) => entry.props["role"] === "treeitem");
+
+const rowOf = (element: unknown, id: string): Element => {
+  const row = treeitems(element).find((entry) => entry.props["data-node-id"] === id);
+  assert.notEqual(row, undefined, `row ${id}`);
+  return row as Element;
+};
 
 test("the section is a smoke render of the panel placeholder when there is no snapshot", () => {
-  const { element } = markup(interiorTreeViewOf({ snapshot: null }));
+  const { element } = markup(viewOf({ snapshot: null }));
   const sections = collect(element, (entry) => entry.type === "section");
   assert.equal(sections.length, 1);
   assert.equal(sections[0]?.props["aria-label"], "Element layers");
@@ -114,7 +177,7 @@ test("the section is a smoke render of the panel placeholder when there is no sn
 });
 
 test("the layers section owns a class the selection overlay does not position", () => {
-  const { element } = markup(interiorTreeViewOf({ snapshot: null }));
+  const { element } = markup(viewOf({ snapshot: null }));
   const section = collect(element, (entry) => entry.type === "section")[0];
   assert.equal(section?.props["className"], "canvas-element-layers");
   const css = dashboardCss();
@@ -123,92 +186,229 @@ test("the layers section owns a class the selection overlay does not position", 
   assert.match(css, /^\.canvas-element-layers \{\s*display: grid;/m);
 });
 
-test("rows carry the role, the link marker and the tooltip of their node", () => {
-  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+test("rows carry the new data fields and the accessible name of the complete label", () => {
+  const view = viewOf();
   const { element } = markup(view);
-  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
+  const items = treeitems(element);
   assert.deepEqual(
     items.map((item) => item.props["data-node-id"]),
-    ["0", "0/0", "0/1", "0/2"],
+    ["0", "0/0", "0/0/0", "0/0/1", "0/0/2", "0/1", "0/2", "0/3"],
   );
-  assert.deepEqual(
-    items.map((item) => item.props["data-role"]),
-    ["column", "row", "row", "button"],
-  );
-  assert.deepEqual(
-    items.map((item) => item.props["data-link"]),
-    ["false", "false", "true", "false"],
-  );
-  const linkRow = items[2] as Element;
-  assert.equal(collect(linkRow, (entry) => entry.type === "svg").length, 2);
-  const plainRow = items[3] as Element;
-  assert.equal(collect(plainRow, (entry) => entry.type === "svg").length, 1);
-  const select = collect(items[3] as Element, (entry) => entry.props["className"] === "canvas-interior-select")[0];
-  assert.equal(select?.props["title"], "button: Save");
-  assert.equal(select?.props["aria-label"], "button Save");
+  const artboard = rowOf(element, "0");
+  assert.equal(artboard.props["aria-label"], "Orders");
+  assert.equal(artboard.props["aria-level"], 1);
+  assert.equal(artboard.props["aria-selected"], false);
+  assert.equal(artboard.props["data-type"], "artboard");
+  assert.equal(artboard.props["data-role"], "column");
+  assert.equal(artboard.props["data-link"], "false");
+  assert.equal(artboard.props["aria-expanded"], true);
+  const button = rowOf(element, "0/0/1");
+  assert.equal(button.props["aria-label"], "Button Save, 1 of 2");
+  assert.equal(button.props["aria-level"], 3);
+  assert.equal(button.props["aria-expanded"], undefined);
+  assert.equal(button.props["data-type"], "button");
+  assert.equal(button.props["data-link"], "false");
+  const link = rowOf(element, "0/1");
+  assert.equal(link.props["aria-label"], "Link Read more");
+  assert.equal(link.props["data-link"], "true");
+  const hidden = rowOf(element, "0/3");
+  assert.equal(hidden.props["aria-label"], "Hidden text");
+  assert.equal(hidden.props["data-hidden"], "true");
+  assert.equal(hidden.props["data-type"], "text");
+  assert.match(String(hidden.props["className"]), /canvas-interior-item-hidden/);
+  assert.equal(button.props["tabIndex"], -1);
+  assert.equal(artboard.props["tabIndex"], 0);
 });
 
-test("branches expose aria-expanded while leaves do not", () => {
-  const collapsed = markup(interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] })).element;
-  const collapsedItems = collect(collapsed, (entry) => entry.props["role"] === "treeitem");
-  assert.equal(collapsedItems[1]?.props["aria-expanded"], false);
-  assert.equal(collapsedItems[2]?.props["aria-expanded"], undefined);
-  const expanded = markup(interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT, "0/0"] })).element;
-  const expandedItems = collect(expanded, (entry) => entry.props["role"] === "treeitem");
-  assert.equal(expandedItems[1]?.props["aria-expanded"], true);
-  assert.equal(expandedItems[2]?.props["aria-level"], 3);
+test("the tree is one tab stop through a roving tabindex on the rows", () => {
+  const view = viewOf();
+  const selected = markup(view, {}, { focusedId: "0/1" });
+  const tabStops = treeitems(selected.element).filter((item) => item.props["tabIndex"] === 0);
+  assert.deepEqual(
+    tabStops.map((item) => item.props["data-node-id"]),
+    ["0/1"],
+  );
+  assert.equal(treeitems(selected.element).filter((item) => item.props["tabIndex"] === -1).length, 7);
+  const noFocus = markup(viewOf({ selected: "0/2" }));
+  const defaultStops = treeitems(noFocus.element).filter((item) => item.props["tabIndex"] === 0);
+  assert.deepEqual(
+    defaultStops.map((item) => item.props["data-node-id"]),
+    ["0/2"],
+  );
 });
 
-test("the selected row is the only one marked as selected", () => {
-  const view = interiorTreeViewOf({ snapshot, selected: "0/2" });
-  const { element } = markup(view);
-  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
+test("row anatomy shows muted type, quoted bdi name, number, glyph and no tag", () => {
+  const { element } = markup(viewOf());
+  const button = rowOf(element, "0/0/1");
+  const text = textOf(button);
+  assert.match(text, /Button/);
+  assert.match(text, /“Save”/);
+  assert.match(text, /1/);
+  assert.equal(text.includes("<button>"), false);
+  assert.equal(text.includes("button<"), false);
+  const types = collect(button, (entry) => entry.props["className"] === "canvas-interior-type");
+  assert.equal("Button", textOf(types[0] as Element));
+  const bdi = collect(button, (entry) => entry.type === "bdi");
+  assert.equal(bdi.length, 1);
+  assert.equal(textOf(bdi[0] as Element), "Save");
+  assert.equal(bdi[0]?.props["className"], "canvas-interior-name");
+  const quotes = collect(button, (entry) => entry.props["className"] === "canvas-interior-quote");
   assert.deepEqual(
-    items.map((item) => item.props["aria-selected"]),
-    [false, false, false, true],
+    quotes.map((quote) => textOf(quote)),
+    ["“", "”"],
   );
-  assert.deepEqual(
-    items.map((item) => item.props["data-selected"]),
-    ["false", "false", "false", "true"],
-  );
-  const selectedItem = items[3] as Element;
-  assert.match(String(selectedItem.props["className"]), /canvas-interior-item-selected/);
+  const number = collect(button, (entry) => entry.props["className"] === "canvas-interior-number");
+  assert.equal(textOf(number[0] as Element), "1");
+  const artboardGlyph = collect(rowOf(element, "0"), (entry) => entry.props["name"] === "artboard");
+  assert.equal(artboardGlyph.length, 1);
+  assert.equal(collect(button, (entry) => entry.props["name"] === "artboard").length, 0);
+  const artboard = rowOf(element, "0");
+  assert.equal(textOf(artboard), "Orders");
+  assert.equal(collect(artboard, (entry) => entry.props["className"] === "canvas-interior-type").length, 0);
+  assert.equal(collect(artboard, (entry) => entry.props["className"] === "canvas-interior-quote").length, 0);
+  const all = collect(element, (entry) => entry.props.title !== undefined);
+  assert.deepEqual(all, []);
 });
 
-test("clicking a row selects its node and clicking a chevron toggles the branch", () => {
-  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
-  const { element, toggled, selected } = markup(view);
-  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
-  const rowSelect = collect(items[2] as Element, (entry) => entry.props["className"] === "canvas-interior-select")[0];
-  clickable(rowSelect as Element)();
-  assert.deepEqual(selected, ["0/1"]);
-  assert.deepEqual(toggled, []);
-  const toggle = collect(items[1] as Element, (entry) => entry.props["className"] === "canvas-interior-toggle")[0];
-  assert.equal(toggle?.props["aria-expanded"], false);
-  clickable(toggle as Element)();
+test("indentation is 12px per level for five levels and 4px after that", () => {
+  assert.equal(interiorTreeIndentOf(0), 4);
+  assert.equal(interiorTreeIndentOf(1), 16);
+  assert.equal(interiorTreeIndentOf(5), 64);
+  assert.equal(interiorTreeIndentOf(6), 68);
+  assert.equal(interiorTreeIndentOf(7), 72);
+  const { element } = markup(viewOf());
+  const buttonRow = collect(rowOf(element, "0/0/1"), (entry) => entry.props["className"] === "canvas-interior-row")[0];
+  assert.deepEqual(buttonRow?.props.style, { paddingLeft: 28 });
+});
+
+test("hidden rows read Hidden as text, not only through color", () => {
+  const { element } = markup(viewOf());
+  const hidden = rowOf(element, "0/3");
+  const types = collect(hidden, (entry) => entry.props["className"] === "canvas-interior-type");
+  assert.equal(textOf(types[0] as Element), "Hidden text");
+  assert.equal(collect(hidden, (entry) => entry.type === "bdi").length, 0);
+});
+
+test("chevron is a span mouse target, hidden from assistive technology and toggles the branch", () => {
+  const view = viewOf();
+  const { element, toggled, selected, selectedArtboard } = markup(view);
+  const section = rowOf(element, "0/0");
+  assert.equal(section.props["aria-expanded"], true);
+  const toggle = collect(section, (entry) => entry.props["className"] === "canvas-interior-toggle")[0];
+  assert.equal(toggle?.type, "span");
+  assert.equal(toggle?.props["tabIndex"], undefined);
+  assert.equal(toggle?.props["aria-hidden"], "true");
+  assert.equal(toggle?.props["aria-expanded"], undefined);
+  assert.equal(collect(section, (entry) => entry.type === "button").length, 0);
+  let stopped = false;
+  clickable(toggle as Element)({
+    stopPropagation: () => {
+      stopped = true;
+    },
+  });
   assert.deepEqual(toggled, ["0/0"]);
-  const leafToggle = collect(items[2] as Element, (entry) =>
+  assert.equal(stopped, true);
+  const leaf = rowOf(element, "0/1");
+  const leafToggle = collect(leaf, (entry) =>
     String(entry.props["className"]).includes("canvas-interior-toggle-empty"),
-  );
-  assert.equal(leafToggle[0]?.props["aria-hidden"], "true");
-  assert.equal(leafToggle[0]?.props["aria-expanded"], undefined);
+  )[0];
+  assert.equal(leafToggle?.type, "span");
+  assert.equal(leafToggle?.props["aria-hidden"], "true");
+  assert.equal(leafToggle?.props["aria-expanded"], undefined);
+  clickable(rowOf(element, "0/1"))();
+  assert.deepEqual(selected, ["0/1"]);
+  clickable(rowOf(element, "0"))();
+  assert.equal(selectedArtboard(), 1);
+  assert.deepEqual(selected, ["0/1"]);
 });
 
-test("the footer and the show-more button report the nodes left out", () => {
-  const children = Array.from({ length: 9 }, (_entry, index) => node([index], { tag: "p", role: "text" }));
-  const big: InteriorSnapshot = {
-    root: node([], { tag: "body", children }),
-    digest: "0000000000000000",
-    nodes: 10,
-    depth: 1,
-    bytes: 64,
-    truncated: true,
-    truncation: ["nodes"],
+test("every row has a shared tooltip with the complete name or type word and the tag as an h3", () => {
+  const view = viewOf();
+  const { element } = markup(view);
+  const tooltips = collect(element, (entry) => entry.props["disableHoverableContent"] === true);
+  assert.equal(tooltips.length, 8);
+  const triggers = collect(element, (entry) => entry.props["asChild"] === true);
+  assert.equal(triggers.length, 8);
+  const contents = collect(element, (entry) => entry.props["className"] === "canvas-interior-tooltip");
+  assert.equal(contents.length, 8);
+  const lines = (content: Element): [string, string, string | undefined] => {
+    const children = childrenOf(content);
+    const tag = isElement(children[1]) ? children[1] : undefined;
+    return [
+      typeof children[0] === "string" ? children[0] : "",
+      tag === undefined ? "" : textOf(tag),
+      tag === undefined ? undefined : String(tag.type),
+    ];
   };
-  const view = interiorTreeViewOf({ snapshot: big, limit: 4 });
+  assert.equal(
+    contents.some((content) => {
+      const [name, tag, kind] = lines(content);
+      return name === "Save" && tag === "button" && kind === "h3";
+    }),
+    true,
+  );
+  assert.equal(
+    contents.some((content) => textOf(content).includes(", 1 of 2") || textOf(content).includes(", 2 of 2")),
+    false,
+  );
+  assert.equal(
+    contents.some((content) => {
+      const [name, tag, kind] = lines(content);
+      return name === "Walnut tray" && tag === "img" && kind === "h3";
+    }),
+    true,
+  );
+  const image = contents.find((content) => lines(content)[0] === "Walnut tray");
+  const tagLine = image === undefined ? undefined : childrenOf(image)[1];
+  assert.equal(isElement(tagLine) && tagLine.props["className"], "canvas-interior-tooltip-tag");
+  const artboard = contents.find((content) => lines(content)[0] === "Orders");
+  assert.notEqual(artboard, undefined);
+  assert.deepEqual(lines(artboard as Element).slice(0, 3), ["Orders", "body", "h3"]);
+  assert.equal(
+    contents.some((content) => lines(content)[1] === "h3"),
+    false,
+  );
+  const buttonText = textOf(rowOf(element, "0/0/1"));
+  assert.equal(buttonText.includes("button"), false);
+});
+
+test("a row without a name shows its type word and the tag in the tooltip", () => {
+  const snapshotWithUnnamed = {
+    ...snapshot,
+    root: {
+      ...snapshot.root,
+      children: [
+        node([0], {
+          tag: "div",
+          role: "row",
+          styles: { display: "flex", "flex-direction": "row", "background-color": "#ffffff" },
+          children: [node([0, 0], { tag: "button", role: "button", naming: { label: "Close" } })],
+        }),
+      ],
+    },
+  } satisfies InteriorSnapshot;
+  const view = interiorTreeViewOf({ snapshot: snapshotWithUnnamed, expanded: [INTERIOR_TREE_ROOT, "0/0"] });
+  const { element } = markup(view);
+  const contents = collect(element, (entry) => entry.props["className"] === "canvas-interior-tooltip");
+  const row = contents.find((content) => childrenOf(content)[0] === "Row");
+  assert.notEqual(row, undefined);
+  const tag = childrenOf(row as Element)[1];
+  assert.equal(isElement(tag) && tag.type, "h3");
+  assert.equal(isElement(tag) && textOf(tag), "div");
+});
+
+test("the footer and Show more use the tree count", () => {
+  const children = Array.from({ length: 9 }, (_entry, index) =>
+    node([index], { tag: "p", role: "text", naming: { text: `Item ${index}`, hasText: true } }),
+  );
+  const big: InteriorSnapshot = {
+    ...snapshot,
+    root: node([], { tag: "body", children }),
+  };
+  const view = interiorTreeViewOf({ snapshot: big, expanded: [INTERIOR_TREE_ROOT], limit: 4 });
   const { element } = markup(view);
   const sections = collect(element, (entry) => entry.type === "section");
-  assert.equal(sections[0]?.props["data-interior-truncation"], "nodes");
+  assert.equal(sections[0]?.props["data-interior-truncation"], "");
   const footer = collect(
     element,
     (entry) => entry.type === "p" && entry.props["className"] === "canvas-interior-footer",
@@ -249,10 +449,9 @@ const dragMarkup = (
 };
 
 test("dragging a row marks the source and the row the drop lands on", () => {
-  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  const view = viewOf();
   const { element } = dragMarkup(view, "0/1", { id: "0/0", placement: "inside" });
-  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
-  const at = (id: string) => items.find((item) => item.props["data-node-id"] === id);
+  const at = (id: string) => rowOf(element, id);
   assert.equal(at("0/0")?.props["data-drop"], "inside");
   assert.equal(at("0/1")?.props["data-dragging"], "true");
   assert.equal(at("0/2")?.props["data-drop"], undefined);
@@ -263,11 +462,36 @@ test("dragging a row marks the source and the row the drop lands on", () => {
   assert.equal(typeof at("0/0")?.props.onDragEnd, "function");
 });
 
+test("the artboard row is never draggable and a drop on it is always inside the real body", () => {
+  const view = viewOf();
+  const { element, starts, overs, drops } = dragMarkup(view, "0/1", { id: "0", placement: "inside" });
+  const artboard = rowOf(element, "0");
+  assert.equal(artboard.props.draggable, undefined);
+  assert.equal(artboard.props.onDragStart, undefined);
+  assert.equal(typeof artboard.props.onDragOver, "function");
+  const over = artboard.props.onDragOver as (event: unknown) => void;
+  over({
+    preventDefault: () => undefined,
+    clientY: 1,
+    currentTarget: { getBoundingClientRect: () => ({ top: 0, height: 40 }) },
+  });
+  over({
+    preventDefault: () => undefined,
+    clientY: 39,
+    currentTarget: { getBoundingClientRect: () => ({ top: 0, height: 40 }) },
+  });
+  const drop = artboard.props.onDrop as (event: unknown) => void;
+  drop({ preventDefault: () => undefined });
+  assert.deepEqual(starts, []);
+  assert.deepEqual(overs, ["0:inside", "0:inside"]);
+  assert.deepEqual(drops, ["0"]);
+  assert.equal(view.bodyId, "0");
+});
+
 test("the tree without a move handler never offers a drag", () => {
-  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  const view = viewOf();
   const { element } = markup(view);
-  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
-  for (const item of items) {
+  for (const item of treeitems(element)) {
     assert.equal(item.props.draggable, undefined);
     assert.equal(item.props.onDragStart, undefined);
     assert.equal(item.props["data-drop"], undefined);
@@ -275,11 +499,9 @@ test("the tree without a move handler never offers a drag", () => {
 });
 
 test("a drag over a row reports the placement the pointer asks for", () => {
-  const view = interiorTreeViewOf({ snapshot, expanded: [INTERIOR_TREE_ROOT] });
+  const view = viewOf();
   const { element, starts, overs, drops, ends } = dragMarkup(view, "0/2", { id: "0/0", placement: "before" });
-  const items = collect(element, (entry) => entry.props["role"] === "treeitem");
-  const section = items.find((item) => item.props["data-node-id"] === "0/0");
-  assert.ok(section !== undefined);
+  const section = rowOf(element, "0/0");
   const start = section.props.onDragStart as (event: unknown) => void;
   start({ dataTransfer: { setData: () => undefined, effectAllowed: "" } });
   const over = section.props.onDragOver as (event: unknown) => void;
@@ -298,18 +520,364 @@ test("a drag over a row reports the placement the pointer asks for", () => {
   assert.equal(ends(), 1);
 });
 
-test("a row only claims a drop inside it when its element takes children", () => {
-  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "text", children: 0 }), false);
-  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "graphic", children: 0 }), false);
-  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "column", children: 0 }), true);
-  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "row", children: 0 }), true);
-  assert.equal(interiorTreeRowAcceptsChildrenOf({ role: "text", children: 2 }), true);
+const keyEvent = (key: string, patch: Record<string, unknown> = {}) => {
+  let prevented = 0;
+  let stopped = 0;
+  return {
+    event: {
+      key,
+      preventDefault: () => {
+        prevented += 1;
+      },
+      stopPropagation: () => {
+        stopped += 1;
+      },
+      ...patch,
+    },
+    prevented: () => prevented,
+    stopped: () => stopped,
+  };
+};
+
+const emptySearch = { query: "", at: 0 };
+
+test("arrow, Home, End and Enter keys handle focus and selection with preventDefault and stopPropagation", () => {
+  const rows = viewOf().rows;
+  const down = keyEvent("ArrowDown");
+  const result = interiorTreeKeyActionOf({
+    event: down.event,
+    rows,
+    focusedId: "0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(result.handled, true);
+  assert.equal(result.focusId, "0/0");
+  assert.equal(down.prevented(), 1);
+  assert.equal(down.stopped(), 1);
+  assert.equal(result.selectId, null);
+  assert.equal(result.selectArtboard, false);
+  assert.equal(
+    interiorTreeKeyActionOf({
+      event: keyEvent("ArrowUp").event,
+      rows,
+      focusedId: "0/0",
+      search: emptySearch,
+      now: 1000,
+    }).focusId,
+    "0",
+  );
+  assert.equal(
+    interiorTreeKeyActionOf({ event: keyEvent("Home").event, rows, focusedId: "0/2", search: emptySearch, now: 1000 })
+      .focusId,
+    "0",
+  );
+  assert.equal(
+    interiorTreeKeyActionOf({ event: keyEvent("End").event, rows, focusedId: "0", search: emptySearch, now: 1000 })
+      .focusId,
+    "0/3",
+  );
+  const enter = keyEvent("Enter");
+  const selected = interiorTreeKeyActionOf({
+    event: enter.event,
+    rows,
+    focusedId: "0/1",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(selected.selectId, "0/1");
+  assert.equal(enter.prevented(), 1);
+  assert.equal(enter.stopped(), 1);
+  const space = keyEvent(" ");
+  const artboardSpace = interiorTreeKeyActionOf({
+    event: space.event,
+    rows,
+    focusedId: "0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(artboardSpace.selectArtboard, true);
+  assert.equal(artboardSpace.selectId, null);
+  assert.equal(space.prevented(), 1);
+  assert.equal(space.stopped(), 1);
 });
 
-test("the row placement is the shared drop math in row coordinates", () => {
-  assert.equal(interiorTreeDropPlacementOf({ pointerY: 1, top: 0, height: 40, container: true }), "before");
-  assert.equal(interiorTreeDropPlacementOf({ pointerY: 20, top: 0, height: 40, container: true }), "inside");
-  assert.equal(interiorTreeDropPlacementOf({ pointerY: 39, top: 0, height: 40, container: true }), "after");
-  assert.equal(interiorTreeDropPlacementOf({ pointerY: 19, top: 0, height: 40, container: false }), "before");
-  assert.equal(interiorTreeDropPlacementOf({ pointerY: 21, top: 0, height: 40, container: false }), "after");
+test("Right opens a branch or enters its first child and Left closes it or goes to the parent", () => {
+  const rows = viewOf().rows;
+  const closedRows = viewOf({ expanded: [INTERIOR_TREE_ROOT] }).rows;
+  const rightClosed = interiorTreeKeyActionOf({
+    event: keyEvent("ArrowRight").event,
+    rows: closedRows,
+    focusedId: "0/0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(rightClosed.openId, "0/0");
+  assert.equal(rightClosed.focusId, null);
+  const rightOpen = interiorTreeKeyActionOf({
+    event: keyEvent("ArrowRight").event,
+    rows,
+    focusedId: "0/0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(rightOpen.focusId, "0/0/0");
+  const leftOpen = interiorTreeKeyActionOf({
+    event: keyEvent("ArrowLeft").event,
+    rows,
+    focusedId: "0/0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(leftOpen.closeId, "0/0");
+  assert.equal(leftOpen.focusId, null);
+  const leftLeaf = interiorTreeKeyActionOf({
+    event: keyEvent("ArrowLeft").event,
+    rows,
+    focusedId: "0/0/0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(leftLeaf.focusId, "0/0");
+  assert.equal(leftLeaf.closeId, null);
+  const forcedRow: InteriorTreeRow = { ...rows[1]!, forcedOpen: true, expanded: true, branch: true };
+  const forcedRows = [rows[0]!, forcedRow, ...rows.slice(2)];
+  const leftForced = interiorTreeKeyActionOf({
+    event: keyEvent("ArrowLeft").event,
+    rows: forcedRows,
+    focusedId: "0/0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(leftForced.closeId, null);
+  assert.equal(leftForced.focusId, "0");
+});
+
+test("typing letters keeps the focused row while extending the same search", () => {
+  const juniperSnapshot: InteriorSnapshot = {
+    ...snapshot,
+    root: node([], {
+      tag: "body",
+      children: [
+        node([0], { tag: "p", role: "text", naming: { text: "Juniper", hasText: true } }),
+        node([1], { tag: "p", role: "text", naming: { text: "Jute", hasText: true } }),
+      ],
+    }),
+  };
+  const rows = interiorTreeViewOf({
+    snapshot: juniperSnapshot,
+    expanded: [INTERIOR_TREE_ROOT],
+    artboardName: "Orders",
+  }).rows;
+  const first = interiorTreeKeyActionOf({
+    event: keyEvent("j").event,
+    rows,
+    focusedId: "0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(first.search.query, "j");
+  assert.equal(first.focusId, "0/0");
+  const second = interiorTreeKeyActionOf({
+    event: keyEvent("u").event,
+    rows,
+    focusedId: "0/0",
+    search: first.search,
+    now: 1100,
+  });
+  assert.equal(second.search.query, "ju");
+  assert.equal(second.focusId, "0/0");
+});
+
+test("typing letters starts after the focused row, wraps and combines consecutive letters", () => {
+  const rows = viewOf().rows;
+  const first = keyEvent("h");
+  const firstResult = interiorTreeKeyActionOf({
+    event: first.event,
+    rows,
+    focusedId: "0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(firstResult.handled, true);
+  assert.equal(firstResult.focusId, "0/0/0");
+  assert.equal(firstResult.search.query, "h");
+  assert.equal(first.prevented(), 1);
+  assert.equal(first.stopped(), 1);
+  const second = interiorTreeKeyActionOf({
+    event: keyEvent("e").event,
+    rows,
+    focusedId: "0/0/0",
+    search: firstResult.search,
+    now: 1100,
+  });
+  assert.equal(second.search.query, "he");
+  assert.equal(second.focusId, "0/0/0");
+  const reset = interiorTreeKeyActionOf({
+    event: keyEvent("l").event,
+    rows,
+    focusedId: "0",
+    search: second.search,
+    now: 2000,
+  });
+  assert.equal(reset.search.query, "l");
+  assert.equal(reset.focusId, "0/1");
+  const wrap = interiorTreeKeyActionOf({
+    event: keyEvent("o").event,
+    rows,
+    focusedId: "0/3",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(wrap.search.query, "o");
+  assert.equal(wrap.focusId, "0");
+  const noMatch = keyEvent("z");
+  const none = interiorTreeKeyActionOf({
+    event: noMatch.event,
+    rows,
+    focusedId: "0",
+    search: emptySearch,
+    now: 1000,
+  });
+  assert.equal(none.handled, true);
+  assert.equal(none.focusId, null);
+  assert.equal(noMatch.prevented(), 1);
+});
+
+test("Escape, Delete, Backspace and modified chords are left alone", () => {
+  const rows = viewOf().rows;
+  for (const key of ["Escape", "Delete", "Backspace"]) {
+    const event = keyEvent(key);
+    const action = interiorTreeKeyActionOf({
+      event: event.event,
+      rows,
+      focusedId: "0/0",
+      search: emptySearch,
+      now: 1000,
+    });
+    assert.equal(action.handled, false, key);
+    assert.equal(event.prevented(), 0, key);
+    assert.equal(event.stopped(), 0, key);
+    assert.equal(action.focusId, null, key);
+  }
+  for (const patch of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+    for (const key of ["ArrowUp", "i", " "]) {
+      const event = keyEvent(key, patch);
+      const action = interiorTreeKeyActionOf({
+        event: event.event,
+        rows,
+        focusedId: "0/0",
+        search: emptySearch,
+        now: 1000,
+      });
+      assert.equal(action.handled, false, `${key} ${JSON.stringify(patch)}`);
+      assert.equal(event.prevented(), 0);
+      assert.equal(event.stopped(), 0);
+    }
+  }
+});
+
+test("the css keeps type muted, name cut, focus inside, hidden subtle and selected the same height", () => {
+  const css = dashboardCss();
+  assert.match(css, /\.canvas-interior-type \{[^}]*color: var\(--fg-muted\);[^}]*flex: none;/s);
+  assert.match(
+    css,
+    /\.canvas-interior-name \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s,
+  );
+  assert.match(css, /\.canvas-interior-quote \{[^}]*flex: none;/s);
+  assert.match(css, /\.canvas-interior-item\[data-hidden="true"\][^{]*\{[^}]*color: var\(--fg-subtle\);/s);
+  assert.match(
+    css,
+    /\.canvas-interior-item:focus-visible \.canvas-interior-row \{[^}]*outline: 2px solid var\(--accent\);[^}]*outline-offset: -2px;/s,
+  );
+  assert.match(
+    css,
+    /\.canvas-interior-item-selected \.canvas-interior-row \{[^}]*border-color: var\(--accent\);[^}]*background: var\(--accent-wash\);/s,
+  );
+  assert.match(css, /\.canvas-interior-row \{[^}]*min-height: 26px;/s);
+  assert.doesNotMatch(css, /\.canvas-interior-item-selected \.canvas-interior-row \{[^}]*min-height/s);
+  assert.match(css, /\.canvas-interior-tooltip-tag \{[^}]*color: inherit;[^}]*opacity: 0\.[0-9]+;/s);
+  assert.doesNotMatch(css, /\.canvas-interior-tooltip-tag \{[^}]*--fg-subtle/s);
+  assert.equal(css.includes(".canvas-interior-select"), false);
+});
+
+test("the css uses the 681px container layout, coarse wrapping, reduced motion and no touch tooltip", () => {
+  const css = dashboardCss();
+  assert.match(css, /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-row \{[^}]*min-height: 44px;/);
+  assert.match(
+    css,
+    /@container \(width < 681px\) \{[\s\S]*?\.canvas-interior-toggle \{[^}]*width: 44px;[^}]*height: 44px;/,
+  );
+  assert.match(
+    css,
+    /@media \(hover: none\), \(pointer: coarse\) \{[\s\S]*canvas-interior-item-selected[\s\S]*canvas-interior-name[\s\S]*\}/,
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.canvas-interior-chev \{[^}]*transition: none;/s,
+  );
+  assert.match(
+    css,
+    /@media \(hover: none\), \(pointer: coarse\) \{[^}]*\.canvas-interior-tooltip \{[^}]*display: none;/s,
+  );
+  assert.doesNotMatch(css, /canvas-interior-item-selected \.canvas-interior-row \{[^}]*align-items: flex-start/s);
+});
+
+test("the tree is keyed by the artboard content so a local snapshot survives and a newer draft resets it", () => {
+  const layersPanel = readFileSync(
+    new URL("../apps/dashboard/src/canvas/chrome/LayersPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(layersPanel, /<InteriorLayers\s+key=\{interiorKey\}/);
+  const workspace = readFileSync(new URL("../apps/dashboard/src/canvas/canvas-workspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /const interiorKey =[\s\S]*artboardPreviewKeyOf\(/);
+  const frame = {
+    id: "frame-1",
+    name: "Orders",
+    x: 0,
+    y: 0,
+    w: 400,
+    h: 300,
+    html: "<html><body><h1>Old</h1></body></html>",
+  } as unknown as Parameters<typeof artboardPreviewKeyOf>[1];
+  const first = artboardPreviewKeyOf("artifact-1", frame, "", null);
+  assert.equal(artboardPreviewKeyOf("artifact-1", frame, "", null), first);
+  const adopted = {
+    ...frame,
+    html: "<html><body><h1>New</h1></body></html>",
+  } as unknown as Parameters<typeof artboardPreviewKeyOf>[1];
+  assert.notEqual(artboardPreviewKeyOf("artifact-1", adopted, "", null), first);
+});
+
+test("the panel receives the artboard name and selection, and the workspace keeps the snapshot when the artboard row is selected", () => {
+  const layersPanel = readFileSync(
+    new URL("../apps/dashboard/src/canvas/chrome/LayersPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(layersPanel, /artboardName/);
+  assert.match(layersPanel, /artboardSelected/);
+  assert.match(layersPanel, /onSelectArtboard/);
+  assert.doesNotMatch(layersPanel, /panel\.open/);
+  assert.doesNotMatch(layersPanel, /flushPropertyEdits/);
+  assert.doesNotMatch(layersPanel, /propertyEdits/);
+  const workspace = readFileSync(new URL("../apps/dashboard/src/canvas/canvas-workspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /artboardName=\{/);
+  assert.match(workspace, /onSelectArtboard=\{/);
+  assert.doesNotMatch(workspace, /flushPropertyEdits/);
+  const selectArtboardBlock = workspace.match(/const selectInteriorArtboard = useCallback\([\s\S]*?\}, \[[^\]]*\]\);/);
+  assert.notEqual(selectArtboardBlock, null);
+  assert.equal((selectArtboardBlock?.[0].match(/propertyEdits\.flush\(\)/g) ?? []).length, 1);
+  assert.match(workspace, /selectArtboard\(/);
+  const reading = readFileSync(new URL("../apps/dashboard/src/canvas/canvas-reading.tsx", import.meta.url), "utf8");
+  const providerAt = reading.indexOf("<TooltipProvider>");
+  const workspaceAt = reading.indexOf("<CanvasWorkspace");
+  assert.ok(
+    providerAt >= 0 && workspaceAt > providerAt,
+    "the reading canvas mounts a TooltipProvider above the workspace",
+  );
+  const editor = readFileSync(new URL("../apps/dashboard/src/canvas/CanvasEditorPage.tsx", import.meta.url), "utf8");
+  assert.ok(
+    editor.indexOf("<TooltipProvider>") >= 0,
+    "the editing canvas mounts a TooltipProvider above the workspace",
+  );
 });

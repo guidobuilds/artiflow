@@ -22,6 +22,14 @@ A frame has `id`, `name`, `x`, `y`, `w`, `h` and either `nodes` or `html` plus `
 optional `fill`, `stroke`, `strokeWidth`). Node geometry is relative to its frame; a loose node uses
 scene coordinates.
 
+## Layer names in artboard HTML
+
+An element inside a format 2 artboard's `html` may carry an optional `data-artiflow-name` attribute.
+It sets the layer name that **Pages and layers** shows for that element and takes priority over names
+derived from the element's accessible label and visible content. The limit is 80 characters; a longer
+value is shortened. The attribute does not change what people see on the artboard, its layout or its
+behavior.
+
 ## Limits
 
 A scene holds at most 200 frames and 2,000 nodes. One artboard's HTML is at most 1 MiB and all

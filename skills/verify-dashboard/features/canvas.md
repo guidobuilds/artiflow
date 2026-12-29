@@ -17,6 +17,9 @@ the top bar.
 - `canvas-properties` opens and closes the floating Properties panel; it starts closed and follows the
   selection while it is open.
 - `canvas-pages` lists the Design's pages and lets the person switch between them.
+- `canvas-layers` lists the selected artboard's layers in **Pages and layers**, names each layer from its
+  visible content, numbers repeated names, marks hidden layers, and selects, navigates or moves layers
+  from the tree.
 - `canvas-system` opens the Design system panel from the utilities toolbar.
 - `canvas-agent-announcement` blinks the frame an agent announced it is about to edit and shows the Agent cursor, with no prose label.
 
@@ -29,6 +32,8 @@ the top bar.
 - Choose `Properties` at the top right of the canvas, or press `I` while the canvas has focus, to open
   or close the settings of whatever is selected.
 - Choose a page in the `Design pages` list to switch pages.
+- Choose **Pages and layers** at the bottom left, open the **Layers** section and choose a row in the
+  `Element layers` tree to select that layer.
 
 ## Driving it with verify-dashboard
 
@@ -60,6 +65,20 @@ Preconditions:
   appears with the heading `Artboard 1`, and the `transform` of `.canvas-surface` is the same as
   before. Select `Artboard 2`: the same region changes its heading. Click the button again: the region
   goes away and the artboard stays selected.
+- **Layer names and selection.** Open `Canvas boards` and run
+  `node scripts/verify-dashboard.mjs click --role button --name "Pages and layers"`. Wait for
+  `node scripts/verify-dashboard.mjs wait --role treeitem --name "Heading Board one"`. The
+  `Element layers` tree lists `Artboard 1`, `Heading Board one` and `Text First seeded artboard.` in
+  that order; `eval --expr "Array.from(document.querySelectorAll('[role=\"treeitem\"]')).map((row) => row.getAttribute('aria-label'))"`
+  answers `["Artboard 1","Heading Board one","Text First seeded artboard."]`. Click
+  `node scripts/verify-dashboard.mjs click --role treeitem --name "Heading Board one"`: the row gets
+  `aria-selected="true"`, the canvas selection matches it, and
+  `eval --expr "document.querySelectorAll('#canvas-properties').length"` still answers `0`. Press
+  `node scripts/verify-dashboard.mjs press --key ArrowDown`: `document.activeElement` is the
+  `Text First seeded artboard.` row. Press `--key Enter` to select it. Press `--key b`: focus moves to
+  `Heading Board one` by its name. Wait for `node scripts/verify-dashboard.mjs wait --role tooltip` and
+  `eval --expr "document.querySelector('[role=\"tooltip\"]').innerText"` contains `Board one` and the
+  tag `h1`. Press `--key Escape` to close the tooltip and again to close the panel.
 - **Preview inside the frame.** Run
   `node scripts/verify-dashboard.mjs eval --expr "document.querySelector('.canvas-frame[data-frame-id] iframe') !== null"`.
   The result is `true`.
@@ -94,6 +113,9 @@ Preconditions:
   the server version and `Someone changed the same part` stays until the next edit or `Reload`.
 - The zoom level lives in the button's accessible name (`Zoom level, 47%`), so read it with `text`
   rather than expecting a status line.
+- The `Element layers` tree appears only after the active artboard snapshot loads; wait for a
+  `treeitem` before reading it. The layer tooltip opens on hover and keyboard focus and is hidden in
+  touch layouts.
 - A move is an edit: leave the artboard where it started by undoing it, or the next run's baseline
   shifts.
 - Like the other artifact routes, the canvas emits an agent-presence request that can answer `404`

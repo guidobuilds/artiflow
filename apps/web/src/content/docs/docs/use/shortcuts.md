@@ -27,6 +27,22 @@ choose **Shortcuts** in the title menu to see what applies to you.
 | Restart from the first screen |                         |                         | R (in Play)                          |                         |
 | Close or exit                 | Esc                     | Esc                     | Esc                                  | Esc                     |
 
+## Pages and layers
+
+These keys work while focus is in the **Pages and layers** list.
+
+| Action                              | Keys                   |
+| ----------------------------------- | ---------------------- |
+| Move to the next or previous layer  | Down or Up arrow       |
+| Open a layer or move into it        | Right arrow            |
+| Close a layer or move to its parent | Left arrow             |
+| Go to the first or last layer       | Home or End            |
+| Select the focused layer            | Enter or Space         |
+| Jump to a layer by name or type     | Type its first letters |
+
+Typing starts after the focused layer and wraps around the list. Letters typed quickly together form
+one search. Space selects the focused layer instead of moving the canvas while a layer has focus.
+
 ## Editing
 
 | Action                            | Where       | Keys                            |
