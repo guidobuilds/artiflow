@@ -960,6 +960,59 @@ test.describe("share", () => {
     await expect(page.getByRole("option")).toHaveCount(0);
   });
 
+  for (const [surface, viewport] of [
+    ["desktop", { width: 1280, height: 800 }],
+    ["phone", PHONE],
+  ] as const) {
+    test(`the Show comments switch is described by its hint on a pinned link on ${surface}`, async ({
+      ownerPage: page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const id = await createDoc(page, `Share comments hint ${surface}`);
+      const { revisions } = await (await page.request.get(`/api/artifacts/${id}/revisions`)).json();
+      await createLink(page, id, { name: "Board", pinnedRevisions: { main: revisions[0].id } });
+      await page.goto(`/edit/${id}`);
+      if (surface === "phone") {
+        await page.getByRole("button", { name: /^Menu:/ }).click();
+        await page.getByRole("menuitem", { name: "Share" }).click();
+      } else {
+        await page.getByRole("button", { name: "Share", exact: true }).click();
+      }
+      const dialog = share(page);
+      await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+      const expectPinnedHint = async (control: Locator) => {
+        await expect(control).toHaveAccessibleDescription("Not available on a pinned link");
+        await expect(control).not.toHaveAttribute("aria-description", /.+/);
+        const describedBy = await control.getAttribute("aria-describedby");
+        expect(describedBy).toMatch(/^\S+$/);
+        const hint = page.locator(`[id="${describedBy}"]`);
+        await expect(hint).toHaveCount(1);
+        await expect(hint).toHaveText("Not available on a pinned link");
+      };
+      await dialog.getByRole("button", { name: "Create link" }).click();
+      await dialog.getByRole("button", { name: "Customize" }).click();
+      await dialog.getByRole("button", { name: "Pinned", exact: true }).click();
+      const createComments = dialog.getByRole("switch", { name: "Show comments" });
+      await expect(createComments).toBeDisabled();
+      await expectPinnedHint(createComments);
+      await dialog.getByRole("button", { name: "Live", exact: true }).click();
+      await expect(createComments).toBeEnabled();
+      await expect(createComments).toHaveAccessibleDescription("");
+      await expect(createComments).not.toHaveAttribute("aria-describedby", /.+/);
+      await dialog.getByRole("button", { name: "Back" }).click();
+      await dialog.getByRole("button", { name: "Back" }).click();
+      await expect(dialog.getByRole("heading", { name: /^Share “/ })).toBeVisible();
+      await dialog.getByRole("button", { name: "Open Board" }).click();
+      const linkComments = dialog.getByRole("switch", { name: "Show comments" });
+      await expect(linkComments).toBeDisabled();
+      await expectPinnedHint(linkComments);
+      await dialog.getByRole("button", { name: "Live", exact: true }).click();
+      await expect(linkComments).toBeEnabled();
+      await expect(linkComments).toHaveAccessibleDescription("");
+      await expect(linkComments).not.toHaveAttribute("aria-describedby", /.+/);
+    });
+  }
+
   test("a design only offers the settings it has", async ({ ownerPage: page }) => {
     await page.goto(`/canvas/${artifactOf("Canvas boards")}`);
     await page.getByRole("button", { name: "Share", exact: true }).click();

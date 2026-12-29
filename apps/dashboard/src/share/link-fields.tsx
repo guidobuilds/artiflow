@@ -38,8 +38,10 @@ export function LinkFields({
   onChange: (draft: LinkDraft) => void;
 }) {
   const nameId = useId();
+  const commentsHintId = useId();
   const { can, content } = share;
   const pinned = draft.content.mode !== "live";
+  const commentsHint = pinned ? "Not available on a pinned link" : undefined;
   const working = share.busy !== null;
   const control = cn("w-[190px] shrink-0", touch && "h-11");
   const legacy = link !== null && isLegacyLink(link);
@@ -167,10 +169,10 @@ export function LinkFields({
         </FieldRow>
       ) : null}
       {can.comments ? (
-        <FieldRow label="Show comments" touch={touch} hint={pinned ? "Not available on a pinned link" : undefined}>
+        <FieldRow label="Show comments" touch={touch} hint={commentsHint} hintId={commentsHintId}>
           <Switch
             aria-label="Show comments"
-            aria-description={pinned ? "Not available on a pinned link" : undefined}
+            aria-describedby={commentsHint === undefined ? undefined : commentsHintId}
             className={touch ? "after:absolute after:-inset-x-1.5 after:-inset-y-3" : undefined}
             checked={draft.comments}
             disabled={pinned || working}

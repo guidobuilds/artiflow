@@ -253,6 +253,18 @@ test("comments are off and explained on a pinned link", () => {
   const control = /<button[^>]*aria-label="Show comments"[^>]*>/.exec(html)?.[0] ?? "";
   assert.match(control, /aria-checked="false"/);
   assert.match(control, /disabled=""/);
+  assert.equal(control.includes("aria-description"), false);
+  const describedBy = /aria-describedby="([^"]+)"/.exec(control)?.[1] ?? "";
+  assert.ok(describedBy, "the switch points at its visible hint");
+  const escaped = describedBy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  assert.equal((html.match(new RegExp(`id="${escaped}"`, "g")) ?? []).length, 1);
+  assert.match(html, new RegExp(`<span[^>]*id="${escaped}"[^>]*>Not available on a pinned link</span>`));
+  const live = render(screen(createScreen, { view: { name: "create", customize: true } }), {
+    shares: none,
+    links: none,
+  });
+  const liveControl = /<button[^>]*aria-label="Show comments"[^>]*>/.exec(live)?.[0] ?? "";
+  assert.equal(liveControl.includes("aria-describedby"), false);
 });
 
 test("a created link keeps its address visible when the clipboard refuses", () => {

@@ -75,11 +75,13 @@ export function SectionTitle({ focusKey, children }: { focusKey: string; childre
 export function FieldRow({
   label,
   hint,
+  hintId,
   touch,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  hintId?: string;
   touch: boolean;
   children: ReactNode;
 }) {
@@ -87,7 +89,11 @@ export function FieldRow({
     <div className={cn("flex min-w-0 items-center gap-3 py-0.5", touch ? "min-h-12" : "min-h-10")}>
       <div className="grid min-w-0 flex-1 gap-0.5">
         <span className="text-[14px] text-fg">{label}</span>
-        {hint === undefined ? null : <span className="text-[12.5px] text-fg-muted">{hint}</span>}
+        {hint === undefined ? null : (
+          <span id={hintId} className="text-[12.5px] text-fg-muted">
+            {hint}
+          </span>
+        )}
       </div>
       {children}
     </div>
