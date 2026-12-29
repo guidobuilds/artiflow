@@ -82,7 +82,11 @@ test("the panel closes on Escape and outside clicks and gives the focus back", (
     "opening the panel moves the focus into it",
   );
   const popover = popoverSource();
-  assert.match(popover, /useDismissLayer\(open, \(\) => setOpen\(false\), DISMISS_LEVEL\.popover\)/, "Escape closes");
+  assert.match(
+    popover,
+    /useDismissLayer\(open, \(\) => setOpen\(false\), useFloatingDismissLevel\(DISMISS_LEVEL\.popover\)\)/,
+    "Escape closes",
+  );
   assert.match(popover, /PopoverPrimitive\.Trigger asChild/, "the trigger owns aria-expanded and aria-haspopup");
   assert.match(popover, /sideOffset = 6/, "the panel stays glued to its icon");
 });

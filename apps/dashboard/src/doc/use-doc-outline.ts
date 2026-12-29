@@ -5,12 +5,21 @@ import type { DocState } from "@artiflow/domain/doc";
 import type { DocOutlineEntry } from "@artiflow/domain/doc-navigation";
 
 import { outlineOpenByDefault } from "./doc-side-panel.tsx";
+import { useNarrowViewport } from "./doc-viewport-hooks.ts";
 
 export type DocOutlinePanelInput = {
   focusVisibleToggle: (label: string) => void;
+  panelOpen?: boolean;
 };
 
-export function useDocOutlinePanel({ focusVisibleToggle }: DocOutlinePanelInput) {
+const OUTLINE_BESIDE_PANEL = "(max-width: 1543px)";
+
+export function useDocOutlinePanel({ focusVisibleToggle, panelOpen = false }: DocOutlinePanelInput) {
+  const tight = useNarrowViewport(OUTLINE_BESIDE_PANEL);
+  const [besidePanel, setBesidePanel] = useState(false);
+  useEffect(() => {
+    if (!panelOpen) setBesidePanel(false);
+  }, [panelOpen]);
   const [outlineOpen, setOutlineOpen] = useState(() =>
     outlineOpenByDefault(typeof window === "undefined" ? 1440 : window.innerWidth),
   );
@@ -33,9 +42,10 @@ export function useDocOutlinePanel({ focusVisibleToggle }: DocOutlinePanelInput)
   const openOutline = useCallback((): void => {
     outlineExplicitRef.current = true;
     setOutlineOpen(true);
+    setBesidePanel(true);
   }, []);
 
-  return { outlineOpen, closeOutline, openOutline };
+  return { outlineOpen: outlineOpen && (!panelOpen || !tight || besidePanel), closeOutline, openOutline };
 }
 
 export type DocActiveHeadingInput = {

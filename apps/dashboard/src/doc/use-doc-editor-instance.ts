@@ -15,6 +15,7 @@ import { registerCodeBlockToolbar } from "./doc-specialized-ui.ts";
 import { docAssetUrl } from "./doc-image-api.ts";
 import { docImageInput } from "./doc-image-input.ts";
 import { docLinkNavigation } from "./doc-link-navigation.ts";
+import { docPeopleTrigger, type DocPeopleTrigger } from "./doc-people-trigger.ts";
 import { docReservationExtension, type DocReservationInfo } from "./doc-reservations.ts";
 
 registerCodeBlockToolbar(CodeBlockToolbar);
@@ -32,8 +33,8 @@ export type EditorCallbacks = {
   openSlash: (position: { top: number; left: number }) => void;
   slashKey: (event: KeyboardEvent) => boolean;
   suggestUndo: () => boolean;
-  openMention: (position: { top: number; left: number }) => void;
-  mentionKey: (event: KeyboardEvent) => boolean;
+  peopleTrigger: (trigger: DocPeopleTrigger | null) => void;
+  peopleKey: (event: KeyboardEvent) => boolean;
   sourceKey: (event: KeyboardEvent) => boolean;
   tableKey: (event: KeyboardEvent) => boolean;
   tableClick: (event: MouseEvent) => void;
@@ -90,8 +91,8 @@ export function useDocEditorInstance({
     openSlash: () => {},
     slashKey: () => false,
     suggestUndo: () => false,
-    openMention: () => {},
-    mentionKey: () => false,
+    peopleTrigger: () => {},
+    peopleKey: () => false,
     sourceKey: () => false,
     tableKey: () => false,
     tableClick: () => {},
@@ -192,6 +193,10 @@ export function useDocEditorInstance({
       protectionExtension,
       reservationExtension,
       docAnnouncementExtension({ announcement: () => docAnnouncementRef.current }),
+      docPeopleTrigger({
+        editable: () => callbacksRef.current.canEditNow(),
+        onChange: (trigger) => callbacksRef.current.peopleTrigger(trigger),
+      }),
     ],
     [artifactId, protectionExtension, reservationExtension],
   );
@@ -264,6 +269,7 @@ export function useDocEditorInstance({
               }
             }
           }
+          if (callbacksRef.current.peopleKey(event)) return true;
           if (callbacksRef.current.tableKey(event)) return true;
           if (
             (event.metaKey || event.ctrlKey) &&
@@ -274,7 +280,6 @@ export function useDocEditorInstance({
           )
             return true;
           if (callbacksRef.current.sourceKey(event)) return true;
-          if (callbacksRef.current.mentionKey(event)) return true;
           if (callbacksRef.current.slashKey(event)) return true;
           if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey) {
             const { $from, empty } = view.state.selection;
@@ -289,24 +294,6 @@ export function useDocEditorInstance({
             event.preventDefault();
             const coords = view.coordsAtPos(view.state.selection.from);
             callbacksRef.current.openSlash({
-              top: coords.bottom + 6,
-              left: Math.min(coords.left, window.innerWidth - 250),
-            });
-            return true;
-          }
-          if (event.key === "@" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-            const { $from, empty } = view.state.selection;
-            if (!empty) return false;
-            const anchor = window.getSelection()?.anchorNode ?? null;
-            const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
-            if (anchorElement?.closest(".doc-code-block, [data-block-type]") !== null) return false;
-            const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
-            if ($from.parent.type.name === "codeBlock") return false;
-            if (textBefore !== "" && !/\s$/.test(textBefore)) return false;
-            if (!callbacksRef.current.canEditNow()) return false;
-            event.preventDefault();
-            const coords = view.coordsAtPos(view.state.selection.from);
-            callbacksRef.current.openMention({
               top: coords.bottom + 6,
               left: Math.min(coords.left, window.innerWidth - 250),
             });

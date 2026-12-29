@@ -18,15 +18,27 @@ Comments let you give feedback on the exact spot you mean. You can comment on yo
 | Doc            | Select some text, then choose **Comment**. You can also comment on a table cell, image or block. |
 | Design or Deck | Choose **Add comment** or press `C`, then click the item or slide.                               |
 
-Write your note, up to 4,000 characters, and choose **Comment**. It appears with your name, and others with access can reply.
+Write your note, up to 4,000 characters, and choose **Comment**. It appears with your name, and others who can comment can reply.
 
-In a Doc you can also mention someone, assign the comment to them or add a reaction. Mentioning or assigning a person does not give them access.
+In a Doc, `Enter` starts a new line and `Ctrl+Enter`, or `Cmd+Enter` on a Mac, sends the comment.
+
+## Mention or assign someone in a Doc
+
+1. Type `@` in the comment, or choose **Mention**.
+2. Type part of the name and choose the person. They get a notification when you send the comment.
+3. To make one person responsible, choose **Unassigned** and pick them. You can change this later in the thread.
+
+![The comments panel of a Doc. The new comment says which text it is about, and typing @no lists Noah Vidal and Nora Ellis.](../../../../assets/docs/doc-comments.png)
+
+You can choose the owner and everyone the Doc is shared with. Anyone who can open the comments can see those names. Mentioning or assigning a person does not give them more access.
 
 ## Reply and close
 
-Open the comment, type in the reply box and choose **Reply**. When the matter is settled, choose **Resolve**. You can **Reopen** it later.
+Open the comment, type in the reply box and send it. When the matter is settled, choose **Resolve**. In a Doc, choose **Resolved** at the top of the panel to see closed comments and **Reopen** one.
 
-If a Doc says **Target lost**, the text the comment pointed to has gone. Select the new spot and choose **Relink to selection**, or resolve the comment.
+To edit or delete a comment in a Doc, or copy a link to it, choose **More actions**. Deleting a comment also deletes its replies.
+
+If a Doc says **The commented text was removed. The thread is kept.**, select the new spot and choose **Attach to selection**, or resolve the comment.
 
 ## Let your agent handle the feedback
 

@@ -222,6 +222,12 @@ const paths = {
       <path d="M7 3v4M17 3v4M3 10h18" />
     </>
   ),
+  smile: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 14c1 1.8 2.3 2.7 4 2.7s3-.9 4-2.7M9 9.5v.1M15 9.5v.1" />
+    </>
+  ),
   at: (
     <>
       <circle cx="12" cy="12" r="4" />

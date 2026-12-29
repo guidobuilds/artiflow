@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { createElement, createRef, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
@@ -86,9 +86,28 @@ test("ArtifactFloatingPanel is a labelled region with a fixed head and one scrol
   assert.match(html, /<section[^>]*tabindex="-1"[^>]*aria-label="Properties"/i);
   assert.doesNotMatch(html, /role="dialog"|aria-modal/);
   assert.match(html, /<h2[^>]*>Orders<\/h2>/);
+  assert.doesNotMatch(html, /<h2[^>]*tabindex/i);
+  assert.doesNotMatch(html, /<div[^>]*class="[^"]*\bsticky\b/);
   assert.ok(html.indexOf('aria-label="Close"') < html.indexOf("overflow-y-auto"), "Close stays out of the scroller");
   assert.ok(html.indexOf("overflow-y-auto") < html.indexOf("panel-body"));
   assert.match(html, /motion-reduce:animate-none/);
+});
+
+test("ArtifactPanel can focus its title, stick its head and sit above the keyboard", () => {
+  const plain = renderPanel();
+  const plainTitle = /<h2[^>]*>/.exec(plain)?.[0] ?? "";
+  assert.equal(plainTitle.includes("tabindex"), false, "a title without a ref stays out of the tab order");
+  assert.doesNotMatch(plain, /<div[^>]*class="[^"]*\bsticky\b/);
+  assert.doesNotMatch(plain, /<aside[^>]*style=/);
+  const focused = renderPanel({ titleRef: createRef<HTMLHeadingElement>() });
+  assert.match(focused, /<h2[^>]*tabindex="-1"[^>]*>Comments<\/h2>/i);
+  const sticky = renderPanel({ stickyTitle: true, bottomInset: 240 });
+  assert.match(sticky, /<div[^>]*class="[^"]*\bsticky\b[^"]*"/);
+  assert.match(sticky, /-top-2/);
+  assert.match(sticky, /h-\[52px\]/);
+  assert.match(sticky, /<aside[^>]*style="bottom:240px"/);
+  const zeroInset = renderPanel({ bottomInset: 0 });
+  assert.doesNotMatch(zeroInset, /<aside[^>]*style=/);
 });
 
 test("the on-screen keyboard inset is only what the keyboard hides", () => {

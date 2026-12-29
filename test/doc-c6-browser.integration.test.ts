@@ -401,6 +401,20 @@ const formattingMenuItem = async (page: Page, label: string): Promise<void> => {
   await item.click();
 };
 
+const insertPerson = async (page: Page, name: string): Promise<void> => {
+  await insertMenuItem(page, "Mention");
+  await page.getByRole("combobox", { name: "Find a person or date" }).fill(name);
+  await page.getByRole("option", { name, exact: false }).first().waitFor({ state: "visible", timeout: 5000 });
+  await page.keyboard.press("Enter");
+};
+
+const shareWith = async (pool: Pool, artifactId: string, ownerId: string, userId: string): Promise<void> => {
+  await pool.query(
+    `insert into "artifactShares" ("artifactId", "sharedWithUserId", "grantedByUserId", "role") values ($1, $2, $3, 'reader')`,
+    [artifactId, userId, ownerId],
+  );
+};
+
 const insertMenuItem = async (page: Page, label: string): Promise<void> => {
   const trigger = page.getByRole("button", { name: "Insert", exact: true });
   const item = page.getByRole("menuitem", { name: label, exact: true });
@@ -425,13 +439,14 @@ test(
     const browser = await chromium.launch();
     try {
       const owner = await seedTrustedAccount(harness.database, { name: "C6 Owner" });
-      const mentioned = await seedTrustedAccount(harness.database, { name: "María" });
+      const mentioned = await seedTrustedAccount(harness.database, { name: "María López" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, owner);
       const artifactId = await seedDocArtifact(harness.database.pool, {
         ownerId: owner.userId,
         title: "C6 rich doc",
         state: seedDoc(),
       });
+      await shareWith(harness.database.pool, artifactId, owner.userId, mentioned.userId);
       const { context, page } = await openPage({
         browser,
         uiUrl: harness.uiUrl,
@@ -477,25 +492,17 @@ test(
         );
 
         await insertMenuItem(page, "Date");
-        const dateDialog = page.getByRole("dialog", { name: "Insert date" });
-        await dateDialog.waitFor({ state: "visible", timeout: 5000 });
-        await dateDialog.getByLabel("Start date").fill("2026-03-15");
-        await dateDialog.getByLabel("End date").fill("2026-03-20");
-        await dateDialog.getByRole("button", { name: "Insert date" }).click();
+        await page.getByLabel("Date", { exact: true }).fill("2026-03-15");
+        await page.getByLabel("End date (optional)").fill("2026-03-20");
+        await page.getByRole("button", { name: "Insert", exact: true }).last().click();
         await page.waitForSelector('.doc-date input[aria-label="Date value"]', { timeout: 5000 });
         assert.equal(await page.locator('.doc-date input[aria-label="Date value"]').inputValue(), "2026-03-15");
         assert.equal(await page.locator('.doc-date input[aria-label="Date end"]').inputValue(), "2026-03-20");
 
-        await insertMenuItem(page, "Mention");
-        const mentionDialog = page.getByRole("dialog", { name: "Insert mention" });
-        await mentionDialog.waitFor({ state: "visible", timeout: 5000 });
-        await mentionDialog.getByLabel("Mention name").fill("María");
-        await mentionDialog.getByLabel("Mention user reference").fill(mentioned.userId);
-        await mentionDialog.getByRole("button", { name: "Insert mention" }).click();
-        await page.waitForSelector('.doc-mention input[aria-label="Mention name"]', { timeout: 5000 });
+        await insertPerson(page, "María López");
         assert.equal(await page.locator(".doc-mention").getAttribute("data-mention-user-id"), mentioned.userId);
+        assert.equal(await page.locator(".doc-mention").textContent(), "@María López");
         await waitSaved(page);
-        await page.locator('.doc-mention input[aria-label="Mention name"]').fill("María López");
 
         await insertMenuItem(page, "Local select");
         const selectDialog = page.getByRole("dialog", { name: "Insert local select" });
@@ -619,7 +626,7 @@ test(
           { timeout: 10_000 },
         );
         assert.equal(await page.locator('.doc-date input[aria-label="Date value"]').inputValue(), "2026-03-15");
-        assert.equal(await page.locator('.doc-mention input[aria-label="Mention name"]').inputValue(), "María López");
+        assert.equal(await page.locator(".doc-mention").textContent(), "@María López");
         const reloadedValues = await page.evaluate(() =>
           Array.from(
             (
@@ -649,6 +656,7 @@ test(
         );
         assert.equal((await page.locator(".doc-editor-content").innerText()).includes("Nivel dos"), true);
 
+        await harness.database.pool.query(`delete from "artifactShares" where "artifactId" = $1`, [artifactId]);
         const mentionedCookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, mentioned);
         const deniedDocument = await fetch(`${harness.uiUrl}/api/artifacts/${artifactId}/document`, {
           headers: { cookie: mentionedCookie },
@@ -679,13 +687,16 @@ test(
     const browser = await chromium.launch();
     try {
       const owner = await seedTrustedAccount(harness.database, { name: "C6 Delete Owner" });
-      const mentioned = await seedTrustedAccount(harness.database, { name: "María" });
+      const first = await seedTrustedAccount(harness.database, { name: "Primera" });
+      const second = await seedTrustedAccount(harness.database, { name: "Segunda" });
       const cookie = await signInTrustedAccount(harness.apiUrl, harness.uiUrl, owner);
       const artifactId = await seedDocArtifact(harness.database.pool, {
         ownerId: owner.userId,
         title: "C6 mention deletion",
         state: mentionDeleteDoc(),
       });
+      await shareWith(harness.database.pool, artifactId, owner.userId, first.userId);
+      await shareWith(harness.database.pool, artifactId, owner.userId, second.userId);
       const { context, page } = await openPage({
         browser,
         uiUrl: harness.uiUrl,
@@ -722,21 +733,11 @@ test(
           );
         };
         await placeAfterInicio();
-        await insertMenuItem(page, "Mention");
-        const firstDialog = page.getByRole("dialog", { name: "Insert mention" });
-        await firstDialog.waitFor({ state: "visible", timeout: 5000 });
-        await firstDialog.getByLabel("Mention name").fill("Primera");
-        await firstDialog.getByLabel("Mention user reference").fill(mentioned.userId);
-        await firstDialog.getByRole("button", { name: "Insert mention" }).click();
-        await page.waitForSelector('.doc-mention input[aria-label="Mention name"]', { timeout: 5000 });
+        await insertPerson(page, "Primera");
+        await page.waitForSelector(".doc-mention", { timeout: 5000 });
         await waitSaved(page);
         for (let index = 0; index < 7; index += 1) await page.keyboard.press("ArrowRight");
-        await insertMenuItem(page, "Mention");
-        const secondDialog = page.getByRole("dialog", { name: "Insert mention" });
-        await secondDialog.waitFor({ state: "visible", timeout: 5000 });
-        await secondDialog.getByLabel("Mention name").fill("Segunda");
-        await secondDialog.getByLabel("Mention user reference").fill(mentioned.userId);
-        await secondDialog.getByRole("button", { name: "Insert mention" }).click();
+        await insertPerson(page, "Segunda");
         await page.waitForFunction(() => document.querySelectorAll(".doc-mention").length === 2, null, {
           timeout: 5000,
         });
@@ -849,7 +850,7 @@ test(
         await page.waitForSelector(".doc-editor-content", { timeout: 15_000 });
         await waitSaved(page);
         assert.equal(await page.locator(".doc-mention").count(), 1);
-        assert.equal(await page.locator('.doc-mention input[aria-label="Mention name"]').inputValue(), "María");
+        assert.equal(await page.locator(".doc-mention").textContent(), "@María");
         assert.equal((await page.locator(".doc-editor-content ul li").count()) >= 2, true);
         assert.equal(await page.getByText("The last change could not be saved").count(), 0);
       } finally {

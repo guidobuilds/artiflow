@@ -11,6 +11,8 @@ import {
   type Ref,
 } from "react";
 
+import { useKeyboardInset } from "@/components/chrome/use-keyboard-inset.ts";
+import { Button } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog.tsx";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -37,6 +39,7 @@ import {
   type SelectOptionData,
   type TypeaheadState,
 } from "@/components/ui/select-model.ts";
+import { SELECT_GROUP_HEADING, selectRowClass, useNarrowSelect } from "@/components/ui/select-row.ts";
 import { cn } from "@/lib/utils.ts";
 
 export type SelectOption<V extends string = string> = SelectOptionData<V> & {
@@ -49,6 +52,12 @@ export type SelectAction = {
   icon?: IconName;
   danger?: boolean;
   onSelect: () => void;
+};
+
+export type SelectStatus = {
+  tone: "loading" | "note" | "error";
+  text: string;
+  action?: { label: string; onSelect: () => void };
 };
 
 type SelectCommonProps<V extends string> = {
@@ -66,6 +75,12 @@ type SelectCommonProps<V extends string> = {
   align?: "start" | "center" | "end";
   portalContainer?: HTMLElement | null;
   sheetModal?: boolean;
+  focusSearchOnOpen?: boolean;
+  status?: SelectStatus;
+  triggerLabel?: string;
+  closeWhenHidden?: boolean;
+  onOpen?: () => void;
+  focusAfterChoose?: () => void;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -94,19 +109,6 @@ type ControlProps<V extends string> = SelectCommonProps<V> & {
 };
 
 type KeyContext = "trigger" | "search" | "list";
-
-const useNarrowSelect = (): boolean => {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(max-width: 680px)");
-    const update = () => setNarrow(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  return narrow;
-};
 
 const triggerLabelOf = <V extends string>({
   multiple,
@@ -165,12 +167,19 @@ function SelectControl<V extends string>({
   align = "start",
   portalContainer,
   sheetModal = true,
+  focusSearchOnOpen = false,
+  status,
+  triggerLabel,
+  closeWhenHidden = false,
+  onOpen,
+  focusAfterChoose,
   ref,
 }: ControlProps<V>) {
   const baseId = useId().replace(/:/g, "");
   const listId = `${baseId}-listbox`;
   const narrow = useNarrowSelect();
   const [open, setOpen] = useState(false);
+  const keyboardInset = useKeyboardInset(focusSearchOnOpen && narrow && open);
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -180,6 +189,7 @@ function SelectControl<V extends string>({
   const listBoxRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const returnFocusRef = useRef(true);
+  const choseRef = useRef(false);
   const typeahead = useRef<TypeaheadState>(EMPTY_TYPEAHEAD);
 
   const selectedValues = useMemo<V[]>(
@@ -244,6 +254,8 @@ function SelectControl<V extends string>({
   const openList = (mode: "selected" | "typeahead", key?: string) => {
     if (disabled || busy) return;
     returnFocusRef.current = true;
+    choseRef.current = false;
+    onOpen?.();
     setQuery("");
     if (mode === "typeahead" && key !== undefined) {
       const now = Date.now();
@@ -279,6 +291,27 @@ function SelectControl<V extends string>({
     scrollActiveIntoView();
   }, [activeDescendantId, activeKey, narrow, open, query, resolvedActive]);
 
+  useEffect(() => {
+    const trigger = triggerRef.current;
+    if (!closeWhenHidden || !open || narrow || trigger === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[entries.length - 1]?.isIntersecting !== false) return;
+      returnFocusRef.current = false;
+      setOpen(false);
+      setQuery("");
+      typeahead.current = EMPTY_TYPEAHEAD;
+    });
+    observer.observe(trigger);
+    return () => observer.disconnect();
+  }, [closeWhenHidden, narrow, open]);
+
+  const focusChosen = (): boolean => {
+    if (!choseRef.current || focusAfterChoose === undefined) return false;
+    choseRef.current = false;
+    focusAfterChoose();
+    return true;
+  };
+
   const chooseOption = (option: SelectOption<V>) => {
     if (busy || option.disabled === true || locked(option)) return;
     if (!multiple) {
@@ -286,6 +319,7 @@ function SelectControl<V extends string>({
         closeList(true);
         return;
       }
+      choseRef.current = true;
       onChangeValue?.(option.value);
       closeList(true);
       return;
@@ -361,6 +395,7 @@ function SelectControl<V extends string>({
       closeList(true);
       return;
     }
+    if (event.key === "Tab" && !event.shiftKey && status?.action !== undefined) return;
     if (event.key === "Tab") {
       const advanceFromTrigger = narrow ? !sheetModal : context !== "list";
       if (!advanceFromTrigger) return;
@@ -460,7 +495,7 @@ function SelectControl<V extends string>({
       type="button"
       id={id}
       role="combobox"
-      aria-label={label}
+      aria-label={triggerLabel ?? label}
       aria-haspopup="listbox"
       aria-expanded={open}
       aria-controls={open ? listId : undefined}
@@ -512,9 +547,7 @@ function SelectControl<V extends string>({
     <div key={key} role="separator" className="mx-[2px] my-[5px] h-px bg-line" />
   );
 
-  const rowBase = narrow
-    ? "flex h-11 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[10px] px-3 text-[13px] outline-none select-none"
-    : "flex h-8 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 text-[13px] outline-none select-none";
+  const rowBase = selectRowClass(narrow);
 
   const renderOption = (option: SelectOption<V>) => {
     const selected = multiple ? selectedSet.has(option.value) : option.value === value;
@@ -621,11 +654,7 @@ function SelectControl<V extends string>({
           const headingId = `${baseId}-group-${groupIndex}`;
           return (
             <div key={group.key} role="group" aria-labelledby={headingId}>
-              <div
-                id={headingId}
-                role="presentation"
-                className="px-2 pt-2 pb-1 text-[11.5px] leading-[1.3] font-medium text-fg-muted"
-              >
+              <div id={headingId} role="presentation" className={SELECT_GROUP_HEADING}>
                 {group.label}
               </div>
               {rendered}
@@ -678,13 +707,36 @@ function SelectControl<V extends string>({
           </Fragment>
         )}
       </div>
-      {visibleOptions.length === 0 && query !== "" ? (
+      {visibleOptions.length === 0 && query !== "" && (status === undefined || status.tone === "note") ? (
         <div role="status" className="px-2 py-3 text-[13px] text-fg-muted">
           No matches for “{query}”
         </div>
       ) : null}
     </div>
   );
+
+  const statusArea =
+    status === undefined ? null : (
+      <div
+        role={status.tone === "error" ? "alert" : "status"}
+        data-select-status={status.tone}
+        className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3 py-2.5 text-[13px] leading-[1.45] text-fg-muted"
+      >
+        <span className="min-w-0">{status.text}</span>
+        {status.action === undefined ? null : (
+          <Button
+            size="sm"
+            className={narrow ? "h-11" : undefined}
+            onClick={() => {
+              status.action?.onSelect();
+              if (search !== undefined) searchRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            {status.action.label}
+          </Button>
+        )}
+      </div>
+    );
 
   const sheet =
     narrow && open ? (
@@ -703,16 +755,25 @@ function SelectControl<V extends string>({
           className={cn(
             "top-auto bottom-0 z-[55] max-h-[70dvh] w-full max-w-none gap-0 rounded-none rounded-t-[14px] rounded-b-none border-0 border-t border-line-strong bg-bg-raised p-0 pb-[env(safe-area-inset-bottom)] shadow-pop",
           )}
+          {...(focusSearchOnOpen && keyboardInset > 0
+            ? {
+                style: {
+                  bottom: keyboardInset,
+                  maxHeight: `min(70dvh, calc(100dvh - ${keyboardInset}px - 12px))`,
+                },
+              }
+            : {})}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            listBoxRef.current?.focus({ preventScroll: true });
+            if (focusSearchOnOpen && searchRef.current !== null) searchRef.current.focus({ preventScroll: true });
+            else listBoxRef.current?.focus({ preventScroll: true });
             scrollActiveIntoView();
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             const shouldReturn = returnFocusRef.current;
             returnFocusRef.current = true;
-            if (!shouldReturn) return;
+            if (!shouldReturn || focusChosen()) return;
             const focusTrigger = () => {
               const target = triggerRef.current;
               if (target !== null && target.isConnected) target.focus({ preventScroll: true });
@@ -729,7 +790,7 @@ function SelectControl<V extends string>({
             returnFocusRef.current = true;
           }}
           onPointerDownOutside={() => {
-            returnFocusRef.current = false;
+            returnFocusRef.current = focusSearchOnOpen;
           }}
         >
           <header className="flex shrink-0 items-center gap-2 px-4 pt-2 pb-1">
@@ -747,6 +808,7 @@ function SelectControl<V extends string>({
           </header>
           {searchField}
           {rows}
+          {statusArea}
         </DialogContent>
       </Dialog>
     ) : null;
@@ -767,6 +829,9 @@ function SelectControl<V extends string>({
       onInteractOutside={() => {
         returnFocusRef.current = false;
       }}
+      onCloseAutoFocus={(event) => {
+        if (returnFocusRef.current && focusChosen()) event.preventDefault();
+      }}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         if (search !== undefined) searchRef.current?.focus({ preventScroll: true });
@@ -780,6 +845,7 @@ function SelectControl<V extends string>({
     >
       {searchField}
       {rows}
+      {statusArea}
     </Popover>
   );
 

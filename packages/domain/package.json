@@ -18,6 +18,7 @@
     "./artifact-link": "./src/artifact-link.ts",
     "./avatars": "./src/avatars.ts",
     "./comment-anchors": "./src/comments/comment-anchors.ts",
+    "./comment-mention-text": "./src/comments/comment-mention-text.ts",
     "./comment-tabs": "./src/comments/comment-tabs.ts",
     "./interior-anchors": "./src/comments/interior-anchors.ts",
     "./comment-permissions": "./src/access/comment-permissions.ts",

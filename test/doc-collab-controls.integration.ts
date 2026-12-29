@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chromium, type BrowserContext, type Locator, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core";
 
 import { seedTrustedAccount, signInTrustedAccount } from "./helpers/trusted-accounts.ts";
 import {
   type BrowserDocument,
   type BrowserElement,
   type BrowserWindow,
+  type Harness,
   draftState,
   heading,
   nodeIdOf,
@@ -806,6 +807,472 @@ test(
         } finally {
           await context.close();
         }
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+const openSelectionRaceDocument = async (input: {
+  browser: Browser;
+  uiUrl: string;
+  cookie: string;
+  database: Harness["database"];
+  ownerId: string;
+  offset: number;
+  title: string;
+}) => {
+  const labels = ["Cero", "Uno", "Dos", "Tres"];
+  const ids = labels.map((_, index) => nodeIdOf(input.offset + index));
+  const state = okState(
+    rawState([
+      paragraph(ids[0]!, labels[0]!),
+      heading(ids[1]!, labels[1]!, 2),
+      paragraph(ids[2]!, labels[2]!),
+      paragraph(ids[3]!, labels[3]!),
+    ]),
+  );
+  const artifactId = await seedArtifact(input.database.pool, {
+    ownerId: input.ownerId,
+    editorId: input.ownerId,
+    state,
+    title: input.title,
+  });
+  const opened = await openEditor({
+    browser: input.browser,
+    origin: input.uiUrl,
+    artifactId,
+    cookie: input.cookie,
+    viewport: { width: 390, height: 844 },
+    touch: true,
+  });
+  return { ...opened, ids };
+};
+
+const tapSelectionRaceBlock = async (page: Page, nodeId: string): Promise<void> => {
+  const box = await page.locator(`.doc-editor-content [data-node-id="${nodeId}"]`).boundingBox();
+  assert.ok(box, `block ${nodeId} has a box`);
+  await page.touchscreen.tap(Math.round(box.x + Math.min(12, box.width / 2)), Math.round(box.y + box.height / 2));
+};
+
+const waitSelectionRaceActive = async (page: Page, nodeId: string): Promise<void> => {
+  await page.waitForFunction(
+    (id) => {
+      const handle = document.querySelector(".doc-gutter-handle");
+      const anchor = window.getSelection()?.anchorNode ?? null;
+      const anchorEl = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+      return (
+        handle?.getAttribute("aria-label") === "Block actions: Heading 2" &&
+        anchorEl?.closest("[data-node-id]")?.getAttribute("data-node-id") === id
+      );
+    },
+    nodeId,
+    { timeout: 5_000 },
+  );
+};
+
+const makeStaleDomSelection = async (page: Page, nodeId: string): Promise<void> => {
+  await page.evaluate((targetId) => {
+    const editor = document.querySelector(".doc-editor-content");
+    const target = document.querySelector(`.doc-editor-content [data-node-id="${targetId}"]`);
+    if (editor === null || target === null) throw new Error("editor or target block missing");
+    const active = document.activeElement as unknown as { blur?: () => void } | null;
+    if (active !== null && active !== document.body) active.blur?.();
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const focused = document.activeElement as unknown as { blur?: () => void } | null;
+    if (focused !== null && focused !== document.body) focused.blur?.();
+  }, nodeId);
+  const stale = await page.evaluate((targetId) => {
+    const handle = document.querySelector(".doc-gutter-handle");
+    const anchor = window.getSelection()?.anchorNode ?? null;
+    const anchorEl = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+    return {
+      gutterLabel: handle?.getAttribute("aria-label") ?? null,
+      domBlockId: anchorEl?.closest("[data-node-id]")?.getAttribute("data-node-id") ?? null,
+      targetId,
+    };
+  }, nodeId);
+  assert.equal(stale.gutterLabel, "Block actions: Heading 2", "the previously active heading is still the target");
+  assert.equal(stale.domBlockId, stale.targetId, "the DOM selection is already in the tapped block");
+};
+
+const readBlockOrder = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll(".doc-editor-content > *")).map(
+      (node) => `${node.getAttribute("data-node-id") ?? node.tagName}:${node.tagName}`,
+    ),
+  );
+
+test(
+  "C1b plus targets the block with the current selection before the editor state catches up",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Plus Selection Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const { context, page, ids } = await openSelectionRaceDocument({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        database,
+        ownerId: ownerAccount.userId,
+        offset: 950,
+        title: "C1b plus selection race",
+      });
+      try {
+        await page.getByRole("button", { name: "Insert block below" }).waitFor({ state: "visible", timeout: 5_000 });
+        await tapSelectionRaceBlock(page, ids[1]!);
+        await waitSelectionRaceActive(page, ids[1]!);
+        await makeStaleDomSelection(page, ids[2]!);
+        await page.getByRole("button", { name: "Insert block below" }).tap();
+        const menu = page.getByRole("menu", { name: "Insert block below" });
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        await menu.getByRole("menuitem", { name: "Quote" }).tap();
+        await page.waitForFunction(() => document.querySelector(".doc-editor-content blockquote") !== null, null, {
+          timeout: 5_000,
+        });
+        const order = await readBlockOrder(page);
+        const dosIndex = order.findIndex((entry) => entry.startsWith(`${ids[2]}:`));
+        assert.ok(dosIndex >= 0, "source block remains");
+        assert.equal(
+          order[dosIndex + 1]?.endsWith(":BLOCKQUOTE"),
+          true,
+          `+ inserts after the block with the current selection (${JSON.stringify(order)})`,
+        );
+        assert.ok(
+          order.some((entry) => entry.startsWith(`${ids[1]}:H2`)),
+          "the previously active heading stays",
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1b block actions delete targets the block with the current selection before the editor state catches up",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Delete Selection Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const { context, page, ids } = await openSelectionRaceDocument({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        database,
+        ownerId: ownerAccount.userId,
+        offset: 960,
+        title: "C1b delete selection race",
+      });
+      try {
+        await page.getByRole("button", { name: "Insert block below" }).waitFor({ state: "visible", timeout: 5_000 });
+        await tapSelectionRaceBlock(page, ids[1]!);
+        await waitSelectionRaceActive(page, ids[1]!);
+        await makeStaleDomSelection(page, ids[2]!);
+        await page.getByRole("button", { name: /^Block actions:/ }).tap();
+        const blockMenu = page.getByRole("menu", { name: "Block actions" });
+        await blockMenu.waitFor({ state: "visible", timeout: 5_000 });
+        const deleteItem = blockMenu.getByRole("menuitem", { name: "Delete block" });
+        await deleteItem.scrollIntoViewIfNeeded();
+        const deleteBox = await deleteItem.boundingBox();
+        assert.ok(deleteBox, "Delete block item has a touch box");
+        await page.touchscreen.tap(
+          Math.round(deleteBox.x + deleteBox.width / 2),
+          Math.round(deleteBox.y + deleteBox.height / 2),
+        );
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content > *").length === 3, null, {
+          timeout: 5_000,
+        });
+        const order = await readBlockOrder(page);
+        assert.deepEqual(
+          order,
+          [`${ids[0]}:P`, `${ids[1]}:H2`, `${ids[3]}:P`],
+          `Delete block removes the tapped block and keeps the previously active one (${JSON.stringify(order)})`,
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1b mouse hover keeps the plus insert on the hovered block while the cursor stays elsewhere",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Plus Hover Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const labels = ["Alfa", "Beta", "Gamma"];
+      const ids = labels.map((_, index) => nodeIdOf(970 + index));
+      const state = okState(
+        rawState([paragraph(ids[0]!, labels[0]!), heading(ids[1]!, labels[1]!, 2), paragraph(ids[2]!, labels[2]!)]),
+      );
+      const artifactId = await seedArtifact(database.pool, {
+        ownerId: ownerAccount.userId,
+        editorId: ownerAccount.userId,
+        state,
+        title: "C1b plus hover check",
+      });
+      const { context, page } = await openEditor({
+        browser,
+        origin: uiUrl,
+        artifactId,
+        cookie: ownerCookie,
+        viewport: { width: 1024, height: 768 },
+      });
+      try {
+        await page.locator(`.doc-editor-content [data-node-id="${ids[1]}"]`).click();
+        await page.waitForFunction(
+          (id) => {
+            const handle = document.querySelector(".doc-gutter-handle");
+            const anchor = window.getSelection()?.anchorNode ?? null;
+            const anchorEl = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+            return (
+              handle?.getAttribute("aria-label") === "Block actions: Heading 2" &&
+              anchorEl?.closest("[data-node-id]")?.getAttribute("data-node-id") === id
+            );
+          },
+          ids[1],
+          { timeout: 5_000 },
+        );
+        const hoveredBox = await page.locator(`.doc-editor-content [data-node-id="${ids[0]}"]`).boundingBox();
+        assert.ok(hoveredBox, "hovered block has a box");
+        await page.mouse.move(
+          Math.round(hoveredBox.x + hoveredBox.width / 2),
+          Math.round(hoveredBox.y + hoveredBox.height / 2),
+        );
+        await page.waitForFunction(
+          (id) => {
+            const handle = document.querySelector(".doc-gutter-handle");
+            const anchor = window.getSelection()?.anchorNode ?? null;
+            const anchorEl = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+            return (
+              handle?.getAttribute("aria-label") === "Block actions: Text" &&
+              anchorEl?.closest("[data-node-id]")?.getAttribute("data-node-id") === id
+            );
+          },
+          ids[1],
+          { timeout: 5_000 },
+        );
+        const plusButton = page.getByRole("button", { name: "Insert block below" });
+        const plusBox = await plusButton.boundingBox();
+        assert.ok(plusBox, "plus button has a box");
+        await page.mouse.click(Math.round(plusBox.x + plusBox.width / 2), Math.round(plusBox.y + plusBox.height / 2));
+        const menu = page.getByRole("menu", { name: "Insert block below" });
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        await menu.getByRole("menuitem", { name: "Quote" }).click();
+        await page.waitForFunction(() => document.querySelector(".doc-editor-content blockquote") !== null, null, {
+          timeout: 5_000,
+        });
+        const order = await readBlockOrder(page);
+        const hoveredIndex = order.findIndex((entry) => entry.startsWith(`${ids[0]}:`));
+        assert.ok(hoveredIndex >= 0, "hovered block remains");
+        assert.equal(
+          order[hoveredIndex + 1]?.endsWith(":BLOCKQUOTE"),
+          true,
+          `mouse hover still inserts after the hovered block while the cursor is in Beta (${JSON.stringify(order)})`,
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+const openNodeSelectionDocument = async (input: {
+  browser: Browser;
+  uiUrl: string;
+  cookie: string;
+  database: Harness["database"];
+  ownerId: string;
+  offset: number;
+  title: string;
+}) => {
+  const ids = [0, 1, 2, 3, 4].map((index) => nodeIdOf(input.offset + index));
+  const state = okState(
+    rawState([
+      paragraph(ids[0]!, "Antes"),
+      heading(ids[1]!, "Titulo", 2),
+      { type: "horizontalRule", attrs: { nodeId: ids[2]! } },
+      {
+        type: "image",
+        attrs: {
+          nodeId: ids[3]!,
+          kind: "asset",
+          sha256: "f".repeat(64),
+          alt: "Imagen",
+          caption: null,
+          width: null,
+          alignment: "center",
+        },
+      },
+      paragraph(ids[4]!, "Despues"),
+    ]),
+  );
+  const artifactId = await seedArtifact(input.database.pool, {
+    ownerId: input.ownerId,
+    editorId: input.ownerId,
+    state,
+    title: input.title,
+  });
+  const opened = await openEditor({
+    browser: input.browser,
+    origin: input.uiUrl,
+    artifactId,
+    cookie: input.cookie,
+    viewport: { width: 390, height: 844 },
+    touch: true,
+  });
+  return { ...opened, ids };
+};
+
+const tapNodeSelectionDivider = async (page: Page, nodeId: string): Promise<void> => {
+  const divider = page.locator(`.doc-editor-content [data-node-id="${nodeId}"]`);
+  const box = await divider.boundingBox();
+  assert.ok(box, "divider has a box");
+  await page.touchscreen.tap(Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2));
+  await page.waitForFunction(
+    () => document.querySelector(".doc-gutter-handle")?.getAttribute("aria-label") === "Block actions: Divider",
+    null,
+    { timeout: 5_000 },
+  );
+  assert.equal(
+    await page.locator(".doc-gutter-handle").getAttribute("aria-label"),
+    "Block actions: Divider",
+    "the gutter label names the selected divider",
+  );
+};
+
+const readNodeIds = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll(".doc-editor-content > *")).map(
+      (node) => node.getAttribute("data-node-id") ?? node.tagName,
+    ),
+  );
+
+test(
+  "C1b node-selected divider deletes only the divider from the block actions menu on touch",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Divider Delete Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const { context, page, ids } = await openNodeSelectionDocument({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        database,
+        ownerId: ownerAccount.userId,
+        offset: 980,
+        title: "C1b divider delete touch",
+      });
+      try {
+        await page.getByRole("button", { name: "Insert block below" }).waitFor({ state: "visible", timeout: 5_000 });
+        await tapNodeSelectionDivider(page, ids[2]!);
+        await page.getByRole("button", { name: "Block actions: Divider" }).tap();
+        const menu = page.getByRole("menu", { name: "Block actions" });
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        const deleteItem = menu.getByRole("menuitem", { name: "Delete block" });
+        await deleteItem.scrollIntoViewIfNeeded();
+        const deleteBox = await deleteItem.boundingBox();
+        assert.ok(deleteBox, "Delete block item has a touch box");
+        await page.touchscreen.tap(
+          Math.round(deleteBox.x + deleteBox.width / 2),
+          Math.round(deleteBox.y + deleteBox.height / 2),
+        );
+        await page.waitForFunction(() => document.querySelectorAll(".doc-editor-content > *").length === 4, null, {
+          timeout: 5_000,
+        });
+        const order = await readNodeIds(page);
+        assert.deepEqual(
+          order,
+          [ids[0], ids[1], ids[3], ids[4]],
+          `only the selected divider is deleted (${JSON.stringify(order)})`,
+        );
+      } finally {
+        await context.close();
+      }
+    } finally {
+      await browser.close();
+      await harness.stop();
+    }
+  },
+);
+
+test(
+  "C1b node-selected divider inserts the quote after the divider on touch",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const harness = await startHarness();
+    const browser = await chromium.launch();
+    try {
+      const { uiUrl, database } = harness;
+      const ownerAccount = await seedTrustedAccount(database, { name: "C1b Divider Plus Owner" });
+      const ownerCookie = await signInTrustedAccount(harness.apiUrl, uiUrl, ownerAccount);
+      const { context, page, ids } = await openNodeSelectionDocument({
+        browser,
+        uiUrl,
+        cookie: ownerCookie,
+        database,
+        ownerId: ownerAccount.userId,
+        offset: 990,
+        title: "C1b divider plus touch",
+      });
+      try {
+        await page.getByRole("button", { name: "Insert block below" }).waitFor({ state: "visible", timeout: 5_000 });
+        await tapNodeSelectionDivider(page, ids[2]!);
+        await page.getByRole("button", { name: "Insert block below" }).tap();
+        const menu = page.getByRole("menu", { name: "Insert block below" });
+        await menu.waitFor({ state: "visible", timeout: 5_000 });
+        await menu.getByRole("menuitem", { name: "Quote" }).tap();
+        await page.waitForFunction(() => document.querySelector(".doc-editor-content blockquote") !== null, null, {
+          timeout: 5_000,
+        });
+        const order = await readBlockOrder(page);
+        const dividerIndex = order.findIndex((entry) => entry.startsWith(`${ids[2]}:`));
+        assert.ok(dividerIndex >= 0, "selected divider remains");
+        assert.equal(
+          order[dividerIndex + 1]?.endsWith(":BLOCKQUOTE"),
+          true,
+          `the quote goes right after the selected divider (${JSON.stringify(order)})`,
+        );
+        assert.deepEqual(
+          order.map((entry) => entry.split(":")[0]),
+          [ids[0], ids[1], ids[2], order[dividerIndex + 1]!.split(":")[0], ids[3], ids[4]],
+          `the rest of the blocks keep their order (${JSON.stringify(order)})`,
+        );
+      } finally {
+        await context.close();
       }
     } finally {
       await browser.close();

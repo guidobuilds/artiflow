@@ -1059,7 +1059,7 @@ const operationOf = (method: string, path: string): OperationSpec | null => {
         operationId: "listCommentParticipants",
         summary: "List comment participants",
         description:
-          "Returns the active accounts that own, authored, were mentioned in, were assigned to or read the comment threads of this artifact.",
+          "Returns the active accounts that can be mentioned or assigned: the owner and everyone invited to this artifact, sorted by name. A person who opens it through a public link is not listed.",
         tags: ["Comments"],
         responses: {
           "200": jsonResponse("The comment participants.", "CommentParticipants"),

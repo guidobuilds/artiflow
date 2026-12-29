@@ -223,13 +223,11 @@ test("comments offer commenting from the selection bar, mark commented text and 
   const comments = read("../apps/dashboard/src/doc/doc-comments.tsx");
   const marks = read("../apps/dashboard/src/doc/doc-comment-marks.ts");
   assert.match(page, /label="Comment"[\s\S]*commentsRef\.current\?\.startDraft\(\)/);
-  assert.match(comments, /editor\.registerPlugin\(createDocCommentMarksPlugin/);
-  assert.match(comments, /writeCommentsVisible\(storage, true\)/);
-  assert.match(comments, /thread\.unread === true && currentUserId !== thread\.author\.id \? " · unread" : ""/);
+  assert.match(comments, /editor\.registerPlugin\(\s*createDocCommentMarksPlugin\(/);
+  assert.match(comments, /writeCommentsVisible\(storage, next\)/);
+  assert.match(comments, /unread: docThreadUnread\(thread, viewerId\)/);
   assert.match(marks, /doc-comment-mark/);
   assert.match(marks, /Decoration\.inline/);
-  assert.match(comments, /event\.key !== "Escape"/);
-  assert.match(comments, /setVisible\(false\);\n      writeCommentsVisible\(storage, false\)/);
 });
 
 test("presence carries remote cursors and selections and renders them in the document", async () => {
@@ -315,22 +313,15 @@ test("Escape closes the floating outline, find box and history, returning focus 
   assert.match(find, /aria-label="Close find"/);
 });
 
-test("mentions open a people search and slash works mid-sentence", () => {
+test("the document opens one people and dates menu from @, Insert and slash, and slash works mid-sentence", () => {
   const page = docEditorSource();
-  const mention = read("../apps/dashboard/src/doc/doc-mention-menu.tsx");
-  assert.match(page, /listCommentParticipants\(artifactId\)/);
-  assert.match(page, /aria-label="Mention people"|DocMentionMenu/);
-  assert.match(page, /callbacksRef\.current\.openMention/);
-  assert.match(page, /event\.key === "@"/);
+  const insertions = read("../apps/dashboard/src/doc/use-doc-insertions.ts");
+  const rich = read("../apps/dashboard/src/doc/doc-rich.tsx");
+  assert.match(insertions, /openDocPeopleMenu\(current\.view, kind === "date" \? "date" : "list"\)/);
+  assert.doesNotMatch(rich, /Insert mention|Insert date|Mention user reference/);
   assert.match(page, /event\.key === "\/"/);
-  assert.equal(
-    page.includes('if (textBefore.trim() !== "" || $from.parent.type.name === "codeBlock") return false;'),
-    false,
-  );
+  assert.doesNotMatch(page, /event\.key === "@"/);
   assert.match(page, /!\/\\s\$\/\.test\(textBefore\)/);
-  assert.match(mention, /aria-label="Mention people"/);
-  assert.match(mention, /No people match/);
-  assert.match(page, /insertMentionPerson/);
 });
 
 test("suggesting mode proposes text and paragraph edits instead of changing the document", async () => {

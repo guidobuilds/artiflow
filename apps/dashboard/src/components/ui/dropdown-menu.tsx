@@ -17,7 +17,7 @@ import {
 } from "react";
 
 import { DISMISS_LEVEL } from "@/components/ui/dismiss-stack.ts";
-import { useDismissLayer } from "@/components/ui/use-dismiss-layer.ts";
+import { useDismissLayer, useFloatingDismissLevel } from "@/components/ui/use-dismiss-layer.ts";
 import { Icon, type IconName } from "@/components/ui/icon.tsx";
 import { floatingSurfaceClass } from "@/components/ui/popover.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -102,7 +102,7 @@ export function DropdownMenu({
     }
     setOpen(false);
   }, [setOpen, submenuOpen]);
-  useDismissLayer(open, closeTop, DISMISS_LEVEL.popover);
+  useDismissLayer(open, closeTop, useFloatingDismissLevel(DISMISS_LEVEL.popover));
   const trackedTrigger = isValidElement(trigger)
     ? cloneElement(
         trigger as ReactElement<{

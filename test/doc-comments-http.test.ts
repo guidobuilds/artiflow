@@ -236,6 +236,7 @@ function fakeDatabase(world: World) {
     for (const [key, value] of Object.entries(values)) {
       if (key === "updatedAt") row.updatedAt = new Date(world.clock);
       else if (key === "editedAt") row.editedAt = new Date(world.clock);
+      else if (key === "resolvedAt") row.resolvedAt = value === null ? null : new Date(world.clock);
       else (row as Record<string, unknown>)[key] = value;
     }
     return 1;
@@ -270,6 +271,8 @@ function fakeDatabase(world: World) {
         if (table === artifacts && joins.has(artifactRevisions))
           return [{ id: randomUUID(), storageKey: "unused", sha256: "unused" }];
         if (table === artifactRevisions) return [{ id: randomUUID() }];
+        if (table === artifactShares)
+          return [...world.shares].map(([userId, role]) => ({ userId, sharedWithUserId: userId, role }));
         if (table === documentTabs)
           return world.drafts.map((draft) => ({
             artifactId,
@@ -584,7 +587,7 @@ test("doc text thread resolves repeated text, mentions, replies, reactions, edit
   const participants = await call(world, readerId, "GET", "/participants");
   assert.equal(participants.status, 200);
   const participantIds = ((await participants.json()) as { users: Array<{ id: string }> }).users.map((u) => u.id);
-  assert.deepEqual(participantIds, [anaId, ownerId]);
+  assert.deepEqual(participantIds, [anaId, ownerId, readerId]);
 
   const assigned = await call(world, ownerId, "POST", `/${threadId}/assign`, { assigneeId: anaId });
   assert.equal(assigned.status, 200);
@@ -756,6 +759,42 @@ test("doc image region anchors normalize, list and refuse invalid geometry", asy
   assert.equal(bad.status, 400);
 });
 
+test("a thread stays read for the person who reacts or assigns, and for people who read it earlier", async () => {
+  const world = worldOf();
+  const made = await call(world, ownerId, "POST", "", { anchor: textAnchor(4, 11, "palabra"), body: "Hola" });
+  const threadId = ((await made.json()) as { id: string }).id;
+  const readFor = async (userId: string): Promise<boolean | undefined> => {
+    const list = (await (await call(world, userId, "GET", "?tab=main")).json()) as {
+      comments: Array<{ read: boolean }>;
+    };
+    return list.comments[0]?.read;
+  };
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal(await readFor(anaId), true);
+
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal(await readFor(anaId), true, "someone else reading the thread is not new activity");
+
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/reactions`, { emoji: "👍" })).status, 200);
+  assert.equal(await readFor(anaId), true, "a person's own reaction is not new to them");
+  assert.equal(await readFor(ownerId), false, "the reaction is new to the others");
+
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/assign`, { assigneeId: anaId })).status, 200);
+  assert.equal(await readFor(ownerId), false, "acting on an unread thread does not mark it read");
+  assert.equal(await readFor(anaId), false, "the assignment is new to the others");
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal((await call(world, anaId, "POST", `/${threadId}/assign`, { assigneeId: null })).status, 200);
+  assert.equal(await readFor(anaId), true, "a person's own assignment is not new to them");
+
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/read`)).status, 200);
+  assert.equal((await call(world, ownerId, "POST", `/${threadId}/resolve`)).status, 200);
+  assert.equal(await readFor(ownerId), true, "a person's own resolve is not new to them");
+
+  const attached = await call(world, ownerId, "POST", `/${threadId}/relink`, { anchor: textAnchor(19, 26, "palabra") });
+  assert.equal(attached.status, 200, await attached.clone().text());
+  assert.equal(await readFor(ownerId), true, "attaching a thread again is not new to the person who did it");
+});
+
 test("doc read permissions cannot be widened by mention or assignment", async () => {
   const world = worldOf();
   const beforeShares = new Map(world.shares);
@@ -807,4 +846,49 @@ test("doc deleting a thread removes its draft anchor atomically", async () => {
   assert.equal(deleted.status, 200);
   assert.equal(world.comments.length, 0);
   assert.equal(world.drafts[0]!.anchors.length, 0);
+});
+
+test("the people list holds the owner and everyone invited, whether or not they took part in a thread", async () => {
+  const world = worldOf();
+  const people = async (viewer: string) => {
+    const response = await call(world, viewer, "GET", "/participants");
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { users: Array<Record<string, unknown>> }).users;
+  };
+
+  assert.deepEqual(
+    (await people(ownerId)).map((person) => person.name),
+    ["Ana", "Owner", "Reader"],
+  );
+  for (const person of await people(readerId)) assert.deepEqual(Object.keys(person).sort(), ["id", "image", "name"]);
+
+  world.shares.set(luisId, "editor");
+  assert.deepEqual(
+    (await people(anaId)).map((person) => person.name),
+    ["Ana", "Luis", "Owner", "Reader"],
+  );
+});
+
+test("the people list leaves out accounts without access, suspended accounts and banned accounts", async () => {
+  const world = worldOf();
+  const created = await call(world, anaId, "POST", "", {
+    body: "Ana was here",
+    anchor: { kind: "doc", tabId: "main", nodeId: nodes.price, targetKind: "cell", quotedText: "$15.000" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(await created.clone().json()));
+  world.shares.delete(anaId);
+  world.shares.set(luisId, "commenter");
+  const luis = world.users.get(luisId);
+  const reader = world.users.get(readerId);
+  assert.ok(luis !== undefined && reader !== undefined);
+  luis.status = "suspended";
+  reader.banned = true;
+  const response = await call(world, ownerId, "GET", "/participants");
+  const names = ((await response.json()) as { users: Array<{ name: string }> }).users.map((person) => person.name);
+  assert.deepEqual(names, ["Owner"]);
+});
+
+test("someone without an invitation cannot read the people list", async () => {
+  const response = await call(worldOf(), luisId, "GET", "/participants");
+  assert.equal(response.status, 404);
 });
