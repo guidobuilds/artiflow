@@ -68,6 +68,17 @@ test("a real deletion is still a deletion when an identical copy stays where it 
   assert.equal(elementFateOf(base, page(title, first, pay), "0/1/1"), "kept");
 });
 
+test("a single deletion that leaves two containers alike is still a deletion", () => {
+  const card = (...children: ArtboardNode[]) => el("div", "", children);
+  assert.equal(
+    elementFateOf(page(card(first, second), card(second)), page(card(second), card(second)), "0/1/0/0"),
+    "removed",
+  );
+  const base = page(card(card(first), second), card(second));
+  assert.equal(elementFateOf(base, page(card(second), card(second)), "0/1/0/0/0"), "removed");
+  assert.equal(elementFateOf(page(card(first, first)), page(card(first)), "0/1/0/0"), "unsure");
+});
+
 test("scripts and styles added around the content never look like content", () => {
   const now = page(el("style", "x"), title, first, el("script", "y"));
   assert.equal(elementFateOf(page(title, first), now, "0/1/1"), "kept");

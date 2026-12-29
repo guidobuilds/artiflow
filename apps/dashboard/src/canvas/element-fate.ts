@@ -118,10 +118,36 @@ const mayHaveMoved = (from: ArtboardNode, to: ArtboardNode, element: ArtboardNod
   return false;
 };
 
+const onlyDeleted = (base: ArtboardNode, now: ArtboardNode, path: readonly number[]): boolean => {
+  let from = base;
+  let to = now;
+  for (const index of path) {
+    const before = shownOf(from);
+    const after = shownOf(to);
+    const at = before.findIndex((entry) => entry.index === index);
+    const target = before[at];
+    if (target === undefined) return false;
+    const others = before.filter((entry) => entry !== target);
+    if (after.length === others.length)
+      return (
+        copiesOf(before, target.node.mark) === 1 &&
+        others.every((entry, place) => entry.node.mark === after[place]?.node.mark)
+      );
+    const next = after[at];
+    const rest = after.filter((entry) => entry !== next);
+    if (next === undefined || next.node.tag !== target.node.tag || rest.length !== others.length) return false;
+    if (others.some((entry, place) => entry.node.mark !== rest[place]?.node.mark)) return false;
+    from = target.node;
+    to = next.node;
+  }
+  return false;
+};
+
 export const elementFateOf = (base: ArtboardNode, now: ArtboardNode, nodeId: string): ElementFate => {
   const path = interiorPathOf(nodeId);
   const element = path === null ? null : nodeAt(base, path);
   if (path === null || element === null) return "unsure";
+  if (onlyDeleted(base, now, path)) return "removed";
   let from = base;
   let to = now;
   for (const index of path) {
