@@ -148,6 +148,113 @@ test("a reduced visible height keeps the panel above the on-screen keyboard", ()
   });
 });
 
+test("an obstacle that is absent or clear leaves today's placement untouched", () => {
+  const line = rect(120, 300, 400, 324);
+  const base = placeDocLinkPanel({ visible, first: line, last: line, panel });
+  const noObstacle = placeDocLinkPanel({ visible, first: line, last: line, panel, obstacle: null });
+  assert.deepEqual(noObstacle, base);
+  const clear = placeDocLinkPanel({
+    visible,
+    first: line,
+    last: line,
+    panel,
+    obstacle: rect(120, 600, 500, 640),
+  });
+  assert.deepEqual(clear, base);
+});
+
+test("an obstacle touching the chosen placement moves the panel into the space above it", () => {
+  const line = rect(120, 300, 400, 324);
+  const obstacle = rect(100, 456, 520, 496);
+  const placed = placeDocLinkPanel({
+    visible,
+    first: line,
+    last: line,
+    panel,
+    obstacle,
+  });
+  assert.deepEqual(placed, {
+    side: "above",
+    left: 120,
+    top: 300 - DOC_LINK_PANEL_GAP - panel.height,
+  });
+  assert.ok(placed.top + panel.height <= obstacle.top - DOC_LINK_PANEL_GAP + 0.01);
+});
+
+test("an obstacle touching a preferred side keeps the sticky rule within the space above it", () => {
+  const first = rect(120, 300, 500, 324);
+  const last = rect(80, 420, 520, 444);
+  const obstacle = rect(100, 560, 520, 600);
+  const placed = placeDocLinkPanel({
+    visible,
+    first,
+    last,
+    panel,
+    previousSide: "above",
+    obstacle,
+  });
+  assert.deepEqual(placed, {
+    side: "above",
+    left: 120,
+    top: 300 - DOC_LINK_PANEL_GAP - panel.height,
+  });
+  const pinned = placeDocLinkPanel({
+    visible,
+    first,
+    last,
+    panel,
+    previousSide: "pinned",
+    obstacle,
+  });
+  assert.deepEqual(pinned, {
+    side: "above",
+    left: 120,
+    top: 300 - DOC_LINK_PANEL_GAP - panel.height,
+  });
+});
+
+test("an obstacle with no room above moves the panel below it", () => {
+  const line = rect(120, 200, 400, 224);
+  const obstacle = rect(100, 230, 520, 300);
+  const placed = placeDocLinkPanel({
+    visible,
+    first: line,
+    last: line,
+    panel,
+    obstacle,
+  });
+  assert.equal(placed.side, "below");
+  assert.equal(placed.left, 120);
+  assert.ok(placed.top >= obstacle.bottom + DOC_LINK_PANEL_GAP - 0.01);
+  assert.ok(placed.top + panel.height <= visible.bottom - DOC_LINK_PANEL_INSET + 0.01);
+});
+
+test("an obstacle that leaves room in neither space uses the least overlapping position", () => {
+  const short = rect(0, 100, 800, 340);
+  const line = rect(120, 200, 400, 224);
+  const tallPanel = { width: 360, height: 160 };
+  const obstacle = rect(100, 205, 520, 265);
+  const base = placeDocLinkPanel({ visible: short, first: line, last: line, panel: tallPanel });
+  const placed = placeDocLinkPanel({
+    visible: short,
+    first: line,
+    last: line,
+    panel: tallPanel,
+    obstacle,
+  });
+  const overlap = (candidate: { left: number; top: number }): number => {
+    const left = Math.max(candidate.left, obstacle.left);
+    const right = Math.min(candidate.left + tallPanel.width, obstacle.right);
+    const top = Math.max(candidate.top, obstacle.top);
+    const bottom = Math.min(candidate.top + tallPanel.height, obstacle.bottom);
+    return Math.max(0, right - left) * Math.max(0, bottom - top);
+  };
+  assert.ok(
+    overlap(placed) < overlap(base),
+    `expected ${JSON.stringify(placed)} to overlap less than ${JSON.stringify(base)}`,
+  );
+});
+
 test("text scrolled out of view clamps the panel to the nearest edge", () => {
   const scrolledAbove = rect(100, -50, 500, -26);
   const fromAbove = placeDocLinkPanel({ visible, first: scrolledAbove, last: scrolledAbove, panel });

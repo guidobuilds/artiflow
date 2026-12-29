@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright-core";
 
 import type { DocState } from "@artiflow/domain/doc";
 
@@ -1915,6 +1915,757 @@ test(
         await page.keyboard.type("@");
         await page.waitForSelector('[data-people-menu="list"]', { timeout: 5000 });
         assert.equal(await page.locator(".doc-mention").count(), 1);
+      },
+    );
+  },
+);
+
+const hitTestControl = async (page: Page, locator: Locator, label: string): Promise<void> => {
+  const box = await locator.boundingBox();
+  assert.ok(box !== null && box.width > 0 && box.height > 0, `${label} has a visible box`);
+  const hit = await locator.evaluate(
+    (element, point) => {
+      const top = document.elementFromPoint(point.x, point.y);
+      return top === element || (top !== null && element.contains(top));
+    },
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+  );
+  assert.equal(hit, true, `${label} is the topmost element at its centre`);
+};
+
+const notificationClearance = async (
+  page: Page,
+): Promise<{
+  panel: Awaited<ReturnType<typeof boxOf>>;
+  notification: Awaited<ReturnType<typeof boxOf>>;
+  gap: number;
+}> => {
+  const panel = await boxOf(page, '[role="dialog"][aria-label="Link editor"]');
+  const notification = await boxOf(page, '[data-toast-tone="error"]');
+  assert.ok(panel.width > 0 && panel.height > 0, "the link panel is visible");
+  assert.ok(notification.width > 0 && notification.height > 0, "the notification is visible");
+  const overlapX = Math.min(panel.right, notification.right) - Math.max(panel.left, notification.left);
+  const overlapY = Math.min(panel.bottom, notification.bottom) - Math.max(panel.top, notification.top);
+  const gapX = Math.max(notification.left - panel.right, panel.left - notification.right);
+  const gapY = Math.max(notification.top - panel.bottom, panel.top - notification.bottom);
+  const overlapping = overlapX > 0 && overlapY > 0;
+  assert.equal(
+    overlapping,
+    false,
+    `panel ${JSON.stringify(panel)} overlaps notification ${JSON.stringify(notification)}`,
+  );
+  const gap = Math.max(gapX, gapY);
+  assert.ok(gap >= 7.5, `panel/notification gap is ${gap}: ${JSON.stringify({ panel, notification })}`);
+  return { panel, notification, gap };
+};
+
+const beginHeldPublishFailure = async (
+  page: Page,
+  options: { succeedAfterFailure?: boolean } = {},
+): Promise<{ release: () => void; button: Locator }> => {
+  let release: (() => void) | null = null;
+  await page.route("**/api/artifacts/*/document/publish", async (route) => {
+    if (release === null) {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "boom" }),
+      });
+      return;
+    }
+    if (options.succeedAfterFailure === true) {
+      const url = new URL(route.request().url());
+      const artifactId = url.pathname.split("/")[3] ?? "";
+      const requestBody = route.request().postDataJSON() as { tabId?: string } | null;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          artifactId,
+          tabId: requestBody?.tabId ?? "main",
+          revisionId: "retry-revision",
+          revisionNumber: 1,
+          seqFrom: 0,
+          seqTo: 0,
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  const button = page.locator('.doc-shell-header button[aria-label="Publish"]').first();
+  if ((await button.count()) > 0) {
+    await button.click();
+  } else {
+    await page
+      .getByRole("button", { name: /^Menu: / })
+      .first()
+      .click();
+    await page.getByRole("menuitem", { name: "Publish", exact: true }).click();
+  }
+  while (release === null) await page.waitForTimeout(20);
+  return { release: () => (release as () => void)(), button };
+};
+
+const publishErrorCard = (page: Page): Locator =>
+  page.locator('[data-toast-tone="error"]', { hasText: "The document could not be published." }).first();
+
+const waitPublishErrorCard = async (page: Page): Promise<Locator> => {
+  const card = publishErrorCard(page);
+  await card.waitFor({ state: "visible", timeout: 5000 });
+  await settleFrames(page);
+  await page.waitForTimeout(350);
+  return card;
+};
+
+const insertWideImage = async (page: Page): Promise<void> => {
+  const dataUrl = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 150;
+    const context = canvas.getContext("2d");
+    if (context === null) throw new Error("missing 2d context");
+    context.fillStyle = "#336699";
+    context.fillRect(0, 0, 480, 150);
+    context.fillStyle = "#ffffff";
+    context.font = "32px sans-serif";
+    context.fillText("480 x 150", 150, 88);
+    return canvas.toDataURL("image/png");
+  });
+  const buffer = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  const empty = page.locator(`.doc-editor-content [data-node-id="${nodeIdOf(2)}"]`);
+  await empty.waitFor({ state: "visible", timeout: 5000 });
+  await empty.click();
+  await page.getByRole("button", { name: "Image", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Insert image" });
+  await dialog.waitFor({ state: "visible", timeout: 5000 });
+  await dialog.getByLabel("Image file").setInputFiles({ name: "wide.png", mimeType: "image/png", buffer });
+  await dialog.getByLabel("Alt text").fill("Wide image");
+  await dialog.getByRole("button", { name: "Insert image", exact: true }).click();
+  await dialog.waitFor({ state: "hidden", timeout: 8000 });
+  await page.waitForFunction(
+    () => document.querySelector("figure.doc-image-node")?.getAttribute("data-image-state") === "authorized",
+    null,
+    { timeout: 8000 },
+  );
+};
+
+const exposedFigurePoint = async (page: Page): Promise<{ x: number; y: number }> => {
+  const point = await page.evaluate(() => {
+    const figure = document.querySelector("figure.doc-image-node");
+    const frame = figure?.querySelector(".doc-image-frame");
+    if (!(figure instanceof Element) || !(frame instanceof Element)) return null;
+    const rect = frame.getBoundingClientRect();
+    for (let yRatio = 0.9; yRatio >= 0.1; yRatio -= 0.1) {
+      for (let xRatio = 0.95; xRatio >= 0.1; xRatio -= 0.05) {
+        const x = rect.left + rect.width * xRatio;
+        const y = rect.top + rect.height * yRatio;
+        const hit = document.elementFromPoint(x, y);
+        if (hit !== null && hit.closest("figure.doc-image-node") === figure) return { x, y };
+      }
+    }
+    return null;
+  });
+  assert.ok(point !== null, "an exposed point on the image is visible");
+  return point;
+};
+
+const touchDrag = async (page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> => {
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: from.x, y: from.y, id: 1 }],
+    });
+    for (let step = 1; step <= 6; step += 1) {
+      const ratio = step / 6;
+      await client.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [
+          {
+            x: from.x + (to.x - from.x) * ratio,
+            y: from.y + (to.y - from.y) * ratio,
+            id: 1,
+          },
+        ],
+      });
+      await page.waitForTimeout(16);
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await client.detach();
+  }
+};
+
+test(
+  "late publish errors stay clear of the open link editor and keep its typed value",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const content: unknown[] = [
+      ...Array.from({ length: 14 }, (_, index) =>
+        paragraphBlock(nodeIdOf(100 + index), `Leading filler paragraph ${index} with enough words to scroll.`),
+      ),
+      paragraphBlock(nodeIdOf(1), "Target phrase here"),
+      ...Array.from({ length: 14 }, (_, index) =>
+        paragraphBlock(nodeIdOf(200 + index), `Trailing filler paragraph ${index} with enough words to scroll.`),
+      ),
+    ];
+    await withEditor(
+      { name: "Link Toast Owner", title: "Link toast", content, viewport: { width: 1280, height: 800 } },
+      async ({ harness, page, artifactId }) => {
+        const held = await beginHeldPublishFailure(page);
+        const scrollerTop = await page.evaluate(
+          () => document.querySelector(".doc-editor-scroller")?.getBoundingClientRect().top ?? 0,
+        );
+        await scrollParagraphIntoView(page, nodeIdOf(1), 620 - scrollerTop);
+        const baseline = await geometryOf(page, nodeIdOf(1));
+        await selectText(page, nodeIdOf(1), "Target");
+        await clickToolbarLink(page);
+        await waitPanelOpen(page);
+        await fillLink(page, "https://typed.example/keep");
+        await page.locator("#doc-link-url").focus();
+        await page.keyboard.press("End");
+        geometryCloseTo(await geometryOf(page, nodeIdOf(1)), baseline, "link editor open");
+        assert.equal(await targetHighlightText(page), "Target");
+        held.release();
+        await waitPublishErrorCard(page);
+        const clearance = await notificationClearance(page);
+        assert.ok(clearance.gap >= 7.5);
+        await hitTestControl(page, page.locator("#doc-link-url"), "URL field");
+        await hitTestControl(page, page.getByRole("button", { name: "Apply link", exact: true }), "Apply link");
+        await hitTestControl(page, page.getByRole("button", { name: "Cancel", exact: true }), "Cancel");
+        const card = publishErrorCard(page);
+        await hitTestControl(page, card.locator('button[aria-label="Dismiss notification"]'), "Dismiss notification");
+        await hitTestControl(page, card.locator("button[data-toast-action]"), "Try again");
+        geometryCloseTo(await geometryOf(page, nodeIdOf(1)), baseline, "publish error");
+        assert.equal(await inputValue(page), "https://typed.example/keep");
+        assert.equal((await activeInfo(page)).id, "doc-link-url");
+        const caret = await page.locator("#doc-link-url").evaluate((element) => {
+          const input = element as HTMLInputElement;
+          return { start: input.selectionStart, end: input.selectionEnd };
+        });
+        assert.equal(caret.start, "https://typed.example/keep".length);
+        assert.equal(caret.end, caret.start);
+        assert.equal(await targetHighlightText(page), "Target");
+
+        await card.locator('button[aria-label="Dismiss notification"]').click();
+        await page.waitForFunction(() => document.querySelectorAll("[data-toast-tone='error']").length === 0, null, {
+          timeout: 3000,
+        });
+        await page.waitForFunction(() => document.activeElement?.id === "doc-link-url", null, { timeout: 3000 });
+        assert.equal(await panelLocator(page).count(), 1, "dismissing the notification keeps the link editor open");
+        assert.equal(await inputValue(page), "https://typed.example/keep");
+        assert.equal(await targetHighlightText(page), "Target");
+        geometryCloseTo(await geometryOf(page, nodeIdOf(1)), baseline, "notification dismissed");
+
+        await fillLink(page, "https://typed.example/keep?more");
+        await clickApply(page);
+        await waitPanelClosed(page);
+        await waitDraftState(harness.database, artifactId, (state) => {
+          const block = findBlockContent(state, nodeIdOf(1)) ?? [];
+          assert.equal(textOfContent(block), "Target phrase here");
+          assert.deepEqual(linkRunsOf(block), [
+            { href: "https://typed.example/keep?more", title: null, text: "Target" },
+          ]);
+        });
+        geometryCloseTo(await geometryOf(page, nodeIdOf(1)), baseline, "link applied");
+      },
+    );
+  },
+);
+
+test(
+  "F8 focuses a publish notification above the link editor and Escape closes them one layer at a time",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    await withEditor(
+      {
+        name: "Link Toast Keyboard Owner",
+        title: "Link toast keyboard",
+        content: [paragraphBlock(nodeIdOf(1), "Keyboard target here")],
+        viewport: { width: 1280, height: 800 },
+      },
+      async ({ page }) => {
+        const held = await beginHeldPublishFailure(page);
+        await selectText(page, nodeIdOf(1), "Keyboard");
+        await clickToolbarLink(page);
+        await waitPanelOpen(page);
+        await fillLink(page, "https://keyboard.example/keep");
+        held.release();
+        await waitPublishErrorCard(page);
+        await page.keyboard.press("F8");
+        await page.waitForFunction(() => document.activeElement?.closest("[data-toast-id]") !== null, null, {
+          timeout: 3000,
+        });
+        assert.equal(await panelLocator(page).count(), 1);
+        assert.equal(await inputValue(page), "https://keyboard.example/keep");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.querySelectorAll("[data-toast-tone='error']").length === 0, null, {
+          timeout: 3000,
+        });
+        await page.waitForFunction(() => document.activeElement?.id === "doc-link-url", null, { timeout: 3000 });
+        assert.equal(await panelLocator(page).count(), 1, "the first Escape closes only the notification");
+        assert.equal(await inputValue(page), "https://keyboard.example/keep");
+        assert.equal(await targetHighlightText(page), "Keyboard");
+        await page.keyboard.press("Escape");
+        await waitPanelClosed(page);
+        assert.equal((await selectionInfo(page)).text, "Keyboard");
+        assert.equal((await activeInfo(page)).isEditor, true);
+      },
+    );
+  },
+);
+
+test(
+  "touch link editor avoids a keyboard-shrunk publish notification and survives a successful retry",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const content: unknown[] = [
+      paragraphBlock(nodeIdOf(1), "Touch target here"),
+      ...Array.from({ length: 18 }, (_, index) =>
+        paragraphBlock(nodeIdOf(200 + index), `Touch filler paragraph ${index} with words.`),
+      ),
+    ];
+    await withEditor(
+      {
+        name: "Link Toast Touch Owner",
+        title: "Link toast touch",
+        content,
+        viewport: { width: 390, height: 844 },
+        touch: true,
+      },
+      async ({ page }) => {
+        const held = await beginHeldPublishFailure(page, { succeedAfterFailure: true });
+        await page.evaluate(() => {
+          const fakeViewport = {
+            offsetLeft: 0,
+            offsetTop: 0,
+            width: 390,
+            height: 470,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          };
+          Object.defineProperty(window, "visualViewport", { configurable: true, value: fakeViewport });
+          document.body.style.setProperty("--toast-keyboard-inset", "374px");
+          window.dispatchEvent(new Event("resize"));
+        });
+        await scrollParagraphIntoView(page, nodeIdOf(1), 140);
+        await selectText(page, nodeIdOf(1), "Touch");
+        await page.keyboard.press(`${MOD}+k`);
+        await waitPanelOpen(page);
+        await page.locator("#doc-link-url").tap();
+        await page.keyboard.type("https://touch-link.example/keep");
+        held.release();
+        await waitPublishErrorCard(page);
+        const clearance = await notificationClearance(page);
+        assert.ok(
+          clearance.panel.bottom <= 470 - 7.5,
+          `panel stays above the simulated keyboard: ${clearance.panel.bottom}`,
+        );
+        assert.ok(clearance.notification.bottom <= 470, `notification stays visible: ${clearance.notification.bottom}`);
+        await hitTestControl(page, page.locator("#doc-link-url"), "URL field");
+        await hitTestControl(page, page.getByRole("button", { name: "Apply link", exact: true }), "Apply link");
+        await hitTestControl(page, page.getByRole("button", { name: "Cancel", exact: true }), "Cancel");
+        const card = publishErrorCard(page);
+        const dismiss = card.locator('button[aria-label="Dismiss notification"]');
+        const retry = card.locator("button[data-toast-action]");
+        await hitTestControl(page, dismiss, "Dismiss notification");
+        await hitTestControl(page, retry, "Try again");
+        assert.equal(await inputValue(page), "https://touch-link.example/keep");
+        assert.equal(await targetHighlightText(page), "Touch");
+        await retry.tap();
+        await page
+          .locator('[data-toast-tone="success"]', { hasText: "Published version 1." })
+          .waitFor({ state: "visible", timeout: 5000 });
+        await page.waitForTimeout(250);
+        assert.equal(await panelLocator(page).count(), 1, "tapping Try again keeps the link editor open");
+        assert.equal(await inputValue(page), "https://touch-link.example/keep");
+        assert.equal(await targetHighlightText(page), "Touch");
+      },
+    );
+  },
+);
+
+test(
+  "pressing an image beside linked text closes the link editor and keeps image details usable",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    await withEditor(
+      {
+        name: "Link Image Owner",
+        title: "Link image",
+        content: [
+          paragraphNode(nodeIdOf(1), [textNode("Linked phrase", [linkMark("https://image.example/old")])]),
+          { type: "paragraph", attrs: { nodeId: nodeIdOf(2) }, content: [] },
+        ],
+        viewport: { width: 1280, height: 800 },
+      },
+      async ({ harness, page, artifactId }) => {
+        await insertWideImage(page);
+        await waitSaved(page);
+        const baseline = await draftState(harness.database, artifactId);
+        const openOnPhrase = async (): Promise<void> => {
+          await selectText(page, nodeIdOf(1), "phrase");
+          await clickToolbarLink(page);
+          await waitPanelOpen(page);
+        };
+        await openOnPhrase();
+        const firstPoint = await exposedFigurePoint(page);
+        await page.mouse.click(firstPoint.x, firstPoint.y);
+        await waitPanelClosed(page);
+        const figure = page.locator("figure.doc-image-node").first();
+        assert.equal(
+          await figure.evaluate(
+            (element) =>
+              element.classList.contains("ProseMirror-selectednode") || element.classList.contains("is-selected"),
+          ),
+          true,
+          "the image stays selected",
+        );
+        const bar = page.getByRole("toolbar", { name: "Image settings", exact: true });
+        await bar.waitFor({ state: "visible", timeout: 5000 });
+        await page.getByRole("button", { name: "Image details", exact: true }).click();
+        const details = page.getByRole("dialog", { name: "Image details", exact: true });
+        await details.waitFor({ state: "visible", timeout: 5000 });
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden", timeout: 3000 });
+
+        await openOnPhrase();
+        const secondPoint = await exposedFigurePoint(page);
+        await page.mouse.click(secondPoint.x, secondPoint.y);
+        await waitPanelClosed(page);
+        const detailsButton = page.getByRole("button", { name: "Image details", exact: true });
+        await detailsButton.waitFor({ state: "visible", timeout: 5000 });
+        await detailsButton.focus();
+        await page.keyboard.press("Enter");
+        await details.waitFor({ state: "visible", timeout: 5000 });
+        const after = await draftState(harness.database, artifactId);
+        assert.equal(after.seq, baseline.seq);
+        assert.deepEqual(after.state, baseline.state);
+      },
+    );
+  },
+);
+
+test(
+  "touch taps an image to close the link editor and a touch scroll leaves it open",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    await withEditor(
+      {
+        name: "Link Image Touch Owner",
+        title: "Link image touch",
+        content: [
+          ...Array.from({ length: 16 }, (_, index) =>
+            paragraphBlock(nodeIdOf(100 + index), `Leading touch filler paragraph ${index} with words.`),
+          ),
+          paragraphNode(nodeIdOf(1), [textNode("Linked phrase", [linkMark("https://image-touch.example/old")])]),
+          { type: "paragraph", attrs: { nodeId: nodeIdOf(2) }, content: [] },
+        ],
+        viewport: { width: 390, height: 844 },
+        touch: true,
+      },
+      async ({ page }) => {
+        await insertWideImage(page);
+        const positionPhrase = async (): Promise<void> => {
+          await page.evaluate((id) => {
+            const scroller = document.querySelector(".doc-editor-scroller");
+            const block = document.querySelector(`.doc-editor-content [data-node-id="${id}"]`);
+            if (scroller === null || block === null) return;
+            const scrollerBox = scroller.getBoundingClientRect();
+            const blockBox = block.getBoundingClientRect();
+            scroller.scrollTop += blockBox.top - (scrollerBox.bottom - 170);
+          }, nodeIdOf(1));
+          await settleFrames(page);
+          await page.waitForTimeout(120);
+        };
+        const openOnPhrase = async (): Promise<void> => {
+          await positionPhrase();
+          await selectText(page, nodeIdOf(1), "phrase");
+          await page.keyboard.press(`${MOD}+k`);
+          await waitPanelOpen(page);
+        };
+        await openOnPhrase();
+        const point = await exposedFigurePoint(page);
+        await page.touchscreen.tap(point.x, point.y);
+        await waitPanelClosed(page);
+        assert.equal(
+          await page
+            .locator("figure.doc-image-node")
+            .first()
+            .evaluate(
+              (element) =>
+                element.classList.contains("ProseMirror-selectednode") || element.classList.contains("is-selected"),
+            ),
+          true,
+          "the tapped image stays selected",
+        );
+        await page.getByRole("toolbar", { name: "Image settings", exact: true }).waitFor({
+          state: "visible",
+          timeout: 5000,
+        });
+
+        await openOnPhrase();
+        const dragPoint = await page.evaluate(() => {
+          const scroller = document.querySelector(".doc-editor-scroller");
+          if (scroller === null) return null;
+          const box = scroller.getBoundingClientRect();
+          const x = box.left + 8;
+          const y = Math.max(box.top + 120, Math.min(box.bottom - 120, 360));
+          const hit = document.elementFromPoint(x, y);
+          if (hit === null || hit.closest("[data-doc-link-panel]") !== null) return null;
+          return { x, y };
+        });
+        assert.ok(dragPoint !== null, "a scroller area outside the panel is available");
+        const scrollBefore = await page.evaluate(() => document.querySelector(".doc-editor-scroller")?.scrollTop ?? -1);
+        await touchDrag(page, dragPoint, { x: dragPoint.x, y: dragPoint.y - 120 });
+        await settleFrames(page);
+        await page.waitForTimeout(250);
+        const scrollAfter = await page.evaluate(() => document.querySelector(".doc-editor-scroller")?.scrollTop ?? -1);
+        assert.notEqual(scrollAfter, scrollBefore, "the touch gesture scrolls the document");
+        assert.equal(await panelLocator(page).count(), 1, "a touch scroll does not close the link editor");
+        await clickCancel(page);
+        await waitPanelClosed(page);
+      },
+    );
+  },
+);
+
+test(
+  "dragging a URL selection from the link editor into the document keeps the panel open",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    await withEditor(
+      {
+        name: "Link Drag Owner",
+        title: "Link drag",
+        content: [
+          paragraphBlock(nodeIdOf(1), "Drag target here"),
+          ...Array.from({ length: 5 }, (_, index) =>
+            paragraphBlock(nodeIdOf(10 + index), `Spacer ${index} paragraph.`),
+          ),
+          paragraphBlock(nodeIdOf(2), "Pressed outside paragraph"),
+        ],
+        viewport: { width: 1280, height: 800 },
+      },
+      async ({ page }) => {
+        await selectText(page, nodeIdOf(1), "Drag");
+        await clickToolbarLink(page);
+        await waitPanelOpen(page);
+        await fillLink(page, "https://drag.example/keep");
+        await page.locator("#doc-link-url").focus();
+        await page.keyboard.press("End");
+        const inputBox = await boxOf(page, "#doc-link-url");
+        const outside = await boxOf(page, `.doc-editor-content [data-node-id="${nodeIdOf(2)}"]`);
+        const outsidePoint = { x: outside.left + 60, y: outside.top + outside.height / 2 };
+        await page.mouse.move(inputBox.left + 16, inputBox.top + inputBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(inputBox.left + inputBox.width / 2, inputBox.top + inputBox.height / 2, { steps: 2 });
+        await page.mouse.move(outsidePoint.x, outsidePoint.y, { steps: 6 });
+        await page.mouse.up();
+        await page.waitForTimeout(180);
+        assert.equal(await panelLocator(page).count(), 1, "the drag that started in the field keeps the panel open");
+        assert.equal(await inputValue(page), "https://drag.example/keep");
+        assert.equal((await activeInfo(page)).id, "doc-link-url", "focus stays in the URL field");
+        await page.mouse.click(outsidePoint.x, outsidePoint.y);
+        await waitPanelClosed(page);
+      },
+    );
+  },
+);
+
+test(
+  "right clicking a linked table cell closes the link editor and opens the table menu",
+  { skip: SKIP_BROWSER, timeout: 120_000 },
+  async () => {
+    const cell = (kind: "tableHeader" | "tableCell", cellId: string, paragraphId: string, text: string) => ({
+      type: kind,
+      attrs: { nodeId: cellId },
+      content: [paragraphBlock(paragraphId, text)],
+    });
+    const state = stateOf([
+      {
+        type: "table",
+        attrs: {
+          nodeId: nodeIdOf(10),
+          columns: [
+            { key: "a", label: "A", type: "text", formula: null },
+            { key: "b", label: "B", type: "text", formula: null },
+          ],
+        },
+        content: [
+          {
+            type: "tableRow",
+            attrs: { nodeId: nodeIdOf(11) },
+            content: [
+              cell("tableHeader", nodeIdOf(12), nodeIdOf(13), "Header A"),
+              cell("tableHeader", nodeIdOf(14), nodeIdOf(15), "Header B"),
+            ],
+          },
+          {
+            type: "tableRow",
+            attrs: { nodeId: nodeIdOf(20) },
+            content: [
+              cell("tableCell", nodeIdOf(21), nodeIdOf(22), "Cell link"),
+              cell("tableCell", nodeIdOf(23), nodeIdOf(24), "Cell B"),
+            ],
+          },
+        ],
+      },
+      paragraphBlock(nodeIdOf(30), "After table"),
+    ]);
+    await withEditor(
+      { name: "Link Table Owner", title: "Link table", state },
+      async ({ harness, page, artifactId }) => {
+        await selectText(page, nodeIdOf(22), "Cell");
+        await clickToolbarLink(page);
+        await waitPanelOpen(page);
+        await page.locator(`td[data-node-id="${nodeIdOf(21)}"]`).click({ button: "right" });
+        const menu = page.getByRole("menu", { name: "Table actions" });
+        await menu.waitFor({ state: "visible", timeout: 5000 });
+        await waitPanelClosed(page);
+        await page.getByRole("menuitem", { name: "Insert row below", exact: true }).click();
+        await menu.waitFor({ state: "hidden", timeout: 5000 });
+        await waitDraftState(harness.database, artifactId, (draft) => {
+          const table = draft.doc.content.find(
+            (entry) => typeof entry === "object" && entry !== null && (entry as { type?: string }).type === "table",
+          ) as { content?: unknown[] } | undefined;
+          assert.equal(table?.content?.length, 3);
+        });
+      },
+    );
+  },
+);
+
+test(
+  "publish errors stay clear of the link editor while the Comments panel is open",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const content: unknown[] = [
+      ...Array.from({ length: 14 }, (_, index) =>
+        paragraphBlock(nodeIdOf(100 + index), `Comments leading filler ${index} with words.`),
+      ),
+      paragraphBlock(nodeIdOf(1), "Comments target here"),
+      ...Array.from({ length: 14 }, (_, index) =>
+        paragraphBlock(nodeIdOf(200 + index), `Comments trailing filler ${index} with words.`),
+      ),
+    ];
+    await withEditor(
+      {
+        name: "Link Comments Toast Owner",
+        title: "Link comments toast",
+        content,
+        viewport: { width: 1280, height: 800 },
+      },
+      async ({ page }) => {
+        await page.getByRole("button", { name: "Show comments", exact: true }).click();
+        await page.locator("#doc-comments-panel").waitFor({ state: "visible", timeout: 5000 });
+        const held = await beginHeldPublishFailure(page);
+        const scrollerTop = await page.evaluate(
+          () => document.querySelector(".doc-editor-scroller")?.getBoundingClientRect().top ?? 0,
+        );
+        await scrollParagraphIntoView(page, nodeIdOf(1), 620 - scrollerTop);
+        await selectText(page, nodeIdOf(1), "Comments");
+        await clickToolbarLink(page);
+        await waitPanelOpen(page);
+        await fillLink(page, "https://comments.example/keep");
+        held.release();
+        await waitPublishErrorCard(page);
+        const clearance = await notificationClearance(page);
+        assert.ok(clearance.gap >= 7.5);
+        await hitTestControl(page, page.locator("#doc-link-url"), "URL field");
+        await hitTestControl(page, page.getByRole("button", { name: "Apply link", exact: true }), "Apply link");
+        await hitTestControl(page, page.getByRole("button", { name: "Cancel", exact: true }), "Cancel");
+        const card = publishErrorCard(page);
+        await hitTestControl(page, card.locator('button[aria-label="Dismiss notification"]'), "Dismiss notification");
+        await hitTestControl(page, card.locator("button[data-toast-action]"), "Try again");
+        await card.locator('button[aria-label="Dismiss notification"]').click();
+        await page.waitForFunction(() => document.querySelectorAll("[data-toast-tone='error']").length === 0, null, {
+          timeout: 3000,
+        });
+        await page.waitForFunction(() => document.activeElement?.id === "doc-link-url", null, { timeout: 3000 });
+        assert.equal(await panelLocator(page).count(), 1);
+        assert.equal(await inputValue(page), "https://comments.example/keep");
+        assert.equal(await targetHighlightText(page), "Comments");
+      },
+    );
+  },
+);
+
+test(
+  "touch edit validation error and publish notification keep every control reachable",
+  { skip: SKIP_BROWSER, timeout: 180_000 },
+  async () => {
+    const content: unknown[] = [
+      ...Array.from({ length: 12 }, (_, index) =>
+        paragraphBlock(nodeIdOf(100 + index), `Touch edit filler ${index} with words.`),
+      ),
+      paragraphNode(nodeIdOf(1), [
+        textNode("Existing", [linkMark("https://existing.example/old")]),
+        textNode(" words"),
+      ]),
+      ...Array.from({ length: 8 }, (_, index) =>
+        paragraphBlock(nodeIdOf(200 + index), `Touch edit trailing filler ${index}.`),
+      ),
+    ];
+    await withEditor(
+      {
+        name: "Link Touch Edit Owner",
+        title: "Link touch edit",
+        content,
+        viewport: { width: 390, height: 844 },
+        touch: true,
+      },
+      async ({ page }) => {
+        const held = await beginHeldPublishFailure(page);
+        await page.evaluate(() => {
+          const fakeViewport = {
+            offsetLeft: 0,
+            offsetTop: 0,
+            width: 390,
+            height: 470,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          };
+          Object.defineProperty(window, "visualViewport", { configurable: true, value: fakeViewport });
+          document.body.style.setProperty("--toast-keyboard-inset", "374px");
+          window.dispatchEvent(new Event("resize"));
+        });
+        await scrollParagraphIntoView(page, nodeIdOf(1), 100);
+        await selectText(page, nodeIdOf(1), "Existing");
+        await page.keyboard.press(`${MOD}+k`);
+        await waitPanelOpen(page);
+        await fillLink(page, "#missing");
+        await clickOpen(page);
+        await page.waitForFunction(
+          () => (document.querySelector("#doc-link-error")?.textContent ?? "").includes("Section not found"),
+          null,
+          { timeout: 3000 },
+        );
+        held.release();
+        await waitPublishErrorCard(page);
+        const panel = await boxOf(page, '[role="dialog"][aria-label="Link editor"]');
+        const notification = await boxOf(page, '[data-toast-tone="error"]');
+        const visible = await visibleScrollerBox(page);
+        const clearance = await notificationClearance(page);
+        assert.ok(clearance.gap >= 7.5, `touch edit clearance: ${JSON.stringify({ panel, notification, visible })}`);
+        assert.ok(
+          panel.bottom <= 470 - 7.5,
+          `touch edit panel bottom ${panel.bottom} with ${JSON.stringify({ panel, notification, visible })}`,
+        );
+        await hitTestControl(page, page.locator("#doc-link-url"), "URL field");
+        await hitTestControl(page, page.getByRole("button", { name: "Apply link", exact: true }), "Apply link");
+        await hitTestControl(page, page.getByRole("button", { name: "Open link", exact: true }), "Open link");
+        await hitTestControl(page, page.getByRole("button", { name: "Remove link", exact: true }), "Remove link");
+        await hitTestControl(page, page.getByRole("button", { name: "Cancel", exact: true }), "Cancel");
+        const card = publishErrorCard(page);
+        await hitTestControl(page, card.locator('button[aria-label="Dismiss notification"]'), "Dismiss notification");
+        await hitTestControl(page, card.locator("button[data-toast-action]"), "Try again");
+        assert.equal(await inputValue(page), "#missing");
+        assert.ok((await targetHighlightText(page)).includes("Existing"));
       },
     );
   },

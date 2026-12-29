@@ -104,20 +104,60 @@ const lineBoxesOf = (editor: Editor, range: DocLinkTargetRange): { first: DocIma
   }
 };
 
-const visibleAreaOf = (scroller: HTMLDivElement): DocImageRect => {
+const viewportBoxOf = (): DocImageRect => {
   const viewport = window.visualViewport;
-  const viewportBox: DocImageRect =
-    viewport === null || viewport === undefined
-      ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
-      : {
-          left: viewport.offsetLeft,
-          top: viewport.offsetTop,
-          right: viewport.offsetLeft + viewport.width,
-          bottom: viewport.offsetTop + viewport.height,
-        };
+  return viewport === null || viewport === undefined
+    ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+    : {
+        left: viewport.offsetLeft,
+        top: viewport.offsetTop,
+        right: viewport.offsetLeft + viewport.width,
+        bottom: viewport.offsetTop + viewport.height,
+      };
+};
+
+const visibleAreaOf = (scroller: HTMLDivElement): DocImageRect => {
+  const viewportBox = viewportBoxOf();
   const intersection = intersectDocImageRects(rectOf(scroller.getBoundingClientRect()), viewportBox);
   if (intersection.right <= intersection.left || intersection.bottom <= intersection.top) return viewportBox;
   return intersection;
+};
+
+const elementOf = (target: EventTarget | null): Element | null => {
+  if (target instanceof Element) return target;
+  if (target instanceof Node) return target.parentElement;
+  return null;
+};
+
+const isNotificationTarget = (target: EventTarget | null): boolean => {
+  const element = elementOf(target);
+  return element !== null && element.closest("[data-toast-id]") !== null;
+};
+
+const notificationObstacle = (): DocImageRect | null => {
+  if (typeof document === "undefined") return null;
+  const region = document.querySelector("[data-toast-region]");
+  if (!(region instanceof HTMLElement)) return null;
+  const viewport = viewportBoxOf();
+  let left = Number.POSITIVE_INFINITY;
+  let top = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  let found = false;
+  for (const card of Array.from(region.querySelectorAll<HTMLElement>("[data-toast-id]"))) {
+    const style = window.getComputedStyle(card);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const box = rectOf(card.getBoundingClientRect());
+    if (box.right <= box.left || box.bottom <= box.top) continue;
+    if (box.right <= viewport.left || box.left >= viewport.right) continue;
+    if (box.bottom <= viewport.top || box.top >= viewport.bottom) continue;
+    left = Math.min(left, box.left);
+    top = Math.min(top, box.top);
+    right = Math.max(right, box.right);
+    bottom = Math.max(bottom, box.bottom);
+    found = true;
+  }
+  return found ? { left, top, right, bottom } : null;
 };
 
 export function DocLinkPanel({
@@ -143,7 +183,8 @@ export function DocLinkPanel({
   const panelObserverRef = useRef<ResizeObserver | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const frameRequestRef = useRef<number | null>(null);
-  const outsidePressRef = useRef(false);
+  const pressStartExemptRef = useRef<boolean | null>(null);
+  const closedRef = useRef(false);
   const [layout, setLayout] = useState<LinkPanelLayout>(() => ({
     ready: false,
     side: "below",
@@ -208,6 +249,7 @@ export function DocLinkPanel({
       last: lines.last,
       panel: panelSize,
       previousSide: layoutRef.current.ready ? layoutRef.current.side : null,
+      obstacle: notificationObstacle(),
     });
     setLayout((current) => {
       if (
@@ -256,6 +298,99 @@ export function DocLinkPanel({
     };
   }, [editor, scheduleLayout, scrollerRef, stageRef]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const region = document.querySelector("[data-toast-region]");
+    if (!(region instanceof HTMLElement)) return;
+    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleLayout);
+    const observedCards = new Set<Element>();
+    const syncCards = (): void => {
+      const cards = new Set<Element>(region.querySelectorAll("[data-toast-id]"));
+      for (const card of observedCards) {
+        if (cards.has(card)) continue;
+        resizeObserver?.unobserve(card);
+        observedCards.delete(card);
+      }
+      for (const card of cards) {
+        if (observedCards.has(card)) continue;
+        resizeObserver?.observe(card);
+        observedCards.add(card);
+      }
+    };
+    const mutationObserver = new MutationObserver(() => {
+      syncCards();
+      scheduleLayout();
+    });
+    mutationObserver.observe(region, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["data-toast-id", "data-toast-tone", "style", "class"],
+    });
+    const onAnimation = (): void => scheduleLayout();
+    region.addEventListener("animationstart", onAnimation, true);
+    region.addEventListener("animationend", onAnimation, true);
+    region.addEventListener("transitionend", onAnimation, true);
+    resizeObserver?.observe(region);
+    syncCards();
+    scheduleLayout();
+    return () => {
+      mutationObserver.disconnect();
+      resizeObserver?.disconnect();
+      observedCards.clear();
+      region.removeEventListener("animationstart", onAnimation, true);
+      region.removeEventListener("animationend", onAnimation, true);
+      region.removeEventListener("transitionend", onAnimation, true);
+    };
+  }, [scheduleLayout]);
+
+  const isExemptTarget = useCallback(
+    (target: EventTarget | null): boolean => {
+      const element = elementOf(target);
+      if (element === null) return false;
+      const panel = panelRef.current;
+      if (panel !== null) {
+        if (panel.contains(element)) return true;
+        const dialog = panel.closest('[role="dialog"]');
+        if (dialog !== null && dialog.contains(element)) return true;
+      }
+      if (isNotificationTarget(element)) return true;
+      const ignore = outsideIgnoreRef?.current;
+      return ignore !== null && ignore !== undefined && (ignore === element || ignore.contains(element));
+    },
+    [outsideIgnoreRef],
+  );
+
+  const closeOutsideOnce = useCallback((): void => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    onOutsideClose();
+  }, [onOutsideClose]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent): void => {
+      pressStartExemptRef.current = isExemptTarget(event.target);
+    };
+    const onClick = (event: MouseEvent): void => {
+      const startExempt = event.detail === 0 ? false : (pressStartExemptRef.current ?? false);
+      pressStartExemptRef.current = null;
+      if (closedRef.current || startExempt || isExemptTarget(event.target)) return;
+      closeOutsideOnce();
+    };
+    const onPointerCancel = (): void => {
+      pressStartExemptRef.current = null;
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("pointercancel", onPointerCancel, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("pointercancel", onPointerCancel, true);
+    };
+  }, [closeOutsideOnce, isExemptTarget]);
+
   useEffect(
     () => () => {
       if (frameRequestRef.current !== null) {
@@ -297,14 +432,9 @@ export function DocLinkPanel({
         label="Link editor"
         open
         onOpenChange={(open) => {
-          if (open) {
-            outsidePressRef.current = false;
-            return;
-          }
-          const outside = outsidePressRef.current;
-          outsidePressRef.current = false;
-          if (outside) onOutsideClose();
-          else onCancel();
+          if (open || closedRef.current) return;
+          closedRef.current = true;
+          onCancel();
         }}
         anchorRef={anchorRef}
         side="bottom"
@@ -314,7 +444,11 @@ export function DocLinkPanel({
         avoidCollisions={false}
         outsideIgnoreRef={outsideIgnoreRef}
         onInteractOutside={(event) => {
-          if (!event.defaultPrevented) outsidePressRef.current = true;
+          if (event.defaultPrevented) return;
+          const original = (event as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent;
+          event.preventDefault();
+          if (closedRef.current || isExemptTarget(original?.target ?? event.target)) return;
+          closeOutsideOnce();
         }}
         onFocusOutside={(event) => {
           event.preventDefault();
