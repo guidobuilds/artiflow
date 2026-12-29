@@ -5,6 +5,27 @@ import test from "node:test";
 import { sceneArtboardDigest } from "@artiflow/domain/scene-artboard";
 import { canonicalScene, type SceneV2 } from "@artiflow/domain/scene";
 import { applySceneOperations } from "@artiflow/domain/scene-operations";
+import { artboardAttributeOf, parseArtboardDocument } from "@artiflow/domain/artboard-serialize";
+import {
+  interiorPatchFailureOf,
+  interiorStyleDeclarationsOf,
+  type InteriorPatchOp,
+} from "@artiflow/domain/interior-edit";
+import {
+  interiorBorderChange,
+  interiorBorderOf,
+  interiorFillChange,
+  interiorFillOf,
+  interiorOpacityChange,
+  interiorOpacityOf,
+  interiorRadiusChange,
+  interiorRadiusOf,
+  interiorShadowChange,
+  interiorShadowOf,
+  interiorTextStyleChange,
+  interiorTextStyleOf,
+  type InteriorValueSource,
+} from "@artiflow/domain/interior-values";
 
 import { createSceneApp } from "../apps/api/src/routes/scene.ts";
 import type { EditingOptions } from "../apps/api/src/routes/editing.ts";
@@ -603,6 +624,199 @@ test("an element batch replayed by identity and payload never applies twice", as
   assert.equal(mismatch.ok, false);
   if (mismatch.ok) throw new Error("unreachable");
   assert.deepEqual([mismatch.kind, mismatch.reason], ["operation_rejected", "request_payload_mismatch"]);
+});
+
+const sourceOfHtml = (html: string, nodeId = PARAGRAPH): InteriorValueSource => {
+  const document = parseArtboardDocument(html);
+  const element = document.byPath.get(nodeId) ?? null;
+  const inline = element === null ? "" : (artboardAttributeOf(element, "style")?.value ?? "");
+  const styles: Record<string, string> = {};
+  for (const part of interiorStyleDeclarationsOf(inline)) {
+    const separator = part.indexOf(":");
+    if (separator <= 0) continue;
+    const name = part.slice(0, separator).trim().toLowerCase();
+    const value = part.slice(separator + 1).trim();
+    if (name !== "" && value !== "") styles[name] = value;
+  }
+  return { styles, inline };
+};
+
+const saveOps = async (target: World, ops: readonly InteriorPatchOp[]): Promise<string> => {
+  assert.equal(
+    interiorPatchFailureOf({ nodeId: PARAGRAPH, digest: "0123456789abcdef", ops }),
+    null,
+    "the change passes the patch validator",
+  );
+  const response = await write(target, {
+    ops: [{ kind: "patch", nodeId: PARAGRAPH, ops }],
+    htmlDigest: base(target),
+    expectedSeq: 0,
+  });
+  assert.equal(response.status, 200, JSON.stringify(await json(response)));
+  return target.draftHtml() ?? "";
+};
+
+test("every inspector change saves to the artboard and reads back to the same value", async () => {
+  const empty: InteriorValueSource = { styles: {}, inline: "" };
+  const cases: {
+    readonly name: string;
+    readonly ops: readonly InteriorPatchOp[];
+    readonly verify: (source: InteriorValueSource) => void;
+  }[] = [
+    {
+      name: "fill",
+      ops: interiorFillChange({ hex: "#ff0000", alpha: 100 }),
+      verify: (source) =>
+        assert.deepEqual(interiorFillOf(source), {
+          state: "value",
+          value: { hex: "#ff0000", alpha: 100 },
+          origin: "override",
+        }),
+    },
+    {
+      name: "opacity",
+      ops: interiorOpacityChange(50),
+      verify: (source) =>
+        assert.deepEqual(interiorOpacityOf(source), { state: "value", value: 50, origin: "override" }),
+    },
+    {
+      name: "radius",
+      ops: interiorRadiusChange(empty, { topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8 }),
+      verify: (source) =>
+        assert.deepEqual(interiorRadiusOf(source), {
+          state: "value",
+          value: { topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8 },
+          origin: "override",
+        }),
+    },
+    {
+      name: "corners",
+      ops: interiorRadiusChange(empty, { topLeft: 4, topRight: 8, bottomRight: 12, bottomLeft: 16 }),
+      verify: (source) =>
+        assert.deepEqual(interiorRadiusOf(source), {
+          state: "value",
+          value: { topLeft: 4, topRight: 8, bottomRight: 12, bottomLeft: 16 },
+          origin: "override",
+        }),
+    },
+    {
+      name: "border",
+      ops: interiorBorderChange(empty, {
+        width: 2,
+        style: "solid",
+        color: { hex: "#112233", alpha: 100 },
+        sides: ["top", "right", "bottom", "left"],
+      }),
+      verify: (source) =>
+        assert.deepEqual(interiorBorderOf(source), {
+          state: "value",
+          value: {
+            width: 2,
+            style: "solid",
+            color: { hex: "#112233", alpha: 100 },
+            sides: ["top", "right", "bottom", "left"],
+          },
+          origin: "override",
+        }),
+    },
+    {
+      name: "border on two sides",
+      ops: interiorBorderChange(empty, {
+        width: 2,
+        style: "solid",
+        color: { hex: "#ff0000", alpha: 100 },
+        sides: ["top", "bottom"],
+      }),
+      verify: (source) =>
+        assert.deepEqual(interiorBorderOf(source), {
+          state: "value",
+          value: {
+            width: 2,
+            style: "solid",
+            color: { hex: "#ff0000", alpha: 100 },
+            sides: ["top", "bottom"],
+          },
+          origin: "override",
+        }),
+    },
+    {
+      name: "shadow",
+      ops: interiorShadowChange({ color: { hex: "#000000", alpha: 100 }, x: 0, y: 4, blur: 12 }),
+      verify: (source) =>
+        assert.deepEqual(interiorShadowOf(source), {
+          state: "value",
+          value: { color: { hex: "#000000", alpha: 100 }, x: 0, y: 4, blur: 12 },
+          origin: "override",
+        }),
+    },
+    {
+      name: "text size",
+      ops: interiorTextStyleChange("size", 20),
+      verify: (source) =>
+        assert.deepEqual(interiorTextStyleOf(source).size, {
+          state: "value",
+          value: 20,
+          origin: "override",
+        }),
+    },
+    {
+      name: "text weight",
+      ops: interiorTextStyleChange("weight", "700"),
+      verify: (source) =>
+        assert.deepEqual(interiorTextStyleOf(source).weight, {
+          state: "value",
+          value: "700",
+          origin: "override",
+        }),
+    },
+    {
+      name: "text color",
+      ops: interiorTextStyleChange("color", { hex: "#112233", alpha: 100 }),
+      verify: (source) =>
+        assert.deepEqual(interiorTextStyleOf(source).color, {
+          state: "value",
+          value: { hex: "#112233", alpha: 100 },
+          origin: "override",
+        }),
+    },
+    {
+      name: "text align",
+      ops: interiorTextStyleChange("align", "center"),
+      verify: (source) =>
+        assert.deepEqual(interiorTextStyleOf(source).align, {
+          state: "value",
+          value: "center",
+          origin: "override",
+        }),
+    },
+  ];
+  for (const entry of cases) {
+    const target = world();
+    const html = await saveOps(target, entry.ops);
+    entry.verify(sourceOfHtml(html));
+  }
+});
+
+test("an opacity change leaves a gradient, border and shadow byte-identical", async () => {
+  const inline =
+    "background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255)); border: 2px solid #112233; box-shadow: 0px 4px 12px #000000";
+  const decorated = `<!doctype html><html><head><title>Home</title></head><body><main><p class="lead" style="${inline}">Text</p></main></body></html>`;
+  const target = world({ scene: sceneOf(decorated) });
+  const ops = interiorOpacityChange(50);
+  assert.equal(ops.length, 1);
+  assert.deepEqual(ops, [{ kind: "inline-style", name: "opacity", value: "0.5" }]);
+  const html = await saveOps(target, ops);
+  const before = sourceOfHtml(decorated).inline;
+  const after = sourceOfHtml(html).inline;
+  for (const text of [
+    "background-image: linear-gradient(90deg, rgb(255, 0, 0), rgb(0, 0, 255))",
+    "border: 2px solid #112233",
+    "box-shadow: 0px 4px 12px #000000",
+  ]) {
+    assert.ok(before.includes(text), text);
+    assert.ok(after.includes(text), text);
+  }
+  assert.equal(after, `${before}; opacity: 0.5`);
 });
 
 test("a refused element batch stores a rejection, keeps the draft and replays as a rejection", async () => {

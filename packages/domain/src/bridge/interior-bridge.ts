@@ -6,7 +6,11 @@ import {
   INTERIOR_EDIT_MAX_STYLE_VALUE_BYTES,
   INTERIOR_EDIT_MAX_TEXT_BYTES,
   INTERIOR_EDIT_PATH_SOURCE,
+  INTERIOR_EDIT_SHORTHAND_FAMILIES,
   INTERIOR_EDIT_STYLE_PROPERTIES,
+  INTERIOR_EDIT_STYLE_RULE_LIMITS,
+  INTERIOR_EDIT_STYLE_RULE_PATTERNS,
+  INTERIOR_EDIT_STYLE_RULES,
 } from "../html/interior-edit.ts";
 import {
   INTERIOR_BUTTON_ROLES,
@@ -15,6 +19,7 @@ import {
   INTERIOR_LIMITS,
   INTERIOR_MAX_REQUEST_ID,
   INTERIOR_STYLE_PROPERTIES,
+  INTERIOR_STYLE_VALUE_LIMIT,
   INTERIOR_VERSION,
 } from "../html/interior-protocol.ts";
 import {
@@ -53,6 +58,11 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const EDIT_MAX_TEXT_BYTES = ${literal(INTERIOR_EDIT_MAX_TEXT_BYTES)};
   const EDIT_MAX_PATCH_BYTES = ${literal(INTERIOR_EDIT_MAX_PATCH_BYTES)};
   const EDIT_STYLE_SET = new Set(EDIT_STYLE_PROPERTIES);
+  const EDIT_STYLE_RULES = ${literal(INTERIOR_EDIT_STYLE_RULES)};
+  const EDIT_STYLE_PATTERNS = ${literal(INTERIOR_EDIT_STYLE_RULE_PATTERNS)};
+  const EDIT_STYLE_LIMITS = ${literal(INTERIOR_EDIT_STYLE_RULE_LIMITS)};
+  const EDIT_SHORTHAND_FAMILIES = ${literal(INTERIOR_EDIT_SHORTHAND_FAMILIES)};
+  const STYLE_VALUE_LIMIT = ${literal(INTERIOR_STYLE_VALUE_LIMIT)};
   const FORBIDDEN_VALUE = new RegExp(${literal(INTERIOR_EDIT_FORBIDDEN_VALUE_SOURCE)}, "i");
   const DIGEST_SHAPE = new RegExp(${literal(INTERIOR_EDIT_DIGEST_SOURCE)});
   const NODE_PATH = new RegExp(${literal(INTERIOR_EDIT_PATH_SOURCE)});
@@ -70,6 +80,123 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
   const TEXT_MAX_TAG = ${literal(INTERIOR_TEXT_MAX_TAG)};
   const encoder = new TextEncoder();
   const byteLength = (value) => encoder.encode(value).length;
+  const hasOwn = (record, key) => Object.prototype.hasOwnProperty.call(record, key);
+  const NUMBER_TOKEN = /^(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)$/;
+  const numberToken = (token) => {
+    if (!NUMBER_TOKEN.test(token)) return null;
+    const value = Number(token);
+    return Number.isFinite(value) ? value : null;
+  };
+  const channelOf = (token) => {
+    if (token.slice(-1) === "%") {
+      const percent = numberToken(token.slice(0, -1));
+      if (percent === null || percent < 0 || percent > 100) return null;
+      return Math.round((percent * 255) / 100);
+    }
+    const value = numberToken(token);
+    if (value === null || value < 0 || value > EDIT_STYLE_LIMITS.maxColorChannel) return null;
+    return Math.round(value);
+  };
+  const alphaOf = (token) => {
+    if (token.slice(-1) === "%") {
+      const percent = numberToken(token.slice(0, -1));
+      if (percent === null || percent < 0 || percent > 100) return null;
+      return Math.round(percent);
+    }
+    const value = numberToken(token);
+    if (value === null || value < 0 || value > EDIT_STYLE_LIMITS.maxAlpha) return null;
+    return Math.round(value * 100);
+  };
+  const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/;
+  const RGB_COLOR = /^(rgba?)\\(([\\s\\S]*)\\)$/;
+  const validColor = (raw) => {
+    const text = String(raw).trim().toLowerCase();
+    if (text === "transparent") return true;
+    if (HEX_COLOR.test(text)) return true;
+    const color = RGB_COLOR.exec(text);
+    if (color === null) return false;
+    const body = String(color[2] || "").trim();
+    if (body === "") return false;
+    let channels = [];
+    let alphaToken;
+    if (body.indexOf(",") !== -1) {
+      if (body.indexOf("/") !== -1) return false;
+      const parts = body.split(",").map((part) => part.trim());
+      if (parts.length !== 3 && parts.length !== 4) return false;
+      channels = parts.slice(0, 3);
+      alphaToken = parts[3];
+    } else {
+      const slash = body.split("/");
+      if (slash.length > 2) return false;
+      channels = String(slash[0] || "").trim().split(/\\s+/).filter((part) => part !== "");
+      if (channels.length !== 3) return false;
+      alphaToken = slash.length === 2 ? String(slash[1] || "").trim() : undefined;
+    }
+    if (alphaToken !== undefined && alphaToken === "") return false;
+    for (const token of channels) if (channelOf(token) === null) return false;
+    return alphaToken === undefined || alphaOf(alphaToken) !== null;
+  };
+  const splitParentheses = (value) => {
+    const tokens = [];
+    let current = "";
+    let depth = 0;
+    for (const character of value) {
+      if (character === "(") depth += 1;
+      if (character === ")") depth = Math.max(0, depth - 1);
+      if (/\\s/.test(character) && depth === 0) {
+        if (current !== "") {
+          tokens.push(current);
+          current = "";
+        }
+        continue;
+      }
+      current += character;
+    }
+    if (current !== "") tokens.push(current);
+    return tokens;
+  };
+  const LENGTH_PX = /^([0-9]{1,4}(?:\\.[0-9]{1,2})?)px$/;
+  const SHADOW_PX = /^(-?[0-9]{1,4}(?:\\.[0-9]{1,2})?)px$/;
+  const lengthPx = (token) => {
+    if (token === "0") return 0;
+    const match = LENGTH_PX.exec(token);
+    return match === null ? null : Number(match[1]);
+  };
+  const lengthWithin = (token) => {
+    const px = lengthPx(token);
+    return px !== null && px <= EDIT_STYLE_LIMITS.maxPx;
+  };
+  const shadowValueValid = (value) => {
+    if (value.toLowerCase() === "none") return true;
+    const tokens = splitParentheses(value);
+    const colors = tokens.filter((token) => token.indexOf("#") === 0 || /^rgba?\\(/i.test(token));
+    if (colors.length !== 1) return false;
+    const colorToken = colors[0];
+    if (colorToken.toLowerCase() === "transparent") return false;
+    if (!validColor(colorToken)) return false;
+    const lengths = tokens.filter((token) => token !== colorToken);
+    if (lengths.length !== 3 && lengths.length !== 4) return false;
+    const numbers = [];
+    for (const token of lengths) {
+      const match = SHADOW_PX.exec(token);
+      if (match === null) return false;
+      numbers.push(Number(match[1]));
+    }
+    const limit = EDIT_STYLE_LIMITS.maxShadowPx;
+    if (Math.abs(numbers[0]) > limit || Math.abs(numbers[1]) > limit) return false;
+    if (numbers[2] < 0 || numbers[2] > limit) return false;
+    if (numbers.length === 4 && Math.abs(numbers[3]) > limit) return false;
+    return true;
+  };
+  const ruleValueValid = (kind, value) => {
+    if (!hasOwn(EDIT_STYLE_PATTERNS, kind)) return false;
+    if (!new RegExp(EDIT_STYLE_PATTERNS[kind], "i").test(value)) return false;
+    if (kind === "color") return validColor(value);
+    if (kind === "length") return lengthWithin(value);
+    if (kind === "lengths") return value.split(" ").every((token) => lengthWithin(token));
+    if (kind === "shadow") return shadowValueValid(value);
+    return true;
+  };
   const literalNumber = (value, fallback) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
     const next = Math.floor(value);
@@ -112,7 +239,7 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     const styles = {};
     for (const property of STYLE_PROPERTIES) {
       const value = String(read(property) || "").trim();
-      if (value !== "") styles[property] = value;
+      if (value !== "" && value.length <= STYLE_VALUE_LIMIT) styles[property] = value;
     }
     return styles;
   };
@@ -407,6 +534,9 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       if (typeof op.value !== "string" || op.value.trim() === "") return "invalid-value";
       if (FORBIDDEN_VALUE.test(op.value)) return "invalid-value";
       if (byteLength(op.value) > EDIT_MAX_STYLE_VALUE_BYTES) return "too-long";
+      if (hasOwn(EDIT_STYLE_RULES, op.name) && !ruleValueValid(EDIT_STYLE_RULES[op.name], op.value)) {
+        return "invalid-value";
+      }
     }
     try {
       if (byteLength(JSON.stringify(patch.ops)) > EDIT_MAX_PATCH_BYTES) return "too-long";
@@ -444,6 +574,20 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
     return parts;
   };
   const DECLARATION = /^(\\s*)([-\\w]+)(\\s*:\\s*)([\\s\\S]*?)(\\s*)$/;
+  const shorthandFamilyOf = (name) =>
+    hasOwn(EDIT_SHORTHAND_FAMILIES, name) ? EDIT_SHORTHAND_FAMILIES[name] : ["all"];
+  const hasLaterShorthand = (parts, index, name) => {
+    const family = shorthandFamilyOf(name);
+    for (let cursor = index + 1; cursor < parts.length; cursor += 1) {
+      const part = parts[cursor];
+      if (part === null) continue;
+      const match = DECLARATION.exec(part);
+      if (match === null) continue;
+      const other = String(match[2] || "").toLowerCase();
+      if (family.indexOf(other) !== -1) return true;
+    }
+    return false;
+  };
   const mergedStyleOf = (raw, ops) => {
     const pending = new Map();
     for (const op of ops) {
@@ -466,11 +610,16 @@ export function interiorBridgeBody({ nonce }: InteriorBridgeOptions): string {
       const name = String(match[2] || "").toLowerCase();
       if (!pending.has(name)) continue;
       const value = pending.get(name);
-      pending.delete(name);
       if (value === null) {
+        pending.delete(name);
         parts[index] = null;
         continue;
       }
+      if (hasLaterShorthand(parts, index, name)) {
+        parts[index] = null;
+        continue;
+      }
+      pending.delete(name);
       const trimmed = String(value).trim();
       if (trimmed === String(match[4] || "").trim()) continue;
       parts[index] = String(match[1] || "") + String(match[2] || "") + String(match[3] || "") + trimmed + String(match[5] || "");

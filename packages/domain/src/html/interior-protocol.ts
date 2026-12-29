@@ -36,6 +36,7 @@ export const INTERIOR_MAX_BYTES = 512 * 1024;
 export const INTERIOR_TEXT_LIMIT = 400;
 export const INTERIOR_MAX_REQUEST_ID = 128;
 export const INTERIOR_MAX_COORDINATE = 10_000_000;
+export const INTERIOR_STYLE_VALUE_LIMIT = 512;
 
 export type InteriorRole = "row" | "column" | "text" | "button" | "graphic";
 
@@ -74,10 +75,13 @@ export const INTERIOR_STYLE_PROPERTIES = [
   "color",
   "font-family",
   "font-size",
+  "font-weight",
+  "text-align",
   "border-width",
   "border-style",
   "border-color",
   "border-radius",
+  "box-shadow",
   "opacity",
   "overflow-x",
   "overflow-y",
@@ -586,7 +590,7 @@ const validBox = (value: unknown): boolean =>
 const validStyles = (value: unknown): boolean =>
   isRecord(value) &&
   Object.keys(value).every((key) => key.length <= 64) &&
-  Object.values(value).every((entry) => isString(entry) && entry.length <= 512);
+  Object.values(value).every((entry) => isString(entry) && entry.length <= INTERIOR_STYLE_VALUE_LIMIT);
 
 const validNode = (value: unknown, level: number, budget: { nodes: number }): boolean => {
   if (!isRecord(value)) return false;

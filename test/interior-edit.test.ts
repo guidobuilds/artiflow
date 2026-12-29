@@ -16,6 +16,10 @@ import {
   type InteriorPatchOp,
 } from "../packages/domain/src/html/interior-edit.ts";
 import { applyStyleDeclarations } from "../packages/domain/src/scene/artboard-serialize.ts";
+import * as interiorEditModule from "../packages/domain/src/html/interior-edit.ts";
+import { interiorBridgeBody } from "../packages/domain/src/bridge/interior-bridge.ts";
+import { INTERIOR_CHANNEL, INTERIOR_VERSION } from "../packages/domain/src/html/interior-protocol.ts";
+import { createFakeFrame, runBridge } from "./helpers/interior-dom.ts";
 
 const digest = interiorDigestOf("artboard");
 
@@ -169,4 +173,298 @@ test("a long run of spaces inside a value does not slow the style merge down", (
 test("a text operation never touches the inline style", () => {
   const ops: InteriorPatchOp[] = [{ kind: "text", value: "Hola" }];
   assert.equal(interiorInlineStyleOf("gap: 8px", ops), "gap: 8px");
+});
+
+test("the new border, radius and shadow properties are whitelisted and strictly validated", () => {
+  const accepted: [string, string][] = [
+    ["border-width", "2px"],
+    ["border-width", "0"],
+    ["border-width", "2px 0px 2px 0px"],
+    ["border-width", "9999px"],
+    ["border-width", "1.25px"],
+    ["border-style", "solid"],
+    ["border-style", "solid none solid none"],
+    ["border-color", "#fff"],
+    ["border-color", "#ffff"],
+    ["border-color", "#ffffff"],
+    ["border-color", "#ffffffff"],
+    ["border-color", "transparent"],
+    ["border-color", "rgb(1, 2, 3)"],
+    ["border-color", "rgba(1, 2, 3, 0.5)"],
+    ["border-color", "rgb(1 2 3 / 50%)"],
+    ["border-top-width", "0"],
+    ["border-right-width", "4px"],
+    ["border-bottom-style", "dotted"],
+    ["border-left-style", "double"],
+    ["border-top-color", "rgba(10, 20, 30, 0.5)"],
+    ["border-top-left-radius", "0"],
+    ["border-top-right-radius", "8px"],
+    ["border-bottom-right-radius", "8.25px"],
+    ["border-bottom-left-radius", "9999px"],
+    ["box-shadow", "none"],
+    ["box-shadow", "0px 4px 12px #000000"],
+    ["box-shadow", "0px 4px 12px 0px #000000"],
+    ["box-shadow", "rgb(0, 0, 0) 0px 4px 12px 0px"],
+    ["box-shadow", "4px -4px 0px rgba(0, 0, 0, 0.5)"],
+  ];
+  for (const [name, value] of accepted)
+    assert.equal(interiorStyleValueIsAllowed(name, value), true, `${name}: ${value}`);
+  for (const name of [
+    "border-width",
+    "border-style",
+    "border-color",
+    "border-top-width",
+    "border-top-style",
+    "border-top-color",
+    "border-top-left-radius",
+    "box-shadow",
+  ]) {
+    assert.ok((INTERIOR_EDIT_STYLE_PROPERTIES as readonly string[]).includes(name), name);
+  }
+  const refused: [string, string][] = [
+    ["border-width", "calc(100% - 8px)"],
+    ["border-width", "var(--w)"],
+    ["border-width", "NaN"],
+    ["border-width", "1e9px"],
+    ["border-width", "10000px"],
+    ["border-width", "-1px"],
+    ["border-width", "1.234px"],
+    ["border-width", "2px 2px 2px 2px 2px"],
+    ["border-width", "url(https://e.test/a.png)"],
+    ["border-width", "expression(alert(1))"],
+    ["border-width", "2px; color: red"],
+    ["border-width", "2px } body { color: red"],
+    ["border-width", "2px /* x */"],
+    ["border-width", "a".repeat(INTERIOR_EDIT_MAX_STYLE_VALUE_BYTES + 1)],
+    ["border-width", "\\75 rl(a)"],
+    ["border-style", "groove"],
+    ["border-style", "solid none solid none double solid"],
+    ["border-top-style", "solid none"],
+    ["border-color", "red"],
+    ["border-color", "#ff"],
+    ["border-color", "#fffff"],
+    ["border-color", "rgb(256, 0, 0)"],
+    ["border-color", "rgba(0, 0, 0, 1.5)"],
+    ["border-color", "rgb(1,2)"],
+    ["border-color", "#fff #fff"],
+    ["border-top-color", "rgb(1, 2)"],
+    ["border-top-left-radius", "50%"],
+    ["border-top-left-radius", "8px 8px"],
+    ["border-top-left-radius", "calc(8px)"],
+    ["border-top-right-radius", "-1px"],
+    ["border-bottom-right-radius", "NaN"],
+    ["border-bottom-left-radius", "var(--r)"],
+    ["box-shadow", "inset 0px 0px 4px #000000"],
+    ["box-shadow", "0px 1px 2px #000000, 0px 1px 2px #000000"],
+    ["box-shadow", "0px 4px 12px #000000; color: red"],
+    ["box-shadow", "513px 0px 0px #000000"],
+    ["box-shadow", "0px 0px 513px #000000"],
+    ["box-shadow", "0px 0px -1px #000000"],
+    ["box-shadow", "0px 0px 0px red"],
+    ["box-shadow", "0px 0px #000000"],
+    ["box-shadow", "none none"],
+    ["box-shadow", "url(https://e.test/a.png)"],
+  ];
+  for (const [name, value] of refused)
+    assert.equal(interiorStyleValueIsAllowed(name, value), false, `${name}: ${value}`);
+  for (const [name, value] of [
+    ["color", "red"],
+    ["width", "calc(100% - 8px)"],
+    ["gap", "var(--gap)"],
+    ["background-color", "rgb(1, 2, 3)"],
+  ] as const)
+    assert.equal(interiorStyleValueIsAllowed(name, value), true, `${name} keeps accepting ${value}`);
+});
+
+test("the bridge script and the domain function agree on valid and hostile values", () => {
+  const frame = createFakeFrame({ tag: "html", children: [] });
+  const nonce = "nonce-edit-agreement";
+  runBridge(interiorBridgeBody({ nonce }), frame);
+  const bridgeAccepts = (name: string, value: string): boolean => {
+    frame.send({
+      channel: INTERIOR_CHANNEL,
+      version: INTERIOR_VERSION,
+      nonce,
+      type: "artboard:patch",
+      requestId: "agreement",
+      nodeId: "0/99",
+      digest: "0123456789abcdef",
+      ops: [{ kind: "inline-style", name, value }],
+    });
+    const reply = frame.posted.at(-1) as { readonly type?: string; readonly reason?: string };
+    assert.equal(reply?.type, "artboard:error");
+    assert.ok(reply?.reason === "missing-node" || reply?.reason === "invalid-edit");
+    return reply.reason === "missing-node";
+  };
+  const huge = "a".repeat(INTERIOR_EDIT_MAX_STYLE_VALUE_BYTES + 1);
+  const shared: [string, string, boolean][] = [
+    ["border-width", "2px", true],
+    ["border-width", "2px 0px 2px 0px", true],
+    ["border-width", "0", true],
+    ["border-width", "calc(100% - 8px)", false],
+    ["border-width", "var(--w)", false],
+    ["border-width", "NaN", false],
+    ["border-width", "1e9px", false],
+    ["border-width", "url(https://e.test/a.png)", false],
+    ["border-width", "expression(alert(1))", false],
+    ["border-width", "2px; color: red", false],
+    ["border-width", "2px } body { color: red", false],
+    ["border-width", "2px /* x */", false],
+    ["border-width", huge, false],
+    ["border-width", "\\75 rl(a)", false],
+    ["border-style", "solid none solid none", true],
+    ["border-style", "groove", false],
+    ["border-top-style", "dotted", true],
+    ["border-top-style", "none solid", false],
+    ["border-color", "#ffffff", true],
+    ["border-color", "rgb(1 2 3 / 50%)", true],
+    ["border-color", "transparent", true],
+    ["border-color", "rgb(256, 0, 0)", false],
+    ["border-color", "red", false],
+    ["border-color", huge, false],
+    ["border-top-left-radius", "8.25px", true],
+    ["border-top-left-radius", "50%", false],
+    ["box-shadow", "none", true],
+    ["box-shadow", "0px 4px 12px #000000", true],
+    ["box-shadow", "rgb(0, 0, 0) 0px 4px 12px 0px", true],
+    ["box-shadow", "inset 0px 0px 4px #000000", false],
+    ["box-shadow", "0px 1px 2px #000000, 0px 1px 2px #000000", false],
+    ["box-shadow", "513px 0px 0px #000000", false],
+    ["box-shadow", "0px 0px -1px #000000", false],
+    ["box-shadow", "calc(1px) 0px 0px #000000", false],
+    ["box-shadow", huge, false],
+    ["color", "red", true],
+    ["color", "calc(100% - 1px)", true],
+    ["color", "url(https://e.test/a.png)", false],
+    ["color", "expression(alert(1))", false],
+    ["color", "red; color: blue", false],
+    ["width", "calc(100% - 8px)", true],
+    ["width", "var(--size)", true],
+    ["width", "NaN", true],
+    ["width", "1e9px", true],
+    ["gap", "var(--gap)", true],
+    ["gap", huge, false],
+    ["gap", "/* x */", false],
+    ["gap", "\\75 rl(a)", false],
+  ];
+  for (const [name, value, expected] of shared) {
+    const domainFailure = interiorPatchFailureOf(patch([{ kind: "inline-style", name, value }]));
+    assert.equal(domainFailure === null, expected, `domain ${name}: ${value.slice(0, 30)}`);
+    assert.equal(bridgeAccepts(name, value), expected, `bridge ${name}: ${value.slice(0, 30)}`);
+    assert.equal(bridgeAccepts(name, value), domainFailure === null, `${name}: ${value.slice(0, 30)}`);
+  }
+});
+
+test("a longhand after a later shorthand moves to the end instead of losing", () => {
+  const cases: [string, string, string][] = [
+    [
+      "border-top-width: 1px; border: 2px solid red",
+      "border-top-width",
+      "border: 2px solid red; border-top-width: 2px",
+    ],
+    ["border-width: 1px; border-top: 3px solid red", "border-width", "border-top: 3px solid red; border-width: 2px"],
+    ["border-width: 1px; border-top-width: 3px", "border-width", "border-top-width: 3px; border-width: 2px"],
+    [
+      "border-style: solid; border-left: 3px solid red",
+      "border-style",
+      "border-left: 3px solid red; border-style: dashed",
+    ],
+    [
+      "border-color: red; border-bottom-color: blue",
+      "border-color",
+      "border-bottom-color: blue; border-color: #00ff00",
+    ],
+    ["font-size: 12px; font: 16px sans-serif", "font-size", "font: 16px sans-serif; font-size: 18px"],
+    ["padding-top: 4px; padding: 8px", "padding-top", "padding: 8px; padding-top: 10px"],
+    ["color: red; all: initial", "color", "all: initial; color: blue"],
+  ];
+  const values: Record<string, string> = {
+    "border-top-width": "2px",
+    "border-width": "2px",
+    "border-style": "dashed",
+    "border-color": "#00ff00",
+    "font-size": "18px",
+    "padding-top": "10px",
+    color: "blue",
+  };
+  for (const [raw, name, expected] of cases) {
+    const ops: InteriorPatchOp[] = [{ kind: "inline-style", name, value: values[name] ?? null }];
+    assert.equal(interiorInlineStyleOf(raw, ops).trim(), expected, raw);
+    assert.equal(applyStyleDeclarations(raw, { [name]: values[name] ?? null }).trim(), expected, raw);
+  }
+  const earlier = "background: red";
+  const appended = interiorInlineStyleOf(earlier, [
+    { kind: "inline-style", name: "background-color", value: "#00ff00" },
+  ]);
+  assert.equal(appended.trim(), "background: red; background-color: #00ff00");
+  assert.equal(
+    applyStyleDeclarations(earlier, { "background-color": "#00ff00" }).trim(),
+    "background: red; background-color: #00ff00",
+  );
+  const kept = "border: 2px solid red; border-top-width: 1px";
+  assert.equal(
+    interiorInlineStyleOf(kept, [{ kind: "inline-style", name: "border-top-width", value: "2px" }]),
+    "border: 2px solid red; border-top-width: 2px",
+  );
+});
+
+test("the edit module exports no redundant rule aliases", () => {
+  for (const name of [
+    "INTERIOR_EDIT_STYLE_LIMITS",
+    "INTERIOR_EDIT_STYLE_PATTERNS",
+    "INTERIOR_EDIT_STYLE_PROPERTY_RULES",
+  ])
+    assert.equal(name in interiorEditModule, false, name);
+});
+
+test("the bridge merges a longhand after a later shorthand the same way", () => {
+  const nonce = "nonce-edit-shorthand";
+  const cases: [string, string, string, string][] = [
+    [
+      "border-top-width: 1px; border: 2px solid red",
+      "border-top-width",
+      "2px",
+      "border: 2px solid red; border-top-width: 2px",
+    ],
+    [
+      "border-width: 1px; border-top: 3px solid red",
+      "border-width",
+      "2px",
+      "border-top: 3px solid red; border-width: 2px",
+    ],
+    ["border-width: 1px; border-top-width: 3px", "border-width", "2px", "border-top-width: 3px; border-width: 2px"],
+  ];
+  for (const [initial, name, value, expected] of cases) {
+    const frame = createFakeFrame({
+      tag: "html",
+      children: [
+        {
+          tag: "body",
+          children: [{ tag: "p", attrs: { style: initial } }],
+        },
+      ],
+    });
+    runBridge(interiorBridgeBody({ nonce }), frame);
+    frame.send({
+      channel: INTERIOR_CHANNEL,
+      version: INTERIOR_VERSION,
+      nonce,
+      type: "artboard:snapshot",
+      requestId: "snap",
+    });
+    const snapshot = (frame.posted.at(-1) as { snapshot: { digest: string } }).snapshot;
+    frame.send({
+      channel: INTERIOR_CHANNEL,
+      version: INTERIOR_VERSION,
+      nonce,
+      type: "artboard:patch",
+      requestId: "patch",
+      nodeId: "0/0/0",
+      digest: snapshot.digest,
+      ops: [{ kind: "inline-style", name, value }],
+    });
+    const result = frame.posted.at(-1) as { type?: string };
+    assert.equal(result.type, "artboard:patch:result", initial);
+    assert.equal(frame.root.children[0]?.children[0]?.getAttribute("style")?.trim(), expected, initial);
+  }
 });

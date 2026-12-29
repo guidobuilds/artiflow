@@ -70,6 +70,7 @@
     "./interior-move": "./src/html/interior-move.ts",
     "./interior-protocol": "./src/html/interior-protocol.ts",
     "./interior-text": "./src/html/interior-text.ts",
+    "./interior-values": "./src/html/interior-values.ts",
     "./kinds": "./src/kinds.ts",
     "./markdown": "./src/render/markdown.ts",
     "./manual-artifacts": "./src/manual-artifacts.ts",

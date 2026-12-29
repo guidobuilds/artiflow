@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { interiorEditHasLaterShorthand } from "../html/interior-edit.ts";
 
 export const ARTBOARD_MAX_ATTRIBUTE_VALUE = 8192;
 
@@ -548,6 +549,11 @@ const parseDeclaration = (part: string): DeclarationParts | null => {
   return { lead, name, separator, value, trail: rest.slice(value.length) };
 };
 
+const declarationNameOf = (part: string): string | null => {
+  const declaration = parseDeclaration(part);
+  return declaration === null ? null : declaration.name.toLowerCase();
+};
+
 export const applyStyleDeclarations = (raw: string, declarations: Readonly<Record<string, string | null>>): string => {
   const pending = new Map(Object.entries(declarations).map(([name, value]) => [name.trim().toLowerCase(), value]));
   if (raw.trim() === "") {
@@ -565,11 +571,16 @@ export const applyStyleDeclarations = (raw: string, declarations: Readonly<Recor
     const name = declaration.name.toLowerCase();
     if (!pending.has(name)) continue;
     const value = pending.get(name) ?? null;
-    pending.delete(name);
     if (value === null) {
+      pending.delete(name);
       parts[index] = null;
       continue;
     }
+    if (interiorEditHasLaterShorthand(name, parts, index, declarationNameOf)) {
+      parts[index] = null;
+      continue;
+    }
+    pending.delete(name);
     const trimmed = value.trim();
     if (trimmed === declaration.value.trim()) continue;
     parts[index] = `${declaration.lead}${declaration.name}${declaration.separator}${trimmed}${declaration.trail}`;
