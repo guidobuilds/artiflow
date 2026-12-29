@@ -18,7 +18,7 @@ import { createAssetsApp } from "../apps/api/src/routes/assets.ts";
 import { createPreviewAssetToken } from "../apps/api/src/application/public-links/preview-token.ts";
 import { createShareViewerApp, createSharingApp } from "../apps/api/src/routes/sharing.ts";
 import { createTabsApp } from "../apps/api/src/routes/tabs.ts";
-import { artifactComments } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
+import { artifactComments, documentTabs } from "../apps/api/src/adapters/postgres/db/artifact-schema.ts";
 import { storeArtifactAsset } from "../apps/api/src/adapters/postgres/asset-store.ts";
 import { memoryStore } from "./helpers/storage-fakes.ts";
 import { seedTrustedAccount, signInTrustedAccount, trustedSession } from "./helpers/trusted-accounts.ts";
@@ -42,6 +42,53 @@ let baseUrl = "";
 let owner: Account;
 let other: Account;
 let origin = "";
+let sharingAuth: ReturnType<typeof createAuth>;
+
+const rejectedTabRead = () => {
+  const failure = new Error("document tabs read failed");
+  const chain: {
+    where: () => typeof chain;
+    orderBy: () => typeof chain;
+    limit: () => typeof chain;
+    then: (resolve: (value: never) => void, reject: (error: Error) => void) => void;
+  } = {
+    where: () => chain,
+    orderBy: () => chain,
+    limit: () => chain,
+    then: (_resolve, reject) => reject(failure),
+  };
+  return chain;
+};
+
+const failingTabsDatabase = (base: Database): Database => ({
+  ...base,
+  db: new Proxy(base.db, {
+    get(target, property) {
+      if (property === "select") {
+        return (...args: unknown[]) => {
+          const select = target.select as unknown as (...input: unknown[]) => unknown;
+          const builder = select.apply(target, args);
+          if (typeof builder !== "object" || builder === null) return builder;
+          return new Proxy(builder, {
+            get(inner, key) {
+              if (key === "from") {
+                return (table: unknown) => {
+                  if (table === documentTabs) return rejectedTabRead();
+                  const from = Reflect.get(inner, key, inner);
+                  return typeof from === "function" ? from.call(inner, table) : from;
+                };
+              }
+              const value = Reflect.get(inner, key, inner);
+              return typeof value === "function" ? value.bind(inner) : value;
+            },
+          });
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }),
+});
 
 const read = async (path: string, init: RequestInit = {}, cookie?: string): Promise<Reply> => {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -209,6 +256,7 @@ before(async () => {
   mutation.origin = origin;
   sharedStore = memoryStore().store;
   const auth = createAuth(config, database);
+  sharingAuth = auth;
   const app = new Hono();
   app.route("/", createAuthApp(auth, config));
   app.route("/", createSharingApp({ database, auth, publicOrigin: config.publicOrigin }));
@@ -409,6 +457,78 @@ test(
     assert.equal((await previewOfPinned("tabs=notas,missing", owner.cookie)).status, 400);
     assert.equal((await previewOfPinned("tabs=notas,main", other.cookie)).status, 404);
     assert.equal((await previewOfPinned("tabs=notas,main")).status, 401);
+
+    const failingViewer = new Hono();
+    failingViewer.route(
+      "/",
+      createShareViewerApp({
+        database: failingTabsDatabase(database),
+        store: sharedStore,
+        auth: sharingAuth,
+        previewSecret: PREVIEW_SECRET,
+      }),
+    );
+    const failingServer = await new Promise<ReturnType<typeof serve>>((resolve, reject) => {
+      const instance = serve({ fetch: failingViewer.fetch, hostname: "127.0.0.1", port: 0 }, () => resolve(instance));
+      instance.once("error", reject);
+    });
+    try {
+      const failingBase = `http://127.0.0.1:${(failingServer.address() as { port: number }).port}`;
+      const readFrom = async (path: string, cookie?: string): Promise<Reply> => {
+        const response = await fetch(`${failingBase}${path}`, {
+          headers: cookie === undefined ? {} : { cookie },
+          signal: AbortSignal.timeout(15_000),
+        });
+        const text = await response.text();
+        return {
+          status: response.status,
+          text,
+          json: text.startsWith("{") ? (JSON.parse(text) as Record<string, unknown>) : null,
+          headers: response.headers,
+        };
+      };
+      const previewAt = (query: string, cookie?: string) =>
+        readFrom(`/api/artifacts/${artifactId}/delivery-preview?${query}`, cookie);
+      const linked = `linkId=${pinnedNotas.id}`;
+      const beforeFailedPreviews = await read(`/api/artifacts/${artifactId}/links`, {}, owner.cookie);
+      assert.equal(beforeFailedPreviews.status, 200);
+
+      const mainWithLink = await previewAt(`${linked}&tabs=main`, owner.cookie);
+      assert.equal(mainWithLink.status, 200, mainWithLink.text.slice(0, 200));
+      assert.equal(mainWithLink.text.includes("Main public paragraph."), true);
+      assert.equal(mainWithLink.text.includes("Notas secret paragraph."), false);
+      const badWithLink = await previewAt(`${linked}&tabs=notas,main`, owner.cookie);
+      assert.equal(badWithLink.status, 400);
+      assert.deepEqual(badWithLink.json, { error: "invalid_tabs" });
+      assert.equal(badWithLink.text.includes("Main public paragraph."), false);
+      assert.equal(badWithLink.text.includes("Notas secret paragraph."), false);
+
+      const mainWithoutLink = await previewAt("tabs=main", owner.cookie);
+      assert.equal(mainWithoutLink.status, 200, mainWithoutLink.text.slice(0, 200));
+      assert.equal(mainWithoutLink.text.includes("Main public paragraph."), true);
+      assert.equal(mainWithoutLink.text.includes("Notas secret paragraph."), false);
+      const badWithoutLink = await previewAt("tabs=notas,main", owner.cookie);
+      assert.equal(badWithoutLink.status, 400);
+      assert.deepEqual(badWithoutLink.json, { error: "invalid_tabs" });
+      assert.equal(badWithoutLink.text.includes("Main public paragraph."), false);
+      assert.equal(badWithoutLink.text.includes("Notas secret paragraph."), false);
+
+      assert.equal((await previewAt(`${linked}&tabs=notas,main`, other.cookie)).status, 404);
+      assert.equal((await previewAt("tabs=notas,main", other.cookie)).status, 404);
+      assert.equal((await previewAt(`${linked}&tabs=notas,main`)).status, 401);
+      assert.equal((await previewAt("tabs=notas,main")).status, 401);
+
+      const publicPageAfter = await read(`/share/${pinnedNotas.token}`);
+      assert.equal(publicPageAfter.status, 200);
+      assert.equal(publicPageAfter.text.includes("Notas secret paragraph."), true);
+      assert.equal(publicPageAfter.text.includes("Main public paragraph."), false);
+      const afterFailedPreviews = await read(`/api/artifacts/${artifactId}/links`, {}, owner.cookie);
+      assert.equal(afterFailedPreviews.status, 200);
+      assert.deepEqual(afterFailedPreviews.json?.links, beforeFailedPreviews.json?.links);
+    } finally {
+      await new Promise<void>((resolve, reject) => failingServer.close((error) => (error ? reject(error) : resolve())));
+    }
+
     const publicAfterPreview = await read(`/share/${pinnedNotas.token}?tab=main`);
     assert.equal(publicAfterPreview.text.includes("Main public paragraph."), false, "a preview changes nothing");
 

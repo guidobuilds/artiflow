@@ -1144,11 +1144,19 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
     ),
   ];
 
+  const previewTabsOf = async (artifactId: string) => {
+    try {
+      return (await documents.readTabs?.(artifactId)) ?? [];
+    } catch {
+      return [];
+    }
+  };
+
   const withPreviewTabs = async (
     link: NormalizedLink,
     tabs: string[],
   ): Promise<{ ok: true; link: NormalizedLink } | { ok: false; error: "invalid_tabs" | "revision_not_found" }> => {
-    const rows = (await documents.readTabs?.(link.artifactId)) ?? [];
+    const rows = await previewTabsOf(link.artifactId);
     const known = new Set(rows.map((tab) => tab.tabId));
     if (!rendersDoc(link.kind) || tabs.some((tabId) => tabId !== MAIN_TAB_ID && !known.has(tabId)))
       return { ok: false, error: "invalid_tabs" };
@@ -1198,12 +1206,7 @@ export function createShareViewerApp(options: ShareViewerOptions): Hono {
       if (!(await ownedArtifactOf(db, artifactId, ownerId))) return missing();
       const artifact = await previewArtifact(db, artifactId);
       if (artifact === undefined) return missing();
-      let tabRows: { tabId: string; name: string; currentRevisionId: string | null }[] = [];
-      try {
-        tabRows = (await documents.readTabs?.(artifactId)) ?? [];
-      } catch {
-        tabRows = [];
-      }
+      const tabRows = await previewTabsOf(artifactId);
       const requested = requestedPreviewTabs(c);
       let allowedTabs = requested.length === 0 ? [MAIN_TAB_ID] : requested;
       if (rendersDoc(artifact.kind)) {
