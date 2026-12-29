@@ -46,9 +46,6 @@ const nodeAt = (root: ArtboardNode, path: readonly number[]): ArtboardNode | nul
 const copiesOf = (nodes: readonly Child[], mark: string): number =>
   nodes.filter((entry) => entry.node.mark === mark).length;
 
-const copiesUnder = (root: ArtboardNode, mark: string): number =>
-  root.children.reduce((total, child) => total + copiesUnder(child, mark), root.mark === mark ? 1 : 0);
-
 const matchesOf = (before: readonly Child[], after: readonly Child[]): number[] | null => {
   if (before.length * after.length > MAX_COMPARISONS) return null;
   const same = (left: number, right: number) => before[left]?.node.mark === after[right]?.node.mark;
@@ -83,6 +80,44 @@ const explainedBy = (found: readonly Child[], others: readonly Child[], tag: str
   });
 };
 
+type Gap = { readonly first: number; readonly lost: readonly Child[]; readonly found: readonly Child[] };
+
+const gapAt = (before: readonly Child[], after: readonly Child[], matches: readonly number[], at: number): Gap => {
+  let first = at;
+  while (first > 0 && matches[first - 1] === -1) first -= 1;
+  let end = at;
+  while (end < before.length && matches[end] === -1) end += 1;
+  return {
+    first,
+    lost: before.slice(first, end),
+    found: after.slice((matches[first - 1] ?? -1) + 1, matches[end] ?? after.length),
+  };
+};
+
+const changedInPlace = ({ lost, found }: Gap): boolean =>
+  lost.length === found.length && lost.every((entry, place) => entry.node.tag === found[place]?.node.tag);
+
+const holdsTag = (node: ArtboardNode, tag: string): boolean =>
+  node.tag === tag || node.children.some((child) => holdsTag(child, tag));
+
+const mayHaveMoved = (from: ArtboardNode, to: ArtboardNode, element: ArtboardNode): boolean => {
+  if (from.mark === to.mark) return false;
+  if (to.mark === element.mark) return true;
+  const before = shownOf(from);
+  const after = shownOf(to);
+  const matches = matchesOf(before, after);
+  if (matches === null) return true;
+  for (let at = 0; at <= before.length; at += 1) {
+    const gap = gapAt(before, after, matches, at);
+    const moved = changedInPlace(gap)
+      ? gap.lost.some((entry, place) => mayHaveMoved(entry.node, (gap.found[place] as Child).node, element))
+      : gap.found.some((entry) => holdsTag(entry.node, element.tag));
+    if (moved) return true;
+    at = gap.first + gap.lost.length;
+  }
+  return false;
+};
+
 export const elementFateOf = (base: ArtboardNode, now: ArtboardNode, nodeId: string): ElementFate => {
   const path = interiorPathOf(nodeId);
   const element = path === null ? null : nodeAt(base, path);
@@ -98,20 +133,15 @@ export const elementFateOf = (base: ArtboardNode, now: ArtboardNode, nodeId: str
     if (target === undefined || matches === null) return "unsure";
     const copies = copiesOf(before, target.node.mark);
     if (matches[at] !== -1) return copiesOf(after, target.node.mark) < copies ? "unsure" : "kept";
-    let first = at;
-    while (first > 0 && matches[first - 1] === -1) first -= 1;
-    let last = at;
-    while (last < before.length - 1 && matches[last + 1] === -1) last += 1;
-    const lost = before.slice(first, last + 1);
-    const found = after.slice((matches[first - 1] ?? -1) + 1, matches[last + 1] ?? after.length);
-    if (lost.length === found.length && lost.every((entry, place) => entry.node.tag === found[place]?.node.tag)) {
+    const gap = gapAt(before, after, matches, at);
+    if (changedInPlace(gap)) {
       from = target.node;
-      to = (found[at - first] as Child).node;
+      to = (gap.found[at - gap.first] as Child).node;
       continue;
     }
-    const others = lost.filter((entry) => entry !== target);
-    if (copies > 1 || !explainedBy(found, others, target.node.tag)) return "unsure";
-    return copiesUnder(now, element.mark) < copiesUnder(base, element.mark) ? "removed" : "unsure";
+    const others = gap.lost.filter((entry) => entry !== target);
+    if (copies > 1 || !explainedBy(gap.found, others, target.node.tag)) return "unsure";
+    return mayHaveMoved(base, now, element) ? "unsure" : "removed";
   }
   return "kept";
 };

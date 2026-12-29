@@ -45,6 +45,29 @@ test("a move, a twin and an edited sibling of the same kind stay unsure", () => 
   assert.equal(elementFateOf(page(title), page(title), "0/1/7"), "unsure");
 });
 
+test("an element that is still there stays unsure when an identical copy elsewhere is deleted", () => {
+  const holding = (...children: ArtboardNode[]) => el("div", "", children);
+  const base = page(first, holding(first), title);
+  assert.equal(elementFateOf(base, page(holding(), title, first), "0/1/0"), "unsure");
+  assert.equal(elementFateOf(base, page(title, holding(), first), "0/1/0"), "unsure");
+  const nested = page(holding(first, pay), title, holding(first));
+  assert.equal(elementFateOf(nested, page(holding(pay), title, first, holding()), "0/1/0/0"), "unsure");
+});
+
+test("an element that was moved and edited stays unsure", () => {
+  assert.equal(elementFateOf(page(first, title), page(title, el("p", "New words")), "0/1/0"), "unsure");
+});
+
+test("a real deletion is still a deletion when an identical copy stays where it was", () => {
+  const card = el("div", "", [first]);
+  const base = page(title, first, card, pay);
+  assert.equal(elementFateOf(base, page(title, card, pay), "0/1/1"), "removed");
+  assert.equal(elementFateOf(base, page(el("h1", "New title"), card, pay), "0/1/1"), "removed");
+  assert.equal(elementFateOf(base, page(title, first, el("div"), pay), "0/1/2/0"), "removed");
+  assert.equal(elementFateOf(base, page(title, first, pay), "0/1/2/0"), "removed");
+  assert.equal(elementFateOf(base, page(title, first, pay), "0/1/1"), "kept");
+});
+
 test("scripts and styles added around the content never look like content", () => {
   const now = page(el("style", "x"), title, first, el("script", "y"));
   assert.equal(elementFateOf(page(title, first), now, "0/1/1"), "kept");

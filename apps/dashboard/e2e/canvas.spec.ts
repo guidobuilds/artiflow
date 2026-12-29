@@ -2305,6 +2305,50 @@ test.describe("canvas editor", () => {
     }
   });
 
+  test("a refused save keeps an element that moved while its identical copy was deleted", async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const scene = propertiesScene();
+    const text = '<p style="margin:16px 0;width:300px">Checkout text</p>';
+    const heading = '<h1 style="margin:0;width:320px">Checkout title</h1>';
+    const bodyOf = (content: string) => String(scene.frames[1]!.html).replace(/<h1.*<\/button>/, () => content);
+    const before = bodyOf(`${text}<div>${text}</div>${heading}`);
+    const after = bodyOf(`<div></div>${heading}${text}`);
+    scene.frames[1]!.html = before;
+    const id = await newCanvas(page, "Properties moved twin", scene);
+    await page.goto(`/canvas/${id}`);
+    await expect(page.locator("[data-artboard-preview='ready']")).toHaveCount(2);
+    await pickElement(page, "checkout", "Checkout", 52, "p");
+    await propertiesToggle(page).click();
+    const panel = propertiesOf(page);
+    const width = panel.getByRole("textbox", { name: "Width", exact: true });
+    await expect(width).toHaveValue("300");
+    const writes = await holdWrites(page, id);
+    await width.fill("499");
+    await width.press("Enter");
+    await expect.poll(writes.sent).toBe(1);
+    const current = await sceneOf(page, id);
+    const saved = await page.request.put(`/api/artifacts/${id}/scene`, {
+      headers: { origin: ORIGIN },
+      data: {
+        scene: {
+          ...current.scene,
+          frames: current.scene.frames.map((entry) => (entry.id === "checkout" ? { ...entry, html: after } : entry)),
+        },
+        expectedSeq: current.seq,
+        requestId: crypto.randomUUID(),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    writes.release();
+    await expect(conflictTitle(page)).toContainText("Someone changed the same part", { timeout: 20_000 });
+    await page.waitForTimeout(3000);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText("<p>");
+    await expect(width).toHaveValue("499");
+    await expect(conflictTitle(page).getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(await artboardHtmlOf(page, id, "checkout")).toBe(after);
+  });
+
   test("edits waiting on other elements survive the deletion of the one being saved", async ({ page, browser }) => {
     test.slow();
     await page.setViewportSize({ width: 1440, height: 900 });
